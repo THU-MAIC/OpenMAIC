@@ -810,7 +810,11 @@
     "mobileEmpty": "No board notes yet",
     "mobileEmptyHint": "Derivations, formulas and diagrams the teacher adds will appear here",
     "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "copyAllText": "Copy all text",
+    "copySuccess": "Copied all text to clipboard",
+    "copyError": "Failed to copy text",
+    "copyEmpty": "No text to copy"
   },
   "quiz": {
     "title": "Quiz",

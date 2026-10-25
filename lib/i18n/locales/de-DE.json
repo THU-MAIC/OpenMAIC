@@ -810,7 +810,11 @@
     "mobileEmpty": "Noch kein Tafelanschrieb",
     "mobileEmptyHint": "Herleitungen, Formeln und Skizzen der Lehrkraft erscheinen hier",
     "zoomIn": "Vergrößern",
-    "zoomOut": "Verkleinern"
+    "zoomOut": "Verkleinern",
+    "copyAllText": "Gesamten Text kopieren",
+    "copySuccess": "Gesamter Text in Zwischenablage kopiert",
+    "copyError": "Text konnte nicht kopiert werden",
+    "copyEmpty": "Kein Text zum Kopieren vorhanden"
   },
   "quiz": {
     "title": "Quiz",
