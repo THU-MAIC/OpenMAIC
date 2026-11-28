@@ -23,6 +23,8 @@ interface ModelEditDialogProps {
   contextWindow?: number;
   /** Opt-in vision flag declared for this model, if any. */
   vision?: boolean;
+  /** Effective vision capability shown when editing an existing model without an explicit flag. */
+  effectiveVision?: boolean;
   onSave: (modelId: string, contextWindow?: number, vision?: boolean) => void | Promise<void>;
 }
 
@@ -49,6 +51,7 @@ export function ModelEditDialog({
   providerId,
   contextWindow,
   vision,
+  effectiveVision,
   onSave,
 }: ModelEditDialogProps) {
   const { t } = useI18n();
@@ -56,7 +59,8 @@ export function ModelEditDialog({
   const [contextWindowText, setContextWindowText] = useState(
     contextWindow !== undefined ? String(contextWindow) : '',
   );
-  const [supportsVision, setSupportsVision] = useState(vision === true);
+  const [supportsVision, setSupportsVision] = useState(vision ?? effectiveVision ?? false);
+  const [visionTouched, setVisionTouched] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState('');
 
@@ -66,11 +70,12 @@ export function ModelEditDialog({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset state when dialog opens
       setId(modelId);
       setContextWindowText(contextWindow !== undefined ? String(contextWindow) : '');
-      setSupportsVision(vision === true);
+      setSupportsVision(vision ?? effectiveVision ?? false);
+      setVisionTouched(false);
       setTestStatus('idle');
       setTestMessage('');
     }
-  }, [open, modelId, contextWindow, vision]);
+  }, [open, modelId, contextWindow, vision, effectiveVision]);
 
   const parsedContextWindow = parseContextWindow(contextWindowText);
 
@@ -154,7 +159,10 @@ export function ModelEditDialog({
               <Switch
                 id="model-supports-images"
                 checked={supportsVision}
-                onCheckedChange={setSupportsVision}
+                onCheckedChange={(checked) => {
+                  setSupportsVision(checked);
+                  setVisionTouched(true);
+                }}
               />
             </div>
             <p className="text-xs text-muted-foreground">{t('settings.supportsImagesHint')}</p>
@@ -209,7 +217,11 @@ export function ModelEditDialog({
                 if (!id.trim() || Number.isNaN(parsedContextWindow)) {
                   return;
                 }
-                void onSave(id.trim(), parsedContextWindow, supportsVision);
+                void onSave(
+                  id.trim(),
+                  parsedContextWindow,
+                  visionTouched ? supportsVision : vision,
+                );
               }}
             >
               {t('settings.saveModel')}

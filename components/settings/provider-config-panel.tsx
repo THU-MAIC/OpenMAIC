@@ -511,6 +511,11 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
             ? provider.modelVision[editing.id]
             : undefined
         }
+        effectiveVision={
+          editing !== null && editing.index !== null
+            ? models[editing.index]?.capabilities?.vision === true
+            : undefined
+        }
         onSave={async (id, contextWindow, vision) => {
           const ids = models.map((model) => model.id);
           // The declared windows and vision flags travel with the list: the
