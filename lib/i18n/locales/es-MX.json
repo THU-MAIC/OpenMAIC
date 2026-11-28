@@ -1430,7 +1430,9 @@
       "errorDenied": "Se canceló el inicio de sesión en ChatGPT.",
       "errorAccountMismatch": "Este registro está vinculado a otra cuenta de ChatGPT. Inicia sesión con esa cuenta o, después de desconectarte, selecciona «Usar otra cuenta» en la configuración de OpenMAIC.",
       "errorInvalidCallback": "Esa dirección no corresponde a este inicio de sesión. Copia la dirección completa de la pestaña que se abrió después de aprobar.",
-      "errorFailed": "ChatGPT no pudo completar la solicitud. Inténtalo de nuevo."
+      "errorFailed": "ChatGPT no pudo completar la solicitud. Inténtalo de nuevo.",
+      "unavailable": "El inicio de sesión con ChatGPT no está disponible en esta instalación.",
+      "errorDisconnectFirst": "Primero desconecta la cuenta de ChatGPT actual."
     },
     "modelCount": "modelos",
     "modelSingular": "modelo",

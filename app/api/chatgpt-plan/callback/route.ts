@@ -15,7 +15,8 @@ export function POST(request: Request) {
     ) {
       throw new ChatGPTPlanError('invalid-callback');
     }
-    await completeChatGPTSignIn({ address, attemptId });
+    const result = await completeChatGPTSignIn({ address, attemptId });
+    if (!result.ok) throw result.error;
     return Response.json({ success: true });
   });
 }

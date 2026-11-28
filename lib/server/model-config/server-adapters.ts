@@ -16,11 +16,13 @@ import { CHATGPT_PLAN_API } from '@/lib/chatgpt-plan/shared';
 export interface ServerLanguageModelAdapter {
   /** Why this installation cannot use the provider (caller-facing), or undefined. */
   problem(): string | undefined;
-  languageModel(model: AccountModel): Promise<LanguageModel>;
+  /**
+   * A model the signed-in account offers, with its catalogue entry. The
+   * adapter refuses one the account does not list, in its own words.
+   */
+  model(modelId: string): Promise<{ languageModel: LanguageModel; account: AccountModel }>;
   /** The owner's endpoint for refreshing the catalogue in settings. */
   modelsUrl: string;
-  /** Recovery text when an assigned model disappears from this account. */
-  modelUnavailableKey: string;
   /** The models the signed-in account offers. */
   listModels(): Promise<AccountModel[]>;
 }
@@ -31,7 +33,6 @@ const chatGPTPlanModels = () => import('@/lib/server/chatgpt-plan/model');
 const ADAPTERS: Record<string, ServerLanguageModelAdapter> = {
   'chatgpt-plan': {
     modelsUrl: CHATGPT_PLAN_API.models,
-    modelUnavailableKey: 'settings.chatgptPlan.modelUnavailable',
     problem() {
       const availability = chatGPTPlanAvailability();
       if (availability.available) return undefined;
@@ -39,8 +40,7 @@ const ADAPTERS: Record<string, ServerLanguageModelAdapter> = {
         ? 'The ChatGPT plan provider is turned off (OPENMAIC_CHATGPT_PLAN_ENABLED).'
         : 'The ChatGPT plan provider is available on personal installations only.';
     },
-    languageModel: async (model) =>
-      (await chatGPTPlanModels()).chatGPTPlanLanguageModel(model.id, model.thinking),
+    model: async (modelId) => (await chatGPTPlanModels()).chatGPTPlanAccountModel(modelId),
     listModels: async () => (await chatGPTPlanModels()).listChatGPTPlanModels(),
   },
 };
@@ -68,16 +68,10 @@ export async function serverAdapterModel(
   if (problem)
     throw new ProviderActionRequiredError(problem, { statusCode: 403, reason: 'unavailable' });
   const { registryId, modelId, thinkingConfig, contextWindow } = target;
-  const listed = (await adapter.listModels()).find((model) => model.id === modelId);
-  if (!listed) {
-    throw new ProviderActionRequiredError(
-      'The selected model is unavailable for the connected account. Refresh the model list in settings.',
-      { statusCode: 400, reason: 'model-unavailable', messageKey: adapter.modelUnavailableKey },
-    );
-  }
+  const { languageModel, account } = await adapter.model(modelId);
   return {
-    model: await adapter.languageModel(listed),
-    modelInfo: accountModelInfo(listed, contextWindow),
+    model: languageModel,
+    modelInfo: accountModelInfo(account, contextWindow),
     modelString: `${registryId}:${modelId}`,
     providerId: registryId,
     modelId,

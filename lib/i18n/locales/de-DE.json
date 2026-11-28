@@ -1430,7 +1430,9 @@
       "errorDenied": "Die Anmeldung wurde in ChatGPT abgebrochen.",
       "errorAccountMismatch": "Diese Registrierung gehört zu einem anderen ChatGPT-Konto. Melde dich mit diesem Konto an oder trenne die Verbindung und wähle in den OpenMAIC-Einstellungen „Anderes Konto verwenden“.",
       "errorInvalidCallback": "Diese Adresse gehört nicht zu dieser Anmeldung. Kopiere die vollständige Adresse aus dem Tab, der sich nach deiner Zustimmung geöffnet hat.",
-      "errorFailed": "ChatGPT konnte die Anfrage nicht abschließen. Versuche es erneut."
+      "errorFailed": "ChatGPT konnte die Anfrage nicht abschließen. Versuche es erneut.",
+      "unavailable": "Die Anmeldung mit ChatGPT ist in dieser Installation nicht verfügbar.",
+      "errorDisconnectFirst": "Trenne zuerst das aktuelle ChatGPT-Konto."
     },
     "modelCount": "Modelle",
     "modelSingular": "Modell",

@@ -1430,7 +1430,9 @@
       "errorDenied": "The sign-in was cancelled in ChatGPT.",
       "errorAccountMismatch": "This registration belongs to another ChatGPT account. Sign in with that account or choose “Use a different account” in OpenMAIC settings after disconnecting.",
       "errorInvalidCallback": "That address doesn't belong to this sign-in. Copy the full address from the tab that opened after you approved.",
-      "errorFailed": "ChatGPT couldn't complete the request. Try again."
+      "errorFailed": "ChatGPT couldn't complete the request. Try again.",
+      "unavailable": "ChatGPT sign-in isn't available on this installation.",
+      "errorDisconnectFirst": "Disconnect the current ChatGPT account first."
     },
     "modelCount": "models",
     "modelSingular": "model",

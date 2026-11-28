@@ -30,6 +30,7 @@ import {
   ChatGPTPlanError,
   connectionCallError,
   ENDED_EARLY,
+  modelUnavailableError,
   failureFrom,
   isPlanUsageFailure,
   planCallError,
@@ -338,6 +339,18 @@ function chatGPTPlanPolicy(url: string, thinking?: ThinkingCapability): Language
 }
 
 // ── Models ───────────────────────────────────────────────────────────────────
+
+/**
+ * A model the connected account offers, with its catalogue entry. One the
+ * account no longer lists is refused with a message that asks to refresh it.
+ */
+export async function chatGPTPlanAccountModel(
+  modelId: string,
+): Promise<{ languageModel: LanguageModel; account: ChatGPTPlanModel }> {
+  const account = (await listChatGPTPlanModels()).find((model) => model.id === modelId);
+  if (!account) throw modelUnavailableError();
+  return { languageModel: chatGPTPlanLanguageModel(account.id, account.thinking), account };
+}
 
 /** A ChatGPT plan model, by the slug `/v1/models` lists. */
 export function chatGPTPlanLanguageModel(

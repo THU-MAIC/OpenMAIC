@@ -57,11 +57,15 @@ export interface ChatGPTPlanStatus {
   canForgetRegistration?: true;
 }
 
-/** The result of one sign-in, including retries that leave the connection unchanged. */
+/**
+ * The result of one sign-in, including retries that leave the connection
+ * unchanged. `cancelled`: the owner stopped waiting for it in settings.
+ */
 export type ChatGPTPlanAttemptOutcome =
   | 'pending'
   | 'connected'
   | 'sharing-disabled'
+  | 'cancelled'
   | 'sign-in-expired'
   | 'sign-in-denied'
   | 'account-mismatch'
@@ -70,18 +74,55 @@ export type ChatGPTPlanAttemptOutcome =
 
 export type ChatGPTPlanMessageKey = keyof typeof en.settings.chatgptPlan;
 
-/** Localized connection messages shared by settings and the loopback callback page. */
-export const CHATGPT_PLAN_ERROR_KEYS: Partial<Record<string, ChatGPTPlanMessageKey>> = {
-  'sign-in-expired': 'errorExpired',
-  'sign-in-denied': 'errorDenied',
-  'account-mismatch': 'errorAccountMismatch',
-  'invalid-callback': 'errorInvalidCallback',
-  'sign-in-failed': 'errorFailed',
-  'sharing-disabled': 'sharingDisabled',
-  'reauth-required': 'reauthRequired',
-  'not-connected': 'connectInSettings',
-  upstream: 'errorFailed',
-};
+/** Failures of the ChatGPT connection itself; routes report the code as `reason`. */
+export type ChatGPTPlanErrorCode =
+  /** The provider is off here, or the caller does not own this personal installation. */
+  | 'unavailable'
+  | 'disconnect-first'
+  | 'not-connected'
+  /** Signed in without allowing plan usage on the consent screen. */
+  | 'sharing-disabled'
+  /** The connection expired or was revoked; signing in again restores it. */
+  | 'reauth-required'
+  /** No sign-in is waiting for this callback: it expired or was completed. */
+  | 'sign-in-expired'
+  /** The owner declined on ChatGPT's consent screen. */
+  | 'sign-in-denied'
+  /** A verified sign-in belongs to another account than the saved registration. */
+  | 'account-mismatch'
+  /** The pasted address is not the one this sign-in redirects to. */
+  | 'invalid-callback'
+  | 'sign-in-failed'
+  /** OpenAI could not be reached or answered unexpectedly. */
+  | 'upstream';
+
+/**
+ * What each connection failure answers: the status of the route and the
+ * message under `settings.chatgptPlan`, whose en-US entry is also the English
+ * text the server sends with it.
+ */
+export const CHATGPT_PLAN_FAILURES = {
+  unavailable: { status: 403, key: 'unavailable' },
+  'disconnect-first': { status: 409, key: 'errorDisconnectFirst' },
+  'not-connected': { status: 401, key: 'connectInSettings' },
+  'sharing-disabled': { status: 403, key: 'sharingDisabled' },
+  'reauth-required': { status: 401, key: 'reauthRequired' },
+  'sign-in-expired': { status: 400, key: 'errorExpired' },
+  'sign-in-denied': { status: 400, key: 'errorDenied' },
+  'account-mismatch': { status: 409, key: 'errorAccountMismatch' },
+  'invalid-callback': { status: 400, key: 'errorInvalidCallback' },
+  'sign-in-failed': { status: 502, key: 'errorFailed' },
+  upstream: { status: 502, key: 'errorFailed' },
+} as const satisfies Record<ChatGPTPlanErrorCode, { status: number; key: ChatGPTPlanMessageKey }>;
+
+/** The message key for a failure code a route reported, if it is a connection failure. */
+export function chatGPTPlanFailureKey(
+  reason: string | undefined,
+): ChatGPTPlanMessageKey | undefined {
+  return reason !== undefined && Object.hasOwn(CHATGPT_PLAN_FAILURES, reason)
+    ? CHATGPT_PLAN_FAILURES[reason as ChatGPTPlanErrorCode].key
+    : undefined;
+}
 
 /**
  * A loopback sign-in completes on this server's own `127.0.0.1` callback.

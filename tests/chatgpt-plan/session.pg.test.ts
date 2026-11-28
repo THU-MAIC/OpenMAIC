@@ -115,6 +115,7 @@ import {
   chatGPTPlanStatus,
   completeChatGPTSignIn,
   disconnectChatGPT,
+  type ChatGPTPlanCallback,
 } from '@/lib/server/chatgpt-plan/session';
 
 const schema = 'chatgpt_plan_' + randomUUID().replaceAll('-', '');
@@ -127,9 +128,16 @@ async function begin(origin: string, locale?: Locale) {
   return { start, params };
 }
 
+/** Complete a callback as the paste route does: an attempt that ended unsuccessfully throws. */
+async function complete(callback: ChatGPTPlanCallback) {
+  const result = await completeChatGPTSignIn(callback);
+  if (!result.ok) throw result.error;
+  return result;
+}
+
 async function initialSignIn() {
   const { params } = await begin('http://localhost:3000');
-  await completeChatGPTSignIn({
+  await complete({
     params: new URLSearchParams({
       code: 'initial-code',
       state: params.get('state')!,
@@ -202,6 +210,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
       client_id: 'client-issued',
     });
     expect(await completeChatGPTSignIn({ params: callback })).toEqual({
+      ok: true,
       returnTo: 'http://localhost:3000',
       locale: 'zh-TW',
     });
@@ -253,13 +262,17 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     expect(Number(redirect.port)).toBeGreaterThanOrEqual(49152);
 
     const query = `?code=code-2&state=${params.get('state')}`;
-    await expect(
-      completeChatGPTSignIn({ address: `http://127.0.0.1:1/auth/callback${query}` }),
-    ).rejects.toMatchObject({ code: 'invalid-callback', locale: 'de-DE' });
+    expect(
+      await completeChatGPTSignIn({ address: `http://127.0.0.1:1/auth/callback${query}` }),
+    ).toMatchObject({
+      ok: false,
+      locale: 'de-DE',
+      error: expect.objectContaining({ code: 'invalid-callback' }),
+    });
 
     const retry = await begin('https://maic.example.com');
     const address = `${retry.params.get('redirect_uri')}?code=code-3&state=${retry.params.get('state')}`;
-    expect(await completeChatGPTSignIn({ address: `  ${address}\n` })).toEqual({});
+    expect(await completeChatGPTSignIn({ address: `  ${address}\n` })).toEqual({ ok: true });
     expect((await chatGPTPlanStatus()).state).toBe('connected');
   });
 
@@ -280,7 +293,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     await initialSignIn();
     server.scope = 'openid profile email offline_access';
     const { params } = await begin('http://localhost:3000');
-    await completeChatGPTSignIn({
+    await complete({
       params: new URLSearchParams({ code: 'code-4', state: params.get('state')! }),
     });
     expect((await chatGPTPlanStatus()).state).toBe('sharing-disabled');
@@ -293,7 +306,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
   it('disconnects: revokes the refresh token and keeps the registration', async () => {
     await initialSignIn();
     const { params } = await begin('http://localhost:3000');
-    await completeChatGPTSignIn({
+    await complete({
       params: new URLSearchParams({ code: 'code-5', state: params.get('state')! }),
     });
     expect(await disconnectChatGPT()).toEqual({ revoked: true });
@@ -337,7 +350,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     expect(fresh.params.get('client_id')).toBe('dynamic_agent_client');
     expect(fresh.params.get('ext_agent_host_id')).toBe(ordinary.params.get('ext_agent_host_id'));
     server.subject = 'another-user';
-    await completeChatGPTSignIn({
+    await complete({
       params: new URLSearchParams({
         code: 'new',
         state: fresh.params.get('state')!,
@@ -349,7 +362,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
 
   it('reports cancellation, denial and declined sharing per attempt, including unchanged connection state', async () => {
     const cancelled = await begin('http://localhost:3000');
-    expect(await chatGPTSignInAttempt(cancelled.start.attemptId, true)).toBe('sign-in-denied');
+    expect(await chatGPTSignInAttempt(cancelled.start.attemptId, true)).toBe('cancelled');
+    expect(await chatGPTSignInAttempt(cancelled.start.attemptId)).toBe('cancelled');
     await expect(
       completeChatGPTSignIn({
         params: new URLSearchParams({
@@ -361,7 +375,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     ).rejects.toMatchObject({ code: 'sign-in-expired' });
     const denied = await begin('http://localhost:3000');
     await expect(
-      completeChatGPTSignIn({
+      complete({
         params: new URLSearchParams({ state: denied.params.get('state')!, error: 'access_denied' }),
       }),
     ).rejects.toMatchObject({ code: 'sign-in-denied' });
@@ -370,7 +384,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     for (let i = 0; i < 2; i++) {
       const attempt = await begin('http://localhost:3000');
       expect(await chatGPTSignInAttempt(attempt.start.attemptId)).toBe('pending');
-      await completeChatGPTSignIn({
+      await complete({
         params: new URLSearchParams({
           state: attempt.params.get('state')!,
           code: 'declined-sharing',
@@ -388,7 +402,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     ]);
     const completed = await Promise.allSettled(
       [a, b].map(({ params }, i) =>
-        completeChatGPTSignIn({
+        complete({
           params: new URLSearchParams({
             state: params.get('state')!,
             client_id: 'issued-' + i,
@@ -419,7 +433,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     ]);
     expect(completed).toEqual(
       expect.arrayContaining([
-        { status: 'fulfilled', value: { returnTo: 'http://localhost:3000' } },
+        { status: 'fulfilled', value: { ok: true, returnTo: 'http://localhost:3000' } },
         { status: 'rejected', reason: expect.objectContaining({ code: 'sign-in-expired' }) },
       ]),
     );
@@ -449,11 +463,15 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     await disconnectChatGPT();
     const { start, params } = await begin('http://localhost:3000', 'zh-CN');
     server.subject = 'different-account';
-    await expect(
-      completeChatGPTSignIn({
+    expect(
+      await completeChatGPTSignIn({
         params: new URLSearchParams({ code: 'returning-code', state: params.get('state')! }),
       }),
-    ).rejects.toMatchObject({ code: 'account-mismatch', locale: 'zh-CN' });
+    ).toMatchObject({
+      ok: false,
+      locale: 'zh-CN',
+      error: expect.objectContaining({ code: 'account-mismatch' }),
+    });
     expect(await chatGPTSignInAttempt(start.attemptId)).toBe('account-mismatch');
     expect(Object.fromEntries(server.revocations.at(-1)!)).toEqual({
       client_id: 'client-issued',
@@ -478,7 +496,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
       server.subject = 'different-account';
       server.refreshToken = returned;
       await expect(
-        completeChatGPTSignIn({
+        complete({
           params: new URLSearchParams({ code: 'consent-again', state: params.get('state')! }),
         }),
       ).rejects.toMatchObject({ code: 'account-mismatch' });
@@ -494,7 +512,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     await disconnectChatGPT();
     const { start, params } = await begin('http://localhost:3000');
     await expect(
-      completeChatGPTSignIn({
+      complete({
         params: new URLSearchParams({ error: 'invalid_request', state: params.get('state')! }),
       }),
     ).rejects.toMatchObject({ code: 'sign-in-failed' });

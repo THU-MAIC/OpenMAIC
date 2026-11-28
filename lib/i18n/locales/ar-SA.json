@@ -1430,7 +1430,9 @@
       "errorDenied": "أُلغي تسجيل الدخول في ChatGPT.",
       "errorAccountMismatch": "هذا التسجيل مرتبط بحساب ChatGPT آخر. سجّل الدخول بذلك الحساب أو افصل الاتصال ثم اختر «استخدام حساب آخر» من إعدادات OpenMAIC.",
       "errorInvalidCallback": "هذا العنوان لا يخص تسجيل الدخول هذا. انسخ العنوان الكامل من علامة التبويب التي فُتحت بعد موافقتك.",
-      "errorFailed": "تعذّر على ChatGPT إكمال الطلب. حاول مرة أخرى."
+      "errorFailed": "تعذّر على ChatGPT إكمال الطلب. حاول مرة أخرى.",
+      "unavailable": "تسجيل الدخول باستخدام ChatGPT غير متاح في هذا التثبيت.",
+      "errorDisconnectFirst": "افصل حساب ChatGPT الحالي أولًا."
     },
     "modelCount": "نماذج",
     "modelSingular": "نموذج",

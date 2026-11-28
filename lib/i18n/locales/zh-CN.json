@@ -1430,7 +1430,9 @@
       "errorDenied": "已在 ChatGPT 中取消登录。",
       "errorAccountMismatch": "此注册信息绑定的是另一个 ChatGPT 账号。请用原账号登录，或在断开连接后到 OpenMAIC 设置中选择“使用其他账号”。",
       "errorInvalidCallback": "地址与这次登录不匹配，请复制授权后地址栏中的完整地址。",
-      "errorFailed": "ChatGPT 未能完成请求，请重试。"
+      "errorFailed": "ChatGPT 未能完成请求，请重试。",
+      "unavailable": "此部署无法使用 ChatGPT 登录。",
+      "errorDisconnectFirst": "请先断开当前的 ChatGPT 账号。"
     },
     "modelCount": "个模型",
     "modelSingular": "个模型",

@@ -1430,7 +1430,9 @@
       "errorDenied": "La connexion a été annulée dans ChatGPT.",
       "errorAccountMismatch": "Cet enregistrement est lié à un autre compte ChatGPT. Connectez-vous avec ce compte ou, après déconnexion, choisissez « Utiliser un autre compte » dans les paramètres d’OpenMAIC.",
       "errorInvalidCallback": "Cette adresse n’appartient pas à cette connexion. Copiez l’adresse complète de l’onglet ouvert après votre accord.",
-      "errorFailed": "ChatGPT n’a pas pu terminer la requête. Réessayez."
+      "errorFailed": "ChatGPT n’a pas pu terminer la requête. Réessayez.",
+      "unavailable": "La connexion avec ChatGPT n’est pas disponible sur cette installation.",
+      "errorDisconnectFirst": "Déconnectez d’abord le compte ChatGPT actuel."
     },
     "modelCount": "modèles",
     "modelSingular": "modèle",

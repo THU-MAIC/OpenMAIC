@@ -1430,7 +1430,9 @@
       "errorDenied": "ChatGPT でサインインがキャンセルされました。",
       "errorAccountMismatch": "この登録は別の ChatGPT アカウントに紐づいています。元のアカウントでサインインするか、接続を解除してから OpenMAIC の設定で「別のアカウントを使用」を選んでください。",
       "errorInvalidCallback": "このアドレスはこのサインインのものではありません。承認後に開いたタブから完全なアドレスをコピーしてください。",
-      "errorFailed": "ChatGPT がリクエストを完了できませんでした。もう一度お試しください。"
+      "errorFailed": "ChatGPT がリクエストを完了できませんでした。もう一度お試しください。",
+      "unavailable": "このインストールでは ChatGPT サインインを利用できません。",
+      "errorDisconnectFirst": "先に現在の ChatGPT アカウントの接続を解除してください。"
     },
     "modelCount": "モデル",
     "modelSingular": "モデル",

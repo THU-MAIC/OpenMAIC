@@ -400,7 +400,7 @@ describe('Model Services → provider changes', () => {
                   expiresAt: Date.now() + 60000,
                 },
               }
-            : { success: true, outcome: outcome === 'cancel' ? 'sign-in-denied' : outcome },
+            : { success: true, outcome: outcome === 'cancel' ? 'cancelled' : outcome },
         ),
       );
       vi.stubGlobal('fetch', calls);
@@ -442,6 +442,10 @@ describe('Model Services → provider changes', () => {
         );
         expect(document.body.textContent).not.toContain('settings.chatgptPlan.waiting');
         expect(document.body.textContent).toContain(`settings.chatgptPlan.${expectedMessage}`);
+        // Cancelling reports nothing beyond the unchanged account state.
+        if (outcome === 'cancel') {
+          expect(document.body.textContent).not.toMatch(/settings\.chatgptPlan\.error/);
+        }
       } finally {
         vi.useRealTimers();
         vi.mocked(window.open).mockRestore();

@@ -14,19 +14,24 @@ const log = createLogger('ChatGPT Plan');
  * the app's cookies: the sign-in's single-use `state` is what authorizes it.
  */
 export async function GET(request: NextRequest) {
+  let result: Awaited<ReturnType<typeof completeChatGPTSignIn>>;
   try {
-    const presentation = await completeChatGPTSignIn({
-      params: new URL(request.url).searchParams,
-    });
-    return callbackPage(request, { ok: true, ...presentation });
+    result = await completeChatGPTSignIn({ params: new URL(request.url).searchParams });
   } catch (error) {
+    // No waiting attempt matched (or the server failed): the request's own language.
     if (!(error instanceof ChatGPTPlanError)) log.error('ChatGPT sign-in callback failed:', error);
-    else if (error.code === 'upstream' || error.code === 'sign-in-failed') {
-      log.warn('ChatGPT sign-in callback failed:', error);
-    }
     return callbackPage(request, {
       ok: false,
-      ...(error instanceof ChatGPTPlanError && { reason: error.code, locale: error.locale }),
+      ...(error instanceof ChatGPTPlanError && { reason: error.code }),
     });
   }
+  if (result.ok) return callbackPage(request, result);
+  if (result.error.code === 'upstream' || result.error.code === 'sign-in-failed') {
+    log.warn('ChatGPT sign-in callback failed:', result.error);
+  }
+  return callbackPage(request, {
+    ok: false,
+    reason: result.error.code,
+    ...(result.locale && { locale: result.locale }),
+  });
 }

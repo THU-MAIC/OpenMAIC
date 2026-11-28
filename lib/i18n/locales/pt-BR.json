@@ -1430,7 +1430,9 @@
       "errorDenied": "O login foi cancelado no ChatGPT.",
       "errorAccountMismatch": "Este registro está vinculado a outra conta do ChatGPT. Entre com essa conta ou, após desconectar, selecione “Usar outra conta” nas configurações do OpenMAIC.",
       "errorInvalidCallback": "Esse endereço não pertence a este login. Copie o endereço completo da aba que abriu depois que você aprovou.",
-      "errorFailed": "O ChatGPT não conseguiu concluir a solicitação. Tente novamente."
+      "errorFailed": "O ChatGPT não conseguiu concluir a solicitação. Tente novamente.",
+      "unavailable": "O login com o ChatGPT não está disponível nesta instalação.",
+      "errorDisconnectFirst": "Primeiro desconecte a conta atual do ChatGPT."
     },
     "modelCount": "modelos",
     "modelSingular": "modelo",

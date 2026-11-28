@@ -42,13 +42,20 @@ vi.mock('@/lib/server/ssrf-guard', () => ({
 vi.mock('@/lib/server/chatgpt-plan/availability', () => ({
   chatGPTPlanAvailability: () => ({ available: true }),
 }));
-vi.mock('@/lib/server/chatgpt-plan/model', () => ({
-  listChatGPTPlanModels: async () => [
+vi.mock('@/lib/server/chatgpt-plan/model', () => {
+  const listed = [
     { id: 'listed', name: 'Listed' },
     { id: 'other', name: 'Other' },
-  ],
-  chatGPTPlanLanguageModel: (id: string) => ({ modelId: id }),
-}));
+  ];
+  return {
+    listChatGPTPlanModels: async () => listed,
+    chatGPTPlanAccountModel: async (id: string) => {
+      const account = listed.find((model) => model.id === id);
+      if (!account) throw new Error(`unlisted: ${id}`);
+      return { languageModel: { modelId: id }, account };
+    },
+  };
+});
 
 const operator: ModelConfigLayer = {
   source: 'deployment',

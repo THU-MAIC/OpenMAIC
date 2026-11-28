@@ -1430,7 +1430,9 @@
       "errorDenied": "Đăng nhập đã bị hủy trong ChatGPT.",
       "errorAccountMismatch": "Thông tin đăng ký này gắn với một tài khoản ChatGPT khác. Hãy đăng nhập bằng tài khoản đó hoặc ngắt kết nối rồi chọn “Dùng tài khoản khác” trong phần cài đặt OpenMAIC.",
       "errorInvalidCallback": "Địa chỉ đó không thuộc phiên đăng nhập này. Hãy sao chép toàn bộ địa chỉ từ thẻ đã mở sau khi bạn chấp thuận.",
-      "errorFailed": "ChatGPT không thể hoàn tất yêu cầu. Hãy thử lại."
+      "errorFailed": "ChatGPT không thể hoàn tất yêu cầu. Hãy thử lại.",
+      "unavailable": "Không thể đăng nhập bằng ChatGPT trên bản cài đặt này.",
+      "errorDisconnectFirst": "Hãy ngắt kết nối tài khoản ChatGPT hiện tại trước."
     },
     "modelCount": "model",
     "modelSingular": "mô hình",

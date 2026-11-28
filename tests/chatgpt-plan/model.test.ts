@@ -37,6 +37,7 @@ vi.mock('@/lib/server/chatgpt-plan/session', () => ({
 }));
 
 import { NextRequest } from 'next/server';
+import en from '@/lib/i18n/locales/en-US.json';
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
 import { withRouteRetry } from '@/lib/server/generation/run/retry';
 import { runFailureText } from '@/lib/generation-run-client/failure-message';
@@ -423,7 +424,7 @@ describe('ChatGPT plan failures', () => {
     answer = () => json(403, { detail: { code: 'subscription_sharing_v2_user_not_eligible' } });
     const error = await failure();
     expect(error.statusCode).toBe(403);
-    expect(error.message).toBe('This ChatGPT account cannot use its plan in other apps.');
+    expect(error.message).toBe(en.settings.chatgptPlan.accountIneligible);
   });
 
   it('preserves the documented 403 for a route that does not admit plan usage', async () => {
@@ -475,7 +476,7 @@ describe('ChatGPT plan failures', () => {
   it('fails a stream that ends before the response completes', async () => {
     answer = () => sse(textEvents('partial').slice(0, 3));
     const error = await failure(0);
-    expect(error.message).toBe('ChatGPT ended the response before it was complete. Try again.');
+    expect(error.message).toBe(`${en.settings.chatgptPlan.errorFailed} (response ended early)`);
   });
 
   it('reports a connection that has to sign in again', async () => {
@@ -484,7 +485,7 @@ describe('ChatGPT plan failures', () => {
     expect(sent).toHaveLength(0);
     expect(error.statusCode).toBe(401);
     expect(error.isRetryable).toBe(false);
-    expect(error.message).toBe('The ChatGPT connection has expired. Sign in again in settings.');
+    expect(error.message).toBe(en.settings.chatgptPlan.reauthRequired);
   });
 });
 
@@ -617,7 +618,7 @@ describe('ChatGPT plan models', () => {
       providerActionRequired,
     );
     expect(missing).toMatchObject({
-      message: expect.stringContaining('unavailable for the connected account'),
+      message: en.settings.chatgptPlan.modelUnavailable,
       reason: 'model-unavailable',
       messageKey: 'settings.chatgptPlan.modelUnavailable',
     });

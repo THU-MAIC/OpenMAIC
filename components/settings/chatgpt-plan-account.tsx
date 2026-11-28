@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   CHATGPT_PLAN_API,
-  CHATGPT_PLAN_ERROR_KEYS,
+  chatGPTPlanFailureKey,
   CHATGPT_USAGE_SETTINGS_URL,
   type ChatGPTPlanModel,
   type ChatGPTPlanSignInStart,
@@ -55,7 +55,7 @@ export function ChatGPTPlanAccount({
 
   const failed = useCallback(
     (answer: { reason?: string; error?: string; messageKey?: string }) => {
-      const connectionKey = CHATGPT_PLAN_ERROR_KEYS[answer.reason ?? ''];
+      const connectionKey = chatGPTPlanFailureKey(answer.reason);
       const key = answer.messageKey ?? (connectionKey && `settings.chatgptPlan.${connectionKey}`);
       setError(
         key
@@ -105,7 +105,7 @@ export function ChatGPTPlanAccount({
   }, [loadStatus, syncModels]);
 
   const finishAttempt = useCallback(
-    async (outcome: ChatGPTPlanAttemptOutcome, cancelled = false) => {
+    async (outcome: ChatGPTPlanAttemptOutcome) => {
       if (outcome === 'pending') return;
       if (outcome === 'connected' || outcome === 'sharing-disabled') {
         await connected();
@@ -113,7 +113,8 @@ export function ChatGPTPlanAccount({
       }
       setPending(null);
       setAddress('');
-      if (!cancelled) failed({ reason: outcome });
+      // A cancelled attempt needs no message; one that ended first says how.
+      if (outcome !== 'cancelled') failed({ reason: outcome });
     },
     [connected, failed],
   );
@@ -155,7 +156,7 @@ export function ChatGPTPlanAccount({
     );
     setBusy(null);
     if (!answer.ok) return failed(answer);
-    await finishAttempt(answer.data.outcome, true);
+    await finishAttempt(answer.data.outcome);
   };
 
   const acceptNotice = async () => {

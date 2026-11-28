@@ -162,9 +162,20 @@ export type ChatGPTPlanCallback =
   | { params: URLSearchParams }
   | { address: string; attemptId?: string };
 
+/**
+ * How a sign-in that reached its attempt ended, with the language it started
+ * in for the page that reports it. A callback that matches no waiting attempt
+ * throws instead.
+ */
+export type ChatGPTPlanCallbackResult = Pick<PendingSignIn, 'locale'> &
+  (
+    | { ok: true; returnTo?: string; sharingDisabled?: true }
+    | { ok: false; error: ChatGPTPlanError }
+  );
+
 export async function completeChatGPTSignIn(
   callback: ChatGPTPlanCallback,
-): Promise<Pick<PendingSignIn, 'returnTo' | 'locale'> & { sharingDisabled?: true }> {
+): Promise<ChatGPTPlanCallbackResult> {
   assertAvailable();
   let params: URLSearchParams;
   let pasted: URL | undefined;
@@ -191,16 +202,18 @@ export async function completeChatGPTSignIn(
   if ((await attemptOutcome(pool, attemptId)) !== 'pending') {
     throw new ChatGPTPlanError('sign-in-expired');
   }
-  const outcome = await withTransaction(async (q) => {
+  return withTransaction(async (q): Promise<ChatGPTPlanCallbackResult> => {
     await lockTokens(q);
     const pending = await readPendingSignIn(q, attemptId);
     if (!pending) throw new ChatGPTPlanError('sign-in-expired');
+    const locale = pending.locale ? { locale: pending.locale } : {};
     try {
       const state = await finishSignIn(q, pending, params, pasted);
       await finishAttempt(q, attemptId, state);
       return {
+        ok: true as const,
+        ...locale,
         ...(pending.returnTo && { returnTo: pending.returnTo }),
-        ...(pending.locale && { locale: pending.locale }),
         ...(state === 'sharing-disabled' && { sharingDisabled: true as const }),
       };
     } catch (error) {
@@ -215,14 +228,11 @@ export async function completeChatGPTSignIn(
             ? error.code
             : 'sign-in-failed';
         await finishAttempt(q, attemptId, reason);
-        error.locale = pending.locale;
-        return error;
+        return { ok: false as const, ...locale, error };
       }
       throw error;
     }
   });
-  if (outcome instanceof ChatGPTPlanError) throw outcome;
-  return outcome;
 }
 
 async function finishSignIn(
@@ -322,7 +332,7 @@ export async function chatGPTSignInAttempt(
   if (!cancel) return attemptOutcome(pool, id);
   return withTransaction(async (q) => {
     await lockTokens(q);
-    await finishAttempt(q, id, 'sign-in-denied');
+    await finishAttempt(q, id, 'cancelled');
     return attemptOutcome(q, id);
   });
 }

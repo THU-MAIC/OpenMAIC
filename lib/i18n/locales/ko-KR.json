@@ -1430,7 +1430,9 @@
       "errorDenied": "ChatGPT에서 로그인이 취소되었습니다.",
       "errorAccountMismatch": "이 등록 정보는 다른 ChatGPT 계정에 연결되어 있습니다. 원래 계정으로 로그인하거나, 연결을 해제한 뒤 OpenMAIC 설정에서 ‘다른 계정 사용’을 선택하세요.",
       "errorInvalidCallback": "이 주소는 이 로그인에 속하지 않습니다. 승인 후 열린 탭에서 전체 주소를 복사하세요.",
-      "errorFailed": "ChatGPT가 요청을 완료하지 못했습니다. 다시 시도하세요."
+      "errorFailed": "ChatGPT가 요청을 완료하지 못했습니다. 다시 시도하세요.",
+      "unavailable": "이 설치에서는 ChatGPT 로그인을 사용할 수 없습니다.",
+      "errorDisconnectFirst": "먼저 현재 ChatGPT 계정의 연결을 해제하세요."
     },
     "modelCount": "개 모델",
     "modelSingular": "개 모델",
