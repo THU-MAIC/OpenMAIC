@@ -190,6 +190,11 @@ export interface CallLlmStreamFnOptions {
 export function createPartMapper(
   partial: AssistantMessage,
   push: (event: AssistantMessageEvent) => void,
+  /**
+   * Keep each reasoning item's provider metadata on its block, for a model
+   * whose next request carries the reasoning back (`preservesReasoning`).
+   */
+  { keepReasoningMetadata = false }: { keepReasoningMetadata?: boolean } = {},
 ) {
   // A single "active" content block (text or thinking). Switching delta type, a
   // tool call, an explicit reasoning-end, or finalize closes it — so interleaved
@@ -235,9 +240,9 @@ export function createPartMapper(
       (partial.content[active.index] as ThinkingContent).thinking = active.buf;
       push({ type: 'thinking_delta', contentIndex: active.index, delta, partial });
     } else if (part.type === 'reasoning-end') {
-      // Stateless Responses calls can finish a reasoning item with only its
+      // A stateless Responses call can finish a reasoning item with only its
       // encrypted payload. Keep the metadata even without a text delta.
-      const metadata = captureToolCallMetadata(part);
+      const metadata = keepReasoningMetadata ? captureToolCallMetadata(part) : undefined;
       if (metadata) {
         const block: ReasoningBlock =
           active?.kind === 'thinking'
@@ -310,7 +315,10 @@ async function pump(
 
   stream.push({ type: 'start', partial });
 
-  const mapper = createPartMapper(partial, (event) => stream.push(event));
+  const replaysReasoning = preservesReasoningForModel(opts.languageModel);
+  const mapper = createPartMapper(partial, (event) => stream.push(event), {
+    keepReasoningMetadata: replaysReasoning,
+  });
   let settled = false;
   let cleanupAbortListeners = () => {};
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -464,7 +472,7 @@ async function pump(
         system: context.systemPrompt,
         messages: [
           ...toModelMessages(context.messages, {
-            includeReasoning: preservesReasoningForModel(opts.languageModel),
+            includeReasoning: replaysReasoning,
             includeToolImages: opts.supportsToolImages,
             includeUserImages: opts.includeUserImages,
           }),
