@@ -209,7 +209,7 @@ export function ModelEditDialog({
                 if (!id.trim() || Number.isNaN(parsedContextWindow)) {
                   return;
                 }
-                void onSave(id.trim(), parsedContextWindow, supportsVision ? true : undefined);
+                void onSave(id.trim(), parsedContextWindow, supportsVision);
               }}
             >
               {t('settings.saveModel')}

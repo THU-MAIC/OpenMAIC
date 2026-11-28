@@ -446,12 +446,13 @@ describe('declared model vision', () => {
     expect(config.providers?.local.modelVision).toEqual({ m1: true });
   });
 
-  it('refuses conflicting vision declarations for the same model', () => {
-    expect(
-      issuesOf(
-        `providers:\n  local:\n    ${endpoint}    models:\n      - id: m1\n        vision: true\n    modelVision:\n      m1: false\n`,
-      ),
-    ).toContainEqual(expect.stringContaining('conflicting vision declaration'));
+  it('refuses conflicting vision declarations for the same model without leaking interpolated values', () => {
+    const issues = issuesOf(
+      `providers:\n  local:\n    ${endpoint}    models:\n      - id: \${MODEL_SECRET}\n        vision: true\n      - id: \${MODEL_SECRET}\n        vision: false\n`,
+      { MODEL_SECRET: 'super-secret-value' },
+    );
+    expect(issues).toContainEqual(expect.stringContaining('conflicting vision declaration'));
+    expect(issues.join('\n')).not.toContain('super-secret-value');
   });
 
   it('refuses modelVision for a model the provider does not serve', () => {

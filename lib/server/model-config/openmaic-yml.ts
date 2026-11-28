@@ -229,7 +229,7 @@ export const providerSchema = rawProviderSchema.transform((provider, ctx) => {
             ctx.addIssue({
               code: 'custom',
               path: ['models', i, 'vision'],
-              message: `conflicting vision declaration for model "${entry.id}"`,
+              message: 'conflicting vision declaration for this model',
             });
             return z.NEVER;
           }
