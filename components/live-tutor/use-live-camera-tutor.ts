@@ -6,6 +6,8 @@ import type {
   PracticeProblem,
   WhiteboardOp,
 } from '@/lib/live-tutor/types';
+import { getLiveClientTransport } from '@/lib/live-tutor/providers/gemini-live-client';
+import type { LiveClientTransport } from '@/lib/live-tutor/providers/types';
 import { sanitizeLiveCaption } from '@/lib/live-tutor/whiteboard-elements';
 
 interface UseLiveCameraTutorOptions {
@@ -112,6 +114,7 @@ export function useLiveCameraTutor({
   const lastSentSceneKeyRef = useRef('');
   const modelTurnActiveRef = useRef(false);
   const pendingLiveContextRef = useRef<string | null>(null);
+  const liveTransportRef = useRef<LiveClientTransport | null>(null);
   const stopSessionRef = useRef<() => void>(() => {});
 
   const buildLiveSceneContextText = (cur: {
@@ -134,26 +137,16 @@ export function useLiveCameraTutor({
       .join('\n');
 
   const sendLiveContextUpdate = useCallback((ws: WebSocket, contextText: string) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    const transport = liveTransportRef.current;
+    if (!transport || ws.readyState !== WebSocket.OPEN) return;
     lastSentSceneKeyRef.current = contextText;
     pendingLiveContextRef.current = null;
     try {
       ws.send(
-        JSON.stringify({
-          clientContent: {
-            turns: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: `[Classroom context updated — use this for future guidance]\n${contextText}`,
-                  },
-                ],
-              },
-            ],
-            turnComplete: false,
-          },
-        }),
+        transport.buildClientTurnMessage(
+          `[Classroom context updated — use this for future guidance]\n${contextText}`,
+          false,
+        ),
       );
     } catch {
       // ignore socket send race
@@ -381,6 +374,7 @@ export function useLiveCameraTutor({
     lastSentSceneKeyRef.current = '';
     modelTurnActiveRef.current = false;
     pendingLiveContextRef.current = null;
+    liveTransportRef.current = null;
     if (sessionAbortRef.current) {
       sessionAbortRef.current.abort();
       sessionAbortRef.current = null;
@@ -664,7 +658,10 @@ export function useLiveCameraTutor({
       audioStream = stream;
     }
 
-    if (sessionInfo.mode === 'turn-based') {
+    const clientTransport =
+      sessionInfo.mode === 'turn-based' ? null : getLiveClientTransport(sessionInfo.mode);
+
+    if (sessionInfo.mode === 'turn-based' || !clientTransport) {
       if (audioCtxRef.current) {
         void audioCtxRef.current.close().catch(() => {});
         audioCtxRef.current = null;
@@ -675,15 +672,50 @@ export function useLiveCameraTutor({
     }
 
     setTransportMode('gemini-live');
+    liveTransportRef.current = clientTransport;
     const ws = new WebSocket(sessionInfo.wsUrl);
     wsRef.current = ws;
+    let setupCompleted = false;
 
-    // Enforce a handshake timeout so a stalled socket never captures media indefinitely
+    // If the Live WebSocket fails or times out before setup completes, downgrade
+    // seamlessly to turn-based snapshot mode instead of trapping retries in Live mode.
+    const fallbackToTurnBased = () => {
+      if (isStale() || wsRef.current !== ws || setupCompleted) return;
+      if (setupTimeoutRef.current) {
+        clearTimeout(setupTimeoutRef.current);
+        setupTimeoutRef.current = null;
+      }
+      wsRef.current = null;
+      liveTransportRef.current = null;
+      try {
+        ws.close();
+      } catch {
+        // ignore
+      }
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+      if (mediaStreamRef.current) {
+        const audioTracks = [...mediaStreamRef.current.getAudioTracks()];
+        for (const t of audioTracks) {
+          // Detach before stopping so the unexpected-mic-disconnect listener ignores this release
+          mediaStreamRef.current.removeTrack(t);
+          t.stop();
+        }
+        if (mediaStreamRef.current.getTracks().length === 0) {
+          mediaStreamRef.current = null;
+        }
+      }
+      setMicLevel(0);
+      setErrorMessage(null);
+      setTransportMode('turn-based');
+      setStatus('live');
+    };
+
+    // Enforce a handshake timeout so a stalled socket falls back cleanly instead of hanging
     setupTimeoutRef.current = setTimeout(() => {
-      if (isStale() || wsRef.current !== ws) return;
-      stopSession();
-      setStatus('error');
-      setErrorMessage('Live tutor connection timed out. Please try again.');
+      fallbackToTurnBased();
     }, 15_000);
 
     ws.onopen = () => {
@@ -704,96 +736,7 @@ export function useLiveCameraTutor({
         'Whenever writing a step, key hint, or LaTeX formula on the whiteboard helps the student follow along, call write_whiteboard_step or write_whiteboard_formula (without surrounding $ delimiters). Whenever a visual sketch (labeled right triangle, angle arc, light rays, forces, coordinate axes, shapes, or arrows) helps explain the concept, call draw_whiteboard_diagram with a clean SVG (viewBox="0 0 600 340", white/light background, clear dark strokes and readable labels).',
       ].join('\n');
 
-      ws.send(
-        JSON.stringify({
-          setup: {
-            model: sessionInfo.model,
-            generationConfig: { responseModalities: ['AUDIO'] },
-            outputAudioTranscription: {},
-            inputAudioTranscription: {},
-            realtimeInputConfig: {
-              automaticActivityDetection: {
-                startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
-                prefixPaddingMs: 300,
-              },
-              activityHandling: 'START_OF_ACTIVITY_INTERRUPTS',
-            },
-            contextWindowCompression: {
-              triggerTokens: 16000,
-              slidingWindow: { targetTokens: 8000 },
-            },
-            tools: [
-              {
-                functionDeclarations: [
-                  {
-                    name: 'write_whiteboard_step',
-                    description:
-                      'Write one clear guiding step or section heading onto the shared student whiteboard.',
-                    parameters: {
-                      type: 'OBJECT',
-                      properties: {
-                        content: {
-                          type: 'STRING',
-                          description: 'Plain text step or heading to write on the whiteboard.',
-                        },
-                        isHeading: {
-                          type: 'BOOLEAN',
-                          description: 'True if this is a short problem/section heading.',
-                        },
-                      },
-                      required: ['content'],
-                    },
-                  },
-                  {
-                    name: 'write_whiteboard_formula',
-                    description:
-                      'Write one clean LaTeX math formula onto the shared student whiteboard (no surrounding $ delimiters).',
-                    parameters: {
-                      type: 'OBJECT',
-                      properties: {
-                        latex: {
-                          type: 'STRING',
-                          description: 'LaTeX expression without $ or $$ delimiters.',
-                        },
-                      },
-                      required: ['latex'],
-                    },
-                  },
-                  {
-                    name: 'draw_whiteboard_diagram',
-                    description:
-                      'Draw a labeled vector diagram (triangles, shapes, lines, arrows, light rays, coordinate graphs, free-body diagrams) onto the shared whiteboard as a clean self-contained SVG.',
-                    parameters: {
-                      type: 'OBJECT',
-                      properties: {
-                        svg: {
-                          type: 'STRING',
-                          description:
-                            'Self-contained <svg viewBox="0 0 600 340" xmlns="http://www.w3.org/2000/svg">...</svg> using crisp shapes, lines, arrows, and readable text labels (no scripts or external links).',
-                        },
-                        caption: {
-                          type: 'STRING',
-                          description: 'Optional short title shown above the diagram.',
-                        },
-                      },
-                      required: ['svg'],
-                    },
-                  },
-                  {
-                    name: 'clear_whiteboard',
-                    description: 'Clear the shared whiteboard before starting a fresh problem.',
-                    parameters: {
-                      type: 'OBJECT',
-                      properties: {},
-                    },
-                  },
-                ],
-              },
-            ],
-            systemInstruction: { parts: [{ text: sysLines }] },
-          },
-        }),
-      );
+      ws.send(clientTransport.buildSetupMessage(sessionInfo.model, sysLines));
     };
 
     ws.onmessage = async (event) => {
@@ -801,220 +744,139 @@ export function useLiveCameraTutor({
       try {
         const raw = typeof event.data === 'string' ? event.data : await event.data.text();
         if (isStale() || wsRef.current !== ws) return;
-        const msg = JSON.parse(raw) as Record<string, unknown>;
+        const events = clientTransport.parseIncomingMessage(raw);
 
-        if ('setupComplete' in msg) {
-          if (setupTimeoutRef.current) {
-            clearTimeout(setupTimeoutRef.current);
-            setupTimeoutRef.current = null;
-          }
-          setStatus('live');
-
-          // Start 1 fps notebook/slide JPEG frame loop
-          frameTimerRef.current = setInterval(() => {
-            if (
-              !wsRef.current ||
-              wsRef.current.readyState !== WebSocket.OPEN ||
-              camPausedRef.current
-            ) {
-              return;
+        for (const ev of events) {
+          if (ev.type === 'setupComplete') {
+            setupCompleted = true;
+            if (setupTimeoutRef.current) {
+              clearTimeout(setupTimeoutRef.current);
+              setupTimeoutRef.current = null;
             }
-            const dataUrl = captureFrameDataUrl();
-            if (!dataUrl) return;
-            const b64 = dataUrl.split(',')[1];
-            if (!b64) return;
-            wsRef.current.send(
-              JSON.stringify({
-                realtimeInput: { video: { mimeType: 'image/jpeg', data: b64 } },
-              }),
-            );
-          }, 1000);
+            setStatus('live');
 
-          // Start 16 kHz PCM16 microphone loop
-          const aCtx = audioCtxRef.current;
-          if (aCtx && audioStream && audioStream.getAudioTracks().length > 0) {
-            const source = aCtx.createMediaStreamSource(audioStream);
-            const processor = aCtx.createScriptProcessor(4096, 1, 1);
-            const silent = aCtx.createGain();
-            silent.gain.value = 0;
-
-            processor.onaudioprocess = (e) => {
+            // Start 1 fps notebook/slide JPEG frame loop
+            frameTimerRef.current = setInterval(() => {
               if (
                 !wsRef.current ||
                 wsRef.current.readyState !== WebSocket.OPEN ||
-                micMutedRef.current
+                camPausedRef.current
               ) {
-                setMicLevel(0);
                 return;
               }
-              const input = e.inputBuffer.getChannelData(0);
-              let sum = 0;
-              for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
-              const rms = Math.sqrt(sum / input.length);
-              setMicLevel(Math.min(100, Math.round(rms * 450)));
+              const dataUrl = captureFrameDataUrl();
+              if (!dataUrl) return;
+              const b64 = dataUrl.split(',')[1];
+              if (!b64) return;
+              wsRef.current.send(clientTransport.buildVideoFrameMessage(b64));
+            }, 1000);
 
-              const down = downsample(input, aCtx.sampleRate, 16000);
-              const pcmBytes = floatTo16BitPCM(down);
-              wsRef.current.send(
-                JSON.stringify({
-                  realtimeInput: {
-                    audio: { mimeType: 'audio/pcm;rate=16000', data: bytesToBase64(pcmBytes) },
-                  },
-                }),
-              );
-            };
-            source.connect(processor);
-            processor.connect(silent);
-            silent.connect(aCtx.destination);
-          }
+            // Start 16 kHz PCM16 microphone loop
+            const aCtx = audioCtxRef.current;
+            if (aCtx && audioStream && audioStream.getAudioTracks().length > 0) {
+              const source = aCtx.createMediaStreamSource(audioStream);
+              const processor = aCtx.createScriptProcessor(4096, 1, 1);
+              const silent = aCtx.createGain();
+              silent.gain.value = 0;
 
-          const curProps = latestPropsRef.current;
-          const initialContext = buildLiveSceneContextText(curProps);
-          lastSentSceneKeyRef.current = initialContext;
-          pendingLiveContextRef.current = null;
-          const curProb = curProps.problem?.statement;
-          const curLang = curProps.language;
-          const langSuffix = curLang ? ` Speak in locale "${curLang}".` : '';
-          const greetPrompt = curProb
-            ? `Greet the student warmly in one short sentence, invite them to start working on "${curProb}", and ask them to show their notebook to the camera when they are ready.${langSuffix}`
-            : `Greet the student warmly in one short sentence and ask them to show their notebook to the camera or tell you what question they would like help with.${langSuffix}`;
-          const initialTurnText = initialContext
-            ? `[Active classroom context]\n${initialContext}\n\n${greetPrompt}`
-            : greetPrompt;
+              processor.onaudioprocess = (e) => {
+                if (
+                  !wsRef.current ||
+                  wsRef.current.readyState !== WebSocket.OPEN ||
+                  micMutedRef.current
+                ) {
+                  setMicLevel(0);
+                  return;
+                }
+                const input = e.inputBuffer.getChannelData(0);
+                let sum = 0;
+                for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+                const rms = Math.sqrt(sum / input.length);
+                setMicLevel(Math.min(100, Math.round(rms * 450)));
 
-          modelTurnActiveRef.current = true;
-          ws.send(
-            JSON.stringify({
-              clientContent: {
-                turns: [{ role: 'user', parts: [{ text: initialTurnText }] }],
-                turnComplete: true,
-              },
-            }),
-          );
-          return;
-        }
-
-        // Handle Gemini Live whiteboard tool calls
-        const toolCall = msg.toolCall as
-          | {
-              functionCalls?: Array<{
-                id?: string;
-                name?: string;
-                args?: Record<string, unknown>;
-              }>;
-            }
-          | undefined;
-
-        if (toolCall?.functionCalls?.length) {
-          const ops: WhiteboardOp[] = [];
-          const responses: Array<Record<string, unknown>> = [];
-          for (const fc of toolCall.functionCalls) {
-            const args = fc.args ?? {};
-            if (fc.name === 'write_whiteboard_step' && typeof args.content === 'string') {
-              ops.push({
-                op: args.isHeading ? 'add_heading' : 'add_step',
-                content: args.content,
-              });
-            } else if (fc.name === 'write_whiteboard_formula' && typeof args.latex === 'string') {
-              ops.push({ op: 'add_formula', content: args.latex });
-            } else if (fc.name === 'draw_whiteboard_diagram' && typeof args.svg === 'string') {
-              ops.push({
-                op: 'add_diagram',
-                content: args.svg,
-                caption: typeof args.caption === 'string' ? args.caption : undefined,
-              });
-            } else if (fc.name === 'clear_whiteboard') {
-              ops.push({ op: 'clear' });
-            }
-            responses.push({
-              id: fc.id,
-              name: fc.name,
-              response: { result: 'ok' },
-            });
-          }
-          if (ops.length > 0) {
-            latestPropsRef.current.onWhiteboardOps?.(ops);
-          }
-          if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(
-              JSON.stringify({
-                toolResponse: { functionResponses: responses },
-              }),
-            );
-          }
-        }
-
-        const serverContent = msg.serverContent as
-          | {
-              interrupted?: boolean;
-              turnComplete?: boolean;
-              modelTurn?: {
-                parts?: Array<{
-                  text?: string;
-                  thought?: boolean;
-                  inlineData?: { mimeType?: string; data?: string };
-                }>;
+                const down = downsample(input, aCtx.sampleRate, 16000);
+                const pcmBytes = floatTo16BitPCM(down);
+                wsRef.current.send(clientTransport.buildAudioChunkMessage(bytesToBase64(pcmBytes)));
               };
-              outputTranscription?: { text?: string };
-              inputTranscription?: { text?: string };
+              source.connect(processor);
+              processor.connect(silent);
+              silent.connect(aCtx.destination);
             }
-          | undefined;
 
-        if (!serverContent) return;
+            const curProps = latestPropsRef.current;
+            const initialContext = buildLiveSceneContextText(curProps);
+            lastSentSceneKeyRef.current = initialContext;
+            pendingLiveContextRef.current = null;
+            const curProb = curProps.problem?.statement;
+            const curLang = curProps.language;
+            const langSuffix = curLang ? ` Speak in locale "${curLang}".` : '';
+            const greetPrompt = curProb
+              ? `Greet the student warmly in one short sentence, invite them to start working on "${curProb}", and ask them to show their notebook to the camera when they are ready.${langSuffix}`
+              : `Greet the student warmly in one short sentence and ask them to show their notebook to the camera or tell you what question they would like help with.${langSuffix}`;
+            const initialTurnText = initialContext
+              ? `[Active classroom context]\n${initialContext}\n\n${greetPrompt}`
+              : greetPrompt;
 
-        if (serverContent.interrupted) {
-          stopPlayback();
-          if (tutorBufRef.current) {
-            appendMessage('assistant', sanitizeLiveCaption(tutorBufRef.current));
-            tutorBufRef.current = '';
+            modelTurnActiveRef.current = true;
+            ws.send(clientTransport.buildClientTurnMessage(initialTurnText, true));
+            return;
           }
-        }
 
-        if (
-          !serverContent.turnComplete &&
-          !serverContent.interrupted &&
-          ((serverContent.modelTurn?.parts?.length ?? 0) > 0 ||
-            Boolean(serverContent.outputTranscription?.text))
-        ) {
-          modelTurnActiveRef.current = true;
-        }
-
-        for (const p of serverContent.modelTurn?.parts ?? []) {
-          if (p.inlineData?.mimeType?.startsWith('audio/pcm') && p.inlineData.data) {
-            playPcm24k(p.inlineData.data);
+          if (ev.type === 'toolCalls') {
+            if (ev.ops.length > 0) {
+              latestPropsRef.current.onWhiteboardOps?.(ev.ops);
+            }
+            if (wsRef.current?.readyState === WebSocket.OPEN) {
+              wsRef.current.send(clientTransport.buildToolResponseMessage(ev.rawResponses));
+            }
+            continue;
           }
-          if (p.text && !p.thought) {
-            tutorBufRef.current += p.text;
+
+          if (ev.type === 'interrupted') {
+            stopPlayback();
+            if (tutorBufRef.current) {
+              appendMessage('assistant', sanitizeLiveCaption(tutorBufRef.current));
+              tutorBufRef.current = '';
+            }
+            continue;
+          }
+
+          if (ev.type === 'audioChunk') {
+            modelTurnActiveRef.current = true;
+            playPcm24k(ev.base64Pcm24k);
+            continue;
+          }
+
+          if (ev.type === 'modelText' || ev.type === 'outputTranscript') {
+            modelTurnActiveRef.current = true;
+            tutorBufRef.current += ev.text;
             const cleaned = sanitizeLiveCaption(tutorBufRef.current);
             if (cleaned) setLiveCaption(cleaned);
+            continue;
           }
-        }
 
-        if (serverContent.outputTranscription?.text) {
-          tutorBufRef.current += serverContent.outputTranscription.text;
-          const cleaned = sanitizeLiveCaption(tutorBufRef.current);
-          if (cleaned) setLiveCaption(cleaned);
-        }
-        if (serverContent.inputTranscription?.text) {
-          userBufRef.current += serverContent.inputTranscription.text;
-          setLiveCaption(userBufRef.current.trim());
-        }
+          if (ev.type === 'inputTranscript') {
+            userBufRef.current += ev.text;
+            setLiveCaption(userBufRef.current.trim());
+            continue;
+          }
 
-        if (serverContent.turnComplete) {
-          modelTurnActiveRef.current = false;
-          if (userBufRef.current) {
-            appendMessage('user', userBufRef.current);
-            userBufRef.current = '';
-          }
-          if (tutorBufRef.current) {
-            appendMessage('assistant', sanitizeLiveCaption(tutorBufRef.current));
-            tutorBufRef.current = '';
-          }
-          if (pendingLiveContextRef.current && wsRef.current === ws) {
-            const latestContext = buildLiveSceneContextText(latestPropsRef.current);
-            pendingLiveContextRef.current = null;
-            if (latestContext && latestContext !== lastSentSceneKeyRef.current) {
-              sendLiveContextUpdate(ws, latestContext);
+          if (ev.type === 'turnComplete') {
+            modelTurnActiveRef.current = false;
+            if (userBufRef.current) {
+              appendMessage('user', userBufRef.current);
+              userBufRef.current = '';
+            }
+            if (tutorBufRef.current) {
+              appendMessage('assistant', sanitizeLiveCaption(tutorBufRef.current));
+              tutorBufRef.current = '';
+            }
+            if (pendingLiveContextRef.current && wsRef.current === ws) {
+              const latestContext = buildLiveSceneContextText(latestPropsRef.current);
+              pendingLiveContextRef.current = null;
+              if (latestContext && latestContext !== lastSentSceneKeyRef.current) {
+                sendLiveContextUpdate(ws, latestContext);
+              }
             }
           }
         }
@@ -1024,13 +886,17 @@ export function useLiveCameraTutor({
     };
 
     ws.onerror = () => {
-      if (isStale() || wsRef.current !== ws) return;
+      if (isStale() || wsRef.current !== ws || !setupCompleted) return;
       setStatus('error');
       setErrorMessage('Live tutor WebSocket error');
     };
 
     ws.onclose = () => {
       if (wsRef.current !== ws) return;
+      if (!setupCompleted) {
+        fallbackToTurnBased();
+        return;
+      }
       stopSession();
     };
   }, [
@@ -1061,18 +927,18 @@ export function useLiveCameraTutor({
 
       setErrorMessage(null);
 
-      if (transportMode === 'gemini-live' && wsRef.current?.readyState === WebSocket.OPEN) {
+      if (
+        transportMode === 'gemini-live' &&
+        wsRef.current?.readyState === WebSocket.OPEN &&
+        liveTransportRef.current
+      ) {
         if (playCtxRef.current?.state === 'suspended') {
           void playCtxRef.current.resume().catch(() => {});
         }
         if (dataUrl) {
           const b64 = dataUrl.split(',')[1];
           if (b64) {
-            wsRef.current.send(
-              JSON.stringify({
-                realtimeInput: { video: { mimeType: 'image/jpeg', data: b64 } },
-              }),
-            );
+            wsRef.current.send(liveTransportRef.current.buildVideoFrameMessage(b64));
           }
         }
         appendMessage('user', text);
@@ -1087,19 +953,15 @@ export function useLiveCameraTutor({
           pendingLiveContextRef.current = null;
         }
         modelTurnActiveRef.current = true;
-        wsRef.current.send(
-          JSON.stringify({
-            clientContent: {
-              turns: [{ role: 'user', parts: [{ text: outboundText }] }],
-              turnComplete: true,
-            },
-          }),
-        );
+        wsRef.current.send(liveTransportRef.current.buildClientTurnMessage(outboundText, true));
         return;
       }
 
       // Provider-neutral turn-based multimodal fallback (single-flight + abortable on teardown)
       if (turnBusyRef.current) return;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       const attemptId = sessionAttemptRef.current;
       const isStale = () => !mountedRef.current || sessionAttemptRef.current !== attemptId;
 
@@ -1212,7 +1074,7 @@ export function useLiveCameraTutor({
           cur.onWhiteboardOps?.(ops);
         }
 
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
+        if (wsRef.current?.readyState === WebSocket.OPEN && liveTransportRef.current) {
           lastSentSceneKeyRef.current = buildLiveSceneContextText({
             ...cur,
             problem: nextProblem,
@@ -1221,21 +1083,10 @@ export function useLiveCameraTutor({
           modelTurnActiveRef.current = true;
           const langSuffix = cur.language ? ` Speak in locale "${cur.language}".` : '';
           wsRef.current.send(
-            JSON.stringify({
-              clientContent: {
-                turns: [
-                  {
-                    role: 'user',
-                    parts: [
-                      {
-                        text: `New practice problem assigned: "${nextProblem.statement}". Briefly read the problem to the student and invite them to start step 1 in their notebook.${langSuffix}`,
-                      },
-                    ],
-                  },
-                ],
-                turnComplete: true,
-              },
-            }),
+            liveTransportRef.current.buildClientTurnMessage(
+              `New practice problem assigned: "${nextProblem.statement}". Briefly read the problem to the student and invite them to start step 1 in their notebook.${langSuffix}`,
+              true,
+            ),
           );
         }
       }

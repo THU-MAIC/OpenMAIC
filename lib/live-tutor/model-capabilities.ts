@@ -56,7 +56,7 @@ export function getCameraTutorCapabilities(
       providerName: null,
       modelId: null,
       supportsLiveStreaming: false,
-      supportsVision: true,
+      supportsVision: false,
     };
   }
 
@@ -69,7 +69,7 @@ export function getCameraTutorCapabilities(
       providerName: null,
       modelId: null,
       supportsLiveStreaming: false,
-      supportsVision: true,
+      supportsVision: false,
     };
   }
 

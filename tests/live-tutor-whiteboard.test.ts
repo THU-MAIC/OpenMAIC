@@ -239,4 +239,20 @@ describe('live-tutor model capabilities', () => {
     expect(caps.supportsLiveStreaming).toBe(false);
     expect(caps.supportsVision).toBe(true);
   });
+
+  it('reports unavailable vision and live streaming when the classroom slot is unassigned', () => {
+    const view = {
+      providers: [],
+      slots: [
+        {
+          slot: 'classroom',
+          effective: { status: 'unassigned' },
+        },
+      ],
+    } as unknown as ModelSettingsView;
+
+    const caps = getCameraTutorCapabilities(view);
+    expect(caps.supportsLiveStreaming).toBe(false);
+    expect(caps.supportsVision).toBe(false);
+  });
 });
