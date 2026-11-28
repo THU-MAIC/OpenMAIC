@@ -189,11 +189,21 @@ export interface ProviderConfig {
   alternateBaseUrls?: { label: string; url: string }[];
   requiresApiKey: boolean;
   /**
-   * The server builds this provider's models itself, from an account it signed
-   * in to rather than a key (`lib/server/model-config/server-adapters.ts`):
-   * `getModel` refuses it, and the settings show the adapter's own sign-in.
+   * The server signs in to an account for this provider and builds its models
+   * itself (`lib/server/model-config/server-adapters.ts`): `getModel` refuses
+   * it, and settings show the account's sign-in instead of a key and endpoint.
    */
-  serverAdapter?: true;
+  serverAdapter?: {
+    /** Where the account owner reviews the account's usage. */
+    usageUrl: string;
+  };
+  /** Settings mark the provider as a preview. */
+  preview?: true;
+  /**
+   * The provider keeps no state between requests, so a tool follow-up sends
+   * the earlier reasoning items back (`preservesReasoning`).
+   */
+  replaysReasoning?: true;
   icon?: string;
   models: ModelInfo[];
 }

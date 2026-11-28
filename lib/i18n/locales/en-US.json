@@ -71,7 +71,8 @@
     "materialFailed": "Failed",
     "materialRetry": "Retry",
     "materialMediaLabel": "Audio/video",
-    "materialUnavailable": "This material is no longer available. Remove it and attach the file again."
+    "materialUnavailable": "This material is no longer available. Remove it and attach the file again.",
+    "usingAccount": "Using {{provider}}"
   },
   "export": {
     "pptx": "Export PPTX",
@@ -1395,7 +1396,6 @@
       "requestUnsupported": "Your ChatGPT plan does not support this request. Change the request or select another model.",
       "requestTooLarge": "The request is too large. Try a shorter conversation or fewer attachments.",
       "modelUnavailable": "The selected model is unavailable. Refresh the model list in settings and choose an available model.",
-      "preview": "Preview",
       "differentAccount": "Use a different account",
       "forgetConfirm": "Next time you sign in, you can choose a different ChatGPT account or workspace.",
       "callbackSharingDisabled": "ChatGPT plan usage is off",
@@ -1418,7 +1418,6 @@
       "pasteSubmit": "Connect",
       "connectedAs": "Connected as {{email}}",
       "connected": "Connected",
-      "manageUsage": "Manage usage",
       "refreshModels": "Refresh models",
       "disconnect": "Disconnect",
       "disconnectConfirm": "OpenMAIC will stop using your ChatGPT plan until you reconnect.",
@@ -2127,7 +2126,9 @@
       "notConfigured": "Not configured",
       "notConfiguredHint": "Not configured yet — fill in credentials to enable it",
       "pending": "Pending setup",
-      "ready": "Ready"
+      "ready": "Ready",
+      "preview": "Preview",
+      "manageUsage": "Manage usage"
     },
     "models": "Models",
     "more": "More actions",

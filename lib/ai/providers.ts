@@ -51,6 +51,7 @@ import type {
 } from '@/lib/types/provider';
 import { applyModelMetadata, getCatalogThinkingCapability } from './model-metadata';
 import { findModelById, getCatalogAliasModelId } from './model-aliases';
+import { CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
 import {
   getDefaultThinkingConfig,
   getThinkingMode,
@@ -230,7 +231,9 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     type: 'openai',
     defaultBaseUrl: 'https://api.openai.com/v1',
     requiresApiKey: false,
-    serverAdapter: true,
+    serverAdapter: { usageUrl: CHATGPT_USAGE_SETTINGS_URL },
+    preview: true,
+    replaysReasoning: true,
     icon: '/logos/openai.svg',
     models: [],
   },
@@ -1659,7 +1662,7 @@ export interface ModelWithInfo {
  * two cannot drift apart again.
  */
 export function preservesReasoning(providerId: string, modelId: string): boolean {
-  if (providerId === 'chatgpt-plan') return true;
+  if (PROVIDERS[providerId as ProviderId]?.replaysReasoning) return true;
   if (providerId === 'kimi' && modelId === 'kimi-k3') return true;
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }

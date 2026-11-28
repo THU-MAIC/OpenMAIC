@@ -7,8 +7,7 @@ import { registryIdsFor } from '@/components/settings/service-display';
  * workspace's model configuration on the server; keys are written there and
  * never come back, and services the server configures are shown read-only.
  */
-import { useChatGPTPlanStatus } from '@/lib/chatgpt-plan/client';
-import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
+import { isServerAccount, useServerAccountConnection } from '@/lib/model-settings/server-accounts';
 import { useMemo, useState } from 'react';
 import {
   Box,
@@ -41,7 +40,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
+import { getProvider, MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
+import type { ProviderId } from '@/lib/types/provider';
 import type { SlotCapability } from '@/lib/config/model-slots';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
@@ -159,13 +159,12 @@ export function ModelServicesPanel({
       entry.provider && !entry.serviceId ? 0 : entry.id === PINNED_PROVIDER_ID ? 1 : 2;
     return capability === 'chat' ? [...list].sort((a, b) => rank(a) - rank(b)) : list;
   }, [view, capability]);
-  const planAccount = useChatGPTPlanStatus(
-    entries.some((item) => item.registryId === CHATGPT_PLAN_PROVIDER_ID),
-  );
+  const isConnected = useServerAccountConnection(entries.map((item) => item.registryId));
+  // A server account is set up once it is connected; there is no key to fill in.
+  const serverAccount = (item: ServiceEntry) =>
+    capability === 'chat' && isServerAccount(item.registryId);
   const configuredFor = (item: ServiceEntry) =>
-    capability === 'chat' && item.registryId === CHATGPT_PLAN_PROVIDER_ID
-      ? !!planAccount.status?.available && planAccount.status.state === 'connected'
-      : isEntryConfigured(item, capability);
+    serverAccount(item) ? isConnected(item.registryId) : isEntryConfigured(item, capability);
   const [selected, setSelected] = useState<Partial<Record<ServiceTab, string>>>({});
   const [showAddProvider, setShowAddProvider] = useState(false);
   const [deleting, setDeleting] = useState<ServiceEntry | null>(null);
@@ -208,16 +207,16 @@ export function ModelServicesPanel({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <p className="truncate text-sm font-medium">{name}</p>
-              {capability === 'chat' && entry.registryId === CHATGPT_PLAN_PROVIDER_ID && (
+              {capability === 'chat' && getProvider(entry.registryId as ProviderId)?.preview && (
                 <Badge variant="outline" className="text-muted-foreground">
-                  {t('settings.chatgptPlan.preview')}
+                  {t('settings.modelServices.preview')}
                 </Badge>
               )}
             </div>
             <p className="text-[11px] text-muted-foreground">
               {configured
                 ? t('settings.modelServices.configuredHint')
-                : settable && entry.registryId !== CHATGPT_PLAN_PROVIDER_ID
+                : settable && !serverAccount(entry)
                   ? t('settings.modelServices.notConfiguredHint')
                   : t('settings.modelServices.notConfigured')}
             </p>
@@ -324,9 +323,7 @@ export function ModelServicesPanel({
           {header()}
           {panelProps && (
             <div className="mt-4" key={`${tab}:${entry!.id}`}>
-              {tab === 'providers' && (
-                <ProviderConfigPanel {...panelProps} planAccount={planAccount} />
-              )}
+              {tab === 'providers' && <ProviderConfigPanel {...panelProps} />}
               {tab === 'image' && <ImageSettings {...panelProps} />}
               {tab === 'video' && <VideoSettings {...panelProps} />}
               {tab === 'tts' && <TTSSettings {...panelProps} />}

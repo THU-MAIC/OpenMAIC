@@ -36,7 +36,7 @@ import type { CatalogueModel } from '@/lib/config/provider-presets';
 import { formatContextWindow } from './utils';
 import { PROVIDER_SIGNUP_LINKS } from './provider-links';
 import { ChatGPTPlanAccount } from './chatgpt-plan-account';
-import type { PlanAccountState } from '@/lib/chatgpt-plan/client';
+import { useServerAccountConnection } from '@/lib/model-settings/server-accounts';
 import { ModelEditDialog } from './model-edit-dialog';
 import {
   ApiKeyField,
@@ -54,12 +54,7 @@ import { cn } from '@/lib/utils';
  * server lets a workspace set one, and its models. A service the server
  * configures is shown read-only.
  */
-export function ProviderConfigPanel({
-  view,
-  apply,
-  entry,
-  planAccount,
-}: ServicePanelProps & { planAccount?: PlanAccountState }) {
+export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
   const { t } = useI18n();
   const registry = PROVIDERS[entry.registryId as ProviderId];
   const provider = entry.provider;
@@ -79,8 +74,9 @@ export function ProviderConfigPanel({
     () => provider?.capabilities.chat?.models ?? entry.preset?.capabilities.chat?.models ?? [],
     [provider, entry.preset],
   );
-  const visibleModels =
-    registry?.serverAdapter && planAccount?.status?.state !== 'connected' ? [] : models;
+  const isConnected = useServerAccountConnection([entry.registryId]);
+  // A server account's models appear once the account is connected.
+  const visibleModels = registry?.serverAdapter && !isConnected(entry.registryId) ? [] : models;
   // A provider's own model list narrows (or names) what it serves.
   const pinned = !!provider?.models?.length;
   // Only the workspace's own endpoint may be changed, and only for chat services.
@@ -192,8 +188,8 @@ export function ProviderConfigPanel({
       {entry.state === 'server-only' && <ServerOnlyNotice noUserKeys={!view.allowUserKeys} />}
 
       {/* A provider the server signs in to shows its account instead. */}
-      {(editable || provider?.accountModelsUrl) && planAccount && registry?.serverAdapter && (
-        <ChatGPTPlanAccount save={editable ? save : undefined} account={planAccount} />
+      {(editable || provider?.accountModelsUrl) && registry?.serverAdapter && (
+        <ChatGPTPlanAccount save={editable ? save : undefined} />
       )}
 
       {/* The server's providers are the operator's: their key and endpoint

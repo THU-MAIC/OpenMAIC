@@ -71,7 +71,8 @@
     "materialFailed": "失敗",
     "materialRetry": "重試",
     "materialMediaLabel": "影音",
-    "materialUnavailable": "此素材已無法使用，請移除後重新加入檔案。"
+    "materialUnavailable": "此素材已無法使用，請移除後重新加入檔案。",
+    "usingAccount": "正在使用 {{provider}}"
   },
   "export": {
     "pptx": "匯出 PPTX",
@@ -1395,7 +1396,6 @@
       "requestUnsupported": "ChatGPT 方案不支援這項請求。請調整請求或選擇其他模型。",
       "requestTooLarge": "請求內容過大。請縮短對話或減少附件後重試。",
       "modelUnavailable": "所選模型目前無法使用。請至設定重新整理模型清單，再選擇模型。",
-      "preview": "預覽",
       "differentAccount": "使用其他帳號",
       "forgetConfirm": "下次登入時，你可以選擇其他 ChatGPT 帳號或工作區。",
       "callbackSharingDisabled": "未啟用 ChatGPT 方案用量",
@@ -1418,7 +1418,6 @@
       "pasteSubmit": "連線",
       "connectedAs": "已連線：{{email}}",
       "connected": "已連線",
-      "manageUsage": "管理用量",
       "refreshModels": "重新整理模型",
       "disconnect": "中斷連線",
       "disconnectConfirm": "中斷連線後，OpenMAIC 會停止使用你的 ChatGPT 方案，直到你重新連線。",
@@ -2127,7 +2126,9 @@
       "notConfigured": "未設定",
       "notConfiguredHint": "尚未設定，填寫憑證後即可使用",
       "pending": "待設定",
-      "ready": "已就緒"
+      "ready": "已就緒",
+      "preview": "預覽",
+      "manageUsage": "管理用量"
     },
     "models": "模型",
     "more": "更多操作",

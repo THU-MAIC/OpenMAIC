@@ -23,6 +23,24 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   }),
 }));
 
+// The account panel reads the shared ChatGPT status; a test can supply it.
+const planAccount = vi.hoisted(() => ({
+  current: undefined as
+    | undefined
+    | {
+        status: { available: boolean; state: string; noticeAcknowledged: boolean } | null;
+        statusFailed: boolean;
+        loadStatus: () => unknown;
+      },
+}));
+vi.mock('@/lib/chatgpt-plan/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/chatgpt-plan/client')>();
+  return {
+    ...actual,
+    useChatGPTPlanStatus: (offered: boolean) =>
+      planAccount.current ?? actual.useChatGPTPlanStatus(offered),
+  };
+});
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), warning: vi.fn() }),
 }));
@@ -100,6 +118,7 @@ function unmountAll() {
   for (const root of roots.splice(0)) act(() => root.unmount());
 }
 afterEach(() => {
+  planAccount.current = undefined;
   unmountAll();
   document.body.replaceChildren();
   vi.unstubAllGlobals();
@@ -244,14 +263,14 @@ describe('Model Services → provider changes', () => {
         { status: 429 },
       ),
     );
+    planAccount.current = {
+      status: { available: true, state: 'connected', noticeAcknowledged: true },
+      statusFailed: false,
+      loadStatus: vi.fn(),
+    };
     mount(
       createElement(ChatGPTPlanAccount, {
         save: vi.fn(),
-        account: {
-          status: { available: true, state: 'connected', noticeAcknowledged: true },
-          statusFailed: false,
-          loadStatus: vi.fn(),
-        },
       }),
     );
     click(byText('settings.chatgptPlan.refreshModels'));
@@ -291,7 +310,7 @@ describe('Model Services → provider changes', () => {
     await flush();
     expect(document.body.textContent).toContain('settings.chatgptPlan.signIn');
     expect(document.body.textContent).toContain('settings.chatgptPlan.signInHint');
-    expect(document.body.textContent).toContain('settings.chatgptPlan.preview');
+    expect(document.body.textContent).toContain('settings.modelServices.preview');
     expect(document.body.textContent).not.toContain('settings.addNewModel');
     const visibleLabels = [...document.querySelectorAll('label')].filter(
       (el) => !el.closest('[hidden]'),
@@ -390,10 +409,10 @@ describe('Model Services → provider changes', () => {
         state: 'sharing-disabled' as const,
         noticeAcknowledged: true,
       };
+      planAccount.current = { status, statusFailed: false, loadStatus: vi.fn(async () => status) };
       mount(
         createElement(ChatGPTPlanAccount, {
           save: vi.fn(),
-          account: { status, statusFailed: false, loadStatus: vi.fn(async () => status) },
         }),
       );
       vi.useFakeTimers();
@@ -435,14 +454,14 @@ describe('Model Services → provider changes', () => {
       'fetch',
       vi.fn(async () => Response.json({ success: false }, { status: 503 })),
     );
+    planAccount.current = {
+      status: { available: true, state: 'connected', noticeAcknowledged: false },
+      statusFailed: false,
+      loadStatus: vi.fn(),
+    };
     mount(
       createElement(ChatGPTPlanAccount, {
         save: vi.fn(),
-        account: {
-          status: { available: true, state: 'connected', noticeAcknowledged: false },
-          statusFailed: false,
-          loadStatus: vi.fn(),
-        },
       }),
     );
     click(byText('settings.chatgptPlan.noticeAccept'));
@@ -819,7 +838,7 @@ describe("the server's providers wherever chat models are offered", () => {
         });
         await flush();
         const active = next === 'connected';
-        expect(document.body.textContent?.includes('settings.chatgptPlan.usingPlan')).toBe(active);
+        expect(document.body.textContent?.includes('toolbar.usingAccount')).toBe(active);
         expect(
           [...document.querySelectorAll('[role="button"]')].some((el) =>
             el.textContent?.includes('Account model'),
@@ -832,7 +851,7 @@ describe("the server's providers wherever chat models are offered", () => {
         expect([...efforts].map((option) => option.value)).toEqual(active ? ['low', 'high'] : []);
         expect(modelSettingsClient.getState().view).toBe(view);
       }
-      expect(byText('settings.chatgptPlan.manageUsage', 'a').getAttribute('href')).toBe(
+      expect(byText('settings.modelServices.manageUsage', 'a').getAttribute('href')).toBe(
         'https://chatgpt.com/settings/usage',
       );
     } finally {

@@ -71,7 +71,8 @@
     "materialFailed": "Thất bại",
     "materialRetry": "Thử lại",
     "materialMediaLabel": "Âm thanh/video",
-    "materialUnavailable": "Tài liệu này không còn khả dụng. Hãy xóa và đính kèm lại tệp."
+    "materialUnavailable": "Tài liệu này không còn khả dụng. Hãy xóa và đính kèm lại tệp.",
+    "usingAccount": "Đang dùng {{provider}}"
   },
   "export": {
     "pptx": "Xuất PPTX",
@@ -1395,7 +1396,6 @@
       "requestUnsupported": "Gói ChatGPT của bạn không hỗ trợ yêu cầu này. Hãy sửa yêu cầu hoặc chọn mô hình khác.",
       "requestTooLarge": "Yêu cầu quá lớn. Hãy rút ngắn cuộc trò chuyện hoặc giảm số tệp đính kèm.",
       "modelUnavailable": "Mô hình đã chọn hiện không khả dụng. Hãy làm mới danh sách trong phần cài đặt và chọn một mô hình khả dụng.",
-      "preview": "Bản xem trước",
       "differentAccount": "Dùng tài khoản khác",
       "forgetConfirm": "Lần đăng nhập tới, bạn có thể chọn tài khoản hoặc không gian làm việc ChatGPT khác.",
       "callbackSharingDisabled": "Chưa bật quyền sử dụng gói ChatGPT",
@@ -1418,7 +1418,6 @@
       "pasteSubmit": "Kết nối",
       "connectedAs": "Đã kết nối với {{email}}",
       "connected": "Đã kết nối",
-      "manageUsage": "Quản lý mức sử dụng",
       "refreshModels": "Làm mới mô hình",
       "disconnect": "Ngắt kết nối",
       "disconnectConfirm": "OpenMAIC sẽ ngừng dùng gói ChatGPT của bạn cho đến khi bạn kết nối lại.",
@@ -2127,7 +2126,9 @@
       "notConfigured": "Chưa cấu hình",
       "notConfiguredHint": "Chưa cấu hình — hãy nhập thông tin xác thực để bật",
       "pending": "Chờ cấu hình",
-      "ready": "Sẵn sàng"
+      "ready": "Sẵn sàng",
+      "preview": "Bản xem trước",
+      "manageUsage": "Quản lý mức sử dụng"
     },
     "models": "Các model",
     "more": "Thao tác khác",

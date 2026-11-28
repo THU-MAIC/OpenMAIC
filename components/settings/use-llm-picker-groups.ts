@@ -4,8 +4,7 @@
 // 「工作区可用的语言模型服务 + 套餐组置顶 + 组内套餐推荐序」逻辑。服务与模型
 // 来自服务端的模型设置视图（/api/model-config），浏览器不保存任何 provider。
 
-import { useChatGPTPlanStatus } from '@/lib/chatgpt-plan/client';
-import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
+import { isServerAccount, useServerAccountConnection } from '@/lib/model-settings/server-accounts';
 import type { ProviderView } from '@/lib/model-settings/client';
 import { useMemo } from 'react';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
@@ -65,18 +64,19 @@ export function llmPickerGroups(
     .map(({ group: { planRank: _planRank, ...group } }) => group);
 }
 
-function isAccountProvider(provider: ProviderView) {
-  return (provider.capabilities.chat?.registryId ?? provider.preset) === CHATGPT_PLAN_PROVIDER_ID;
-}
+const registryOf = (provider: ProviderView) =>
+  provider.capabilities.chat?.registryId ?? provider.preset;
 
-/** Keep saved assignments, but only offer models the connected account can serve. */
+/** Keep saved assignments, but offer a server account's models only while it is connected. */
 export function useChatPickerProviders(view: ModelSettingsView | null) {
   const providers = useMemo(() => (view ? providersFor(view, 'chat') : []), [view]);
-  const { status } = useChatGPTPlanStatus(providers.some(isAccountProvider));
-  const connected = status?.available && status.state === 'connected';
+  const isConnected = useServerAccountConnection(providers.map(registryOf));
   return useMemo(
-    () => (connected ? providers : providers.filter((p) => !isAccountProvider(p))),
-    [connected, providers],
+    () =>
+      providers.filter(
+        (provider) => !isServerAccount(registryOf(provider)) || isConnected(registryOf(provider)),
+      ),
+    [isConnected, providers],
   );
 }
 

@@ -71,7 +71,8 @@
     "materialFailed": "Fehlgeschlagen",
     "materialRetry": "Erneut versuchen",
     "materialMediaLabel": "Audio/Video",
-    "materialUnavailable": "Dieses Material ist nicht mehr verfügbar. Entferne es und hänge die Datei erneut an."
+    "materialUnavailable": "Dieses Material ist nicht mehr verfügbar. Entferne es und hänge die Datei erneut an.",
+    "usingAccount": "Mit {{provider}}"
   },
   "export": {
     "pptx": "PPTX exportieren",
@@ -1395,7 +1396,6 @@
       "requestUnsupported": "Dein ChatGPT-Abo unterstützt diese Anfrage nicht. Ändere die Anfrage oder wähle ein anderes Modell.",
       "requestTooLarge": "Die Anfrage ist zu groß. Kürze die Unterhaltung oder entferne einige Anhänge.",
       "modelUnavailable": "Das gewählte Modell ist nicht verfügbar. Aktualisiere die Modellliste in den Einstellungen und wähle ein verfügbares Modell.",
-      "preview": "Vorschau",
       "differentAccount": "Anderes Konto verwenden",
       "forgetConfirm": "Bei der nächsten Anmeldung kannst du ein anderes ChatGPT-Konto oder einen anderen Arbeitsbereich auswählen.",
       "callbackSharingDisabled": "Die Nutzung des ChatGPT-Tarifs ist deaktiviert",
@@ -1418,7 +1418,6 @@
       "pasteSubmit": "Verbinden",
       "connectedAs": "Verbunden als {{email}}",
       "connected": "Verbunden",
-      "manageUsage": "Nutzung verwalten",
       "refreshModels": "Modelle aktualisieren",
       "disconnect": "Trennen",
       "disconnectConfirm": "Bis zur nächsten Verbindung nutzt OpenMAIC dein ChatGPT-Abo nicht mehr.",
@@ -2127,7 +2126,9 @@
       "notConfigured": "Nicht konfiguriert",
       "notConfiguredHint": "Noch nicht konfiguriert — Zugangsdaten eintragen, um ihn zu nutzen",
       "pending": "Einrichtung offen",
-      "ready": "Bereit"
+      "ready": "Bereit",
+      "preview": "Vorschau",
+      "manageUsage": "Nutzung verwalten"
     },
     "models": "Modelle",
     "more": "Weitere Aktionen",

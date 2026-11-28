@@ -1,6 +1,6 @@
 'use client';
 import { useChatPickerProviders } from '../use-llm-picker-groups';
-import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
+import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { registryIdsFor, registryInfoFor } from '@/components/settings/service-display';
 
 import { useState } from 'react';
@@ -483,9 +483,11 @@ export function SlotPicker({
                     </Row>
                   );
                 })}
-                {chat && models.length === 0 && provider.preset !== CHATGPT_PLAN_PROVIDER_ID && (
-                  <TypedModel providerId={provider.id} onUse={pick} disabled={!!busy} t={t} />
-                )}
+                {chat &&
+                  models.length === 0 &&
+                  !isServerAccount(provider.capabilities.chat?.registryId ?? provider.preset) && (
+                    <TypedModel providerId={provider.id} onUse={pick} disabled={!!busy} t={t} />
+                  )}
               </div>
             );
           })}

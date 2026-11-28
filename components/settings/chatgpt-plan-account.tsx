@@ -28,7 +28,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 
 import type { ProviderFields } from './server-settings';
 
-import { callChatGPTPlan, type PlanAccountState } from '@/lib/chatgpt-plan/client';
+import { callChatGPTPlan, useChatGPTPlanStatus } from '@/lib/chatgpt-plan/client';
 import { modelSettingsClient } from '@/lib/model-settings/client';
 
 /**
@@ -38,12 +38,11 @@ import { modelSettingsClient } from '@/lib/model-settings/client';
  */
 export function ChatGPTPlanAccount({
   save,
-  account: { status, statusFailed, loadStatus },
 }: {
-  account: PlanAccountState;
   save?: (fields: ProviderFields) => Promise<unknown>;
 }) {
   const { t } = useI18n();
+  const { status, statusFailed, loadStatus } = useChatGPTPlanStatus(true);
   const [pending, setPending] = useState<ChatGPTPlanSignInStart | null>(null);
   const [pasting, setPasting] = useState(false);
   const [address, setAddress] = useState('');
@@ -253,7 +252,7 @@ export function ChatGPTPlanAccount({
   const usageLink = (
     <Button variant="outline" size="sm" asChild>
       <a href={CHATGPT_USAGE_SETTINGS_URL} target="_blank" rel="noopener noreferrer">
-        {t('settings.chatgptPlan.manageUsage')}
+        {t('settings.modelServices.manageUsage')}
         <ExternalLink className="size-3.5" aria-hidden="true" />
       </a>
     </Button>

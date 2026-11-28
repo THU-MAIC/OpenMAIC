@@ -71,7 +71,8 @@
     "materialFailed": "فشل",
     "materialRetry": "إعادة المحاولة",
     "materialMediaLabel": "صوت/فيديو",
-    "materialUnavailable": "لم تعد هذه المادة متاحة. أزلها ثم أرفق الملف مرة أخرى."
+    "materialUnavailable": "لم تعد هذه المادة متاحة. أزلها ثم أرفق الملف مرة أخرى.",
+    "usingAccount": "باستخدام {{provider}}"
   },
   "export": {
     "pptx": "تصدير PPTX",
@@ -1395,7 +1396,6 @@
       "requestUnsupported": "لا تدعم خطة ChatGPT هذا الطلب. عدّل الطلب أو اختر نموذجًا آخر.",
       "requestTooLarge": "الطلب كبير جدًا. اختصر المحادثة أو قلّل عدد المرفقات.",
       "modelUnavailable": "النموذج المحدد غير متاح. حدّث قائمة النماذج في الإعدادات واختر نموذجًا متاحًا.",
-      "preview": "معاينة",
       "differentAccount": "استخدام حساب آخر",
       "forgetConfirm": "يمكنك اختيار حساب ChatGPT أو مساحة عمل أخرى عند تسجيل الدخول في المرة القادمة.",
       "callbackSharingDisabled": "استخدام خطة ChatGPT غير مفعّل",
@@ -1418,7 +1418,6 @@
       "pasteSubmit": "اتصال",
       "connectedAs": "متصل باسم {{email}}",
       "connected": "متصل",
-      "manageUsage": "إدارة الاستخدام",
       "refreshModels": "تحديث النماذج",
       "disconnect": "قطع الاتصال",
       "disconnectConfirm": "سيتوقف OpenMAIC عن استخدام خطة ChatGPT إلى أن تعيد الاتصال.",
@@ -2127,7 +2126,9 @@
       "notConfigured": "غير مهيّأ",
       "notConfiguredHint": "غير مهيّأ بعد — أدخل بيانات الاعتماد لتمكينه",
       "pending": "بحاجة إلى إعداد",
-      "ready": "جاهز"
+      "ready": "جاهز",
+      "preview": "معاينة",
+      "manageUsage": "إدارة الاستخدام"
     },
     "models": "النماذج",
     "more": "إجراءات إضافية",

@@ -9,7 +9,7 @@ import { CLAUDE_WEB_SEARCH_DEFAULT_MODEL } from '@/lib/web-search/constants';
 import type { ModelConfigFile } from './openmaic-yml';
 
 function usesServerAccount(registryId?: string): boolean {
-  return !!registryId && getProvider(registryId as ProviderId)?.serverAdapter === true;
+  return !!registryId && getProvider(registryId as ProviderId)?.serverAdapter !== undefined;
 }
 
 /** Whether this provider uses a key, an SDK credential chain, or a server's signed-in account. */

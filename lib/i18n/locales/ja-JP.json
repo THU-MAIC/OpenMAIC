@@ -71,7 +71,8 @@
     "materialFailed": "失敗",
     "materialRetry": "再試行",
     "materialMediaLabel": "音声/動画",
-    "materialUnavailable": "この資料は利用できなくなりました。削除してからファイルを追加し直してください。"
+    "materialUnavailable": "この資料は利用できなくなりました。削除してからファイルを追加し直してください。",
+    "usingAccount": "{{provider}} を使用中"
   },
   "export": {
     "pptx": "PPTXエクスポート",
@@ -1395,7 +1396,6 @@
       "requestUnsupported": "このリクエストは ChatGPT プランに対応していません。内容を変更するか、別のモデルを選んでください。",
       "requestTooLarge": "リクエストが大きすぎます。会話を短くするか、添付ファイルを減らしてください。",
       "modelUnavailable": "選択したモデルは利用できません。設定でモデル一覧を更新し、利用可能なモデルを選んでください。",
-      "preview": "プレビュー",
       "differentAccount": "別のアカウントを使用",
       "forgetConfirm": "次回のサインイン時に、別の ChatGPT アカウントやワークスペースを選べます。",
       "callbackSharingDisabled": "ChatGPT プランの使用が許可されていません",
@@ -1418,7 +1418,6 @@
       "pasteSubmit": "接続",
       "connectedAs": "{{email}} として接続済み",
       "connected": "接続済み",
-      "manageUsage": "利用状況を管理",
       "refreshModels": "モデルを更新",
       "disconnect": "接続を解除",
       "disconnectConfirm": "再接続するまで、OpenMAIC は ChatGPT プランを使用しません。",
@@ -2127,7 +2126,9 @@
       "notConfigured": "未設定",
       "notConfiguredHint": "未設定です。認証情報を入力すると利用できます",
       "pending": "未設定",
-      "ready": "準備完了"
+      "ready": "準備完了",
+      "preview": "プレビュー",
+      "manageUsage": "利用状況を管理"
     },
     "models": "モデル",
     "more": "その他の操作",

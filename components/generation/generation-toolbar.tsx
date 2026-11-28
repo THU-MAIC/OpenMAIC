@@ -50,7 +50,8 @@ import {
   type CourseMaterialMessage,
 } from '@/lib/generation-run-client/use-course-materials';
 import { ModelPicker } from '@/components/settings/model-picker';
-import { CHATGPT_PLAN_PROVIDER_ID, CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
+import { getProvider } from '@/lib/ai/providers';
+import type { ProviderId } from '@/lib/types/provider';
 import { useLLMPickerGroups } from '@/components/settings/use-llm-picker-groups';
 
 import {
@@ -118,6 +119,10 @@ export function GenerationToolbar({
   const view = useModelSettingsView();
   const llmSlot = view ? findSlot(view, 'llm') : undefined;
   const llm = effectiveTarget(view, 'llm');
+  // A course model on a server account shows where its usage is reviewed.
+  const accountUsageUrl = llm
+    ? getProvider(llm.registryId as ProviderId)?.serverAdapter?.usageUrl
+    : undefined;
   const providerId = llm?.providerId ?? '';
   const modelId = llm?.modelId ?? '';
   const llmPickerGroups = useLLMPickerGroups(view);
@@ -455,19 +460,19 @@ export function GenerationToolbar({
         )
       )}
 
-      {llm?.registryId === CHATGPT_PLAN_PROVIDER_ID &&
+      {accountUsageUrl &&
         llmPickerGroups.some(
           (group) => group.id === providerId && group.models.some((model) => model.id === modelId),
         ) && (
           <span className="inline-flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-            {t('settings.chatgptPlan.usingPlan')}
+            {t('toolbar.usingAccount', { provider: currentProviderName })}
             <a
-              href={CHATGPT_USAGE_SETTINGS_URL}
+              href={accountUsageUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="underline underline-offset-2"
             >
-              {t('settings.chatgptPlan.manageUsage')}
+              {t('settings.modelServices.manageUsage')}
             </a>
           </span>
         )}
