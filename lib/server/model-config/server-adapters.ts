@@ -6,7 +6,7 @@
  */
 import type { LanguageModel } from 'ai';
 
-import { markPublicProviderFailure } from '@/lib/server/llm-error-response';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import { chatGPTPlanAvailability } from '@/lib/server/chatgpt-plan/availability';
 import type { ResolvedModel } from '@/lib/server/resolve-model';
 import type { ThinkingConfig } from '@/lib/types/provider';
@@ -65,18 +65,16 @@ export async function serverAdapterModel(
   },
 ): Promise<ResolvedModel> {
   const problem = adapter.problem();
-  if (problem) throw markPublicProviderFailure(new Error(problem), 403, 'unavailable');
+  if (problem)
+    throw new ProviderActionRequiredError(problem, { statusCode: 403, reason: 'unavailable' });
   const { registryId, modelId, thinkingConfig, contextWindow } = target;
   const listed = (await adapter.listModels()).find((model) => model.id === modelId);
-  if (!listed)
-    throw markPublicProviderFailure(
-      new Error(
-        'The selected model is unavailable for the connected account. Refresh the model list in settings.',
-      ),
-      400,
-      'model-unavailable',
-      adapter.modelUnavailableKey,
+  if (!listed) {
+    throw new ProviderActionRequiredError(
+      'The selected model is unavailable for the connected account. Refresh the model list in settings.',
+      { statusCode: 400, reason: 'model-unavailable', messageKey: adapter.modelUnavailableKey },
     );
+  }
   return {
     model: await adapter.languageModel(listed),
     modelInfo: accountModelInfo(listed, contextWindow),

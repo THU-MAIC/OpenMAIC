@@ -58,8 +58,7 @@ vi.mock('@/lib/server/chatgpt-plan/availability', () => ({
 import { CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
 import { ChatGPTPlanError } from '@/lib/server/chatgpt-plan/errors';
 import { chatGPTPlanLanguageModel, listChatGPTPlanModels } from '@/lib/server/chatgpt-plan/model';
-import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
-import { publicProviderFailure } from '@/lib/server/llm-error-response';
+import { isUpstreamQuotaExhausted, providerActionRequired } from '@/lib/server/llm-error-response';
 
 const sse = (events: Record<string, unknown>[], headers: Record<string, string> = {}) =>
   new Response(
@@ -414,7 +413,7 @@ describe('ChatGPT plan failures', () => {
     expect(APICallError.isInstance(error)).toBe(true);
     expect(error.statusCode).toBe(429);
     expect(error.isRetryable).toBe(false);
-    expect(error.cause).toBeInstanceOf(ProviderQuotaExhaustedError);
+    expect(isUpstreamQuotaExhausted(error)).toBe(true);
     expect(error.message).toContain(CHATGPT_USAGE_SETTINGS_URL);
     expect(error.message).toContain('req_123');
     expect(error.message).not.toContain('echo of the prompt');
@@ -453,7 +452,7 @@ describe('ChatGPT plan failures', () => {
       ]);
     const error = await failure(0);
     expect(error.statusCode).toBe(429);
-    expect(error.cause).toBeInstanceOf(ProviderQuotaExhaustedError);
+    expect(isUpstreamQuotaExhausted(error)).toBe(true);
   });
 
   it('rejects incomplete output and gives actionable size errors', async () => {
@@ -615,7 +614,7 @@ describe('ChatGPT plan models', () => {
     const result = await resolveEvalModel('EVAL_PLAN_TEST_MODEL', 'chatgpt-plan:plan-model');
     expect((await generateText({ model: result.model, prompt: 'Hello' })).text).toBe('Eval result');
     const missing = await resolveEvalModel('EVAL_PLAN_TEST_MODEL', 'chatgpt-plan:hidden').catch(
-      publicProviderFailure,
+      providerActionRequired,
     );
     expect(missing).toMatchObject({
       message: expect.stringContaining('unavailable for the connected account'),

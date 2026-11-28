@@ -8,7 +8,7 @@ import {
   CHATGPT_USAGE_SETTINGS_URL,
   type ChatGPTPlanMessageKey,
 } from '@/lib/chatgpt-plan/shared';
-import { markPublicProviderFailure } from '@/lib/server/llm-error-response';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 
 /**
@@ -83,36 +83,38 @@ export function connectionErrorStatus(error: ChatGPTPlanError): number {
   return CONNECTION_STATUS[error.code];
 }
 
-function markPlanFailure(
-  error: APICallError,
-  status: number,
+/** The cause that lets routes and runs show a failure's fixed message, or its translation. */
+function actionRequired(
+  message: string,
+  statusCode: number,
   reason: string | undefined,
-  key?: ChatGPTPlanMessageKey,
-): APICallError {
-  return markPublicProviderFailure(
-    error,
-    status,
-    reason,
-    key ? `settings.chatgptPlan.${key}` : undefined,
+  key: ChatGPTPlanMessageKey | undefined,
+  cause?: unknown,
+): ProviderActionRequiredError {
+  return new ProviderActionRequiredError(
+    message,
+    { statusCode, reason, messageKey: key ? `settings.chatgptPlan.${key}` : undefined },
+    cause === undefined ? undefined : { cause },
   );
 }
 
 /** A connection failure met while sending a model request. */
 export function connectionCallError(error: ChatGPTPlanError, url: string): APICallError {
-  const callError = new APICallError({
+  const statusCode = CONNECTION_STATUS[error.code];
+  return new APICallError({
     message: error.message,
     url,
     requestBodyValues: {},
-    statusCode: CONNECTION_STATUS[error.code],
+    statusCode,
     isRetryable: error.code === 'upstream',
-    cause: error,
+    cause: actionRequired(
+      error.message,
+      statusCode,
+      error.code,
+      CHATGPT_PLAN_ERROR_KEYS[error.code],
+      error,
+    ),
   });
-  return markPlanFailure(
-    callError,
-    CONNECTION_STATUS[error.code],
-    error.code,
-    CHATGPT_PLAN_ERROR_KEYS[error.code],
-  );
 }
 
 /** What an inference endpoint reported, read from its body or stream frame. */
@@ -265,23 +267,24 @@ export function planCallError(
   if (failure.requestId && SAFE_TOKEN.test(failure.requestId)) {
     message += ` Request ID: ${failure.requestId}.`;
   }
-  const callError = new APICallError({
+  return new APICallError({
     message,
     url: request.url,
     requestBodyValues: request.requestBodyValues ?? {},
     statusCode: rule.status,
     isRetryable: rule.retryable,
     data: { code: failure.code },
-    ...(rule.quota
-      ? { cause: new ProviderQuotaExhaustedError(CHATGPT_PLAN_PROVIDER_ID, rule.message) }
-      : {}),
+    cause: actionRequired(
+      message,
+      rule.status,
+      plan && SAFE_TOKEN.test(failure.code ?? '') ? failure.code : undefined,
+      rule.messageKey,
+      // An exhausted usage limit is also a quota refusal for the shared classification.
+      rule.quota
+        ? new ProviderQuotaExhaustedError(CHATGPT_PLAN_PROVIDER_ID, rule.message)
+        : undefined,
+    ),
   });
-  return markPlanFailure(
-    callError,
-    rule.status,
-    plan && SAFE_TOKEN.test(failure.code ?? '') ? failure.code : undefined,
-    rule.messageKey,
-  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

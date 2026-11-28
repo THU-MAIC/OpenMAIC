@@ -3,7 +3,7 @@ import { convertToLlm, type AgentTool } from '@earendil-works/pi-agent-core';
 import type { LanguageModel } from 'ai';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
-import { publicProviderFailure } from '@/lib/server/llm-error-response';
+import { providerActionRequired } from '@/lib/server/llm-error-response';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { AgentTurnSummary, WhiteboardActionRecord } from '@/lib/orchestration/types';
 import type { StatelessChatRequest, StatelessEvent } from '@/lib/types/chat';
@@ -143,7 +143,7 @@ export async function runPiDirectorLoop(opts: {
     includeUserImages: opts.childRuntimeMode === 'native' && opts.supportsToolImages === true,
     abortSignal: signal,
     onError: (error) => {
-      directorError = publicProviderFailure(error) ? error : undefined;
+      directorError = providerActionRequired(error) ? error : undefined;
     },
   });
   const compactionRuntime = createDirectorCompactionRuntime({
@@ -171,7 +171,7 @@ export async function runPiDirectorLoop(opts: {
           {
             ...options,
             onError: (error) => {
-              if (publicProviderFailure(error)) childProviderError ??= error;
+              if (providerActionRequired(error)) childProviderError ??= error;
             },
           },
           agent,

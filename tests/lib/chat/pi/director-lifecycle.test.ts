@@ -11,7 +11,7 @@ vi.mock('@/lib/web-search', async (original) => ({
 }));
 import { runChildFailureEval } from '@/eval/orchestration/child-failure';
 import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
-import { markPublicProviderFailure } from '@/lib/server/llm-error-response';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import {
   buildChildActionTools,
   createPiWhiteboardRuntimeState,
@@ -142,12 +142,13 @@ function done(events: StatelessEvent[]) {
 }
 
 it('streams the public recovery reason when the first director request is refused', async () => {
-  const error = markPublicProviderFailure(
-    new Error('Reconnect in settings'),
-    401,
-    'reauth-required',
-    'settings.chatgptPlan.reauthRequired',
-  );
+  const error = new Error('Reconnect in settings', {
+    cause: new ProviderActionRequiredError('Reconnect in settings', {
+      statusCode: 401,
+      reason: 'reauth-required',
+      messageKey: 'settings.chatgptPlan.reauthRequired',
+    }),
+  });
   mocks.streamLLM.mockImplementation(() => result([{ type: 'error', error }]));
   const events: StatelessEvent[] = [];
   await runRoute(events);
@@ -242,12 +243,13 @@ describe('Pi Director completion and request cancellation', () => {
     'surfaces a %s teaching provider refusal and stops the turn (partial answer: %s)',
     async (mode, partial) => {
       let turn = 0;
-      const error = markPublicProviderFailure(
-        new Error('Reconnect in settings'),
-        401,
-        'reauth-required',
-        'settings.chatgptPlan.reauthRequired',
-      );
+      const error = new Error('Reconnect in settings', {
+        cause: new ProviderActionRequiredError('Reconnect in settings', {
+          statusCode: 401,
+          reason: 'reauth-required',
+          messageKey: 'settings.chatgptPlan.reauthRequired',
+        }),
+      });
       mocks.streamLLM.mockImplementation((_options, source) => {
         if (source !== 'pi-chat-director')
           return result([
@@ -281,12 +283,13 @@ describe('Pi Director completion and request cancellation', () => {
         id: 'student-1',
         name: 'Student',
       };
-      const failure = markPublicProviderFailure(
-        new Error('Shorten the request.'),
-        413,
-        'request-too-large',
-        'settings.chatgptPlan.requestTooLarge',
-      );
+      const failure = new Error('Shorten the request.', {
+        cause: new ProviderActionRequiredError('Shorten the request.', {
+          statusCode: 413,
+          reason: 'request-too-large',
+          messageKey: 'settings.chatgptPlan.requestTooLarge',
+        }),
+      });
       let directors = 0;
       let children = 0;
       mocks.streamLLM.mockImplementation((_p, source) => {

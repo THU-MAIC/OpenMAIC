@@ -23,7 +23,7 @@ import {
 } from '@/lib/types/provider';
 import { generateViaStreamMiddleware } from '@/lib/ai/generate-via-stream';
 import { CHATGPT_PLAN_PROVIDER_ID, type ChatGPTPlanModel } from '@/lib/chatgpt-plan/shared';
-import { publicProviderFailure } from '@/lib/server/llm-error-response';
+import { providerActionRequired } from '@/lib/server/llm-error-response';
 import { createLogger } from '@/lib/logger';
 
 import {
@@ -263,7 +263,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** An error the stream reported, as a {@link planCallError}. */
 function streamError(error: unknown, url: string, requestId: string | undefined): unknown {
-  if (publicProviderFailure(error)) return error;
+  if (providerActionRequired(error)) return error;
   if (error instanceof Error && error.name === 'AbortError') return error;
   const frame = APICallError.isInstance(error) ? error.data : error;
   if (!isRecord(frame)) log.warn('ChatGPT plan stream failed:', error);
@@ -286,7 +286,7 @@ function chatGPTPlanPolicy(url: string, thinking?: ThinkingCapability): Language
         result = await doStream();
       } catch (error) {
         throw APICallError.isInstance(error) &&
-          !publicProviderFailure(error) &&
+          !providerActionRequired(error) &&
           error.data !== undefined
           ? streamError(error, url, undefined)
           : error;

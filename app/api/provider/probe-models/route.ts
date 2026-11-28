@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/lib/logger';
-import { publicProviderResponse, apiError, apiSuccess } from '@/lib/server/api-response';
+import { providerActionResponse, apiError, apiSuccess } from '@/lib/server/api-response';
 import { validateClientBaseUrl, validateUrlForSSRF } from '@/lib/server/ssrf-guard';
 import { fetchModels, ModelFetchError } from '@/lib/server/model-fetch';
 import {
@@ -29,7 +29,7 @@ async function adapterModels(adapter: ServerLanguageModelAdapter) {
   } catch (error) {
     // An adapter's errors carry fixed, caller-facing messages.
     log.warn('Model listing failed:', error);
-    const provider = publicProviderResponse(error);
+    const provider = providerActionResponse(error);
     if (provider) return provider;
     return apiError('UPSTREAM_ERROR', 502, 'The provider could not list its models');
   }

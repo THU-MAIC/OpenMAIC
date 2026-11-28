@@ -1,7 +1,4 @@
-import { APICallError } from 'ai';
-
-import { publicProviderResponse } from '@/lib/server/api-response';
-import { ChatGPTPlanError } from '@/lib/server/chatgpt-plan/errors';
+import { providerActionResponse } from '@/lib/server/api-response';
 import { listChatGPTPlanModels } from '@/lib/server/chatgpt-plan/model';
 import { chatGPTPlanRoute } from '@/lib/server/chatgpt-plan/route';
 
@@ -14,12 +11,9 @@ export function GET(request: Request) {
       const refresh = new URL(request.url).searchParams.get('refresh') === '1';
       return Response.json({ success: true, models: await listChatGPTPlanModels({ refresh }) });
     } catch (error) {
-      // The connection's failures surface as API call errors with fixed messages.
-      if (APICallError.isInstance(error) && error.statusCode !== undefined) {
-        if (error.cause instanceof ChatGPTPlanError) throw error.cause;
-        const provider = publicProviderResponse(error);
-        if (provider) return provider;
-      }
+      // The connection's failures carry fixed, translatable messages.
+      const response = providerActionResponse(error);
+      if (response) return response;
       throw error;
     }
   });

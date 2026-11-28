@@ -24,8 +24,8 @@ import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
 import type { SendEvent } from '@/lib/chat/pi/types';
 import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
 import { resolveModel } from '@/lib/server/resolve-model';
-import { publicProviderResponse, apiError } from '@/lib/server/api-response';
-import { publicProviderFailure } from '@/lib/server/llm-error-response';
+import { providerActionResponse, apiError } from '@/lib/server/api-response';
+import { providerActionRequired } from '@/lib/server/llm-error-response';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import type { StatelessChatRequest } from '@/lib/types/chat';
 import { resolveClassroomWebSearchConfig } from '@/lib/server/web-search-config';
@@ -356,7 +356,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
 
         log.error('Pi chat stream error:', error);
         try {
-          const failure = publicProviderFailure(error);
+          const failure = providerActionRequired(error);
           await send({
             type: 'error',
             data: failure
@@ -384,7 +384,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       },
     });
   } catch (error) {
-    const provider = publicProviderResponse(error);
+    const provider = providerActionResponse(error);
     if (provider) return provider;
     if (error instanceof PiGeminiNativeRequiredError) {
       return apiError(

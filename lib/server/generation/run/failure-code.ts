@@ -7,7 +7,7 @@ import { ModelAuthorizationError } from '@/lib/server/model-config/model-authori
 import { AudioProviderError } from '@/lib/audio/provider-error';
 import {
   isUpstreamQuotaExhausted,
-  publicProviderFailure,
+  providerActionRequired,
   upstreamHttpStatus,
 } from '@/lib/server/llm-error-response';
 import { ModelConfigurationError } from '@/lib/server/model-config/llm';
@@ -44,7 +44,7 @@ export function runFailureCode(error: unknown): RunFailureCode {
   // A step that refused its own output (no usable content): the content and
   // actions routes answer it as GENERATION_FAILED.
   if (error instanceof StepRefusal) return { errorCode: 'GENERATION_FAILED' };
-  const provider = publicProviderFailure(error);
+  const provider = providerActionRequired(error);
   if (provider)
     return {
       errorCode: 'PROVIDER_ACTION_REQUIRED',

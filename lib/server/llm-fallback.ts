@@ -24,8 +24,9 @@
 import { APICallError, RetryError } from 'ai';
 import type { LanguageModel } from 'ai';
 import { createLogger } from '@/lib/logger';
-import { isUpstreamQuotaExhausted, publicProviderFailure } from '@/lib/server/llm-error-response';
+import { isUpstreamQuotaExhausted, providerActionRequired } from '@/lib/server/llm-error-response';
 import {
+  classifyHostFailure,
   isNonRetryableHostFailure,
   isProviderQuotaRefusal,
 } from '@/lib/server/generation-run-hooks/runtime';
@@ -116,10 +117,18 @@ export function isRetryableLlmError(error: unknown): boolean {
   return NETWORK_ERROR_RE.test(err.message);
 }
 
-/** A provider's explicit same-model retry decision; otherwise the step uses its usual policy. */
-export function providerRetryOverride(error: unknown): boolean | undefined {
+/**
+ * Whether retrying the same model can help, where something more specific
+ * than the status decides: the host for its own failures, an explicit quota
+ * refusal, or the adapter for a failure the user has to act on. Undefined
+ * leaves it to the step's usual policy.
+ */
+export function sameModelRetry(error: unknown): boolean | undefined {
+  const host = classifyHostFailure(error)?.retryable;
+  if (host !== undefined) return host;
   if (isUpstreamQuotaExhausted(error)) return false;
-  if (publicProviderFailure(error)) return isRetryableLlmError(error);
+  if (providerActionRequired(error)) return isRetryableLlmError(error);
+  return undefined;
 }
 
 /**

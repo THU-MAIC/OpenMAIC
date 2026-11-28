@@ -14,7 +14,7 @@ import { attachedModelFallback, fallbackMaxOutputTokens } from '@/lib/ai/model-f
 import { streamLLM } from '@/lib/ai/llm';
 import {
   type FallbackResolution,
-  providerRetryOverride,
+  sameModelRetry,
   shouldFallbackFor,
   logFallbackFired,
 } from '@/lib/server/llm-fallback';
@@ -39,11 +39,8 @@ import type {
   ImageMapping,
 } from '@/lib/types/generation';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
-import {
-  classifyHostFailure,
-  isNonRetryableHostFailure,
-} from '@/lib/server/generation-run-hooks/runtime';
-import { publicProviderFailure } from '@/lib/server/llm-error-response';
+import { isNonRetryableHostFailure } from '@/lib/server/generation-run-hooks/runtime';
+import { providerActionRequired } from '@/lib/server/llm-error-response';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
 import { resolveVocationalActive } from '@/lib/config/feature-flags';
 
@@ -725,7 +722,7 @@ async function streamOutlines(
       // any scenes the model sent before refusing the request.
       if (
         streamError !== undefined &&
-        (publicProviderFailure(streamError) || isNonRetryableHostFailure(streamError))
+        (providerActionRequired(streamError) || isNonRetryableHostFailure(streamError))
       )
         throw streamError;
 
@@ -780,18 +777,16 @@ async function streamOutlines(
       // The caller went away (AbortError from the propagated signal):
       // stop immediately, don't burn retries re-running generation.
       if (signal?.aborted) throw new StepAbortedError();
-      const host = classifyHostFailure(error);
-      if (host?.retryable === false) throw error;
-      const provider = publicProviderFailure(error);
-      if (provider) parsedOutlines = [];
+      if (isNonRetryableHostFailure(error)) throw error;
+      // A refusal the user has to act on invalidates outlines streamed before it.
+      if (providerActionRequired(error)) parsedOutlines = [];
       lastCause = error;
       lastError = error instanceof Error ? error.message : String(error);
       log.warn(
         `Outlines stream error detail (attempt ${attempt}/${MAX_STREAM_RETRIES + 1}): ${lastError}`,
       );
 
-      const retrySameModel = host?.retryable ?? providerRetryOverride(error) ?? true;
-      if (retrySameModel && !fellBack && attempt <= MAX_STREAM_RETRIES) {
+      if ((sameModelRetry(error) ?? true) && !fellBack && attempt <= MAX_STREAM_RETRIES) {
         log.warn(`Stream error (attempt ${attempt}/${MAX_STREAM_RETRIES + 1}), retrying...`, error);
         emit({ type: 'retry', attempt, maxAttempts: MAX_STREAM_RETRIES + 1 });
         continue;

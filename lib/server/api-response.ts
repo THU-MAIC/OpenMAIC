@@ -1,4 +1,4 @@
-import { publicProviderFailure } from './llm-error-response';
+import { providerActionRequired } from './llm-error-response';
 import { ModelAuthorizationError } from './model-config/model-authorization';
 import { NextResponse } from 'next/server';
 
@@ -97,9 +97,9 @@ export function modelAuthorizationResponse(error: unknown): NextResponse<ApiErro
   return undefined;
 }
 
-/** A provider's explicitly caller-safe recovery instruction, including its native reason if known. */
-export function publicProviderResponse(error: unknown): NextResponse<ApiErrorBody> | undefined {
-  const failure = publicProviderFailure(error);
+/** The response for a provider failure the user can act on (`ProviderActionRequiredError`). */
+export function providerActionResponse(error: unknown): NextResponse<ApiErrorBody> | undefined {
+  const failure = providerActionRequired(error);
   if (failure)
     return apiError(
       'PROVIDER_ACTION_REQUIRED',

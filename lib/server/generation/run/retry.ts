@@ -11,8 +11,7 @@
  */
 import { isAbortError, withGenerationRetry, type GenerationRetryEvent } from '@openmaic/generation';
 
-import { classifyHostFailure } from '@/lib/server/generation-run-hooks/runtime';
-import { providerRetryOverride } from '@/lib/server/llm-fallback';
+import { sameModelRetry } from '@/lib/server/llm-fallback';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { upstreamHttpStatus } from '@/lib/server/llm-error-response';
 
@@ -86,9 +85,7 @@ export async function withRouteRetry<T>(
           throw new RouteStatusError(
             error,
             routeStatus(error, options.refusalStatus),
-            passthrough
-              ? false
-              : (classifyHostFailure(error)?.retryable ?? providerRetryOverride(error)),
+            passthrough ? false : sameModelRetry(error),
           );
         }
       },
