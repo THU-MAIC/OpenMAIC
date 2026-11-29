@@ -3714,7 +3714,8 @@
     "settingsBadgeLive": "Gemini Live active",
     "settingsBadgeSnapshot": "Snapshot fallback",
     "settingsBadgeVisionReady": "Vision ready",
-    "settingsBadgeNoVision": "Text-only model"
+    "settingsBadgeNoVision": "Text-only model",
+    "selectCamera": "Select camera"
   },
   "helpMeLearn": {
     "homeCardTitle": "Help Me Learn",

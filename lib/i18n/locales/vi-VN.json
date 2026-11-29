@@ -3714,7 +3714,8 @@
     "settingsBadgeLive": "Gemini Live đang bật",
     "settingsBadgeSnapshot": "Chế độ chụp ảnh",
     "settingsBadgeVisionReady": "Hỗ trợ thị giác",
-    "settingsBadgeNoVision": "Chỉ hỗ trợ văn bản"
+    "settingsBadgeNoVision": "Chỉ hỗ trợ văn bản",
+    "selectCamera": "Chọn camera"
   },
   "helpMeLearn": {
     "homeCardTitle": "Giúp tôi học",

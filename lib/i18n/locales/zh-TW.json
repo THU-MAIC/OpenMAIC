@@ -3714,7 +3714,8 @@
     "settingsBadgeLive": "Gemini Live 已啟用",
     "settingsBadgeSnapshot": "快照備援模式",
     "settingsBadgeVisionReady": "支援視覺",
-    "settingsBadgeNoVision": "純文字模型"
+    "settingsBadgeNoVision": "純文字模型",
+    "selectCamera": "選擇鏡頭"
   },
   "helpMeLearn": {
     "homeCardTitle": "幫我學習",

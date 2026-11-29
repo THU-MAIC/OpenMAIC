@@ -3714,7 +3714,8 @@
     "settingsBadgeLive": "Gemini Live نشط",
     "settingsBadgeSnapshot": "وضع اللقطات",
     "settingsBadgeVisionReady": "يدعم الرؤية",
-    "settingsBadgeNoVision": "نموذج نصي فقط"
+    "settingsBadgeNoVision": "نموذج نصي فقط",
+    "selectCamera": "اختيار الكاميرا"
   },
   "helpMeLearn": {
     "homeCardTitle": "ساعدني أتعلم",

@@ -3714,7 +3714,8 @@
     "settingsBadgeLive": "Gemini Live 활성",
     "settingsBadgeSnapshot": "스냅샷 폴백",
     "settingsBadgeVisionReady": "비전 지원",
-    "settingsBadgeNoVision": "텍스트 전용 모델"
+    "settingsBadgeNoVision": "텍스트 전용 모델",
+    "selectCamera": "카메라 선택"
   },
   "helpMeLearn": {
     "homeCardTitle": "학습 도우미",

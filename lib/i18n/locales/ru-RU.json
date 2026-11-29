@@ -3714,7 +3714,8 @@
     "settingsBadgeLive": "Gemini Live активен",
     "settingsBadgeSnapshot": "Режим снимков",
     "settingsBadgeVisionReady": "Зрение доступно",
-    "settingsBadgeNoVision": "Только текст"
+    "settingsBadgeNoVision": "Только текст",
+    "selectCamera": "Выбрать камеру"
   },
   "helpMeLearn": {
     "homeCardTitle": "Помоги мне учиться",

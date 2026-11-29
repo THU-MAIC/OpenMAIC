@@ -357,6 +357,8 @@ function InlineQACameraLiveBody({
     micMuted,
     camPaused,
     videoSource,
+    cameras,
+    selectedCameraId,
     micLevel,
     liveCaption,
     turnBusy,
@@ -366,6 +368,7 @@ function InlineQACameraLiveBody({
     sendStudentTurn,
     toggleMic,
     toggleCam,
+    selectCamera,
     flipCamera,
     toggleScreenShare,
   } = useLiveCameraTutor({
@@ -541,6 +544,25 @@ function InlineQACameraLiveBody({
 
       {/* Controls */}
       <div className="p-2.5 bg-black/60 border-t border-white/10 space-y-2">
+        {cameras.length > 1 && (
+          <div className="flex items-center gap-1.5">
+            <Camera className="size-3.5 text-gray-400 shrink-0" />
+            <select
+              aria-label={t('liveTutor.selectCamera')}
+              title={t('liveTutor.selectCamera')}
+              value={selectedCameraId || cameras[0]?.deviceId || ''}
+              disabled={isConnecting}
+              onChange={(e) => void selectCamera(e.target.value)}
+              className="flex-1 min-w-0 h-7 rounded-lg border border-white/15 bg-white/10 px-2 text-[11px] text-gray-100 disabled:opacity-50 focus:outline-none focus:ring-1 focus:ring-violet-400"
+            >
+              {cameras.map((cam) => (
+                <option key={cam.deviceId} value={cam.deviceId} className="bg-gray-900 text-white">
+                  {cam.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         {!isLive ? (
           isConnecting ? (
             <div className="flex items-center gap-1.5">

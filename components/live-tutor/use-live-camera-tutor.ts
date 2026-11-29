@@ -26,6 +26,11 @@ export interface LiveTranscriptMessage {
   text: string;
 }
 
+export interface CameraDeviceOption {
+  deviceId: string;
+  label: string;
+}
+
 function floatTo16BitPCM(float32: Float32Array): Uint8Array {
   const out = new Int16Array(float32.length);
   for (let i = 0; i < float32.length; i++) {
@@ -85,6 +90,8 @@ export function useLiveCameraTutor({
   const [camPaused, setCamPaused] = useState(false);
   const [videoSource, setVideoSource] = useState<'camera' | 'screen'>('camera');
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [cameras, setCameras] = useState<CameraDeviceOption[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState('');
   const [micLevel, setMicLevel] = useState(0);
   const [liveCaption, setLiveCaption] = useState('');
   const [messages, setMessages] = useState<LiveTranscriptMessage[]>([]);
@@ -92,6 +99,7 @@ export function useLiveCameraTutor({
   const [canShareScreen, setCanShareScreen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const selectedCameraIdRef = useRef('');
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -182,13 +190,53 @@ export function useLiveCameraTutor({
     onProblemAssigned,
   ]);
 
+  const refreshCameras = useCallback(async () => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.enumerateDevices !== 'function'
+    ) {
+      return;
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (!mountedRef.current) return;
+      const videoInputs = devices
+        .filter((d) => d.kind === 'videoinput' && d.deviceId)
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label?.trim() || `Camera ${idx + 1}`,
+        }));
+      setCameras(videoInputs);
+      if (
+        selectedCameraIdRef.current &&
+        !videoInputs.some((c) => c.deviceId === selectedCameraIdRef.current)
+      ) {
+        selectedCameraIdRef.current = '';
+        setSelectedCameraId('');
+      }
+    } catch {
+      // ignore enumeration errors on restricted contexts
+    }
+  }, []);
+
   useEffect(() => {
     setCanShareScreen(
       typeof navigator !== 'undefined' &&
         Boolean(navigator.mediaDevices) &&
         typeof navigator.mediaDevices.getDisplayMedia === 'function',
     );
-  }, []);
+    void refreshCameras();
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!mediaDevices || typeof mediaDevices.addEventListener !== 'function') return;
+    const handleDeviceChange = () => {
+      void refreshCameras();
+    };
+    mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    return () => {
+      mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+    };
+  }, [refreshCameras]);
 
   const appendMessage = useCallback((role: 'user' | 'assistant', text: string) => {
     const trimmed = text.trim();
@@ -268,25 +316,35 @@ export function useLiveCameraTutor({
   const startCameraStream = useCallback(
     async (
       preferredFacing: 'environment' | 'user',
-      options?: { audio?: boolean; preserveExistingAudio?: boolean },
+      options?: { audio?: boolean; preserveExistingAudio?: boolean; deviceId?: string },
     ): Promise<MediaStream | null> => {
       const acquireSeq = ++cameraAcquireSeqRef.current;
       const wantAudio = options?.audio ?? true;
       const preserveExistingAudio = options?.preserveExistingAudio ?? false;
+      const requestedDeviceId =
+        options?.deviceId !== undefined ? options.deviceId : selectedCameraIdRef.current;
 
       const audioConstraint =
         wantAudio && !preserveExistingAudio
           ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
           : false;
 
-      let acquired: MediaStream;
-      try {
-        acquired = await navigator.mediaDevices.getUserMedia({
-          video: {
+      const videoConstraint: MediaTrackConstraints = requestedDeviceId
+        ? {
+            deviceId: { exact: requestedDeviceId },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          }
+        : {
             facingMode: { ideal: preferredFacing },
             width: { ideal: 1280 },
             height: { ideal: 720 },
-          },
+          };
+
+      let acquired: MediaStream;
+      try {
+        acquired = await navigator.mediaDevices.getUserMedia({
+          video: videoConstraint,
           audio: audioConstraint,
         });
       } catch {
@@ -363,9 +421,15 @@ export function useLiveCameraTutor({
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => {});
       }
+      const activeDeviceId = stream.getVideoTracks()[0]?.getSettings().deviceId;
+      if (activeDeviceId) {
+        selectedCameraIdRef.current = activeDeviceId;
+        setSelectedCameraId(activeDeviceId);
+      }
+      void refreshCameras();
       return stream;
     },
-    [],
+    [refreshCameras],
   );
 
   const stopSession = useCallback(() => {
@@ -1120,15 +1184,61 @@ export function useLiveCameraTutor({
     });
   }, []);
 
+  const selectCamera = useCallback(
+    async (deviceId: string) => {
+      selectedCameraIdRef.current = deviceId;
+      setSelectedCameraId(deviceId);
+      if (status !== 'live') return;
+
+      const attemptId = sessionAttemptRef.current;
+      try {
+        const stream = await startCameraStream(facingMode, {
+          audio: false,
+          preserveExistingAudio: true,
+          deviceId,
+        });
+        if (!stream) return;
+        if (!mountedRef.current || sessionAttemptRef.current !== attemptId) {
+          stream.getTracks().forEach((t) => t.stop());
+          if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+          if (videoRef.current && videoRef.current.srcObject === stream) {
+            videoRef.current.srcObject = null;
+          }
+          return;
+        }
+        if (videoSource === 'screen' && screenStreamRef.current) {
+          screenStreamRef.current.getTracks().forEach((t) => t.stop());
+          screenStreamRef.current = null;
+          setVideoSource('camera');
+        }
+      } catch (err) {
+        if (!mountedRef.current || sessionAttemptRef.current !== attemptId) return;
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to switch camera');
+      }
+    },
+    [facingMode, startCameraStream, status, videoSource],
+  );
+
   const flipCamera = useCallback(async () => {
+    if (cameras.length > 1) {
+      const currentIdx = cameras.findIndex((c) => c.deviceId === selectedCameraIdRef.current);
+      const nextCamera = cameras[(currentIdx + 1) % cameras.length];
+      if (nextCamera) {
+        await selectCamera(nextCamera.deviceId);
+        return;
+      }
+    }
     const next = facingMode === 'environment' ? 'user' : 'environment';
     setFacingMode(next);
+    selectedCameraIdRef.current = '';
+    setSelectedCameraId('');
     if (status === 'live' && videoSource === 'camera') {
       const attemptId = sessionAttemptRef.current;
       try {
         const stream = await startCameraStream(next, {
           audio: false,
           preserveExistingAudio: true,
+          deviceId: '',
         });
         if (!stream) return;
         if (!mountedRef.current || sessionAttemptRef.current !== attemptId) {
@@ -1143,7 +1253,7 @@ export function useLiveCameraTutor({
         setErrorMessage(err instanceof Error ? err.message : 'Failed to switch camera');
       }
     }
-  }, [facingMode, startCameraStream, status, videoSource]);
+  }, [cameras, facingMode, selectCamera, startCameraStream, status, videoSource]);
 
   const toggleScreenShare = useCallback(async () => {
     if (!canShareScreen) return;
@@ -1271,6 +1381,8 @@ export function useLiveCameraTutor({
     micMuted,
     camPaused,
     videoSource,
+    cameras,
+    selectedCameraId,
     micLevel,
     liveCaption,
     messages,
@@ -1282,6 +1394,7 @@ export function useLiveCameraTutor({
     generatePracticeProblem,
     toggleMic,
     toggleCam,
+    selectCamera,
     flipCamera,
     toggleScreenShare,
   };

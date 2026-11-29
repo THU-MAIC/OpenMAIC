@@ -64,6 +64,8 @@ export function LiveCameraPanel({
     micMuted,
     camPaused,
     videoSource,
+    cameras,
+    selectedCameraId,
     micLevel,
     liveCaption,
     turnBusy,
@@ -74,6 +76,7 @@ export function LiveCameraPanel({
     generatePracticeProblem,
     toggleMic,
     toggleCam,
+    selectCamera,
     flipCamera,
     toggleScreenShare,
   } = useLiveCameraTutor({
@@ -253,6 +256,27 @@ export function LiveCameraPanel({
             <span>{t('liveTutor.snapshotModeNotice')}</span>
           </div>
         )}
+
+      {/* Camera Device Selector (shown when multiple cameras / external USB cameras are connected) */}
+      {cameras.length > 1 && (
+        <div className="flex items-center gap-2 shrink-0">
+          <Camera className="size-4 text-gray-500 dark:text-gray-400 shrink-0" />
+          <select
+            aria-label={t('liveTutor.selectCamera')}
+            title={t('liveTutor.selectCamera')}
+            value={selectedCameraId || cameras[0]?.deviceId || ''}
+            disabled={isConnecting}
+            onChange={(e) => void selectCamera(e.target.value)}
+            className="flex-1 min-w-0 h-9 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-2.5 text-xs text-gray-900 dark:text-gray-100 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+          >
+            {cameras.map((cam) => (
+              <option key={cam.deviceId} value={cam.deviceId}>
+                {cam.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Primary Camera & Voice Controls */}
       <div className="flex flex-wrap items-center gap-2 shrink-0">
