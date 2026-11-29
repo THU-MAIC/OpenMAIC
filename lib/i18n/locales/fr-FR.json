@@ -1393,6 +1393,7 @@
       "usageLimit": "OpenMAIC a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "Connectez votre compte ChatGPT dans les paramètres des modèles, puis réessayez.",
       "accountIneligible": "Ce compte ne permet pas d’utiliser son abonnement ChatGPT dans OpenMAIC. Choisissez un autre compte ou modèle.",
+      "accountUnconfirmed": "ChatGPT n’a pas pu confirmer votre compte. Réessayez. Si le problème persiste, reconnectez-vous dans les paramètres.",
       "requestUnsupported": "Votre abonnement ChatGPT ne prend pas en charge cette demande. Modifiez-la ou choisissez un autre modèle.",
       "requestTooLarge": "La demande est trop volumineuse. Raccourcissez la conversation ou réduisez le nombre de pièces jointes.",
       "modelUnavailable": "Le modèle sélectionné est indisponible. Actualisez la liste dans les paramètres et choisissez un modèle disponible.",

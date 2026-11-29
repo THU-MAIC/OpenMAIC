@@ -6,8 +6,8 @@
  */
 import type { LanguageModel } from 'ai';
 
-import { ProviderActionRequiredError } from '@/lib/server/provider-action';
-import { chatGPTPlanAvailability } from '@/lib/server/chatgpt-plan/availability';
+import type { ProviderActionRequiredError } from '@/lib/server/provider-action';
+import { chatGPTPlanAvailabilityError } from '@/lib/server/chatgpt-plan/availability';
 import type { ResolvedModel } from '@/lib/server/resolve-model';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { accountModelInfo, type AccountModel } from '@/lib/model-settings/account-models';
@@ -15,7 +15,7 @@ import { CHATGPT_PLAN_API } from '@/lib/chatgpt-plan/shared';
 
 export interface ServerLanguageModelAdapter {
   /** Why this installation cannot use the provider (caller-facing), or undefined. */
-  problem(): string | undefined;
+  problem(): ProviderActionRequiredError | undefined;
   /**
    * A model the signed-in account offers, with its catalogue entry. The
    * adapter refuses one the account does not list, in its own words.
@@ -33,13 +33,7 @@ const chatGPTPlanModels = () => import('@/lib/server/chatgpt-plan/model');
 const ADAPTERS: Record<string, ServerLanguageModelAdapter> = {
   'chatgpt-plan': {
     modelsUrl: CHATGPT_PLAN_API.models,
-    problem() {
-      const availability = chatGPTPlanAvailability();
-      if (availability.available) return undefined;
-      return availability.reason === 'disabled'
-        ? 'The ChatGPT plan provider is turned off (OPENMAIC_CHATGPT_PLAN_ENABLED).'
-        : 'The ChatGPT plan provider is available on personal installations only.';
-    },
+    problem: chatGPTPlanAvailabilityError,
     model: async (modelId) => (await chatGPTPlanModels()).chatGPTPlanAccountModel(modelId),
     listModels: async () => (await chatGPTPlanModels()).listChatGPTPlanModels(),
   },
@@ -65,8 +59,7 @@ export async function serverAdapterModel(
   },
 ): Promise<ResolvedModel> {
   const problem = adapter.problem();
-  if (problem)
-    throw new ProviderActionRequiredError(problem, { statusCode: 403, reason: 'unavailable' });
+  if (problem) throw problem;
   const { registryId, modelId, thinkingConfig, contextWindow } = target;
   const { languageModel, account } = await adapter.model(modelId);
   return {

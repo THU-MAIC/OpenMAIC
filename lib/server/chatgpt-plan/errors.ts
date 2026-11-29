@@ -102,7 +102,7 @@ const PLAN_RULES: Record<string, PlanRule> = {
   user_not_eligible: { status: 403, retryable: false, key: 'accountIneligible' },
   unsupported_capability: UNSUPPORTED,
   route_not_supported: { ...UNSUPPORTED, status: 403 },
-  invalid_user: { status: 401, retryable: false, key: 'reauthRequired' },
+  invalid_user: { status: 401, retryable: false, key: 'accountUnconfirmed' },
 };
 const PLAN_ACCESS_DENIED: PlanRule = { status: 403, retryable: false, key: 'accountIneligible' };
 const REQUEST_TOO_LARGE: PlanRule = { status: 413, retryable: false, key: 'requestTooLarge' };

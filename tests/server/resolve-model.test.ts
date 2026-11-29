@@ -39,9 +39,6 @@ vi.mock('@/lib/server/ssrf-guard', () => ({
   validateClientBaseUrl: async () => null,
 }));
 
-vi.mock('@/lib/server/chatgpt-plan/availability', () => ({
-  chatGPTPlanAvailability: () => ({ available: true }),
-}));
 vi.mock('@/lib/server/chatgpt-plan/model', () => {
   const listed = [
     { id: 'listed', name: 'Listed' },
@@ -89,6 +86,7 @@ describe('resolveModel', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     const runtime = await import('@/lib/server/model-config/runtime');
     runtime.setDeploymentConfigForTests();
     runtime.setWorkspaceLayerLoaderForTests();
@@ -170,8 +168,44 @@ describe('resolveModel', () => {
     expect(mocks.getModelCalls).toHaveLength(0);
   });
 
+  it.each([
+    ['disabled', 'unavailableDisabled'],
+    ['not-personal-installation', 'unavailableNotPersonal'],
+  ] as const)(
+    'localizes an unavailable plan (%s) before opening the account',
+    async (reason, key) => {
+      vi.stubEnv('OPENMAIC_CHATGPT_PLAN_ENABLED', String(reason !== 'disabled'));
+      vi.stubEnv('OWNER_SINGLE_USER', 'false');
+      const accountModel = vi.spyOn(
+        await import('@/lib/server/chatgpt-plan/model'),
+        'chatGPTPlanAccountModel',
+      );
+      const { resolveModel } = await import('@/lib/server/resolve-model');
+      const failure = {
+        statusCode: 403,
+        reason: 'unavailable',
+        messageKey: `settings.chatgptPlan.${key}`,
+      };
+      await expect(resolveModel({ modelString: 'chatgpt-plan:listed' })).rejects.toMatchObject(
+        failure,
+      );
+
+      mocks.deployment.layer = {
+        source: 'deployment',
+        config: {
+          providers: { personal: { preset: 'chatgpt-plan', models: ['listed'] } },
+          slots: { llm: 'personal:listed' },
+        },
+      };
+      await expect(resolveModel({ stage: 'scene-content' })).rejects.toMatchObject(failure);
+      expect(accountModel).not.toHaveBeenCalled();
+    },
+  );
+
   describe('the model a request names (deprecated)', () => {
     it('uses the operator plan limits for the legacy registry id, including a differently named declaration', async () => {
+      vi.stubEnv('OPENMAIC_CHATGPT_PLAN_ENABLED', 'true');
+      vi.stubEnv('OWNER_SINGLE_USER', 'true');
       const { resolveModel } = await import('@/lib/server/resolve-model');
       const choose = (id: string) => resolveModel({ modelString: `chatgpt-plan:${id}` });
       await expect(choose('other')).resolves.toMatchObject({ modelId: 'other' });

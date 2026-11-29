@@ -1393,6 +1393,7 @@
       "usageLimit": "بلغ OpenMAIC الحد المخصص له في خطة ChatGPT لديك. راجع استخدامك في إعدادات ChatGPT. https://chatgpt.com/settings/usage",
       "connectInSettings": "اربط حساب ChatGPT في إعدادات النماذج ثم أعد المحاولة.",
       "accountIneligible": "يتعذر استخدام خطة ChatGPT لهذا الحساب في OpenMAIC. اختر حسابًا أو نموذجًا آخر.",
+      "accountUnconfirmed": "تعذّر على ChatGPT التحقق من حسابك. حاول مرة أخرى. إذا استمرت المشكلة، فأعد تسجيل الدخول من الإعدادات.",
       "requestUnsupported": "لا تدعم خطة ChatGPT هذا الطلب. عدّل الطلب أو اختر نموذجًا آخر.",
       "requestTooLarge": "الطلب كبير جدًا. اختصر المحادثة أو قلّل عدد المرفقات.",
       "modelUnavailable": "النموذج المحدد غير متاح. حدّث قائمة النماذج في الإعدادات واختر نموذجًا متاحًا.",

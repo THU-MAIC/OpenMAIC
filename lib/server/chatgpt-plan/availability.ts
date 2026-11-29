@@ -1,6 +1,11 @@
-import type { ChatGPTPlanUnavailableReason } from '@/lib/chatgpt-plan/shared';
+import {
+  CHATGPT_PLAN_FAILURES,
+  type ChatGPTPlanUnavailableReason,
+} from '@/lib/chatgpt-plan/shared';
+import en from '@/lib/i18n/locales/en-US.json';
 import { createLogger } from '@/lib/logger';
 import { isPersonalInstallation } from '@/lib/server/identity';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 
 const log = createLogger('ChatGPT Plan');
 
@@ -26,6 +31,18 @@ export function chatGPTPlanAvailability(): ChatGPTPlanAvailability {
   if (!isPersonalInstallation({ soleMethod: true }))
     return { available: false, reason: 'not-personal-installation' };
   return { available: true };
+}
+
+/** The model settings and resolution share the account panel's localized explanation. */
+export function chatGPTPlanAvailabilityError(): ProviderActionRequiredError | undefined {
+  const availability = chatGPTPlanAvailability();
+  if (availability.available) return undefined;
+  const key = availability.reason === 'disabled' ? 'unavailableDisabled' : 'unavailableNotPersonal';
+  return new ProviderActionRequiredError(en.settings.chatgptPlan[key], {
+    statusCode: CHATGPT_PLAN_FAILURES.unavailable.status,
+    reason: 'unavailable',
+    messageKey: `settings.chatgptPlan.${key}`,
+  });
 }
 
 /** Startup check: explain why a requested provider stays off. */

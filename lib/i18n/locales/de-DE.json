@@ -1393,6 +1393,7 @@
       "usageLimit": "OpenMAIC hat sein Nutzungslimit in deinem ChatGPT-Abo erreicht. Prüfe die Nutzung in den ChatGPT-Einstellungen. https://chatgpt.com/settings/usage",
       "connectInSettings": "Verbinde dein ChatGPT-Konto in den Modelleinstellungen und versuche es erneut.",
       "accountIneligible": "Dieses Konto kann sein ChatGPT-Abo in OpenMAIC nicht nutzen. Wähle ein anderes Konto oder Modell.",
+      "accountUnconfirmed": "ChatGPT konnte dein Konto nicht bestätigen. Versuche es erneut. Wenn das Problem weiterhin besteht, melde dich in den Einstellungen erneut an.",
       "requestUnsupported": "Dein ChatGPT-Abo unterstützt diese Anfrage nicht. Ändere die Anfrage oder wähle ein anderes Modell.",
       "requestTooLarge": "Die Anfrage ist zu groß. Kürze die Unterhaltung oder entferne einige Anhänge.",
       "modelUnavailable": "Das gewählte Modell ist nicht verfügbar. Aktualisiere die Modellliste in den Einstellungen und wähle ein verfügbares Modell.",

@@ -1393,6 +1393,7 @@
       "usageLimit": "OpenMAIC 已用完你的 ChatGPT 套餐分配给它的额度。请在 ChatGPT 设置中查看用量。 https://chatgpt.com/settings/usage",
       "connectInSettings": "请在模型服务设置中连接 ChatGPT 账号，然后重试。",
       "accountIneligible": "这个账号无法在 OpenMAIC 中使用 ChatGPT 套餐。请选择其他账号或模型。",
+      "accountUnconfirmed": "ChatGPT 未能确认你的账号。请重试，若问题仍然存在，请在设置中重新登录。",
       "requestUnsupported": "ChatGPT 套餐不支持这项请求。请调整请求或选择其他模型。",
       "requestTooLarge": "请求内容过大。请缩短对话或减少附件后重试。",
       "modelUnavailable": "所选模型当前不可用。请在设置中刷新模型列表后重新选择。",

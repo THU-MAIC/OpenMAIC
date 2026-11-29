@@ -55,6 +55,7 @@ import { slotLanguageModel } from '@/lib/server/model-config/llm';
 import { lookupFromLayers } from '@/lib/server/model-config/runtime';
 vi.mock('@/lib/server/chatgpt-plan/availability', () => ({
   chatGPTPlanAvailability: () => ({ available: true }),
+  chatGPTPlanAvailabilityError: () => undefined,
 }));
 import { CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
 import { ChatGPTPlanError } from '@/lib/server/chatgpt-plan/errors';
@@ -703,6 +704,24 @@ describe('ChatGPT plan models', () => {
       });
     },
   );
+
+  it('asks a disconnected owner to connect when listing account models', async () => {
+    vi.stubEnv('OWNER_SINGLE_USER', 'true');
+    try {
+      accessToken.mockRejectedValueOnce(new ChatGPTPlanError('not-connected'));
+      const { GET } = await import('@/app/api/chatgpt-plan/models/route');
+      const response = await GET(new NextRequest('http://localhost/api/chatgpt-plan/models'));
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({
+        errorCode: 'PROVIDER_ACTION_REQUIRED',
+        reason: 'not-connected',
+        messageKey: 'settings.chatgptPlan.connectInSettings',
+      });
+      expect(sent).toHaveLength(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('shows the safe plan recovery in the paused generation preview', async () => {
     answer = () =>

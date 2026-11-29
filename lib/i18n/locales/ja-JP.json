@@ -1393,6 +1393,7 @@
       "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
       "connectInSettings": "モデル設定で ChatGPT アカウントを接続してから、もう一度お試しください。",
       "accountIneligible": "このアカウントの ChatGPT プランは OpenMAIC で利用できません。別のアカウントまたはモデルを選んでください。",
+      "accountUnconfirmed": "ChatGPT でアカウントを確認できませんでした。もう一度お試しください。問題が続く場合は、設定から再度サインインしてください。",
       "requestUnsupported": "このリクエストは ChatGPT プランに対応していません。内容を変更するか、別のモデルを選んでください。",
       "requestTooLarge": "リクエストが大きすぎます。会話を短くするか、添付ファイルを減らしてください。",
       "modelUnavailable": "選択したモデルは利用できません。設定でモデル一覧を更新し、利用可能なモデルを選んでください。",

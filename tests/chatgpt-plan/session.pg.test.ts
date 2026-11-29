@@ -4,7 +4,9 @@
  * registration, token rotation under the lock, and disconnecting.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { generateText } from 'ai';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import en from '@/lib/i18n/locales/en-US.json';
 import type { Locale } from '@/lib/i18n/types';
 import { Pool } from 'pg';
 import { applySchemaMigrations } from '@openmaic/storage/pg-migrations';
@@ -21,6 +23,7 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 }));
 vi.mock('@/lib/server/chatgpt-plan/availability', () => ({
   chatGPTPlanAvailability: () => ({ available: true }),
+  chatGPTPlanAvailabilityError: () => undefined,
 }));
 
 const ISSUER = 'https://auth.openai.com';
@@ -105,6 +108,8 @@ vi.mock('@/lib/server/chatgpt-plan/http', () => ({
   },
 }));
 
+import { inferenceFetch } from '@/lib/server/chatgpt-plan/http';
+import { chatGPTPlanLanguageModel } from '@/lib/server/chatgpt-plan/model';
 import { resetDiscoveryForTests } from '@/lib/server/chatgpt-plan/oauth';
 import {
   acknowledgeChatGPTPlanNotice,
@@ -273,6 +278,28 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('ChatGPT sign-in and token rotatio
     const retry = await begin('https://maic.example.com');
     const address = `${retry.params.get('redirect_uri')}?code=code-3&state=${retry.params.get('state')}`;
     expect(await completeChatGPTSignIn({ address: `  ${address}\n` })).toEqual({ ok: true });
+    expect((await chatGPTPlanStatus()).state).toBe('connected');
+  });
+
+  it('keeps the account connected when plan inference cannot confirm the user', async () => {
+    await initialSignIn();
+    server.tokenRequests.length = 0;
+    const code = 'subscription_sharing_invalid_user';
+    vi.mocked(inferenceFetch).mockResolvedValueOnce(
+      Response.json({ error: { code } }, { status: 401 }),
+    );
+    await expect(
+      generateText({ model: chatGPTPlanLanguageModel('plan-model'), prompt: 'hi', maxRetries: 0 }),
+    ).rejects.toMatchObject({
+      statusCode: 401,
+      isRetryable: false,
+      cause: {
+        reason: code,
+        message: en.settings.chatgptPlan.accountUnconfirmed,
+        messageKey: 'settings.chatgptPlan.accountUnconfirmed',
+      },
+    });
+    expect(server.tokenRequests).toHaveLength(0);
     expect((await chatGPTPlanStatus()).state).toBe('connected');
   });
 

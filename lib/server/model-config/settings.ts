@@ -412,7 +412,7 @@ function workspacePresetProblem(preset: ProviderPreset): string | undefined {
   // A provider the server signs in to is offered where this installation can use it.
   const adapter = serverLanguageModelAdapter(preset.capabilities.chat?.registryId ?? '');
   const adapterProblem = adapter?.problem();
-  if (adapterProblem) return adapterProblem;
+  if (adapterProblem) return adapterProblem.message;
   // The settings take one key per provider; a key pair stays in openmaic.yml.
   if (preset.requiresCredentials) {
     return `${preset.name} authenticates with a key pair, which only the deployment (openmaic.yml) can configure`;

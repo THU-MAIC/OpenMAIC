@@ -22,7 +22,15 @@ const NON_CHAT_PATTERN = /(tts|asr|whisper|embedding|rerank|mineru|image|video|v
 
 async function adapterModels(adapter: ServerLanguageModelAdapter) {
   const problem = adapter.problem();
-  if (problem) return apiError('PROVIDER_DISABLED', 403, problem);
+  if (problem)
+    return apiError(
+      'PROVIDER_DISABLED',
+      problem.statusCode,
+      problem.message,
+      undefined,
+      problem.reason,
+      problem.messageKey,
+    );
   try {
     const models = await adapter.listModels();
     return apiSuccess({ models, total: models.length, filtered: 0 });
