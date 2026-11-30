@@ -1391,7 +1391,7 @@
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC has reached its limit on your ChatGPT plan. Check your usage in ChatGPT settings. https://chatgpt.com/settings/usage",
-      "connectInSettings": "Connect your ChatGPT account in model settings, then try again.",
+      "connectInSettings": "Connect your ChatGPT account in Settings → Token Plan, then try again.",
       "accountIneligible": "This account cannot use its ChatGPT plan in OpenMAIC. Choose another account or model.",
       "accountUnconfirmed": "ChatGPT couldn't confirm your account. Try again. If the problem persists, sign in again in settings.",
       "requestUnsupported": "Your ChatGPT plan does not support this request. Change the request or select another model.",
@@ -1457,7 +1457,7 @@
     "resetToDefaultDescription": "Restore model list to default configuration (API key and Base URL will be preserved)",
     "cannotDeleteBuiltInModel": "Cannot delete built-in model",
     "cannotEditBuiltInModel": "Cannot edit built-in model",
-    "noModelsAvailable": "No models available for testing",
+    "noModelsAvailable": "No models available",
     "providerMetadata": "Provider Metadata",
     "modelsManagementDescription": "Manage the models and capabilities available for this provider.",
     "howToUse": "How to Use",
@@ -1943,7 +1943,7 @@
       "applyBody": "{{name}} recommends its own models for these stages. Using them replaces what each one uses now, the server's defaults included:",
       "applyKeep": "Keep my current setup",
       "applyRecommended": "Use plan’s recommended setup",
-      "subtitle": "One subscription key configures every supported capability automatically.",
+      "subtitle": "Connect a subscription to use its models and services.",
       "connectedCount": "Connected ({{n}})",
       "availableCount": "Available ({{n}})",
       "priorityOrder": "Priority order",
@@ -2357,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "No language model yet. Set up a service in Model Services or connect a plan in Token Plan; its models fill the parts that are not set.",
+        "prompt": "Connect a service or subscription, then choose a language model here.",
         "open": "Open Model Services",
         "askAdmin": "No language model is configured. Ask the server's administrator to set one up."
       },

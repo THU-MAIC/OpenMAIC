@@ -1,4 +1,6 @@
 'use client';
+
+import type { ProviderSettingsSection } from '@/lib/types/settings';
 import { useChatPickerProviders } from '../use-llm-picker-groups';
 import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { registryIdsFor, registryInfoFor } from '@/components/settings/service-display';
@@ -38,6 +40,8 @@ import {
 } from '@/lib/model-settings/edit';
 import {
   canAddService,
+  chatSetupSection,
+  settingsSections,
   canResetToServerDefault,
   clearingRestoresDefault,
 } from '@/lib/model-settings/shape';
@@ -239,7 +243,7 @@ export function SlotPicker({
   slot: SlotView;
   apply: ApplyChange;
   onDone: () => void;
-  onManageProviders?: () => void;
+  onManageProviders?: (section: ProviderSettingsSection) => void;
   t: T;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -251,6 +255,12 @@ export function SlotPicker({
     slot.capability === 'chat' ? chatProviders : providersFor(view, slot.capability);
   const providerOnly = PROVIDER_ONLY_CAPABILITIES.includes(slot.capability);
   const chat = slot.capability === 'chat';
+  const manageSection =
+    chat && chatSetupSection(view) === 'token-plan'
+      ? 'token-plan'
+      : settingsSections(view).modelServices.length
+        ? 'model-services'
+        : undefined;
   const text = lineText(view, slot, t);
   const description = slotDescription(t, slot.slot);
 
@@ -425,7 +435,13 @@ export function SlotPicker({
         )}
 
         {providers.length === 0 && keyless.length === 0 && (
-          <p className="px-2 py-2 text-xs text-muted-foreground">{t(`${MS}.picker.noProviders`)}</p>
+          <p className="px-2 py-2 text-xs text-muted-foreground">
+            {t(
+              manageSection === 'token-plan'
+                ? 'settings.noModelsAvailable'
+                : `${MS}.picker.noProviders`,
+            )}
+          </p>
         )}
 
         {providerOnly && providers.length > 0 && (
@@ -619,18 +635,22 @@ export function SlotPicker({
         </p>
       )}
 
-      {(description || onManageProviders) && (
+      {(description || (manageSection && onManageProviders)) && (
         <div className="flex items-start gap-1.5 border-t px-3 py-2 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0">
             {description && <>{description} </>}
-            {onManageProviders && (
+            {manageSection && onManageProviders && (
               <button
                 type="button"
-                onClick={onManageProviders}
+                onClick={() => onManageProviders(manageSection)}
                 className="font-medium text-primary underline-offset-2 hover:underline"
               >
-                {t(`${MS}.picker.manageProviders`)}
+                {t(
+                  manageSection === 'token-plan'
+                    ? 'settings.tokenPlan.nav'
+                    : `${MS}.picker.manageProviders`,
+                )}
               </button>
             )}
           </span>

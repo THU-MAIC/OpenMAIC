@@ -1391,7 +1391,7 @@
     },
     "chatgptPlan": {
       "usageLimit": "O OpenMAIC atingiu o limite de uso do seu plano ChatGPT. Consulte o uso nas configurações do ChatGPT. https://chatgpt.com/settings/usage",
-      "connectInSettings": "Conecte sua conta do ChatGPT nas configurações de modelos e tente novamente.",
+      "connectInSettings": "Conecte sua conta do ChatGPT em Configurações → Token Plan e tente novamente.",
       "accountIneligible": "Esta conta não pode usar o plano ChatGPT no OpenMAIC. Escolha outra conta ou outro modelo.",
       "accountUnconfirmed": "O ChatGPT não conseguiu confirmar sua conta. Tente de novo. Se o problema persistir, entre novamente nas configurações.",
       "requestUnsupported": "Seu plano ChatGPT não aceita esta solicitação. Altere a solicitação ou selecione outro modelo.",
@@ -1457,7 +1457,7 @@
     "resetToDefaultDescription": "Restaure a lista de modelos para a configuração padrão (chave de API e URL base serão preservadas)",
     "cannotDeleteBuiltInModel": "Não é possível excluir modelo nativo",
     "cannotEditBuiltInModel": "Não é possível editar modelo nativo",
-    "noModelsAvailable": "Nenhum modelo disponível para teste",
+    "noModelsAvailable": "Nenhum modelo disponível",
     "providerMetadata": "Metadados do Provedor",
     "modelsManagementDescription": "Gerencie os modelos e capacidades disponíveis para este provedor.",
     "howToUse": "Como Usar",
@@ -1943,7 +1943,7 @@
       "applyBody": "{{name}} recomenda seus próprios modelos para estas etapas. Usá-los substitui o que cada uma usa hoje, incluindo os padrões do servidor:",
       "applyKeep": "Manter minha configuração",
       "applyRecommended": "Usar a configuração recomendada",
-      "subtitle": "Uma chave de assinatura configura automaticamente todos os recursos compatíveis.",
+      "subtitle": "Conecte uma assinatura para usar seus modelos e serviços.",
       "connectedCount": "Conectados ({{n}})",
       "availableCount": "Disponíveis ({{n}})",
       "priorityOrder": "Ordem de prioridade",
@@ -2357,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "Ainda não há modelo de linguagem. Configure um serviço em Serviços de modelos ou conecte um plano em Token Plan; os modelos dele preenchem as partes sem configuração.",
+        "prompt": "Conecte um serviço ou uma assinatura e escolha aqui um modelo de linguagem.",
         "open": "Abrir Serviços de modelos",
         "askAdmin": "Nenhum modelo de linguagem está configurado. Peça ao administrador do servidor para configurar um."
       },

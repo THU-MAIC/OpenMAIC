@@ -278,14 +278,18 @@ describe('Model Services → provider changes', () => {
     expect(document.body.textContent).toContain(message);
   });
 
-  it('shows a disconnected ChatGPT account as unconfigured and only offers account models', async () => {
-    const preset = {
-      ...chatPreset,
-      id: 'chatgpt-plan',
-      name: 'ChatGPT plan',
-      capabilities: { chat: { models: [] } },
-    };
-    const view = makeView({ presets: [preset] });
+  it('offers the ChatGPT account only on the international Token Plan page', async () => {
+    const view = makeView({
+      presets: [
+        { ...chatPreset, id: 'tokendance', name: 'TokenDance' },
+        {
+          ...chatPreset,
+          id: 'chatgpt-plan',
+          name: 'ChatGPT plan',
+          capabilities: { chat: { models: [] } },
+        },
+      ],
+    });
     let state = 'disconnected';
     vi.stubGlobal(
       'fetch',
@@ -297,35 +301,112 @@ describe('Model Services → provider changes', () => {
       ),
     );
     const { apply } = recordingApply(() => view);
-    mount(
+    const panel = mount(
       createElement(ModelServicesPanel, { view, apply, tab: 'providers', onTabChange: () => {} }),
     );
-    const serviceNames = [...document.querySelectorAll('button[aria-pressed] img')].map((icon) =>
-      icon.getAttribute('alt'),
+    expect(document.body.textContent).toContain('OpenAI');
+    expect(document.body.textContent).not.toContain('ChatGPT');
+    panel.render(createElement(TokenPlanSettings, { view, apply }));
+    await flush();
+    click(byText('settings.providerLinks.domestic'));
+    expect(document.querySelector('[role="tablist"]')?.textContent).toContain('TokenDance');
+    expect(document.querySelector('[role="tabpanel"]')?.textContent).not.toContain(
+      'settings.chatgptPlan.signIn',
     );
-    expect(serviceNames).toContain('OpenAI');
-    expect(serviceNames[serviceNames.indexOf('OpenAI') + 1]).toBe('ChatGPT plan');
-    click(byText('ChatGPT'));
-    expect(document.body.textContent).not.toContain('settings.modelServices.ready');
+    click(byText('settings.providerLinks.international'));
     await flush();
     expect(document.body.textContent).toContain('settings.chatgptPlan.signIn');
-    expect(document.body.textContent).toContain('settings.chatgptPlan.signInHint');
-    expect(document.body.textContent).toContain('settings.modelServices.preview');
-    expect(document.body.textContent).not.toContain('settings.addNewModel');
-    const visibleLabels = [...document.querySelectorAll('label')].filter(
-      (el) => !el.closest('[hidden]'),
-    );
-    expect(visibleLabels.some((label) => label.textContent === 'settings.models')).toBe(false);
+    expect(document.body.textContent).toContain('settings.tokenPlan.capLlm');
+    expect(document.body.textContent).not.toContain('settings.tokenPlan.capImage');
+    expect(document.querySelector('input[type="password"]')).toBeNull();
     for (state of ['connected', 'reauth-required', 'sharing-disabled', 'disconnected']) {
       act(() => {
         window.dispatchEvent(new Event('focus'));
       });
       await flush();
-      expect(document.body.textContent?.includes('settings.modelServices.ready')).toBe(
-        state === 'connected',
+      const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+      expect(tab?.textContent).toContain(
+        state === 'connected'
+          ? 'settings.tokenPlan.statusConnected'
+          : 'settings.tokenPlan.statusNotConnected',
       );
     }
+    expect(apply).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    'sign-in and refresh only save account models (existing default: %s)',
+    async (hasDefault) => {
+      const preset: PresetView = {
+        ...chatPreset,
+        id: 'chatgpt-plan',
+        name: 'ChatGPT plan',
+        kind: 'single',
+        capabilities: { chat: { models: [] } },
+        recommended: {},
+      };
+      const initial = makeView({ presets: [preset] });
+      const view = hasDefault ? withLlm(initial, 'other:chosen') : initial;
+      const offered = { id: 'solar', name: 'Solar', contextWindow: 120000 };
+      const provider = {
+        ...workspaceProvider(preset.id, preset),
+        capabilities: { chat: { models: [offered] } },
+      };
+      const { apply, changes } = recordingApply(() => ({ ...view, providers: [provider] }));
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      let connected = false;
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path.endsWith('/sign-in'))
+          return Response.json({
+            success: true,
+            signIn: {
+              authorizationUrl: 'https://example.invalid/approve',
+              attemptId: 'receipt',
+              flow: 'paste',
+              expiresAt: Date.now() + 60000,
+            },
+          });
+        if (path.endsWith('/callback')) {
+          connected = true;
+          return Response.json({ success: true });
+        }
+        if (path.includes('/models')) return Response.json({ success: true, models: [offered] });
+        return Response.json({
+          success: true,
+          status: {
+            available: true,
+            state: connected ? 'connected' : 'disconnected',
+            noticeAcknowledged: true,
+          },
+        });
+      });
+      try {
+        mount(createElement(TokenPlanSettings, { view, apply }));
+        await flush();
+        click(byText('settings.chatgptPlan.signIn'));
+        await flush();
+        type(
+          byLabel('settings.chatgptPlan.returnAddress'),
+          'http://127.0.0.1:1455/auth/callback?code=example',
+        );
+        click(byText('settings.chatgptPlan.pasteSubmit'));
+        await flush();
+        click(byText('settings.chatgptPlan.refreshModels'));
+        await flush();
+        expect(changes).toHaveLength(2);
+        for (const change of changes)
+          expect(change).toMatchObject({
+            kind: 'provider',
+            id: 'chatgpt-plan',
+            models: ['solar'],
+            modelContextWindows: { solar: 120000 },
+          });
+      } finally {
+        open.mockRestore();
+      }
+    },
+  );
 
   it('warns when upstream revocation is unconfirmed and explicitly confirms a registration change', async () => {
     const { toast } = await import('sonner');
@@ -351,15 +432,7 @@ describe('Model Services → provider changes', () => {
     const view = makeView({
       presets: [{ ...chatPreset, id: 'chatgpt-plan', capabilities: { chat: { models: [] } } }],
     });
-    mount(
-      createElement(ModelServicesPanel, {
-        view,
-        apply: recordingApply(() => view).apply,
-        tab: 'providers',
-        onTabChange: () => {},
-      }),
-    );
-    click(byText('ChatGPT'));
+    mount(createElement(TokenPlanSettings, { view, apply: recordingApply(() => view).apply }));
     await flush();
     click(byText('settings.chatgptPlan.disconnect'));
     const dialogAction = () =>
@@ -498,10 +571,7 @@ describe('Model Services → provider changes', () => {
       }),
     );
     const { apply } = recordingApply(() => view);
-    mount(
-      createElement(ModelServicesPanel, { view, apply, tab: 'providers', onTabChange: () => {} }),
-    );
-    click(byText('ChatGPT'));
+    mount(createElement(TokenPlanSettings, { view, apply }));
     await flush();
     expect(document.body.textContent).toContain('settings.chatgptPlan.signIn');
     for (const next of ['sharing-disabled', 'connected', 'disconnected', 'connected']) {
@@ -812,9 +882,7 @@ describe("the server's providers wherever chat models are offered", () => {
         }),
       );
       const { apply } = recordingApply(() => view);
-      mount(
-        createElement(ModelServicesPanel, { view, apply, tab: 'providers', onTabChange: () => {} }),
-      );
+      mount(createElement(TokenPlanSettings, { view, apply }));
       mount(
         createElement(SlotPicker, {
           view,

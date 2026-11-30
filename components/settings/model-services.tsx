@@ -7,7 +7,7 @@ import { registryIdsFor } from '@/components/settings/service-display';
  * workspace's model configuration on the server; keys are written there and
  * never come back, and services the server configures are shown read-only.
  */
-import { isServerAccount, useServerAccountConnection } from '@/lib/model-settings/server-accounts';
+import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { useMemo, useState } from 'react';
 import {
   Box,
@@ -40,8 +40,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { getProvider, MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
-import type { ProviderId } from '@/lib/types/provider';
+import { MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
 import type { SlotCapability } from '@/lib/config/model-slots';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
@@ -147,24 +146,13 @@ export function ModelServicesPanel({
   const capability = TAB_CAPABILITY[tab];
   const entries = useMemo(() => {
     const list = serviceEntries(view, capability, registryIdsFor(view, capability));
-    // With no editable chat services this tab opens solely for the owner's sign-in.
-    if (capability === 'chat' && !canAddService(view, capability)) {
-      const accounts = list.filter(
-        (entry) => entry.state === 'deployment' && entry.provider?.accountModelsUrl,
-      );
-      if (accounts.length) return accounts;
-    }
     // Kimi 推广位：置顶于内置服务之首（其他账号/自定义服务在前，其余保持原顺序）。
     const rank = (entry: ServiceEntry) =>
       entry.provider && !entry.serviceId ? 0 : entry.id === PINNED_PROVIDER_ID ? 1 : 2;
-    return capability === 'chat' ? [...list].sort((a, b) => rank(a) - rank(b)) : list;
+    return capability === 'chat'
+      ? list.filter((entry) => !isServerAccount(entry.registryId)).sort((a, b) => rank(a) - rank(b))
+      : list;
   }, [view, capability]);
-  const isConnected = useServerAccountConnection(entries.map((item) => item.registryId));
-  // A server account is set up once it is connected; there is no key to fill in.
-  const serverAccount = (item: ServiceEntry) =>
-    capability === 'chat' && isServerAccount(item.registryId);
-  const configuredFor = (item: ServiceEntry) =>
-    serverAccount(item) ? isConnected(item.registryId) : isEntryConfigured(item, capability);
   const [selected, setSelected] = useState<Partial<Record<ServiceTab, string>>>({});
   const [showAddProvider, setShowAddProvider] = useState(false);
   const [deleting, setDeleting] = useState<ServiceEntry | null>(null);
@@ -181,7 +169,7 @@ export function ModelServicesPanel({
     if (!entry) return null;
     const name = entryName(entry, capability, t);
     const icon = entryIcon(entry, capability);
-    const configured = configuredFor(entry);
+    const configured = isEntryConfigured(entry, capability);
     // "Fill in credentials" only where this service can be set up here.
     const settable = canAdd && entry.state !== 'server-only' && entry.state !== 'deployment';
     return (
@@ -205,18 +193,11 @@ export function ModelServicesPanel({
             )}
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-              <p className="truncate text-sm font-medium">{name}</p>
-              {capability === 'chat' && getProvider(entry.registryId as ProviderId)?.preview && (
-                <Badge variant="outline" className="text-muted-foreground">
-                  {t('settings.modelServices.preview')}
-                </Badge>
-              )}
-            </div>
+            <p className="truncate text-sm font-medium">{name}</p>
             <p className="text-[11px] text-muted-foreground">
               {configured
                 ? t('settings.modelServices.configuredHint')
-                : settable && !serverAccount(entry)
+                : settable
                   ? t('settings.modelServices.notConfiguredHint')
                   : t('settings.modelServices.notConfigured')}
             </p>
@@ -309,7 +290,7 @@ export function ModelServicesPanel({
               name: entryName(item, capability, t),
               icon: entryIcon(item, capability),
               registryId: item.serviceId ?? item.registryId,
-              configured: configuredFor(item),
+              configured: isEntryConfigured(item, capability),
             }))}
             selectedProviderId={entry?.id ?? ''}
             onSelect={select}

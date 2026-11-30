@@ -39,7 +39,7 @@ import {
 } from '@/lib/model-settings/capabilities';
 import { assignmentRefs, modelChange, modelRef, providerLabel } from '@/lib/model-settings/edit';
 import { serviceEntries, slotThinking, thinkingChange } from '@/lib/model-settings/services';
-import { canChangeDefaultModel, settingsSections, slotEditable } from '@/lib/model-settings/shape';
+import { canChangeDefaultModel, chatSetupSection, slotEditable } from '@/lib/model-settings/shape';
 import { useModelSettingsView } from '@/lib/model-settings/use-model-settings';
 import { modelSettingsClient } from '@/lib/model-settings/client';
 import { getAcceptStringForProviders, isMimeSupportedByProviders } from '@/lib/document/mime';
@@ -130,14 +130,13 @@ export function GenerationToolbar({
   // A shortcut for the default model: not rendered at all where it cannot change it.
   const llmEditable = !!view && canChangeDefaultModel(view);
   // Where the settings can still set up a language model, if anywhere.
-  const sections = view ? settingsSections(view) : null;
-  const setupSection: SettingsSection | undefined = !sections
-    ? undefined
-    : sections.modelServices.includes('chat')
-      ? 'model-services'
-      : slotEditable(llmSlot)
-        ? 'course-models'
-        : undefined;
+  const setupSection: SettingsSection | undefined = view
+    ? (chatSetupSection(view) ?? (slotEditable(llmSlot) ? 'course-models' : undefined))
+    : undefined;
+  const needsPlanSetup =
+    !!onSettingsOpen &&
+    setupSection === 'token-plan' &&
+    !llmPickerGroups.some((group) => group.models.length);
   const applyChange = async (change: ModelSettingsChange | undefined) => {
     if (!change) return;
     const result = await modelSettingsClient.apply(change);
@@ -415,7 +414,7 @@ export function GenerationToolbar({
   return (
     <div className="flex items-center gap-1 flex-wrap">
       {/* ── Course model: pill (picker popover), or Set-up CTA (#580) ── */}
-      {llmEditable ? (
+      {llmEditable && !needsPlanSetup ? (
         // Editable: the picker, with nothing selected while `llm` resolves to
         // nothing (no default model); picking a model sets the llm slot, which
         // every slot that follows it (the course stages, the classroom, the
@@ -438,7 +437,7 @@ export function GenerationToolbar({
         />
       ) : (
         view &&
-        !courseGenerationUsable(modelCapabilities(view)) &&
+        (needsPlanSetup || !courseGenerationUsable(modelCapabilities(view))) &&
         onSettingsOpen &&
         setupSection && (
           <Tooltip>

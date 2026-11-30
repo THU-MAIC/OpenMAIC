@@ -1391,7 +1391,7 @@
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
-      "connectInSettings": "モデル設定で ChatGPT アカウントを接続してから、もう一度お試しください。",
+      "connectInSettings": "「設定 → Token Plan」で ChatGPT アカウントを接続してから、もう一度お試しください。",
       "accountIneligible": "このアカウントの ChatGPT プランは OpenMAIC で利用できません。別のアカウントまたはモデルを選んでください。",
       "accountUnconfirmed": "ChatGPT でアカウントを確認できませんでした。もう一度お試しください。問題が続く場合は、設定から再度サインインしてください。",
       "requestUnsupported": "このリクエストは ChatGPT プランに対応していません。内容を変更するか、別のモデルを選んでください。",
@@ -1457,7 +1457,7 @@
     "resetToDefaultDescription": "モデルリストをデフォルト設定に復元します（APIキーとベースURLは保持されます）",
     "cannotDeleteBuiltInModel": "組み込みモデルは削除できません",
     "cannotEditBuiltInModel": "組み込みモデルは編集できません",
-    "noModelsAvailable": "テスト可能なモデルがありません",
+    "noModelsAvailable": "利用できるモデルはありません",
     "providerMetadata": "プロバイダーメタデータ",
     "modelsManagementDescription": "このプロバイダーで利用できるモデルと機能を管理します。",
     "howToUse": "使い方",
@@ -1943,7 +1943,7 @@
       "applyBody": "{{name}} は次の工程に独自のモデルを推奨しています。使うと、サーバー既定を含め、各工程が現在使っているモデルが置き換わります：",
       "applyKeep": "現在の構成を維持",
       "applyRecommended": "プランの推奨構成を使う",
-      "subtitle": "1 つのサブスクリプションキーで、対応する全機能を自動設定します。",
+      "subtitle": "プランを接続して、利用できるモデルやサービスを使えます。",
       "connectedCount": "接続済み（{{n}}）",
       "availableCount": "未接続（{{n}}）",
       "priorityOrder": "優先順位",
@@ -2357,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "まだ言語モデルがありません。モデルサービスでサービスを設定するか、Token Plan でプランを接続すると、未設定の部分にそのモデルが割り当てられます。",
+        "prompt": "サービスまたはプランを接続してから、ここで言語モデルを選んでください。",
         "open": "モデルサービスを開く",
         "askAdmin": "言語モデルが設定されていません。サーバー管理者に設定を依頼してください。"
       },

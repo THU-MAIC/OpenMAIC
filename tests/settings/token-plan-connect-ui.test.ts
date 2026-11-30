@@ -34,6 +34,7 @@ import type {
   ModelSettingsChange,
   ModelSettingsView,
 } from '@/lib/model-settings/client';
+import { settingsSections } from '@/lib/model-settings/shape';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import type { ModelConfigLayer } from '@/lib/server/model-config/resolve-slot';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
@@ -100,6 +101,15 @@ function mountPanel(initial: ModelConfigFile | null, regionSlot?: HTMLElement) {
   );
   return { changes, config: () => config };
 }
+
+const mountView = (view: ModelSettingsView) => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const apply = vi.fn(async (): Promise<ApplyResult> => ({ ok: true, view }));
+  act(() => root.render(createElement(TokenPlanSettings, { view, apply })));
+};
 
 async function flush() {
   for (let i = 0; i < 6; i++) {
@@ -330,6 +340,45 @@ describe('Token Plan → mainland and international sides', () => {
     ).toContain('MiniMax');
   });
 
+  it('keeps only the personal account in navigation after the deployment locks every slot', async () => {
+    const config = await applyModelSettingsChange(null, {
+      kind: 'provider',
+      id: 'my-minimax',
+      preset: 'minimax',
+      apiKey: 'sk-cp-previous',
+    });
+    deployment({
+      allowUserKeys: true,
+      lock: 'all',
+      providers: { personal: { preset: 'chatgpt-plan', models: ['listed'] } },
+    });
+    const view = viewOf(config);
+    view.providers.find(({ id }) => id === 'personal')!.accountModelsUrl =
+      '/api/chatgpt-plan/models';
+    expect(settingsSections(view)).toMatchObject({
+      shape: 'admin',
+      tokenPlan: true,
+      modelServices: [],
+    });
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        success: true,
+        status: { available: true, state: 'disconnected', noticeAcknowledged: true },
+      }),
+    );
+    try {
+      mountView(view);
+      await flush();
+      expect(planNames()).toEqual(['ChatGPT plan']);
+      expect(document.body.textContent).toContain('settings.chatgptPlan.signIn');
+      act(() => byText('settings.providerLinks.domestic').click());
+      expect(planNames()).toEqual([]);
+      expect(document.body.textContent).not.toContain('settings.tokenPlan.updateKey');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('puts the region switch where the dialog header hosts it', () => {
     const slot = document.createElement('div');
     document.body.appendChild(slot);
@@ -408,14 +457,6 @@ it("asks the plan's quota again after a new key is saved for it", async () => {
 });
 
 describe('the plan page tells a tier without a capability from one switched off', () => {
-  const mountView = (view: ModelSettingsView) => {
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const root = createRoot(host);
-    roots.push(root);
-    const apply = vi.fn(async (): Promise<ApplyResult> => ({ ok: true, view }));
-    act(() => root.render(createElement(TokenPlanSettings, { view, apply })));
-  };
   const videoCard = () => byText('settings.tokenPlan.capVideoShort', 'li');
   const minimaxRow = () => byText('MiniMax', '[role="tab"]');
 

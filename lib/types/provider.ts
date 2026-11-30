@@ -197,8 +197,6 @@ export interface ProviderConfig {
     /** Where the account owner reviews the account's usage. */
     usageUrl: string;
   };
-  /** Settings mark the provider as a preview. */
-  preview?: true;
   /**
    * The provider keeps no state between requests, so a tool follow-up sends
    * the earlier reasoning items back (`preservesReasoning`).

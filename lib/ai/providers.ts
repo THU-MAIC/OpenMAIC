@@ -232,7 +232,6 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     defaultBaseUrl: 'https://api.openai.com/v1',
     requiresApiKey: false,
     serverAdapter: { usageUrl: CHATGPT_USAGE_SETTINGS_URL },
-    preview: true,
     replaysReasoning: true,
     icon: '/logos/openai.svg',
     models: [],

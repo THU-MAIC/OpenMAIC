@@ -35,8 +35,6 @@ import { PROVIDERS, type ProviderId } from '@/lib/ai/providers';
 import type { CatalogueModel } from '@/lib/config/provider-presets';
 import { formatContextWindow } from './utils';
 import { PROVIDER_SIGNUP_LINKS } from './provider-links';
-import { ChatGPTPlanAccount } from './chatgpt-plan-account';
-import { useServerAccountConnection } from '@/lib/model-settings/server-accounts';
 import { ModelEditDialog } from './model-edit-dialog';
 import {
   ApiKeyField,
@@ -74,9 +72,6 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
     () => provider?.capabilities.chat?.models ?? entry.preset?.capabilities.chat?.models ?? [],
     [provider, entry.preset],
   );
-  const isConnected = useServerAccountConnection([entry.registryId]);
-  // A server account's models appear once the account is connected.
-  const visibleModels = registry?.serverAdapter && !isConnected(entry.registryId) ? [] : models;
   // A provider's own model list narrows (or names) what it serves.
   const pinned = !!provider?.models?.length;
   // Only the workspace's own endpoint may be changed, and only for chat services.
@@ -182,19 +177,12 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
   return (
     <div className="space-y-6 max-w-3xl">
       {/* Server-configured notice */}
-      {serverConfigured && !provider?.accountModelsUrl && (
-        <ServerConfiguredNotice view={view} capability="chat" />
-      )}
+      {serverConfigured && <ServerConfiguredNotice view={view} capability="chat" />}
       {entry.state === 'server-only' && <ServerOnlyNotice noUserKeys={!view.allowUserKeys} />}
-
-      {/* A provider the server signs in to shows its account instead. */}
-      {(editable || provider?.accountModelsUrl) && registry?.serverAdapter && (
-        <ChatGPTPlanAccount save={editable ? save : undefined} />
-      )}
 
       {/* The server's providers are the operator's: their key and endpoint
           are neither shown nor editable here. */}
-      {editable && !registry?.serverAdapter && (
+      {editable && (
         <>
           {/* 推广位（如 Kimi）：获取 API key 的国内/海外双链接。 */}
           {signupLinks && (
@@ -348,7 +336,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
       )}
 
       {/* Models - No selection state, just list for management */}
-      <div className="space-y-3" hidden={registry?.serverAdapter && visibleModels.length === 0}>
+      <div className="space-y-3">
         {entry.registryId === 'azure' && (
           <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300">
             {t('settings.azureDeploymentHint')}
@@ -363,7 +351,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
               </span>
             )}
           </div>
-          {editable && !registry?.serverAdapter && (
+          {editable && (
             <div className="flex items-center gap-2 flex-wrap">
               {pinned && entry.preset?.capabilities.chat?.models.length ? (
                 <Button
@@ -419,7 +407,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
         )}
 
         <div className="space-y-1.5">
-          {visibleModels.map((model, index) => {
+          {models.map((model, index) => {
             return (
               <div
                 key={model.id}
@@ -468,7 +456,7 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
                 </div>
 
                 {/* Edit/Delete Buttons — only for the workspace's own services */}
-                {editable && !registry?.serverAdapter && (
+                {editable && (
                   <div className="flex items-center gap-1">
                     <Button
                       variant="outline"

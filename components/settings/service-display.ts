@@ -5,15 +5,16 @@
  * the model pickers, so a provider looks the same everywhere. Data only (no
  * panels), so the home toolbar can use it.
  */
-import { MONO_LOGO_PROVIDERS, PROVIDERS, type ProviderId } from '@/lib/ai/providers';
+import { MONO_LOGO_PROVIDERS, PROVIDERS } from '@/lib/ai/providers';
 import { ASR_PROVIDERS, TTS_PROVIDERS } from '@/lib/audio/constants';
 import { resolveASRProviderName, resolveTTSProviderName } from '@/lib/audio/provider-display';
 import type { SlotCapability } from '@/lib/config/model-slots';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
-import { presetIdFor, tokenPlanPresetId } from '@/lib/config/preset-ids';
+import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
+import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { entryConfigured, serviceEntries, type ServiceEntry } from '@/lib/model-settings/services';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import { WEB_SEARCH_PROVIDERS, getWebSearchProviderDisplayName } from '@/lib/web-search/constants';
@@ -61,7 +62,7 @@ const translated = (t: T, key: string, fallback: string) => {
 /** Each capability's built-in services: their names, logos and whether they need a key. */
 export const REGISTRY_INFO: Record<SlotCapability, RegistryInfo> = {
   chat: {
-    ids: Object.keys(PROVIDERS),
+    ids: Object.keys(PROVIDERS).filter((id) => !isServerAccount(id)),
     name: (id, t) =>
       translated(t, `settings.providerNames.${id}`, entryOf(PROVIDERS, id)?.name ?? id),
     icon: (id) => entryOf(PROVIDERS, id)?.icon,
@@ -192,19 +193,9 @@ export function registryIdsFor(
   view: ModelSettingsView,
   capability: SlotCapability,
 ): readonly string[] {
-  if (capability === 'webFetch')
-    return (view.webFetchProviders ?? []).map((provider) => provider.id);
-  if (capability !== 'chat') return REGISTRY_INFO[capability].ids;
-  // A provider the server signs in to is listed where this installation offers
-  // it (or one is already set up), not as a service only the server could add.
-  return REGISTRY_INFO.chat.ids.filter((id) => {
-    if (!PROVIDERS[id as ProviderId]?.serverAdapter) return true;
-    const presetId = presetIdFor('chat', id);
-    return (
-      view.presets.some((preset) => preset.id === presetId) ||
-      view.providers.some((provider) => provider.preset === presetId)
-    );
-  });
+  return capability === 'webFetch'
+    ? (view.webFetchProviders ?? []).map((provider) => provider.id)
+    : REGISTRY_INFO[capability].ids;
 }
 
 export function registryInfoFor(view: ModelSettingsView, capability: SlotCapability): RegistryInfo {

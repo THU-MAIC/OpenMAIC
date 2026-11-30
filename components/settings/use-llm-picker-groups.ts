@@ -11,6 +11,7 @@ import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
 import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
 import { providerLabel, providersFor } from '@/lib/model-settings/edit';
+import { accountPlanEntry } from '@/lib/model-settings/shape';
 import type { ModelPickerGroup } from './model-picker';
 import { logoInverts, providerLogo } from './service-display';
 
@@ -35,17 +36,18 @@ export function llmPickerGroups(
   return providers
     .map((provider, index) => {
       const plan = PLAN_ORDER.get(provider.preset);
+      const accountPlan = isServerAccount(registryOf(provider));
       const rank = plan ? new Map(plan.models.map((id, i) => [id, i] as const)) : null;
       return {
         index,
         group: {
           id: provider.id,
           name: providerLabel(view, provider.id),
-          isTokenPlan: !!plan,
+          isTokenPlan: !!plan || accountPlan,
           // As Model Services shows it; a custom endpoint gets the generic icon.
           icon: providerLogo(view, provider.id, 'chat') ?? null,
           invertIcon: logoInverts(view, provider.id, 'chat'),
-          planRank: plan?.rank ?? Number.MAX_SAFE_INTEGER,
+          planRank: plan?.rank ?? (accountPlan ? PLAN_ORDER.size : Number.MAX_SAFE_INTEGER),
           models: (provider.capabilities.chat?.models ?? [])
             .map((model) => ({
               id: model.id,
@@ -70,7 +72,8 @@ const registryOf = (provider: ProviderView) =>
 /** Keep saved assignments, but offer a server account's models only while it is connected. */
 export function useChatPickerProviders(view: ModelSettingsView | null) {
   const providers = useMemo(() => (view ? providersFor(view, 'chat') : []), [view]);
-  const isConnected = useServerAccountConnection(providers.map(registryOf));
+  const account = view && accountPlanEntry(view)?.provider;
+  const isConnected = useServerAccountConnection(account ? registryOf(account) : undefined);
   return useMemo(
     () =>
       providers.filter(

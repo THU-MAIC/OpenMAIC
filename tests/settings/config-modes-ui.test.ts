@@ -205,10 +205,9 @@ describe('the settings sections', () => {
         return Response.json({ enabled: false, runtimeEnabled: false });
       });
       const nav = await openDialog(view);
-      expect(nav).toContain('model-services');
-      click(
-        document.body.querySelector<HTMLElement>('[data-testid="settings-nav-model-services"]')!,
-      );
+      expect(nav).toContain('token-plan');
+      expect(nav).not.toContain('model-services');
+      click(document.body.querySelector<HTMLElement>('[data-testid="settings-nav-token-plan"]')!);
       await flush();
       expect(document.body.textContent).toContain('settings.chatgptPlan.signIn');
       expect(document.body.textContent).not.toContain('DeepSeek');
@@ -223,7 +222,12 @@ describe('the settings sections', () => {
       expect(document.body.textContent).toContain('settings.chatgptPlan.signInAgain');
       expect(document.body.textContent).toContain('settings.chatgptPlan.disconnect');
       await focus('connected');
-      expect(document.body.textContent).toContain('Listed account model');
+      const models = document.querySelector('details');
+      expect(models).not.toBeNull();
+      expect(models!.open).toBe(false);
+      click(models!.querySelector('summary')!);
+      expect(models!.open).toBe(true);
+      expect(models!.textContent).toContain('Listed account model');
       click(byText('settings.chatgptPlan.refreshModels'));
       await flush();
       expect(calls).toContain('GET /api/chatgpt-plan/models?refresh=1');
@@ -530,6 +534,45 @@ describe('the home toolbar model picker', () => {
       onPdfError: () => {},
       onSettingsOpen: () => {},
     });
+
+  it('opens Token Plan from the home toolbar and the agent slot when only the personal account can be managed', async () => {
+    const view = viewFor({
+      allowUserKeys: false,
+      providers: { personal: { preset: 'chatgpt-plan', models: ['solar'] } },
+    });
+    view.providers[0].accountModelsUrl = '/api/chatgpt-plan/models';
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ success: true, status: { available: true, state: 'disconnected' } }),
+    );
+    modelSettingsClient.adopt(view);
+    const open = vi.fn();
+    mount(
+      createElement(GenerationToolbar, {
+        courseMaterials: [],
+        onCourseMaterialsAdd: () => {},
+        onCourseMaterialRemove: () => {},
+        onPdfError: () => {},
+        onSettingsOpen: open,
+      }),
+    );
+    await flush();
+    click(byText('toolbar.configureProvider'));
+    expect(open).toHaveBeenLastCalledWith('token-plan');
+    open.mockClear();
+    mount(
+      createElement(SlotPicker, {
+        view,
+        slot: view.slots.find(({ slot }) => slot === 'agent')!,
+        apply: recordingApply(view).apply,
+        t: T,
+        onDone: () => {},
+        onManageProviders: open,
+      }),
+    );
+    await flush();
+    click(byText('settings.tokenPlan.nav'));
+    expect(open).toHaveBeenCalledWith('token-plan');
+  });
 
   it('offers the choice while llm can be set', () => {
     modelSettingsClient.adopt(viewFor({ providers, slots: { llm: 'operator:deepseek-v4-pro' } }));

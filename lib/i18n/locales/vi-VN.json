@@ -1391,7 +1391,7 @@
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC đã dùng hết hạn mức được cấp trong gói ChatGPT của bạn. Hãy xem mức sử dụng trong phần cài đặt ChatGPT. https://chatgpt.com/settings/usage",
-      "connectInSettings": "Hãy kết nối tài khoản ChatGPT trong phần cài đặt mô hình rồi thử lại.",
+      "connectInSettings": "Hãy kết nối tài khoản ChatGPT trong mục Gói token của phần cài đặt rồi thử lại.",
       "accountIneligible": "Tài khoản này không thể dùng gói ChatGPT trong OpenMAIC. Hãy chọn tài khoản hoặc mô hình khác.",
       "accountUnconfirmed": "ChatGPT không thể xác nhận tài khoản của bạn. Hãy thử lại. Nếu vẫn gặp lỗi, hãy đăng nhập lại trong phần cài đặt.",
       "requestUnsupported": "Gói ChatGPT của bạn không hỗ trợ yêu cầu này. Hãy sửa yêu cầu hoặc chọn mô hình khác.",
@@ -1457,7 +1457,7 @@
     "resetToDefaultDescription": "Đưa danh sách model về cấu hình mặc định (khóa API và địa chỉ gốc vẫn được giữ)",
     "cannotDeleteBuiltInModel": "Không xóa được model có sẵn",
     "cannotEditBuiltInModel": "Không sửa được model có sẵn",
-    "noModelsAvailable": "Không có model nào để kiểm tra",
+    "noModelsAvailable": "Không có mô hình nào khả dụng",
     "providerMetadata": "Thông tin nhà cung cấp",
     "modelsManagementDescription": "Quản lý các model và khả năng khả dụng của nhà cung cấp này.",
     "howToUse": "Cách dùng",
@@ -1943,7 +1943,7 @@
       "applyBody": "{{name}} đề xuất mô hình riêng cho các bước sau. Dùng chúng sẽ thay thế mô hình mỗi bước đang dùng, kể cả mặc định của máy chủ:",
       "applyKeep": "Giữ cấu hình hiện tại",
       "applyRecommended": "Dùng cấu hình đề xuất của gói",
-      "subtitle": "Một khóa đăng ký tự động cấu hình mọi khả năng được hỗ trợ.",
+      "subtitle": "Kết nối gói thuê bao để sử dụng các mô hình và dịch vụ trong gói.",
       "connectedCount": "Đã kết nối ({{n}})",
       "availableCount": "Có thể kết nối ({{n}})",
       "priorityOrder": "Thứ tự ưu tiên",
@@ -2357,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "Chưa có mô hình ngôn ngữ. Thiết lập dịch vụ trong Dịch vụ mô hình hoặc kết nối gói trong Token Plan; các mô hình của nó sẽ điền vào những phần chưa thiết lập.",
+        "prompt": "Kết nối một dịch vụ hoặc gói thuê bao, rồi chọn mô hình ngôn ngữ ở đây.",
         "open": "Mở Dịch vụ mô hình",
         "askAdmin": "Chưa cấu hình mô hình ngôn ngữ. Hãy nhờ quản trị viên máy chủ thiết lập."
       },

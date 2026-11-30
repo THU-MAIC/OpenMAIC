@@ -1391,7 +1391,7 @@
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC hat sein Nutzungslimit in deinem ChatGPT-Abo erreicht. Prüfe die Nutzung in den ChatGPT-Einstellungen. https://chatgpt.com/settings/usage",
-      "connectInSettings": "Verbinde dein ChatGPT-Konto in den Modelleinstellungen und versuche es erneut.",
+      "connectInSettings": "Verbinde dein ChatGPT-Konto unter Einstellungen → Token-Tarif und versuche es erneut.",
       "accountIneligible": "Dieses Konto kann sein ChatGPT-Abo in OpenMAIC nicht nutzen. Wähle ein anderes Konto oder Modell.",
       "accountUnconfirmed": "ChatGPT konnte dein Konto nicht bestätigen. Versuche es erneut. Wenn das Problem weiterhin besteht, melde dich in den Einstellungen erneut an.",
       "requestUnsupported": "Dein ChatGPT-Abo unterstützt diese Anfrage nicht. Ändere die Anfrage oder wähle ein anderes Modell.",
@@ -1457,7 +1457,7 @@
     "resetToDefaultDescription": "Modellliste auf die Standardkonfiguration zurücksetzen (API-Schlüssel und Basis-URL bleiben erhalten)",
     "cannotDeleteBuiltInModel": "Integriertes Modell kann nicht gelöscht werden",
     "cannotEditBuiltInModel": "Integriertes Modell kann nicht bearbeitet werden",
-    "noModelsAvailable": "Keine Modelle zum Testen verfügbar",
+    "noModelsAvailable": "Keine Modelle verfügbar",
     "providerMetadata": "Anbieter-Metadaten",
     "modelsManagementDescription": "Die für diesen Anbieter verfügbaren Modelle und Funktionen verwalten.",
     "howToUse": "Verwendung",
@@ -1943,7 +1943,7 @@
       "applyBody": "{{name}} empfiehlt eigene Modelle für diese Schritte. Damit wird ersetzt, was jeder Schritt jetzt verwendet, Serverstandards eingeschlossen:",
       "applyKeep": "Aktuelle Einrichtung behalten",
       "applyRecommended": "Empfehlung des Plans verwenden",
-      "subtitle": "Ein Abo-Schlüssel richtet alle unterstützten Funktionen automatisch ein.",
+      "subtitle": "Verbinde ein Abo, um seine Modelle und Dienste zu nutzen.",
       "connectedCount": "Verbunden ({{n}})",
       "availableCount": "Verfügbar ({{n}})",
       "priorityOrder": "Priorität",
@@ -2357,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "Noch kein Sprachmodell. Richten Sie in den Modelldiensten einen Dienst ein oder verbinden Sie im Token Plan einen Plan; seine Modelle übernehmen die Teile ohne Einstellung.",
+        "prompt": "Verbinde einen Dienst oder ein Abo und wähle hier ein Sprachmodell aus.",
         "open": "Modelldienste öffnen",
         "askAdmin": "Es ist kein Sprachmodell konfiguriert. Bitten Sie die Serveradministration, eines einzurichten."
       },

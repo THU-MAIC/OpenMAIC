@@ -248,9 +248,14 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
           {/* Right - Configuration Panel */}
           <div className="flex-1 flex flex-col overflow-hidden min-w-0">
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 border-b p-4 sm:p-5">
+            <div
+              className={cn(
+                'flex items-center justify-between gap-3 border-b p-4 sm:p-5',
+                activeSection === 'token-plan' && 'max-sm:flex-wrap',
+              )}
+            >
               <div className="flex items-center gap-3">{getHeaderContent()}</div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 {activeSection === 'token-plan' && <div ref={setRegionSlot} />}
                 <Button
                   variant="ghost"
@@ -290,9 +295,9 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
                     <CourseModelMap
                       view={view}
                       apply={apply}
-                      onManageProviders={() => {
-                        setServiceTab('providers');
-                        setActiveSection('model-services');
+                      onManageProviders={(section) => {
+                        if (section === 'model-services') setServiceTab('providers');
+                        setActiveSection(section);
                       }}
                     />
                   )}

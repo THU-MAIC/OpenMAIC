@@ -126,19 +126,21 @@ export interface CapabilityCardState {
 
 export function planCapabilityStates(
   view: ModelSettingsView,
-  plan: TokenPlanPreset,
+  plan: TokenPlanPreset | undefined,
   provider: ProviderView | undefined,
+  cards = CARD_CAPABILITIES,
 ): CapabilityCardState[] {
-  return CARD_CAPABILITIES.map(({ capability, modality }) => {
-    const offer: PlanOffer = !plan.modalities[modality]
-      ? 'not-offered'
-      : !provider
-        ? 'included'
-        : provider.unsupportedCapabilities?.includes(capability)
-          ? 'not-in-tier'
-          : provider.capabilities[capability]
-            ? 'included'
-            : 'unavailable';
+  return cards.map(({ capability, modality }) => {
+    const offer: PlanOffer =
+      plan && !plan.modalities[modality]
+        ? 'not-offered'
+        : !provider
+          ? 'included'
+          : provider.unsupportedCapabilities?.includes(capability)
+            ? 'not-in-tier'
+            : provider.capabilities[capability]
+              ? 'included'
+              : 'unavailable';
     const effective = view.slots.find((slot) => slot.slot === ROOT_SLOT[capability])?.effective;
     const route: DefaultRoute =
       !effective || effective.status === 'unassigned'
@@ -180,9 +182,13 @@ export function PlanCapabilities({
   provider,
   name,
   serviceName,
+  cards = CARD_CAPABILITIES,
 }: {
   view: ModelSettingsView;
-  plan: TokenPlanPreset;
+  /** Key-backed plans declare model and routing defaults in their preset. */
+  plan?: TokenPlanPreset;
+  /** An account plan shows just the capabilities it offers. */
+  cards?: typeof CARD_CAPABILITIES;
   /** The connection the cards describe; none for a plan not connected yet. */
   provider: ProviderView | undefined;
   name: string;
@@ -190,13 +196,13 @@ export function PlanCapabilities({
   serviceName: (providerId: string, withRank?: boolean) => string;
 }) {
   const { t } = useI18n();
-  const states = planCapabilityStates(view, plan, provider);
+  const states = planCapabilityStates(view, plan, provider, cards);
   const included = states.filter((state) => state.offer === 'included').length;
   const serving = states.filter(
     (state) => state.offer === 'included' && state.route.kind === 'this',
   ).length;
   const extras = EXTRA_CAPABILITIES.filter(
-    ({ modality }) => plan.modalities[modality] && (!provider || provider.capabilities[modality]),
+    ({ modality }) => plan?.modalities[modality] && (!provider || provider.capabilities[modality]),
   );
 
   // A capability without a model (search) is named after the plan: "MiniMax search".
@@ -206,8 +212,8 @@ export function PlanCapabilities({
   const routeText = (state: CapabilityCardState, modality: TokenPlanModality): string => {
     if (!provider) {
       // Not connected: what the plan would set up by default.
-      const models = planModels(plan, modality);
-      const lead = plan.modalities[modality]?.defaultModelId ?? models[0];
+      const models = plan ? planModels(plan, modality) : [];
+      const lead = plan?.modalities[modality]?.defaultModelId ?? models[0];
       if (!lead) return planTarget(state) ?? t(`${tp}.capViaPlan`, { name });
       return models.length > 1
         ? `${lead} ${t(`${tp}.moreModels`, { n: models.length - 1 })}`
@@ -245,7 +251,7 @@ export function PlanCapabilities({
         </span>
       </div>
       {/* Three across once the cards can hold a name beside its badge (about 42rem), as in the mockup. */}
-      <ul className="grid gap-1.5 @sm:grid-cols-2 @2xl:grid-cols-3">
+      <ul className={cn('grid gap-1.5', states.length > 1 && '@sm:grid-cols-2 @2xl:grid-cols-3')}>
         {states.map((state) => {
           const card = CARD_CAPABILITIES.find((entry) => entry.capability === state.capability)!;
           const Icon = card.icon;

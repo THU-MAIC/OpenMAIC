@@ -1391,7 +1391,7 @@
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC 已用完你的 ChatGPT 套餐分配给它的额度。请在 ChatGPT 设置中查看用量。 https://chatgpt.com/settings/usage",
-      "connectInSettings": "请在模型服务设置中连接 ChatGPT 账号，然后重试。",
+      "connectInSettings": "请在「设置 → Token Plan」中连接 ChatGPT 账号，然后重试。",
       "accountIneligible": "这个账号无法在 OpenMAIC 中使用 ChatGPT 套餐。请选择其他账号或模型。",
       "accountUnconfirmed": "ChatGPT 未能确认你的账号。请重试，若问题仍然存在，请在设置中重新登录。",
       "requestUnsupported": "ChatGPT 套餐不支持这项请求。请调整请求或选择其他模型。",
@@ -1457,7 +1457,7 @@
     "resetToDefaultDescription": "将模型列表恢复到默认状态（保留 API 密钥和 Base URL）",
     "cannotDeleteBuiltInModel": "无法删除内置模型",
     "cannotEditBuiltInModel": "无法编辑内置模型",
-    "noModelsAvailable": "没有可用于测试的模型",
+    "noModelsAvailable": "暂无可用模型",
     "providerMetadata": "Provider 元数据",
     "modelsManagementDescription": "管理此提供方可用的模型列表和模型能力。",
     "howToUse": "使用说明",
@@ -1943,7 +1943,7 @@
       "applyBody": "{{name}} 为以下环节推荐了自己的模型。使用它们会替换这些环节当前所用的模型，包括服务端默认值：",
       "applyKeep": "保留当前配置",
       "applyRecommended": "使用套餐推荐配置",
-      "subtitle": "一个订阅密钥，自动配置所有支持的能力。",
+      "subtitle": "连接套餐，使用其中的模型和服务。",
       "connectedCount": "已连接（{{n}}）",
       "availableCount": "可连接（{{n}}）",
       "priorityOrder": "优先级顺序",
@@ -2357,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "还没有可用的语言模型。在「模型服务」中配置服务，或在「Token Plan」中接入套餐，其模型会填入尚未设置的环节。",
+        "prompt": "连接服务或套餐后，在这里选择语言模型。",
         "open": "打开模型服务",
         "askAdmin": "尚未配置语言模型，请联系服务器管理员。"
       },

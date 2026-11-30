@@ -1391,7 +1391,7 @@
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
-      "connectInSettings": "Connectez votre compte ChatGPT dans les paramètres des modèles, puis réessayez.",
+      "connectInSettings": "Connectez votre compte ChatGPT dans Paramètres → Forfait de jetons, puis réessayez.",
       "accountIneligible": "Ce compte ne permet pas d’utiliser son abonnement ChatGPT dans OpenMAIC. Choisissez un autre compte ou modèle.",
       "accountUnconfirmed": "ChatGPT n’a pas pu confirmer votre compte. Réessayez. Si le problème persiste, reconnectez-vous dans les paramètres.",
       "requestUnsupported": "Votre abonnement ChatGPT ne prend pas en charge cette demande. Modifiez-la ou choisissez un autre modèle.",
@@ -1457,7 +1457,7 @@
     "resetToDefaultDescription": "Restaurer la liste de modèles par défaut (la clé d’API et l’URL de base seront conservées)",
     "cannotDeleteBuiltInModel": "Impossible de supprimer un modèle intégré",
     "cannotEditBuiltInModel": "Impossible de modifier un modèle intégré",
-    "noModelsAvailable": "Aucun modèle disponible pour le test",
+    "noModelsAvailable": "Aucun modèle disponible",
     "providerMetadata": "Métadonnées du fournisseur",
     "modelsManagementDescription": "Gérez les modèles et les capacités disponibles pour ce fournisseur.",
     "howToUse": "Mode d’emploi",
@@ -1943,7 +1943,7 @@
       "applyBody": "{{name}} recommande ses propres modèles pour ces étapes. Les utiliser remplace ce que chacune utilise actuellement, défauts du serveur compris :",
       "applyKeep": "Garder ma configuration",
       "applyRecommended": "Utiliser la configuration recommandée",
-      "subtitle": "Une clé d'abonnement configure automatiquement toutes les capacités prises en charge.",
+      "subtitle": "Connectez un abonnement pour utiliser ses modèles et services.",
       "connectedCount": "Connectés ({{n}})",
       "availableCount": "Disponibles ({{n}})",
       "priorityOrder": "Ordre de priorité",
@@ -2357,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "Aucun modèle de langage pour l'instant. Configurez un service dans Services de modèles ou connectez une offre dans Token Plan ; ses modèles remplissent les parties non définies.",
+        "prompt": "Connectez un service ou un abonnement, puis choisissez un modèle de langage ici.",
         "open": "Ouvrir les services de modèles",
         "askAdmin": "Aucun modèle de langage n'est configuré. Demandez à l'administrateur du serveur d'en configurer un."
       },
