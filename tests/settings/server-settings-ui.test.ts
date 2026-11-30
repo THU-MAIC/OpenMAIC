@@ -832,6 +832,50 @@ describe("the server's providers wherever chat models are offered", () => {
     });
   });
 
+  it('shows Sign in again when opening Token Plan after the toolbar loaded a connected account', async () => {
+    const plan = { ...chatPreset, id: 'chatgpt-plan', name: 'ChatGPT plan' };
+    const view = makeView({
+      presets: [plan],
+      providers: [
+        { ...workspaceProvider(plan.id, plan), accountModelsUrl: '/api/chatgpt-plan/models' },
+      ],
+    });
+    let state = 'connected';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path) =>
+        Response.json(
+          path === '/api/model-config'
+            ? view
+            : { success: true, status: { available: true, state, noticeAcknowledged: true } },
+        ),
+      ),
+    );
+    modelSettingsClient.adopt(view);
+    try {
+      mount(
+        createElement(GenerationToolbar, {
+          courseMaterials: [],
+          onCourseMaterialsAdd: () => {},
+          onCourseMaterialRemove: () => {},
+          onPdfError: () => {},
+        }),
+      );
+      await flush();
+      expect(fetch).toHaveBeenCalledWith('/api/chatgpt-plan/status', expect.anything());
+
+      state = 'reauth-required';
+      mount(createElement(TokenPlanSettings, { view, apply: vi.fn() }));
+      await flush();
+      expect(document.querySelector('[role="tabpanel"]')?.textContent).toContain(
+        'settings.chatgptPlan.signInAgain',
+      );
+    } finally {
+      unmountAll();
+      modelSettingsClient.adopt(null);
+    }
+  });
+
   it('offers the assigned ChatGPT model and its usage link only while the account is connected', async () => {
     const plan: PresetView = {
       ...chatPreset,

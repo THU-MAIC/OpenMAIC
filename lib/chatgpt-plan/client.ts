@@ -72,10 +72,9 @@ function loadStatus() {
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  if (listeners.size === 1) {
-    void loadStatus();
-    window.addEventListener('focus', loadStatus);
-  }
+  // A newly opened view may follow a background change to the connection.
+  if (!loading) void loadStatus();
+  if (listeners.size === 1) window.addEventListener('focus', loadStatus);
   return () => {
     listeners.delete(listener);
     if (!listeners.size) {
