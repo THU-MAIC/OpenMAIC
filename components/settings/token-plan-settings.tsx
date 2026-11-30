@@ -202,6 +202,96 @@ function PresetLogo({ preset, size = 'md' }: { preset: ListedPlan; size?: 'md' |
 
 const pill = 'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[11px] font-medium';
 
+function PlanHeader({
+  plan,
+  connected,
+  region,
+  preview,
+  description,
+  children,
+}: {
+  plan: ListedPlan;
+  connected: boolean | undefined;
+  region: string;
+  preview?: boolean;
+  description?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const name = presetDisplayName(plan);
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4 @xl:flex-nowrap">
+      <div className="flex min-w-0 items-start gap-2.5">
+        <PresetLogo preset={plan} size="lg" />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1">
+            <h4 className="break-words text-base font-semibold leading-6">{name}</h4>
+            {plan.name !== name && (
+              <span className="text-xs text-muted-foreground">{plan.name}</span>
+            )}
+            {connected !== undefined && (
+              <span
+                className={cn(
+                  pill,
+                  connected
+                    ? 'gap-1 border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
+                    : 'border-transparent bg-muted text-muted-foreground',
+                )}
+              >
+                {connected && (
+                  <span className="size-1.5 rounded-full bg-green-600" aria-hidden="true" />
+                )}
+                {t(
+                  connected
+                    ? 'settings.tokenPlan.statusConnected'
+                    : 'settings.tokenPlan.statusNotConnected',
+                )}
+              </span>
+            )}
+            <span className={cn(pill, 'border-transparent bg-muted text-muted-foreground')}>
+              {region}
+            </span>
+            {preview && (
+              <span className={cn(pill, 'text-muted-foreground')}>
+                {t('settings.modelServices.preview')}
+              </span>
+            )}
+          </div>
+          {description && (
+            <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
+              {description}
+            </div>
+          )}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function PlanConnectionCard({
+  name,
+  credentialHint,
+  children,
+}: {
+  name?: string;
+  credentialHint?: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <section className="space-y-3 rounded-xl border bg-muted/20 p-4">
+      {name && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h5 className="text-sm font-medium">{t('settings.tokenPlan.connectTitle', { name })}</h5>
+          {credentialHint && <CredentialStorageHint />}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
 function PlanModels({
   title,
   count,
@@ -241,7 +331,7 @@ function ChatGPTPlanDetail({
   apply: ApplyChange;
   entry: ServiceEntry;
   plan: ListedPlan;
-  connected: boolean;
+  connected: boolean | undefined;
   serviceName: (id: string, withRank?: boolean) => string;
 }) {
   const { t } = useI18n();
@@ -259,19 +349,15 @@ function ChatGPTPlanDetail({
 
   return (
     <>
-      <div className="flex items-center gap-2.5 border-b pb-4">
-        <PresetLogo preset={plan} size="lg" />
-        <div className="flex flex-wrap items-center gap-1.5">
-          <h4 className="break-words text-base font-semibold leading-6">{plan.name}</h4>
-          <span className={cn(pill, 'text-muted-foreground')}>
-            {t('settings.modelServices.preview')}
-          </span>
-          <span className={cn(pill, 'border-transparent bg-muted text-muted-foreground')}>
-            {t('settings.providerLinks.international')}
-          </span>
-        </div>
-      </div>
-      <ChatGPTPlanAccount save={entry.state === 'deployment' ? undefined : saveModels} />
+      <PlanHeader
+        plan={plan}
+        connected={connected}
+        region={t('settings.providerLinks.international')}
+        preview
+      />
+      <PlanConnectionCard name={connected === false ? plan.name : undefined}>
+        <ChatGPTPlanAccount save={entry.state === 'deployment' ? undefined : saveModels} />
+      </PlanConnectionCard>
       <PlanCapabilities
         view={view}
         provider={provider}
@@ -331,7 +417,7 @@ export function TokenPlanSettings({
 
   const accountEntry = accountPlanEntry(view);
   const { status } = useChatGPTPlanStatus(!!accountEntry);
-  const accountConnected = status?.available === true && status.state === 'connected';
+  const accountConnected = status?.available ? status.state === 'connected' : undefined;
   const accountPlan = {
     id: CHATGPT_PLAN_PROVIDER_ID,
     name: REGISTRY_INFO.chat.name(CHATGPT_PLAN_PROVIDER_ID, t),
@@ -519,7 +605,7 @@ export function TokenPlanSettings({
 
   const planRow = (preset: ListedPlan, index: number) => {
     const provider = hasKeyPreset(preset) ? providerOf(preset) : undefined;
-    const isConnected = connected.includes(preset);
+    const isConnected = hasKeyPreset(preset) ? !!provider : accountConnected;
     const active = selected?.id === preset.id;
     const missing = missingCards(provider);
     const join = (labels: string[]) => labels.join(t(`${tp}.listSeparator`));
@@ -566,31 +652,35 @@ export function TokenPlanSettings({
             {presetDisplayName(preset)}
           </span>
           {/* The tier lacking a capability is said in the status line, by its short name. */}
-          <span
-            className="flex min-w-0 items-center gap-1.5 text-[11px] leading-5 text-muted-foreground"
-            title={
-              missing.length > 0
-                ? t(`${tp}.missingCapability`, { name: join(missing.map(({ label }) => t(label))) })
-                : undefined
-            }
-          >
+          {isConnected !== undefined && (
             <span
-              className={cn(
-                'size-1.5 shrink-0 rounded-full',
-                !isConnected
-                  ? 'bg-muted-foreground/40'
-                  : missing.length > 0
-                    ? 'bg-amber-600'
-                    : 'bg-green-600',
-              )}
-              aria-hidden="true"
-            />
-            <span className="truncate">
-              {t(isConnected ? `${tp}.statusConnected` : `${tp}.statusNotConnected`)}
-              {missing.length > 0 &&
-                ` · ${t(`${tp}.missingCapabilityShort`, { name: join(missing.map(({ short }) => t(short))) })}`}
+              className="flex min-w-0 items-center gap-1.5 text-[11px] leading-5 text-muted-foreground"
+              title={
+                missing.length > 0
+                  ? t(`${tp}.missingCapability`, {
+                      name: join(missing.map(({ label }) => t(label))),
+                    })
+                  : undefined
+              }
+            >
+              <span
+                className={cn(
+                  'size-1.5 shrink-0 rounded-full',
+                  !isConnected
+                    ? 'bg-muted-foreground/40'
+                    : missing.length > 0
+                      ? 'bg-amber-600'
+                      : 'bg-green-600',
+                )}
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {t(isConnected ? `${tp}.statusConnected` : `${tp}.statusNotConnected`)}
+                {missing.length > 0 &&
+                  ` · ${t(`${tp}.missingCapabilityShort`, { name: join(missing.map(({ short }) => t(short))) })}`}
+              </span>
             </span>
-          </span>
+          )}
         </span>
         <span className="flex shrink-0 flex-col items-end text-xs leading-5">
           {provider ? (
@@ -607,7 +697,9 @@ export function TokenPlanSettings({
               </span>
             </>
           ) : (
-            !isConnected && <span className="text-muted-foreground">{t(`${tp}.setUp`)}</span>
+            isConnected === false && (
+              <span className="text-muted-foreground">{t(`${tp}.setUp`)}</span>
+            )
           )}
         </span>
       </button>
@@ -679,48 +771,27 @@ export function TokenPlanSettings({
     return (
       <>
         {/* Account: identity, status and region; key, priority; vendor console and actions. */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4 @xl:flex-nowrap">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <PresetLogo preset={plan} size="lg" />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1">
-                <h4 className="break-words text-base font-semibold leading-6">{name}</h4>
-                {plan.name !== name && (
-                  <span className="text-xs text-muted-foreground">{plan.name}</span>
-                )}
-                <span
-                  className={cn(
-                    pill,
-                    provider
-                      ? 'gap-1 border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
-                      : 'border-transparent bg-muted text-muted-foreground',
-                  )}
-                >
-                  {provider && (
-                    <span className="size-1.5 rounded-full bg-green-600" aria-hidden="true" />
-                  )}
-                  {t(provider ? `${tp}.statusConnected` : `${tp}.statusNotConnected`)}
+        <PlanHeader
+          plan={plan}
+          connected={!!provider}
+          region={regionLabel}
+          description={
+            <>
+              {provider?.source === 'deployment' && (
+                <span>{t('settings.serverConfig.planServer')}</span>
+              )}
+              {own && provider?.key?.mask && (
+                <span>
+                  {t(`${tp}.keyLabel`)}{' '}
+                  <span className="rounded bg-muted px-1 font-mono">{provider.key.mask}</span>
                 </span>
-                <span className={cn(pill, 'border-transparent bg-muted text-muted-foreground')}>
-                  {regionLabel}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
-                {provider?.source === 'deployment' && (
-                  <span>{t('settings.serverConfig.planServer')}</span>
-                )}
-                {own && provider?.key?.mask && (
-                  <span>
-                    {t(`${tp}.keyLabel`)}{' '}
-                    <span className="rounded bg-muted px-1 font-mono">{provider.key.mask}</span>
-                  </span>
-                )}
-                {own && provider?.key?.mask && <span aria-hidden="true">·</span>}
-                {provider && <span>{t(`${tp}.priority`, { n: rankOf(plan) })}</span>}
-                {!provider && <span>{t(`${tp}.connectHint`, { name })}</span>}
-              </div>
-            </div>
-          </div>
+              )}
+              {own && provider?.key?.mask && <span aria-hidden="true">·</span>}
+              {provider && <span>{t(`${tp}.priority`, { n: rankOf(plan) })}</span>}
+              {!provider && <span>{t(`${tp}.connectHint`, { name })}</span>}
+            </>
+          }
+        >
           <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
             {own && (
               <Button
@@ -793,21 +864,15 @@ export function TokenPlanSettings({
               </DropdownMenu>
             )}
           </div>
-        </div>
+        </PlanHeader>
 
-        {own && editingKey && (
-          <div className="rounded-xl border bg-muted/20 p-4">{keyForm(plan, true)}</div>
-        )}
+        {own && editingKey && <PlanConnectionCard>{keyForm(plan, true)}</PlanConnectionCard>}
 
         {!provider && !canConnect && <ServerOnlyNotice noUserKeys={!view.allowUserKeys} />}
         {canConnect && (
-          <section className="space-y-3 rounded-xl border bg-muted/20 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h5 className="text-sm font-medium">{t(`${tp}.connectTitle`, { name })}</h5>
-              <CredentialStorageHint />
-            </div>
+          <PlanConnectionCard name={name} credentialHint>
             {keyForm(plan, false)}
-          </section>
+          </PlanConnectionCard>
         )}
 
         {provider && own && provider.key?.set && (
@@ -938,7 +1003,7 @@ export function TokenPlanSettings({
             <div className="space-y-1">
               <div className="flex items-center justify-between px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <span>{t(`${tp}.connectedCount`, { n: connected.length })}</span>
-                {connected.some(hasKeyPreset) && (
+                {connected.every(hasKeyPreset) && (
                   <span className="normal-case tracking-normal">{t(`${tp}.priorityOrder`)}</span>
                 )}
               </div>

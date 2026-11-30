@@ -325,11 +325,12 @@ describe('Model Services → provider changes', () => {
       });
       await flush();
       const tab = document.querySelector('[role="tab"][aria-selected="true"]');
-      expect(tab?.textContent).toContain(
+      const statusKey =
         state === 'connected'
           ? 'settings.tokenPlan.statusConnected'
-          : 'settings.tokenPlan.statusNotConnected',
-      );
+          : 'settings.tokenPlan.statusNotConnected';
+      expect(tab?.textContent).toContain(statusKey);
+      expect(document.querySelector('[role="tabpanel"]')?.textContent).toContain(statusKey);
     }
     expect(apply).not.toHaveBeenCalled();
   });
@@ -434,7 +435,7 @@ describe('Model Services → provider changes', () => {
     });
     mount(createElement(TokenPlanSettings, { view, apply: recordingApply(() => view).apply }));
     await flush();
-    click(byText('settings.chatgptPlan.disconnect'));
+    click(byText('settings.tokenPlan.disconnect'));
     const dialogAction = () =>
       document.querySelector<HTMLElement>('[role="alertdialog"] button:last-child')!;
     click(dialogAction());
@@ -548,7 +549,7 @@ describe('Model Services → provider changes', () => {
     );
     click(byText('common.close'));
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
-    click(byText('settings.chatgptPlan.disconnect'));
+    click(byText('settings.tokenPlan.disconnect'));
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
       'settings.chatgptPlan.disconnectConfirm',
     );

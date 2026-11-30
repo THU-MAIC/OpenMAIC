@@ -220,7 +220,7 @@ describe('the settings sections', () => {
       };
       await focus('reauth-required');
       expect(document.body.textContent).toContain('settings.chatgptPlan.signInAgain');
-      expect(document.body.textContent).toContain('settings.chatgptPlan.disconnect');
+      expect(document.body.textContent).toContain('settings.tokenPlan.disconnect');
       await focus('connected');
       const models = document.querySelector('details');
       expect(models).not.toBeNull();

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
+import { ExternalLink, Loader2, RefreshCw, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -251,7 +251,7 @@ export function ChatGPTPlanAccount({
   }
 
   const usageLink = (
-    <Button variant="outline" size="sm" asChild>
+    <Button variant="outline" size="sm" className="text-xs" asChild>
       <a href={CHATGPT_USAGE_SETTINGS_URL} target="_blank" rel="noopener noreferrer">
         {t('settings.modelServices.manageUsage')}
         <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -278,10 +278,11 @@ export function ChatGPTPlanAccount({
     <Button
       variant="ghost"
       size="sm"
+      className="text-xs"
       onClick={() => setConfirm('disconnect')}
       disabled={busy !== null}
     >
-      {t('settings.chatgptPlan.disconnect')}
+      {t('settings.tokenPlan.disconnect')}
     </Button>
   );
 
@@ -354,17 +355,18 @@ export function ChatGPTPlanAccount({
   } else if (status.state === 'connected') {
     body = (
       <div className="space-y-3">
-        <p className="flex items-center gap-2 text-sm">
-          <CheckCircle2 className="size-4 shrink-0 text-green-600" />
-          {status.email
-            ? t('settings.chatgptPlan.connectedAs', { email: status.email })
-            : t('settings.chatgptPlan.connected')}
-        </p>
+        {status.email && (
+          <p className="flex min-w-0 items-center gap-2 text-sm">
+            <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="break-all">{status.email}</span>
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           {usageLink}
           <Button
             variant="outline"
             size="sm"
+            className="text-xs"
             onClick={() => void syncModels(true)}
             disabled={busy !== null}
           >
@@ -407,6 +409,7 @@ export function ChatGPTPlanAccount({
             <Button
               variant="ghost"
               size="sm"
+              className="text-xs"
               onClick={() => setConfirm('forget')}
               disabled={busy !== null}
             >
@@ -419,7 +422,7 @@ export function ChatGPTPlanAccount({
   }
 
   return (
-    <div className="space-y-3 rounded-lg border p-4">
+    <>
       {body}
       {error && <p className="text-sm text-destructive">{error}</p>}
       <AlertDialog
@@ -459,7 +462,7 @@ export function ChatGPTPlanAccount({
               {t(
                 confirm === 'forget'
                   ? 'settings.chatgptPlan.differentAccount'
-                  : 'settings.chatgptPlan.disconnect',
+                  : 'settings.tokenPlan.disconnectTitle',
               )}
             </AlertDialogTitle>
             <AlertDialogDescription>
@@ -476,12 +479,12 @@ export function ChatGPTPlanAccount({
               {t(
                 confirm === 'forget'
                   ? 'settings.chatgptPlan.differentAccount'
-                  : 'settings.chatgptPlan.disconnect',
+                  : 'settings.tokenPlan.disconnect',
               )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }
