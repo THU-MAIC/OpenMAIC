@@ -306,6 +306,56 @@ describe('read_stage', () => {
     });
   });
 
+  it('reports 1-based page numbers, not stored orders, on an imported course', async () => {
+    const first = { ...slideScene(0, 'scene_imported_1'), title: 'Imported page 1' };
+    const second = { ...slideScene(1, 'scene_imported_2'), title: 'Imported page 2' };
+    const current = state(course([first, second]));
+    const onCheckpoint = vi.fn();
+    const tools = buildDslCourseTools({
+      store: current.store,
+      stageAccess: async () => OWNED,
+      onCheckpoint,
+    });
+    const read = tool(tools, 'read_stage');
+
+    const tree = JSON.parse(textOf(await read.execute('tree', {} as never)));
+    expect(
+      tree.scenes.map((scene: { id: string; order: number }) => [scene.id, scene.order]),
+    ).toEqual([
+      ['scene_imported_1', 1],
+      ['scene_imported_2', 2],
+    ]);
+    const pageTree = JSON.parse(
+      textOf(await read.execute('page-tree', { path: '/scenes/2' } as never)),
+    );
+    expect(pageTree).toMatchObject({ id: 'scene_imported_2', order: 2 });
+    const text = JSON.parse(textOf(await read.execute('text', { detail: 'text' } as never)));
+    expect(text.scenes.map((scene: { order: number }) => scene.order)).toEqual([1, 2]);
+    const source = JSON.parse(
+      textOf(await read.execute('source', { path: '/scenes/1', detail: 'source' } as never)),
+    );
+    expect(source).toMatchObject({ id: 'scene_imported_1', order: 0 });
+
+    const grep = await tool(tools, 'grep_stage').execute('grep', { query: 'Hello AI' } as never);
+    expect(
+      (grep.details as { hits: Array<{ order: number }> }).hits.map((hit) => hit.order),
+    ).toEqual([1, 2]);
+
+    const patched = await tool(tools, 'patch_stage').execute('patch-page-1', {
+      target: '/scenes/1',
+      intent: 'reword page 1 narration',
+      ops: [{ op: 'set', path: '/actions/0/text', value: 'Page 1 narration' }],
+    } as never);
+    expect(patched.details).toMatchObject({
+      updated: { sceneId: 'scene_imported_1', order: 1 },
+      tree: { id: 'scene_imported_1', order: 1 },
+    });
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'patch_stage', sceneId: 'scene_imported_1', order: 1 }),
+    );
+    expect(current.get().scenes.map((scene) => scene.order)).toEqual([0, 1]);
+  });
+
   it('returns an error with legal forms for bad paths and inaccessible explicit stages', async () => {
     const current = state();
     const read = tool(dslTools(current.store), 'read_stage');

@@ -183,6 +183,20 @@ function decodePathToken(token: string): string | null {
   return token.replace(/~1/g, '/').replace(/~0/g, '~');
 }
 
+/**
+ * Scenes in page order. A page number is a position in this list, not the
+ * stored `order`: an imported course numbers its scenes from 0, so the stored
+ * value would be off by one. `/scenes/<n>` and every page number the tools
+ * report count the same way.
+ */
+function scenesInPageOrder(doc: CourseDocument): Scene[] {
+  return [...doc.scenes].sort((a, b) => a.order - b.order);
+}
+
+function pageNumberOf(doc: CourseDocument, scene: Scene): number {
+  return scenesInPageOrder(doc).indexOf(scene) + 1;
+}
+
 function resolveCoursePath(doc: CourseDocument, rawPath?: string): ResolvedPath | string {
   const path = rawPath ?? '';
   if (path === '') return { kind: 'course', path: '' };
@@ -193,9 +207,7 @@ function resolveCoursePath(doc: CourseDocument, rawPath?: string): ResolvedPath 
   if (!token) return `Invalid JSON Pointer escape in ${JSON.stringify(path)}. ${LEGAL_PATHS}`;
   let scene: Scene | undefined;
   if (/^[1-9]\d*$/.test(token)) {
-    // The n-th page in page order, not `order === n`: an imported course
-    // numbers its scenes from 0, so matching the stored value would be off by one.
-    scene = [...doc.scenes].sort((a, b) => a.order - b.order)[Number(token) - 1];
+    scene = scenesInPageOrder(doc)[Number(token) - 1];
   } else if (/^scene[-_]/.test(token)) {
     scene = doc.scenes.find((item) => item.id === token);
   } else {
@@ -211,11 +223,11 @@ function actionTypeCounts(actions: readonly Action[]) {
   return counts;
 }
 
-function sceneTree(scene: Scene) {
+function sceneTree(scene: Scene, page: number) {
   const inventory = inventoryScene(scene) as Record<string, unknown>;
   const summary: Record<string, unknown> = {
     id: scene.id,
-    order: scene.order,
+    order: page,
     type: scene.type,
     title: scene.title,
   };
@@ -263,7 +275,7 @@ function treeAt(doc: CourseDocument, resolved: ResolvedPath): unknown {
               : undefined,
           }
         : { present: false },
-      scenes: [...doc.scenes].sort((a, b) => a.order - b.order).map(sceneTree),
+      scenes: scenesInPageOrder(doc).map((scene, index) => sceneTree(scene, index + 1)),
     };
   }
   if (resolved.kind === 'outline') {
@@ -281,7 +293,7 @@ function treeAt(doc: CourseDocument, resolved: ResolvedPath): unknown {
     const actions = (resolved.scene.actions ?? []) as Action[];
     return { sceneId: resolved.scene.id, total: actions.length, types: actionTypeCounts(actions) };
   }
-  return sceneTree(resolved.scene);
+  return sceneTree(resolved.scene, pageNumberOf(doc, resolved.scene));
 }
 
 function sourceAt(doc: CourseDocument, resolved: ResolvedPath): unknown {
@@ -418,13 +430,11 @@ function textAt(doc: CourseDocument, resolved: ResolvedPath): unknown {
     );
     return { entries, combinedText: entries.map((entry) => entry.text).join('\n') };
   }
-  const scenes = [...doc.scenes]
-    .sort((a, b) => a.order - b.order)
-    .map((scene) => ({
-      scenePath: `/scenes/${scene.id}`,
-      order: scene.order,
-      ...textScene(scene),
-    }));
+  const scenes = scenesInPageOrder(doc).map((scene, index) => ({
+    scenePath: `/scenes/${scene.id}`,
+    order: index + 1,
+    ...textScene(scene),
+  }));
   return { scenes, combinedText: scenes.map((scene) => scene.combinedText).join('\n') };
 }
 
@@ -1101,6 +1111,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           true,
         );
       }
+      const page = pageNumberOf(loaded.doc, resolved.scene);
       let next = structuredClone(resolved.scene);
       const opDetails: PatchOpDetails[] = [];
       let shiftedIndices = false;
@@ -1222,7 +1233,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         tool: 'patch_stage',
         stageId: loaded.stageId,
         sceneId: next.id,
-        order: next.order,
+        order: page,
         title: next.title,
         sceneType: next.type,
         detail: params.intent,
@@ -1243,9 +1254,9 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         `${summary}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}${runtimeFeedback}`,
         {
           intent: params.intent,
-          updated: { sceneId: next.id, order: next.order, type: next.type, ops: params.ops.length },
+          updated: { sceneId: next.id, order: page, type: next.type, ops: params.ops.length },
           ops: opDetails,
-          tree: sceneTree(next),
+          tree: sceneTree(next, page),
         },
       );
     },
@@ -1261,7 +1272,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       const loaded = await loadCourse(deps, params.stageId);
       if ('error' in loaded) return toolResult(loaded.error, {}, true);
       const scope = params.scope ?? 'text';
-      const scenes = [...loaded.doc.scenes].sort((a, b) => a.order - b.order);
+      const scenes = scenesInPageOrder(loaded.doc);
       let sceneIndex = 0;
       let offset = 0;
       if (params.cursor) {
@@ -1325,7 +1336,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           const { snippetStart, snippetEnd } = boundedSnippet(source, start, end);
           hits.push({
             scenePath: `/scenes/${scene.id}`,
-            order: scene.order,
+            order: sceneIndex + 1,
             start,
             end,
             snippet: source.slice(snippetStart, snippetEnd),

@@ -220,6 +220,49 @@ describe('generation media tools', () => {
     expect(fetchPreview).toHaveBeenCalledTimes(2);
   });
 
+  it('previews an imported course, whose orders start at 0, by 1-based page', async () => {
+    const bodies: Array<{ scene: { id: string } }> = [];
+    const fetchPreview = vi.fn(async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(new Uint8Array([137, 80, 78, 71]));
+    });
+    const page = (id: string, order: number) => ({
+      id,
+      stageId: 'stage-a',
+      order,
+      title: id,
+      type: 'slide',
+      content: { type: 'slide' },
+      actions: [],
+    });
+    const store = {
+      loadDocument: vi.fn(async () => ({
+        stage: { id: 'stage-a', name: 'Stage A' },
+        scenes: [page('imported-1', 0), page('imported-2', 1)],
+      })),
+    } as unknown as CourseStore;
+    const [tool] = buildScenePreviewTools({
+      store,
+      stageAccess: async () => ({ kind: 'owned' as const }),
+      ownerId: 'user:u1',
+      renderService: { url: 'http://render.test' },
+      fetchPreview: fetchPreview as unknown as typeof fetch,
+    });
+
+    const first = await tool!.execute('page-1', { stageId: 'stage-a', sceneId: '1' } as never);
+    expect(first.details).toMatchObject({ sceneId: 'imported-1', order: 1 });
+    const second = await tool!.execute('page-2', {
+      stageId: 'stage-a',
+      sceneId: '/scenes/2',
+    } as never);
+    expect(second.details).toMatchObject({ sceneId: 'imported-2', order: 2 });
+    expect(bodies.map((body) => body.scene.id)).toEqual(['imported-1', 'imported-2']);
+
+    const miss = await tool!.execute('page-3', { stageId: 'stage-a', sceneId: '3' } as never);
+    expect(miss).toMatchObject({ isError: true });
+    expect(textOf(miss)).toContain('pages (order=id): 1=imported-1, 2=imported-2');
+  });
+
   it('always renders previews at device scale 1, whatever the call passes', async () => {
     const bodies: Array<{ viewport: Record<string, number> }> = [];
     const fetchPreview = vi.fn(async (_url: string, init?: RequestInit) => {

@@ -126,14 +126,21 @@ export function resolvePreviewScene(scenes: readonly Scene[], selector: string):
   const token = selector.trim().replace(/^\/?scenes\//, '');
   const byId = scenes.find((scene) => scene.id === token);
   if (byId) return byId;
-  if (/^[1-9]\d*$/.test(token)) return scenes.find((scene) => scene.order === Number(token));
+  if (/^[1-9]\d*$/.test(token)) return scenesInPageOrder(scenes)[Number(token) - 1];
   return undefined;
 }
 
+/**
+ * Scenes in page order. A page number is a position in this list, not the
+ * stored `order`, which an imported course starts at 0 (as read_stage counts).
+ */
+function scenesInPageOrder(scenes: readonly Scene[]): Scene[] {
+  return [...scenes].sort((a, b) => a.order - b.order);
+}
+
 function pageList(scenes: readonly Scene[]): string {
-  return [...scenes]
-    .sort((a, b) => a.order - b.order)
-    .map((scene) => `${scene.order}=${scene.id}`)
+  return scenesInPageOrder(scenes)
+    .map((scene, index) => `${index + 1}=${scene.id}`)
     .join(', ');
 }
 
@@ -239,7 +246,12 @@ export function buildScenePreviewTools(deps: ScenePreviewDeps): AgentTool<never,
                 ? [{ type: 'text' as const, text: `Preview notes: ${prepared.notes.join(' ')}` }]
                 : []),
             ],
-            details: { sceneId: scene.id, order: scene.order, viewport, bytes: bytes.length },
+            details: {
+              sceneId: scene.id,
+              order: scenesInPageOrder(doc.scenes).indexOf(scene) + 1,
+              viewport,
+              bytes: bytes.length,
+            },
           };
         } catch (error) {
           const stopped = interrupted();
