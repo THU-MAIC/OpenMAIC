@@ -916,11 +916,12 @@ function SubmissionModal({
 }: SubmissionModalProps) {
   const { t } = useI18n();
   // Whether the model the evaluation runs on (the workspace's classroom slot)
-  // can read images, matching the server's catalogue/declaredVision precedence.
+  // can read images, using the same model capabilities as the evaluator.
   // Reactive so that switching models (in Settings) updates the image-caption
   // gating live.
-  const classroomModel = effectiveTarget(useModelSettingsView(), 'classroom');
-  const hasVision = targetSupportsVision(classroomModel);
+  const modelSettings = useModelSettingsView();
+  const classroomModel = effectiveTarget(modelSettings, 'classroom');
+  const hasVision = targetSupportsVision(classroomModel, modelSettings);
   const [mode, setMode] = useState<'paste' | 'file'>('paste');
   const [text, setText] = useState('');
   const [filename, setFilename] = useState('');

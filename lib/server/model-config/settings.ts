@@ -383,6 +383,8 @@ function capabilityModels(
                 : undefined;
             if (
               vision !== undefined &&
+              // An account model gets its input capabilities from the account's catalogue.
+              !serverLanguageModelAdapter(registryId ?? '') &&
               (next.capabilities?.vision === undefined || preset.trustsModelCatalogue === false)
             ) {
               next = { ...next, capabilities: { ...next.capabilities, vision } };

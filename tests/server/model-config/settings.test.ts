@@ -106,6 +106,17 @@ it('repairs missing builtin references only outside the webFetch slot', async ()
 });
 
 describe('modelSettingsView', () => {
+  it('waits for account discovery before advertising image input support', () => {
+    deployment({
+      providers: {
+        personal: { preset: 'chatgpt-plan', models: ['listed'], modelVision: { listed: true } },
+      },
+    });
+    const model = modelSettingsView(null).providers[0].capabilities.chat!.models[0];
+    expect(model.id).toBe('listed');
+    expect(model.capabilities?.vision).toBeUndefined();
+  });
+
   it.each([true, false])(
     'uses the deployment plan list and slot references with allowUserKeys=%s',
     async (allowUserKeys) => {
