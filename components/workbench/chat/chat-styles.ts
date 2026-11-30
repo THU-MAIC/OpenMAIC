@@ -402,7 +402,7 @@ export const wbStyles = {
     actionsLeft: 'absolute bottom-2 left-2 z-10 flex items-center',
     actionsRow: 'absolute bottom-2 right-2 z-10 flex items-center gap-1',
     sendAction:
-      'inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-primary p-0 text-primary-foreground transition-colors duration-150 disabled:cursor-default disabled:opacity-40',
+      'inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-primary p-0 text-primary-foreground transition-colors duration-150 disabled:cursor-default disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40',
     stopAction:
       'inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-[var(--wb-danger-soft)] p-0 text-[var(--wb-danger)] transition-colors duration-150 hover:not-disabled:bg-[var(--wb-danger)] hover:not-disabled:text-primary-foreground disabled:cursor-default disabled:opacity-50',
     /**

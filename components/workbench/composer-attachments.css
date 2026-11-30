@@ -1,0 +1,685 @@
+/* The composer's attachment area (`composer-attachments.tsx`): one row of
+   52px cards above the input, the per-file notes under it, and the drop
+   highlight on the composer frame. Shared by the home launch composer
+   (`data-variant="home"`) and the conversation composer (`"chat"`), in the
+   app's own tokens so both themes follow. */
+
+.cab {
+  --cab-accent: #7c3aed;
+  --cab-thread: rgba(124, 58, 237, 0.32);
+  --cab-wash: rgba(124, 58, 237, 0.08);
+  --cab-ink: #0f172a;
+  --cab-ink-soft: #334155;
+  --cab-ink-mute: #64748b;
+  --cab-seg: rgba(15, 23, 42, 0.05);
+  --cab-rm-bg: #ffffff;
+  --cab-img-ground: #f1f1f4;
+  --cab-home-line: #ddd6ff;
+  --cab-home-card: rgba(255, 255, 255, 0.92);
+  --cab-danger: var(--destructive);
+  --cab-danger-soft: color-mix(in srgb, var(--destructive) 8%, transparent);
+  --cab-danger-line: color-mix(in srgb, var(--destructive) 40%, transparent);
+  --cab-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.dark .cab {
+  --cab-accent: #a78bfa;
+  --cab-thread: rgba(167, 139, 250, 0.36);
+  --cab-wash: rgba(167, 139, 250, 0.1);
+  --cab-ink: #f8fafc;
+  --cab-ink-soft: #cbd5e1;
+  --cab-ink-mute: #94a3b8;
+  --cab-seg: rgba(255, 255, 255, 0.06);
+  --cab-rm-bg: #2a2a2e;
+  --cab-img-ground: #222226;
+  --cab-home-line: rgba(167, 139, 250, 0.28);
+  --cab-home-card: rgba(15, 23, 42, 0.82);
+  --cab-danger-soft: color-mix(in srgb, var(--destructive) 10%, transparent);
+  --cab-danger-line: color-mix(in srgb, var(--destructive) 42%, transparent);
+}
+
+.cab[data-variant='chat'] {
+  --cab-ink: var(--foreground);
+  --cab-ink-mute: var(--muted-foreground);
+}
+
+/* Two rows, then the strip scrolls inside itself (showing a sliver of the
+   third), so the input never leaves the screen. */
+.cab-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 10px;
+  padding: 12px 12px 2px;
+  max-height: calc(52px * 2 + 10px + 12px + 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* ── Cards ── */
+.cab-card {
+  position: relative;
+  height: 52px;
+  flex: 0 0 auto;
+  animation: cab-in 200ms var(--cab-ease) both;
+}
+
+@keyframes cab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.95);
+  }
+}
+
+.cab-main {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    box-shadow 700ms ease-out;
+}
+
+.cab[data-variant='home'] .cab-main {
+  border-color: var(--cab-home-line);
+  background: color-mix(in srgb, var(--cab-home-line) 18%, var(--cab-home-card));
+}
+
+.cab-card[data-new='true'] .cab-main {
+  box-shadow: 0 0 0 2px var(--cab-thread);
+}
+
+button.cab-main {
+  cursor: zoom-in;
+}
+
+button.cab-main:hover {
+  border-color: color-mix(in srgb, var(--cab-accent) 45%, var(--border));
+}
+
+button.cab-main:focus-visible,
+.cab-rm:focus-visible,
+.cab-act:focus-visible {
+  outline: 2px solid var(--cab-accent);
+  outline-offset: 2px;
+}
+
+/* Images: fixed height, width follows the picture (52–96px). */
+.cab-card[data-kind='image'] .cab-main {
+  background: var(--cab-img-ground);
+}
+
+.cab-card[data-kind='image'] img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cab-strip-pct {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  height: 15px;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 0 4px 2px;
+  background: linear-gradient(to top, rgba(10, 12, 20, 0.62), rgba(10, 12, 20, 0));
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.cab-prog {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--cab-accent);
+  transition: width 0.25s ease-out;
+}
+
+.cab-card:not([data-status='uploading']) .cab-prog {
+  width: 100% !important;
+  opacity: 0;
+  transition: opacity 0.4s ease-out;
+}
+
+.cab-badge {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  display: none;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--cab-danger);
+  color: #fff;
+}
+
+/* Documents: kind icon + name + one status line, width follows content. */
+.cab-card[data-kind='doc'] {
+  min-width: 132px;
+  max-width: min(220px, calc(100cqi - 24px));
+}
+
+.cab-card[data-kind='doc'] .cab-main {
+  gap: 8px;
+  padding: 0 24px 0 9px;
+}
+
+/* Narrow composers (the chat column, phones): two documents fit on one row:
+   (strip width − 24px padding − 10px gap − 6px scrollbar) / 2. */
+@container (max-width: 400px) {
+  .cab-card[data-kind='doc'] {
+    min-width: 104px;
+    max-width: calc((100cqi - 40px) / 2);
+  }
+  .cab-card[data-kind='doc'] .cab-main {
+    padding-right: 14px;
+  }
+}
+
+.cab-kico {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+
+.cab-txt {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.cab-nm {
+  display: flex;
+  min-width: 0;
+  color: var(--cab-ink);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+}
+
+.cab-nm-base {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cab-nm-ext {
+  flex: 0 0 auto;
+}
+
+.cab-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--cab-ink-mute);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.cab-meta > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cab-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cab-accent);
+  animation: cab-breathe 1.4s ease-in-out infinite;
+}
+
+@keyframes cab-breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.cab-card[data-status='failed'] .cab-main {
+  border-color: var(--cab-danger-line);
+  background: var(--cab-danger-soft);
+}
+
+.cab-card[data-status='failed'][data-kind='image'] img {
+  filter: saturate(0.3);
+  opacity: 0.6;
+}
+
+.cab-card[data-status='failed'][data-kind='image'] .cab-badge {
+  display: grid;
+}
+
+.cab-card[data-status='failed'] .cab-meta,
+.cab-card[data-status='failed'] .cab-kico {
+  color: var(--cab-danger);
+}
+
+/* Remove: always visible, outside the preview target; a full 24×24 hit area
+   that never reaches a neighbour (the gap is 10px). */
+.cab-rm {
+  position: absolute;
+  z-index: 2;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--cab-rm-bg);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
+  color: var(--cab-ink-soft);
+  cursor: pointer;
+}
+
+.cab-rm::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.cab-rm:hover {
+  border-color: var(--cab-danger-line);
+  color: var(--cab-danger);
+}
+
+@media (pointer: coarse) {
+  .cab-rm {
+    top: -6px;
+    right: -6px;
+    width: 20px;
+    height: 20px;
+  }
+  .cab-rm::after {
+    inset: -2px;
+  }
+}
+
+/* ── Notes under the strip: one row per failed file, then the wait / count / cap lines ── */
+.cab-notes {
+  display: grid;
+  gap: 4px;
+  margin: 6px 12px 0;
+}
+
+.cab-notes[data-nudge='true'] {
+  animation: cab-nudge 500ms var(--cab-ease);
+}
+
+@keyframes cab-nudge {
+  30% {
+    transform: translateX(-3px);
+  }
+  60% {
+    transform: translateX(3px);
+  }
+}
+
+.cab-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px 5px 9px;
+  border-radius: 8px;
+  background: var(--cab-seg);
+  color: var(--cab-ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.cab[data-variant='chat'] .cab-row {
+  color: var(--muted-foreground);
+}
+
+.cab-row[data-tone='error'],
+.cab[data-variant='chat'] .cab-row[data-tone='error'] {
+  padding-block: 4px;
+  border: 1px solid var(--cab-danger-line);
+  background: var(--cab-danger-soft);
+  color: var(--cab-ink);
+}
+
+.cab-lead {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  color: var(--cab-ink-mute);
+}
+
+.cab-row[data-tone='error'] .cab-lead {
+  color: var(--cab-danger);
+}
+
+.cab-msg {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+
+/* Name and reason share a narrow row: the name truncates first (never below
+   a few characters), and the reason keeps its own share of the row. */
+.cab-msg b {
+  min-width: 4em;
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cab-msg > span {
+  max-width: 55%;
+  flex: 0 0 auto;
+  overflow: hidden;
+  opacity: 0.8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cab-msg[data-wrap='true'] {
+  display: block;
+  white-space: normal;
+}
+
+.cab-acts {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.cab-act {
+  min-height: 24px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cab-accent);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+}
+
+.cab-act:hover {
+  background: var(--cab-wash);
+}
+
+.cab-act[data-tone='danger'] {
+  color: var(--cab-danger);
+}
+
+.cab-act[data-tone='danger']:hover {
+  background: var(--cab-danger-soft);
+}
+
+/* ── Drag over the composer: nothing moves. Outline + wash on the frame, a
+   floating label on its top edge. ── */
+[data-attach-dragging='true'] {
+  --cab-accent: #7c3aed;
+  --cab-wash: rgba(124, 58, 237, 0.08);
+  border-color: var(--cab-accent) !important;
+  box-shadow:
+    0 0 0 4px var(--cab-wash),
+    0 10px 40px -14px rgba(108, 92, 231, 0.3) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--cab-wash) 55%,
+    var(--cab-drop-ground, rgba(255, 255, 255, 0.92))
+  ) !important;
+}
+
+.dark [data-attach-dragging='true'] {
+  --cab-accent: #a78bfa;
+  --cab-wash: rgba(167, 139, 250, 0.1);
+  --cab-drop-ground: rgba(15, 23, 42, 0.82);
+}
+
+[data-attach-dragging='true'][data-attach-variant='chat'] {
+  --cab-drop-ground: var(--card);
+  box-shadow:
+    0 0 0 4px var(--cab-wash),
+    0 10px 32px -14px rgba(15, 23, 42, 0.22) !important;
+}
+
+.cab-drop-label {
+  position: absolute;
+  z-index: 40;
+  top: 0;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #7c3aed;
+  box-shadow: 0 4px 14px -4px rgba(124, 58, 237, 0.5);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.55;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  animation: cab-pop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes cab-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -30%) scale(0.96);
+  }
+}
+
+/* ── Sent bubble: images above the text ── */
+.cab-sent-imgs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.cab-sent-img {
+  height: 72px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(196, 181, 253, 0.6);
+  border-radius: 10px;
+  background: #f1f1f4;
+  cursor: zoom-in;
+}
+
+.dark .cab-sent-img {
+  border-color: rgba(196, 181, 253, 0.25);
+  background: #222226;
+}
+
+.cab-sent-img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cab-sent-img:focus-visible {
+  outline: 2px solid #7c3aed;
+  outline-offset: 2px;
+}
+
+/* ── Image preview ── */
+.cab-lb-overlay {
+  background: rgba(8, 10, 18, 0.74) !important;
+  backdrop-filter: none !important;
+}
+
+.cab-lb {
+  display: grid;
+  width: min(880px, calc(100vw - 32px));
+  max-width: none !important;
+  gap: 10px;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  outline: none;
+}
+
+.cab-lb-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  color: #e2e8f0;
+  font-size: 12.5px;
+}
+
+.cab-lb-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cab-lb-title small {
+  margin-left: 8px;
+  color: #94a3b8;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.cab-lb-zoom {
+  min-width: 3.2em;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.cab-lb-btn {
+  display: grid;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  background: rgba(20, 22, 30, 0.6);
+  color: #f1f5f9;
+  cursor: pointer;
+}
+
+.cab-lb-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.cab-lb-btn[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.cab-lb-btn:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+.cab-lb-stage {
+  position: relative;
+  display: grid;
+  height: min(70vh, 640px);
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  touch-action: none;
+  user-select: none;
+}
+
+.cab-lb-stage[data-zoomed='true'] {
+  cursor: grab;
+}
+
+.cab-lb-stage[data-panning='true'] {
+  cursor: grabbing;
+}
+
+.cab-lb-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+  transform-origin: center center;
+  will-change: transform;
+  -webkit-user-drag: none;
+}
+
+.cab-lb-nav {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.cab-lb-nav[data-side='prev'] {
+  left: 8px;
+}
+
+.cab-lb-nav[data-side='next'] {
+  right: 8px;
+}
+
+.cab-lb-cap {
+  min-height: 18px;
+  color: #cbd5e1;
+  font-size: 12px;
+  text-align: center;
+}
+
+.cab-lb-cap[data-tone='error'] {
+  color: #fca5a5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cab-card,
+  .cab-notes[data-nudge='true'],
+  .cab-drop-label,
+  .cab-dot {
+    animation: none;
+  }
+  .cab-main,
+  .cab-prog {
+    transition: none;
+  }
+}
+
+.cab [hidden] {
+  display: none !important;
+}

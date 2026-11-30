@@ -307,7 +307,8 @@ describe('staging a picked material', () => {
       });
       expect(sink.current!.uploading).toHaveLength(0);
       expect(sink.current!.materials).toHaveLength(MAX_COMPOSER_MATERIALS);
-      expect(sink.current!.materials.at(-1)?.materialId).toBe('late-upload');
+      // It lands where it was picked: first, since clear kept it in place.
+      expect(sink.current!.materials[0]?.materialId).toBe('late-upload');
       await act(async () => {
         sink.current!.addExisting({ materialId: 'late-upload', name: 'duplicate', bytes: 3 });
       });

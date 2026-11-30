@@ -1478,7 +1478,7 @@ describe('user_question (the ask_user card)', () => {
     expect(contentOf(state).at(-1)).toMatchObject({
       kind: 'user',
       text: '',
-      materials: ['notes.pdf'],
+      materials: [{ name: 'notes.pdf', materialId: 'material-1' }],
     });
     expect(state.generationOpen).toBe(false);
     expect(state.chat.some((node) => node.kind === 'waiting')).toBe(false);
@@ -1677,7 +1677,31 @@ describe('replay idempotency', () => {
     expect(state.chat[0].kind).toBe('user');
     expect(state.chat[0]).toMatchObject({
       text: '按这份讲义来',
-      materials: ['讲义.pdf'],
+      materials: [{ name: '讲义.pdf' }],
+    });
+  });
+
+  it("user_message keeps each attachment's library id and type, so the bubble can show the image", () => {
+    const state = foldAll([
+      ev('user_message', {
+        text: '看看这张截图',
+        delivery: 'queued',
+        materials: [
+          {
+            materialId: 'mat_shot',
+            originalName: 'pasted-image-1.png',
+            mime: 'image/png',
+            bytes: 120,
+          },
+          { materialId: 'mat_deck', originalName: '期中复习.pptx' },
+        ],
+      }),
+    ]);
+    expect(state.chat[0]).toMatchObject({
+      materials: [
+        { name: 'pasted-image-1.png', materialId: 'mat_shot', mime: 'image/png' },
+        { name: '期中复习.pptx', materialId: 'mat_deck' },
+      ],
     });
   });
 
@@ -1692,7 +1716,7 @@ describe('replay idempotency', () => {
     ]);
     expect(state.chat[0]).toMatchObject({
       text: '按这份讲义来',
-      materials: ['讲义.pdf'],
+      materials: [{ name: '讲义.pdf' }],
     });
   });
 });

@@ -1,0 +1,238 @@
+// @vitest-environment jsdom
+/**
+ * Both workbench composers hold a message while an attachment would not go
+ * with it -- an upload that failed or is still running -- and say why, the
+ * same way; a file still being parsed does not hold it. Pasting takes files of
+ * any type, and the draft survives adding and removing them.
+ */
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { COMPOSER_INPUT, composerText, setComposerText } from './_composer-driver';
+
+vi.mock('@/lib/hooks/use-i18n', () => ({
+  useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
+}));
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: { error: toastError, warning: vi.fn() } }));
+vi.mock('@/lib/workbench/agent-skills', () => ({
+  useAgentSkills: () => ({ skills: [], loading: false, error: null, reload: async () => {} }),
+  invalidateAgentSkills: async () => {},
+}));
+vi.mock('@/components/workbench/chat/chat-timeline', () => ({ ChatTimeline: () => null }));
+vi.mock('@/components/workbench/chat/autoscroll', () => ({
+  useWorkbenchAutoscroll: () => ({
+    scrollRef: { current: null },
+    contentRef: { current: null },
+    isNearBottom: true,
+    scrollToBottom: async () => {},
+  }),
+}));
+
+import { ProLaunchPanel } from '@/components/workbench/ProLaunchPanel';
+import { WorkbenchChat } from '@/components/workbench/WorkbenchChat';
+import {
+  WorkbenchCourseNavigationProvider,
+  WorkbenchDraftConversationProvider,
+} from '@/lib/workbench/panel-context';
+import { useWorkbenchStore } from '@/lib/workbench/session-store';
+
+Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+
+type Mode = 'launch' | 'follow';
+
+/** How the next material upload answers. */
+let uploadAnswer: () => Promise<Response>;
+let sends: string[] = [];
+let dispose: (() => Promise<void>) | undefined;
+
+const wait = (milliseconds: number) =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, milliseconds));
+  });
+
+const staged = (id: string, name: string, mime: string) =>
+  Response.json(
+    { materialId: id, originalName: name, bytes: 3, mime, extraction: { status: 'done' } },
+    { status: 201 },
+  );
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  // Uploads report progress through XMLHttpRequest when the page has it.
+  vi.stubGlobal('XMLHttpRequest', undefined);
+  URL.createObjectURL = vi.fn(() => 'blob:local-preview');
+  URL.revokeObjectURL = vi.fn();
+  sends = [];
+  toastError.mockClear();
+  uploadAnswer = async () => Response.json({ error: 'down' }, { status: 500 });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/agent/runtime') return Response.json({ enabled: true });
+      if (url === '/api/materials?scope=library' && init?.method === 'POST') return uploadAnswer();
+      if (url === '/api/agent/sessions' || url.endsWith('/messages')) {
+        sends.push(url);
+        return Response.json({
+          id: 'ses-new',
+          stageId: 'stage-1',
+          status: 'succeeded',
+          elementRefsAccepted: true,
+          courseRefsAccepted: true,
+        });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    }),
+  );
+  useWorkbenchStore.getState().detach();
+});
+
+afterEach(async () => {
+  await dispose?.();
+  dispose = undefined;
+  vi.unstubAllGlobals();
+});
+
+async function mount(mode: Mode): Promise<HTMLElement> {
+  if (mode === 'follow') {
+    useWorkbenchStore.getState().attach('ses-follow', 'stage-1');
+    useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
+  }
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const navigation = {
+    activeCourseId: null,
+    courseOptions: [],
+    openCourse: () => {},
+    lookupCourse: () => null,
+  };
+  const composer =
+    mode === 'launch'
+      ? createElement(ProLaunchPanel, { onSessionCreated: () => {} })
+      : createElement(
+          WorkbenchCourseNavigationProvider,
+          { navigation } as never,
+          createElement(
+            WorkbenchDraftConversationProvider,
+            { draft: null } as never,
+            createElement(WorkbenchChat, { hosted: true }),
+          ),
+        );
+  await act(async () => root.render(composer as never));
+  await wait(30);
+  dispose = async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  };
+  return container;
+}
+
+const input = (container: HTMLElement) => container.querySelector<HTMLElement>(COMPOSER_INPUT)!;
+const sendButton = (container: HTMLElement, mode: Mode) =>
+  container.querySelector<HTMLButtonElement>(
+    `[data-testid="${mode === 'launch' ? 'pro-launch-start' : 'workbench-send'}"]`,
+  )!;
+
+/** A paste of files, as the editor receives it. */
+async function paste(container: HTMLElement, files: File[]) {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      files,
+      items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+      types: ['Files'],
+      getData: () => '',
+    },
+  });
+  await act(async () => {
+    container.querySelector('[contenteditable="true"]')!.dispatchEvent(event);
+  });
+  await wait(20);
+}
+
+describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
+  it('takes a pasted file of any type and keeps the draft as it was', async () => {
+    uploadAnswer = async () => staged('mat_deck', 'review.pptx', 'application/vnd.ms-powerpoint');
+    const container = await mount(mode);
+    await act(async () => setComposerText(input(container), 'use this deck'));
+    await paste(container, [new File(['x'], 'review.pptx', { type: '' })]);
+
+    const cards = container.querySelectorAll('[data-testid="workbench-attachment"]');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.textContent).toContain('review');
+    expect(cards[0]!.textContent).toContain('.pptx');
+    expect(composerText(input(container))).toBe('use this deck');
+  });
+
+  it('holds the send for a failed upload, says why, and sends once it is removed', async () => {
+    const container = await mount(mode);
+    await act(async () => setComposerText(input(container), 'explain this'));
+    await paste(container, [new File(['png'], '', { type: 'image/png' })]);
+
+    const failure = container.querySelector('[data-testid="workbench-attachment-failure"]');
+    expect(failure?.textContent).toContain('workbench.material.uploadFailedShort');
+    // A failure that sending again may fix offers a retry.
+    expect(container.querySelector('[data-testid="workbench-attachment-retry"]')).not.toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+
+    const send = sendButton(container, mode);
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    expect(send.disabled).toBe(false);
+    await act(async () => send.click());
+    await wait(80);
+    expect(sends).toEqual([]);
+    const notes = container.querySelector('[data-testid="workbench-attachment-notes"]')!;
+    expect(notes.getAttribute('data-nudge')).toBe('true');
+    expect(send.getAttribute('aria-describedby')).toBe(notes.id);
+    expect(container.textContent).toContain('workbench.material.blockedFailed');
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="workbench-attachment-remove-failed"]')!
+        .click(),
+    );
+    await wait(20);
+    expect(container.querySelector('[data-testid="workbench-attachment"]')).toBeNull();
+    expect(composerText(input(container))).toBe('explain this');
+    await act(async () => sendButton(container, mode).click());
+    await wait(30);
+    expect(sends).toHaveLength(1);
+  });
+
+  it('holds the send while an upload runs, and a removed upload never comes back', async () => {
+    let release: (response: Response) => void = () => undefined;
+    uploadAnswer = () =>
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      });
+    const container = await mount(mode);
+    await act(async () => setComposerText(input(container), 'wait for it'));
+    await paste(container, [new File(['pdf'], 'notes.pdf', { type: 'application/pdf' })]);
+
+    expect(container.querySelector('[data-testid="workbench-attachment-wait"]')).not.toBeNull();
+    await act(async () => sendButton(container, mode).click());
+    await wait(20);
+    expect(sends).toEqual([]);
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="workbench-attachment-remove"]')!
+        .click(),
+    );
+    await act(async () => release(staged('mat_late', 'notes.pdf', 'application/pdf')));
+    await wait(20);
+    expect(container.querySelector('[data-testid="workbench-attachment"]')).toBeNull();
+    expect(sendButton(container, mode).getAttribute('aria-disabled')).toBeNull();
+  });
+});
