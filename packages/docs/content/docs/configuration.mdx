@@ -97,12 +97,27 @@ Each entry under `providers` declares one provider. The key is its id, which slo
 | `preset` | Yes | Which built-in preset this provider uses. See [Supported models → Presets](./supported-models.mdx#presets). |
 | `apiKey` | Usually | The API key. Keyless services (local servers, Brave, SearXNG, unpdf) omit it. |
 | `baseUrl` | Some presets | Endpoint to call instead of the preset's own. Required for `openai-compatible`, `azure`, `searxng` and `mineru`. |
-| `models` | For server-managed credentials | Authorized model ids. Deployment slot defaults/fallbacks for the capability are also authorized; catalogues and workspace assignments do not grant additional models. |
+| `models` | For server-managed credentials | Authorized model ids. Deployment slot defaults/fallbacks for the capability are also authorized; catalogues and workspace assignments do not grant additional models. For chat providers, an entry may also be an object `{ id, vision: true }` to declare image support for models the built-in catalogue does not know (the catalogue still wins when it knows the model). |
+| `modelVision` | No | Chat providers only. Map of `modelId: boolean` declaring opt-in image support for chat models this provider serves (also populated from `{ id, vision }` entries in `models`). Catalogue metadata still wins when the catalogue knows the model; unknown models stay unsupported by default. |
 | `proxy` | No | HTTP proxy URL for this provider's requests. |
 | `credentials` | Some presets | Key pairs for services that do not use one key. AliDocMind takes `accessKeyId` and `accessKeySecret`. |
 | `options` | No | Non-secret, provider-specific settings, such as `backend` for `voxcpm-tts`. Names are letters, digits, `_` and `-`; values are strings, numbers or booleans (no nested maps or lists), and `${VAR}` works. The model settings show options, so never put a key in them. Deployment only: the model settings cannot set them. |
 | `voices` | No | TTS presets only. Replaces the built-in catalogue with a non-empty list of entries: required `id` and `name`, optional `language` and `gender` (`male`, `female`, `neutral`). IDs must be unique and cannot contain the reserved binding delimiter `::`. User voice profiles remain available; Qwen clones keep their clone model. Omitting this field preserves the built-in catalogue. |
 | `options.defaultVoice` | No | Provider-local default voice ID; must be a nonblank string. Requires a non-empty `voices` list containing this ID. With `voices` alone, its first entry is used. An explicit valid selection takes precedence. Without either override, existing defaults apply. |
+
+For custom chat endpoints (such as `openai-compatible`), mark vision-capable models inline under `models` (or via `modelVision` when a model is only referenced from `slots`):
+
+```yaml
+providers:
+  relay:
+    preset: openai-compatible
+    baseUrl: https://relay.example.com/v1
+    apiKey: ${RELAY_KEY}
+    models:
+      - custom-text
+      - id: custom-vlm
+        vision: true
+```
 
 Most presets cover one capability, following the built-in registries: the `openai` preset is chat only, and OpenAI images and speech are the `openai-image`, `openai-tts` and `openai-whisper` presets. Declare one provider per capability, and reference the same `${VAR}` when one key covers several. **Token plan presets** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) cover several capabilities with one key, each at the plan's own endpoint. A `baseUrl` on a provider replaces the endpoint for every capability that provider covers, so give a token plan a `baseUrl` only when all of its capabilities move with it.
 
