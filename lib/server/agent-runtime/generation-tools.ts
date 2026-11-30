@@ -24,6 +24,7 @@ import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import type { CourseToolDeps } from './course-tools';
 import { runStageMutation } from './mutation-fence';
 import { shiftCourseOrders } from './course-edit/tools';
+import { pageNumberOf, sceneAtPage, scenesInPageOrder } from './page-number';
 import { createGenerationAiCallFactory, sceneContentStage } from './generation-ai-call';
 import {
   describeNarrationVoice,
@@ -583,9 +584,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     parameters: ListParams,
     async execute(_callId, params) {
       const doc = await deps.store.loadDocument(params.stageId);
-      const pages = [...(doc?.scenes ?? [])]
-        .sort((a, b) => a.order - b.order)
-        .map(({ id, order, title, type }) => ({ id, order, title, type }));
+      const pages = scenesInPageOrder(doc?.scenes ?? []).map(({ id, title, type }, index) => ({
+        id,
+        order: index + 1,
+        title,
+        type,
+      }));
       return result(`Persisted pages: ${pages.length}.`, { pageCount: pages.length, pages });
     },
   };
@@ -600,8 +604,11 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const doc = await deps.store.loadDocument(params.stageId);
       const scene = params.sceneId
         ? doc?.scenes.find((item) => item.id === params.sceneId)
-        : doc?.scenes.find((item) => item.order === params.order);
+        : params.order === undefined
+          ? undefined
+          : sceneAtPage(doc?.scenes ?? [], params.order);
       if (!doc || !scene) return result('Page not found. Call list_scenes.', {}, true);
+      const page = pageNumberOf(doc.scenes, scene);
       const outline = outlineFromScene(scene, doc.outline);
       const actions = filterKnownActions(
         await actionGenerator(
@@ -626,7 +633,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         tool: 'generate_actions',
         stageId: params.stageId,
         sceneId: scene.id,
-        order: scene.order,
+        order: page,
         detail: `${actions.length} actions persisted`,
       });
       let audio;
@@ -646,7 +653,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
             tool: 'generate_actions',
             stageId: params.stageId,
             sceneId: scene.id,
-            order: scene.order,
+            order: page,
             detail: 'narration audio persisted',
           });
         }
@@ -685,12 +692,14 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       if (replay)
         return result('This page was already duplicated. Nothing changed.', {
           sceneId: id,
-          order: replay.order,
+          order: pageNumberOf(scenes, replay),
           replay: true,
         });
       const template = params.templateSceneId
         ? scenes.find((scene) => scene.id === params.templateSceneId)
-        : scenes.find((scene) => scene.order === params.templateOrder);
+        : params.templateOrder === undefined
+          ? undefined
+          : sceneAtPage(scenes, params.templateOrder);
       if (!template) return result('Template page not found.', {}, true);
       const at = Math.min(params.targetOrder, scenes.length + 1);
       const shifted = shiftCourseOrders(

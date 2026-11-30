@@ -829,6 +829,80 @@ describe('generation and deck tools', () => {
     ]);
   });
 
+  it('picks pages by 1-based page number on an imported course, whose orders start at 0', async () => {
+    const imported = () => document([slide('a', 0, 'A'), slide('b', 1, 'B')]);
+
+    const listed = state(imported());
+    const list = await find(buildGenerationTools(deps(listed.store)), 'list_scenes').execute(
+      'list',
+      { stageId: 'stage-test' } as never,
+    );
+    expect(
+      (list.details as { pages: Array<{ id: string; order: number }> }).pages.map((page) => [
+        page.id,
+        page.order,
+      ]),
+    ).toEqual([
+      ['a', 1],
+      ['b', 2],
+    ]);
+
+    const decked = state(imported());
+    const edit = find(buildDslCourseToolset(deps(decked.store)), 'edit_deck');
+    await edit.execute('retitle', {
+      stageId: 'stage-test',
+      op: 'retitle',
+      order: 1,
+      title: 'First',
+    } as never);
+    await edit.execute('delete', { stageId: 'stage-test', op: 'delete', order: 2 } as never);
+    expect(decked.get()?.scenes.map((scene) => [scene.id, scene.title])).toEqual([['a', 'First']]);
+
+    const voiced = state(imported());
+    const synthesizeTts = vi.fn(async () => ({
+      available: true,
+      changed: true,
+      generated: 1,
+      skipped: 0,
+      failed: [],
+    }));
+    const ttsDeps = deps(voiced.store, { synthesizeTts });
+    await find(buildDslCourseToolset(ttsDeps), 'generate_tts').execute('tts', {
+      stageId: 'stage-test',
+      order: 1,
+    } as never);
+    expect(synthesizeTts).toHaveBeenCalledWith(
+      expect.objectContaining({ scene: expect.objectContaining({ id: 'a' }) }),
+    );
+    expect(ttsDeps.onCheckpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ sceneId: 'a', order: 1 }),
+    );
+
+    const acted = state(imported());
+    const actionDeps = deps(acted.store, {
+      generateActions: vi.fn(async () => [{ id: 'speech-b', type: 'speech', text: 'Hi' }]),
+    });
+    await find(buildGenerationTools(actionDeps), 'generate_actions').execute('actions', {
+      stageId: 'stage-test',
+      order: 2,
+    } as never);
+    expect(acted.get()?.scenes.find((scene) => scene.id === 'b')?.actions).toHaveLength(1);
+    expect(acted.get()?.scenes.find((scene) => scene.id === 'a')?.actions).toHaveLength(0);
+    expect(actionDeps.onCheckpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ sceneId: 'b', order: 2 }),
+    );
+
+    const copied = state(imported());
+    await find(buildGenerationTools(deps(copied.store)), 'duplicate_scene').execute('copy', {
+      stageId: 'stage-test',
+      templateOrder: 1,
+      targetOrder: 3,
+      title: 'Copy',
+    } as never);
+    const copy = copied.get()?.scenes.find((scene) => scene.title === 'Copy');
+    expect(copy?.content).toEqual(slide('a', 0).content);
+  });
+
   it('drops action types unknown to the shared DSL', () => {
     expect(
       filterKnownActions([

@@ -7,6 +7,7 @@ import { resolveRenderServiceUrl } from '@/lib/server/render-service';
 import type { Scene } from '@/lib/types/stage';
 import type { CourseStore } from './course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
+import { pageNumberOf, sceneAtPage, scenesInPageOrder } from './page-number';
 import {
   prepareScenePreview,
   type InteractiveLibraryFileReader,
@@ -126,16 +127,8 @@ export function resolvePreviewScene(scenes: readonly Scene[], selector: string):
   const token = selector.trim().replace(/^\/?scenes\//, '');
   const byId = scenes.find((scene) => scene.id === token);
   if (byId) return byId;
-  if (/^[1-9]\d*$/.test(token)) return scenesInPageOrder(scenes)[Number(token) - 1];
+  if (/^[1-9]\d*$/.test(token)) return sceneAtPage(scenes, Number(token));
   return undefined;
-}
-
-/**
- * Scenes in page order. A page number is a position in this list, not the
- * stored `order`, which an imported course starts at 0 (as read_stage counts).
- */
-function scenesInPageOrder(scenes: readonly Scene[]): Scene[] {
-  return [...scenes].sort((a, b) => a.order - b.order);
 }
 
 function pageList(scenes: readonly Scene[]): string {
@@ -248,7 +241,7 @@ export function buildScenePreviewTools(deps: ScenePreviewDeps): AgentTool<never,
             ],
             details: {
               sceneId: scene.id,
-              order: scenesInPageOrder(doc.scenes).indexOf(scene) + 1,
+              order: pageNumberOf(doc.scenes, scene),
               viewport,
               bytes: bytes.length,
             },

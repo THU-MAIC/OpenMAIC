@@ -9,6 +9,7 @@ import { putSceneBringingCurrent } from '../document-writes';
 import { createBlankScene } from './apply';
 import type { CourseToolDeps } from '../course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from '../course-stage';
+import { pageNumberOf, sceneAtPage } from '../page-number';
 import {
   describeNarrationVoice,
   formatTtsFailureTally,
@@ -54,10 +55,10 @@ function result(text: string, details: Record<string, unknown>, isError = false)
   return { content: [{ type: 'text' as const, text }], details, ...(isError ? { isError } : {}) };
 }
 
+/** The page a target names: its scene id, or its 1-based page number (as read_stage counts). */
 function resolveScene(scenes: readonly Scene[], target: { sceneId?: string; order?: number }) {
-  return target.sceneId
-    ? scenes.find((scene) => scene.id === target.sceneId)
-    : scenes.find((scene) => scene.order === target.order);
+  if (target.sceneId) return scenes.find((scene) => scene.id === target.sceneId);
+  return target.order === undefined ? undefined : sceneAtPage(scenes, target.order);
 }
 
 export function shiftCourseOrders(
@@ -143,7 +144,7 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           tool: 'generate_tts',
           stageId: params.stageId,
           sceneId: scene.id,
-          order: scene.order,
+          order: pageNumberOf(doc.scenes, scene),
           title: scene.title,
           sceneType: scene.type,
           detail: `narration audio persisted for ${scene.id}`,
