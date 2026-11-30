@@ -8,7 +8,12 @@ import type {
   VideoGenerationResult,
   VideoProviderId,
 } from '@/lib/media/types';
-import { VIDEO_PROVIDERS, generateVideo, testVideoConnectivity } from '@/lib/media/video-providers';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import {
+  generateVideo,
+  getVideoProvider,
+  testVideoConnectivity,
+} from '@/lib/server/media/video-registry';
 
 const adapterMocks = vi.hoisted(() => {
   const connectivity = () => ({ success: true, message: 'ok' });
@@ -47,7 +52,7 @@ vi.mock('@/lib/media/adapters/openrouter-video-adapter', () => ({
   testOpenRouterVideoConnectivity: adapterMocks['openrouter-video'].test,
 }));
 
-/** Every catalog id must dispatch to its own adapter in both switches. */
+/** Every catalog id must dispatch to its own adapter for both operations. */
 const CATALOG_IDS = Object.keys(VIDEO_PROVIDERS) as VideoProviderId[];
 
 describe('video provider catalog', () => {
@@ -90,10 +95,10 @@ describe('video provider catalog', () => {
     },
   );
 
-  it('keeps the connectivity and generation switches in sync with the catalog', async () => {
+  it('keeps the registry in sync with the catalog', async () => {
     for (const id of CATALOG_IDS) {
       const result = await testVideoConnectivity({ providerId: id, apiKey: 'test-key' });
-      // The default switch branch (a catalog entry without an adapter) answers
+      // An id without a registry entry (a catalog entry without an adapter) answers
       // "Unsupported video provider"; a catalog entry must never reach it.
       expect(result.message).not.toMatch(/^Unsupported video provider:/);
     }
@@ -124,6 +129,10 @@ describe('video provider dispatch contract', () => {
 
   it('has an adapter for every catalog id', () => {
     expect([...CATALOG_IDS].sort()).toEqual(Object.keys(adapterMocks).sort());
+  });
+
+  it.each(CATALOG_IDS)('registers %s with its own catalog entry', (id) => {
+    expect(getVideoProvider(id)?.catalog).toBe(VIDEO_PROVIDERS[id]);
   });
 
   it.each(CATALOG_IDS)(

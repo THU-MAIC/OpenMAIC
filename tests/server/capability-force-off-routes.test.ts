@@ -15,8 +15,8 @@ const mocks = vi.hoisted(() => ({
   transcribeAudio: vi.fn(),
 }));
 
-vi.mock('@/lib/media/image-providers', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/media/image-providers')>();
+vi.mock('@/lib/server/media/image-registry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/media/image-registry')>();
   return {
     ...actual,
     generateImage: mocks.generateImage,
@@ -24,8 +24,8 @@ vi.mock('@/lib/media/image-providers', async (importOriginal) => {
   };
 });
 
-vi.mock('@/lib/media/video-providers', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/media/video-providers')>();
+vi.mock('@/lib/server/media/video-registry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/media/video-registry')>();
   return {
     ...actual,
     generateVideo: mocks.generateVideo,
@@ -223,6 +223,25 @@ describe('capability force-off route guards (#665)', () => {
       expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
       expect(mocks.testImageConnectivity).not.toHaveBeenCalled();
     });
+
+    it('POST /api/verify-image-provider reaches the provider when it is enabled', async () => {
+      await deployment({
+        providers: { media: { preset: 'openai-image', apiKey: 'key', models: ['gpt-image-2'] } },
+      });
+      const { POST } = await import('@/app/api/verify-image-provider/route');
+
+      const res = await POST(
+        jsonRequest('http://localhost/api/verify-image-provider', {
+          provider: 'media',
+          model: 'gpt-image-2',
+        }),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mocks.testImageConnectivity).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId: 'openai-image', model: 'gpt-image-2' }),
+      );
+    });
   });
 
   describe('video', () => {
@@ -242,6 +261,24 @@ describe('capability force-off route guards (#665)', () => {
       expect(res.status).toBe(403);
       expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
       expect(mocks.generateVideo).not.toHaveBeenCalled();
+    });
+
+    it('POST /api/generate/video reaches the provider when it is enabled', async () => {
+      await deployment({
+        providers: { media: { preset: 'grok-video', apiKey: 'key' } },
+        slots: { video: 'media:grok-imagine-video' },
+      });
+      const { POST } = await import('@/app/api/generate/video/route');
+
+      const res = await POST(
+        jsonRequest('http://localhost/api/generate/video', { prompt: 'a cat' }),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mocks.generateVideo).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId: 'grok-video', model: 'grok-imagine-video' }),
+        expect.objectContaining({ prompt: 'a cat' }),
+      );
     });
 
     it('does not pick a disabled provider as the server default (MISSING_PROVIDER)', async () => {
@@ -279,6 +316,27 @@ describe('capability force-off route guards (#665)', () => {
       expect(res.status).toBe(403);
       expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
       expect(mocks.testVideoConnectivity).not.toHaveBeenCalled();
+    });
+
+    it('POST /api/verify-video-provider reaches the provider when it is enabled', async () => {
+      await deployment({
+        providers: {
+          media: { preset: 'grok-video', apiKey: 'key', models: ['grok-imagine-video'] },
+        },
+      });
+      const { POST } = await import('@/app/api/verify-video-provider/route');
+
+      const res = await POST(
+        jsonRequest('http://localhost/api/verify-video-provider', {
+          provider: 'media',
+          model: 'grok-imagine-video',
+        }),
+      );
+
+      expect(res.status).toBe(200);
+      expect(mocks.testVideoConnectivity).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId: 'grok-video', model: 'grok-imagine-video' }),
+      );
     });
   });
 

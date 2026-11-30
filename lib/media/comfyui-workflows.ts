@@ -12,14 +12,13 @@
  * recognised by filename: must end in `.json` and either start with
  * "comfyui" or contain "workflow" (case-insensitive).
  *
- * IMPORTANT: this module is reachable from client bundles (imported by
- * the adapter, which is imported by image-providers.ts, which is imported
- * by the client-side settings store). `fs`/`path` are therefore imported
- * dynamically inside each function rather than statically at the top of
- * the file — a top-level `import ... from 'fs'` makes the bundler try to
- * resolve `fs` for the browser build too, which fails ("Module not found:
- * Can't resolve 'fs'"). The functions below are still only ever *called*
- * server-side; the dynamic import just keeps the module import-safe.
+ * Only server code imports this module: the API route and the adapter,
+ * which is reached through the server-side image registry. It used to be
+ * reachable from client bundles through the image catalog, which is why
+ * `fs`/`path` are imported dynamically inside each function rather than
+ * statically at the top of the file (a top-level `import ... from 'fs'`
+ * makes a browser build fail with "Module not found: Can't resolve 'fs'").
+ * The functions are only ever *called* server-side.
  */
 
 export interface ComfyuiWorkflowEntry {

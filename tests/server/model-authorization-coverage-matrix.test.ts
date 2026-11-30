@@ -34,8 +34,8 @@ vi.mock('@/lib/pbl/v2/api/sse', () => ({
   },
 }));
 vi.mock('@/lib/pbl/v2/api/locale', () => ({ applyRequestLocaleToProject: () => {} }));
-vi.mock('@/lib/media/image-providers', async (original) => ({
-  ...(await original<typeof import('@/lib/media/image-providers')>()),
+vi.mock('@/lib/server/media/image-registry', async (original) => ({
+  ...(await original<typeof import('@/lib/server/media/image-registry')>()),
   generateImage: async () => {
     mocks.upstream();
     return { url: 'https://cdn.example/image.png', width: 1024, height: 1024 };
@@ -45,8 +45,8 @@ vi.mock('@/lib/media/image-providers', async (original) => ({
     return { success: true, message: 'OK' };
   },
 }));
-vi.mock('@/lib/media/video-providers', async (original) => ({
-  ...(await original<typeof import('@/lib/media/video-providers')>()),
+vi.mock('@/lib/server/media/video-registry', async (original) => ({
+  ...(await original<typeof import('@/lib/server/media/video-registry')>()),
   generateVideo: async () => {
     mocks.upstream();
     return { url: 'https://cdn.example/video.mp4', duration: 5 };

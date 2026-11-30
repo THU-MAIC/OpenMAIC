@@ -7,12 +7,8 @@
  * headers) and mapping failures to its responses.
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
-import {
-  generateVideo,
-  normalizeVideoOptions,
-  VIDEO_PROVIDERS,
-  videoTaskEndpoint,
-} from '@/lib/media/video-providers';
+import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import { generateVideo, videoTaskEndpoint } from '@/lib/server/media/video-registry';
 import type {
   VideoGenerationOptions,
   VideoGenerationResult,

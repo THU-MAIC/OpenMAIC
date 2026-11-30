@@ -7,8 +7,8 @@ const mocks = vi.hoisted(() => ({
   generateImage: vi.fn(),
 }));
 
-vi.mock('@/lib/media/image-providers', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/media/image-providers')>();
+vi.mock('@/lib/server/media/image-registry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/media/image-registry')>();
   return {
     ...actual,
     generateImage: mocks.generateImage,

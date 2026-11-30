@@ -7,7 +7,12 @@ import type {
   ImageProviderId,
   MediaProviderFetch,
 } from '@/lib/media/types';
-import { IMAGE_PROVIDERS, generateImage, testImageConnectivity } from '@/lib/media/image-providers';
+import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import {
+  generateImage,
+  getImageProvider,
+  testImageConnectivity,
+} from '@/lib/server/media/image-registry';
 
 const adapterMocks = vi.hoisted(() => {
   const adapter = () => ({ generate: vi.fn(), test: vi.fn() });
@@ -93,6 +98,10 @@ beforeEach(() => {
 describe('image provider catalog', () => {
   it('has an adapter for every catalog id', () => {
     expect([...CATALOG_IDS].sort()).toEqual(Object.keys(adapterMocks).sort());
+  });
+
+  it.each(CATALOG_IDS)('registers %s with its own catalog entry', (id) => {
+    expect(getImageProvider(id)?.catalog).toBe(IMAGE_PROVIDERS[id]);
   });
 
   it.each(CATALOG_IDS)(

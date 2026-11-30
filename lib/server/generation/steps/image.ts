@@ -5,7 +5,8 @@
  * responses.
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
-import { generateImage, IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { generateImage } from '@/lib/server/media/image-registry';
 import type {
   ImageGenerationOptions,
   ImageGenerationResult,

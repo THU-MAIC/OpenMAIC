@@ -16,12 +16,12 @@ const mocks = vi.hoisted(() => ({
   recordGenerationUsage: vi.fn(),
 }));
 
-vi.mock('@/lib/media/image-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/image-providers')>()),
+vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/image-registry')>()),
   generateImage: mocks.generateImage,
 }));
-vi.mock('@/lib/media/video-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/video-providers')>()),
+vi.mock('@/lib/server/media/video-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/video-registry')>()),
   generateVideo: mocks.generateVideo,
 }));
 vi.mock('@/lib/server/model-config/media', async (importOriginal) => ({
@@ -284,7 +284,7 @@ describe('video step', () => {
     ['openrouter-video', 'https://openrouter.ai/api/v1/videos/', 'https://openrouter.ai/api/v1'],
     ['minimax-video', '', 'https://api.minimaxi.com'],
   ] as const)('names the endpoint %s reaches from %o', async (providerId, baseUrl, endpoint) => {
-    const { videoTaskEndpoint } = await import('@/lib/media/video-providers');
+    const { videoTaskEndpoint } = await import('@/lib/server/media/video-registry');
     expect(videoTaskEndpoint(providerId, baseUrl)).toBe(endpoint);
   });
 
@@ -294,7 +294,7 @@ describe('video step', () => {
   ])('names the endpoint of an unknown provider from %s', async (_case, baseUrl, endpoint) => {
     // The id is not in the catalog: the endpoint is the configured URL as given,
     // without trailing slashes, and nothing at all when none is configured.
-    const { videoTaskEndpoint } = await import('@/lib/media/video-providers');
+    const { videoTaskEndpoint } = await import('@/lib/server/media/video-registry');
     expect(videoTaskEndpoint('unknown-video' as VideoProviderId, baseUrl)).toBe(endpoint);
   });
 
