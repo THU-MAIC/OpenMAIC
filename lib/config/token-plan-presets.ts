@@ -217,6 +217,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         baseUrl: 'https://api.minimaxi.com/anthropic/v1',
         apiFormat: 'anthropic',
         defaultModels: [
+          'MiniMax-M3.1-Flash',
           'MiniMax-M3',
           'MiniMax-M2.7',
           'MiniMax-M2.7-highspeed',
@@ -273,6 +274,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         baseUrl: 'https://api.minimax.io/anthropic/v1',
         apiFormat: 'anthropic',
         defaultModels: [
+          'MiniMax-M3.1-Flash',
           'MiniMax-M3',
           'MiniMax-M2.7',
           'MiniMax-M2.7-highspeed',

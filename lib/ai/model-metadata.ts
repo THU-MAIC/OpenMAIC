@@ -449,6 +449,8 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('grok', 'grok-4.20-multi-agent')]: fixedThinkingCapability,
 
   [getModelMetadataKey('minimax', 'MiniMax-M3')]: minimaxM3Thinking,
+  // Flash always thinks; sending thinking: {type:'disabled'} returns 400 / 2013.
+  [getModelMetadataKey('minimax', 'MiniMax-M3.1-Flash')]: fixedThinkingCapability,
   [getModelMetadataKey('minimax', 'MiniMax-M2.7')]: fixedThinkingCapability,
   // Same always-on record as M2.7 (requestAdapter none): no extra thinking
   // field is sent. Highspeed variants keep the base model's effect.
