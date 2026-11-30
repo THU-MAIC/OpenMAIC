@@ -51,6 +51,7 @@ import type {
 } from '@/lib/types/provider';
 import { applyModelMetadata, getCatalogThinkingCapability } from './model-metadata';
 import { findModelById, getCatalogAliasModelId } from './model-aliases';
+import { CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
 import {
   getDefaultThinkingConfig,
   getThinkingMode,
@@ -71,7 +72,12 @@ const log = createLogger('AIProviders');
 export type { ProviderId, ProviderConfig, ModelInfo, ModelConfig };
 
 /** Provider IDs whose logos are monochrome-dark and need `dark:invert` in dark mode */
-export const MONO_LOGO_PROVIDERS: ReadonlySet<string> = new Set(['openai', 'openrouter', 'ollama']);
+export const MONO_LOGO_PROVIDERS: ReadonlySet<string> = new Set([
+  'openai',
+  'openrouter',
+  'ollama',
+  'chatgpt-plan',
+]);
 
 /**
  * Provider registry
@@ -214,6 +220,21 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         },
       },
     ],
+  },
+
+  // ChatGPT plan usage (preview): the server signs in with ChatGPT and sends
+  // Responses API requests on the user's plan. Its models come from the
+  // signed-in account (lib/server/chatgpt-plan), so the catalogue lists none.
+  'chatgpt-plan': {
+    id: 'chatgpt-plan',
+    name: 'ChatGPT plan',
+    type: 'openai',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    requiresApiKey: false,
+    serverAdapter: { usageUrl: CHATGPT_USAGE_SETTINGS_URL },
+    replaysReasoning: true,
+    icon: '/logos/openai.svg',
+    models: [],
   },
 
   azure: {
@@ -1647,6 +1668,7 @@ export interface ModelWithInfo {
  * two cannot drift apart again.
  */
 export function preservesReasoning(providerId: string, modelId: string): boolean {
+  if (PROVIDERS[providerId as ProviderId]?.replaysReasoning) return true;
   if (providerId === 'kimi' && modelId === 'kimi-k3') return true;
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }
@@ -2350,6 +2372,12 @@ export function getModel(config: ModelConfig): ModelWithInfo {
   let providerType = config.providerType;
   const provider = getProviderConfig(config.providerId);
   const requiresApiKey = config.requiresApiKey ?? provider?.requiresApiKey ?? true;
+
+  if (provider?.serverAdapter) {
+    throw new Error(
+      `${config.providerId} models are built on the server from its signed-in account, not from a key.`,
+    );
+  }
 
   if (provider && providerType && providerType !== provider.type) {
     throw new Error(

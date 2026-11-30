@@ -149,6 +149,11 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
             .replace('{added}', String(additions.length))
             .replace('{total}', String(ids.length)),
         );
+      } else if (data.errorCode === 'PROVIDER_ACTION_REQUIRED') {
+        setFetchStatus('error');
+        setFetchMessage(
+          data.messageKey ? t(data.messageKey, { defaultValue: data.error }) : data.error,
+        );
       } else if (response.status === 404) {
         setFetchStatus('error');
         setFetchMessage(t('settings.fetchModelsNoEndpoint'));

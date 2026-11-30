@@ -1,5 +1,6 @@
 import { APICallError, RetryError } from 'ai';
 
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 
 const HTTP_ERROR_MIN = 400;
@@ -106,4 +107,19 @@ export function isUpstreamQuotaExhausted(error: unknown, seen = new Set<unknown>
   return (
     isUpstreamQuotaExhausted(error.cause, seen) || isUpstreamQuotaExhausted(error.lastError, seen)
   );
+}
+
+/**
+ * The adapter's {@link ProviderActionRequiredError} behind an error, through
+ * SDK retries and step wrappers. Its message is fixed text, safe for API and
+ * run responses.
+ */
+export function providerActionRequired(error: unknown): ProviderActionRequiredError | undefined {
+  const seen = new Set<Error>();
+  while (error instanceof Error && !seen.has(error)) {
+    if (error instanceof ProviderActionRequiredError) return error;
+    seen.add(error);
+    error = RetryError.isInstance(error) ? error.lastError : error.cause;
+  }
+  return undefined;
 }

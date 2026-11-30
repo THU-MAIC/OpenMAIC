@@ -11,9 +11,10 @@
 // the plan's recommended configuration to the slots. When that would replace
 // models the workspace picked, the user is asked first: the plan's setup, or
 // keep theirs and fill only the empty slots. Disconnecting removes the
-// provider. A plan the server configures is shown as connected, read-only.
+// provider. The ChatGPT plan instead uses the personal installation's account
+// and saves its discovered models without assigning any slots.
 
-import { useState, useRef } from 'react';
+import { useState, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +27,7 @@ import {
   KeyRound,
   Layers,
   MoreHorizontal,
+  Sparkles,
   Unlink,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -47,6 +49,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
+import { useChatGPTPlanStatus } from '@/lib/chatgpt-plan/client';
+import { CHATGPT_PLAN_PROVIDER_ID } from '@/lib/chatgpt-plan/shared';
 import {
   TOKEN_PLAN_PRESETS,
   MODALITY_ORDER,
@@ -63,8 +67,8 @@ import type {
   ProviderView,
 } from '@/lib/model-settings/client';
 import { modelName, providerLabel, splitRef } from '@/lib/model-settings/edit';
-import { planProvider } from '@/lib/model-settings/services';
-import { tokenPlanListed } from '@/lib/model-settings/shape';
+import { planProvider, type ServiceEntry } from '@/lib/model-settings/services';
+import { accountPlanEntry, settingsShape, tokenPlanListed } from '@/lib/model-settings/shape';
 import {
   connectConflicts,
   connectTokenPlan,
@@ -76,15 +80,22 @@ import {
   CredentialStorageHint,
   reportApply,
   ServerOnlyNotice,
+  type ProviderFields,
 } from './server-settings';
 import { MS, slotName } from './models/slot-meta';
 import { CARD_CAPABILITIES, PlanCapabilities, planModels } from './plan-capabilities';
 import { isBalanceOnly, PlanQuotaCard, QuotaSummary, usePlanQuotas } from './plan-quota';
+import { ChatGPTPlanAccount } from './chatgpt-plan-account';
+import { REGISTRY_INFO } from './service-display';
+import { formatContextWindow } from './utils';
 
 const REGIONS: readonly TokenPlanRegion[] = ['domestic', 'international'];
+type ListedPlan = TokenPlanPreset | Pick<TokenPlanPreset, 'id' | 'name' | 'icon'>;
+const hasKeyPreset = (plan: ListedPlan): plan is TokenPlanPreset => 'modalities' in plan;
+const CHAT_CAPABILITIES = CARD_CAPABILITIES.filter(({ capability }) => capability === 'chat');
 
 /** Display-name mapping: the volcengine-ark preset is shown as "Seed". */
-function presetDisplayName(preset: TokenPlanPreset): string {
+function presetDisplayName(preset: ListedPlan): string {
   if (preset.id === 'minimax') return 'MiniMax';
   if (preset.id === 'volcengine-ark') return 'Seed';
   return preset.name;
@@ -165,7 +176,7 @@ function modelPlanItems(
 }
 
 /** Service logo container: TokenDance uses a filled black background, others white with size-6. */
-function PresetLogo({ preset, size = 'md' }: { preset: TokenPlanPreset; size?: 'md' | 'lg' }) {
+function PresetLogo({ preset, size = 'md' }: { preset: ListedPlan; size?: 'md' | 'lg' }) {
   const box = size === 'lg' ? 'size-10' : 'size-8';
   if (!preset.icon) return <span className={cn(box, 'shrink-0 rounded-lg bg-muted')} />;
   return (
@@ -176,17 +187,220 @@ function PresetLogo({ preset, size = 'md' }: { preset: TokenPlanPreset; size?: '
         preset.id === 'tokendance' ? 'border-transparent bg-black' : 'bg-background',
       )}
     >
-      {}
       <img
         src={preset.icon}
         alt=""
-        className={cn('object-contain', preset.id === 'tokendance' ? 'size-full' : 'size-6')}
+        className={cn(
+          'object-contain',
+          preset.id === 'tokendance' ? 'size-full' : 'size-6',
+          preset.id === CHATGPT_PLAN_PROVIDER_ID && 'dark:invert',
+        )}
       />
     </span>
   );
 }
 
 const pill = 'inline-flex items-center rounded-full border px-1.5 py-0.5 text-[11px] font-medium';
+
+function PlanHeader({
+  plan,
+  connected,
+  region,
+  preview,
+  description,
+  children,
+}: {
+  plan: ListedPlan;
+  connected: boolean | undefined;
+  region: string;
+  preview?: boolean;
+  description?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const name = presetDisplayName(plan);
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4 @xl:flex-nowrap">
+      <div className="flex min-w-0 items-start gap-2.5">
+        <PresetLogo preset={plan} size="lg" />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1">
+            <h4 className="break-words text-base font-semibold leading-6">{name}</h4>
+            {plan.name !== name && (
+              <span className="text-xs text-muted-foreground">{plan.name}</span>
+            )}
+            {connected !== undefined && (
+              <span
+                className={cn(
+                  pill,
+                  connected
+                    ? 'gap-1 border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
+                    : 'border-transparent bg-muted text-muted-foreground',
+                )}
+              >
+                {connected && (
+                  <span className="size-1.5 rounded-full bg-green-600" aria-hidden="true" />
+                )}
+                {t(
+                  connected
+                    ? 'settings.tokenPlan.statusConnected'
+                    : 'settings.tokenPlan.statusNotConnected',
+                )}
+              </span>
+            )}
+            <span className={cn(pill, 'border-transparent bg-muted text-muted-foreground')}>
+              {region}
+            </span>
+            {preview && (
+              <span className={cn(pill, 'text-muted-foreground')}>
+                {t('settings.modelServices.preview')}
+              </span>
+            )}
+          </div>
+          {description && (
+            <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
+              {description}
+            </div>
+          )}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function PlanConnectionCard({
+  name,
+  credentialHint,
+  children,
+}: {
+  name?: string;
+  credentialHint?: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <section className="space-y-3 rounded-xl border bg-muted/20 p-4">
+      {name && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h5 className="text-sm font-medium">{t('settings.tokenPlan.connectTitle', { name })}</h5>
+          {credentialHint && <CredentialStorageHint />}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function PlanModels({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <details className="group rounded-xl border bg-muted/40">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <span className="flex items-center gap-2">
+          <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
+          {title}
+          <span className="text-xs font-normal text-muted-foreground">
+            · {t('settings.tokenPlan.modelsCount', { n: count })}
+          </span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 transition-transform motion-reduce:transition-none group-open:rotate-180" />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+function ChatGPTPlanDetail({
+  view,
+  apply,
+  entry,
+  plan,
+  connected,
+  serviceName,
+}: {
+  view: ModelSettingsView;
+  apply: ApplyChange;
+  entry: ServiceEntry;
+  plan: ListedPlan;
+  connected: boolean | undefined;
+  serviceName: (id: string, withRank?: boolean) => string;
+}) {
+  const { t } = useI18n();
+  const provider = connected ? entry.provider : undefined;
+  const models = provider?.capabilities.chat?.models ?? [];
+  // Signing in discovers the account catalogue. Choosing a slot is a separate action.
+  const saveModels = async (fields: ProviderFields) =>
+    reportApply(
+      await apply(
+        { kind: 'provider', id: entry.id, preset: CHATGPT_PLAN_PROVIDER_ID, ...fields },
+        view,
+      ),
+      t,
+    );
+
+  return (
+    <>
+      <PlanHeader
+        plan={plan}
+        connected={connected}
+        region={t('settings.providerLinks.international')}
+        preview
+      />
+      <PlanConnectionCard name={connected === false ? plan.name : undefined}>
+        <ChatGPTPlanAccount save={entry.state === 'deployment' ? undefined : saveModels} />
+      </PlanConnectionCard>
+      <PlanCapabilities
+        view={view}
+        provider={provider}
+        name={plan.name}
+        cards={CHAT_CAPABILITIES}
+        serviceName={serviceName}
+      />
+      {models.length > 0 && (
+        <PlanModels title={t('settings.models')} count={models.length}>
+          <ul className="divide-y border-t px-4 py-3">
+            {models.map((model) => (
+              <li
+                key={model.id}
+                className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-medium">{model.name}</span>
+                  {model.id !== model.name && (
+                    <span className="ml-2 break-all font-mono text-muted-foreground">
+                      {model.id}
+                    </span>
+                  )}
+                </div>
+                <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
+                  {model.capabilities?.vision && (
+                    <span title={t('settings.capabilities.vision')}>
+                      <Sparkles className="size-3" aria-label={t('settings.capabilities.vision')} />
+                    </span>
+                  )}
+                  {model.contextWindow && (
+                    <span title={t('settings.contextWindowTokens')}>
+                      {formatContextWindow(model.contextWindow)}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </PlanModels>
+      )}
+    </>
+  );
+}
 
 export function TokenPlanSettings({
   view,
@@ -201,11 +415,14 @@ export function TokenPlanSettings({
   const { t, locale } = useI18n();
   const tp = 'settings.tokenPlan';
 
-  // The page opens on the side matching the interface language; mainland
-  // plans are for the Simplified Chinese interface.
-  const [region, setRegion] = useState<TokenPlanRegion>(
-    locale === 'zh-CN' ? 'domestic' : 'international',
-  );
+  const accountEntry = accountPlanEntry(view);
+  const { status } = useChatGPTPlanStatus(!!accountEntry);
+  const accountConnected = status?.available ? status.state === 'connected' : undefined;
+  const accountPlan = {
+    id: CHATGPT_PLAN_PROVIDER_ID,
+    name: REGISTRY_INFO.chat.name(CHATGPT_PLAN_PROVIDER_ID, t),
+    icon: REGISTRY_INFO.chat.icon(CHATGPT_PLAN_PROVIDER_ID),
+  };
 
   /** The plan's preset as the server offers it to the workspace (absent: the workspace cannot add it). */
   const presetOf = (preset: TokenPlanPreset) =>
@@ -216,16 +433,29 @@ export function TokenPlanSettings({
   // A region's plans connecting can still change something with, and the
   // ones already connected (to manage or disconnect); see tokenPlanListed.
   // Connected plans come first, in priority order (the preset order).
+  const keyPlans =
+    settingsShape(view) === 'admin'
+      ? []
+      : TOKEN_PLAN_PRESETS.filter((plan) => {
+          const preset = presetOf(plan);
+          return !!preset && tokenPlanListed(view, preset);
+        });
   const plansIn = (side: TokenPlanRegion) => {
-    const listed = TOKEN_PLAN_PRESETS.filter((plan) => {
-      if (!tokenPlanInRegion(plan, side)) return false;
-      const preset = presetOf(plan);
-      return !!preset && tokenPlanListed(view, preset);
-    });
-    const connected = listed.filter((plan) => !!providerOf(plan));
-    return { connected, available: listed.filter((plan) => !providerOf(plan)) };
+    const listed = keyPlans.filter((plan) => tokenPlanInRegion(plan, side));
+    const connected: ListedPlan[] = listed.filter((plan) => !!providerOf(plan));
+    const available: ListedPlan[] = listed.filter((plan) => !providerOf(plan));
+    if (side === 'international' && accountEntry && status?.available !== false) {
+      (accountConnected ? connected : available).push(accountPlan);
+    }
+    return { connected, available };
   };
+  const internationalOnly =
+    !!accountEntry && !keyPlans.some((plan) => tokenPlanInRegion(plan, 'domestic'));
+  const [region, setRegion] = useState<TokenPlanRegion>(
+    locale === 'zh-CN' && !internationalOnly ? 'domestic' : 'international',
+  );
   const { connected, available } = plansIn(region);
+  const showPriorityOrder = connected.length > 0 && connected.every(hasKeyPreset);
   const plans = [...connected, ...available];
   const [selectedId, setSelectedId] = useState<string>(plans[0]?.id ?? '');
   const [apiKey, setApiKey] = useState('');
@@ -246,6 +476,7 @@ export function TokenPlanSettings({
   // The quota of each connected plan with a key of the workspace's own (the
   // deployment's are not the workspace's to ask about).
   const quotaIds = connected
+    .filter(hasKeyPreset)
     .map(providerOf)
     .filter(
       (provider): provider is ProviderView =>
@@ -279,7 +510,7 @@ export function TokenPlanSettings({
       provider?.unsupportedCapabilities?.includes(capability),
     );
 
-  const selectPreset = (preset: TokenPlanPreset) => {
+  const selectPreset = (preset: ListedPlan) => {
     setSelectedId(preset.id);
     setApiKey('');
     setEditingKey(false);
@@ -335,9 +566,9 @@ export function TokenPlanSettings({
 
   // Save = connect. When the plan's recommendation would replace models the
   // workspace picked, ask first; otherwise apply it straight away.
-  const handleApply = async (key: string) => {
+  const handleApply = async (selected: TokenPlanPreset, key: string) => {
     const trimmedKey = key.trim();
-    if (!selected || !trimmedKey) return;
+    if (!trimmedKey) return;
     const preset = presetOf(selected);
     if (!preset) return;
     const conflicts = connectConflicts(view, preset);
@@ -373,8 +604,9 @@ export function TokenPlanSettings({
     return `${model} · ${provider}`;
   };
 
-  const planRow = (preset: TokenPlanPreset, index: number) => {
-    const provider = providerOf(preset);
+  const planRow = (preset: ListedPlan, index: number) => {
+    const provider = hasKeyPreset(preset) ? providerOf(preset) : undefined;
+    const isConnected = hasKeyPreset(preset) ? !!provider : accountConnected;
     const active = selected?.id === preset.id;
     const missing = missingCards(provider);
     const join = (labels: string[]) => labels.join(t(`${tp}.listSeparator`));
@@ -421,37 +653,41 @@ export function TokenPlanSettings({
             {presetDisplayName(preset)}
           </span>
           {/* The tier lacking a capability is said in the status line, by its short name. */}
-          <span
-            className="flex min-w-0 items-center gap-1.5 text-[11px] leading-5 text-muted-foreground"
-            title={
-              missing.length > 0
-                ? t(`${tp}.missingCapability`, { name: join(missing.map(({ label }) => t(label))) })
-                : undefined
-            }
-          >
+          {isConnected !== undefined && (
             <span
-              className={cn(
-                'size-1.5 shrink-0 rounded-full',
-                !provider
-                  ? 'bg-muted-foreground/40'
-                  : missing.length > 0
-                    ? 'bg-amber-600'
-                    : 'bg-green-600',
-              )}
-              aria-hidden="true"
-            />
-            <span className="truncate">
-              {t(provider ? `${tp}.statusConnected` : `${tp}.statusNotConnected`)}
-              {missing.length > 0 &&
-                ` · ${t(`${tp}.missingCapabilityShort`, { name: join(missing.map(({ short }) => t(short))) })}`}
+              className="flex min-w-0 items-center gap-1.5 text-[11px] leading-5 text-muted-foreground"
+              title={
+                missing.length > 0
+                  ? t(`${tp}.missingCapability`, {
+                      name: join(missing.map(({ label }) => t(label))),
+                    })
+                  : undefined
+              }
+            >
+              <span
+                className={cn(
+                  'size-1.5 shrink-0 rounded-full',
+                  !isConnected
+                    ? 'bg-muted-foreground/40'
+                    : missing.length > 0
+                      ? 'bg-amber-600'
+                      : 'bg-green-600',
+                )}
+                aria-hidden="true"
+              />
+              <span className="truncate">
+                {t(isConnected ? `${tp}.statusConnected` : `${tp}.statusNotConnected`)}
+                {missing.length > 0 &&
+                  ` · ${t(`${tp}.missingCapabilityShort`, { name: join(missing.map(({ short }) => t(short))) })}`}
+              </span>
             </span>
-          </span>
+          )}
         </span>
         <span className="flex shrink-0 flex-col items-end text-xs leading-5">
           {provider ? (
             <>
               <span className="rounded bg-muted px-1.5 text-[11px] leading-4 text-muted-foreground">
-                #{rankOf(preset)}
+                #{index + 1}
               </span>
               <span className="font-medium">
                 {provider.source === 'workspace' && provider.key?.set ? (
@@ -462,7 +698,9 @@ export function TokenPlanSettings({
               </span>
             </>
           ) : (
-            <span className="text-muted-foreground">{t(`${tp}.setUp`)}</span>
+            isConnected === false && (
+              <span className="text-muted-foreground">{t(`${tp}.setUp`)}</span>
+            )
           )}
         </span>
       </button>
@@ -474,7 +712,7 @@ export function TokenPlanSettings({
       className="space-y-2"
       onSubmit={(event) => {
         event.preventDefault();
-        void handleApply(apiKey);
+        void handleApply(plan, apiKey);
       }}
     >
       {/* Field and its commit share one row; the button never owns a line. */}
@@ -534,48 +772,27 @@ export function TokenPlanSettings({
     return (
       <>
         {/* Account: identity, status and region; key, priority; vendor console and actions. */}
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4 @xl:flex-nowrap">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <PresetLogo preset={plan} size="lg" />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1">
-                <h4 className="break-words text-base font-semibold leading-6">{name}</h4>
-                {plan.name !== name && (
-                  <span className="text-xs text-muted-foreground">{plan.name}</span>
-                )}
-                <span
-                  className={cn(
-                    pill,
-                    provider
-                      ? 'gap-1 border-green-200 bg-green-50 text-green-700 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300'
-                      : 'border-transparent bg-muted text-muted-foreground',
-                  )}
-                >
-                  {provider && (
-                    <span className="size-1.5 rounded-full bg-green-600" aria-hidden="true" />
-                  )}
-                  {t(provider ? `${tp}.statusConnected` : `${tp}.statusNotConnected`)}
+        <PlanHeader
+          plan={plan}
+          connected={!!provider}
+          region={regionLabel}
+          description={
+            <>
+              {provider?.source === 'deployment' && (
+                <span>{t('settings.serverConfig.planServer')}</span>
+              )}
+              {own && provider?.key?.mask && (
+                <span>
+                  {t(`${tp}.keyLabel`)}{' '}
+                  <span className="rounded bg-muted px-1 font-mono">{provider.key.mask}</span>
                 </span>
-                <span className={cn(pill, 'border-transparent bg-muted text-muted-foreground')}>
-                  {regionLabel}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 text-xs leading-5 text-muted-foreground">
-                {provider?.source === 'deployment' && (
-                  <span>{t('settings.serverConfig.planServer')}</span>
-                )}
-                {own && provider?.key?.mask && (
-                  <span>
-                    {t(`${tp}.keyLabel`)}{' '}
-                    <span className="rounded bg-muted px-1 font-mono">{provider.key.mask}</span>
-                  </span>
-                )}
-                {own && provider?.key?.mask && <span aria-hidden="true">·</span>}
-                {provider && <span>{t(`${tp}.priority`, { n: rankOf(plan) })}</span>}
-                {!provider && <span>{t(`${tp}.connectHint`, { name })}</span>}
-              </div>
-            </div>
-          </div>
+              )}
+              {own && provider?.key?.mask && <span aria-hidden="true">·</span>}
+              {provider && <span>{t(`${tp}.priority`, { n: rankOf(plan) })}</span>}
+              {!provider && <span>{t(`${tp}.connectHint`, { name })}</span>}
+            </>
+          }
+        >
           <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
             {own && (
               <Button
@@ -648,21 +865,15 @@ export function TokenPlanSettings({
               </DropdownMenu>
             )}
           </div>
-        </div>
+        </PlanHeader>
 
-        {own && editingKey && (
-          <div className="rounded-xl border bg-muted/20 p-4">{keyForm(plan, true)}</div>
-        )}
+        {own && editingKey && <PlanConnectionCard>{keyForm(plan, true)}</PlanConnectionCard>}
 
         {!provider && !canConnect && <ServerOnlyNotice noUserKeys={!view.allowUserKeys} />}
         {canConnect && (
-          <section className="space-y-3 rounded-xl border bg-muted/20 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h5 className="text-sm font-medium">{t(`${tp}.connectTitle`, { name })}</h5>
-              <CredentialStorageHint />
-            </div>
+          <PlanConnectionCard name={name} credentialHint>
             {keyForm(plan, false)}
-          </section>
+          </PlanConnectionCard>
         )}
 
         {provider && own && provider.key?.set && (
@@ -685,17 +896,7 @@ export function TokenPlanSettings({
         {/* Models & default routing: the plan's default per capability and
             stage, and the models it offers; changed on the generation bar and
             in Course Model Config. */}
-        <details className="group rounded-xl border bg-muted/40">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex items-center gap-2">
-              <Layers className="size-4 text-muted-foreground" aria-hidden="true" />
-              {t(`${tp}.modelsRouting`)}
-              <span className="text-xs font-normal text-muted-foreground">
-                · {t(`${tp}.modelsCount`, { n: modelCount })}
-              </span>
-            </span>
-            <ChevronDown className="size-4 shrink-0 transition-transform motion-reduce:transition-none group-open:rotate-180" />
-          </summary>
+        <PlanModels title={t(`${tp}.modelsRouting`)} count={modelCount}>
           <div className="space-y-4 border-t px-4 py-3">
             <dl className="space-y-1.5 text-xs leading-5">
               {modelPlanItems(plan, offered).map((item) => (
@@ -746,7 +947,7 @@ export function TokenPlanSettings({
               <p>{t(`${tp}.planNoteEditable`)}</p>
             </div>
           </div>
-        </details>
+        </PlanModels>
       </>
     );
   };
@@ -756,7 +957,7 @@ export function TokenPlanSettings({
     <div className="flex items-center justify-end gap-2">
       <span
         id="token-plan-region-label"
-        className="flex items-center gap-1 text-xs text-muted-foreground"
+        className="flex items-center gap-1 text-xs text-muted-foreground max-sm:sr-only"
       >
         <Globe className="size-3.5" aria-hidden="true" />
         <span className="max-lg:sr-only">{t(`${tp}.region`)}</span>
@@ -803,7 +1004,9 @@ export function TokenPlanSettings({
             <div className="space-y-1">
               <div className="flex items-center justify-between px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <span>{t(`${tp}.connectedCount`, { n: connected.length })}</span>
-                <span className="normal-case tracking-normal">{t(`${tp}.priorityOrder`)}</span>
+                {showPriorityOrder && (
+                  <span className="normal-case tracking-normal">{t(`${tp}.priorityOrder`)}</span>
+                )}
               </div>
               {connected.map((plan) => planRow(plan, plans.indexOf(plan)))}
             </div>
@@ -822,15 +1025,26 @@ export function TokenPlanSettings({
                 region === 'domestic'
                   ? `${tp}.regionHintDomestic`
                   : `${tp}.regionHintInternational`,
-              )}{' '}
-              {t(`${tp}.priorityNote`)}
+              )}
+              {showPriorityOrder && ` ${t(`${tp}.priorityNote`)}`}
             </p>
           </div>
         </div>
 
         {selected && (
           <div className="@container min-w-0 space-y-4" role="tabpanel">
-            {detail(selected)}
+            {hasKeyPreset(selected)
+              ? detail(selected)
+              : accountEntry && (
+                  <ChatGPTPlanDetail
+                    view={view}
+                    apply={apply}
+                    entry={accountEntry}
+                    plan={selected}
+                    connected={accountConnected}
+                    serviceName={serviceName}
+                  />
+                )}
           </div>
         )}
       </div>
@@ -887,7 +1101,7 @@ export function TokenPlanSettings({
       )}
 
       {/* 解除连接确认 */}
-      {selected && (
+      {selected && hasKeyPreset(selected) && (
         <AlertDialog open={disconnectOpen} onOpenChange={setDisconnectOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>

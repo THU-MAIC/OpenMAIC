@@ -52,6 +52,29 @@ describe('createPartMapper — reasoning/thinking channel', () => {
     expect(partial.content[0]).toEqual({ type: 'thinking', thinking: 'We think' });
   });
 
+  it('replays a reasoning item with encrypted content even without a visible summary', () => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {}, { keepReasoningMetadata: true });
+    const providerMetadata = { openai: { itemId: 'rs_1', reasoningEncryptedContent: 'opaque' } };
+    mapper.handle({ type: 'reasoning-start' });
+    mapper.handle({ type: 'reasoning-end', providerMetadata });
+    expect(toModelMessages([partial], { includeReasoning: true })).toMatchObject([
+      {
+        content: [{ type: 'reasoning', text: '', providerOptions: providerMetadata }],
+      },
+    ]);
+  });
+
+  it('adds no block for reasoning metadata a model will not replay', () => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {});
+    mapper.handle({
+      type: 'reasoning-end',
+      providerMetadata: { openai: { itemId: 'rs_1', reasoningEncryptedContent: null } },
+    });
+    expect(partial.content).toEqual([]);
+  });
+
   it('emits thinking_end with the full reasoning when the reasoning part ends', () => {
     const partial = emptyPartial();
     const events: AssistantMessageEvent[] = [];

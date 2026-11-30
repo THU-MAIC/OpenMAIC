@@ -7,18 +7,21 @@
  * - `yourself` (set it up yourself): users may add keys (`allowUserKeys`), so
  *   Token Plan, Model Services and the course model map, each where it can
  *   still change a slot;
- * - `choose` (choose a model): no keys of their own, so only the course model
+ * - `choose` (choose a model): no keys of their own, so the course model
  *   map, choosing among the deployment's providers;
  * - `admin` (configured by the administrator): nothing a user may set, so
  *   the course model map with every card read-only.
+ * A personal owner can also manage the account a deployment provider uses.
  *
  * Pure functions over the view; every component asks these instead of
  * checking locks or the deployment's switches itself.
  */
+import type { ProviderSettingsSection } from '@/lib/types/settings';
 import type { SlotCapability } from '@/lib/config/model-slots';
 
 import type { ModelSettingsView, PresetView, SlotView } from './client';
 import { sameAssignment } from './edit';
+import { isServerAccount, personalAccountPlan } from './server-accounts';
 
 export type SettingsShape = 'yourself' | 'choose' | 'admin';
 
@@ -64,8 +67,19 @@ export function canAddService(view: ModelSettingsView, capability: SlotCapabilit
   return (
     view.allowUserKeys &&
     capabilityEditable(view, capability) &&
-    view.presets.some((preset) => !!preset.capabilities[capability])
+    view.presets.some((preset) => !!preset.capabilities[capability] && !isServerAccount(preset.id))
   );
+}
+
+/** The personal account that this workspace can connect or manage in Token Plan. */
+export function accountPlanEntry(view: ModelSettingsView) {
+  return personalAccountPlan(view, capabilityEditable(view, 'chat'));
+}
+
+/** Where this workspace can set up a chat service. */
+export function chatSetupSection(view: ModelSettingsView): ProviderSettingsSection | undefined {
+  if (canAddService(view, 'chat')) return 'model-services';
+  if (accountPlanEntry(view)) return 'token-plan';
 }
 
 /**
@@ -125,29 +139,27 @@ export interface SettingsSections {
   shape: SettingsShape;
   /**
    * Token Plan: some plan can still fill a slot, or one the workspace connected
-   * is there to manage. Never shown when everything is locked.
+   * is there to manage. The personal owner can also manage a deployed account.
    */
   tokenPlan: boolean;
   /**
    * Model Services, with the capabilities whose tab is shown: adding a service
    * there can change something, or (Text-to-Speech) the narration in use has
-   * voices of the user's own to manage. Empty when everything is locked.
+   * voices of the user's own to manage.
    */
   modelServices: readonly SlotCapability[];
 }
 
 export function settingsSections(view: ModelSettingsView): SettingsSections {
   const shape = settingsShape(view);
-  // Configured by the administrator: only the read-only course model map. A
-  // plan the workspace connected earlier no longer changes anything, and
-  // narration voices are not managed here in this shape.
-  if (shape === 'admin') return { shape, tokenPlan: false, modelServices: [] };
+  const manageAccount = !!accountPlanEntry(view);
+  if (shape === 'admin') return { shape, tokenPlan: manageAccount, modelServices: [] };
   const yourself = shape === 'yourself';
   return {
     shape,
-    tokenPlan: view.presets.some(
-      (preset) => preset.kind === 'token-plan' && tokenPlanListed(view, preset),
-    ),
+    tokenPlan:
+      manageAccount ||
+      view.presets.some((preset) => preset.kind === 'token-plan' && tokenPlanListed(view, preset)),
     modelServices: SERVICE_CAPABILITIES.filter(
       (capability) =>
         (yourself && canAddService(view, capability)) ||

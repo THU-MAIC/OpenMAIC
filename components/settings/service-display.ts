@@ -14,6 +14,7 @@ import { tokenPlanPresetId } from '@/lib/config/preset-ids';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import type { ModelSettingsView } from '@/lib/model-settings/client';
+import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { entryConfigured, serviceEntries, type ServiceEntry } from '@/lib/model-settings/services';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 import { WEB_SEARCH_PROVIDERS, getWebSearchProviderDisplayName } from '@/lib/web-search/constants';
@@ -61,7 +62,7 @@ const translated = (t: T, key: string, fallback: string) => {
 /** Each capability's built-in services: their names, logos and whether they need a key. */
 export const REGISTRY_INFO: Record<SlotCapability, RegistryInfo> = {
   chat: {
-    ids: Object.keys(PROVIDERS),
+    ids: Object.keys(PROVIDERS).filter((id) => !isServerAccount(id)),
     name: (id, t) =>
       translated(t, `settings.providerNames.${id}`, entryOf(PROVIDERS, id)?.name ?? id),
     icon: (id) => entryOf(PROVIDERS, id)?.icon,
