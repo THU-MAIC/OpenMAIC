@@ -1944,7 +1944,7 @@
       "connectedCount": "已連接（{{n}}）",
       "availableCount": "可連接（{{n}}）",
       "priorityOrder": "優先順序",
-      "priorityNote": "有編號的方案支援同一項功能時，優先使用排名較前的方案。",
+      "priorityNote": "排在前面的方案優先服務共有的能力。",
       "setUp": "去連接",
       "regionGlobal": "全球",
       "payAsYouGo": "按量計費",

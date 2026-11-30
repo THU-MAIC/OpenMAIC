@@ -1944,7 +1944,7 @@
       "connectedCount": "接続済み（{{n}}）",
       "availableCount": "未接続（{{n}}）",
       "priorityOrder": "優先順位",
-      "priorityNote": "番号付きのプランが同じ機能に対応している場合は、順位の高いプランが優先されます。",
+      "priorityNote": "上位のプランが共通の機能を優先して担当します。",
       "setUp": "設定する",
       "regionGlobal": "グローバル",
       "payAsYouGo": "従量課金",

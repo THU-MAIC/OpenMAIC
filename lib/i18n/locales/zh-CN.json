@@ -1944,7 +1944,7 @@
       "connectedCount": "已连接（{{n}}）",
       "availableCount": "可连接（{{n}}）",
       "priorityOrder": "优先级顺序",
-      "priorityNote": "带编号的套餐支持同一项能力时，优先使用排名靠前的套餐。",
+      "priorityNote": "排在前面的套餐优先服务共有的能力。",
       "setUp": "去连接",
       "regionGlobal": "全球",
       "payAsYouGo": "按量计费",

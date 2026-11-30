@@ -319,6 +319,8 @@ describe('Token Plan → mainland and international sides', () => {
       'true',
     );
     expect(document.body.textContent).toContain('settings.tokenPlan.region');
+    expect(document.body.textContent).not.toContain('settings.tokenPlan.priorityOrder');
+    expect(document.body.textContent).not.toContain('settings.tokenPlan.priorityNote');
     expect(document.body.textContent).toContain('settings.tokenPlan.regionHintInternational');
     expect(
       document.body
@@ -582,6 +584,8 @@ describe('the plan page tells a tier without a capability from one switched off'
     });
     mountView(viewOf(config));
     await flush();
+    expect(document.body.textContent).toContain('settings.tokenPlan.priorityOrder');
+    expect(document.body.textContent).toContain('settings.tokenPlan.priorityNote');
     expect(minimaxRow().textContent).toContain('settings.tokenPlan.quotaRemaining|91');
     expect(byText('Kimi', '[role="tab"]').textContent).toContain('settings.tokenPlan.quotaNa');
     // The selected plan's card shows each window; a plan with windows is not pay-as-you-go.

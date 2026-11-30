@@ -1944,7 +1944,7 @@
       "connectedCount": "Verbunden ({{n}})",
       "availableCount": "Verfügbar ({{n}})",
       "priorityOrder": "Priorität",
-      "priorityNote": "Bieten mehrere nummerierte Tarife dieselbe Funktion, hat der höher eingestufte Tarif Vorrang.",
+      "priorityNote": "Höher eingestufte Tarife bedienen gemeinsame Funktionen zuerst.",
       "setUp": "Einrichten",
       "regionGlobal": "Global",
       "payAsYouGo": "Nutzungsbasiert",

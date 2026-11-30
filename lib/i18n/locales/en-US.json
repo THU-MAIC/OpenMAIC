@@ -1944,7 +1944,7 @@
       "connectedCount": "Connected ({{n}})",
       "availableCount": "Available ({{n}})",
       "priorityOrder": "Priority order",
-      "priorityNote": "Among numbered plans, the higher-ranked plan serves a shared capability first.",
+      "priorityNote": "Higher-ranked plans serve shared capabilities first.",
       "setUp": "Set up",
       "regionGlobal": "Global",
       "payAsYouGo": "Pay-as-you-go",

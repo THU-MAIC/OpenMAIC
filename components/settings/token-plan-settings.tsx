@@ -455,6 +455,7 @@ export function TokenPlanSettings({
     locale === 'zh-CN' && !internationalOnly ? 'domestic' : 'international',
   );
   const { connected, available } = plansIn(region);
+  const showPriorityOrder = connected.length > 0 && connected.every(hasKeyPreset);
   const plans = [...connected, ...available];
   const [selectedId, setSelectedId] = useState<string>(plans[0]?.id ?? '');
   const [apiKey, setApiKey] = useState('');
@@ -1003,7 +1004,7 @@ export function TokenPlanSettings({
             <div className="space-y-1">
               <div className="flex items-center justify-between px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <span>{t(`${tp}.connectedCount`, { n: connected.length })}</span>
-                {connected.every(hasKeyPreset) && (
+                {showPriorityOrder && (
                   <span className="normal-case tracking-normal">{t(`${tp}.priorityOrder`)}</span>
                 )}
               </div>
@@ -1024,8 +1025,8 @@ export function TokenPlanSettings({
                 region === 'domestic'
                   ? `${tp}.regionHintDomestic`
                   : `${tp}.regionHintInternational`,
-              )}{' '}
-              {plans.some(hasKeyPreset) && t(`${tp}.priorityNote`)}
+              )}
+              {showPriorityOrder && ` ${t(`${tp}.priorityNote`)}`}
             </p>
           </div>
         </div>

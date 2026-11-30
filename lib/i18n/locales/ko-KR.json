@@ -1944,7 +1944,7 @@
       "connectedCount": "연결됨 ({{n}})",
       "availableCount": "연결 가능 ({{n}})",
       "priorityOrder": "우선순위",
-      "priorityNote": "번호가 있는 요금제가 같은 기능을 제공하면 순위가 높은 요금제를 먼저 사용합니다.",
+      "priorityNote": "순위가 높은 요금제가 공통 기능을 먼저 담당합니다.",
       "setUp": "설정",
       "regionGlobal": "글로벌",
       "payAsYouGo": "종량제",

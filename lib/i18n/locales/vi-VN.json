@@ -1944,7 +1944,7 @@
       "connectedCount": "Đã kết nối ({{n}})",
       "availableCount": "Có thể kết nối ({{n}})",
       "priorityOrder": "Thứ tự ưu tiên",
-      "priorityNote": "Nếu nhiều gói được đánh số cùng hỗ trợ một tính năng, gói có thứ hạng cao hơn sẽ được dùng trước.",
+      "priorityNote": "Gói xếp trên phục vụ các khả năng dùng chung trước.",
       "setUp": "Thiết lập",
       "regionGlobal": "Toàn cầu",
       "payAsYouGo": "Trả theo mức dùng",

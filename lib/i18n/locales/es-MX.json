@@ -1944,7 +1944,7 @@
       "connectedCount": "Conectados ({{n}})",
       "availableCount": "Disponibles ({{n}})",
       "priorityOrder": "Orden de prioridad",
-      "priorityNote": "Si varios planes numerados ofrecen la misma función, se usa primero el de mayor prioridad.",
+      "priorityNote": "Los planes con mayor prioridad atienden primero las capacidades compartidas.",
       "setUp": "Configurar",
       "regionGlobal": "Global",
       "payAsYouGo": "Pago por uso",

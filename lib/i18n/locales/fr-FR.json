@@ -1944,7 +1944,7 @@
       "connectedCount": "Connectés ({{n}})",
       "availableCount": "Disponibles ({{n}})",
       "priorityOrder": "Ordre de priorité",
-      "priorityNote": "Si plusieurs forfaits numérotés proposent la même fonctionnalité, celui qui est le mieux classé est utilisé en premier.",
+      "priorityNote": "Les forfaits les mieux classés servent d'abord les capacités communes.",
       "setUp": "Configurer",
       "regionGlobal": "Mondial",
       "payAsYouGo": "Paiement à l'usage",
