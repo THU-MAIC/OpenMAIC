@@ -11,6 +11,7 @@ import {
   loadModelCapabilities,
   mediaGenerationDisabled,
   modelCapabilities,
+  targetSupportsVision,
 } from '@/lib/model-settings/capabilities';
 import { createModelSettingsClient } from '@/lib/model-settings/client';
 import {
@@ -275,5 +276,58 @@ describe('a failed read is not the last word', () => {
     ensureModelSettings(client);
     await vi.advanceTimersByTimeAsync(MODEL_SETTINGS_RETRY_MS.at(-1)! * 2);
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('targetSupportsVision', () => {
+  const base = {
+    providerId: 'p',
+    providerSource: 'workspace' as const,
+    presetId: 'openai-compatible',
+    registryId: 'openai',
+  };
+
+  it('uses declaredVision for catalogue-less models and stays false when unset', () => {
+    expect(
+      targetSupportsVision({
+        ...base,
+        catalogue: false,
+        modelId: 'custom-vlm',
+        declaredVision: true,
+      }),
+    ).toBe(true);
+    expect(targetSupportsVision({ ...base, catalogue: false, modelId: 'custom-text' })).toBe(false);
+    expect(targetSupportsVision(null)).toBe(false);
+  });
+
+  it('lets declaredVision: false override a name-colliding catalogue entry on a custom endpoint', () => {
+    expect(
+      targetSupportsVision({
+        ...base,
+        catalogue: false,
+        modelId: 'gpt-5.6',
+        declaredVision: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('keeps catalogue precedence on a trusted provider', () => {
+    expect(
+      targetSupportsVision({
+        ...base,
+        presetId: 'atlascloud',
+        registryId: 'atlascloud',
+        modelId: 'deepseek-ai/deepseek-v4-pro',
+        declaredVision: true,
+      }),
+    ).toBe(false);
+    expect(
+      targetSupportsVision({
+        ...base,
+        presetId: 'openai',
+        registryId: 'openai',
+        modelId: 'gpt-5.6',
+      }),
+    ).toBe(true);
   });
 });
