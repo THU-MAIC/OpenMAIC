@@ -15,6 +15,7 @@ describe('MiniMax provider defaults', () => {
   it('matches the official Anthropic-compatible MiniMax model list', () => {
     const modelIds = getProvider('minimax')?.models.map((model) => model.id) ?? [];
     expect(modelIds).toEqual([
+      'MiniMax-M3.1-Flash',
       'MiniMax-M3',
       'MiniMax-M2.7',
       'MiniMax-M2.7-highspeed',
@@ -115,48 +116,51 @@ describe('MiniMax provider defaults', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('does not send thinking disablement for fixed-thinking MiniMax models', async () => {
-    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+  it.each(['MiniMax-M2.7', 'MiniMax-M3.1-Flash'])(
+    'does not send thinking disablement for fixed-thinking MiniMax models (%s)',
+    async (modelId) => {
+      const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
 
-      expect(body.thinking).toBeUndefined();
+        expect(body.thinking).toBeUndefined();
 
-      return new Response(
-        JSON.stringify({
-          type: 'message',
-          id: 'msg_test',
-          model: 'MiniMax-M2.7',
-          content: [{ type: 'text', text: 'ok' }],
-          stop_reason: 'end_turn',
-          stop_sequence: null,
-          usage: { input_tokens: 1, output_tokens: 1 },
-        }),
+        return new Response(
+          JSON.stringify({
+            type: 'message',
+            id: 'msg_test',
+            model: modelId,
+            content: [{ type: 'text', text: 'ok' }],
+            stop_reason: 'end_turn',
+            stop_sequence: null,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        );
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const { model } = getModel({
+        providerId: 'minimax',
+        modelId,
+        apiKey: 'sk-cp-test',
+        baseUrl: 'https://api.minimaxi.com/anthropic/v1',
+      });
+
+      await callLLM(
         {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        },
+          model,
+          prompt: 'hi',
+          maxOutputTokens: 10,
+        } as Parameters<typeof callLLM>[0],
+        'minimax-fixed-thinking-test',
+        undefined,
+        { mode: 'disabled' },
       );
-    });
-    vi.stubGlobal('fetch', fetchMock);
 
-    const { model } = getModel({
-      providerId: 'minimax',
-      modelId: 'MiniMax-M2.7',
-      apiKey: 'sk-cp-test',
-      baseUrl: 'https://api.minimaxi.com/anthropic/v1',
-    });
-
-    await callLLM(
-      {
-        model,
-        prompt: 'hi',
-        maxOutputTokens: 10,
-      } as Parameters<typeof callLLM>[0],
-      'minimax-fixed-thinking-test',
-      undefined,
-      { mode: 'disabled' },
-    );
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
 });
