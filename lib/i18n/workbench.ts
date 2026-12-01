@@ -118,11 +118,6 @@ export const workbenchEn = {
     retryUpload: 'Retry {{name}}',
     retryParse: 'Retry parsing',
     retryParseNamed: 'Retry parsing {{name}}',
-    removeAction: 'Remove',
-    failedMore: 'More failed files: {{count}}',
-    failedTotal: 'Failed files: {{count}}',
-    showRest: 'Show the rest',
-    showFewer: 'Show fewer',
     capRefused:
       'Nothing was added: a message can carry up to {{max}} attachments, and there is room for {{room}} more ({{count}} picked).',
     dismissNotice: 'Got it',
@@ -567,11 +562,6 @@ export const workbenchZh = {
     retryUpload: '重试 {{name}}',
     retryParse: '重试解析',
     retryParseNamed: '重新解析 {{name}}',
-    removeAction: '移除',
-    failedMore: '还有 {{count}} 个文件失败',
-    failedTotal: '共 {{count}} 个文件失败',
-    showRest: '查看其余失败文件',
-    showFewer: '收起',
     capRefused:
       '这次的 {{count}} 个文件都没有添加：每条消息最多 {{max}} 个附件，现在还能加 {{room}} 个',
     dismissNotice: '知道了',

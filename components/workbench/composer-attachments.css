@@ -1,5 +1,5 @@
 /* The composer's attachment area (`composer-attachments.tsx`): one row of
-   52px cards above the input, the per-file notes under it, and the drop
+   52px cards above the input, the send/cap notes under it, and the drop
    highlight on the composer frame. Shared by the home launch composer
    (`data-variant="home"`) and the conversation composer (`"chat"`), in the
    app's own tokens so both themes follow. */
@@ -326,7 +326,7 @@ button.cab-main:focus-visible,
   }
 }
 
-/* ── Notes under the strip: one row per failed file, then the wait / count / cap lines ── */
+/* ── Send summary, attachment count and cap notices ── */
 .cab-notes {
   display: grid;
   gap: 4px;
@@ -391,26 +391,6 @@ button.cab-main:focus-visible,
   overflow: hidden;
 }
 
-/* Name and reason share a narrow row: the name truncates first (never below
-   a few characters), and the reason keeps its own share of the row. */
-.cab-msg b {
-  min-width: 4em;
-  flex: 0 1 auto;
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cab-msg > span {
-  max-width: 55%;
-  flex: 0 0 auto;
-  overflow: hidden;
-  opacity: 0.8;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .cab-msg[data-wrap='true'] {
   display: block;
   white-space: normal;
@@ -436,14 +416,6 @@ button.cab-main:focus-visible,
 
 .cab-act:hover {
   background: var(--cab-wash);
-}
-
-.cab-act[data-tone='danger'] {
-  color: var(--cab-danger);
-}
-
-.cab-act[data-tone='danger']:hover {
-  background: var(--cab-danger-soft);
 }
 
 /* ── Drag over the composer: nothing moves. Outline + wash on the frame, a
@@ -690,4 +662,31 @@ button.cab-main:focus-visible,
 
 .cab [hidden] {
   display: none !important;
+}
+
+/* Failure details open on the card; retry stays reachable without opening them. */
+.cab-card[data-status='failed'] button.cab-main {
+  cursor: pointer;
+}
+.cab-card:has(.cab-retry)[data-kind='doc'] .cab-main {
+  padding-right: 34px;
+}
+.cab-retry {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--cab-danger-line);
+  border-radius: 6px;
+  background: var(--cab-rm-bg);
+  color: var(--cab-danger);
+  cursor: pointer;
+}
+.cab-retry:focus-visible {
+  outline: 2px solid var(--cab-accent);
+  outline-offset: 2px;
 }

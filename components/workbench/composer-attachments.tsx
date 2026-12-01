@@ -11,17 +11,16 @@
  * ready, failed -- and every card can be removed at any time, an upload still
  * running included. Past two rows the strip scrolls inside itself.
  *
- * Under the strip, one row per failed file says why, with that file's own
- * actions (retry when sending it again can help, remove always); then why a
- * send has to wait, and a batch the per-message cap refused. Failures are
- * said here, not in a toast.
+ * Failures stay on the card: hover or tap for the reason, retry or remove
+ * directly on the card. Below the strip are only a send-block summary and
+ * notices about the attachment cap or scrolling.
  *
  * Also here: the drag-and-drop wiring both composers share (the whole
  * composer is the drop target; it lights up, and nothing inside it moves).
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { AlertCircle, Clock3, Layers, Upload, X } from 'lucide-react';
+import { AlertCircle, Clock3, Layers, RotateCcw, Upload, X } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   attachmentImageSrc,
@@ -41,10 +40,9 @@ import {
   ImagePreviewDialog,
   type ImagePreviewItem,
 } from './image-preview-dialog';
+import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from '@/components/ui/popover';
 import './composer-attachments.css';
 
-/** How many failure rows show before the rest fold behind "show the rest". */
-const FAILURE_ROWS_SHOWN = 3;
 const CARD_HEIGHT = 52;
 const IMAGE_MAX_WIDTH = 96;
 
@@ -158,7 +156,6 @@ export function ComposerAttachments({
   const { attachments, extraction, notice, sendBlock } = materials;
   const visible = visibleAttachments(attachments, hidden);
   const stripRef = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
   const [nudging, setNudging] = useState(false);
@@ -170,11 +167,6 @@ export function ComposerAttachments({
     const kind = states.get(entry.id)?.kind;
     return kind === 'failed' || kind === 'parse-failed';
   });
-  const foldFailures = failures.length > FAILURE_ROWS_SHOWN;
-  useEffect(() => {
-    if (!foldFailures) setExpanded(false);
-  }, [foldFailures]);
-
   // The newest card is in view: scroll the strip itself, never the page.
   const count = visible.length;
   const lastCount = useRef(count);
@@ -227,7 +219,7 @@ export function ComposerAttachments({
   }, [capText]);
 
   // A file that just failed is read out, as the toast it replaces was: its
-  // row is not a live region (rows stay put while others change).
+  // card is not a live region (cards stay put while others change).
   const failureText = new Map(
     failures.map((entry) => {
       const state = states.get(entry.id)!;
@@ -288,7 +280,6 @@ export function ComposerAttachments({
     });
   }
 
-  const showWait = sendBlock?.kind === 'uploading';
   if (visible.length === 0 && !notice) return null;
   return (
     <div className="cab" data-variant={variant} data-testid="workbench-attachments">
@@ -309,6 +300,13 @@ export function ComposerAttachments({
               imageSrc={attachmentImageSrc(entry)}
               onPreview={() => setPreviewKey(entry.id)}
               onRemove={() => remove(entry.id)}
+              onRetry={
+                entry.status === 'failed' && entry.retryable
+                  ? () => materials.retryFailed(entry.id)
+                  : states.get(entry.id)?.kind === 'parse-failed' && entry.status === 'staged'
+                    ? () => materials.retryExtraction(entry.material.materialId)
+                    : undefined
+              }
             />
           ))}
         </div>
@@ -318,87 +316,8 @@ export function ComposerAttachments({
         className="cab-notes"
         data-nudge={nudging}
         data-testid="workbench-attachment-notes"
-        hidden={failures.length === 0 && !notice && !showWait && !overflowing}
+        hidden={!sendBlock && !notice && !overflowing}
       >
-        {failures.map((entry, index) => {
-          const state = states.get(entry.id)!;
-          const retry =
-            state.kind === 'failed' && state.retryable
-              ? {
-                  label: t('toolbar.materialRetry'),
-                  aria: t('workbench.material.retryUpload', { name: entry.name }),
-                  run: () => materials.retryFailed(entry.id),
-                }
-              : state.kind === 'parse-failed' && entry.status === 'staged'
-                ? {
-                    label: t('workbench.material.retryParse'),
-                    aria: t('workbench.material.retryParseNamed', { name: entry.name }),
-                    run: () => materials.retryExtraction(entry.material.materialId),
-                  }
-                : null;
-          return (
-            <div
-              key={entry.id}
-              className="cab-row"
-              data-tone="error"
-              data-testid="workbench-attachment-failure"
-              hidden={index >= FAILURE_ROWS_SHOWN && !expanded}
-            >
-              <AlertCircle className="cab-lead" aria-hidden="true" />
-              <span className="cab-msg">
-                <b>{entry.name}</b>
-                <span>
-                  {state.kind === 'failed' || state.kind === 'parse-failed' ? state.reason : ''}
-                </span>
-              </span>
-              <span className="cab-acts">
-                {retry ? (
-                  <button
-                    type="button"
-                    className="cab-act"
-                    aria-label={retry.aria}
-                    onClick={retry.run}
-                    data-testid="workbench-attachment-retry"
-                  >
-                    {retry.label}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="cab-act"
-                  data-tone="danger"
-                  aria-label={t('workbench.material.remove', { name: entry.name })}
-                  onClick={() => remove(entry.id)}
-                  data-testid="workbench-attachment-remove-failed"
-                >
-                  {t('workbench.material.removeAction')}
-                </button>
-              </span>
-            </div>
-          );
-        })}
-        {foldFailures ? (
-          <div className="cab-row" data-tone="error">
-            <AlertCircle className="cab-lead" aria-hidden="true" />
-            <span className="cab-msg">
-              {expanded
-                ? t('workbench.material.failedTotal', { count: failures.length })
-                : t('workbench.material.failedMore', {
-                    count: failures.length - FAILURE_ROWS_SHOWN,
-                  })}
-            </span>
-            <span className="cab-acts">
-              <button
-                type="button"
-                className="cab-act"
-                aria-expanded={expanded}
-                onClick={() => setExpanded((open) => !open)}
-              >
-                {t(expanded ? 'workbench.material.showFewer' : 'workbench.material.showRest')}
-              </button>
-            </span>
-          </div>
-        ) : null}
         {notice ? (
           <div className="cab-row" data-tone="error" data-testid="workbench-attachment-cap">
             <AlertCircle className="cab-lead" aria-hidden="true" />
@@ -419,7 +338,7 @@ export function ComposerAttachments({
             </span>
           </div>
         ) : null}
-        {showWait ? (
+        {sendBlock ? (
           <div className="cab-row" data-testid="workbench-attachment-wait">
             <Clock3 className="cab-lead" aria-hidden="true" />
             <span className="cab-msg" data-wrap="true">
@@ -466,6 +385,7 @@ function AttachmentCard({
   imageSrc,
   onPreview,
   onRemove,
+  onRetry,
 }: {
   readonly entry: ComposerAttachment;
   readonly state: CardState;
@@ -473,6 +393,7 @@ function AttachmentCard({
   readonly imageSrc: string | undefined;
   readonly onPreview: () => void;
   readonly onRemove: () => void;
+  readonly onRetry?: () => void;
 }) {
   const { t } = useI18n();
   const [fresh, setFresh] = useState(true);
@@ -491,6 +412,61 @@ function AttachmentCard({
   const title = `${entry.name} · ${state.kind === 'ready' ? t('toolbar.materialReady') : text}`;
   const { base, ext } = splitName(entry.name);
 
+  const DocumentMain = failed ? 'button' : 'div';
+  const main = image ? (
+    <button
+      type="button"
+      className="cab-main"
+      title={title}
+      aria-label={failed ? title : t('workbench.material.preview', { name: entry.name })}
+      aria-describedby={statusId}
+      onClick={failed ? undefined : onPreview}
+      data-testid="workbench-attachment-preview"
+    >
+      <img
+        alt=""
+        src={image}
+        draggable={false}
+        onLoad={(event) => {
+          const img = event.currentTarget;
+          if (img.naturalHeight) setRatio(img.naturalWidth / img.naturalHeight);
+        }}
+        onError={() => setBroken(true)}
+      />
+      {state.kind === 'uploading' ? (
+        <span className="cab-strip-pct" aria-hidden="true">
+          {state.percent}%
+        </span>
+      ) : null}
+      <span className="cab-badge" aria-hidden="true">
+        <AlertCircle size={10} strokeWidth={3} />
+      </span>
+      <span className="cab-prog" style={{ width: `${progress * 100}%` }} aria-hidden="true" />
+      <span className="sr-only" id={statusId}>
+        {state.kind === 'ready' ? t('toolbar.materialReady') : text}
+      </span>
+    </button>
+  ) : (
+    <DocumentMain
+      className="cab-main"
+      title={title}
+      {...(failed ? { type: 'button' as const, 'aria-describedby': statusId } : {})}
+    >
+      <MaterialKindIcon mime={entry.mime} name={entry.name} className="cab-kico" />
+      <span className="cab-txt">
+        <span className="cab-nm">
+          <span className="cab-nm-base">{base}</span>
+          {ext ? <span className="cab-nm-ext">{ext}</span> : null}
+        </span>
+        <span className="cab-meta" id={statusId}>
+          {state.kind === 'parsing' ? <span className="cab-dot" aria-hidden="true" /> : null}
+          <span>{text}</span>
+        </span>
+      </span>
+      <span className="cab-prog" style={{ width: `${progress * 100}%` }} aria-hidden="true" />
+    </DocumentMain>
+  );
+
   return (
     <div
       role="listitem"
@@ -501,55 +477,49 @@ function AttachmentCard({
       data-testid="workbench-attachment"
       style={image ? { width: imageCardWidth(ratio) } : undefined}
     >
-      {image ? (
+      {failed ? (
+        <Popover>
+          <PopoverTrigger asChild>{main}</PopoverTrigger>
+          <PopoverContent
+            side="top"
+            className="w-64 p-3 text-sm"
+            data-testid="workbench-attachment-reason"
+          >
+            <p className="break-words font-medium">{entry.name}</p>
+            <p className="mt-1 break-words text-muted-foreground">{text}</p>
+            {image ? (
+              <PopoverClose asChild>
+                <button type="button" className="mt-2 text-primary underline" onClick={onPreview}>
+                  {t('workbench.material.preview', { name: entry.name })}
+                </button>
+              </PopoverClose>
+            ) : null}
+          </PopoverContent>
+        </Popover>
+      ) : (
+        main
+      )}
+      {onRetry ? (
         <button
           type="button"
-          className="cab-main"
-          title={title}
-          aria-label={t('workbench.material.preview', { name: entry.name })}
-          aria-describedby={statusId}
-          onClick={onPreview}
-          data-testid="workbench-attachment-preview"
+          className="cab-retry"
+          title={t(
+            state.kind === 'parse-failed'
+              ? 'workbench.material.retryParse'
+              : 'toolbar.materialRetry',
+          )}
+          aria-label={t(
+            state.kind === 'parse-failed'
+              ? 'workbench.material.retryParseNamed'
+              : 'workbench.material.retryUpload',
+            { name: entry.name },
+          )}
+          onClick={onRetry}
+          data-testid="workbench-attachment-retry"
         >
-          <img
-            alt=""
-            src={image}
-            draggable={false}
-            onLoad={(event) => {
-              const img = event.currentTarget;
-              if (img.naturalHeight) setRatio(img.naturalWidth / img.naturalHeight);
-            }}
-            onError={() => setBroken(true)}
-          />
-          {state.kind === 'uploading' ? (
-            <span className="cab-strip-pct" aria-hidden="true">
-              {state.percent}%
-            </span>
-          ) : null}
-          <span className="cab-badge" aria-hidden="true">
-            <AlertCircle size={10} strokeWidth={3} />
-          </span>
-          <span className="cab-prog" style={{ width: `${progress * 100}%` }} aria-hidden="true" />
-          <span className="sr-only" id={statusId}>
-            {state.kind === 'ready' ? t('toolbar.materialReady') : text}
-          </span>
+          <RotateCcw size={12} aria-hidden="true" />
         </button>
-      ) : (
-        <div className="cab-main" title={title}>
-          <MaterialKindIcon mime={entry.mime} name={entry.name} className="cab-kico" />
-          <span className="cab-txt">
-            <span className="cab-nm">
-              <span className="cab-nm-base">{base}</span>
-              {ext ? <span className="cab-nm-ext">{ext}</span> : null}
-            </span>
-            <span className="cab-meta" id={statusId}>
-              {state.kind === 'parsing' ? <span className="cab-dot" aria-hidden="true" /> : null}
-              <span>{text}</span>
-            </span>
-          </span>
-          <span className="cab-prog" style={{ width: `${progress * 100}%` }} aria-hidden="true" />
-        </div>
-      )}
+      ) : null}
       <button
         type="button"
         className="cab-rm"

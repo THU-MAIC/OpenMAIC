@@ -191,11 +191,17 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await paste(container, [new File(['png'], '', { type: 'image/png' })]);
 
     await until(() =>
-      expect(query(container, 'workbench-attachment-failure')?.textContent).toContain(
+      expect(query(container, 'workbench-attachment')?.textContent).toContain(
         'workbench.material.uploadFailedShort',
       ),
     );
-    // A failure that sending again may fix offers a retry, and it is read out.
+    expect(query(container, 'workbench-attachment-failure')).toBeNull();
+    // Retry belongs to the card, and the failure is still read out.
+    expect(
+      query(container, 'workbench-attachment')?.contains(
+        query(container, 'workbench-attachment-retry'),
+      ),
+    ).toBe(true);
     expect(query(container, 'workbench-attachment-retry')).not.toBeNull();
     expect(toastError).not.toHaveBeenCalled();
     await until(() =>
@@ -218,9 +224,52 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     expect(sends).toEqual([]);
     expect(send.getAttribute('aria-describedby')).toBe(notes.id);
 
-    await act(async () => query(container, 'workbench-attachment-remove-failed')!.click());
+    await act(async () => query(container, 'workbench-attachment-remove')!.click());
     await until(() => expect(query(container, 'workbench-attachment')).toBeNull());
     expect(composerText(input(container))).toBe('explain this');
+    await act(async () => sendButton(container, mode).click());
+    await until(() => expect(sends).toHaveLength(1));
+  });
+
+  it('retries an upload directly on its card without losing the draft', async () => {
+    const container = await mount(mode);
+    await act(async () => setComposerText(input(container), 'keep this draft'));
+    await paste(container, [new File(['pdf'], 'retry.pdf', { type: 'application/pdf' })]);
+    await until(() =>
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
+    );
+    uploadAnswer = async () => staged('mat_retry', 'retry.pdf', 'application/pdf');
+    await act(async () => query(container, 'workbench-attachment-retry')!.click());
+    await until(() =>
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('ready'),
+    );
+    expect(query(container, 'workbench-attachment-retry')).toBeNull();
+    expect(query(container, 'workbench-attachment-failure')).toBeNull();
+    expect(composerText(input(container))).toBe('keep this draft');
+  });
+
+  it('keeps parse failure on the card and allows sending', async () => {
+    uploadAnswer = async () =>
+      Response.json(
+        {
+          materialId: 'mat_parse',
+          originalName: 'parse.pdf',
+          bytes: 3,
+          mime: 'application/pdf',
+          extraction: { status: 'failed' },
+        },
+        { status: 201 },
+      );
+    const container = await mount(mode);
+    await act(async () => setComposerText(input(container), 'explain this'));
+    await paste(container, [new File(['pdf'], 'parse.pdf', { type: 'application/pdf' })]);
+    await until(() =>
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
+    );
+    expect(query(container, 'workbench-attachment-retry')).not.toBeNull();
+    expect(query(container, 'workbench-attachment-failure')).toBeNull();
+    expect(query(container, 'workbench-attachment-notes')?.hidden).toBe(true);
+    expect(sendButton(container, mode).getAttribute('aria-disabled')).toBeNull();
     await act(async () => sendButton(container, mode).click());
     await until(() => expect(sends).toHaveLength(1));
   });
