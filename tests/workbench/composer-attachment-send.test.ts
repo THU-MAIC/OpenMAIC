@@ -214,15 +214,10 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     expect(send.getAttribute('aria-disabled')).toBe('true');
     expect(send.disabled).toBe(false);
     await act(async () => send.click());
-    const notes = query(container, 'workbench-attachment-notes')!;
-    await until(() => expect(notes.getAttribute('data-nudge')).toBe('true'));
-    await until(() =>
-      expect(container.querySelector('.cab [aria-live]')?.textContent).toContain(
-        'workbench.material.blockedFailed',
-      ),
-    );
+    expect(query(container, 'workbench-attachment-notes')?.hidden).toBe(true);
+    expect(send.title).toBe('workbench.material.blockedFailed');
+    expect(send.getAttribute('aria-label')).toContain(send.title);
     expect(sends).toEqual([]);
-    expect(send.getAttribute('aria-describedby')).toBe(notes.id);
 
     await act(async () => query(container, 'workbench-attachment-remove')!.click());
     await until(() => expect(query(container, 'workbench-attachment')).toBeNull());
@@ -284,14 +279,13 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await act(async () => setComposerText(input(container), 'wait for it'));
     await paste(container, [new File(['pdf'], 'notes.pdf', { type: 'application/pdf' })]);
 
-    await until(() => expect(query(container, 'workbench-attachment-wait')).not.toBeNull());
     await until(() => expect(release).toBeDefined());
-    await act(async () => sendButton(container, mode).click());
-    await until(() =>
-      expect(query(container, 'workbench-attachment-notes')?.getAttribute('data-nudge')).toBe(
-        'true',
-      ),
-    );
+    const send = sendButton(container, mode);
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    expect(send.title).toBe('workbench.material.blockedUploading');
+    expect(send.getAttribute('aria-label')).toContain(send.title);
+    expect(query(container, 'workbench-attachment-notes')?.hidden).toBe(true);
+    await act(async () => send.click());
     expect(sends).toEqual([]);
 
     await act(async () => query(container, 'workbench-attachment-remove')!.click());

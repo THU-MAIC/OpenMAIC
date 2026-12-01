@@ -58,6 +58,7 @@ import { CourseMentionMenu } from './course-mention-menu';
 import { stagedMaterialOf, type MaterialMentionCandidate } from '@/lib/workbench/material-mention';
 import { composerFilesFromClipboard } from '@/lib/workbench/composer-file-transfer';
 import {
+  blockSentence,
   ComposerAttachments,
   ComposerDropLabel,
   useComposerFileDrop,
@@ -887,9 +888,10 @@ export function WorkbenchChat({
   // A course is only ever named in the text; a material picked from the `@`
   // menu is too, so it has no card.
   const mentionedMaterial = (materialId: string) => inlineMentions.has('material', materialId);
-  /** Bumped by a send the attachments held back: their reason shakes and is read out. */
-  const [attachmentNudge, setAttachmentNudge] = useState(0);
-  const attachmentNotesId = useId();
+  const attachmentBlockReason = materials.sendBlock
+    ? blockSentence(materials.sendBlock, t)
+    : undefined;
+  const sendLabel = t('workbench.common.send');
   const drop = useComposerFileDrop({
     enabled: materials.enabled,
     disabled: !canSend,
@@ -1206,13 +1208,8 @@ export function WorkbenchChat({
       return;
     }
     // A failed upload, or one still on its way, holds the message: it would
-    // leave without that file. Same rule as the home composer; the reason
-    // under the attachments shakes and is read out. A file still being
-    // parsed or transcribed goes with the message as it is.
-    if (materials.sendBlock) {
-      setAttachmentNudge((count) => count + 1);
-      return;
-    }
+    // leave without that file. Parsing or transcription can continue after sending.
+    if (materials.sendBlock) return;
     const selectedMaterials = materials.materials;
     // Snapshot the staged element references: a reference is part of THIS
     // message, and the picker stays usable while the POST is in flight.
@@ -1441,8 +1438,6 @@ export function WorkbenchChat({
                   variant="chat"
                   materials={materials}
                   hidden={mentionedMaterial}
-                  nudge={attachmentNudge}
-                  notesId={attachmentNotesId}
                   onFocusInput={() => composerRef.current?.focus()}
                 />
                 {elementRefs.length > 0 ? (
@@ -1619,12 +1614,11 @@ export function WorkbenchChat({
                         !canSend ||
                         awaitingMaterial
                       }
-                      // Ready but for the attachments: it looks unavailable and
-                      // a press points at the reason instead of doing nothing.
-                      aria-disabled={materials.sendBlock ? true : undefined}
-                      aria-describedby={materials.sendBlock ? attachmentNotesId : undefined}
-                      title={t('workbench.common.send')}
-                      aria-label={t('workbench.common.send')}
+                      aria-disabled={attachmentBlockReason ? true : undefined}
+                      title={attachmentBlockReason ?? sendLabel}
+                      aria-label={
+                        attachmentBlockReason ? `${sendLabel}. ${attachmentBlockReason}` : sendLabel
+                      }
                       aria-keyshortcuts={COMPOSER_SEND_ARIA_KEYSHORTCUTS}
                       className={styles.composer.sendAction}
                     >

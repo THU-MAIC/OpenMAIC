@@ -12,15 +12,14 @@
  * running included. Past two rows the strip scrolls inside itself.
  *
  * Failures stay on the card: hover or tap for the reason, retry or remove
- * directly on the card. Below the strip are only a send-block summary and
- * notices about the attachment cap or scrolling.
+ * directly on the card. Below the strip are only notices about the attachment cap or scrolling.
  *
  * Also here: the drag-and-drop wiring both composers share (the whole
  * composer is the drop target; it lights up, and nothing inside it moves).
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { AlertCircle, Clock3, Layers, RotateCcw, Upload, X } from 'lucide-react';
+import { AlertCircle, Layers, RotateCcw, Upload, X } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   attachmentImageSrc,
@@ -128,8 +127,6 @@ export function ComposerAttachments({
   variant,
   materials,
   hidden,
-  nudge,
-  notesId,
   onFocusInput,
 }: {
   readonly variant: 'home' | 'chat';
@@ -139,26 +136,20 @@ export function ComposerAttachments({
     | 'extraction'
     | 'notice'
     | 'dismissNotice'
-    | 'sendBlock'
     | 'removeAttachment'
     | 'retryFailed'
     | 'retryExtraction'
   >;
   /** A staged material the draft names inline (an `@` mention) has no card. */
   readonly hidden?: (materialId: string) => boolean;
-  /** Bumped when a send was refused for the attachments: the reason shakes and is read out. */
-  readonly nudge: number;
-  /** The notes' id, for the send button's `aria-describedby`. */
-  readonly notesId: string;
   readonly onFocusInput: () => void;
 }) {
   const { t } = useI18n();
-  const { attachments, extraction, notice, sendBlock } = materials;
+  const { attachments, extraction, notice } = materials;
   const visible = visibleAttachments(attachments, hidden);
   const stripRef = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
-  const [nudging, setNudging] = useState(false);
   const [spoken, setSpoken] = useState('');
   const uid = useId();
 
@@ -191,21 +182,6 @@ export function ComposerAttachments({
     for (const child of Array.from(strip.children)) observer.observe(child);
     return () => observer.disconnect();
   }, [count]);
-
-  const blockText = sendBlock ? blockSentence(sendBlock, t) : '';
-  useEffect(() => {
-    if (nudge === 0) return;
-    setNudging(true);
-    setSpoken('');
-    const speak = setTimeout(() => setSpoken(blockText), 40);
-    const settle = setTimeout(() => setNudging(false), 500);
-    return () => {
-      clearTimeout(speak);
-      clearTimeout(settle);
-    };
-    // Once per refused send; the sentence is read as it is then.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nudge]);
 
   const capText = notice
     ? t('workbench.material.capRefused', {
@@ -312,11 +288,9 @@ export function ComposerAttachments({
         </div>
       ) : null}
       <div
-        id={notesId}
         className="cab-notes"
-        data-nudge={nudging}
         data-testid="workbench-attachment-notes"
-        hidden={!sendBlock && !notice && !overflowing}
+        hidden={!notice && !overflowing}
       >
         {notice ? (
           <div className="cab-row" data-tone="error" data-testid="workbench-attachment-cap">
@@ -335,14 +309,6 @@ export function ComposerAttachments({
               >
                 {t('workbench.material.dismissNotice')}
               </button>
-            </span>
-          </div>
-        ) : null}
-        {sendBlock ? (
-          <div className="cab-row" data-testid="workbench-attachment-wait">
-            <Clock3 className="cab-lead" aria-hidden="true" />
-            <span className="cab-msg" data-wrap="true">
-              {blockText}
             </span>
           </div>
         ) : null}

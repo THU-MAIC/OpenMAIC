@@ -333,19 +333,6 @@ button.cab-main:focus-visible,
   margin: 6px 12px 0;
 }
 
-.cab-notes[data-nudge='true'] {
-  animation: cab-nudge 500ms var(--cab-ease);
-}
-
-@keyframes cab-nudge {
-  30% {
-    transform: translateX(-3px);
-  }
-  60% {
-    transform: translateX(3px);
-  }
-}
-
 .cab-row {
   display: flex;
   min-width: 0;
@@ -649,7 +636,6 @@ button.cab-main:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   .cab-card,
-  .cab-notes[data-nudge='true'],
   .cab-drop-label,
   .cab-dot {
     animation: none;

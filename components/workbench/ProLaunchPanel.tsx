@@ -62,6 +62,7 @@ import {
   type InlineMention,
 } from '@/lib/workbench/composer-mentions';
 import {
+  blockSentence,
   ComposerAttachments,
   ComposerDropLabel,
   useComposerFileDrop,
@@ -327,9 +328,6 @@ export function ProLaunchPanel({
   const hasComposerExtras =
     materials.notice !== null ||
     visibleAttachments(materials.attachments, mentionedMaterial).length > 0;
-  /** Bumped by a send the attachments held back: their reason shakes and is read out. */
-  const [attachmentNudge, setAttachmentNudge] = useState(0);
-  const attachmentNotesId = useId();
   const drop = useComposerFileDrop({
     enabled: materials.enabled,
     disabled: submitting,
@@ -439,13 +437,15 @@ export function ProLaunchPanel({
   /**
    * Everything but the attachments allows a send. Then a failed upload, or one
    * still on its way, holds it -- the same rule as the conversation composer:
-   * the button looks unavailable but still answers, by pointing at the reason.
+   * the send button explains why it is unavailable.
    * A file still being parsed or transcribed does not hold it.
    */
   const readyButAttachments =
     hasWords && !submitting && !speechActive && !awaitingMaterial && openMenu === null;
-  const attachmentsHold = materials.sendBlock !== null;
-  const canSend = readyButAttachments && !attachmentsHold;
+  const attachmentBlockReason = materials.sendBlock
+    ? blockSentence(materials.sendBlock, t)
+    : undefined;
+  const canSend = readyButAttachments && !attachmentBlockReason;
 
   async function submit(seededText?: string) {
     const text = seededText ?? expandMentions(prompt, inlineMentions.mentions);
@@ -461,10 +461,7 @@ export function ProLaunchPanel({
     ) {
       return;
     }
-    if (materials.sendBlock) {
-      setAttachmentNudge((count) => count + 1);
-      return;
-    }
+    if (materials.sendBlock) return;
     sending.current = true;
     setMentionOpen(false);
     setSubmitting(true);
@@ -562,8 +559,6 @@ export function ProLaunchPanel({
           variant="home"
           materials={materials}
           hidden={mentionedMaterial}
-          nudge={attachmentNudge}
-          notesId={attachmentNotesId}
           onFocusInput={() => inputRef.current?.focus()}
         />
         <ComposerInput
@@ -650,8 +645,7 @@ export function ProLaunchPanel({
           />
           <ProLaunchSend
             canSend={canSend}
-            held={readyButAttachments && attachmentsHold}
-            describedBy={attachmentsHold ? attachmentNotesId : undefined}
+            heldReason={readyButAttachments ? attachmentBlockReason : undefined}
             onSubmit={() => void submit()}
           />
         </div>
@@ -662,14 +656,11 @@ export function ProLaunchPanel({
 
 function ProLaunchSend({
   canSend,
-  held,
-  describedBy,
+  heldReason,
   onSubmit,
 }: {
   canSend: boolean;
-  /** Ready but for the attachments: looks unavailable, and a press points at why. */
-  held: boolean;
-  describedBy?: string;
+  heldReason?: string;
   onSubmit: () => void;
 }) {
   const { t } = useI18n();
@@ -678,16 +669,20 @@ function ProLaunchSend({
     <button
       type="button"
       data-testid="pro-launch-start"
-      aria-label={t('workspace.composer.launchSend')}
+      aria-label={
+        heldReason
+          ? `${t('workspace.composer.launchSend')}. ${heldReason}`
+          : t('workspace.composer.launchSend')
+      }
+      title={heldReason}
       onClick={onSubmit}
       // No outside-press exemption here, unlike the chat composer's send:
       // `canSend` includes `openMenu === null`, so this button is DISABLED
       // while a menu is open (and disabled controls take no pointer events)
       // — the refusal is structural, and an unreachable exemption attribute
       // would only suggest a mechanism that is not the one working.
-      disabled={!canSend && !held}
-      aria-disabled={held || undefined}
-      aria-describedby={describedBy}
+      disabled={!canSend && !heldReason}
+      aria-disabled={heldReason ? true : undefined}
       className={cn(
         'inline-flex size-8 items-center justify-center rounded-lg transition-all duration-200',
         canSend
