@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/lib/server/materials/upload-limits', () => ({ MATERIAL_DOCUMENT_UPLOAD_LIMIT: 524288 }));
+
 const state = vi.hoisted(() => ({ enabled: false }));
 const navigation = vi.hoisted(() => ({
   redirect: vi.fn((href: string) => {
@@ -59,6 +61,7 @@ describe('workbench entry routes', () => {
   it('keeps the classic home at / when disabled, so the workspace redirect cannot loop', () => {
     const home = HomePage() as ReactElement;
     expect(home.type).toBe(ClassicHomePage);
+    expect(home.props).toMatchObject({ maxDocumentBytes: 524288 });
     expect(navigation.redirect).not.toHaveBeenCalled();
   });
 

@@ -181,10 +181,17 @@ export function materialMime(file: File): string {
   );
 }
 
-/** A byte count as the upload limits are written (MB, rounded down; KB below 1 MB). */
-export function formatBytes(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  return mb >= 1 ? `${Math.floor(mb)}MB` : `${Math.max(1, Math.floor(bytes / 1024))}KB`;
+/** Format binary upload limits with the learner's decimal separator and unit label. */
+export function formatBytes(bytes: number, locale = 'en-US'): string {
+  const unit = bytes >= 1024 * 1024 ? 'megabyte' : bytes >= 1024 ? 'kilobyte' : 'byte';
+  const divisor = unit === 'megabyte' ? 1024 * 1024 : unit === 'kilobyte' ? 1024 : 1;
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit,
+    unitDisplay: 'short',
+    maximumFractionDigits: 3,
+    roundingMode: 'floor',
+  }).format(bytes / divisor);
 }
 
 function uploadFailureKey(status: number): string {
@@ -226,7 +233,15 @@ export interface OwnerMaterialView {
  */
 export function uploadMaterial(
   file: File,
-  { onProgress, signal }: { onProgress?: (sent: number) => void; signal?: AbortSignal } = {},
+  {
+    onProgress,
+    signal,
+    locale = 'en-US',
+  }: {
+    onProgress?: (sent: number) => void;
+    signal?: AbortSignal;
+    locale?: string;
+  } = {},
 ): Promise<OwnerMaterialView> {
   return new Promise((resolve, reject) => {
     const failed = (status: number, body: { errorCode?: unknown; maxBytes?: unknown } | null) => {
@@ -242,7 +257,10 @@ export function uploadMaterial(
           status === 413 && maxBytes !== null
             ? 'upload.materialTooLarge'
             : uploadFailureKey(status),
-          { name: file.name, ...(maxBytes !== null ? { size: formatBytes(maxBytes) } : {}) },
+          {
+            name: file.name,
+            ...(maxBytes !== null ? { size: formatBytes(maxBytes, locale) } : {}),
+          },
         ),
       );
     };

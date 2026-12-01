@@ -68,7 +68,13 @@ it.each([false, true])(
       : makeView();
     modelSettingsClient.adopt(view);
     await act(async () =>
-      root.render(createElement(ThemeProvider, null, createElement(ClassicHomePage))),
+      root.render(
+        createElement(
+          ThemeProvider,
+          null,
+          createElement(ClassicHomePage, { maxDocumentBytes: 50 * 1024 * 1024 }),
+        ),
+      ),
     );
     const input = document.querySelector<HTMLTextAreaElement>('[data-testid="home-requirement"]')!;
     expect(input).not.toBeNull();

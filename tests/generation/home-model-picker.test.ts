@@ -94,6 +94,7 @@ function mount(view: ModelSettingsView) {
   act(() =>
     root.render(
       createElement(GenerationToolbar, {
+        maxDocumentBytes: 50 * 1024 * 1024,
         courseMaterials: [],
         onCourseMaterialsAdd: () => {},
         onCourseMaterialRemove: () => {},

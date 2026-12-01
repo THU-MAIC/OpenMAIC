@@ -2,6 +2,16 @@
 const numberFromEnv = (value: string | undefined, fallback: number) =>
   value ? Number(value) : fallback;
 
+function positiveIntegerFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
 export const agentRuntimeConfig = {
   /** How often the runner scans for claimable sessions. */
   scanIntervalMs: numberFromEnv(process.env.OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS, 1000),
@@ -47,9 +57,9 @@ export const agentRuntimeConfig = {
   classroomSkillsDir:
     process.env.OPENMAIC_CLASSROOM_SKILLS_DIR ?? `${process.cwd()}/skills/classroom`,
   /** Audio/video upload safety ceiling; defaults to the same 50 MiB cap as documents/images. */
-  maxUploadBytes: numberFromEnv(process.env.OPENMAIC_AGENT_MAX_UPLOAD_BYTES, 50 * 1024 * 1024),
+  maxUploadBytes: positiveIntegerFromEnv('OPENMAIC_AGENT_MAX_UPLOAD_BYTES', 50 * 1024 * 1024),
   /** Document/image cap, aligned with the course material cap of generation runs. */
-  maxDocumentBytes: numberFromEnv(process.env.MATERIALS_MAX_DOCUMENT_BYTES, 50 * 1024 * 1024),
+  maxDocumentBytes: positiveIntegerFromEnv('MATERIALS_MAX_DOCUMENT_BYTES', 50 * 1024 * 1024),
   /** Maximum number of active material records retained by one owner. */
   maxMaterialsPerOwner: numberFromEnv(process.env.MATERIALS_MAX_COUNT_PER_OWNER, 100),
   /** Maximum aggregate bytes across one owner's active material records. */

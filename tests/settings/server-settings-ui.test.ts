@@ -855,6 +855,7 @@ describe("the server's providers wherever chat models are offered", () => {
     try {
       mount(
         createElement(GenerationToolbar, {
+          maxDocumentBytes: 50 * 1024 * 1024,
           courseMaterials: [],
           onCourseMaterialsAdd: () => {},
           onCourseMaterialRemove: () => {},
@@ -920,6 +921,7 @@ describe("the server's providers wherever chat models are offered", () => {
     try {
       mount(
         createElement(GenerationToolbar, {
+          maxDocumentBytes: 50 * 1024 * 1024,
           courseMaterials: [],
           onCourseMaterialsAdd: () => {},
           onCourseMaterialRemove: () => {},
@@ -982,6 +984,7 @@ describe("the server's providers wherever chat models are offered", () => {
     try {
       mount(
         createElement(GenerationToolbar, {
+          maxDocumentBytes: 50 * 1024 * 1024,
           courseMaterials: [],
           onCourseMaterialsAdd: () => {},
           onCourseMaterialRemove: () => {},
@@ -1166,6 +1169,7 @@ describe('review fixes', () => {
     try {
       mount(
         createElement(GenerationToolbar, {
+          maxDocumentBytes: 50 * 1024 * 1024,
           courseMaterials: [],
           onCourseMaterialsAdd: () => {},
           onCourseMaterialRemove: () => {},
