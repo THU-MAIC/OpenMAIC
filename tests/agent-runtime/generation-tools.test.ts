@@ -790,6 +790,80 @@ describe('generation and deck tools', () => {
     ]);
   });
 
+  it.each([
+    [0, 1],
+    [1, 2],
+    [2, 5],
+  ])(
+    'generates inserted and duplicated pages using returned page numbers for orders %i and %i',
+    async (first, second) => {
+      for (const operation of ['insert', 'duplicate'] as const) {
+        for (const position of [1, 2, 3]) {
+          const current = state(document([slide('a', first, 'A'), slide('b', second, 'B')]));
+          const toolDeps = deps(current.store, {
+            aiCall: vi.fn(async () => '<!doctype html><html><body>Updated</body></html>'),
+            generateActions: vi.fn(async () => []),
+          });
+          const tools = buildGenerationTools(toolDeps);
+          const added =
+            operation === 'insert'
+              ? await find(buildDslCourseToolset(toolDeps), 'edit_deck').execute('add', {
+                  stageId: 'stage-test',
+                  op: 'insert',
+                  atOrder: position,
+                  type: 'interactive',
+                  title: 'New',
+                } as never)
+              : await find(tools, 'duplicate_scene').execute('add', {
+                  stageId: 'stage-test',
+                  templateSceneId: 'a',
+                  targetOrder: position,
+                  title: 'New',
+                } as never);
+          const target = added.details as { sceneId: string; order: number };
+          const before = structuredClone(current.get()!.scenes);
+          const listed = await find(tools, 'list_scenes').execute('list', {
+            stageId: 'stage-test',
+          } as never);
+          const pages = (listed.details as { pages: Array<{ id: string; order: number }> }).pages;
+          expect(target.order).toBe(pages.find((page) => page.id === target.sceneId)!.order);
+          expect(toolDeps.onCheckpoint).toHaveBeenCalledWith(
+            expect.objectContaining({
+              sceneId: target.sceneId,
+              order: target.order,
+            }),
+          );
+          if (operation === 'duplicate') {
+            const replay = await find(tools, 'duplicate_scene').execute('add', {
+              stageId: 'stage-test',
+              templateSceneId: 'a',
+              targetOrder: position,
+            } as never);
+            expect(replay.details).toMatchObject({ ...target, replay: true });
+          }
+          const generated = await find(tools, 'generate_scene').execute('generate', {
+            stageId: 'stage-test',
+            order: target.order,
+            title: 'Updated',
+            type: 'interactive',
+            brief: 'New widget',
+          } as never);
+          expect(generated).not.toHaveProperty('isError');
+          expect(generated.details).toMatchObject(target);
+          expect(current.get()!.scenes).toHaveLength(3);
+          expect(current.get()!.scenes.find((scene) => scene.id === target.sceneId)).toMatchObject({
+            title: 'Updated',
+          });
+          for (const original of before.filter((scene) => scene.id !== target.sceneId)) {
+            expect(current.get()!.scenes.find((scene) => scene.id === original.id)).toEqual(
+              original,
+            );
+          }
+        }
+      }
+    },
+  );
+
   it('makes duplicate_scene idempotent for a replayed call id', async () => {
     const current = state(document([slide('source', 1)]));
     const duplicate = find(buildGenerationTools(deps(current.store)), 'duplicate_scene');

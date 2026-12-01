@@ -720,10 +720,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         createdAt: now,
         updatedAt: now,
       } as Scene;
+      const nextScenes = [...shifted.scenes, created].sort((a, b) => a.order - b.order);
+      const page = pageNumberOf(nextScenes, created);
       await runStageMutation(signal, () =>
         deps.store.saveDocument({
           ...doc,
-          scenes: [...shifted.scenes, created].sort((a, b) => a.order - b.order),
+          scenes: nextScenes,
           outline: shifted.outline,
         }),
       );
@@ -731,10 +733,13 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         tool: 'duplicate_scene',
         stageId: params.stageId,
         sceneId: id,
-        order: at,
+        order: page,
         detail: `duplicated ${template.id}`,
       });
-      return result(`Duplicated "${template.title}" at order ${at}.`, { sceneId: id, order: at });
+      return result(`Duplicated "${template.title}" at page ${page}.`, {
+        sceneId: id,
+        order: page,
+      });
     },
   };
 

@@ -216,10 +216,12 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           title: params.title?.trim() || `Page ${at}`,
           type: params.type ?? 'slide',
         });
+        const nextScenes = [...shifted.scenes, created].sort((a, b) => a.order - b.order);
+        const page = pageNumberOf(nextScenes, created);
         await runStageMutation(signal, () =>
           deps.store.saveDocument({
             ...doc,
-            scenes: [...shifted.scenes, created].sort((a, b) => a.order - b.order),
+            scenes: nextScenes,
             outline: shifted.outline,
           }),
         );
@@ -227,12 +229,12 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           tool: 'edit_deck',
           stageId: params.stageId,
           sceneId: created.id,
-          order: at,
+          order: page,
           detail: `inserted ${created.id}`,
         });
-        return result(`Inserted page "${created.title}" at order ${at}.`, {
+        return result(`Inserted page "${created.title}" at page ${page}.`, {
           sceneId: created.id,
-          order: at,
+          order: page,
         });
       }
       if (params.op === 'delete') {
