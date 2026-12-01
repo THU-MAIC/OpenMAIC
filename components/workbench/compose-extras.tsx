@@ -34,14 +34,12 @@ import {
   attachmentSendBlock,
   isPreviewableImage,
   isRetryableUploadFailure,
-  liveUpload,
   retryingEntry,
   withUploadFailed,
   withUploadProgress,
   withUploadStaged,
   type AttachmentSendBlock,
   type ComposerAttachment,
-  type FailedAttachment,
   type StagedAttachment,
   type UploadingAttachment,
 } from '@/lib/workbench/composer-attachments';
@@ -287,21 +285,6 @@ export function SkillSlashMenu({
 // ── Materials ────────────────────────────────────────────────────────────────
 
 /**
- * A picked file that is not yet settled, as the older pill API saw it: the
- * attachment's fixed id plus its display name. Derived from `attachments`.
- */
-export interface MaterialUploadEntry {
-  id: string;
-  name: string;
-  /** The share of its bytes sent so far, 0 to 1 (while uploading). */
-  progress?: number;
-  /** Why it failed, in the user's language (a failed entry). */
-  reason?: string;
-  /** The picked file, kept so a failed upload can be sent again. */
-  file?: File;
-}
-
-/**
  * Where a staged material's extraction stands, as the composer last read it:
  * from the upload's answer, then from polling while it is parsed.
  */
@@ -333,10 +316,6 @@ export interface ComposerMaterials {
   attachments: readonly ComposerAttachment[];
   /** The staged materials, in the order they were added (what a send carries). */
   materials: WorkbenchMaterial[];
-  /** Entries still uploading, in order (derived from `attachments`). */
-  uploading: MaterialUploadEntry[];
-  /** Entries whose upload failed, in order (derived from `attachments`). */
-  failed: MaterialUploadEntry[];
   /**
    * The staged materials' extraction by id, once this composer has read it
    * again; a material missing here is as its `extractionStatus` says.
@@ -368,7 +347,6 @@ export interface ComposerMaterials {
    * come back and its slot is free at once.
    */
   removeAttachment: (id: string) => void;
-  removeFailed: (id: string) => void;
   /** Remove only the staged objects accepted by this send. Later picks survive. */
   removeSent: (sent: readonly WorkbenchMaterial[]) => void;
   /** Drop what is staged or failed; uploads still on their way stay and land here. */
@@ -388,8 +366,6 @@ export interface ComposerMaterials {
    * uploads were that conversation's too, and go with it.
    */
   leaveUploads: () => void;
-  /** True while any upload is in flight — submits should wait for it. */
-  busy: boolean;
 }
 
 let materialsEnabledCache: boolean | null = null;
@@ -522,29 +498,32 @@ export function useComposerMaterials(
 
   /**
    * Start the uploads for entries already on the list. Each settles its own
-   * entry by id and attempt; one removed (or retried) meanwhile is not
+   * entry by id; one removed meanwhile is not
    * touched, and one removed before its turn is not sent at all.
    */
   const runUploads = (entries: readonly UploadingAttachment[]) => {
     const upload = async (entry: UploadingAttachment): Promise<boolean> => {
-      const { id, attempt, file } = entry;
-      if (!liveUpload(list.current ?? [], id, attempt)) return false;
+      const { id, file } = entry;
+      // Removed before its turn: not sent at all.
+      if (!(list.current ?? []).some((item) => item.id === id && item.status === 'uploading')) {
+        return false;
+      }
       // Whole percents only: a re-render per progress event is wasted.
       let shown = 0;
       const onProgress = (sent: number) => {
         const percent = Math.floor(sent * 100);
         if (percent === shown) return;
         shown = percent;
-        update((current) => withUploadProgress(current, id, attempt, percent / 100));
+        update((current) => withUploadProgress(current, id, percent / 100));
       };
       try {
         const staged = await retryMaterialUpload(() =>
           uploadWorkbenchMaterial(file, { onProgress }),
         );
-        update((current) => withUploadStaged(current, id, attempt, staged));
+        update((current) => withUploadStaged(current, id, staged));
         return true;
       } catch (err) {
-        update((current) => withUploadFailed(current, id, attempt, failureOf(err)));
+        update((current) => withUploadFailed(current, id, failureOf(err)));
         return false;
       }
     };
@@ -575,7 +554,6 @@ export function useComposerMaterials(
         ...(isPreviewableImage(mime) ? { previewUrl: URL.createObjectURL(file) } : {}),
         file,
         progress: 0,
-        attempt: 0,
       };
     });
     commit([...current, ...entries]);
@@ -685,38 +663,11 @@ export function useComposerMaterials(
     setNotice(null);
   };
 
-  const uploading = useMemo(
-    () =>
-      attachments
-        .filter((entry): entry is UploadingAttachment => entry.status === 'uploading')
-        .map((entry) => ({
-          id: entry.id,
-          name: entry.name,
-          progress: entry.progress,
-          file: entry.file,
-        })),
-    [attachments],
-  );
-  const failed = useMemo(
-    () =>
-      attachments
-        .filter((entry): entry is FailedAttachment => entry.status === 'failed')
-        .map((entry) => ({
-          id: entry.id,
-          name: entry.name,
-          reason: entry.reason,
-          file: entry.file,
-        })),
-    [attachments],
-  );
-
   return {
     enabled,
     enabledKnown: gate !== 'pending',
     attachments,
     materials,
-    uploading,
-    failed,
     extraction,
     notice,
     dismissNotice: () => setNotice(null),
@@ -733,7 +684,6 @@ export function useComposerMaterials(
       );
     },
     removeAttachment,
-    removeFailed: removeAttachment,
     removeSent: (sent) => {
       const snapshot = new Set(sent);
       update((current) =>
@@ -754,7 +704,6 @@ export function useComposerMaterials(
       update((current) => current.filter((entry) => entry.status === 'staged'));
       setNotice(null);
     },
-    busy: uploading.length > 0,
   };
 }
 

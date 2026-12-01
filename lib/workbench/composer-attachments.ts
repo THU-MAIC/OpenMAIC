@@ -29,8 +29,6 @@ export interface UploadingAttachment extends AttachmentBase {
   readonly file: File;
   /** Share of the bytes sent, 0 to 1. */
   readonly progress: number;
-  /** Bumped by every retry: only the current attempt may settle the entry. */
-  readonly attempt: number;
 }
 
 export interface FailedAttachment extends AttachmentBase {
@@ -40,7 +38,6 @@ export interface FailedAttachment extends AttachmentBase {
   readonly reason: string;
   /** Sending the same file again can help (a network or server failure). */
   readonly retryable: boolean;
-  readonly attempt: number;
 }
 
 export interface StagedAttachment extends AttachmentBase {
@@ -49,6 +46,16 @@ export interface StagedAttachment extends AttachmentBase {
 }
 
 export type ComposerAttachment = UploadingAttachment | FailedAttachment | StagedAttachment;
+
+/** The cards the attachment area shows: a staged material the draft names inline (`@`) has none. */
+export function visibleAttachments(
+  list: readonly ComposerAttachment[],
+  hidden?: (materialId: string) => boolean,
+): ComposerAttachment[] {
+  return list.filter(
+    (entry) => !(entry.status === 'staged' && hidden?.(entry.material.materialId)),
+  );
+}
 
 /** Slots left under the per-message cap. Failed entries still hold theirs. */
 export function attachmentRoom(list: readonly ComposerAttachment[]): number {
@@ -67,53 +74,45 @@ export function isRetryableUploadFailure(status: number | undefined): boolean {
   return status === undefined || !FINAL_UPLOAD_STATUSES.has(status);
 }
 
-/** The entry an upload may still settle: present, uploading, and the same attempt. */
-export function liveUpload(
+/**
+ * Settle the upload with this id, if it is still uploading. An entry that
+ * was removed meanwhile is not brought back: the answer is dropped and the
+ * list returned as it was. One id has at most one upload in flight: a retry
+ * starts from `failed`, after the earlier request has settled, and ids are
+ * never reused.
+ */
+function settleUpload(
   list: readonly ComposerAttachment[],
   id: string,
-  attempt: number,
-): UploadingAttachment | undefined {
-  const entry = list.find((item) => item.id === id);
-  return entry?.status === 'uploading' && entry.attempt === attempt ? entry : undefined;
-}
-
-function replaceEntry(
-  list: readonly ComposerAttachment[],
-  id: string,
-  replace: (entry: ComposerAttachment) => ComposerAttachment,
-): ComposerAttachment[] {
-  return list.map((entry) => (entry.id === id ? replace(entry) : entry));
+  next: (entry: UploadingAttachment) => ComposerAttachment,
+): readonly ComposerAttachment[] {
+  const at = list.findIndex((entry) => entry.id === id && entry.status === 'uploading');
+  if (at < 0) return list;
+  const copy = list.slice();
+  copy[at] = next(list[at] as UploadingAttachment);
+  return copy;
 }
 
 export function withUploadProgress(
   list: readonly ComposerAttachment[],
   id: string,
-  attempt: number,
   progress: number,
 ): readonly ComposerAttachment[] {
-  if (!liveUpload(list, id, attempt)) return list;
-  return replaceEntry(list, id, (entry) => ({ ...(entry as UploadingAttachment), progress }));
+  return settleUpload(list, id, (entry) => ({ ...entry, progress }));
 }
 
-/**
- * A finished upload takes its entry's place. An entry that was removed (or
- * retried) meanwhile is not brought back: the answer is dropped.
- */
+/** A finished upload takes its entry's place, keeping its local preview. */
 export function withUploadStaged(
   list: readonly ComposerAttachment[],
   id: string,
-  attempt: number,
   material: WorkbenchMaterial,
 ): readonly ComposerAttachment[] {
-  const entry = liveUpload(list, id, attempt);
-  if (!entry) return list;
-  return replaceEntry(list, id, () => ({
-    id,
+  return settleUpload(list, id, ({ file: _file, progress: _progress, ...entry }) => ({
+    ...entry,
     status: 'staged',
     name: material.name || entry.name,
     mime: material.mimeType || entry.mime,
     size: material.bytes || entry.size,
-    ...(entry.previewUrl ? { previewUrl: entry.previewUrl } : {}),
     material,
   }));
 }
@@ -121,43 +120,24 @@ export function withUploadStaged(
 export function withUploadFailed(
   list: readonly ComposerAttachment[],
   id: string,
-  attempt: number,
   failure: { reason: string; retryable: boolean },
 ): readonly ComposerAttachment[] {
-  const entry = liveUpload(list, id, attempt);
-  if (!entry) return list;
-  return replaceEntry(list, id, () => ({
-    id,
+  return settleUpload(list, id, ({ progress: _progress, ...entry }) => ({
+    ...entry,
     status: 'failed',
-    name: entry.name,
-    mime: entry.mime,
-    size: entry.size,
-    ...(entry.previewUrl ? { previewUrl: entry.previewUrl } : {}),
-    file: entry.file,
-    attempt: entry.attempt,
-    reason: failure.reason,
-    retryable: failure.retryable,
+    ...failure,
   }));
 }
 
-/** A failed entry, back to uploading under a new attempt; undefined if it cannot be retried. */
+/** A failed entry, back to uploading; undefined if it cannot be retried. */
 export function retryingEntry(
   list: readonly ComposerAttachment[],
   id: string,
 ): UploadingAttachment | undefined {
   const entry = list.find((item) => item.id === id);
   if (entry?.status !== 'failed' || !entry.retryable) return undefined;
-  return {
-    id,
-    status: 'uploading',
-    name: entry.name,
-    mime: entry.mime,
-    size: entry.size,
-    ...(entry.previewUrl ? { previewUrl: entry.previewUrl } : {}),
-    file: entry.file,
-    progress: 0,
-    attempt: entry.attempt + 1,
-  };
+  const { reason: _reason, retryable: _retryable, ...rest } = entry;
+  return { ...rest, status: 'uploading', progress: 0 };
 }
 
 /**

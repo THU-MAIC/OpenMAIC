@@ -47,7 +47,6 @@
     "orAnswerInChat": "يمكنك أيضًا الإجابة في المحادثة"
   },
   "material": {
-    "maxSelected": "يمكنك اختيار {{count}} من المواد كحد أقصى في المرة الواحدة",
     "remove": "إزالة {{name}}",
     "removeFailed": "إزالة الملف الذي فشل رفعه",
     "uploadFailed": "تعذّر رفع {{name}}. حاول مرة أخرى.",

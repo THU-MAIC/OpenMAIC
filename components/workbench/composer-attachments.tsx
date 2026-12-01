@@ -25,6 +25,7 @@ import { AlertCircle, Clock3, Layers, Upload, X } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   attachmentImageSrc,
+  visibleAttachments,
   type AttachmentSendBlock,
   type ComposerAttachment,
 } from '@/lib/workbench/composer-attachments';
@@ -155,9 +156,7 @@ export function ComposerAttachments({
 }) {
   const { t } = useI18n();
   const { attachments, extraction, notice, sendBlock } = materials;
-  const visible = attachments.filter(
-    (entry) => !(entry.status === 'staged' && hidden?.(entry.material.materialId)),
-  );
+  const visible = visibleAttachments(attachments, hidden);
   const stripRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
@@ -226,6 +225,25 @@ export function ComposerAttachments({
   useEffect(() => {
     if (capText) setSpoken(capText);
   }, [capText]);
+
+  // A file that just failed is read out, as the toast it replaces was: its
+  // row is not a live region (rows stay put while others change).
+  const failureText = new Map(
+    failures.map((entry) => {
+      const state = states.get(entry.id)!;
+      const reason = state.kind === 'failed' || state.kind === 'parse-failed' ? state.reason : '';
+      return [entry.id, `${entry.name}${t('workbench.material.listSeparator')}${reason}`];
+    }),
+  );
+  const failureKey = [...failureText.keys()].join('|');
+  const announcedFailures = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const fresh = [...failureText.keys()].filter((id) => !announcedFailures.current.has(id));
+    announcedFailures.current = new Set(failureText.keys());
+    if (fresh.length) setSpoken(fresh.map((id) => failureText.get(id)).join('. '));
+    // Once per change in which files have failed; the text is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failureKey]);
 
   /** Remove, then keep the keyboard where it was: the next card's remove, else the input. */
   const remove = useCallback(
@@ -544,9 +562,10 @@ function AttachmentCard({
  * The composer as a drop target for files of any type. The whole composer
  * takes the drop; while files are over it, it lights up and its top edge says
  * so, and nothing inside it moves. The highlight goes when the files leave,
- * Escape is pressed, or the drop lands. A drop is always taken from the
- * browser when files are over the composer -- it would otherwise open the
- * file in place of the page -- even while the composer cannot take files.
+ * the drag is cancelled (Escape) or the drop lands. While materials are
+ * offered, a drop of files on the composer is taken from the browser -- it
+ * would otherwise open the file in place of the page -- even while the
+ * composer cannot take them (a send in progress).
  */
 export function useComposerFileDrop({
   enabled,
@@ -559,26 +578,33 @@ export function useComposerFileDrop({
   readonly disabled?: boolean;
   readonly onFiles: (files: File[]) => void;
 }) {
+  /**
+   * The elements inside the composer the drag is over. A set rather than an
+   * enter/leave count: an element removed from under the pointer (a card
+   * re-rendering) never gets its dragleave, so a count would stay up and the
+   * highlight would stick. An element no longer in the document is dropped
+   * on every drag event, dragover included (it fires continuously).
+   */
+  const over = useRef(new Set<Node>());
   const [dragging, setDragging] = useState(false);
-  /** dragenter/dragleave pairs: crossing a child must not flicker the highlight. */
-  const depth = useRef(0);
+  const settle = useCallback(() => {
+    for (const node of over.current) if (!node.isConnected) over.current.delete(node);
+    setDragging(over.current.size > 0);
+  }, []);
   const end = useCallback(() => {
-    depth.current = 0;
+    over.current.clear();
     setDragging(false);
   }, []);
 
+  // A cancelled drag (Escape) fires dragleave at the element under the
+  // pointer; a drop or drag end elsewhere on the page ends it here too.
   useEffect(() => {
     if (!dragging) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') end();
-    };
     window.addEventListener('dragend', end);
     window.addEventListener('drop', end);
-    window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('dragend', end);
       window.removeEventListener('drop', end);
-      window.removeEventListener('keydown', onKey);
     };
   }, [dragging, end]);
 
@@ -592,18 +618,19 @@ export function useComposerFileDrop({
       onDragEnter: (event: DragEvent<HTMLElement>) => {
         if (!carriesFiles(event)) return;
         event.preventDefault();
-        depth.current += 1;
-        if (!disabled) setDragging(true);
+        if (event.target instanceof Node) over.current.add(event.target);
+        settle();
       },
       onDragOver: (event: DragEvent<HTMLElement>) => {
         if (!carriesFiles(event)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
+        settle();
       },
       onDragLeave: (event: DragEvent<HTMLElement>) => {
         if (!carriesFiles(event)) return;
-        depth.current = Math.max(0, depth.current - 1);
-        if (depth.current === 0) setDragging(false);
+        if (event.target instanceof Node) over.current.delete(event.target);
+        settle();
       },
       onDrop: (event: DragEvent<HTMLElement>) => {
         if (!carriesFiles(event)) return;

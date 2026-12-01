@@ -114,11 +114,12 @@ export function ImagePreviewDialog({
             setAnnounce(false);
           }}
           onCloseAutoFocus={(event) => {
-            // Back to the card that opened it; if that card is gone, the input.
-            if (opener.current && !opener.current.isConnected) {
-              event.preventDefault();
-              returnFocus?.();
-            }
+            // Back to the control that opened it (there is no DialogTrigger for
+            // Radix to return to); if that control is gone, the input.
+            event.preventDefault();
+            const back = opener.current;
+            if (back instanceof HTMLElement && back.isConnected) back.focus();
+            else returnFocus?.();
           }}
           onKeyDown={(event) => {
             if (event.key === 'ArrowLeft') go(-1);
@@ -126,7 +127,6 @@ export function ImagePreviewDialog({
           }}
         >
           <ZoomableImage
-            key={item.key}
             item={item}
             title={
               <DialogTitle className="cab-lb-title">
@@ -183,7 +183,11 @@ export function ImagePreviewDialog({
   );
 }
 
-/** One image, with its own zoom: a new image always opens fitted. */
+/**
+ * The image and its zoom. A new image opens fitted: the view resets when the
+ * image changes, without remounting, so the toolbar and the prev/next button
+ * that was just pressed keep focus.
+ */
 function ZoomableImage({
   item,
   title,
@@ -199,6 +203,11 @@ function ZoomableImage({
   const stageRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [view, setView] = useState<View>(FIT);
+  const [viewOf, setViewOf] = useState(item.key);
+  if (viewOf !== item.key) {
+    setViewOf(item.key);
+    setView(FIT);
+  }
   /** The view as of the last render, for pointer handlers that run between renders. */
   const viewRef = useRef(view);
   useLayoutEffect(() => {

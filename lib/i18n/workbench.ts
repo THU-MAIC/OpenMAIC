@@ -88,7 +88,6 @@ export const workbenchEn = {
     multiAnswerSeparator: ', ',
   },
   material: {
-    maxSelected: 'You can select up to {{count}} materials at once',
     remove: 'Remove {{name}}',
     removeFailed: 'Remove failed upload',
     uploadFailed: 'Could not upload {{name}}. Please try again.',
@@ -538,7 +537,6 @@ export const workbenchZh = {
     multiAnswerSeparator: '、',
   },
   material: {
-    maxSelected: '一次最多选择 {{count}} 个材料',
     remove: '移除 {{name}}',
     removeFailed: '移除上传失败材料',
     uploadFailed: '{{name}} 上传失败，请重试',

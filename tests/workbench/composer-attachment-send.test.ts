@@ -47,11 +47,6 @@ let uploadAnswer: () => Promise<Response>;
 let sends: string[] = [];
 let dispose: (() => Promise<void>) | undefined;
 
-const wait = (milliseconds: number) =>
-  act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, milliseconds));
-  });
-
 const staged = (id: string, name: string, mime: string) =>
   Response.json(
     { materialId: id, originalName: name, bytes: 3, mime, extraction: { status: 'done' } },
@@ -130,7 +125,8 @@ async function mount(mode: Mode): Promise<HTMLElement> {
           ),
         );
   await act(async () => root.render(composer as never));
-  await wait(30);
+  // The materials gate answers asynchronously; the attach button shows once it has.
+  await until(() => expect(container.querySelector('[data-testid$="attach"]')).not.toBeNull());
   dispose = async () => {
     await act(async () => root.unmount());
     container.remove();
@@ -143,6 +139,19 @@ const sendButton = (container: HTMLElement, mode: Mode) =>
   container.querySelector<HTMLButtonElement>(
     `[data-testid="${mode === 'launch' ? 'pro-launch-start' : 'workbench-send'}"]`,
   )!;
+
+/** Flush React until `check` holds (no fixed waits: a busy machine only takes longer). */
+const until = (check: () => void) =>
+  vi.waitFor(
+    async () => {
+      await act(async () => {});
+      check();
+    },
+    { timeout: 5000 },
+  );
+
+const query = (container: HTMLElement, testId: string) =>
+  container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 
 /** A paste of files, as the editor receives it. */
 async function paste(container: HTMLElement, files: File[]) {
@@ -158,7 +167,6 @@ async function paste(container: HTMLElement, files: File[]) {
   await act(async () => {
     container.querySelector('[contenteditable="true"]')!.dispatchEvent(event);
   });
-  await wait(20);
 }
 
 describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
@@ -168,10 +176,12 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await act(async () => setComposerText(input(container), 'use this deck'));
     await paste(container, [new File(['x'], 'review.pptx', { type: '' })]);
 
-    const cards = container.querySelectorAll('[data-testid="workbench-attachment"]');
-    expect(cards).toHaveLength(1);
-    expect(cards[0]!.textContent).toContain('review');
-    expect(cards[0]!.textContent).toContain('.pptx');
+    await until(() =>
+      expect(container.querySelectorAll('[data-testid="workbench-attachment"]')).toHaveLength(1),
+    );
+    const card = query(container, 'workbench-attachment')!;
+    expect(card.textContent).toContain('review');
+    expect(card.textContent).toContain('.pptx');
     expect(composerText(input(container))).toBe('use this deck');
   });
 
@@ -180,38 +190,43 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await act(async () => setComposerText(input(container), 'explain this'));
     await paste(container, [new File(['png'], '', { type: 'image/png' })]);
 
-    const failure = container.querySelector('[data-testid="workbench-attachment-failure"]');
-    expect(failure?.textContent).toContain('workbench.material.uploadFailedShort');
-    // A failure that sending again may fix offers a retry.
-    expect(container.querySelector('[data-testid="workbench-attachment-retry"]')).not.toBeNull();
+    await until(() =>
+      expect(query(container, 'workbench-attachment-failure')?.textContent).toContain(
+        'workbench.material.uploadFailedShort',
+      ),
+    );
+    // A failure that sending again may fix offers a retry, and it is read out.
+    expect(query(container, 'workbench-attachment-retry')).not.toBeNull();
     expect(toastError).not.toHaveBeenCalled();
+    await until(() =>
+      expect(container.querySelector('.cab [aria-live]')?.textContent).toContain(
+        'workbench.material.uploadFailedShort',
+      ),
+    );
 
     const send = sendButton(container, mode);
     expect(send.getAttribute('aria-disabled')).toBe('true');
     expect(send.disabled).toBe(false);
     await act(async () => send.click());
-    await wait(80);
-    expect(sends).toEqual([]);
-    const notes = container.querySelector('[data-testid="workbench-attachment-notes"]')!;
-    expect(notes.getAttribute('data-nudge')).toBe('true');
-    expect(send.getAttribute('aria-describedby')).toBe(notes.id);
-    expect(container.textContent).toContain('workbench.material.blockedFailed');
-
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="workbench-attachment-remove-failed"]')!
-        .click(),
+    const notes = query(container, 'workbench-attachment-notes')!;
+    await until(() => expect(notes.getAttribute('data-nudge')).toBe('true'));
+    await until(() =>
+      expect(container.querySelector('.cab [aria-live]')?.textContent).toContain(
+        'workbench.material.blockedFailed',
+      ),
     );
-    await wait(20);
-    expect(container.querySelector('[data-testid="workbench-attachment"]')).toBeNull();
+    expect(sends).toEqual([]);
+    expect(send.getAttribute('aria-describedby')).toBe(notes.id);
+
+    await act(async () => query(container, 'workbench-attachment-remove-failed')!.click());
+    await until(() => expect(query(container, 'workbench-attachment')).toBeNull());
     expect(composerText(input(container))).toBe('explain this');
     await act(async () => sendButton(container, mode).click());
-    await wait(30);
-    expect(sends).toHaveLength(1);
+    await until(() => expect(sends).toHaveLength(1));
   });
 
   it('holds the send while an upload runs, and a removed upload never comes back', async () => {
-    let release: (response: Response) => void = () => undefined;
+    let release: ((response: Response) => void) | undefined;
     uploadAnswer = () =>
       new Promise<Response>((resolve) => {
         release = resolve;
@@ -220,19 +235,30 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await act(async () => setComposerText(input(container), 'wait for it'));
     await paste(container, [new File(['pdf'], 'notes.pdf', { type: 'application/pdf' })]);
 
-    expect(container.querySelector('[data-testid="workbench-attachment-wait"]')).not.toBeNull();
+    await until(() => expect(query(container, 'workbench-attachment-wait')).not.toBeNull());
+    await until(() => expect(release).toBeDefined());
     await act(async () => sendButton(container, mode).click());
-    await wait(20);
+    await until(() =>
+      expect(query(container, 'workbench-attachment-notes')?.getAttribute('data-nudge')).toBe(
+        'true',
+      ),
+    );
     expect(sends).toEqual([]);
 
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="workbench-attachment-remove"]')!
-        .click(),
-    );
-    await act(async () => release(staged('mat_late', 'notes.pdf', 'application/pdf')));
-    await wait(20);
-    expect(container.querySelector('[data-testid="workbench-attachment"]')).toBeNull();
+    await act(async () => query(container, 'workbench-attachment-remove')!.click());
+    await act(async () => release!(staged('mat_late', 'notes.pdf', 'application/pdf')));
+    await act(async () => {});
+    expect(query(container, 'workbench-attachment')).toBeNull();
     expect(sendButton(container, mode).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it("frees a pasted image's local preview when the card is removed", async () => {
+    uploadAnswer = () => new Promise<Response>(() => undefined);
+    const container = await mount(mode);
+    await paste(container, [new File(['png'], '', { type: 'image/png' })]);
+    await until(() => expect(query(container, 'workbench-attachment-preview')).not.toBeNull());
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await act(async () => query(container, 'workbench-attachment-remove')!.click());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:local-preview');
   });
 });

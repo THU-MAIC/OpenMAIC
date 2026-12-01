@@ -47,7 +47,6 @@
     "orAnswerInChat": "Bạn cũng có thể trả lời ngay trong cuộc trò chuyện"
   },
   "material": {
-    "maxSelected": "Mỗi lần chỉ chọn được tối đa {{count}} tài liệu",
     "remove": "Bỏ {{name}}",
     "removeFailed": "Bỏ tệp tải lên bị lỗi",
     "uploadFailed": "Không tải lên được {{name}}. Vui lòng thử lại.",

@@ -6,6 +6,7 @@ import {
   attachmentSendBlock,
   isRetryableUploadFailure,
   retryingEntry,
+  visibleAttachments,
   withUploadFailed,
   withUploadProgress,
   withUploadStaged,
@@ -23,7 +24,6 @@ const uploading = (id: string, extra: Partial<UploadingAttachment> = {}): Upload
   size: 10,
   file: new File(['x'], `${id}.pdf`),
   progress: 0,
-  attempt: 0,
   ...extra,
 });
 
@@ -41,9 +41,9 @@ const ids = (list: readonly ComposerAttachment[]) =>
 describe('attachment order', () => {
   it('keeps the order things were added in, whichever upload finishes first', () => {
     let list: readonly ComposerAttachment[] = [uploading('a'), uploading('b'), uploading('c')];
-    list = withUploadStaged(list, 'c', 0, material('c'));
-    list = withUploadFailed(list, 'a', 0, { reason: 'Upload failed', retryable: true });
-    list = withUploadStaged(list, 'b', 0, material('b'));
+    list = withUploadStaged(list, 'c', material('c'));
+    list = withUploadFailed(list, 'a', { reason: 'Upload failed', retryable: true });
+    list = withUploadStaged(list, 'b', material('b'));
     expect(ids(list)).toEqual(['a:failed', 'b:staged', 'c:staged']);
   });
 
@@ -51,7 +51,6 @@ describe('attachment order', () => {
     const list = withUploadStaged(
       [uploading('shot', { mime: 'image/png', previewUrl: 'blob:shot' })],
       'shot',
-      0,
       material('shot', { mimeType: 'image/png' }),
     );
     expect(list[0]).toMatchObject({ status: 'staged', previewUrl: 'blob:shot' });
@@ -62,7 +61,6 @@ describe('attachment order', () => {
     const [entry] = withUploadStaged(
       [uploading('lib', { mime: 'image/png' })],
       'lib',
-      0,
       material('lib', { mimeType: 'image/png' }),
     );
     expect(attachmentImageSrc(entry)).toBe('/api/materials/mat_lib/original');
@@ -73,9 +71,9 @@ describe('removing an upload while it runs', () => {
   it('drops a late answer instead of bringing the card back', () => {
     const list: readonly ComposerAttachment[] = [uploading('a')];
     const removed = list.filter((entry) => entry.id !== 'a');
-    expect(withUploadStaged(removed, 'a', 0, material('a'))).toBe(removed);
-    expect(withUploadFailed(removed, 'a', 0, { reason: 'x', retryable: true })).toBe(removed);
-    expect(withUploadProgress(removed, 'a', 0, 0.5)).toBe(removed);
+    expect(withUploadStaged(removed, 'a', material('a'))).toBe(removed);
+    expect(withUploadFailed(removed, 'a', { reason: 'x', retryable: true })).toBe(removed);
+    expect(withUploadProgress(removed, 'a', 0.5)).toBe(removed);
   });
 
   it('frees the slot at once: the cap counts the cards that are there', () => {
@@ -87,21 +85,16 @@ describe('removing an upload while it runs', () => {
   });
 
   it('counts a failed card against the cap until it is removed', () => {
-    const list = withUploadFailed([uploading('a')], 'a', 0, { reason: 'x', retryable: true });
+    const list = withUploadFailed([uploading('a')], 'a', { reason: 'x', retryable: true });
     expect(attachmentRoom(list)).toBe(MAX_COMPOSER_MATERIALS - 1);
   });
 
-  it('lets only the current attempt settle a retried entry', () => {
-    let list: readonly ComposerAttachment[] = withUploadFailed([uploading('a')], 'a', 0, {
+  it('retries a failed upload in place, as uploading again from zero', () => {
+    const list = withUploadFailed([uploading('a', { progress: 0.6 })], 'a', {
       reason: 'Upload failed',
       retryable: true,
     });
-    const retry = retryingEntry(list, 'a')!;
-    expect(retry).toMatchObject({ status: 'uploading', attempt: 1, progress: 0 });
-    list = list.map((entry) => (entry.id === 'a' ? retry : entry));
-    // The first attempt's answer, arriving late, is not this attempt's.
-    expect(withUploadStaged(list, 'a', 0, material('a'))).toBe(list);
-    expect(ids(withUploadStaged(list, 'a', 1, material('a')))).toEqual(['a:staged']);
+    expect(retryingEntry(list, 'a')).toMatchObject({ id: 'a', status: 'uploading', progress: 0 });
   });
 });
 
@@ -114,7 +107,7 @@ describe('failure kinds', () => {
   });
 
   it('will not retry a failure that sending again cannot fix', () => {
-    const list = withUploadFailed([uploading('big')], 'big', 0, {
+    const list = withUploadFailed([uploading('big')], 'big', {
       reason: 'File too large',
       retryable: false,
     });
@@ -124,7 +117,7 @@ describe('failure kinds', () => {
 
 describe('what holds a send', () => {
   it('holds it for a failed upload first, then for one still running', () => {
-    const failed = withUploadFailed([uploading('a'), uploading('b')], 'a', 0, {
+    const failed = withUploadFailed([uploading('a'), uploading('b')], 'a', {
       reason: 'x',
       retryable: true,
     });
@@ -139,10 +132,21 @@ describe('what holds a send', () => {
     const list = withUploadStaged(
       [uploading('a')],
       'a',
-      0,
       material('a', { extractionStatus: 'running' }),
     );
     expect(attachmentSendBlock(list)).toBeNull();
     expect(attachmentSendBlock([])).toBeNull();
+  });
+});
+
+describe('which cards show', () => {
+  it('hides only a staged material the draft names inline', () => {
+    const list = [
+      uploading('up'),
+      ...withUploadStaged([uploading('named')], 'named', material('named')),
+      ...withUploadStaged([uploading('plain')], 'plain', material('plain')),
+    ];
+    const shown = visibleAttachments(list, (materialId) => materialId === 'mat_named');
+    expect(shown.map((entry) => entry.id)).toEqual(['up', 'plain']);
   });
 });

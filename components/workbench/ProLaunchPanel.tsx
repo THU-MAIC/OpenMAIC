@@ -27,6 +27,7 @@ import { toast } from 'sonner';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils/cn';
 import { composerFilesFromClipboard } from '@/lib/workbench/composer-file-transfer';
+import { visibleAttachments } from '@/lib/workbench/composer-attachments';
 import { createWorkbenchSession, type WorkbenchMaterial } from '@/lib/workbench/session-store';
 import {
   COMPOSER_SEND_ARIA_KEYSHORTCUTS,
@@ -325,9 +326,7 @@ export function ProLaunchPanel({
   const mentionedMaterial = (materialId: string) => inlineMentions.has('material', materialId);
   const hasComposerExtras =
     materials.notice !== null ||
-    materials.attachments.some(
-      (entry) => entry.status !== 'staged' || !mentionedMaterial(entry.material.materialId),
-    );
+    visibleAttachments(materials.attachments, mentionedMaterial).length > 0;
   /** Bumped by a send the attachments held back: their reason shakes and is read out. */
   const [attachmentNudge, setAttachmentNudge] = useState(0);
   const attachmentNotesId = useId();

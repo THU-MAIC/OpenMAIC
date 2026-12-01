@@ -47,7 +47,6 @@
     "orAnswerInChat": "Du kannst auch direkt im Chat antworten"
   },
   "material": {
-    "maxSelected": "Du kannst höchstens {{count}} Materialien gleichzeitig auswählen",
     "remove": "{{name}} entfernen",
     "removeFailed": "Fehlgeschlagenen Upload entfernen",
     "uploadFailed": "{{name}} konnte nicht hochgeladen werden. Bitte erneut versuchen.",

@@ -142,6 +142,10 @@ async function mountComposer(locale: string, fetchImpl: typeof fetch) {
   };
 }
 
+/** The entries in one state, as the attachment list holds them. */
+const inState = (sink: { current: ComposerMaterials | null }, status: 'uploading' | 'failed') =>
+  (sink.current?.attachments ?? []).filter((entry) => entry.status === status);
+
 /** Flush React (state set inside one `act` lands when it ends) until `check` holds. */
 const until = (act: (fn: () => Promise<void>) => Promise<void>, check: () => void) =>
   vi.waitFor(
@@ -193,7 +197,7 @@ describe('composer material upload failures, said on the card (no toast)', () =>
         await vi.waitFor(() => expect(mounted.sink.current?.enabled).toBe(true));
       });
       await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
-      await until(mounted.act, () => expect(mounted.sink.current?.failed).toHaveLength(1));
+      await until(mounted.act, () => expect(inState(mounted.sink, 'failed')).toHaveLength(1));
 
       const [entry] = mounted.sink.current!.attachments;
       expect(entry).toMatchObject({
@@ -233,15 +237,14 @@ describe('composer material upload failures, said on the card (no toast)', () =>
       });
 
       await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
-      await until(mounted.act, () => expect(mounted.sink.current?.failed).toHaveLength(1));
+      await until(mounted.act, () => expect(inState(mounted.sink, 'failed')).toHaveLength(1));
 
       expect(mounted.errorSpy).not.toHaveBeenCalled();
-      expect(mounted.sink.current?.failed).toEqual([
+      expect(inState(mounted.sink, 'failed')).toEqual([
         expect.objectContaining({ name: 'notes.pdf', reason: LIMIT_TOAST[locale] }),
       ]);
       expect(mounted.sink.current?.materials).toEqual([]);
-      expect(mounted.sink.current?.uploading).toEqual([]);
-      expect(mounted.sink.current?.busy).toBe(false);
+      expect(inState(mounted.sink, 'uploading')).toEqual([]);
       expect(materialPosts).toBe(1);
     },
   );
@@ -272,11 +275,12 @@ describe('composer material upload failures, said on the card (no toast)', () =>
       });
     });
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
-    await until(mounted.act, () => expect(mounted.sink.current?.failed).toHaveLength(1));
+    await until(mounted.act, () => expect(inState(mounted.sink, 'failed')).toHaveLength(1));
 
     expect(mounted.errorSpy).not.toHaveBeenCalled();
-    expect(mounted.sink.current?.busy).toBe(false);
-    const shown = String(mounted.sink.current?.failed[0]?.reason);
+    expect(inState(mounted.sink, 'uploading')).toEqual([]);
+    const [entry] = inState(mounted.sink, 'failed');
+    const shown = String(entry?.status === 'failed' ? entry.reason : '');
     expect(shown).toBe(GENERIC_TOAST);
     expect(shown).not.toContain('upload too large');
     expect(shown).not.toContain('Request Entity');
@@ -353,15 +357,15 @@ describe('composer material progress and recovery', () => {
     dispose = mounted.dispose;
     await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
-    await until(mounted.act, () => expect(mounted.sink.current?.failed).toHaveLength(1));
-    const failed = mounted.sink.current!.failed[0]!;
-    expect(failed.reason).toBe('上传失败');
+    await until(mounted.act, () => expect(inState(mounted.sink, 'failed')).toHaveLength(1));
+    const failed = inState(mounted.sink, 'failed')[0]!;
+    expect(failed).toMatchObject({ reason: '上传失败' });
     expect(mounted.sink.current?.attachments[0]).toMatchObject({ retryable: true });
 
     await mounted.act(async () => mounted.sink.current?.retryFailed(failed.id));
     await until(mounted.act, () => expect(mounted.sink.current?.materials).toHaveLength(1));
     expect(posts).toBe(2);
-    expect(mounted.sink.current?.failed).toEqual([]);
+    expect(inState(mounted.sink, 'failed')).toEqual([]);
     // The same card, in the same place.
     expect(mounted.sink.current?.attachments.map((entry) => entry.id)).toEqual([failed.id]);
   });
@@ -386,9 +390,9 @@ describe('composer material progress and recovery', () => {
     dispose = mounted.dispose;
     await until(mounted.act, () => expect(mounted.sink.current?.enabled).toBe(true));
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
-    await until(mounted.act, () => expect(mounted.sink.current?.uploading).toHaveLength(1));
+    await until(mounted.act, () => expect(inState(mounted.sink, 'uploading')).toHaveLength(1));
     expect(mounted.sink.current?.sendBlock).toEqual({ kind: 'uploading', count: 1 });
-    const id = mounted.sink.current!.uploading[0]!.id;
+    const id = inState(mounted.sink, 'uploading')[0]!.id;
 
     await mounted.act(async () => mounted.sink.current?.removeAttachment(id));
     expect(mounted.sink.current?.attachments).toEqual([]);

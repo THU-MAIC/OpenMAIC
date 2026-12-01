@@ -47,7 +47,6 @@
     "orAnswerInChat": "Vous pouvez aussi répondre dans la conversation"
   },
   "material": {
-    "maxSelected": "Vous pouvez sélectionner au maximum {{count}} documents à la fois",
     "remove": "Retirer {{name}}",
     "removeFailed": "Retirer l'envoi échoué",
     "uploadFailed": "Impossible d'envoyer {{name}}. Veuillez réessayer.",

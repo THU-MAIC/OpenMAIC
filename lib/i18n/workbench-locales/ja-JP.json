@@ -47,7 +47,6 @@
     "orAnswerInChat": "チャットで直接答えることもできます"
   },
   "material": {
-    "maxSelected": "一度に選べる素材は {{count}} 件までです",
     "remove": "{{name}} を削除",
     "removeFailed": "アップロードに失敗した素材を削除",
     "uploadFailed": "{{name}} をアップロードできませんでした。もう一度お試しください。",

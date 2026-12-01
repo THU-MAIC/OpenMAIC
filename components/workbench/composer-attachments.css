@@ -40,7 +40,13 @@
   --cab-danger-line: color-mix(in srgb, var(--destructive) 42%, transparent);
 }
 
-.cab[data-variant='chat'] {
+/* The conversation composer speaks the app's own tokens (its send button is
+   `--primary`); the home card keeps the workspace violet. */
+.cab[data-variant='chat'],
+.dark .cab[data-variant='chat'] {
+  --cab-accent: var(--primary);
+  --cab-thread: color-mix(in srgb, var(--primary) 32%, transparent);
+  --cab-wash: color-mix(in srgb, var(--primary) 8%, transparent);
   --cab-ink: var(--foreground);
   --cab-ink-mute: var(--muted-foreground);
 }
@@ -441,7 +447,10 @@ button.cab-main:focus-visible,
 }
 
 /* ── Drag over the composer: nothing moves. Outline + wash on the frame, a
-   floating label on its top edge. ── */
+   floating label on its top edge. The frame's own border, shadow and
+   background come from `.ws-root .ws-composer` (and its :focus-within) and
+   from the chat box's utilities; `!important` is what lets this transient
+   state win over all of them without restating each selector. ── */
 [data-attach-dragging='true'] {
   --cab-accent: #7c3aed;
   --cab-wash: rgba(124, 58, 237, 0.08);
@@ -535,20 +544,19 @@ button.cab-main:focus-visible,
 
 /* ── Image preview ── */
 .cab-lb-overlay {
-  background: rgba(8, 10, 18, 0.74) !important;
-  backdrop-filter: none !important;
+  background: rgba(8, 10, 18, 0.74);
+  backdrop-filter: none;
 }
 
 .cab-lb {
   display: grid;
   width: min(880px, calc(100vw - 32px));
-  max-width: none !important;
+  max-width: none;
   gap: 10px;
-  padding: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  --tw-ring-shadow: 0 0 #0000 !important;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   outline: none;
 }
 

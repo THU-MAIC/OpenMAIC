@@ -47,7 +47,6 @@
     "orAnswerInChat": "También puedes responder en el chat"
   },
   "material": {
-    "maxSelected": "Puedes seleccionar hasta {{count}} materiales a la vez",
     "remove": "Quitar {{name}}",
     "removeFailed": "Quitar la carga fallida",
     "uploadFailed": "No se pudo subir {{name}}. Inténtalo de nuevo.",

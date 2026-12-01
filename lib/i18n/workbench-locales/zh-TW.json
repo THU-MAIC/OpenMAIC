@@ -50,7 +50,6 @@
     "orAnswerInChat": "也可以直接在對話裡回答"
   },
   "material": {
-    "maxSelected": "一次最多選擇 {{count}} 個材料",
     "remove": "移除 {{name}}",
     "removeFailed": "移除上傳失敗的材料",
     "uploadFailed": "{{name}} 上傳失敗，請重試",
