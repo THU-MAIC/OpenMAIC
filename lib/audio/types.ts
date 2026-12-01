@@ -308,4 +308,6 @@ export interface ConfiguredTTSVoice {
 
 export interface AccountVoice extends ConfiguredTTSVoice {
   kind: 'system' | 'clone' | 'designed';
+  /** A provider can restrict deletion further than the account or voice kind. */
+  canDeleteRemote?: boolean;
 }

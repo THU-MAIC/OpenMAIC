@@ -48,6 +48,7 @@ import {
 } from '@/lib/audio/voice-registration';
 import { QwenVoiceCloneError, qwenVoiceCloneErrorMessage } from '@/lib/audio/qwen-voice-clone';
 import { InvalidReferenceAudioError } from '@/lib/audio/wav-validate';
+import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 
 const log = createLogger('Voice Registration API');
 
@@ -383,6 +384,12 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     const authorization = modelAuthorizationResponse(error);
     if (authorization) return authorization;
+    if (error instanceof VoiceVerificationRequiredError) {
+      return apiSuccess(
+        { voiceId: error.voiceId, registered: false, requiresVerification: true },
+        202,
+      );
+    }
     log.error(
       `Voice registration failed [provider=${providerId ?? 'unknown'}, voiceId=${voiceId ?? 'unknown'}]:`,
       error,

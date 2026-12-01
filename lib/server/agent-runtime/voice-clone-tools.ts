@@ -43,6 +43,7 @@ import {
 import { Type, type Static } from 'typebox';
 
 import type { RegisteredVoiceInfo } from '@/lib/audio/voice-catalog';
+import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import {
   getVoiceRegistrationAdapter,
   type VoiceRegistrationConfig,
@@ -449,6 +450,21 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
       try {
         voiceId = await pending;
       } catch (error) {
+        // A verification request has already created the voice. Replaying this
+        // tool call must not buy another clone or add the pending one to the roster.
+        if (error instanceof VoiceVerificationRequiredError) {
+          const result = {
+            providerId,
+            voiceId: error.voiceId,
+            registered: false,
+            requiresVerification: true,
+            message: error.message,
+          };
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            details: result,
+          };
+        }
         registrationCache.delete(registrationKey);
         throw error;
       }
