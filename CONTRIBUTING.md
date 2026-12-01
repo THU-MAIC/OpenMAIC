@@ -30,7 +30,7 @@ Every open issue is untriaged until a maintainer looks at it, then gets one of t
 | `status:blocked` | Waiting on maintainers, usually a design decision or an RFC |
 | Closed as duplicate or not planned | Not an issue to work on here; ideas move to Discussions → Ideas, questions to Discussions → Q&A |
 
-An issue with an open linked PR counts as in progress. An assigned issue with no activity for 60 days gets a reminder, and a `help wanted` issue with no activity for 90 days is closed. Maintainers describe the full process in [MAINTAINING.md](MAINTAINING.md).
+An issue with an open linked PR counts as in progress. An assigned issue with no activity for 14 days gets a reminder (and may be closed 7 days later if still inactive, subject to the exemptions in [MAINTAINING.md](MAINTAINING.md)), and a `help wanted` issue with no activity for 90 days is closed. Maintainers describe the full process in [MAINTAINING.md](MAINTAINING.md).
 
 ## Claiming Issues
 
@@ -126,6 +126,7 @@ Before marking a PR as **Ready for Review**, you **must**:
 1. **Verify your goal** — confirm that the PR achieves what it set out to do (bug is fixed, feature works as expected, etc.)
 2. **Regression test** — manually check that existing functionality is not broken by your changes (e.g. navigate key flows, verify related features still work)
 3. **Run CI checks locally** (see above)
+4. **Verify behavior changes against a real model or running app** — for prompt, orchestration, or large feature changes, unit or mocked tests alone are not enough; attach evidence from the running app or real model (with a comparable baseline when claiming a generation improvement)
 
 If you have not completed local verification, keep your PR in **Draft** status. Only move it to Ready for Review once you are confident it works and does not regress other features.
 
@@ -134,7 +135,7 @@ If you have not completed local verification, keep your PR in **Draft** status. 
 - **Link the issue if one exists** — use `Closes #123` or `Fixes #456` in the PR description. Bug fixes and small changes do not need an issue first; new features and architecture changes need an accepted issue or a Discussion.
 - **Keep PRs focused** — one concern per PR; do not mix unrelated changes
 - **Describe what and why** — fill out the [PR template](.github/pull_request_template.md)
-- **Include screenshots** — for UI changes, show before/after
+- **Attach complete visual evidence** — for UI changes, attach before/after screenshots of the full page or with surrounding layout context (not isolated crops), covering affected states, themes, and viewports, plus short recordings for interaction changes. Upload media in the PR description rather than committing review images to the repo, and note real-device checks for mobile changes
 - **Ensure CI passes** before requesting review
 - **All UI text must be internationalized (i18n)** — do not hardcode user-facing strings
 
@@ -144,6 +145,7 @@ Every non-draft PR gets an automated Codex review on each push; a draft is not r
 
 `main` only accepts a PR once every review thread is resolved, so handling the threads is part of getting a PR merged:
 
+- **PR authors resolve addressed threads.** After fixing a finding or explaining why it stays, the PR author clicks Resolve; do not leave addressed threads open waiting for a maintainer, and do not request maintainer review while Codex threads remain unresolved.
 - **Answer every thread before resolving it.** Either fix the finding and reply with the commit, or reply with why it stays (tracked in another issue or PR, or a deliberate trade-off). Do not resolve a thread silently.
 - **Outdated threads too.** When a later change removes or rewrites the code a thread points at, reply briefly to say so and resolve it.
 - **Keep the PR in draft while it is still changing.** Every push to a ready PR triggers a new review and dismisses earlier approvals; mark it ready once the changes are in.
