@@ -9,7 +9,6 @@ import { putSceneBringingCurrent } from '../document-writes';
 import { createBlankScene } from './apply';
 import type { CourseToolDeps } from '../course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from '../course-stage';
-import { pageNumberOf, sceneAtPage } from '../page-number';
 import {
   describeNarrationVoice,
   formatTtsFailureTally,
@@ -55,10 +54,10 @@ function result(text: string, details: Record<string, unknown>, isError = false)
   return { content: [{ type: 'text' as const, text }], details, ...(isError ? { isError } : {}) };
 }
 
-/** The page a target names: its scene id, or its 1-based page number (as read_stage counts). */
 function resolveScene(scenes: readonly Scene[], target: { sceneId?: string; order?: number }) {
-  if (target.sceneId) return scenes.find((scene) => scene.id === target.sceneId);
-  return target.order === undefined ? undefined : sceneAtPage(scenes, target.order);
+  return target.sceneId
+    ? scenes.find((scene) => scene.id === target.sceneId)
+    : scenes.find((scene) => scene.order === target.order);
 }
 
 export function shiftCourseOrders(
@@ -144,7 +143,7 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           tool: 'generate_tts',
           stageId: params.stageId,
           sceneId: scene.id,
-          order: pageNumberOf(doc.scenes, scene),
+          order: scene.order,
           title: scene.title,
           sceneType: scene.type,
           detail: `narration audio persisted for ${scene.id}`,
@@ -216,12 +215,10 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           title: params.title?.trim() || `Page ${at}`,
           type: params.type ?? 'slide',
         });
-        const nextScenes = [...shifted.scenes, created].sort((a, b) => a.order - b.order);
-        const page = pageNumberOf(nextScenes, created);
         await runStageMutation(signal, () =>
           deps.store.saveDocument({
             ...doc,
-            scenes: nextScenes,
+            scenes: [...shifted.scenes, created].sort((a, b) => a.order - b.order),
             outline: shifted.outline,
           }),
         );
@@ -229,12 +226,12 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           tool: 'edit_deck',
           stageId: params.stageId,
           sceneId: created.id,
-          order: page,
+          order: at,
           detail: `inserted ${created.id}`,
         });
-        return result(`Inserted page "${created.title}" at page ${page}.`, {
+        return result(`Inserted page "${created.title}" at order ${at}.`, {
           sceneId: created.id,
-          order: page,
+          order: at,
         });
       }
       if (params.op === 'delete') {

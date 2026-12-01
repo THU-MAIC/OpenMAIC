@@ -24,7 +24,6 @@ import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import type { CourseToolDeps } from './course-tools';
 import { runStageMutation } from './mutation-fence';
 import { shiftCourseOrders } from './course-edit/tools';
-import { pageNumberOf, sceneAtPage, scenesInPageOrder } from './page-number';
 import { createGenerationAiCallFactory, sceneContentStage } from './generation-ai-call';
 import {
   describeNarrationVoice,
@@ -297,7 +296,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     name: 'generate_scene',
     label: 'Generate page',
     description:
-      'Generate and durably persist one page from an explicit title, type, and brief. For an existing page, order is its 1-based page number as reported by list_scenes; regenerating it preserves its stored position. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide, design says how it looks (style and layout) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
+      'Generate and durably persist one page from an explicit title, type, and brief. Reusing an order replaces that page. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide, design says how it looks (style and layout) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
     parameters: SceneParams,
     async execute(_callId, params, signal) {
       if (!Number.isInteger(params.order) || params.order < 1) {
@@ -311,7 +310,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       }
       const doc = await deps.store.loadDocument(params.stageId);
       if (!doc) return result('No course document yet. Call create_stage first.', {}, true);
-      const existing = sceneAtPage(doc.scenes, params.order);
+      const existing = doc.scenes.find((scene) => scene.order === params.order);
       const title = params.title.trim();
       const brief = params.brief.trim();
       if (!title || !brief) {
@@ -384,7 +383,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       }
       const outline: SceneOutline = {
         id: existing?.outlineId ?? `p${params.order}`,
-        order: existing?.order ?? params.order,
+        order: params.order,
         title,
         type: params.type,
         description: brief,
@@ -541,12 +540,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         tool: 'generate_scene',
         stageId: params.stageId,
         sceneId: scene.id,
-        order: params.order,
+        order: scene.order,
         title: scene.title,
         sceneType: scene.type,
         skill: skill?.id,
         ...(skillViolations.length ? { skillViolations } : {}),
-        detail: `page ${params.order} persisted`,
+        detail: `page ${scene.order} persisted`,
       });
       const runtimeFeedback = await interactiveRuntimeFeedback(
         deps.checkInteractiveRuntime,
@@ -555,7 +554,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         signal ?? deps.abortSignal,
       );
       return result(
-        `Page ${params.order} "${scene.title}" persisted.${
+        `Page ${scene.order} "${scene.title}" persisted.${
           skillViolations.length
             ? ` SKILL CONSTRAINT CHECK against "${skill?.id}": ${skillViolations.join('; ')}.`
             : ''
@@ -566,7 +565,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         }${runtimeFeedback}`,
         {
           sceneId: scene.id,
-          order: params.order,
+          order: scene.order,
           type: scene.type,
           actionCount: actions.length,
           skill: skill?.id,
@@ -584,12 +583,9 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     parameters: ListParams,
     async execute(_callId, params) {
       const doc = await deps.store.loadDocument(params.stageId);
-      const pages = scenesInPageOrder(doc?.scenes ?? []).map(({ id, title, type }, index) => ({
-        id,
-        order: index + 1,
-        title,
-        type,
-      }));
+      const pages = [...(doc?.scenes ?? [])]
+        .sort((a, b) => a.order - b.order)
+        .map(({ id, order, title, type }) => ({ id, order, title, type }));
       return result(`Persisted pages: ${pages.length}.`, { pageCount: pages.length, pages });
     },
   };
@@ -604,11 +600,8 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const doc = await deps.store.loadDocument(params.stageId);
       const scene = params.sceneId
         ? doc?.scenes.find((item) => item.id === params.sceneId)
-        : params.order === undefined
-          ? undefined
-          : sceneAtPage(doc?.scenes ?? [], params.order);
+        : doc?.scenes.find((item) => item.order === params.order);
       if (!doc || !scene) return result('Page not found. Call list_scenes.', {}, true);
-      const page = pageNumberOf(doc.scenes, scene);
       const outline = outlineFromScene(scene, doc.outline);
       const actions = filterKnownActions(
         await actionGenerator(
@@ -633,7 +626,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         tool: 'generate_actions',
         stageId: params.stageId,
         sceneId: scene.id,
-        order: page,
+        order: scene.order,
         detail: `${actions.length} actions persisted`,
       });
       let audio;
@@ -653,7 +646,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
             tool: 'generate_actions',
             stageId: params.stageId,
             sceneId: scene.id,
-            order: page,
+            order: scene.order,
             detail: 'narration audio persisted',
           });
         }
@@ -692,14 +685,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       if (replay)
         return result('This page was already duplicated. Nothing changed.', {
           sceneId: id,
-          order: pageNumberOf(scenes, replay),
+          order: replay.order,
           replay: true,
         });
       const template = params.templateSceneId
         ? scenes.find((scene) => scene.id === params.templateSceneId)
-        : params.templateOrder === undefined
-          ? undefined
-          : sceneAtPage(scenes, params.templateOrder);
+        : scenes.find((scene) => scene.order === params.templateOrder);
       if (!template) return result('Template page not found.', {}, true);
       const at = Math.min(params.targetOrder, scenes.length + 1);
       const shifted = shiftCourseOrders(
@@ -720,12 +711,10 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         createdAt: now,
         updatedAt: now,
       } as Scene;
-      const nextScenes = [...shifted.scenes, created].sort((a, b) => a.order - b.order);
-      const page = pageNumberOf(nextScenes, created);
       await runStageMutation(signal, () =>
         deps.store.saveDocument({
           ...doc,
-          scenes: nextScenes,
+          scenes: [...shifted.scenes, created].sort((a, b) => a.order - b.order),
           outline: shifted.outline,
         }),
       );
@@ -733,13 +722,10 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         tool: 'duplicate_scene',
         stageId: params.stageId,
         sceneId: id,
-        order: page,
+        order: at,
         detail: `duplicated ${template.id}`,
       });
-      return result(`Duplicated "${template.title}" at page ${page}.`, {
-        sceneId: id,
-        order: page,
-      });
+      return result(`Duplicated "${template.title}" at order ${at}.`, { sceneId: id, order: at });
     },
   };
 
