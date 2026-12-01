@@ -72,3 +72,11 @@ export function composerTransferHasFiles(transfer: ComposerFileTransfer): boolea
     transfer.files.length > 0
   );
 }
+
+/**
+ * How many files a drag carries, as far as the browser tells during
+ * `dragenter`/`dragover` (the items' kinds); 0 when it does not say.
+ */
+export function composerDragFileCount(transfer: ComposerFileTransfer): number {
+  return Array.from(transfer.items ?? []).filter((item) => item.kind === 'file').length;
+}

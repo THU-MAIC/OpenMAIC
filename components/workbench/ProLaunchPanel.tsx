@@ -325,14 +325,16 @@ export function ProLaunchPanel({
   // A course is only ever named in the text; a material picked from the `@`
   // menu is too, so it has no card.
   const mentionedMaterial = (materialId: string) => inlineMentions.has('material', materialId);
-  const hasComposerExtras =
-    materials.notice !== null ||
-    visibleAttachments(materials.attachments, mentionedMaterial).length > 0;
   const drop = useComposerFileDrop({
     enabled: materials.enabled,
     disabled: submitting,
     onFiles: materials.addFiles,
   });
+  // A drag over an empty composer shows its drop slot where the cards go.
+  const hasComposerExtras =
+    materials.notice !== null ||
+    drop.dragging ||
+    visibleAttachments(materials.attachments, mentionedMaterial).length > 0;
 
   /**
    * Write `/skill-name ` into the draft and leave NO menu open behind it. Same
@@ -559,6 +561,7 @@ export function ProLaunchPanel({
           variant="home"
           materials={materials}
           hidden={mentionedMaterial}
+          dropping={drop.fileCount}
           onFocusInput={() => inputRef.current?.focus()}
         />
         <ComposerInput

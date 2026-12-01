@@ -488,12 +488,11 @@ export function useComposerMaterials(
     const status = err instanceof WorkbenchMaterialUploadError ? err.status : undefined;
     const retryable = isRetryableUploadFailure(status);
     // The refusals the user can act on are said as such; anything else (a
-    // server or network failure) is just "upload failed".
-    const reason =
-      err instanceof WorkbenchMaterialUploadError && !retryable
-        ? err.userMessage(t, locale)
-        : t('workbench.material.uploadFailedShort');
-    return { reason, retryable };
+    // server or network failure) is just "upload interrupted".
+    const refused = err instanceof WorkbenchMaterialUploadError && !retryable;
+    const reason = refused ? err.userMessage(t, locale) : t('workbench.material.uploadInterrupted');
+    const brief = refused ? err.briefMessage(t, locale) : reason;
+    return { reason, brief, retryable };
   };
 
   /**

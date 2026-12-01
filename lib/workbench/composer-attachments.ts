@@ -36,6 +36,8 @@ export interface FailedAttachment extends AttachmentBase {
   readonly file: File;
   /** Why, in the user's language. */
   readonly reason: string;
+  /** The same in a few words, for where `reason` would not fit on one line. */
+  readonly brief?: string;
   /** Sending the same file again can help (a network or server failure). */
   readonly retryable: boolean;
 }
@@ -120,7 +122,7 @@ export function withUploadStaged(
 export function withUploadFailed(
   list: readonly ComposerAttachment[],
   id: string,
-  failure: { reason: string; retryable: boolean },
+  failure: { reason: string; brief?: string; retryable: boolean },
 ): readonly ComposerAttachment[] {
   return settleUpload(list, id, ({ progress: _progress, ...entry }) => ({
     ...entry,
@@ -136,7 +138,7 @@ export function retryingEntry(
 ): UploadingAttachment | undefined {
   const entry = list.find((item) => item.id === id);
   if (entry?.status !== 'failed' || !entry.retryable) return undefined;
-  const { reason: _reason, retryable: _retryable, ...rest } = entry;
+  const { reason: _reason, brief: _brief, retryable: _retryable, ...rest } = entry;
   return { ...rest, status: 'uploading', progress: 0 };
 }
 

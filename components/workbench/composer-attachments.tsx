@@ -4,22 +4,37 @@
  * The composer's attachment area, above the input of both workbench
  * composers (the home launch card and the conversation).
  *
- * One row of 52px cards in the order the files were added: an image shows
- * itself (its width follows the picture, 52–96px) and opens large on click; a
- * document shows its kind icon, its name (the extension always kept) and one
- * status line. A card changes state where it stands -- uploading, parsing,
- * ready, failed -- and every card can be removed at any time, an upload still
+ * Rows of 54px cards in the order the files were added: an image shows
+ * itself (its width follows the picture, 54–96px) and opens large on click; a
+ * document shows a tinted badge for its kind, its name (the extension always
+ * kept) and one status line. A card changes state where it stands --
+ * uploading, parsing, ready, upload failed, parse failed -- and every card can
+ * be removed at any time from the one × in its corner, an upload still
  * running included. Past two rows the strip scrolls inside itself.
  *
- * Failures stay on the card: hover or tap for the reason, retry or remove
- * directly on the card. Below the strip are only notices about the attachment cap or scrolling.
+ * A failed card says so in its own colour: rose for an upload that failed
+ * (it holds the send), amber for a parse that failed (the file still goes).
+ * Hover, focus or tap it for a one-line popover with the reason and, where it
+ * can help, Retry or Re-parse. Below the strip are only notices about the
+ * attachment cap or scrolling.
  *
  * Also here: the drag-and-drop wiring both composers share (the whole
- * composer is the drop target; it lights up, and nothing inside it moves).
+ * composer is the drop target; it lights up and shows a slot for the files
+ * after the last card; the cards keep their order and layout).
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { DragEvent } from 'react';
-import { AlertCircle, Layers, RotateCcw, Upload, X } from 'lucide-react';
+import type { DragEvent, FocusEvent, MouseEvent, PointerEvent, ReactNode } from 'react';
+import * as PopoverPrimitive from '@radix-ui/react-popover';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowUp,
+  ImagePlus,
+  Layers,
+  Plus,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import {
   attachmentImageSrc,
@@ -28,24 +43,24 @@ import {
   type ComposerAttachment,
 } from '@/lib/workbench/composer-attachments';
 import {
+  composerDragFileCount,
   composerFilesFromDrop,
   composerTransferHasFiles,
 } from '@/lib/workbench/composer-file-transfer';
 import { MAX_COMPOSER_MATERIALS } from '@/lib/workbench/material-upload-scheduling';
 import type { ComposerMaterials } from './compose-extras';
-import { MaterialKindIcon, materialKind } from './material-kind';
+import { MATERIAL_KINDS, materialKind } from './material-kind';
 import {
   formatAttachmentSize,
   ImagePreviewDialog,
   type ImagePreviewItem,
 } from './image-preview-dialog';
-import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from '@/components/ui/popover';
 import './composer-attachments.css';
 
-const CARD_HEIGHT = 52;
+const CARD_HEIGHT = 54;
 const IMAGE_MAX_WIDTH = 96;
 
-/** An image card's width for a picture of this aspect ratio (52–96px at 52px high). */
+/** An image card's width for a picture of this aspect ratio (54–96px at 54px high). */
 export function imageCardWidth(ratio: number | undefined, height = CARD_HEIGHT): number {
   const wide = height * (ratio && Number.isFinite(ratio) ? ratio : 1);
   return Math.round(Math.min(IMAGE_MAX_WIDTH, Math.max(height, wide)));
@@ -67,7 +82,12 @@ type Extraction = ComposerMaterials['extraction'][string];
 /** Where one card stands, as the card and its row say it. */
 type CardState =
   | { readonly kind: 'uploading'; readonly percent: number }
-  | { readonly kind: 'failed'; readonly reason: string; readonly retryable: boolean }
+  | {
+      readonly kind: 'failed';
+      readonly reason: string;
+      readonly brief: string;
+      readonly retryable: boolean;
+    }
   | { readonly kind: 'parsing'; readonly media: boolean }
   | { readonly kind: 'parse-failed'; readonly reason: string }
   | { readonly kind: 'ready' };
@@ -81,7 +101,12 @@ function cardState(
     return { kind: 'uploading', percent: Math.round(entry.progress * 100) };
   }
   if (entry.status === 'failed') {
-    return { kind: 'failed', reason: entry.reason, retryable: entry.retryable };
+    return {
+      kind: 'failed',
+      reason: entry.reason,
+      brief: entry.brief ?? entry.reason,
+      retryable: entry.retryable,
+    };
   }
   const state = extraction[entry.material.materialId];
   const status = state?.status ?? entry.material.extractionStatus;
@@ -101,6 +126,7 @@ function cardState(
   return { kind: 'ready' };
 }
 
+/** The card's own status line. */
 function statusText(
   entry: ComposerAttachment,
   state: CardState,
@@ -110,23 +136,88 @@ function statusText(
     case 'uploading':
       return t('toolbar.materialUploading', { percent: state.percent });
     case 'failed':
+      return t('workbench.material.uploadFailedShort');
     case 'parse-failed':
-      return state.reason;
+      return t('workspace.knowledgeBase.status.failed');
     case 'parsing':
-      return t(
-        state.media
-          ? 'workbench.material.uploadedTranscribing'
-          : 'workbench.material.uploadedParsing',
-      );
+      return t(state.media ? 'workbench.material.transcribing' : 'workbench.material.parsing');
     case 'ready':
       return `${t(`workbench.material.kind.${materialKind(entry.mime, entry.name)}`)} · ${formatAttachmentSize(entry.size)}`;
   }
+}
+
+/** A failed card's one line in its popover: why, and for a parse, that the file still goes. */
+function failureLine(
+  state: CardState,
+  t: (key: string, values?: Record<string, unknown>) => string,
+): string {
+  if (state.kind === 'failed') return state.reason;
+  if (state.kind === 'parse-failed') {
+    return t('workbench.material.parseFailedSendable', { reason: state.reason });
+  }
+  return '';
+}
+
+/** The same line in a few words, for where the full one would wrap. */
+function failureBrief(
+  state: CardState,
+  t: (key: string, values?: Record<string, unknown>) => string,
+): string {
+  if (state.kind === 'failed') return state.brief;
+  if (state.kind === 'parse-failed') return t('workbench.material.parseFailedBrief');
+  return '';
+}
+
+/**
+ * The popover's one line. The full reason where it fits; where it would wrap
+ * (a phone, a long translation) the brief wording takes its place on screen
+ * and the full reason stays for screen readers. Still too wide, the popover
+ * goes compact (smaller type, tighter spacing, the pill's icon dropped, its
+ * label kept). Only if even that cannot fit does the line wrap, rather than
+ * lose words. Measured on the DOM after layout (and again on resize), before
+ * the popover is painted; the level is set on the line and on the popover.
+ */
+function PopoverLine({ full, brief }: { full: string; brief: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const line = ref.current;
+    if (!line) return;
+    const fit = () => {
+      const targets = [line, line.closest<HTMLElement>('.cab-pop')];
+      const set = (level?: string) => {
+        for (const el of targets) {
+          if (!el) continue;
+          if (level) el.dataset.fit = level;
+          else delete el.dataset.fit;
+        }
+      };
+      set();
+      for (const level of brief === full ? ['tight', 'wrap'] : ['brief', 'tight', 'wrap']) {
+        if (line.scrollWidth <= line.clientWidth) return;
+        set(level);
+      }
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [full, brief]);
+  return (
+    <span ref={ref} className="cab-pop-msg">
+      <span className="cab-pop-full">{full}</span>
+      {brief === full ? null : (
+        <span className="cab-pop-brief" aria-hidden="true">
+          {brief}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export function ComposerAttachments({
   variant,
   materials,
   hidden,
+  dropping,
   onFocusInput,
 }: {
   readonly variant: 'home' | 'chat';
@@ -142,6 +233,11 @@ export function ComposerAttachments({
   >;
   /** A staged material the draft names inline (an `@` mention) has no card. */
   readonly hidden?: (materialId: string) => boolean;
+  /**
+   * Files are being dragged over the composer: how many (0 when the browser
+   * does not say). A slot for them shows after the last card.
+   */
+  readonly dropping?: number | null;
   readonly onFocusInput: () => void;
 }) {
   const { t } = useI18n();
@@ -166,6 +262,13 @@ export function ComposerAttachments({
     if (strip && count > lastCount.current) strip.scrollTop = strip.scrollHeight;
     lastCount.current = count;
   }, [count]);
+
+  // The drop slot comes into view at the end of the strip.
+  const slot = dropping !== null && dropping !== undefined;
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (strip && slot) strip.scrollTop = strip.scrollHeight;
+  }, [slot]);
 
   // "N attachments, scroll to see them all" only while the strip does scroll.
   useLayoutEffect(() => {
@@ -197,11 +300,10 @@ export function ComposerAttachments({
   // A file that just failed is read out, as the toast it replaces was: its
   // card is not a live region (cards stay put while others change).
   const failureText = new Map(
-    failures.map((entry) => {
-      const state = states.get(entry.id)!;
-      const reason = state.kind === 'failed' || state.kind === 'parse-failed' ? state.reason : '';
-      return [entry.id, `${entry.name}${t('workbench.material.listSeparator')}${reason}`];
-    }),
+    failures.map((entry) => [
+      entry.id,
+      `${entry.name}${t('workbench.material.listSeparator')}${failureLine(states.get(entry.id)!, t)}`,
+    ]),
   );
   const failureKey = [...failureText.keys()].join('|');
   const announcedFailures = useRef<ReadonlySet<string>>(new Set());
@@ -256,15 +358,16 @@ export function ComposerAttachments({
     });
   }
 
-  if (visible.length === 0 && !notice) return null;
+  if (visible.length === 0 && !notice && !slot) return null;
   return (
     <div className="cab" data-variant={variant} data-testid="workbench-attachments">
-      {visible.length > 0 ? (
+      {visible.length > 0 || slot ? (
         <div
           ref={stripRef}
           className="cab-strip"
-          role="list"
-          aria-label={t('workbench.material.attachmentsLabel')}
+          {...(visible.length > 0
+            ? { role: 'list', 'aria-label': t('workbench.material.attachmentsLabel') }
+            : {})}
           data-testid="workbench-attachment-strip"
         >
           {visible.map((entry) => (
@@ -285,6 +388,18 @@ export function ComposerAttachments({
               }
             />
           ))}
+          {slot ? (
+            <div className="cab-slot" aria-hidden="true" data-testid="workbench-drop-slot">
+              <Plus strokeWidth={2.4} />
+              {dropping ? (
+                <span>
+                  {dropping === 1
+                    ? t('workbench.material.dropSlotOne')
+                    : t('workbench.material.dropSlot', { count: dropping })}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div
@@ -344,6 +459,156 @@ export function blockSentence(
     : t('workbench.material.blockedUploading', { count: block.count });
 }
 
+/** A progress ring: the share sent so far, drawn clockwise from the top. */
+function ProgressRing({
+  value,
+  size,
+  stroke,
+  className,
+  children,
+}: {
+  readonly value: number;
+  readonly size: number;
+  readonly stroke: number;
+  readonly className: string;
+  readonly children?: ReactNode;
+}) {
+  const radius = (size - stroke) / 2;
+  const length = 2 * Math.PI * radius;
+  return (
+    <span className={className} aria-hidden="true">
+      <svg className="cab-ring-svg" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <circle
+          className="cab-ring-track"
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          strokeWidth={stroke}
+        />
+        <circle
+          className="cab-ring-value"
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          strokeWidth={stroke}
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - Math.min(1, Math.max(0, value)))}
+        />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+/** "Uploading 42%" with the number set apart, in any language's word order. */
+function withPercent(text: string): ReactNode {
+  const match = /^(.*?)(\d+\s?%)(.*)$/.exec(text);
+  if (!match) return text;
+  return (
+    <>
+      {match[1]}
+      <strong className="cab-pct">{match[2]}</strong>
+      {match[3]}
+    </>
+  );
+}
+
+/**
+ * Hover (a mouse), focus or tap opens a failed card's popover. A hover only
+ * peeks: it closes when the pointer leaves the card and the popover, unless
+ * the keyboard is inside them. Enter or Space on the card moves the keyboard
+ * into the popover; Tab out of it goes on to the card's ×, Shift+Tab back to
+ * the card, Escape closes it on the card.
+ */
+function useFailurePopover() {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Escape from inside the popover hands the keyboard back to the card, which must not reopen it. */
+  const backToCard = useRef(false);
+  const returning = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const keyboardInside = () => {
+    const active = document.activeElement;
+    return (
+      !!active && (!!triggerRef.current?.contains(active) || !!contentRef.current?.contains(active))
+    );
+  };
+  const later = (next: boolean, delay: number) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (next || !keyboardInside()) setOpen(next);
+    }, delay);
+  };
+  const enter = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'mouse') later(true, 120);
+  };
+  const leave = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'mouse') later(false, 160);
+  };
+
+  return {
+    open,
+    triggerRef,
+    contentRef,
+    onOpenChange: (next: boolean) => {
+      clearTimeout(timer.current);
+      setOpen(next);
+    },
+    trigger: {
+      onPointerEnter: enter,
+      onPointerLeave: leave,
+      onFocus: () => {
+        clearTimeout(timer.current);
+        if (returning.current) {
+          returning.current = false;
+          return;
+        }
+        setOpen(true);
+      },
+      onBlur: (event: FocusEvent<HTMLElement>) => {
+        if (!contentRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
+      },
+      onClick: (event: MouseEvent<HTMLElement>) => {
+        // Opened, never toggled shut: a hover may already have opened it.
+        event.preventDefault();
+        clearTimeout(timer.current);
+        setOpen(true);
+        // A click from the keyboard (Enter, Space) takes the keyboard along.
+        if (event.detail === 0) {
+          requestAnimationFrame(() => {
+            // Unless the keyboard has moved on meanwhile.
+            if (document.activeElement !== triggerRef.current) return;
+            contentRef.current?.querySelector('button')?.focus();
+          });
+        }
+      },
+    },
+    content: {
+      onPointerEnter: () => clearTimeout(timer.current),
+      onPointerLeave: leave,
+      onOpenAutoFocus: (event: Event) => event.preventDefault(),
+      onEscapeKeyDown: () => {
+        backToCard.current = !!contentRef.current?.contains(document.activeElement);
+      },
+      onCloseAutoFocus: (event: Event) => {
+        if (backToCard.current) {
+          // Radix focuses the card right after this; the flag only spans that focus.
+          returning.current = true;
+          requestAnimationFrame(() => {
+            returning.current = false;
+          });
+        } else {
+          event.preventDefault();
+        }
+        backToCard.current = false;
+      },
+    },
+  };
+}
+
 function AttachmentCard({
   entry,
   state,
@@ -366,6 +631,15 @@ function AttachmentCard({
   const [ratio, setRatio] = useState<number | undefined>(undefined);
   /** The library original could not be shown: the card falls back to a document card. */
   const [broken, setBroken] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const {
+    open,
+    onOpenChange,
+    triggerRef,
+    contentRef,
+    trigger: triggerProps,
+    content: contentProps,
+  } = useFailurePopover();
   useEffect(() => {
     const timer = setTimeout(() => setFresh(false), 900);
     return () => clearTimeout(timer);
@@ -374,9 +648,22 @@ function AttachmentCard({
   const image = imageSrc && !broken ? imageSrc : undefined;
   const text = statusText(entry, state, t);
   const failed = state.kind === 'failed' || state.kind === 'parse-failed';
+  const line = failureLine(state, t);
   const progress = state.kind === 'uploading' ? state.percent / 100 : 1;
-  const title = `${entry.name} · ${state.kind === 'ready' ? t('toolbar.materialReady') : text}`;
+  const title = failed
+    ? undefined
+    : `${entry.name} · ${state.kind === 'ready' ? t('toolbar.materialReady') : text}`;
   const { base, ext } = splitName(entry.name);
+  const fileKind = materialKind(entry.mime, entry.name);
+  const { Icon } = MATERIAL_KINDS[fileKind];
+
+  const retry = () => {
+    onRetry?.();
+    // The popover goes with the failure; the keyboard stays on this card.
+    requestAnimationFrame(() =>
+      cardRef.current?.querySelector<HTMLButtonElement>('[data-cab-rm]')?.focus(),
+    );
+  };
 
   const DocumentMain = failed ? 'button' : 'div';
   const main = image ? (
@@ -384,7 +671,9 @@ function AttachmentCard({
       type="button"
       className="cab-main"
       title={title}
-      aria-label={failed ? title : t('workbench.material.preview', { name: entry.name })}
+      aria-label={
+        failed ? `${entry.name} · ${text}` : t('workbench.material.preview', { name: entry.name })
+      }
       aria-describedby={statusId}
       onClick={failed ? undefined : onPreview}
       data-testid="workbench-attachment-preview"
@@ -400,16 +689,19 @@ function AttachmentCard({
         onError={() => setBroken(true)}
       />
       {state.kind === 'uploading' ? (
-        <span className="cab-strip-pct" aria-hidden="true">
-          {state.percent}%
+        <span className="cab-scrim" aria-hidden="true">
+          <ProgressRing value={progress} size={24} stroke={2.5} className="cab-ring" />
+        </span>
+      ) : state.kind === 'failed' ? (
+        <span className="cab-scrim" aria-hidden="true">
+          <span className="cab-alert" data-size="lg">
+            !
+          </span>
         </span>
       ) : null}
-      <span className="cab-badge" aria-hidden="true">
-        <AlertCircle size={10} strokeWidth={3} />
-      </span>
       <span className="cab-prog" style={{ width: `${progress * 100}%` }} aria-hidden="true" />
       <span className="sr-only" id={statusId}>
-        {state.kind === 'ready' ? t('toolbar.materialReady') : text}
+        {failed ? line : state.kind === 'ready' ? t('toolbar.materialReady') : text}
       </span>
     </button>
   ) : (
@@ -418,74 +710,117 @@ function AttachmentCard({
       title={title}
       {...(failed ? { type: 'button' as const, 'aria-describedby': statusId } : {})}
     >
-      <MaterialKindIcon mime={entry.mime} name={entry.name} className="cab-kico" />
+      {state.kind === 'uploading' ? (
+        <ProgressRing value={progress} size={34} stroke={2.5} className="cab-ring">
+          <ArrowUp className="cab-ring-ico" aria-hidden="true" />
+        </ProgressRing>
+      ) : (
+        <span className="cab-file" aria-hidden="true">
+          <Icon className="cab-file-ico" />
+          {state.kind === 'failed' ? <span className="cab-alert">!</span> : null}
+        </span>
+      )}
       <span className="cab-txt">
         <span className="cab-nm">
           <span className="cab-nm-base">{base}</span>
           {ext ? <span className="cab-nm-ext">{ext}</span> : null}
         </span>
-        <span className="cab-meta" id={statusId}>
-          {state.kind === 'parsing' ? <span className="cab-dot" aria-hidden="true" /> : null}
-          <span>{text}</span>
+        <span className="cab-meta">
+          {state.kind === 'parsing' ? <span className="cab-spin" aria-hidden="true" /> : null}
+          {state.kind === 'parse-failed' ? (
+            <AlertTriangle className="cab-meta-ico" aria-hidden="true" />
+          ) : null}
+          <span>{state.kind === 'uploading' ? withPercent(text) : text}</span>
         </span>
       </span>
-      <span className="cab-prog" style={{ width: `${progress * 100}%` }} aria-hidden="true" />
+      {failed ? (
+        <span className="sr-only" id={statusId}>
+          {line}
+        </span>
+      ) : null}
     </DocumentMain>
   );
 
   return (
     <div
+      ref={cardRef}
       role="listitem"
       className="cab-card"
       data-kind={image ? 'image' : 'doc'}
-      data-status={failed ? 'failed' : state.kind}
+      data-file-kind={fileKind}
+      data-status={state.kind}
       data-new={fresh}
       data-testid="workbench-attachment"
       style={image ? { width: imageCardWidth(ratio) } : undefined}
     >
       {failed ? (
-        <Popover>
-          <PopoverTrigger asChild>{main}</PopoverTrigger>
-          <PopoverContent
-            side="top"
-            className="w-64 p-3 text-sm"
-            data-testid="workbench-attachment-reason"
-          >
-            <p className="break-words font-medium">{entry.name}</p>
-            <p className="mt-1 break-words text-muted-foreground">{text}</p>
-            {image ? (
-              <PopoverClose asChild>
-                <button type="button" className="mt-2 text-primary underline" onClick={onPreview}>
-                  {t('workbench.material.preview', { name: entry.name })}
-                </button>
-              </PopoverClose>
-            ) : null}
-          </PopoverContent>
-        </Popover>
+        <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
+          <PopoverPrimitive.Trigger asChild ref={triggerRef} {...triggerProps}>
+            {main}
+          </PopoverPrimitive.Trigger>
+          <PopoverPrimitive.Portal>
+            <PopoverPrimitive.Content
+              ref={contentRef}
+              side="top"
+              align="center"
+              // Radix adds the arrow element's measured size (10px) to this, so
+              // the popover sits 10px above the card with the arrow in between.
+              sideOffset={0}
+              collisionPadding={12}
+              className="cab-pop"
+              data-tone={state.kind === 'failed' ? 'error' : 'warn'}
+              data-testid="workbench-attachment-reason"
+              {...contentProps}
+              onKeyDown={(event) => {
+                if (event.key !== 'Tab') return;
+                event.preventDefault();
+                if (event.shiftKey) {
+                  triggerRef.current?.focus();
+                } else {
+                  onOpenChange(false);
+                  cardRef.current?.querySelector<HTMLButtonElement>('[data-cab-rm]')?.focus();
+                }
+              }}
+            >
+              {state.kind === 'failed' ? (
+                <AlertCircle className="cab-pop-ico" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="cab-pop-ico" aria-hidden="true" />
+              )}
+              <PopoverLine full={line} brief={failureBrief(state, t)} />
+              {onRetry ? (
+                <>
+                  <span className="cab-pop-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="cab-pop-act"
+                    aria-label={t(
+                      state.kind === 'parse-failed'
+                        ? 'workbench.material.retryParseNamed'
+                        : 'workbench.material.retryUpload',
+                      { name: entry.name },
+                    )}
+                    onClick={retry}
+                    data-testid="workbench-attachment-retry"
+                  >
+                    <RotateCcw aria-hidden="true" />
+                    {t(
+                      state.kind === 'parse-failed'
+                        ? 'workbench.material.retryParse'
+                        : 'toolbar.materialRetry',
+                    )}
+                  </button>
+                </>
+              ) : null}
+              <PopoverPrimitive.Arrow asChild width={14} height={7}>
+                <span className="cab-pop-arrow" />
+              </PopoverPrimitive.Arrow>
+            </PopoverPrimitive.Content>
+          </PopoverPrimitive.Portal>
+        </PopoverPrimitive.Root>
       ) : (
         main
       )}
-      {onRetry ? (
-        <button
-          type="button"
-          className="cab-retry"
-          title={t(
-            state.kind === 'parse-failed'
-              ? 'workbench.material.retryParse'
-              : 'toolbar.materialRetry',
-          )}
-          aria-label={t(
-            state.kind === 'parse-failed'
-              ? 'workbench.material.retryParseNamed'
-              : 'workbench.material.retryUpload',
-            { name: entry.name },
-          )}
-          onClick={onRetry}
-          data-testid="workbench-attachment-retry"
-        >
-          <RotateCcw size={12} aria-hidden="true" />
-        </button>
-      ) : null}
       <button
         type="button"
         className="cab-rm"
@@ -494,7 +829,7 @@ function AttachmentCard({
         onClick={onRemove}
         data-testid="workbench-attachment-remove"
       >
-        <X size={9} strokeWidth={2.8} aria-hidden="true" />
+        <X strokeWidth={2.4} aria-hidden="true" />
       </button>
     </div>
   );
@@ -502,9 +837,11 @@ function AttachmentCard({
 
 /**
  * The composer as a drop target for files of any type. The whole composer
- * takes the drop; while files are over it, it lights up and its top edge says
- * so, and nothing inside it moves. The highlight goes when the files leave,
- * the drag is cancelled (Escape) or the drop lands. While materials are
+ * takes the drop; while files are over it, it lights up, its top edge says
+ * so, and a slot for them shows after the last card (the cards keep their
+ * order and layout; a composer that grows upward may move the strip as a
+ * whole when the slot starts a new row). The highlight goes when the files
+ * leave, the drag is cancelled (Escape) or the drop lands. While materials are
  * offered, a drop of files on the composer is taken from the browser -- it
  * would otherwise open the file in place of the page -- even while the
  * composer cannot take them (a send in progress).
@@ -529,6 +866,8 @@ export function useComposerFileDrop({
    */
   const over = useRef(new Set<Node>());
   const [dragging, setDragging] = useState(false);
+  /** How many files the drag carries, for the drop slot (0: not told). */
+  const [count, setCount] = useState(0);
   const settle = useCallback(() => {
     for (const node of over.current) if (!node.isConnected) over.current.delete(node);
     setDragging(over.current.size > 0);
@@ -553,20 +892,25 @@ export function useComposerFileDrop({
   const carriesFiles = (event: DragEvent) =>
     enabled && !!event.dataTransfer && composerTransferHasFiles(event.dataTransfer);
 
+  const active = dragging && enabled && !disabled;
   return {
     // A composer that stops taking files (a send starts) stops lighting up.
-    dragging: dragging && enabled && !disabled,
+    dragging: active,
+    /** While lit: how many files are over it (0 when the browser does not say); else null. */
+    fileCount: active ? count : null,
     handlers: {
       onDragEnter: (event: DragEvent<HTMLElement>) => {
         if (!carriesFiles(event)) return;
         event.preventDefault();
         if (event.target instanceof Node) over.current.add(event.target);
+        setCount(composerDragFileCount(event.dataTransfer));
         settle();
       },
       onDragOver: (event: DragEvent<HTMLElement>) => {
         if (!carriesFiles(event)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
+        setCount(composerDragFileCount(event.dataTransfer));
         settle();
       },
       onDragLeave: (event: DragEvent<HTMLElement>) => {
@@ -591,7 +935,7 @@ export function ComposerDropLabel() {
   const { t } = useI18n();
   return (
     <span className="cab-drop-label" aria-hidden="true" data-testid="workbench-drop-label">
-      <Upload size={13} strokeWidth={2.2} />
+      <ImagePlus size={14} strokeWidth={2.2} />
       {t('workbench.material.dropHint')}
     </span>
   );

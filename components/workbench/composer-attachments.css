@@ -1,24 +1,33 @@
-/* The composer's attachment area (`composer-attachments.tsx`): one row of
-   52px cards above the input, the send/cap notes under it, and the drop
-   highlight on the composer frame. Shared by the home launch composer
-   (`data-variant="home"`) and the conversation composer (`"chat"`), in the
-   app's own tokens so both themes follow. */
+/* The composer's attachment area (`composer-attachments.tsx`): rows of 54px
+   cards above the input, the cap/scroll notes under it, a failed card's
+   popover, and the drop highlight on the composer frame. Shared by the home
+   launch composer (`data-variant="home"`) and the conversation composer
+   (`"chat"`), so both themes follow. */
 
 .cab {
   --cab-accent: #7c3aed;
+  --cab-accent-ink: #6d28d9;
   --cab-thread: rgba(124, 58, 237, 0.32);
   --cab-wash: rgba(124, 58, 237, 0.08);
-  --cab-ink: #0f172a;
+  --cab-ring-fill: rgba(124, 58, 237, 0.05);
+  --cab-ink: #1c1a33;
   --cab-ink-soft: #334155;
-  --cab-ink-mute: #64748b;
+  --cab-ink-mute: #75728f;
   --cab-seg: rgba(15, 23, 42, 0.05);
-  --cab-rm-bg: #ffffff;
+  --cab-surface: #ffffff;
+  --cab-line: rgba(15, 23, 42, 0.09);
+  --cab-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 2px 8px -3px rgba(15, 23, 42, 0.07);
+  --cab-lift: 0 8px 20px -8px rgba(124, 58, 237, 0.3), 0 1px 2px rgba(15, 23, 42, 0.05);
+  --cab-hover-fill: rgba(15, 23, 42, 0.06);
   --cab-img-ground: #f1f1f4;
-  --cab-home-line: #ddd6ff;
-  --cab-home-card: rgba(255, 255, 255, 0.92);
-  --cab-danger: var(--destructive);
-  --cab-danger-soft: color-mix(in srgb, var(--destructive) 8%, transparent);
-  --cab-danger-line: color-mix(in srgb, var(--destructive) 40%, transparent);
+  --cab-img-edge: rgba(15, 23, 42, 0.1);
+  --cab-rose: #e0315b;
+  --cab-amber: #d97706;
+  --cab-kind-mix: 9%;
+  --cab-kind-edge: 18%;
+  --cab-danger: var(--cab-rose);
+  --cab-danger-soft: color-mix(in srgb, var(--cab-rose) 8%, transparent);
+  --cab-danger-line: color-mix(in srgb, var(--cab-rose) 40%, transparent);
   --cab-ease: cubic-bezier(0.16, 1, 0.3, 1);
   container-type: inline-size;
   min-width: 0;
@@ -26,27 +35,33 @@
 
 .dark .cab {
   --cab-accent: #a78bfa;
+  --cab-accent-ink: #b9a3fc;
   --cab-thread: rgba(167, 139, 250, 0.36);
   --cab-wash: rgba(167, 139, 250, 0.1);
-  --cab-ink: #f8fafc;
+  --cab-ring-fill: rgba(167, 139, 250, 0.09);
+  --cab-ink: #eeedf9;
   --cab-ink-soft: #cbd5e1;
-  --cab-ink-mute: #94a3b8;
+  --cab-ink-mute: #8c8aab;
   --cab-seg: rgba(255, 255, 255, 0.06);
-  --cab-rm-bg: #2a2a2e;
+  --cab-surface: rgba(196, 181, 253, 0.06);
+  --cab-line: rgba(255, 255, 255, 0.1);
+  --cab-shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 4px 12px -6px rgba(0, 0, 0, 0.4);
+  --cab-lift: 0 10px 24px -10px rgba(139, 92, 246, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --cab-hover-fill: rgba(255, 255, 255, 0.08);
   --cab-img-ground: #222226;
-  --cab-home-line: rgba(167, 139, 250, 0.28);
-  --cab-home-card: rgba(15, 23, 42, 0.82);
-  --cab-danger-soft: color-mix(in srgb, var(--destructive) 10%, transparent);
-  --cab-danger-line: color-mix(in srgb, var(--destructive) 42%, transparent);
+  --cab-img-edge: rgba(255, 255, 255, 0.12);
+  --cab-rose: #fb7194;
+  --cab-amber: #f5b544;
+  --cab-kind-mix: 15%;
+  --cab-kind-edge: 22%;
+  --cab-danger-soft: color-mix(in srgb, var(--cab-rose) 9%, transparent);
+  --cab-danger-line: color-mix(in srgb, var(--cab-rose) 45%, transparent);
 }
 
-/* The conversation composer speaks the app's own tokens (its send button is
-   `--primary`); the home card keeps the workspace violet. */
+/* Both composers share the brand violet for progress, focus and the drop
+   slot; the conversation composer only takes its text colours from the app. */
 .cab[data-variant='chat'],
 .dark .cab[data-variant='chat'] {
-  --cab-accent: var(--primary);
-  --cab-thread: color-mix(in srgb, var(--primary) 32%, transparent);
-  --cab-wash: color-mix(in srgb, var(--primary) 8%, transparent);
   --cab-ink: var(--foreground);
   --cab-ink-mute: var(--muted-foreground);
 }
@@ -57,9 +72,9 @@
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
-  gap: 10px;
-  padding: 12px 12px 2px;
-  max-height: calc(52px * 2 + 10px + 12px + 20px);
+  gap: 8px;
+  padding: 12px 12px 4px;
+  max-height: calc(54px * 2 + 8px + 12px + 20px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -67,8 +82,9 @@
 
 /* ── Cards ── */
 .cab-card {
+  --cab-kind: #64748b;
   position: relative;
-  height: 52px;
+  height: 54px;
   flex: 0 0 auto;
   animation: cab-in 200ms var(--cab-ease) both;
 }
@@ -80,6 +96,53 @@
   }
 }
 
+/* A document's kind, in the colour people know the format by. */
+.cab-card[data-file-kind='pdf'] {
+  --cab-kind: #e5484d;
+}
+.cab-card[data-file-kind='slides'] {
+  --cab-kind: #ea6a12;
+}
+.cab-card[data-file-kind='document'] {
+  --cab-kind: #4f46e5;
+}
+.cab-card[data-file-kind='sheet'] {
+  --cab-kind: #059669;
+}
+.cab-card[data-file-kind='image'] {
+  --cab-kind: #0284c7;
+}
+.cab-card[data-file-kind='audio'] {
+  --cab-kind: #c026d3;
+}
+.cab-card[data-file-kind='video'] {
+  --cab-kind: #2563eb;
+}
+.dark .cab-card {
+  --cab-kind: #94a3b8;
+}
+.dark .cab-card[data-file-kind='pdf'] {
+  --cab-kind: #f87171;
+}
+.dark .cab-card[data-file-kind='slides'] {
+  --cab-kind: #fb923c;
+}
+.dark .cab-card[data-file-kind='document'] {
+  --cab-kind: #818cf8;
+}
+.dark .cab-card[data-file-kind='video'] {
+  --cab-kind: #60a5fa;
+}
+.dark .cab-card[data-file-kind='sheet'] {
+  --cab-kind: #34d399;
+}
+.dark .cab-card[data-file-kind='image'] {
+  --cab-kind: #38bdf8;
+}
+.dark .cab-card[data-file-kind='audio'] {
+  --cab-kind: #e879f9;
+}
+
 .cab-main {
   position: relative;
   display: flex;
@@ -88,32 +151,37 @@
   height: 100%;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--muted) 50%, transparent);
+  border: 1px solid var(--cab-line);
+  border-radius: 13px;
+  background: var(--cab-surface);
+  box-shadow: var(--cab-shadow);
   color: inherit;
   font: inherit;
   text-align: left;
   transition:
     border-color 0.15s,
-    box-shadow 700ms ease-out;
+    box-shadow 0.2s ease-out,
+    transform 0.2s var(--cab-ease);
 }
 
-.cab[data-variant='home'] .cab-main {
-  border-color: var(--cab-home-line);
-  background: color-mix(in srgb, var(--cab-home-line) 18%, var(--cab-home-card));
+/* Hover lifts the card a little. */
+.cab-card:hover .cab-main {
+  box-shadow: var(--cab-lift);
+  transform: translateY(-1px);
+}
+
+.cab-card:not([data-status='failed']):not([data-status='parse-failed']):hover .cab-main {
+  border-color: color-mix(in srgb, var(--cab-accent) 35%, var(--cab-line));
 }
 
 .cab-card[data-new='true'] .cab-main {
-  box-shadow: 0 0 0 2px var(--cab-thread);
+  box-shadow:
+    0 0 0 2px var(--cab-thread),
+    var(--cab-shadow);
 }
 
 button.cab-main {
   cursor: zoom-in;
-}
-
-button.cab-main:hover {
-  border-color: color-mix(in srgb, var(--cab-accent) 45%, var(--border));
 }
 
 button.cab-main:focus-visible,
@@ -123,9 +191,21 @@ button.cab-main:focus-visible,
   outline-offset: 2px;
 }
 
-/* Images: fixed height, width follows the picture (52–96px). */
+/* Images: 54px high, width follows the picture (54–96px), a hairline inside
+   so a light picture still has an edge against the composer. */
 .cab-card[data-kind='image'] .cab-main {
+  border: 0;
+  border-radius: 12px;
   background: var(--cab-img-ground);
+}
+
+.cab-card[data-kind='image'] .cab-main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--cab-img-edge);
+  border-radius: inherit;
+  pointer-events: none;
 }
 
 .cab-card[data-kind='image'] img {
@@ -135,23 +215,17 @@ button.cab-main:focus-visible,
   object-fit: cover;
 }
 
-.cab-strip-pct {
+.cab-scrim {
   position: absolute;
-  inset: auto 0 0 0;
-  display: flex;
-  height: 15px;
-  align-items: flex-end;
-  justify-content: flex-end;
-  padding: 0 4px 2px;
-  background: linear-gradient(to top, rgba(10, 12, 20, 0.62), rgba(10, 12, 20, 0));
-  color: #fff;
-  font-size: 9.5px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 12, 24, 0.42);
 }
 
 .cab-prog {
   position: absolute;
+  z-index: 1;
   left: 0;
   bottom: 0;
   height: 2px;
@@ -165,61 +239,121 @@ button.cab-main:focus-visible,
   transition: opacity 0.4s ease-out;
 }
 
-.cab-badge {
-  position: absolute;
-  left: 4px;
-  top: 4px;
-  display: none;
-  width: 16px;
-  height: 16px;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--cab-danger);
-  color: #fff;
-}
-
-/* Documents: kind icon + name + one status line, width follows content. */
+/* Documents: kind badge + name + one status line, width follows content. */
 .cab-card[data-kind='doc'] {
-  min-width: 132px;
-  max-width: min(220px, calc(100cqi - 24px));
+  min-width: 150px;
+  max-width: min(248px, calc(100cqi - 24px));
 }
 
 .cab-card[data-kind='doc'] .cab-main {
-  gap: 8px;
-  padding: 0 24px 0 9px;
+  gap: 10px;
+  padding: 0 10px 0 9px;
+}
+
+/* Only the name shares its line with the ×; the status line below runs on under it. */
+.cab-card[data-kind='doc'] .cab-nm {
+  padding-right: 20px;
+}
+
+.cab-card[data-kind='doc'] .cab-prog {
+  display: none;
 }
 
 /* Narrow composers (the chat column, phones): two documents fit on one row:
-   (strip width − 24px padding − 10px gap − 6px scrollbar) / 2. */
+   (strip width − 24px padding − 8px gap − 6px scrollbar) / 2. */
 @container (max-width: 400px) {
   .cab-card[data-kind='doc'] {
-    min-width: 104px;
-    max-width: calc((100cqi - 40px) / 2);
+    min-width: 112px;
+    max-width: calc((100cqi - 38px) / 2);
   }
   .cab-card[data-kind='doc'] .cab-main {
-    padding-right: 14px;
+    gap: 8px;
+    padding: 0 6px 0 8px;
+  }
+  .cab-card[data-kind='doc'] .cab-nm {
+    padding-right: 16px;
   }
 }
 
-.cab-kico {
+.cab-file {
+  position: relative;
+  display: grid;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--cab-kind) var(--cab-kind-edge), transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--cab-kind) var(--cab-kind-mix), transparent);
+  color: var(--cab-kind);
+}
+
+.cab-file-ico {
+  width: 17px;
+  height: 17px;
+}
+
+/* Uploading: a ring in place of the badge, nothing behind it. */
+.cab-ring {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+}
+
+.cab-ring-svg {
+  display: block;
+  transform: rotate(-90deg);
+}
+
+.cab-ring circle {
+  fill: none;
+}
+
+/* A document's ring sits on a faint violet disc, like the badge it replaces. */
+.cab-ring-svg .cab-ring-track {
+  fill: var(--cab-ring-fill);
+}
+
+.cab-ring-track {
+  stroke: var(--cab-wash);
+}
+
+.cab-ring-value {
+  stroke: var(--cab-accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s ease-out;
+}
+
+.cab-ring-ico {
+  position: absolute;
+  width: 15px;
+  height: 15px;
+  color: var(--cab-accent);
+}
+
+.cab-card[data-kind='image'] .cab-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.3);
+}
+
+.cab-card[data-kind='image'] .cab-ring-value {
+  stroke: #ffffff;
 }
 
 .cab-txt {
   display: grid;
   min-width: 0;
-  gap: 1px;
+  gap: 2px;
 }
 
 .cab-nm {
   display: flex;
   min-width: 0;
   color: var(--cab-ink);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 17px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 18px;
 }
 
 .cab-nm-base {
@@ -249,84 +383,399 @@ button.cab-main:focus-visible,
   text-overflow: ellipsis;
 }
 
-.cab-dot {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--cab-accent);
-  animation: cab-breathe 1.4s ease-in-out infinite;
+.cab-pct {
+  color: var(--cab-accent-ink);
+  font-weight: 600;
 }
 
-@keyframes cab-breathe {
-  50% {
-    opacity: 0.25;
+.cab-meta-ico {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+}
+
+/* Parsing: a small spinner and quiet text with a slow shimmer; still sendable. */
+.cab-spin {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--cab-wash);
+  border-top-color: var(--cab-accent);
+  border-radius: 50%;
+  animation: cab-spin 0.9s linear infinite;
+}
+
+@keyframes cab-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
+.cab-card[data-status='parsing'] .cab-meta > span:last-child {
+  background: linear-gradient(
+      90deg,
+      var(--cab-ink-mute) 0%,
+      var(--cab-ink-mute) 40%,
+      color-mix(in srgb, var(--cab-ink-mute) 40%, transparent) 50%,
+      var(--cab-ink-mute) 60%,
+      var(--cab-ink-mute) 100%
+    )
+    0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: cab-shimmer 2.4s linear infinite;
+}
+
+@keyframes cab-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* Upload failed (holds the send): rose edge, tinted fill, a ! on the badge. */
 .cab-card[data-status='failed'] .cab-main {
   border-color: var(--cab-danger-line);
-  background: var(--cab-danger-soft);
+  background: linear-gradient(var(--cab-danger-soft), var(--cab-danger-soft)), var(--cab-surface);
 }
 
-.cab-card[data-status='failed'][data-kind='image'] img {
-  filter: saturate(0.3);
-  opacity: 0.6;
+.cab-card[data-status='failed']:hover .cab-main,
+.cab-card[data-status='failed'] .cab-main[data-state='open'] {
+  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--cab-rose) 55%, transparent);
 }
 
-.cab-card[data-status='failed'][data-kind='image'] .cab-badge {
-  display: grid;
+.cab-card[data-status='failed'] .cab-meta {
+  color: var(--cab-rose);
+  font-weight: 600;
 }
 
-.cab-card[data-status='failed'] .cab-meta,
-.cab-card[data-status='failed'] .cab-kico {
-  color: var(--cab-danger);
-}
-
-/* Remove: always visible, outside the preview target; a full 24×24 hit area
-   that never reaches a neighbour (the gap is 10px). */
-.cab-rm {
+.cab-alert {
   position: absolute;
-  z-index: 2;
-  top: -5px;
   right: -5px;
+  bottom: -5px;
   display: grid;
   width: 16px;
   height: 16px;
+  place-items: center;
+  border: 2px solid var(--cab-surface-solid, #ffffff);
+  border-radius: 50%;
+  background: var(--cab-rose);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.dark .cab-alert {
+  --cab-surface-solid: #1c2033;
+}
+
+.cab-alert[data-size='lg'] {
+  position: static;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  font-size: 13px;
+}
+
+.cab-card[data-status='failed'][data-kind='image'] .cab-main::after {
+  border-color: var(--cab-danger-line);
+}
+
+.cab-card[data-status='failed'][data-kind='image'] img {
+  filter: grayscale(1);
+  opacity: 0.75;
+}
+
+.cab-card[data-status='failed'][data-kind='image'] .cab-scrim {
+  background: rgba(120, 120, 135, 0.35);
+}
+
+/* Parse failed (the file still goes): a lighter amber hairline, nothing more. */
+.cab-card[data-status='parse-failed'] .cab-main {
+  border-color: color-mix(in srgb, var(--cab-amber) 45%, transparent);
+}
+
+.cab-card[data-status='parse-failed'][data-kind='image'] .cab-main::after {
+  border-color: color-mix(in srgb, var(--cab-amber) 55%, transparent);
+}
+
+.cab-card[data-status='parse-failed'] .cab-meta {
+  color: var(--cab-amber);
+  font-weight: 600;
+}
+
+.cab-card[data-status='failed'] button.cab-main,
+.cab-card[data-status='parse-failed'] button.cab-main {
+  cursor: pointer;
+}
+
+/* Remove: one × inside the top-right corner, a full 24×24 hit area inside
+   the card. Documents: quiet until hovered. Images: a small frosted disc. */
+.cab-rm {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  width: 20px;
+  height: 20px;
   padding: 0;
   place-items: center;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 50%;
-  background: var(--cab-rm-bg);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14);
-  color: var(--cab-ink-soft);
+  background: transparent;
+  color: var(--cab-ink-mute);
   cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.cab-rm svg {
+  width: 12px;
+  height: 12px;
 }
 
 .cab-rm::after {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: -2px;
 }
 
 .cab-rm:hover {
-  border-color: var(--cab-danger-line);
-  color: var(--cab-danger);
+  background: var(--cab-hover-fill);
+  color: var(--cab-ink);
 }
 
-@media (pointer: coarse) {
-  .cab-rm {
-    top: -6px;
-    right: -6px;
-    width: 20px;
-    height: 20px;
-  }
-  .cab-rm::after {
-    inset: -2px;
+.cab-card[data-kind='image'] .cab-rm {
+  width: 16px;
+  height: 16px;
+  background: rgba(24, 24, 32, 0.52);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
+  backdrop-filter: blur(6px) saturate(140%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.cab-card[data-kind='image'] .cab-rm svg {
+  width: 10px;
+  height: 10px;
+}
+
+.cab-card[data-kind='image'] .cab-rm::after {
+  inset: -4px;
+}
+
+.cab-card[data-kind='image'] .cab-rm:hover {
+  background: rgba(24, 24, 32, 0.72);
+}
+
+/* The drop slot: where the files being dragged will go, after the last card. */
+.cab-slot {
+  display: inline-flex;
+  height: 54px;
+  min-width: 150px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 18px;
+  border: 1.5px dashed color-mix(in srgb, var(--cab-accent) 50%, transparent);
+  border-radius: 13px;
+  background: var(--cab-wash);
+  color: var(--cab-accent-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: cab-in 160ms var(--cab-ease) both;
+}
+
+.cab-slot svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ── A failed card's popover: one row, an arrow to the card ── */
+.cab-pop {
+  --cab-pop-bg: #ffffff;
+  --cab-pop-line: rgba(15, 23, 42, 0.09);
+  --cab-pop-ink: #1e293b;
+  --cab-pop-sep: rgba(15, 23, 42, 0.12);
+  --cab-pop-tone: #e0315b;
+  --cab-pop-act-bg: #17172b;
+  --cab-pop-act-ink: #ffffff;
+  --cab-pop-act-hover: #2a2a45;
+  z-index: 50;
+  display: flex;
+  min-height: 36px;
+  max-width: min(440px, calc(100vw - 24px));
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 11px;
+  border: 1px solid var(--cab-pop-line);
+  border-radius: 11px;
+  background: var(--cab-pop-bg);
+  box-shadow:
+    0 10px 28px -10px rgba(15, 23, 42, 0.22),
+    0 2px 6px -2px rgba(15, 23, 42, 0.08);
+  color: var(--cab-pop-ink);
+  font-size: 13px;
+  line-height: 18px;
+  outline: none;
+  animation: cab-pop-in 140ms var(--cab-ease, ease-out);
+}
+
+.cab-pop[data-tone='warn'] {
+  --cab-pop-tone: #d97706;
+  --cab-pop-act-bg: #fdefd8;
+  --cab-pop-act-ink: #b45309;
+  --cab-pop-act-hover: #fbe3bd;
+}
+
+.dark .cab-pop {
+  --cab-pop-bg: #24233f;
+  --cab-pop-line: rgba(255, 255, 255, 0.12);
+  --cab-pop-ink: #e5e7f0;
+  --cab-pop-sep: rgba(255, 255, 255, 0.14);
+  --cab-pop-tone: #fb7194;
+  --cab-pop-act-bg: #ffffff;
+  --cab-pop-act-ink: #111827;
+  --cab-pop-act-hover: #e8e8f0;
+  box-shadow:
+    0 14px 32px -12px rgba(0, 0, 0, 0.6),
+    0 2px 6px -2px rgba(0, 0, 0, 0.4);
+}
+
+.dark .cab-pop[data-tone='warn'] {
+  --cab-pop-tone: #f5b544;
+  --cab-pop-act-bg: rgba(245, 181, 68, 0.16);
+  --cab-pop-act-ink: #f5b544;
+  --cab-pop-act-hover: rgba(245, 181, 68, 0.24);
+}
+
+@keyframes cab-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
   }
 }
 
-/* ── Send summary, attachment count and cap notices ── */
+.cab-pop-ico {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--cab-pop-tone);
+}
+
+.cab-pop-msg {
+  min-width: 0;
+  padding: 4px 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Too long for one line (see PopoverLine): the brief wording shows, the full
+   reason stays for screen readers. */
+.cab-pop-msg:not([data-fit]) .cab-pop-brief {
+  display: none;
+}
+
+.cab-pop-msg[data-fit] .cab-pop-full:not(:only-child) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Brief still too wide (a 320–360px phone, a long translation): compact type
+   and spacing, and the pill keeps its label but drops its icon. */
+.cab-pop[data-fit='tight'],
+.cab-pop[data-fit='wrap'] {
+  gap: 6px;
+  padding-left: 9px;
+  font-size: 12px;
+}
+
+.cab-pop[data-fit='tight'] .cab-pop-sep,
+.cab-pop[data-fit='wrap'] .cab-pop-sep {
+  margin: 0;
+}
+
+.cab-pop[data-fit='tight'] .cab-pop-act,
+.cab-pop[data-fit='wrap'] .cab-pop-act {
+  padding: 0 10px;
+}
+
+.cab-pop[data-fit='tight'] .cab-pop-act svg,
+.cab-pop[data-fit='wrap'] .cab-pop-act svg {
+  display: none;
+}
+
+/* Last resort: wrap rather than cut words off. */
+.cab-pop-msg[data-fit='wrap'] {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.cab-pop-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  margin: 0 1px;
+  background: var(--cab-pop-sep);
+}
+
+.cab-pop-act {
+  display: inline-flex;
+  flex: 0 0 auto;
+  min-height: 26px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--cab-pop-act-bg);
+  color: var(--cab-pop-act-ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cab-pop-act svg {
+  width: 13px;
+  height: 13px;
+}
+
+.cab-pop-act:hover {
+  background: var(--cab-pop-act-hover);
+}
+
+.cab-pop-act:focus-visible {
+  outline: 2px solid var(--cab-pop-tone);
+  outline-offset: 2px;
+}
+
+/* The arrow: a square turned on its point, sharing the popover's edge. */
+.cab-pop-arrow {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-right: 1px solid var(--cab-pop-line);
+  border-bottom: 1px solid var(--cab-pop-line);
+  border-bottom-right-radius: 2px;
+  background: var(--cab-pop-bg);
+  transform: translateY(-6px) rotate(45deg);
+}
+
+/* ── Attachment count and cap notices ── */
 .cab-notes {
   display: grid;
   gap: 4px;
@@ -405,13 +854,15 @@ button.cab-main:focus-visible,
   background: var(--cab-wash);
 }
 
-/* ── Drag over the composer: nothing moves. Outline + wash on the frame, a
-   floating label on its top edge. The frame's own border, shadow and
+/* ── Drag over the composer: the cards keep their layout. Outline + wash on the frame,
+   a floating label on its top edge, and the drop slot (`.cab-slot`) after the
+   last card. The frame's own border, shadow and
    background come from `.ws-root .ws-composer` (and its :focus-within) and
    from the chat box's utilities; `!important` is what lets this transient
    state win over all of them without restating each selector. ── */
 [data-attach-dragging='true'] {
   --cab-accent: #7c3aed;
+  --cab-accent-ink: #6d28d9;
   --cab-wash: rgba(124, 58, 237, 0.08);
   border-color: var(--cab-accent) !important;
   box-shadow:
@@ -426,6 +877,7 @@ button.cab-main:focus-visible,
 
 .dark [data-attach-dragging='true'] {
   --cab-accent: #a78bfa;
+  --cab-accent-ink: #b9a3fc;
   --cab-wash: rgba(167, 139, 250, 0.1);
   --cab-drop-ground: rgba(15, 23, 42, 0.82);
 }
@@ -445,18 +897,25 @@ button.cab-main:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 11px;
+  padding: 5px 13px;
   border-radius: 999px;
-  background: #7c3aed;
-  box-shadow: 0 4px 14px -4px rgba(124, 58, 237, 0.5);
+  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  box-shadow: 0 6px 16px -6px rgba(124, 58, 237, 0.6);
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.55;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
   pointer-events: none;
   transform: translate(-50%, -50%);
   white-space: nowrap;
   animation: cab-pop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Dark: a light violet pill with dark text, so it reads against the glow. */
+.dark .cab-drop-label {
+  background: linear-gradient(135deg, #b39dfb, #9d7cf8);
+  box-shadow: 0 6px 18px -6px rgba(139, 92, 246, 0.55);
+  color: #120e26;
 }
 
 @keyframes cab-pop {
@@ -636,43 +1095,27 @@ button.cab-main:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   .cab-card,
+  .cab-slot,
   .cab-drop-label,
-  .cab-dot {
+  .cab-pop,
+  .cab-spin,
+  .cab-card[data-status='parsing'] .cab-meta > span:last-child {
     animation: none;
   }
   .cab-main,
-  .cab-prog {
+  .cab-prog,
+  .cab-ring-value {
     transition: none;
+  }
+  .cab-card:hover .cab-main {
+    transform: none;
+  }
+  .cab-card[data-status='parsing'] .cab-meta > span:last-child {
+    background: none;
+    color: var(--cab-ink-mute);
   }
 }
 
 .cab [hidden] {
   display: none !important;
-}
-
-/* Failure details open on the card; retry stays reachable without opening them. */
-.cab-card[data-status='failed'] button.cab-main {
-  cursor: pointer;
-}
-.cab-card:has(.cab-retry)[data-kind='doc'] .cab-main {
-  padding-right: 34px;
-}
-.cab-retry {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--cab-danger-line);
-  border-radius: 6px;
-  background: var(--cab-rm-bg);
-  color: var(--cab-danger);
-  cursor: pointer;
-}
-.cab-retry:focus-visible {
-  outline: 2px solid var(--cab-accent);
-  outline-offset: 2px;
 }

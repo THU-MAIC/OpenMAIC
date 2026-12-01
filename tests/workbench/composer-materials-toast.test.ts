@@ -359,7 +359,7 @@ describe('composer material progress and recovery', () => {
     await mounted.act(async () => mounted.sink.current?.addFiles([pdfFile()]));
     await until(mounted.act, () => expect(inState(mounted.sink, 'failed')).toHaveLength(1));
     const failed = inState(mounted.sink, 'failed')[0]!;
-    expect(failed).toMatchObject({ reason: '上传失败' });
+    expect(failed).toMatchObject({ reason: '上传中断' });
     expect(mounted.sink.current?.attachments[0]).toMatchObject({ retryable: true });
 
     await mounted.act(async () => mounted.sink.current?.retryFailed(failed.id));

@@ -58,7 +58,12 @@ describe('the drop highlight', () => {
     const [showChild, setShowChild] = useState(true);
     return createElement(
       'div',
-      { 'data-testid': 'root', 'data-dragging': String(drop.dragging), ...drop.handlers },
+      {
+        'data-testid': 'root',
+        'data-dragging': String(drop.dragging),
+        'data-count': String(drop.fileCount),
+        ...drop.handlers,
+      },
       showChild
         ? createElement('span', { 'data-testid': 'child', onClick: () => setShowChild(false) })
         : null,
@@ -102,6 +107,27 @@ describe('the drop highlight', () => {
     await fire('dragover', 'other');
     await fire('dragleave', 'other');
     expect(dragging()).toBe('false');
+  });
+
+  it('counts the files over it for the drop slot, only while lit', async () => {
+    await render(createElement(Target));
+    const count = () => container.querySelector('[data-testid="root"]')!.getAttribute('data-count');
+    expect(count()).toBe('null');
+    const event = new Event('dragenter', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: ['Files'],
+        files: [],
+        items: [{ kind: 'file' }, { kind: 'file' }, { kind: 'string' }],
+        dropEffect: 'none',
+      },
+    });
+    await act(async () => {
+      container.querySelector('[data-testid="root"]')!.dispatchEvent(event);
+    });
+    expect(count()).toBe('2');
+    await fire('dragleave', 'root');
+    expect(count()).toBe('null');
   });
 
   it('goes when the drag is cancelled, and a drop hands the files over', async () => {

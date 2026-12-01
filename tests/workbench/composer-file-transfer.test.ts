@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  composerDragFileCount,
   composerFilesFromClipboard,
   composerFilesFromDrop,
   composerTransferHasFiles,
@@ -76,5 +77,12 @@ describe('drop: files from a drag', () => {
   it('knows a drag carries files from its types alone (dragenter/dragover)', () => {
     expect(composerTransferHasFiles({ files: [], types: ['Files'] })).toBe(true);
     expect(composerTransferHasFiles({ files: [], types: ['text/plain'] })).toBe(false);
+  });
+
+  it('counts the files a drag carries for the drop slot, 0 when the browser does not say', () => {
+    const pdf = file('a.pdf', 'application/pdf');
+    const items = [item(pdf), item(pdf), item(null, { kind: 'string' })];
+    expect(composerDragFileCount({ files: [], items })).toBe(2);
+    expect(composerDragFileCount({ files: [], types: ['Files'] })).toBe(0);
   });
 });

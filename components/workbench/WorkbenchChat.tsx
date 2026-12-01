@@ -1438,6 +1438,7 @@ export function WorkbenchChat({
                   variant="chat"
                   materials={materials}
                   hidden={mentionedMaterial}
+                  dropping={drop.fileCount}
                   onFocusInput={() => composerRef.current?.focus()}
                 />
                 {elementRefs.length > 0 ? (

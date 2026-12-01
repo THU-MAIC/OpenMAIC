@@ -153,6 +153,20 @@ const until = (check: () => void) =>
 const query = (container: HTMLElement, testId: string) =>
   container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 
+/** A failed card's popover (portalled to the page), opened as a click or Enter would. */
+async function openFailure(container: HTMLElement) {
+  const trigger = query(container, 'workbench-attachment')!.querySelector<HTMLElement>(
+    '.cab-main',
+  )!;
+  // Enter on the focused card: a click with no pointer (detail 0).
+  await act(async () => {
+    trigger.focus();
+    trigger.click();
+  });
+  await until(() => expect(query(document.body, 'workbench-attachment-reason')).not.toBeNull());
+  return query(document.body, 'workbench-attachment-reason')!;
+}
+
 /** A paste of files, as the editor receives it. */
 async function paste(container: HTMLElement, files: File[]) {
   const event = new Event('paste', { bubbles: true, cancelable: true });
@@ -191,24 +205,34 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await paste(container, [new File(['png'], '', { type: 'image/png' })]);
 
     await until(() =>
-      expect(query(container, 'workbench-attachment')?.textContent).toContain(
-        'workbench.material.uploadFailedShort',
-      ),
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
+    );
+    // The card names its state; the reason is its description and its popover's line.
+    const card = query(container, 'workbench-attachment-preview')!;
+    expect(card.getAttribute('aria-label')).toContain('workbench.material.uploadFailedShort');
+    expect(document.getElementById(card.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'workbench.material.uploadInterrupted',
     );
     expect(query(container, 'workbench-attachment-failure')).toBeNull();
-    // Retry belongs to the card, and the failure is still read out.
-    expect(
-      query(container, 'workbench-attachment')?.contains(
-        query(container, 'workbench-attachment-retry'),
-      ),
-    ).toBe(true);
-    expect(query(container, 'workbench-attachment-retry')).not.toBeNull();
+    // Retry is not on the card: it is in the card's popover, with the reason.
+    expect(query(document.body, 'workbench-attachment-retry')).toBeNull();
     expect(toastError).not.toHaveBeenCalled();
     await until(() =>
       expect(container.querySelector('.cab [aria-live]')?.textContent).toContain(
-        'workbench.material.uploadFailedShort',
+        'workbench.material.uploadInterrupted',
       ),
     );
+    const reason = await openFailure(container);
+    expect(reason.textContent).toContain('workbench.material.uploadInterrupted');
+    expect(reason.querySelector('[data-testid="workbench-attachment-retry"]')).not.toBeNull();
+    // Escape, where the keyboard is: Enter on the card took it into the popover.
+    await until(() => expect(reason.contains(document.activeElement)).toBe(true));
+    await act(async () => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    await until(() => expect(query(document.body, 'workbench-attachment-reason')).toBeNull());
 
     const send = sendButton(container, mode);
     expect(send.getAttribute('aria-disabled')).toBe('true');
@@ -226,7 +250,7 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await until(() => expect(sends).toHaveLength(1));
   });
 
-  it('retries an upload directly on its card without losing the draft', async () => {
+  it("retries an upload from its card's popover without losing the draft", async () => {
     const container = await mount(mode);
     await act(async () => setComposerText(input(container), 'keep this draft'));
     await paste(container, [new File(['pdf'], 'retry.pdf', { type: 'application/pdf' })]);
@@ -234,13 +258,114 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
       expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
     );
     uploadAnswer = async () => staged('mat_retry', 'retry.pdf', 'application/pdf');
-    await act(async () => query(container, 'workbench-attachment-retry')!.click());
+    const reason = await openFailure(container);
+    await act(async () =>
+      reason.querySelector<HTMLElement>('[data-testid="workbench-attachment-retry"]')!.click(),
+    );
     await until(() =>
       expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('ready'),
     );
-    expect(query(container, 'workbench-attachment-retry')).toBeNull();
+    expect(query(document.body, 'workbench-attachment-retry')).toBeNull();
+    expect(query(document.body, 'workbench-attachment-reason')).toBeNull();
+    // The keyboard stays on the card: its × takes the focus the popover had.
+    await until(() =>
+      expect(document.activeElement).toBe(query(container, 'workbench-attachment-remove')),
+    );
     expect(query(container, 'workbench-attachment-failure')).toBeNull();
     expect(composerText(input(container))).toBe('keep this draft');
+  });
+
+  it('says a refusal too long for one line in brief, keeping the full reason for screen readers', async () => {
+    uploadAnswer = async () =>
+      Response.json({ error: 'too big', maxBytes: 50 * 1024 * 1024 }, { status: 413 });
+    // jsdom has no layout: the full sentence overflows its line, the brief form fits.
+    const line = (el: HTMLElement) => el.classList.contains('cab-pop-msg');
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (!line(this)) return 0;
+        return this.dataset.fit ? 150 : 400;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return line(this) ? 200 : 0;
+      },
+    });
+    try {
+      const container = await mount(mode);
+      await paste(container, [new File(['pdf'], 'huge.pdf', { type: 'application/pdf' })]);
+      await until(() =>
+        expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe(
+          'failed',
+        ),
+      );
+      const reason = await openFailure(container);
+      const msg = reason.querySelector<HTMLElement>('.cab-pop-msg')!;
+      expect(msg.dataset.fit).toBe('brief');
+      expect(msg.querySelector('.cab-pop-brief')?.textContent).toBe(
+        'workbench.material.briefTooLargeWithLimit',
+      );
+      expect(msg.querySelector('.cab-pop-brief')?.getAttribute('aria-hidden')).toBe('true');
+      // The full reason is still in the popover (visually hidden) and on the card.
+      expect(msg.querySelector('.cab-pop-full')?.textContent).toBe(
+        'workbench.material.fileTooLargeWithLimit',
+      );
+      const card = query(container, 'workbench-attachment')!.querySelector<HTMLElement>(
+        '[aria-describedby]',
+      )!;
+      expect(document.getElementById(card.getAttribute('aria-describedby')!)?.textContent).toBe(
+        'workbench.material.fileTooLargeWithLimit',
+      );
+      // A refusal cannot be retried.
+      expect(reason.querySelector('[data-testid="workbench-attachment-retry"]')).toBeNull();
+    } finally {
+      delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
+  });
+
+  it('goes compact before it would wrap when even the brief wording is too wide', async () => {
+    uploadAnswer = async () =>
+      Response.json({ error: 'too big', maxBytes: 50 * 1024 * 1024 }, { status: 413 });
+    // Full and brief both overflow; the compact level fits.
+    const line = (el: HTMLElement) => el.classList.contains('cab-pop-msg');
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (!line(this)) return 0;
+        return this.dataset.fit === 'tight' ? 150 : 400;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return line(this) ? 200 : 0;
+      },
+    });
+    try {
+      const container = await mount(mode);
+      await paste(container, [new File(['pdf'], 'huge.pdf', { type: 'application/pdf' })]);
+      await until(() =>
+        expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe(
+          'failed',
+        ),
+      );
+      const reason = await openFailure(container);
+      // The level is on the popover too, which is what the compact styles key on.
+      expect(reason.dataset.fit).toBe('tight');
+      expect(reason.querySelector<HTMLElement>('.cab-pop-msg')!.dataset.fit).toBe('tight');
+      expect(reason.querySelector('.cab-pop-brief')?.textContent).toBe(
+        'workbench.material.briefTooLargeWithLimit',
+      );
+      expect(reason.querySelector('.cab-pop-full')?.textContent).toBe(
+        'workbench.material.fileTooLargeWithLimit',
+      );
+    } finally {
+      delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+      delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+    }
   });
 
   it('keeps parse failure on the card and allows sending', async () => {
@@ -259,9 +384,14 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await act(async () => setComposerText(input(container), 'explain this'));
     await paste(container, [new File(['pdf'], 'parse.pdf', { type: 'application/pdf' })]);
     await until(() =>
-      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe(
+        'parse-failed',
+      ),
     );
-    expect(query(container, 'workbench-attachment-retry')).not.toBeNull();
+    const reason = await openFailure(container);
+    expect(reason.getAttribute('data-tone')).toBe('warn');
+    expect(reason.textContent).toContain('workbench.material.parseFailedSendable');
+    expect(reason.querySelector('[data-testid="workbench-attachment-retry"]')).not.toBeNull();
     expect(query(container, 'workbench-attachment-failure')).toBeNull();
     expect(query(container, 'workbench-attachment-notes')?.hidden).toBe(true);
     expect(sendButton(container, mode).getAttribute('aria-disabled')).toBeNull();
