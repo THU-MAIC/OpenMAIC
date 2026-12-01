@@ -239,7 +239,6 @@ function SentImages({
           <img
             alt=""
             src={src}
-            decoding="async"
             draggable={false}
             onLoad={(event) => {
               const img = event.currentTarget;

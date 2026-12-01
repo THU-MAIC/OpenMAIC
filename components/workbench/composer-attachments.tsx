@@ -240,7 +240,13 @@ export function ComposerAttachments({
   useEffect(() => {
     const fresh = [...failureText.keys()].filter((id) => !announcedFailures.current.has(id));
     announcedFailures.current = new Set(failureText.keys());
-    if (fresh.length) setSpoken(fresh.map((id) => failureText.get(id)).join('. '));
+    if (!fresh.length) return;
+    // Cleared first, so the same sentence again (a retry that fails the same
+    // way) is still a change for the screen reader.
+    setSpoken('');
+    const text = fresh.map((id) => failureText.get(id)).join('. ');
+    const speak = setTimeout(() => setSpoken(text), 40);
+    return () => clearTimeout(speak);
     // Once per change in which files have failed; the text is read as it is then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [failureKey]);

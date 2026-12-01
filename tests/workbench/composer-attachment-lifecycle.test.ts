@@ -243,6 +243,7 @@ describe('the image preview', () => {
     await until(() =>
       expect(document.querySelector('[data-testid="workbench-image-preview"]')).toBeNull(),
     );
-    expect(document.activeElement).toBe(opener);
+    // Radix hands focus back on the next tick.
+    await until(() => expect(document.activeElement).toBe(opener));
   });
 });
