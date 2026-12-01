@@ -829,6 +829,54 @@ describe('generation and deck tools', () => {
     ]);
   });
 
+  it.each([
+    [0, 1],
+    [1, 2],
+    [2, 5],
+  ])(
+    'regenerates the listed page while preserving stored orders %i and %i',
+    async (first, second) => {
+      for (const page of [1, 2]) {
+        const current = state(document([slide('a', first, 'A'), slide('b', second, 'B')]));
+        const before = structuredClone(current.get()!.scenes);
+        const toolDeps = deps(current.store, {
+          aiCall: vi.fn(async () => '<!doctype html><html><body>Updated</body></html>'),
+          generateActions: vi.fn(async () => []),
+        });
+        const tools = buildGenerationTools(toolDeps);
+        const listed = await find(tools, 'list_scenes').execute('list', {
+          stageId: 'stage-test',
+        } as never);
+        const listedPage = (listed.details as { pages: Array<{ id: string; order: number }> })
+          .pages[page - 1];
+        const response = await find(tools, 'generate_scene').execute('regenerate', {
+          stageId: 'stage-test',
+          order: listedPage.order,
+          title: 'Updated',
+          type: 'interactive',
+          brief: 'Show updated content',
+        } as never);
+
+        expect(response).not.toHaveProperty('isError');
+        expect(current.get()!.scenes).toHaveLength(2);
+        expect(current.get()!.scenes[page - 1]).toMatchObject({
+          id: listedPage.id,
+          order: page === 1 ? first : second,
+          title: 'Updated',
+        });
+        expect(current.get()!.scenes[2 - page]).toEqual(before[2 - page]);
+        expect(response.details).toMatchObject({ sceneId: listedPage.id, order: page });
+        expect(toolDeps.onCheckpoint).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sceneId: listedPage.id,
+            order: page,
+            detail: `page ${page} persisted`,
+          }),
+        );
+      }
+    },
+  );
+
   it('picks pages by 1-based page number on an imported course, whose orders start at 0', async () => {
     const imported = () => document([slide('a', 0, 'A'), slide('b', 1, 'B')]);
 

@@ -297,7 +297,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     name: 'generate_scene',
     label: 'Generate page',
     description:
-      'Generate and durably persist one page from an explicit title, type, and brief. Reusing an order replaces that page. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide, design says how it looks (style and layout) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
+      'Generate and durably persist one page from an explicit title, type, and brief. For an existing page, order is its 1-based page number as reported by list_scenes; regenerating it preserves its stored position. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide, design says how it looks (style and layout) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
     parameters: SceneParams,
     async execute(_callId, params, signal) {
       if (!Number.isInteger(params.order) || params.order < 1) {
@@ -311,7 +311,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       }
       const doc = await deps.store.loadDocument(params.stageId);
       if (!doc) return result('No course document yet. Call create_stage first.', {}, true);
-      const existing = doc.scenes.find((scene) => scene.order === params.order);
+      const existing = sceneAtPage(doc.scenes, params.order);
       const title = params.title.trim();
       const brief = params.brief.trim();
       if (!title || !brief) {
@@ -384,7 +384,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       }
       const outline: SceneOutline = {
         id: existing?.outlineId ?? `p${params.order}`,
-        order: params.order,
+        order: existing?.order ?? params.order,
         title,
         type: params.type,
         description: brief,
@@ -541,12 +541,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         tool: 'generate_scene',
         stageId: params.stageId,
         sceneId: scene.id,
-        order: scene.order,
+        order: params.order,
         title: scene.title,
         sceneType: scene.type,
         skill: skill?.id,
         ...(skillViolations.length ? { skillViolations } : {}),
-        detail: `page ${scene.order} persisted`,
+        detail: `page ${params.order} persisted`,
       });
       const runtimeFeedback = await interactiveRuntimeFeedback(
         deps.checkInteractiveRuntime,
@@ -555,7 +555,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         signal ?? deps.abortSignal,
       );
       return result(
-        `Page ${scene.order} "${scene.title}" persisted.${
+        `Page ${params.order} "${scene.title}" persisted.${
           skillViolations.length
             ? ` SKILL CONSTRAINT CHECK against "${skill?.id}": ${skillViolations.join('; ')}.`
             : ''
@@ -566,7 +566,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         }${runtimeFeedback}`,
         {
           sceneId: scene.id,
-          order: scene.order,
+          order: params.order,
           type: scene.type,
           actionCount: actions.length,
           skill: skill?.id,
