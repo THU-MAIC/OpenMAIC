@@ -21,14 +21,18 @@
  *   - For Image: Add to ImageProviderId below
  *   - For Video: Add to VideoProviderId below
  *
- * Step 2: Add provider configuration to constants.ts
+ * Step 2: Add the provider's catalog entry
  *   - Define provider metadata (name, icon, aspect ratios, styles, etc.)
- *   - Add to IMAGE_PROVIDERS or VIDEO_PROVIDERS registry
+ *   - Add to IMAGE_PROVIDERS (image-providers.ts) or VIDEO_PROVIDERS
+ *     (video-providers.ts). These catalogs are browser-safe: plain data only,
+ *     never an adapter import.
  *
- * Step 3: Implement provider logic in image-providers.ts or video-providers.ts
- *   - Add case to generateImage() or generateVideo() switch statement
- *   - Implement API call logic for the new provider
+ * Step 3: Implement the adapter and register it on the server
+ *   - Implement the API calls in lib/media/adapters/<provider>-adapter.ts
  *   - For async task-based providers, use runPolledTask from lib/media/polled-task.ts
+ *   - Add an entry pairing the catalog entry with the adapter to
+ *     IMAGE_REGISTRY (lib/server/media/image-registry.ts) or VIDEO_REGISTRY
+ *     (lib/server/media/video-registry.ts)
  *
  * Step 4: Add i18n translations
  *   - Add provider name translations in lib/i18n.ts
@@ -41,7 +45,7 @@
  * Example: Adding DALL-E Image Provider
  * =======================================
  * 1. Add 'dall-e' to ImageProviderId union type
- * 2. In constants.ts:
+ * 2. In image-providers.ts:
  *    IMAGE_PROVIDERS['dall-e'] = {
  *      id: 'dall-e',
  *      name: 'DALL-E',
@@ -52,9 +56,11 @@
  *      supportedStyles: ['natural', 'vivid'],
  *      maxResolution: { width: 1024, height: 1024 }
  *    }
- * 3. In image-providers.ts:
- *    case 'dall-e':
- *      return await generateDallEImage(config, options);
+ * 3. In lib/server/media/image-registry.ts:
+ *    'dall-e': {
+ *      catalog: IMAGE_PROVIDERS['dall-e'],
+ *      adapter: { generate: generateWithDallE, testConnectivity: testDallEConnectivity },
+ *    },
  * 4. In i18n.ts:
  *    providerDallEImage: 'DALL-E' / 'DALL-E 图像生成'
  */
@@ -67,7 +73,7 @@
  * Image Provider IDs
  *
  * Add new image providers here as union members.
- * Keep in sync with IMAGE_PROVIDERS registry in constants.ts
+ * Keep in sync with IMAGE_PROVIDERS (image-providers.ts) and IMAGE_REGISTRY.
  */
 export type ImageProviderId =
   | 'seedream'
@@ -210,7 +216,7 @@ export interface ImageGenerationResult {
  * Video Provider IDs
  *
  * Add new video providers here as union members.
- * Keep in sync with VIDEO_PROVIDERS registry in constants.ts
+ * Keep in sync with VIDEO_PROVIDERS (video-providers.ts) and VIDEO_REGISTRY.
  */
 export type VideoProviderId =
   | 'seedance'

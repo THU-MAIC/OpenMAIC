@@ -2,7 +2,8 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { AssetStore } from '@openmaic/storage';
 import { Type, type Static } from 'typebox';
 
-import { generateImage, IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { generateImage } from '@/lib/server/media/image-registry';
 import { managedMediaProviderFetch, mediaProviderFetch } from '@/lib/server/media-provider-fetch';
 import { serverMediaConnection, type MediaConnection } from '@/lib/server/model-config/media';
 import type {

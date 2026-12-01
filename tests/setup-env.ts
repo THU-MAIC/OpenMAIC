@@ -41,6 +41,11 @@ if (process.env.TEST_LOAD_LOCAL_ENV === '1') {
   }
 }
 
+// `server-only` throws whenever it is imported outside a React Server
+// Components build, which is how Next keeps server modules out of client
+// bundles. Tests load those modules as the server does, so the marker is inert.
+vi.mock('server-only', () => ({}));
+
 // The deployment's model configuration is loaded once per process and kept on
 // globalThis (lib/server/model-config/runtime.ts), which vi.resetModules does
 // not clear. Each test starts without it, so it is read from that test's env.

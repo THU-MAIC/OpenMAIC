@@ -37,6 +37,8 @@ const REGISTRY_SOURCES: readonly RegistrySource[] = [
   { file: 'lib/audio/constants.ts', declarations: ['TTS_PROVIDERS', 'ASR_PROVIDERS'] },
   { file: 'lib/media/image-providers.ts', declarations: ['IMAGE_PROVIDERS'] },
   { file: 'lib/media/video-providers.ts', declarations: ['VIDEO_PROVIDERS'] },
+  { file: 'lib/server/media/image-registry.ts', declarations: ['IMAGE_REGISTRY'] },
+  { file: 'lib/server/media/video-registry.ts', declarations: ['VIDEO_REGISTRY'] },
   { file: 'lib/web-search/constants.ts', declarations: ['WEB_SEARCH_PROVIDERS'] },
   { file: 'lib/web-fetch/registry.ts', declarations: ['WEB_FETCH_PROVIDERS'] },
   { file: 'lib/pdf/constants.ts', declarations: ['PDF_PROVIDERS'] },

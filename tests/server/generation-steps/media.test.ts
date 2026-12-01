@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateImageStep } from '@/lib/server/generation/steps/image';
 import { generateVideoStep } from '@/lib/server/generation/steps/video';
+import type { VideoProviderId } from '@/lib/media/types';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 
 import { jsonRequest, testLogger } from './helpers';
@@ -15,12 +16,12 @@ const mocks = vi.hoisted(() => ({
   recordGenerationUsage: vi.fn(),
 }));
 
-vi.mock('@/lib/media/image-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/image-providers')>()),
+vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/image-registry')>()),
   generateImage: mocks.generateImage,
 }));
-vi.mock('@/lib/media/video-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/video-providers')>()),
+vi.mock('@/lib/server/media/video-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/video-registry')>()),
   generateVideo: mocks.generateVideo,
 }));
 vi.mock('@/lib/server/model-config/media', async (importOriginal) => ({
@@ -230,6 +231,25 @@ describe('video step', () => {
     });
   });
 
+  it('resumes a task submitted on a token plan path from the same path with a trailing slash', async () => {
+    await generateVideoStep(
+      {
+        options: { prompt: 'A river' },
+        connection: {
+          ...videoConnection,
+          modelId: 'model-a',
+          baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3/',
+        },
+        resume: { ...recorded, endpoint: 'https://ark.cn-beijing.volces.com/api/plan/v3' },
+      },
+      { log: testLogger() },
+    );
+    expect(mocks.generateVideo.mock.calls[0]![2]).toEqual({
+      onSubmitted: undefined,
+      resumeTaskId: 'task-7',
+    });
+  });
+
   it.each([
     ['another provider', { providerId: 'kling' }, {}],
     ['another model', { model: 'model-b' }, {}],
@@ -250,13 +270,32 @@ describe('video step', () => {
   });
 
   it.each([
+    ['seedance', undefined, 'https://ark.cn-beijing.volces.com/api/v3'],
+    [
+      'seedance',
+      'https://ark.cn-beijing.volces.com/api/plan/v3/',
+      'https://ark.cn-beijing.volces.com/api/plan/v3',
+    ],
     ['kling', undefined, 'https://api-beijing.klingai.com'],
     ['kling', 'https://api-beijing.klingai.com/', 'https://api-beijing.klingai.com'],
+    ['grok-video', undefined, 'https://api.x.ai/v1'],
+    ['happyhorse', undefined, 'https://dashscope.aliyuncs.com'],
+    ['openrouter-video', undefined, 'https://openrouter.ai/api/v1'],
     ['openrouter-video', 'https://openrouter.ai/api/v1/videos/', 'https://openrouter.ai/api/v1'],
     ['minimax-video', '', 'https://api.minimaxi.com'],
   ] as const)('names the endpoint %s reaches from %o', async (providerId, baseUrl, endpoint) => {
-    const { videoTaskEndpoint } = await import('@/lib/media/video-providers');
+    const { videoTaskEndpoint } = await import('@/lib/server/media/video-registry');
     expect(videoTaskEndpoint(providerId, baseUrl)).toBe(endpoint);
+  });
+
+  it.each([
+    ['no base URL', undefined, ''],
+    ['a custom base URL', 'https://video.example.com/v1//', 'https://video.example.com/v1'],
+  ])('names the endpoint of an unknown provider from %s', async (_case, baseUrl, endpoint) => {
+    // The id is not in the catalog: the endpoint is the configured URL as given,
+    // without trailing slashes, and nothing at all when none is configured.
+    const { videoTaskEndpoint } = await import('@/lib/server/media/video-registry');
+    expect(videoTaskEndpoint('unknown-video' as VideoProviderId, baseUrl)).toBe(endpoint);
   });
 
   it('refuses a provider without a key', async () => {
