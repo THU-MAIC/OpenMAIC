@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Check } from 'typebox/value';
+import { validateToolArguments } from '@earendil-works/pi-ai';
 
 import {
   buildCourseAllowlist,
@@ -1237,5 +1238,148 @@ describe('generate_video per-model option validation', () => {
       expect.objectContaining({ model: 'doubao-seedance-2-0-260128' }),
       expect.objectContaining({ duration: 15, aspectRatio: 'adaptive', resolution: '720p' }),
     );
+  });
+});
+
+describe('generate_video parameters from the configured model', () => {
+  beforeEach(() => {
+    clearPendingMediaTasks();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    clearPendingMediaTasks();
+  });
+
+  function toolFor(providerId: 'seedance' | 'kling' | 'grok-video', model: string) {
+    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const tool = buildGenerateVideoTool({
+      sessionId: 'session-owner',
+      ownerId: 'user:test-owner',
+      getConfiguredVideoProviders: () => ({ [providerId]: { models: [model] } }),
+      resolveVideoProviderConfig: () => ({ providerId, apiKey: 'test-key', model }),
+      generateConfiguredVideo,
+      persistGeneratedVideo: vi.fn(),
+      emitMediaReady: vi.fn(),
+    });
+    return { tool, generateConfiguredVideo };
+  }
+
+  /**
+   * The arguments as the agent runtime hands them to execute: pi-ai converts
+   * them to the schema, then checks them, and throws when they do not match.
+   * This exercises the schema only, not a whole agent loop.
+   */
+  function validated(tool: ReturnType<typeof toolFor>['tool'], args: Record<string, unknown>) {
+    return validateToolArguments(tool, {
+      type: 'toolCall',
+      id: 'call-1',
+      name: 'generate_video',
+      arguments: { stageId: 'stage-owner', prompt: 'A river delta from above', ...args },
+    }) as Record<string, unknown>;
+  }
+
+  it('offers adaptive, 4k and -1 on Seedance 2.0 and sends them as given', async () => {
+    const { tool, generateConfiguredVideo } = toolFor('seedance', 'doubao-seedance-2-0-260128');
+    const args = validated(tool, { aspectRatio: 'adaptive', resolution: '4k', durationSec: -1 });
+    expect(args).toMatchObject({ aspectRatio: 'adaptive', resolution: '4k', durationSec: -1 });
+
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'doubao-seedance-2-0-260128' }),
+      expect.objectContaining({ aspectRatio: 'adaptive', resolution: '4k', duration: -1 }),
+    );
+  });
+
+  it('keeps whole-second durations and refuses fractions instead of rounding them', () => {
+    const { tool } = toolFor('seedance', 'doubao-seedance-2-0-260128');
+    for (const durationSec of [4, 7, 15, -1]) {
+      expect(validated(tool, { durationSec }).durationSec).toBe(durationSec);
+    }
+    for (const durationSec of [7.5, 15.9, 3, 16, 0, -2]) {
+      expect(() => validated(tool, { durationSec })).toThrow();
+    }
+  });
+
+  it("refuses values the Fast model does not accept, and lists the model's values", () => {
+    const { tool } = toolFor('seedance', 'doubao-seedance-2-0-fast-260128');
+    expect(() => validated(tool, { resolution: '1080p' })).toThrow();
+    expect(() => validated(tool, { resolution: '4k' })).toThrow();
+    expect(() => validated(tool, { durationSec: 7.5 })).toThrow();
+    expect(validated(tool, { resolution: '720p', durationSec: 8 })).toMatchObject({
+      resolution: '720p',
+      durationSec: 8,
+    });
+
+    const properties = (
+      tool.parameters as unknown as {
+        properties: Record<string, { description?: string }>;
+      }
+    ).properties;
+    expect(properties.resolution.description).toBe(
+      'Requested output resolution. The configured video model accepts: 480p, 720p. Omit for 720p.',
+    );
+    expect(properties.durationSec.description).toBe(
+      'Requested duration in seconds. The configured video model accepts: whole seconds 4–15, or -1 (the model chooses). Omit for 5.',
+    );
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9, 4:3, 1:1, 3:4, 9:16, 21:9, adaptive (the model chooses); duration whole seconds 4–15, or -1 (the model chooses); resolution 480p, 720p.',
+    );
+  });
+
+  it.each([
+    ['kling', 'kling-v2-6', { aspectRatio: '16:9', duration: 5 }],
+    ['grok-video', 'grok-imagine-video', { aspectRatio: '16:9', duration: 6 }],
+  ] as const)(
+    'keeps the generic schema and normalization for legacy %s',
+    async (providerId, model, normalized) => {
+      const { tool, generateConfiguredVideo } = toolFor(providerId, model);
+      expect(tool.parameters).toBe(GenerateVideoParams);
+      expect(tool.description).not.toContain('The configured video model accepts');
+
+      // Accepted as before, then adjusted by the legacy normalization as before.
+      const args = validated(tool, { aspectRatio: '4:3', durationSec: 7, resolution: '1080p' });
+      expect(args).toMatchObject({ aspectRatio: '4:3', durationSec: 7, resolution: '1080p' });
+      const result = (await tool.execute('call-1', args)) as ToolResult;
+      expect(result.isError).toBeUndefined();
+      expect(generateConfiguredVideo).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId }),
+        expect.objectContaining(normalized),
+      );
+    },
+  );
+
+  it("builds the schema from a resolved video slot's model, as a run wires it", () => {
+    const tool = buildGenerateVideoTool({
+      videoConnection: {
+        providerId: 'seedance',
+        modelId: 'doubao-seedance-2-0-fast-260128',
+        apiKey: 'test-key',
+        managed: false,
+        userEndpoint: false,
+        origin: 'configuration',
+      },
+    });
+    expect(() => validated(tool, { resolution: '1080p' })).toThrow();
+    expect(validated(tool, { resolution: '480p' }).resolution).toBe('480p');
+  });
+
+  it('keeps the generic schema when no provider is configured', () => {
+    const tool = buildGenerateVideoTool({
+      getConfiguredVideoProviders: () => ({}),
+      resolveVideoProviderConfig: () => providerConfig,
+    });
+    expect(tool.parameters).toBe(GenerateVideoParams);
+  });
+
+  it('no longer says provider capabilities may normalize a value', () => {
+    for (const tool of [
+      toolFor('seedance', 'doubao-seedance-2-0-260128').tool,
+      toolFor('kling', 'kling-v2-6').tool,
+    ]) {
+      expect(JSON.stringify(tool.parameters)).not.toMatch(/normaliz/i);
+      expect(tool.description).not.toMatch(/normaliz/i);
+    }
   });
 });
