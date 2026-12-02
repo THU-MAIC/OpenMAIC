@@ -1231,6 +1231,50 @@ describe('OpenAI provider defaults', () => {
       }
     }
   });
+
+  it('returns a readable Lemonade stream with reasoning_content rewritten', async () => {
+    const originalFetch = globalThis.fetch;
+    const sse =
+      'data: {"choices":[{"index":0,"delta":{"reasoning_content":"plan"}}]}\n\n' +
+      'data: {"choices":[{"index":0,"delta":{"content":"answer"}}]}\n\n' +
+      'data: [DONE]\n\n';
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+      return new Response(sse, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+
+    try {
+      globalThis.fetch = fetchMock as typeof fetch;
+
+      getModel({
+        providerId: 'lemonade',
+        modelId: 'Gemma-4-26B-A4B-it-GGUF',
+        apiKey: '',
+      });
+
+      const lastCall = openAiMock.createOpenAI.mock.calls.at(-1);
+      const options = lastCall?.[0] as { fetch?: typeof fetch } | undefined;
+
+      const response = await options?.fetch?.('https://example.test/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({
+          model: 'Gemma-4-26B-A4B-it-GGUF',
+          messages: [{ role: 'user', content: 'hi' }],
+          stream: true,
+        }),
+      });
+
+      expect(response?.bodyUsed).toBe(false);
+      const text = await response!.text();
+      expect(text).toContain('<think>');
+      expect(text).toContain('answer');
+      expect(text).not.toContain('reasoning_content');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
 
 describe('Grok streaming compatibility (OPENAI_COMPAT_USE_STREAMING_CHAT)', () => {

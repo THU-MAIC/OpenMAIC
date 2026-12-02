@@ -2627,7 +2627,9 @@ export function getModel(config: ModelConfig): ModelWithInfo {
           }
 
           if (isStreamingRequest) {
-            return response;
+            // wrapResponseWithReasoning took over response.body; returning the
+            // original response would hand the SDK a locked stream.
+            return normalizedReasoningResponse;
           }
 
           try {
