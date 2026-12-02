@@ -696,25 +696,51 @@ button.cab-main:focus-visible,
 /* Brief still too wide (a 320–360px phone, a long translation): compact type
    and spacing, and the pill keeps its label but drops its icon. */
 .cab-pop[data-fit='tight'],
+.cab-pop[data-fit='peek'],
 .cab-pop[data-fit='wrap'] {
-  gap: 6px;
-  padding-left: 9px;
+  gap: 4px;
+  padding-left: 8px;
   font-size: 12px;
 }
 
+.cab-pop[data-fit='tight'] .cab-pop-view,
+.cab-pop[data-fit='peek'] .cab-pop-view,
+.cab-pop[data-fit='wrap'] .cab-pop-view {
+  width: 24px;
+  height: 24px;
+}
+
 .cab-pop[data-fit='tight'] .cab-pop-sep,
+.cab-pop[data-fit='peek'] .cab-pop-sep,
 .cab-pop[data-fit='wrap'] .cab-pop-sep {
   margin: 0;
 }
 
 .cab-pop[data-fit='tight'] .cab-pop-act,
+.cab-pop[data-fit='peek'] .cab-pop-act,
 .cab-pop[data-fit='wrap'] .cab-pop-act {
-  padding: 0 10px;
+  padding: 0 9px;
 }
 
 .cab-pop[data-fit='tight'] .cab-pop-act svg,
+.cab-pop[data-fit='peek'] .cab-pop-act svg,
 .cab-pop[data-fit='wrap'] .cab-pop-act svg {
   display: none;
+}
+
+/* Still too wide with an image's preview button: it leaves the row until
+   it has keyboard focus; a second tap on the image enlarges it too. */
+/* A refusal has no Retry: the divider goes with the preview button. */
+.cab-pop[data-fit='peek'] .cab-pop-sep:has(+ .cab-pop-view:not(:focus-visible)) {
+  display: none;
+}
+
+.cab-pop[data-fit='peek'] .cab-pop-view:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* Last resort: wrap rather than cut words off. */
@@ -759,6 +785,35 @@ button.cab-main:focus-visible,
 }
 
 .cab-pop-act:focus-visible {
+  outline: 2px solid var(--cab-pop-tone);
+  outline-offset: 2px;
+}
+
+/* An image's popover also opens the preview: a quiet icon button. */
+.cab-pop-view {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cab-pop-ink);
+  cursor: zoom-in;
+}
+
+.cab-pop-view svg {
+  width: 14px;
+  height: 14px;
+}
+
+.cab-pop-view:hover {
+  background: var(--cab-pop-sep);
+}
+
+.cab-pop-view:focus-visible {
   outline: 2px solid var(--cab-pop-tone);
   outline-offset: 2px;
 }

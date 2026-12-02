@@ -31,6 +31,7 @@ import {
   ArrowUp,
   ImagePlus,
   Layers,
+  Maximize2,
   Plus,
   RotateCcw,
   X,
@@ -173,8 +174,9 @@ function failureBrief(
  * (a phone, a long translation) the brief wording takes its place on screen
  * and the full reason stays for screen readers. Still too wide, the popover
  * goes compact (smaller type, tighter spacing, the pill's icon dropped, its
- * label kept). Only if even that cannot fit does the line wrap, rather than
- * lose words. Measured on the DOM after layout (and again on resize), before
+ * label kept), and then an image's preview button steps out of the row
+ * until it is focused (a second tap on the image also enlarges it). Only if
+ * even that cannot fit does the line wrap, rather than lose words. Measured on the DOM after layout (and again on resize), before
  * the popover is painted; the level is set on the line and on the popover.
  */
 function PopoverLine({ full, brief }: { full: string; brief: string }) {
@@ -192,7 +194,12 @@ function PopoverLine({ full, brief }: { full: string; brief: string }) {
         }
       };
       set();
-      for (const level of brief === full ? ['tight', 'wrap'] : ['brief', 'tight', 'wrap']) {
+      const levels = brief === full ? ['tight'] : ['brief', 'tight'];
+      // An image's preview button is the last thing to give up its room: it
+      // stays reachable by Tab and shows when focused.
+      if (targets[1]?.querySelector('.cab-pop-view')) levels.push('peek');
+      levels.push('wrap');
+      for (const level of levels) {
         if (line.scrollWidth <= line.clientWidth) return;
         set(level);
       }
@@ -640,6 +647,9 @@ function AttachmentCard({
     trigger: triggerProps,
     content: contentProps,
   } = useFailurePopover();
+  // Whether the popover was already open when the pointer went down: the
+  // press itself focuses the card, and focus opens the popover.
+  const openAtPress = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => setFresh(false), 900);
     return () => clearTimeout(timer);
@@ -755,7 +765,29 @@ function AttachmentCard({
     >
       {failed ? (
         <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
-          <PopoverPrimitive.Trigger asChild ref={triggerRef} {...triggerProps}>
+          <PopoverPrimitive.Trigger
+            asChild
+            ref={triggerRef}
+            {...triggerProps}
+            onPointerDown={() => {
+              openAtPress.current = open;
+            }}
+            onClick={(event: MouseEvent<HTMLElement>) => {
+              // A pointer click on a failed image whose popover was already
+              // open before the press (hover opened it, or an earlier tap did)
+              // enlarges it, as a click on a ready image does. The keyboard
+              // keeps going into the popover, where the preview button is.
+              const wasOpen = openAtPress.current;
+              openAtPress.current = false;
+              if (image && wasOpen && event.detail !== 0) {
+                event.preventDefault();
+                onOpenChange(false);
+                onPreview();
+                return;
+              }
+              triggerProps.onClick(event);
+            }}
+          >
             {main}
           </PopoverPrimitive.Trigger>
           <PopoverPrimitive.Portal>
@@ -773,6 +805,13 @@ function AttachmentCard({
               {...contentProps}
               onKeyDown={(event) => {
                 if (event.key !== 'Tab') return;
+                // Between the popover's own buttons Tab moves as usual; past
+                // them it goes back to the card, or on to the card's ×.
+                const actions = Array.from(
+                  contentRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? [],
+                );
+                const at = actions.indexOf(document.activeElement as HTMLButtonElement);
+                if (event.shiftKey ? at > 0 : at >= 0 && at < actions.length - 1) return;
                 event.preventDefault();
                 if (event.shiftKey) {
                   triggerRef.current?.focus();
@@ -788,9 +827,9 @@ function AttachmentCard({
                 <AlertTriangle className="cab-pop-ico" aria-hidden="true" />
               )}
               <PopoverLine full={line} brief={failureBrief(state, t)} />
+              {onRetry || image ? <span className="cab-pop-sep" aria-hidden="true" /> : null}
               {onRetry ? (
                 <>
-                  <span className="cab-pop-sep" aria-hidden="true" />
                   <button
                     type="button"
                     className="cab-pop-act"
@@ -811,6 +850,22 @@ function AttachmentCard({
                     )}
                   </button>
                 </>
+              ) : null}
+              {image ? (
+                // A failed image can still be enlarged, as a ready one can.
+                <button
+                  type="button"
+                  className="cab-pop-view"
+                  aria-label={t('workbench.material.preview', { name: entry.name })}
+                  title={t('workbench.material.preview', { name: entry.name })}
+                  onClick={() => {
+                    onOpenChange(false);
+                    onPreview();
+                  }}
+                  data-testid="workbench-attachment-reason-preview"
+                >
+                  <Maximize2 aria-hidden="true" />
+                </button>
               ) : null}
               <PopoverPrimitive.Arrow asChild width={14} height={7}>
                 <span className="cab-pop-arrow" />

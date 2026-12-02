@@ -250,6 +250,51 @@ describe.each(['launch', 'follow'] as const)('the %s composer', (mode) => {
     await until(() => expect(sends).toHaveLength(1));
   });
 
+  it("enlarges a failed image from its card's popover", async () => {
+    const container = await mount(mode);
+    await paste(container, [new File(['png'], 'board.png', { type: 'image/png' })]);
+    await until(() =>
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
+    );
+    const reason = await openFailure(container);
+    const view = reason.querySelector<HTMLButtonElement>(
+      '[data-testid="workbench-attachment-reason-preview"]',
+    )!;
+    expect(view.getAttribute('aria-label')).toBe('workbench.material.preview');
+    // Retry comes first, so Enter on the card still lands on it.
+    expect(reason.querySelector('button')?.getAttribute('data-testid')).toBe(
+      'workbench-attachment-retry',
+    );
+    await act(async () => view.click());
+    await until(() =>
+      expect(document.body.querySelector('[data-testid="workbench-image-preview"]')).not.toBeNull(),
+    );
+    expect(query(document.body, 'workbench-attachment-reason')).toBeNull();
+  });
+
+  it('enlarges a failed image on a second pointer click while its popover is open', async () => {
+    const container = await mount(mode);
+    await paste(container, [new File(['png'], 'board.png', { type: 'image/png' })]);
+    await until(() =>
+      expect(query(container, 'workbench-attachment')?.getAttribute('data-status')).toBe('failed'),
+    );
+    await openFailure(container);
+    const trigger = query(container, 'workbench-attachment')!.querySelector<HTMLElement>(
+      '.cab-main',
+    )!;
+    // A pointer press and click (detail 1), unlike Enter, with the popover already open.
+    await act(async () => {
+      trigger.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      trigger.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
+      );
+    });
+    await until(() =>
+      expect(document.body.querySelector('[data-testid="workbench-image-preview"]')).not.toBeNull(),
+    );
+    expect(query(document.body, 'workbench-attachment-reason')).toBeNull();
+  });
+
   it("retries an upload from its card's popover without losing the draft", async () => {
     const container = await mount(mode);
     await act(async () => setComposerText(input(container), 'keep this draft'));
