@@ -147,7 +147,7 @@ const initialFormState: FormState = {
   vocationalTestMode: false,
 };
 
-function HomePage({ maxDocumentBytes }: { maxDocumentBytes: number }) {
+export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number }) {
   const { t, locale } = useI18n();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
@@ -2340,9 +2340,4 @@ function ClassroomCard({
       )}
     </div>
   );
-}
-
-/** The classic home, rendered at `/` whenever the workbench entry is off (see `app/page.tsx`). */
-export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number }) {
-  return <HomePage maxDocumentBytes={maxDocumentBytes} />;
 }

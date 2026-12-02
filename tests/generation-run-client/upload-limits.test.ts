@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatBytes, uploadMaterial } from '@/lib/generation-run-client/api';
-import i18next from 'i18next';
+import { supportedLocales } from '@/lib/i18n/locales';
 import { policyRefusal } from '@/lib/generation-run-client/use-course-materials';
 
 const MiB = 1024 * 1024;
@@ -18,34 +18,22 @@ const file = (size: number, type = 'text/plain') =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Classic upload limits and localized refusals', () => {
-  it.each([
-    'ar-SA',
-    'de-DE',
-    'en-US',
-    'es-MX',
-    'fr-FR',
-    'ja-JP',
-    'ko-KR',
-    'pt-BR',
-    'ru-RU',
-    'vi-VN',
-    'zh-CN',
-    'zh-TW',
-  ])('keeps an unknown upload limit out of the %s refusal', async (locale) => {
-    const resource = (await import(`../../lib/i18n/locales/${locale}.json`)).default;
-    const i18n = i18next.createInstance();
-    await i18n.init({ lng: locale, resources: { [locale]: { translation: resource } } });
-    const text = i18n.t('upload.fileTooLarge');
-    expect(text).not.toBe('upload.fileTooLarge');
-    expect(text).not.toMatch(/[0-9]/);
-  });
+  it.each(supportedLocales)(
+    'keeps an unknown upload limit out of the $code refusal',
+    async ({ code }) => {
+      const { default: strings } = await import(`../../lib/i18n/locales/${code}.json`);
+      expect(strings.upload.fileTooLarge).toBeTruthy();
+      expect(strings.upload.fileTooLarge).not.toMatch(/\p{Nd}/u);
+    },
+  );
 
   it.each([
     [512 * 1024, 'en-US', '512 kB'],
     [12.5 * MiB, 'en-US', '12.5 MB'],
     [12.5 * MiB, 'fr-FR', '12,5 Mo'],
     [12.5 * MiB, 'de-DE', '12,5 MB'],
-    [10, 'en-US', '10 byte'],
+    [MiB + 1, 'en-US', '1,048,577 bytes'],
+    [10, 'en-US', '10 bytes'],
   ])('formats %i bytes in %s', (bytes, locale, expected) => {
     expect(formatBytes(bytes, locale).replace(/\s/g, ' ')).toBe(expected);
     const refusal = policyRefusal(

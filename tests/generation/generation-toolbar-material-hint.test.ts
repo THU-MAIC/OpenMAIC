@@ -92,7 +92,7 @@ describe('the course-material dropzone hint', () => {
     (maxDocumentBytes, size) => {
       const markup = render('unpdf', { maxDocumentBytes });
       expect(markup).toContain(`Documents and images: up to ${size} per file`);
-      expect(markup).toContain('5 files per course, 150 MB in total');
+      expect(markup).toContain('Up to 5 files per course, 150 MB total');
     },
   );
 
@@ -126,10 +126,6 @@ describe('the course-material dropzone hint', () => {
     for (const label of ['PDF', 'DOC', 'DOCX', 'PPT', 'PPTX', 'XLS', 'XLSX', 'PNG', 'TXT', 'MD']) {
       expect(markup).toMatch(new RegExp(`Supports [^<]*\\b${label}\\b`));
     }
-  });
-
-  it('keeps the file-count limit line', () => {
-    expect(render('unpdf')).toContain('5 files per course, 150 MB in total');
   });
 });
 

@@ -183,15 +183,17 @@ export function materialMime(file: File): string {
 
 /** Format binary upload limits with the learner's decimal separator and unit label. */
 export function formatBytes(bytes: number, locale = 'en-US'): string {
-  const unit = bytes >= 1024 * 1024 ? 'megabyte' : bytes >= 1024 ? 'kilobyte' : 'byte';
-  const divisor = unit === 'megabyte' ? 1024 * 1024 : unit === 'kilobyte' ? 1024 : 1;
-  return new Intl.NumberFormat(locale, {
-    style: 'unit',
-    unit,
-    unitDisplay: 'short',
-    maximumFractionDigits: 3,
-    roundingMode: 'floor',
-  }).format(bytes / divisor);
+  // Use the largest unit that displays the exact limit in at most three decimals.
+  for (const [unit, divisor] of [
+    ['megabyte', 1024 * 1024],
+    ['kilobyte', 1024],
+  ] as const) {
+    const value = bytes / divisor;
+    if (value >= 1 && Number.isInteger(value * 1000)) {
+      return value.toLocaleString(locale, { style: 'unit', unit });
+    }
+  }
+  return bytes.toLocaleString(locale, { style: 'unit', unit: 'byte', unitDisplay: 'long' });
 }
 
 function uploadFailureKey(status: number): string {
