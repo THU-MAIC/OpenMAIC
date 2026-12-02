@@ -64,6 +64,57 @@ describe('polled video adapter compatibility', () => {
     },
   );
 
+  it('sends the Seedance 2.0 values as given', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'seed-task' })).mockResolvedValueOnce(
+      jsonResponse({
+        id: 'seed-task',
+        status: 'succeeded',
+        content: { video_url: 'https://cdn.example.com/seed.mp4' },
+        resolution: '4k',
+        ratio: '21:9',
+        duration: 11,
+      }),
+    );
+
+    const promise = generateWithSeedance(
+      { providerId: 'seedance', apiKey: 'seed-key', model: 'doubao-seedance-2-0-260128' },
+      { prompt: 'a paper city', aspectRatio: 'adaptive', resolution: '4k', duration: -1 },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await promise;
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      ratio: 'adaptive',
+      resolution: '4k',
+      duration: -1,
+    });
+  });
+
+  it.each([
+    ['16:9', '16:9'],
+    ['adaptive', 'adaptive'],
+    ['no ratio', undefined],
+  ])('reports a 4k result with %s as 3840x2160', async (_case, ratio) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'seed-task' })).mockResolvedValueOnce(
+      jsonResponse({
+        id: 'seed-task',
+        status: 'succeeded',
+        content: { video_url: 'https://cdn.example.com/seed.mp4' },
+        resolution: '4k',
+        ...(ratio ? { ratio } : {}),
+        duration: 15,
+      }),
+    );
+
+    const promise = generateWithSeedance(
+      { providerId: 'seedance', apiKey: 'seed-key', model: 'doubao-seedance-2-0-260128' },
+      { prompt: 'a paper city', resolution: '4k', duration: 15 },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(promise).resolves.toMatchObject({ width: 3840, height: 2160, duration: 15 });
+  });
+
   it('preserves the Seedance timeout message and exact poll count', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'seed-timeout' })).mockImplementation(() =>
       Promise.resolve(
