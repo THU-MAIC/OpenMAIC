@@ -29,7 +29,6 @@ describe('thinking config metadata', () => {
   it('does not expose fixed thinking models as configurable', () => {
     const thinking = getThinking('grok', 'grok-4.20-reasoning');
     const minimaxM27Thinking = getThinking('minimax', 'MiniMax-M2.7');
-    const minimaxFlashThinking = getThinking('minimax', 'MiniMax-M3.1-Flash');
     const kimiK27CodeThinking = getThinking('kimi', 'kimi-k2.7-code');
     const kimiK27CodeHighSpeedThinking = getThinking('kimi', 'kimi-k2.7-code-highspeed');
 
@@ -37,12 +36,21 @@ describe('thinking config metadata', () => {
     expect(supportsConfigurableThinking(thinking)).toBe(false);
     expect(minimaxM27Thinking?.control).toBe('none');
     expect(supportsConfigurableThinking(minimaxM27Thinking)).toBe(false);
-    expect(minimaxFlashThinking?.control).toBe('none');
-    expect(supportsConfigurableThinking(minimaxFlashThinking)).toBe(false);
     expect(kimiK27CodeThinking?.control).toBe('none');
     expect(supportsConfigurableThinking(kimiK27CodeThinking)).toBe(false);
     expect(kimiK27CodeHighSpeedThinking?.control).toBe('none');
     expect(supportsConfigurableThinking(kimiK27CodeHighSpeedThinking)).toBe(false);
+  });
+
+  it('exposes MiniMax M3.1 Flash effort without allowing thinking to be disabled', () => {
+    const thinking = getThinking('minimax', 'MiniMax-M3.1-Flash');
+    expect(thinking?.effortValues).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(thinking?.toggleable).toBe(false);
+    expect(getDefaultThinkingConfig(thinking)).toEqual({ mode: 'enabled', effort: 'max' });
+    expect(normalizeThinkingConfig(thinking, { mode: 'disabled' })).toEqual({
+      mode: 'enabled',
+      effort: 'low',
+    });
   });
 
   it('exposes MiniMax M3 thinking as a toggle through the Anthropic adapter', () => {
@@ -316,8 +324,8 @@ describe('thinking config normalization', () => {
     });
   });
 
-  it('normalizes GLM-5.3 thinking as forced low/high/max effort levels', () => {
-    for (const modelId of ['glm-5.3', 'glm-5.3-flash']) {
+  it('normalizes GLM-5.4 and GLM-5.3 thinking as forced low/high/max effort levels', () => {
+    for (const modelId of ['glm-5.4', 'glm-5.3', 'glm-5.3-flash']) {
       const thinking = getThinking('glm', modelId);
 
       expect(supportsConfigurableThinking(thinking)).toBe(true);

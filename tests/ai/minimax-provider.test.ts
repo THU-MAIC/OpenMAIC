@@ -116,7 +116,45 @@ describe('MiniMax provider defaults', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['MiniMax-M2.7', 'MiniMax-M3.1-Flash'])(
+  it.each([
+    [{ mode: 'enabled' as const, effort: 'xhigh' as const }, 'xhigh'],
+    [{ mode: 'disabled' as const }, 'low'],
+  ])('sends valid Flash effort with thinking config %j', async (thinking, effort) => {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      expect(body.model).toBe('MiniMax-M3.1-Flash');
+      expect(body.thinking).toEqual({ type: 'adaptive' });
+      expect(body.output_config).toEqual({ effort });
+      return new Response(
+        JSON.stringify({
+          type: 'message',
+          id: 'msg_flash',
+          model: 'MiniMax-M3.1-Flash',
+          content: [{ type: 'text', text: '<html>Lesson</html>' }],
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { model } = getModel({
+      providerId: 'minimax',
+      modelId: 'MiniMax-M3.1-Flash',
+      apiKey: 'test',
+    });
+    const result = await callLLM(
+      { model, prompt: 'Generate a lesson page', maxOutputTokens: 4096 },
+      'minimax-flash-page-test',
+      undefined,
+      thinking,
+    );
+    expect(result.text).toBe('<html>Lesson</html>');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['MiniMax-M2.7'])(
     'does not send thinking disablement for fixed-thinking MiniMax models (%s)',
     async (modelId) => {
       const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
