@@ -95,6 +95,24 @@ function resolveStepOptions(
   }
 }
 
+/**
+ * The model a video step calls on a connection. A configured slot without a
+ * model uses the provider's first catalogue model. On the legacy default
+ * provider the request's model still applies through its allowlist, as
+ * before slots.
+ */
+export function resolveVideoStepModel(
+  connection: MediaConnection,
+  requestedModel?: string,
+): string | undefined {
+  const providerId = connection.providerId as VideoProviderId;
+  return connection.origin === 'configuration'
+    ? (connection.modelId ?? VIDEO_PROVIDERS[providerId]?.models?.[0]?.id)
+    : connection.origin === 'default'
+      ? resolveVideoModel(providerId, requestedModel)
+      : connection.modelId;
+}
+
 export async function generateVideoStep(
   input: VideoInput,
   ctx: StepContext,
@@ -108,15 +126,7 @@ export async function generateVideoStep(
       `No API key configured for video provider: ${providerId}`,
     );
   }
-  // A configured slot without a model uses the provider's first catalogue
-  // model. On the legacy default provider the request's model still applies
-  // through its allowlist, as before slots.
-  const model =
-    connection.origin === 'configuration'
-      ? (connection.modelId ?? VIDEO_PROVIDERS[providerId]?.models?.[0]?.id)
-      : connection.origin === 'default'
-        ? resolveVideoModel(providerId, input.requestedModel)
-        : connection.modelId;
+  const model = resolveVideoStepModel(connection, input.requestedModel);
   if (!model) {
     throw new StepRefusal<VideoRefusal>(
       'missing-model',

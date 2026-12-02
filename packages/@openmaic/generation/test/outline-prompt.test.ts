@@ -79,4 +79,21 @@ describe('buildOutlinePrompt golden output', () => {
       ),
     ).toMatchSnapshot();
   });
+
+  test("lists only the video model's aspect ratios when given", () => {
+    const { system } = buildOutlinePrompt(
+      { requirement: 'Show how a pendulum swings' },
+      { videoGenerationEnabled: true, videoAspectRatios: ['16:9', '1:1', '9:16'] },
+    );
+    expect(system).toContain('`aspectRatio` (one of "16:9", "1:1", "9:16"; default "16:9")');
+    expect(system).not.toContain('{{videoAspectRatios}}');
+  });
+
+  test('lists all of the outline aspect ratios by default', () => {
+    const { system } = buildOutlinePrompt(
+      { requirement: 'Show how a pendulum swings' },
+      { videoGenerationEnabled: true },
+    );
+    expect(system).toContain('`aspectRatio` (one of "16:9", "4:3", "1:1", "9:16"; default "16:9")');
+  });
 });

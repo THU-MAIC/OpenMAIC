@@ -109,6 +109,7 @@ export {
   formatImagePlaceholder,
   formatTeacherPersonaForPrompt,
 } from './prompt-formatters.js';
+export { OUTLINE_ASPECT_RATIOS, formatOutlineAspectRatios } from './outline-types.js';
 export type {
   ImageMapping,
   MediaGenerationRequest,
