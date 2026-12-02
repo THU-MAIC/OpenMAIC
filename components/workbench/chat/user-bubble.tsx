@@ -6,15 +6,20 @@
  * and no name. `tone="primary"` is the solid fill of a surface with its own
  * `--primary`.
  */
-import { Fragment, useMemo, type ClipboardEvent } from 'react';
-import { BookOpen, Paperclip } from 'lucide-react';
+import { Fragment, useMemo, useState, type ClipboardEvent } from 'react';
+import { BookOpen } from 'lucide-react';
 import type { WorkbenchTranslator } from '@/lib/i18n/workbench';
 import { useSkillChipNames } from '@/lib/workbench/use-skill-chip-names';
 import { composerTextRuns, type ComposerChipSource } from '@/lib/workbench/composer-doc';
 import type { ElementRef } from '@/lib/workbench/element-refs';
 import type { CourseRef } from '@/lib/workbench/course-refs';
 import type { InlineMention } from '@/lib/workbench/composer-mentions';
+import type { SentMaterial } from '@/lib/workbench/session-store';
+import { isPreviewableImage, materialOriginalUrl } from '@/lib/workbench/composer-attachments';
 import { ComposerChip, composerMentionIcon } from '../composer-chip';
+import { imageCardWidth } from '../composer-attachments';
+import { ImagePreviewDialog } from '../image-preview-dialog';
+import { MaterialKindIcon } from '../material-kind';
 import { wbStyles as styles } from './chat-styles';
 
 /**
@@ -78,7 +83,7 @@ export function UserBubble({
   tone,
 }: {
   text: string;
-  materials?: string[];
+  materials?: readonly SentMaterial[];
   elementRefs?: readonly ElementRef[];
   courseRefs?: readonly CourseRef[];
   t?: WorkbenchTranslator;
@@ -90,7 +95,7 @@ export function UserBubble({
   // not name keeps its receipt below.
   const named = (name: string) => !!name && text.includes(`@${name}`);
   const courseKey = courseRefs.map((ref) => `${ref.stageId}:${ref.title}`).join('|');
-  const materialKey = materials.join('|');
+  const materialKey = materials.map((material) => material.name).join('|');
   const runs = useMemo(() => {
     const mentions: [string, InlineMention][] = [
       ...courseRefs
@@ -100,6 +105,7 @@ export function UserBubble({
           { label: `@${ref.title}`, kind: 'course', id: ref.stageId, name: ref.title },
         ]),
       ...materials
+        .map((material) => material.name)
         .filter(named)
         .map((name): [string, InlineMention] => [
           `@${name}`,
@@ -116,13 +122,40 @@ export function UserBubble({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, skills, courseKey, materialKey]);
   const chipCourses = courseRefs.filter((ref) => !named(ref.title));
-  const chipMaterials = materials.filter((name) => !named(name));
+  const unnamed = materials.filter((material) => !named(material.name));
+  // An image the library can still serve shows itself above the text; one
+  // that cannot (an older record without its id, a file since removed) falls
+  // back to its name with the rest.
+  const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(() => new Set());
+  const imageKey = (material: SentMaterial, index: number) =>
+    `${material.materialId ?? material.name}-${index}`;
+  const images = unnamed.flatMap((material, index) =>
+    material.materialId &&
+    isPreviewableImage(material.mime) &&
+    !unavailable.has(imageKey(material, index))
+      ? [
+          {
+            material,
+            key: imageKey(material, index),
+            src: materialOriginalUrl(material.materialId),
+          },
+        ]
+      : [],
+  );
+  const shownAsImage = new Set(images.map((image) => image.material));
+  const chipMaterials = unnamed.filter((material) => !shownAsImage.has(material));
   return (
     <div className={styles.userBubble.row}>
       <div
         className={tone === 'primary' ? styles.userBubble.bubblePrimary : styles.userBubble.bubble}
         data-tone={tone}
       >
+        {images.length > 0 ? (
+          <SentImages
+            images={images}
+            onUnavailable={(key) => setUnavailable((current) => new Set(current).add(key))}
+          />
+        ) : null}
         {text ? (
           <div onCopy={copyAsWritten}>
             {runs.map((run, index) =>
@@ -159,15 +192,72 @@ export function UserBubble({
         {elementRefs.length > 0 ? <SentElementRefs refs={elementRefs} /> : null}
         {chipMaterials.length > 0 ? (
           <div className={styles.userBubble.materials}>
-            {chipMaterials.map((name, index) => (
-              <span key={`${name}-${index}`} className={styles.userBubble.materialChip}>
-                <Paperclip size={10} className="shrink-0" aria-hidden="true" />
-                <span className="truncate">{name}</span>
+            {chipMaterials.map((material, index) => (
+              <span
+                key={`${material.name}-${index}`}
+                className={styles.userBubble.materialChip}
+                data-testid="user-bubble-material"
+              >
+                <MaterialKindIcon
+                  mime={material.mime}
+                  name={material.name}
+                  className="size-[10px] shrink-0"
+                />
+                <span className="truncate">{material.name}</span>
               </span>
             ))}
           </div>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** The images a message carried, above its text; each opens large. */
+function SentImages({
+  images,
+  onUnavailable,
+}: {
+  images: readonly { material: SentMaterial; key: string; src: string }[];
+  onUnavailable: (key: string) => void;
+}) {
+  const [ratios, setRatios] = useState<Readonly<Record<string, number>>>({});
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  return (
+    <div className="cab-sent-imgs" data-testid="user-bubble-images">
+      {images.map(({ material, key, src }) => (
+        <button
+          key={key}
+          type="button"
+          className="cab-sent-img"
+          style={{ width: imageCardWidth(ratios[key], 72) }}
+          aria-label={material.name}
+          title={material.name}
+          onClick={() => setOpenKey(key)}
+          data-testid="user-bubble-image"
+        >
+          <img
+            alt=""
+            src={src}
+            draggable={false}
+            onLoad={(event) => {
+              const img = event.currentTarget;
+              if (img.naturalHeight) {
+                const ratio = img.naturalWidth / img.naturalHeight;
+                setRatios((current) => ({ ...current, [key]: ratio }));
+              }
+            }}
+            onError={() => onUnavailable(key)}
+          />
+        </button>
+      ))}
+      {openKey !== null ? (
+        <ImagePreviewDialog
+          items={images.map(({ material, key, src }) => ({ key, src, name: material.name }))}
+          openKey={openKey}
+          onOpenKeyChange={setOpenKey}
+        />
+      ) : null}
     </div>
   );
 }

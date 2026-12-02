@@ -129,8 +129,12 @@ export interface ChatNode {
   text: string;
   /** Product-owned copy resolved at render time; `text` is the zh fallback. */
   copyKey?: WorkbenchCopyKey;
-  /** User nodes only: display names from `user_message.data.materials`. */
-  materials?: string[];
+  /**
+   * User nodes only: what `user_message.data.materials` attached, by display
+   * name, with the library id and type when the record carries them (older
+   * records hold the name only).
+   */
+  materials?: SentMaterial[];
   /**
    * User nodes only: the slide elements the message pointed at, from
    * `user_message.data.elementRefs`. Read from the durable event so a replayed
@@ -1186,17 +1190,11 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         !messageText.trim() &&
         state.chat.some((node) => node.kind === 'question' && !node.questionAnswered);
       const steer = data.delivery === 'steer' && !blockedByQuestion;
-      // Two shapes exist in the durable log: structured {path, originalName}
-      // and the first PR4 build's string form `materials/x.pdf (display name)`.
+      // Two shapes exist in the durable log: structured {materialId,
+      // originalName, mime} (or the older {path, originalName}) and the first
+      // PR4 build's string form `materials/x.pdf (display name)`.
       const attachments = Array.isArray(data.materials)
-        ? (data.materials as unknown[]).map((m) => {
-            if (typeof m === 'string') {
-              const match = /^([\s\S]+?)（([\s\S]*)）$/.exec(m);
-              return match ? match[2] : m;
-            }
-            const obj = m as { path?: unknown; originalName?: unknown };
-            return obj.originalName ? String(obj.originalName) : String(obj.path ?? '');
-          })
+        ? (data.materials as unknown[]).map(parseSentMaterial)
         : [];
       // Slide elements the message pointed at. The control plane validates and
       // persists this field; replay still treats the durable log as untrusted so
@@ -2305,6 +2303,43 @@ export async function postWorkbenchMessage(
 }
 
 /** A durable material asset selected in a workbench composer. */
+/** A file a sent message carried, as its bubble shows it. */
+export interface SentMaterial {
+  name: string;
+  /** The library material, when the record names it: its original can be shown. */
+  materialId?: string;
+  mime?: string;
+}
+
+/** One entry of `user_message.data.materials`, in any shape the durable log holds. */
+export function parseSentMaterial(entry: unknown): SentMaterial {
+  if (typeof entry === 'string') {
+    const match = /^([\s\S]+?)（([\s\S]*)）$/.exec(entry);
+    return { name: match ? match[2] : entry };
+  }
+  const obj = (entry && typeof entry === 'object' ? entry : {}) as {
+    path?: unknown;
+    originalName?: unknown;
+    materialId?: unknown;
+    mime?: unknown;
+  };
+  const name = obj.originalName ? String(obj.originalName) : String(obj.path ?? '');
+  return {
+    name,
+    ...(typeof obj.materialId === 'string' && obj.materialId ? { materialId: obj.materialId } : {}),
+    ...(typeof obj.mime === 'string' && obj.mime ? { mime: obj.mime } : {}),
+  };
+}
+
+/** What the bubble of a message about to be sent shows for a staged material. */
+export function sentMaterialOf(material: WorkbenchMaterial): SentMaterial {
+  return {
+    name: material.name,
+    materialId: material.materialId,
+    ...(material.mimeType ? { mime: material.mimeType } : {}),
+  };
+}
+
 export interface WorkbenchMaterial {
   materialId: string;
   name: string;
@@ -2363,6 +2398,18 @@ export class WorkbenchMaterialUploadError extends Error {
     return limit === undefined
       ? t('workbench.material.fileTooLarge')
       : t('workbench.material.fileTooLargeWithLimit', { limit });
+  }
+
+  /** `userMessage` in a few words, for a line too narrow for the sentence. */
+  briefMessage(t: WorkbenchTranslator, locale: string): string {
+    if (this.status === 415) return t('workbench.material.briefUnsupportedType');
+    if (this.status === 429) return t('workbench.material.briefQuotaExceeded');
+    if (this.status === 507) return t('workbench.material.briefStorageFull');
+    if (this.status !== 413) return this.message;
+    const limit = formatMaterialUploadLimit(this.maxBytes, locale);
+    return limit === undefined
+      ? t('workbench.material.briefTooLarge')
+      : t('workbench.material.briefTooLargeWithLimit', { limit });
   }
 }
 
