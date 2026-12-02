@@ -1,0 +1,224 @@
+/**
+ * Contract: the option values the catalog reports for a model (what the
+ * outline prompt and the agent tool describe) are exactly values the option
+ * validator passes through unchanged, and the defaults it reports are what the
+ * validator gives an unset field.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { VideoGenerationOptions, VideoProviderId } from '@/lib/media/types';
+import {
+  describeVideoOptionChoice,
+  validateVideoOptions,
+  videoOptionChoices,
+  type VideoOptionChoices,
+} from '@/lib/media/video-capabilities';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+
+const SEEDANCE_RATIOS = ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'];
+const SEEDANCE_DURATIONS = { min: 4, max: 15, extra: [-1] };
+const SEEDANCE_DEFAULTS = { resolution: '720p', aspectRatio: 'adaptive', duration: 5 };
+
+const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
+  [
+    'seedance',
+    'doubao-seedance-2-0-260128',
+    {
+      source: 'model',
+      aspectRatios: SEEDANCE_RATIOS,
+      resolutions: ['480p', '720p', '1080p', '4k'],
+      durations: SEEDANCE_DURATIONS,
+      defaults: SEEDANCE_DEFAULTS,
+    } as VideoOptionChoices,
+  ],
+  [
+    'seedance',
+    'doubao-seedance-2.0',
+    {
+      source: 'alias',
+      aspectRatios: SEEDANCE_RATIOS,
+      resolutions: ['480p', '720p', '1080p', '4k'],
+      durations: SEEDANCE_DURATIONS,
+      defaults: SEEDANCE_DEFAULTS,
+    } as VideoOptionChoices,
+  ],
+  [
+    'seedance',
+    'doubao-seedance-2-0-fast-260128',
+    {
+      source: 'model',
+      aspectRatios: SEEDANCE_RATIOS,
+      resolutions: ['480p', '720p'],
+      durations: SEEDANCE_DURATIONS,
+      defaults: SEEDANCE_DEFAULTS,
+    } as VideoOptionChoices,
+  ],
+  [
+    'seedance',
+    'doubao-seedance-2-0-mini-260615',
+    {
+      source: 'model',
+      aspectRatios: SEEDANCE_RATIOS,
+      resolutions: ['480p', '720p'],
+      durations: SEEDANCE_DURATIONS,
+      defaults: SEEDANCE_DEFAULTS,
+    } as VideoOptionChoices,
+  ],
+  [
+    'seedance',
+    'ep-abc',
+    {
+      source: 'provider',
+      aspectRatios: SEEDANCE_RATIOS,
+      resolutions: ['480p', '720p', '1080p', '4k'],
+      durations: SEEDANCE_DURATIONS,
+      defaults: SEEDANCE_DEFAULTS,
+    } as VideoOptionChoices,
+  ],
+  [
+    'kling',
+    'kling-v2-6',
+    {
+      source: 'legacy',
+      aspectRatios: ['16:9', '1:1', '9:16'],
+      durations: { values: [5, 10] },
+      defaults: { aspectRatio: '16:9', duration: 5 },
+    },
+  ],
+  [
+    'minimax-video',
+    'MiniMax-Hailuo-2.3',
+    {
+      source: 'legacy',
+      aspectRatios: ['16:9', '4:3', '1:1', '9:16'],
+      resolutions: ['720p', '1080p'],
+      durations: { values: [6, 10] },
+      defaults: { aspectRatio: '16:9', resolution: '720p', duration: 6 },
+    },
+  ],
+  [
+    'grok-video',
+    'grok-imagine-video',
+    {
+      source: 'legacy',
+      aspectRatios: ['16:9', '1:1', '9:16'],
+      durations: { values: [6] },
+      defaults: { aspectRatio: '16:9', duration: 6 },
+    },
+  ],
+  [
+    'happyhorse',
+    'happyhorse-1.0-t2v',
+    {
+      source: 'legacy',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+      resolutions: ['720p', '1080p'],
+      durations: { values: [5, 10, 15] },
+      defaults: { aspectRatio: '16:9', resolution: '720p', duration: 5 },
+    },
+  ],
+  [
+    'openrouter-video',
+    'google/veo-3.1',
+    {
+      source: 'legacy',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      resolutions: ['480p', '720p', '1080p'],
+      durations: { values: [4, 5, 6, 8, 10] },
+      defaults: { aspectRatio: '16:9', resolution: '480p', duration: 4 },
+    },
+  ],
+];
+
+/** Every catalog model of every provider, plus an id the catalog does not list. */
+const MODELS = (Object.keys(VIDEO_PROVIDERS) as VideoProviderId[]).flatMap((providerId) =>
+  [...VIDEO_PROVIDERS[providerId].models.map((model) => model.id), 'custom-model'].map(
+    (model) => [providerId, model] as const,
+  ),
+);
+
+function durationsOf(choices: VideoOptionChoices): number[] {
+  const durations = choices.durations;
+  if (!durations) return [];
+  if ('values' in durations) return [...durations.values];
+  return [durations.min, durations.max, ...(durations.extra ?? [])];
+}
+
+function validated(providerId: VideoProviderId, model: string, options: object) {
+  return validateVideoOptions(providerId, model, {
+    prompt: 'p',
+    ...options,
+  } as VideoGenerationOptions).options;
+}
+
+describe('videoOptionChoices', () => {
+  it.each(EXPECTED)('reports %s %s', (providerId, model, expected) => {
+    expect(videoOptionChoices(providerId, model)).toEqual(expected);
+  });
+
+  it('reports nothing for a provider the catalog does not know', () => {
+    expect(videoOptionChoices('unknown' as VideoProviderId, 'm')).toEqual({
+      source: 'legacy',
+      defaults: {},
+    });
+  });
+
+  it.each(MODELS)('lists only values %s %s passes unchanged', (providerId, model) => {
+    const choices = videoOptionChoices(providerId, model);
+    for (const aspectRatio of choices.aspectRatios ?? []) {
+      expect(validated(providerId, model, { aspectRatio }).aspectRatio).toBe(aspectRatio);
+    }
+    for (const resolution of choices.resolutions ?? []) {
+      expect(validated(providerId, model, { resolution }).resolution).toBe(resolution);
+    }
+    for (const duration of durationsOf(choices)) {
+      expect(validated(providerId, model, { duration }).duration).toBe(duration);
+    }
+  });
+
+  it.each(MODELS)('reports the defaults %s %s fills in', (providerId, model) => {
+    const { defaults } = videoOptionChoices(providerId, model);
+    const filled = validated(providerId, model, {});
+    expect(filled.aspectRatio).toBe(defaults.aspectRatio);
+    expect(filled.resolution).toBe(defaults.resolution);
+    expect(filled.duration).toBe(defaults.duration);
+  });
+
+  // The outline prompt, the generation run and the browser retry default an
+  // unset video aspect ratio to 16:9; every model must take it.
+  it.each(MODELS)('accepts 16:9 for %s %s', (providerId, model) => {
+    expect(videoOptionChoices(providerId, model).aspectRatios).toContain('16:9');
+  });
+});
+
+describe('describeVideoOptionChoice', () => {
+  const seedance = videoOptionChoices('seedance', 'doubao-seedance-2-0-fast-260128');
+  const kling = videoOptionChoices('kling', 'kling-v2-6');
+
+  it('describes per-model values, with the meaning of adaptive and -1', () => {
+    expect(describeVideoOptionChoice('aspectRatio', seedance)).toBe(
+      '16:9, 4:3, 1:1, 3:4, 9:16, 21:9, adaptive (the model chooses)',
+    );
+    expect(describeVideoOptionChoice('resolution', seedance)).toBe('480p, 720p');
+    expect(describeVideoOptionChoice('duration', seedance)).toBe(
+      'whole seconds 4–15, or -1 (the model chooses)',
+    );
+  });
+
+  it('describes legacy lists, and nothing for a field without one', () => {
+    expect(describeVideoOptionChoice('aspectRatio', kling)).toBe('16:9, 1:1, 9:16');
+    expect(describeVideoOptionChoice('duration', kling)).toBe('5, 10 s');
+    expect(describeVideoOptionChoice('resolution', kling)).toBeUndefined();
+  });
+
+  it('never names the provider or model', () => {
+    for (const [providerId, model] of MODELS) {
+      const choices = videoOptionChoices(providerId, model);
+      for (const field of ['aspectRatio', 'resolution', 'duration'] as const) {
+        const text = describeVideoOptionChoice(field, choices) ?? '';
+        expect(text).not.toContain(providerId);
+        expect(text.toLowerCase()).not.toContain(model.toLowerCase());
+      }
+    }
+  });
+});
