@@ -90,6 +90,10 @@ describe('the media lane', () => {
     expect(
       mediaFailure(new StepRefusal('task-connection-changed', 'Slot changed'), 'video'),
     ).toEqual({ message: 'Slot changed', errorCode: 'TASK_CONNECTION_CHANGED' });
+    // Only this media item fails; the message lists the supported values.
+    expect(
+      mediaFailure(new StepRefusal('invalid-options', 'Unsupported video options: …'), 'video'),
+    ).toEqual({ message: 'Unsupported video options: …', errorCode: 'INVALID_REQUEST' });
     const timeout = Object.assign(new Error('media:gen_vid_1 did not finish within 300 s'), {
       name: 'StepTimeoutError',
     });
@@ -219,6 +223,39 @@ describe('media step services', () => {
     );
     expect(result).toEqual({ video: { bytes: Buffer.from([9, 9]), mimeType: 'video/mp4' } });
   });
+
+  it.each([
+    ['no aspect ratio', undefined, '16:9'],
+    ['an aspect ratio', '4:3', '4:3'],
+  ] as const)(
+    'asks the video step for the outline default when the outline names %s',
+    async (_case, aspectRatio, expected) => {
+      mocks.generateVideoStep.mockResolvedValue({
+        url: `data:video/mp4;base64,${Buffer.from([9]).toString('base64')}`,
+        width: 1,
+        height: 1,
+        duration: 5,
+      });
+      await defaultRunStepServices.generateVideo(
+        'user:a',
+        {
+          request: {
+            type: 'video',
+            prompt: 'Sun',
+            elementId: 'gen_vid_1',
+            ...(aspectRatio ? { aspectRatio } : {}),
+          },
+          connection,
+          onProviderTask: vi.fn(),
+        },
+        { log },
+      );
+      expect(mocks.generateVideoStep.mock.calls[0]![0].options).toEqual({
+        prompt: 'Sun',
+        aspectRatio: expected,
+      });
+    },
+  );
 });
 
 describe('the media slots of a run', () => {

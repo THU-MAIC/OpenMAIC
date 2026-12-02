@@ -8,6 +8,13 @@
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import {
+  describeVideoOptions,
+  formatVideoOptionsIssues,
+  hasVideoCapabilities,
+  UnsupportedVideoOptionsError,
+  validateVideoOptions,
+} from '@/lib/media/video-capabilities';
 import { generateVideo, videoTaskEndpoint } from '@/lib/server/media/video-registry';
 import type {
   VideoGenerationOptions,
@@ -57,7 +64,36 @@ export type VideoRefusal =
   | 'missing-api-key'
   | 'missing-model'
   /** The task to resume was submitted on another provider, model or endpoint. */
-  | 'task-connection-changed';
+  | 'task-connection-changed'
+  /** An option value the model does not accept; the message lists the supported ones. */
+  | 'invalid-options';
+
+/**
+ * The options to hand the provider. A new task's options are validated for
+ * the model; a value it does not accept refuses the step before any provider
+ * call. A resumed task submits nothing, so a provider that validates per model
+ * waits on it with the options as given, and one that does not keeps its
+ * legacy normalization.
+ */
+function resolveStepOptions(
+  providerId: VideoProviderId,
+  model: string,
+  input: VideoInput,
+  ctx: StepContext,
+): VideoGenerationOptions {
+  if (input.resume) {
+    return hasVideoCapabilities(providerId)
+      ? input.options
+      : normalizeVideoOptions(providerId, input.options);
+  }
+  try {
+    return validateVideoOptions(providerId, model, input.options).options;
+  } catch (error) {
+    if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
+    ctx.log.warn(error.message);
+    throw new StepRefusal<VideoRefusal>('invalid-options', formatVideoOptionsIssues(error.issues));
+  }
+}
 
 export async function generateVideoStep(
   input: VideoInput,
@@ -101,13 +137,12 @@ export async function generateVideoStep(
     );
   }
 
-  // Normalize options against provider capabilities
-  const options = normalizeVideoOptions(providerId, input.options);
+  const options = resolveStepOptions(providerId, model, input, ctx);
 
   ctx.log.info(
-    `Generating video: provider=${providerId}, model=${model || 'default'}, ` +
-      `prompt="${input.options.prompt.slice(0, 80)}...", duration=${options.duration ?? 'auto'}, ` +
-      `aspect=${options.aspectRatio ?? 'auto'}, resolution=${options.resolution ?? 'auto'}`,
+    `Generating video: provider=${providerId}, model=${model}${resume ? ', resume=true' : ''}, ` +
+      `prompt="${input.options.prompt.slice(0, 80)}...", ` +
+      `requested={${describeVideoOptions(input.options)}}, resolved={${describeVideoOptions(options)}}`,
   );
 
   const config = withVideoProviderFetch({ providerId, apiKey, baseUrl, model }, managed);

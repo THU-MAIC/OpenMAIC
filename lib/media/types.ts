@@ -235,8 +235,39 @@ export type VideoProviderId =
  * Describes the capabilities and metadata of a video generation provider.
  * Used to populate UI controls and validate generation requests.
  */
-/** Model metadata for a video generation model (same shape as image) */
-export type VideoModelInfo = ImageModelInfo;
+/** Output resolutions a video model may accept. */
+export type VideoResolution = '480p' | '720p' | '1080p' | '4k';
+
+/** Aspect ratios a video model may accept; `adaptive` lets the model choose. */
+export type VideoAspectRatio = '16:9' | '4:3' | '1:1' | '9:16' | '3:4' | '21:9' | 'adaptive';
+
+/**
+ * The option values one video model accepts, checked before any provider call
+ * (`validateVideoOptions` in lib/media/video-capabilities.ts).
+ */
+export interface VideoCapabilities {
+  resolutions: readonly VideoResolution[];
+  aspectRatios: readonly VideoAspectRatio[];
+  /**
+   * Whole seconds from `min` to `max`, plus any `extra` values the provider
+   * gives a meaning of its own (e.g. `-1`). An `extra` value is accepted only
+   * when a request names it; it is never a default.
+   */
+  durations: { min: number; max: number; extra?: readonly number[] };
+  /** The value an unset field gets. Each one is in its own list above. */
+  defaults: { resolution: VideoResolution; aspectRatio: VideoAspectRatio; duration: number };
+}
+
+/** Model metadata for a video generation model */
+export interface VideoModelInfo extends ImageModelInfo {
+  /**
+   * Other ids that reach this same model (e.g. a token plan's alias). They
+   * select these capabilities only; the configured id is what is sent.
+   */
+  aliases?: readonly string[];
+  /** The values this model accepts. */
+  videoCapabilities?: VideoCapabilities;
+}
 
 export interface VideoProviderConfig {
   /** Unique provider identifier */
@@ -251,13 +282,31 @@ export interface VideoProviderConfig {
   icon?: string;
   /** Available models for this provider */
   models: VideoModelInfo[];
-  /** Aspect ratios supported by this provider */
-  supportedAspectRatios: Array<'16:9' | '4:3' | '1:1' | '9:16' | '3:4' | '21:9'>;
-  /** Supported video durations in seconds */
+  /**
+   * The values a model without its own `videoCapabilities` accepts. A provider
+   * that declares this is validated per model; one that does not keeps the
+   * legacy normalization against the fields below.
+   */
+  videoCapabilities?: VideoCapabilities;
+  /**
+   * Legacy: aspect ratios supported by this provider.
+   * @deprecated Declare `videoCapabilities` instead.
+   */
+  supportedAspectRatios?: VideoAspectRatio[];
+  /**
+   * Legacy: supported video durations in seconds.
+   * @deprecated Declare `videoCapabilities` instead.
+   */
   supportedDurations?: number[];
-  /** Supported output resolutions */
-  supportedResolutions?: Array<'480p' | '720p' | '1080p'>;
-  /** Maximum video duration in seconds */
+  /**
+   * Legacy: supported output resolutions.
+   * @deprecated Declare `videoCapabilities` instead.
+   */
+  supportedResolutions?: VideoResolution[];
+  /**
+   * Legacy: maximum video duration in seconds.
+   * @deprecated Declare `videoCapabilities` instead.
+   */
   maxDuration?: number;
 }
 
@@ -300,9 +349,9 @@ export interface VideoGenerationOptions {
   /** Desired video duration in seconds */
   duration?: number;
   /** Desired aspect ratio */
-  aspectRatio?: '16:9' | '4:3' | '1:1' | '9:16' | '3:4' | '21:9';
+  aspectRatio?: VideoAspectRatio;
   /** Desired output resolution */
-  resolution?: '480p' | '720p' | '1080p';
+  resolution?: VideoResolution;
   /** Owning stage, for server-side attribution of a generation call. */
   stageId?: string;
   /** Cancel server-side provider I/O (agent runtime / background callers). */

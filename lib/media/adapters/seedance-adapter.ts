@@ -11,16 +11,19 @@
  *     "content": [{ "type": "text", "text": "prompt here" }],
  *     "ratio": "16:9",
  *     "duration": 5,
- *     "resolution": "1080p",
+ *     "resolution": "720p",
  *     "watermark": false
  *   }
  *
- * Supported models:
- * - doubao-seedance-2-0-260128
- * - doubao-seedance-2-0-fast-260128
- * - doubao-seedance-2-0-mini-260615
+ * Supported models and values (declared as `videoCapabilities` in
+ * lib/media/video-providers.ts):
+ * - doubao-seedance-2-0-260128: resolution 480p / 720p / 1080p / 4k
+ * - doubao-seedance-2-0-fast-260128, doubao-seedance-2-0-mini-260615:
+ *   resolution 480p / 720p
+ * - all three: ratio 16:9 / 4:3 / 1:1 / 3:4 / 9:16 / 21:9 / adaptive;
+ *   duration 4–15 s in whole seconds, or -1 for the model to choose
  *
- * API docs: https://www.volcengine.com/docs/6492/2165104
+ * API docs: https://docs.volcengine.com/docs/ark/create-video-generation-task-api
  */
 
 import type {
@@ -95,7 +98,9 @@ function toSeedanceResolution(resolution?: string): string | undefined {
 }
 
 /**
- * Estimate video dimensions from ratio and resolution for the result.
+ * Estimate video dimensions from ratio and resolution for the result. An
+ * estimate only: Ark's exact pixel sizes differ for some combinations, and a
+ * ratio it reports as `adaptive` (or not at all) is taken as 16:9.
  */
 function estimateDimensions(
   ratio?: string,
@@ -105,6 +110,7 @@ function estimateDimensions(
     '480p': 480,
     '720p': 720,
     '1080p': 1080,
+    '4k': 2160,
   };
   const h = resMap[resolution || '720p'] || 720;
 

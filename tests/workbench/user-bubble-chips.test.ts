@@ -38,7 +38,7 @@ describe('a sent message', () => {
     const container = await mount({
       text: '/deep-interactive compare @Fractions with @notes.pdf',
       courseRefs: [{ kind: 'course', stageId: 'stage-1', title: 'Fractions' }],
-      materials: ['notes.pdf'],
+      materials: [{ name: 'notes.pdf' }],
     });
     const chips = [...container.querySelectorAll<HTMLElement>('.composer-chip')];
     expect(chips.map((chip) => [chip.dataset.chip, chip.dataset.plain])).toEqual([
@@ -100,5 +100,40 @@ describe('a sent message', () => {
     await act(async () => void line.dispatchEvent(copy));
     expect(written['text/plain']).toBe('/deep-interactive please\nnext line');
     expect(copy.defaultPrevented).toBe(true);
+  });
+
+  it('shows a sent image from the library above the text, and a document as a named chip', async () => {
+    const container = await mount({
+      text: 'look at these',
+      materials: [
+        { name: 'shot.png', materialId: 'mat_shot', mime: 'image/png' },
+        { name: 'deck.pptx', materialId: 'mat_deck' },
+      ],
+    });
+    const image = container.querySelector<HTMLImageElement>(
+      '[data-testid="user-bubble-image"] img',
+    );
+    expect(image?.getAttribute('src')).toBe('/api/materials/mat_shot/original');
+    const chips = [...container.querySelectorAll('[data-testid="user-bubble-material"]')];
+    expect(chips.map((chip) => chip.textContent)).toEqual(['deck.pptx']);
+  });
+
+  it('falls back to the name when the image cannot be read, as for an older record', async () => {
+    const container = await mount({
+      text: 'again',
+      materials: [
+        { name: 'gone.png', materialId: 'mat_gone', mime: 'image/png' },
+        { name: 'old.png' },
+      ],
+    });
+    const image = container.querySelector<HTMLImageElement>(
+      '[data-testid="user-bubble-image"] img',
+    )!;
+    await act(async () => {
+      image.dispatchEvent(new Event('error'));
+    });
+    expect(container.querySelector('[data-testid="user-bubble-image"]')).toBeNull();
+    const chips = [...container.querySelectorAll('[data-testid="user-bubble-material"]')];
+    expect(chips.map((chip) => chip.textContent)).toEqual(['gone.png', 'old.png']);
   });
 });

@@ -306,6 +306,122 @@ describe('video step', () => {
     expect((failure as StepRefusal).reason).toBe('missing-api-key');
   });
 
+  describe('per-model option validation', () => {
+    // Unmanaged: the deployment allowlist above names only model-a.
+    const unmanaged = { ...videoConnection, managed: false };
+    const fast = { ...unmanaged, modelId: 'doubao-seedance-2-0-fast-260128' };
+
+    it('refuses a value the model does not accept, before any provider call', async () => {
+      const log = testLogger();
+      const failure = await generateVideoStep(
+        { options: { prompt: 'A river', resolution: '1080p', duration: 20 }, connection: fast },
+        { log },
+      ).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(StepRefusal);
+      expect((failure as StepRefusal).reason).toBe('invalid-options');
+      expect((failure as StepRefusal).message).toBe(
+        'Unsupported video options: resolution "1080p" is not supported (supported: 480p, 720p); ' +
+          'duration 20 is not supported (supported: 4–15 s in whole seconds, or -1).',
+      );
+      expect(mocks.generateVideo).not.toHaveBeenCalled();
+      // The server log names the model; the refusal does not.
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.stringContaining('doubao-seedance-2-0-fast-260128'),
+      );
+    });
+
+    it('fills unset fields with the model defaults and logs both', async () => {
+      const log = testLogger();
+      await generateVideoStep(
+        { options: { prompt: 'A river', aspectRatio: '16:9' }, connection: fast },
+        { log },
+      );
+      expect(mocks.generateVideo.mock.calls[0]![1]).toEqual({
+        prompt: 'A river',
+        aspectRatio: '16:9',
+        resolution: '720p',
+        duration: 5,
+      });
+      expect(log.info).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'requested={duration=unset, aspect="16:9", resolution=unset}, ' +
+            'resolved={duration=5, aspect="16:9", resolution="720p"}',
+        ),
+      );
+    });
+
+    it('sends the model the configured id, an alias included', async () => {
+      const onProviderTask = vi.fn();
+      mocks.generateVideo.mockImplementation(
+        async (
+          _config: unknown,
+          _options: unknown,
+          control: { onSubmitted: (id: string) => void },
+        ) => {
+          await control.onSubmitted('task-1');
+          return videoResult;
+        },
+      );
+      await generateVideoStep(
+        {
+          options: { prompt: 'A river', resolution: '4k' },
+          connection: { ...unmanaged, modelId: 'doubao-seedance-2.0' },
+          onProviderTask,
+        },
+        { log: testLogger() },
+      );
+      expect(mocks.generateVideo.mock.calls[0]![0]).toMatchObject({ model: 'doubao-seedance-2.0' });
+      expect(onProviderTask).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'doubao-seedance-2.0' }),
+      );
+    });
+
+    it('waits on a resumed task whatever its options', async () => {
+      await generateVideoStep(
+        {
+          options: { prompt: 'A river', resolution: '1080p' },
+          connection: fast,
+          resume: { ...recorded, model: fast.modelId },
+        },
+        { log: testLogger() },
+      );
+      expect(mocks.generateVideo.mock.calls[0]![1]).toEqual({
+        prompt: 'A river',
+        resolution: '1080p',
+      });
+      expect(mocks.generateVideo.mock.calls[0]![2]).toMatchObject({ resumeTaskId: 'task-7' });
+    });
+
+    it('answers the route with 400 and the supported values', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      const { POST } = await import('@/app/api/generate/video/route');
+      const response = await POST(
+        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river', resolution: '4k' }),
+      );
+      expect(response.status).toBe(400);
+      const body = await response.json();
+      expect(body).toEqual({
+        success: false,
+        errorCode: 'INVALID_REQUEST',
+        error:
+          'Unsupported video options: resolution "4k" is not supported (supported: 480p, 720p).',
+      });
+      expect(JSON.stringify(body)).not.toContain('seedance');
+      expect(mocks.generateVideo).not.toHaveBeenCalled();
+    });
+
+    it('leaves any other failure on its existing path', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      mocks.generateVideo.mockRejectedValue(new Error('upstream exploded'));
+      const { POST } = await import('@/app/api/generate/video/route');
+      const response = await POST(
+        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river' }),
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({ errorCode: 'INTERNAL_ERROR' });
+    });
+  });
+
   it('answers the route exactly as the step does', async () => {
     const body = { prompt: 'A river', duration: 5 };
     const { POST } = await import('@/app/api/generate/video/route');

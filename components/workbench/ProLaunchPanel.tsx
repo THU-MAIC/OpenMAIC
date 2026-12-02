@@ -26,11 +26,8 @@ import { ArrowUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils/cn';
-import {
-  composerImagesFromClipboard,
-  composerImagesFromDrop,
-  composerTransferHasImages,
-} from '@/lib/workbench/composer-image-transfer';
+import { composerFilesFromClipboard } from '@/lib/workbench/composer-file-transfer';
+import { visibleAttachments } from '@/lib/workbench/composer-attachments';
 import { createWorkbenchSession, type WorkbenchMaterial } from '@/lib/workbench/session-store';
 import {
   COMPOSER_SEND_ARIA_KEYSHORTCUTS,
@@ -40,7 +37,6 @@ import {
 import {
   AtSignButton,
   AttachButton,
-  MaterialChips,
   SkillButton,
   SkillSlashMenu,
   VoiceButton,
@@ -65,7 +61,12 @@ import {
   stripMentions,
   type InlineMention,
 } from '@/lib/workbench/composer-mentions';
-import { ComposerPillRow } from '@/components/workbench/composer-pill';
+import {
+  blockSentence,
+  ComposerAttachments,
+  ComposerDropLabel,
+  useComposerFileDrop,
+} from '@/components/workbench/composer-attachments';
 import { CourseMentionMenu } from '@/components/workbench/course-mention-menu';
 import { stagedMaterialOf } from '@/lib/workbench/material-mention';
 import {
@@ -322,12 +323,18 @@ export function ProLaunchPanel({
     [courseOptions, courseRefs, mentionQuery, mentionMenuOpen, untitledCourse],
   );
   // A course is only ever named in the text; a material picked from the `@`
-  // menu is too, so only uploads keep a pill.
-  const pillMaterials = materials.materials.filter(
-    (item) => !inlineMentions.has('material', item.materialId),
-  );
+  // menu is too, so it has no card.
+  const mentionedMaterial = (materialId: string) => inlineMentions.has('material', materialId);
+  const drop = useComposerFileDrop({
+    enabled: materials.enabled,
+    disabled: submitting,
+    onFiles: materials.addFiles,
+  });
+  // A drag over an empty composer shows its drop slot where the cards go.
   const hasComposerExtras =
-    pillMaterials.length > 0 || materials.uploading.length > 0 || materials.failed.length > 0;
+    materials.notice !== null ||
+    drop.dragging ||
+    visibleAttachments(materials.attachments, mentionedMaterial).length > 0;
 
   /**
    * Write `/skill-name ` into the draft and leave NO menu open behind it. Same
@@ -429,13 +436,18 @@ export function ProLaunchPanel({
   // A message needs words of its own, not only mentions; what is sent is the
   // draft with each mention written out in full (the references go as before).
   const hasWords = !!stripMentions(prompt, inlineMentions.mentions);
-  const canSend =
-    hasWords &&
-    !submitting &&
-    !speechActive &&
-    !materials.busy &&
-    !awaitingMaterial &&
-    openMenu === null;
+  /**
+   * Everything but the attachments allows a send. Then a failed upload, or one
+   * still on its way, holds it -- the same rule as the conversation composer:
+   * the send button explains why it is unavailable.
+   * A file still being parsed or transcribed does not hold it.
+   */
+  const readyButAttachments =
+    hasWords && !submitting && !speechActive && !awaitingMaterial && openMenu === null;
+  const attachmentBlockReason = materials.sendBlock
+    ? blockSentence(materials.sendBlock, t)
+    : undefined;
+  const canSend = readyButAttachments && !attachmentBlockReason;
 
   async function submit(seededText?: string) {
     const text = seededText ?? expandMentions(prompt, inlineMentions.mentions);
@@ -447,11 +459,11 @@ export function ProLaunchPanel({
       sending.current ||
       submitting ||
       (!seededText && speechActive) ||
-      materials.busy ||
       awaitingMaterial
     ) {
       return;
     }
+    if (materials.sendBlock) return;
     sending.current = true;
     setMentionOpen(false);
     setSubmitting(true);
@@ -502,20 +514,11 @@ export function ProLaunchPanel({
                 'border-violet-300/50 focus-within:border-violet-400/70 dark:border-violet-400/25',
               ],
         )}
-        onDragOver={(event) => {
-          if (!materials.enabled || !composerTransferHasImages(event.dataTransfer)) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = submitting ? 'none' : 'copy';
-        }}
-        onDrop={(event) => {
-          if (!materials.enabled) return;
-          const images = composerImagesFromDrop(event.dataTransfer);
-          if (images.length === 0) return;
-          event.preventDefault();
-          if (submitting) return;
-          materials.addFiles(images);
-        }}
+        data-attach-dragging={drop.dragging ? 'true' : undefined}
+        data-attach-variant="home"
+        {...drop.handlers}
       >
+        {drop.dragging ? <ComposerDropLabel /> : null}
         {openMenu === 'skill' && slash !== null ? (
           <SkillSlashMenu
             key={slash}
@@ -554,21 +557,13 @@ export function ProLaunchPanel({
             }}
           />
         ) : null}
-        {hasComposerExtras ? (
-          <ComposerPillRow className="px-3 pb-0 pt-2">
-            <MaterialChips
-              inline
-              materials={pillMaterials}
-              uploading={materials.uploading}
-              failed={materials.failed}
-              onRemove={materials.remove}
-              onRemoveFailed={materials.removeFailed}
-              extraction={materials.extraction}
-              onRetryFailed={materials.retryFailed}
-              onRetryExtraction={materials.retryExtraction}
-            />
-          </ComposerPillRow>
-        ) : null}
+        <ComposerAttachments
+          variant="home"
+          materials={materials}
+          hidden={mentionedMaterial}
+          dropping={drop.fileCount}
+          onFocusInput={() => inputRef.current?.focus()}
+        />
         <ComposerInput
           inputRef={inputRef}
           testId={PROMPT_TEST_ID}
@@ -583,10 +578,10 @@ export function ProLaunchPanel({
           }}
           onPaste={(event) => {
             if (submitting || !materials.enabled || !event.clipboardData) return;
-            const images = composerImagesFromClipboard(event.clipboardData);
-            if (images.length === 0) return;
+            const files = composerFilesFromClipboard(event.clipboardData);
+            if (files.length === 0) return;
             event.preventDefault();
-            materials.addFiles(images);
+            materials.addFiles(files);
           }}
           onKeyDown={(e) => {
             if (submitting) return;
@@ -651,28 +646,46 @@ export function ProLaunchPanel({
             onActiveChange={setSpeechActive}
             onTranscription={handleTranscription}
           />
-          <ProLaunchSend canSend={canSend} onSubmit={() => void submit()} />
+          <ProLaunchSend
+            canSend={canSend}
+            heldReason={readyButAttachments ? attachmentBlockReason : undefined}
+            onSubmit={() => void submit()}
+          />
         </div>
       </div>
     </div>
   );
 }
 
-function ProLaunchSend({ canSend, onSubmit }: { canSend: boolean; onSubmit: () => void }) {
+function ProLaunchSend({
+  canSend,
+  heldReason,
+  onSubmit,
+}: {
+  canSend: boolean;
+  heldReason?: string;
+  onSubmit: () => void;
+}) {
   const { t } = useI18n();
 
   return (
     <button
       type="button"
       data-testid="pro-launch-start"
-      aria-label={t('workspace.composer.launchSend')}
+      aria-label={
+        heldReason
+          ? `${t('workspace.composer.launchSend')}. ${heldReason}`
+          : t('workspace.composer.launchSend')
+      }
+      title={heldReason}
       onClick={onSubmit}
       // No outside-press exemption here, unlike the chat composer's send:
       // `canSend` includes `openMenu === null`, so this button is DISABLED
       // while a menu is open (and disabled controls take no pointer events)
       // — the refusal is structural, and an unreachable exemption attribute
       // would only suggest a mechanism that is not the one working.
-      disabled={!canSend}
+      disabled={!canSend && !heldReason}
+      aria-disabled={heldReason ? true : undefined}
       className={cn(
         'inline-flex size-8 items-center justify-center rounded-lg transition-all duration-200',
         canSend
