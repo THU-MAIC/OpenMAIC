@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Behavior Changes
+
+- Models: remove retired image models from the built-in catalogs. Saved model IDs are not rewritten: [#2461](https://github.com/THU-MAIC/OpenMAIC/pull/2461)
+  - seedream: `doubao-seedream-5-0-260128`, `doubao-seedream-5-0-lite-260128`, `doubao-seedream-4-5-251128` and `doubao-seedream-4-0-250828` (end of service on Ark November 24, 2026; for the old 4.0, Ark suggests migrating to the new 4.0). The catalog now lists `doubao-seedream-5-5-261028` and `doubao-seedream-4-0-260415`, and a Seedream slot without a model now uses Seedream 5.5.
+  - seedream, saved workspace slots: a deployment Seedream provider used only as `image: <provider>`, with `doubao-seedream-5-0-260128` not listed in its `models`, no longer authorizes that ID, because the first catalog model is also the model such a provider authorizes. A workspace that explicitly saved that ID now shows its image slot as invalid in Course Model Config, and image generation returns HTTP 403 `PROVIDER_DISABLED` without calling the provider. Ark ended service for that ID on November 24, 2026, so on a deployment that calls Ark directly these requests already failed at Ark before this change. To recover, set the slot to follow the deployment default or pick another authorized model. An operator whose gateway still serves the old ID can authorize it in `providers.<id>.models`.
+  - openai-image: `gpt-image-1` (shut down October 23, 2026), `gpt-image-1.5`, `gpt-image-1-mini` and `chatgpt-image-latest` (shut down December 1, 2026). Use `gpt-image-2`.
+  - lemonade: `sd-cpp`, which Lemonade's built-in model registry lists as a recipe, not a model. Use `SD-Turbo` or another installed image model.
+
 ## [1.6.0] - 2026-12-02
 
 1.6.0 brings **a guided PBL tutor companion with project explanation boards, an opt-in PostgreSQL video export queue, and package-only slide rendering**, alongside voice dictation in the workbench, Token Plan quota visibility, MiniMax voice management, and the retirement of legacy provider configuration paths.

@@ -18,10 +18,8 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     requiresApiKey: true,
     defaultBaseUrl: 'https://ark.cn-beijing.volces.com',
     models: [
-      { id: 'doubao-seedream-5-0-260128', name: 'Seedream 5.0 Lite' },
-      { id: 'doubao-seedream-5-0-lite-260128', name: 'Seedream 5.0 Lite (Alias)' },
-      { id: 'doubao-seedream-4-5-251128', name: 'Seedream 4.5' },
-      { id: 'doubao-seedream-4-0-250828', name: 'Seedream 4.0' },
+      { id: 'doubao-seedream-5-5-261028', name: 'Seedream 5.5' },
+      { id: 'doubao-seedream-4-0-260415', name: 'Seedream 4.0' },
     ],
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },
@@ -33,10 +31,6 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     models: [
       { id: 'gpt-image-2', name: 'GPT Image 2' },
       { id: 'gpt-image-2-2026-04-21', name: 'GPT Image 2 (2026-04-21)' },
-      { id: 'gpt-image-1.5', name: 'GPT Image 1.5' },
-      { id: 'gpt-image-1', name: 'GPT Image 1' },
-      { id: 'gpt-image-1-mini', name: 'GPT Image 1 Mini' },
-      { id: 'chatgpt-image-latest', name: 'ChatGPT Image Latest' },
     ],
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },
@@ -129,7 +123,7 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     icon: '/logos/lemonade.svg',
     models: [
       { id: 'Qwen-Image-GGUF', name: 'Qwen Image GGUF' },
-      { id: 'sd-cpp', name: 'Stable Diffusion (sd-cpp)' },
+      { id: 'SD-Turbo', name: 'SD Turbo' },
     ],
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
     maxResolution: { width: 1024, height: 1024 },
