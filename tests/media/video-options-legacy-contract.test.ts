@@ -9,7 +9,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { VideoGenerationOptions, VideoProviderId } from '@/lib/media/types';
-import { normalizeVideoOptions } from '@/lib/media/video-providers';
+import { validateVideoOptions } from '@/lib/media/video-capabilities';
+import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 
 type LegacyProviderId = Exclude<VideoProviderId, 'seedance'>;
 
@@ -90,5 +91,16 @@ describe('legacy video option normalization', () => {
     expect(normalizeVideoOptions(provider, inputFor(provider, name))).toEqual(
       EXPECTED[provider][name],
     );
+  });
+
+  // What callers use: the per-model validator hands these providers to the
+  // legacy normalization unchanged, for their catalog models and any other id.
+  it.each(CASES)('validates %s options (%s) as before', (provider, name) => {
+    for (const model of [VIDEO_PROVIDERS[provider].models[0]!.id, 'custom-model']) {
+      expect(validateVideoOptions(provider, model, inputFor(provider, name))).toEqual({
+        options: EXPECTED[provider][name],
+        source: 'legacy',
+      });
+    }
   });
 });

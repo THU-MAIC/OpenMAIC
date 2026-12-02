@@ -71,10 +71,6 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     ],
     // Any other model id (a custom model, an endpoint id): the 2.0 family's values.
     videoCapabilities: seedance20(['480p', '720p', '1080p', '4k']),
-    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16', '3:4', '21:9'],
-    supportedDurations: [5, 10],
-    supportedResolutions: ['480p', '720p', '1080p'],
-    maxDuration: 10,
   },
   kling: {
     id: 'kling',
@@ -150,6 +146,10 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
  * Normalize video generation options against provider capabilities.
  * Ensures duration, aspectRatio, and resolution are valid for the given provider.
  * Falls back to the first supported value when the requested value is unsupported.
+ *
+ * @deprecated Legacy normalization for providers that do not declare
+ * `videoCapabilities`; callers use `validateVideoOptions`
+ * (lib/media/video-capabilities.ts), which still applies this for them.
  */
 export function normalizeVideoOptions(
   providerId: VideoProviderId,

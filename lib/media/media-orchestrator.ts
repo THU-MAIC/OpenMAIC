@@ -764,7 +764,9 @@ async function callVideoApi(req: MediaGenerationRequest): Promise<{
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       prompt: req.prompt,
-      aspectRatio: req.aspectRatio,
+      // The outline's own default (video-instructions.md), as the server's
+      // generation run sends it.
+      aspectRatio: req.aspectRatio ?? '16:9',
     }),
   });
 
