@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+
+import type {
+  VideoCapabilities,
+  VideoGenerationOptions,
+  VideoProviderConfig,
+} from '@/lib/media/types';
+import {
+  UnsupportedVideoOptionsError,
+  findVideoCapabilities,
+  formatVideoOptionsIssues,
+  resolveVideoOptions,
+  validateVideoOptions,
+} from '@/lib/media/video-capabilities';
+import { normalizeVideoOptions } from '@/lib/media/video-providers';
+
+const WIDE: VideoCapabilities = {
+  resolutions: ['480p', '720p', '1080p'],
+  aspectRatios: ['16:9', '9:16', 'adaptive'],
+  durations: { min: 4, max: 12, extra: [-1] },
+  defaults: { resolution: '720p', aspectRatio: 'adaptive', duration: 5 },
+};
+
+const NARROW: VideoCapabilities = {
+  ...WIDE,
+  resolutions: ['480p'],
+  defaults: { ...WIDE.defaults, resolution: '480p' },
+};
+
+const PROVIDER: VideoProviderConfig = {
+  id: 'seedance',
+  name: 'Fixture',
+  requiresApiKey: true,
+  models: [
+    { id: 'fixture-wide', name: 'Wide', aliases: ['fixture-wide-alias'], videoCapabilities: WIDE },
+    { id: 'fixture-narrow', name: 'Narrow', videoCapabilities: NARROW },
+  ],
+  videoCapabilities: { ...WIDE, resolutions: ['480p', '720p'] },
+};
+
+const IDENTITY = { providerId: 'fixture-provider', model: 'fixture-model' };
+
+function options(fields: Record<string, unknown>): VideoGenerationOptions {
+  return { prompt: 'p', ...fields } as unknown as VideoGenerationOptions;
+}
+
+function rejection(run: () => unknown): UnsupportedVideoOptionsError {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof UnsupportedVideoOptionsError) return error;
+    throw error;
+  }
+  throw new Error('expected the options to be rejected');
+}
+
+describe('video capability lookup', () => {
+  it.each([
+    ['fixture-wide', 'model', WIDE, 'fixture-wide'],
+    ['fixture-wide-alias', 'alias', WIDE, 'fixture-wide'],
+    ['fixture-narrow', 'model', NARROW, 'fixture-narrow'],
+    ['ep-123', 'provider', PROVIDER.videoCapabilities, undefined],
+    // Ids match exactly, as the provider matches them.
+    ['FIXTURE-WIDE', 'provider', PROVIDER.videoCapabilities, undefined],
+  ] as const)('finds %s through its %s', (model, source, capabilities, entryId) => {
+    expect(findVideoCapabilities(PROVIDER, model)).toEqual({
+      source,
+      capabilities,
+      ...(entryId ? { entryId } : {}),
+    });
+  });
+
+  it('is legacy for a provider without capabilities', () => {
+    expect(
+      findVideoCapabilities({ ...PROVIDER, videoCapabilities: undefined }, 'fixture-wide'),
+    ).toEqual({ source: 'legacy' });
+  });
+});
+
+describe('resolving video options against capabilities', () => {
+  it.each([
+    ['unset', {}],
+    ['null', { resolution: null, aspectRatio: null, duration: null }],
+  ])('fills %s fields with the defaults', (_name, fields) => {
+    expect(resolveVideoOptions(WIDE, options(fields), IDENTITY)).toEqual({
+      prompt: 'p',
+      resolution: '720p',
+      aspectRatio: 'adaptive',
+      duration: 5,
+    });
+  });
+
+  it('keeps explicit supported values and passes the other fields through', () => {
+    const signal = new AbortController().signal;
+    const input = options({
+      resolution: '1080p',
+      aspectRatio: '9:16',
+      duration: 12,
+      stageId: 'stage-1',
+      signal,
+    });
+    expect(resolveVideoOptions(WIDE, input, IDENTITY)).toEqual(input);
+  });
+
+  it.each([4, 12, -1])('accepts duration %s', (duration) => {
+    expect(resolveVideoOptions(WIDE, options({ duration }), IDENTITY).duration).toBe(duration);
+  });
+
+  it.each([
+    ['resolution', { resolution: '4k' }],
+    ['resolution', { resolution: '' }],
+    ['resolution', { resolution: 720 }],
+    ['aspectRatio', { aspectRatio: '4:3' }],
+    ['aspectRatio', { aspectRatio: '' }],
+    ['duration', { duration: 3 }],
+    ['duration', { duration: 13 }],
+    ['duration', { duration: 4.5 }],
+    ['duration', { duration: 0 }],
+    ['duration', { duration: -2 }],
+    ['duration', { duration: '5' }],
+    ['duration', { duration: Number.NaN }],
+  ])('rejects an explicit unsupported %s (%o)', (field, fields) => {
+    const error = rejection(() => resolveVideoOptions(WIDE, options(fields), IDENTITY));
+    expect(error.issues).toEqual([expect.objectContaining({ field })]);
+  });
+
+  it('lists every unsupported field with the supported values', () => {
+    const error = rejection(() =>
+      resolveVideoOptions(
+        NARROW,
+        options({ resolution: '1080p', aspectRatio: '4:3', duration: 20 }),
+        IDENTITY,
+      ),
+    );
+    expect(formatVideoOptionsIssues(error.issues)).toBe(
+      'Unsupported video options: resolution "1080p" is not supported (supported: 480p); ' +
+        'aspect ratio "4:3" is not supported (supported: 16:9, 9:16, adaptive); ' +
+        'duration 20 is not supported (supported: 4–12 s in whole seconds, or -1).',
+    );
+  });
+
+  it('names the provider and model only in the server-side message', () => {
+    const error = rejection(() =>
+      resolveVideoOptions(NARROW, options({ resolution: '1080p' }), IDENTITY),
+    );
+    expect(error.message).toContain('fixture-provider');
+    expect(error.message).toContain('fixture-model');
+    const text = formatVideoOptionsIssues(error.issues);
+    expect(text).not.toContain('fixture-provider');
+    expect(text).not.toContain('fixture-model');
+  });
+});
+
+describe('validateVideoOptions', () => {
+  it('hands a provider without capabilities to the legacy normalization first', () => {
+    // Values the per-model check would reject are normalized, as before.
+    const input = options({ resolution: '8k', aspectRatio: '2:1', duration: 3 });
+    expect(validateVideoOptions('kling', 'kling-v2-6', input)).toEqual({
+      options: normalizeVideoOptions('kling', input),
+      source: 'legacy',
+    });
+  });
+
+  it('returns no model and leaves the input untouched', () => {
+    const input = options({ duration: 3 });
+    const result = validateVideoOptions('kling', 'kling-v2-6', input);
+    expect(Object.keys(result).sort()).toEqual(['options', 'source']);
+    expect(result.options).not.toHaveProperty('model');
+    expect(input).toEqual(options({ duration: 3 }));
+  });
+});

@@ -1,0 +1,215 @@
+/**
+ * Per-model video option validation: the values a video model accepts, checked
+ * before any provider call.
+ *
+ * A provider that declares `videoCapabilities` in the catalog is validated per
+ * model: an unset field gets the model's default, and a value the model does
+ * not accept is rejected with the supported values rather than adjusted. A
+ * provider that does not declare them keeps the legacy normalization
+ * (`normalizeVideoOptions`) unchanged.
+ *
+ * Browser-safe: plain data and pure functions only.
+ */
+
+import type {
+  VideoCapabilities,
+  VideoGenerationOptions,
+  VideoProviderConfig,
+  VideoProviderId,
+} from './types';
+import { normalizeVideoOptions, VIDEO_PROVIDERS } from './video-providers';
+
+/** Where the capabilities that apply to a model came from. */
+export type VideoCapabilitySource = 'model' | 'alias' | 'provider' | 'legacy';
+
+export interface VideoCapabilityLookup {
+  source: VideoCapabilitySource;
+  /** Absent only for `legacy`. */
+  capabilities?: VideoCapabilities;
+  /** The catalog id of the matched model entry (`model` and `alias`). */
+  entryId?: string;
+}
+
+/**
+ * The capabilities for a model of a provider: its own entry by id, then by
+ * alias, then the provider's. A provider without capabilities is `legacy`.
+ */
+export function findVideoCapabilities(
+  provider: VideoProviderConfig,
+  model: string,
+): VideoCapabilityLookup {
+  if (!provider.videoCapabilities) return { source: 'legacy' };
+  const byId = provider.models.find((entry) => entry.id === model);
+  if (byId?.videoCapabilities) {
+    return { source: 'model', capabilities: byId.videoCapabilities, entryId: byId.id };
+  }
+  const byAlias = provider.models.find((entry) => entry.aliases?.includes(model));
+  if (byAlias?.videoCapabilities) {
+    return { source: 'alias', capabilities: byAlias.videoCapabilities, entryId: byAlias.id };
+  }
+  return { source: 'provider', capabilities: provider.videoCapabilities };
+}
+
+/** Whether a provider validates options per model rather than normalizing them. */
+export function hasVideoCapabilities(providerId: VideoProviderId): boolean {
+  return !!VIDEO_PROVIDERS[providerId]?.videoCapabilities;
+}
+
+export type VideoOptionField = 'resolution' | 'aspectRatio' | 'duration';
+
+export interface VideoOptionIssue {
+  field: VideoOptionField;
+  /** The value the request named. */
+  value: unknown;
+  /** The values the model accepts for this field, as text. */
+  supported: string;
+}
+
+const FIELD_LABELS: Record<VideoOptionField, string> = {
+  resolution: 'resolution',
+  aspectRatio: 'aspect ratio',
+  duration: 'duration',
+};
+
+function describeValue(value: unknown): string {
+  if (typeof value === 'number') return String(value);
+  const text = JSON.stringify(value) ?? String(value);
+  return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+}
+
+function describeIssues(issues: readonly VideoOptionIssue[]): string {
+  return issues
+    .map(
+      (issue) =>
+        `${FIELD_LABELS[issue.field]} ${describeValue(issue.value)} is not supported (supported: ${issue.supported})`,
+    )
+    .join('; ');
+}
+
+/**
+ * The public text for rejected options: fields, requested values and the
+ * supported values only, never the provider or model, so it can reach a
+ * response body or a persisted agent event.
+ */
+export function formatVideoOptionsIssues(issues: readonly VideoOptionIssue[]): string {
+  return `Unsupported video options: ${describeIssues(issues)}.`;
+}
+
+/**
+ * Options a model does not accept. The message names the provider and model
+ * and is for server-side logs; callers answer with
+ * {@link formatVideoOptionsIssues} instead.
+ */
+export class UnsupportedVideoOptionsError extends Error {
+  constructor(
+    readonly providerId: string,
+    readonly model: string,
+    readonly issues: readonly VideoOptionIssue[],
+  ) {
+    super(`Unsupported video options for ${providerId} model ${model}: ${describeIssues(issues)}`);
+    this.name = 'UnsupportedVideoOptionsError';
+  }
+}
+
+function supportedDurations(durations: VideoCapabilities['durations']): string {
+  const range = `${durations.min}–${durations.max} s in whole seconds`;
+  return durations.extra?.length ? `${range}, or ${durations.extra.join(', ')}` : range;
+}
+
+function isUnset(value: unknown): value is null | undefined {
+  return value === undefined || value === null;
+}
+
+/**
+ * Resolve options against capabilities: an unset (`undefined` or `null`)
+ * field gets the default; any other value must be one the capabilities list.
+ * Throws when a value is not accepted.
+ */
+export function resolveVideoOptions(
+  capabilities: VideoCapabilities,
+  options: VideoGenerationOptions,
+  identity: { providerId: string; model: string },
+): VideoGenerationOptions {
+  const { resolutions, aspectRatios, durations, defaults } = capabilities;
+  const issues: VideoOptionIssue[] = [];
+  const raw = options as unknown as Record<VideoOptionField, unknown>;
+
+  const resolution = raw.resolution;
+  if (
+    !isUnset(resolution) &&
+    !(typeof resolution === 'string' && (resolutions as readonly string[]).includes(resolution))
+  ) {
+    issues.push({ field: 'resolution', value: resolution, supported: resolutions.join(', ') });
+  }
+
+  const aspectRatio = raw.aspectRatio;
+  if (
+    !isUnset(aspectRatio) &&
+    !(typeof aspectRatio === 'string' && (aspectRatios as readonly string[]).includes(aspectRatio))
+  ) {
+    issues.push({ field: 'aspectRatio', value: aspectRatio, supported: aspectRatios.join(', ') });
+  }
+
+  const duration = raw.duration;
+  if (
+    !isUnset(duration) &&
+    !(
+      typeof duration === 'number' &&
+      Number.isInteger(duration) &&
+      ((duration >= durations.min && duration <= durations.max) ||
+        !!durations.extra?.includes(duration))
+    )
+  ) {
+    issues.push({ field: 'duration', value: duration, supported: supportedDurations(durations) });
+  }
+
+  if (issues.length > 0) {
+    throw new UnsupportedVideoOptionsError(identity.providerId, identity.model, issues);
+  }
+
+  return {
+    ...options,
+    resolution: isUnset(resolution) ? defaults.resolution : options.resolution,
+    aspectRatio: isUnset(aspectRatio) ? defaults.aspectRatio : options.aspectRatio,
+    duration: isUnset(duration) ? defaults.duration : options.duration,
+  };
+}
+
+export interface ValidatedVideoOptions {
+  /** The options to send; prompt, stage and signal are passed through. */
+  options: VideoGenerationOptions;
+  source: VideoCapabilitySource;
+  /** The catalog id of the matched model entry, when one matched. */
+  entryId?: string;
+}
+
+/**
+ * Validate video options for a provider's model before the provider call. A
+ * provider without capabilities gets the legacy normalization, unchanged and
+ * before any check. The model is only looked up, never returned or rewritten.
+ * Throws {@link UnsupportedVideoOptionsError} for a value the model does not
+ * accept.
+ */
+export function validateVideoOptions(
+  providerId: VideoProviderId,
+  model: string,
+  options: VideoGenerationOptions,
+): ValidatedVideoOptions {
+  const provider = VIDEO_PROVIDERS[providerId];
+  const lookup = provider ? findVideoCapabilities(provider, model) : { source: 'legacy' as const };
+  if (!lookup.capabilities) {
+    return { options: normalizeVideoOptions(providerId, options), source: 'legacy' };
+  }
+  return {
+    options: resolveVideoOptions(lookup.capabilities, options, { providerId, model }),
+    source: lookup.source,
+    ...(lookup.entryId ? { entryId: lookup.entryId } : {}),
+  };
+}
+
+/** Options as text for a server-side log line. */
+export function describeVideoOptions(options: VideoGenerationOptions): string {
+  const raw = options as unknown as Record<VideoOptionField, unknown>;
+  const show = (value: unknown) => (isUnset(value) ? 'unset' : describeValue(value));
+  return `duration=${show(raw.duration)}, aspect=${show(raw.aspectRatio)}, resolution=${show(raw.resolution)}`;
+}

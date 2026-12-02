@@ -9,6 +9,7 @@ import { MAX_GENERATED_VIDEO_BYTES } from '@/lib/server/agent-runtime/generate-v
 import {
   clearPendingMediaTasks,
   getPendingMediaTask,
+  listPendingMediaTasks,
 } from '@/lib/server/agent-runtime/pending-media';
 import type { MediaReadyLifecycleData } from '@/lib/agent-runtime/lifecycle';
 
@@ -1174,5 +1175,67 @@ describe('patchStageVideoPlaceholder', () => {
     await expect(
       patchStageVideoPlaceholder(fake.store, 'stage-owner', 'gen_vid_abc', { src: '/x.mp4' }),
     ).resolves.toBe(0);
+  });
+});
+
+describe('generate_video per-model option validation', () => {
+  beforeEach(() => {
+    clearPendingMediaTasks();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    clearPendingMediaTasks();
+  });
+
+  function toolFor(model: string) {
+    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const tool = buildGenerateVideoTool({
+      sessionId: 'session-owner',
+      ownerId: 'user:test-owner',
+      getConfiguredVideoProviders: () => ({ seedance: { models: [model] } }),
+      resolveVideoProviderConfig: () => ({ ...providerConfig, model }),
+      generateConfiguredVideo,
+      persistGeneratedVideo: vi.fn(),
+      emitMediaReady: vi.fn(),
+    });
+    return { tool, generateConfiguredVideo };
+  }
+
+  it('rejects a value the model does not accept before any pending media or provider call', async () => {
+    const { tool, generateConfiguredVideo } = toolFor('doubao-seedance-2-0-fast-260128');
+    const result = (await tool.execute('call-1', {
+      stageId: 'stage-owner',
+      prompt: 'A microscope rotating slowly',
+      resolution: '1080p',
+    })) as ToolResult;
+
+    expect(result.isError).toBe(true);
+    expect(result.details).toEqual({ stageId: 'stage-owner', reason: 'invalid-options' });
+    expect(result.content[0].text).toBe(
+      'Unsupported video options: resolution "1080p" is not supported (supported: 480p, 720p).',
+    );
+    // The persisted tool result names neither the provider nor the model.
+    expect(JSON.stringify(result)).not.toMatch(/seedance/i);
+    expect(listPendingMediaTasks()).toEqual([]);
+    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+    expect(mocks.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining('doubao-seedance-2-0-fast-260128'),
+    );
+  });
+
+  it('sends a duration the model accepts as given, with the documented default ratio', async () => {
+    const { tool, generateConfiguredVideo } = toolFor('doubao-seedance-2-0-260128');
+    const result = (await tool.execute('call-1', {
+      stageId: 'stage-owner',
+      prompt: 'A microscope rotating slowly',
+      durationSec: 15,
+    })) as ToolResult;
+
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'doubao-seedance-2-0-260128' }),
+      expect.objectContaining({ duration: 15, aspectRatio: 'adaptive', resolution: '720p' }),
+    );
   });
 });

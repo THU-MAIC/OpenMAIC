@@ -3,7 +3,13 @@ import type { AssetStore } from '@openmaic/storage';
 import { nanoid } from 'nanoid';
 import { Type, type Static } from 'typebox';
 
-import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import {
+  describeVideoOptions,
+  formatVideoOptionsIssues,
+  UnsupportedVideoOptionsError,
+  validateVideoOptions,
+} from '@/lib/media/video-capabilities';
 import { generateVideo } from '@/lib/server/media/video-registry';
 import {
   managedMediaDownloadFetch,
@@ -777,13 +783,30 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<
           },
         );
       }
-      const normalized = normalizeVideoOptions(providerId, {
+      const requested: VideoGenerationOptions = {
         prompt,
         ...(params.aspectRatio ? { aspectRatio: params.aspectRatio } : {}),
         ...(params.durationSec ? { duration: params.durationSec } : {}),
         ...(params.resolution ? { resolution: params.resolution } : {}),
         stageId,
-      });
+      };
+      let normalized: VideoGenerationOptions;
+      try {
+        normalized = validateVideoOptions(providerId, model ?? '', requested).options;
+      } catch (error) {
+        if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
+        // The provider and model stay in the server log; the agent gets the
+        // fields and supported values, and can call again with valid ones.
+        log.warn(`[${toolCallId}] Video generation rejected: ${error.message}`);
+        return errorResult(formatVideoOptionsIssues(error.issues), {
+          stageId,
+          reason: MEDIA_TOOL_ERROR_REASONS.invalidOptions,
+        });
+      }
+      log.info(
+        `[${toolCallId}] Generating video: provider=${providerId}, model=${model ?? 'default'}, ` +
+          `requested={${describeVideoOptions(requested)}}, resolved={${describeVideoOptions(normalized)}}`,
+      );
 
       // All validation passed: mint the placeholder (same `gen_vid_<id>`
       // scheme the outline flow uses), register the job, detach it, and
