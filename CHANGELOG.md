@@ -6,20 +6,53 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-02
+
+1.6.0 brings **a guided PBL tutor companion with project explanation boards, an opt-in PostgreSQL video export queue, and package-only slide rendering**, alongside voice dictation in the workbench, Token Plan quota visibility, MiniMax voice management, and the retirement of legacy provider configuration paths.
+
+Coming from 1.5.0:
+
+- Read **Breaking Changes** below before upgrading: legacy provider environment variables, `server-providers.yml`, `/api/server-providers`, and deprecated provider headers (`x-api-key`, `x-model`, `x-model-routes`, etc.) are retired in favor of `openmaic.yml` and Model Settings.
+- Read **Behavior Changes** below: the legacy in-app slide canvas and element renderers (together with `NEXT_PUBLIC_MAIC_PLAYBACK_RENDERER_ENABLED` and `NEXT_PUBLIC_MAIC_EDITOR_RENDERER_ENABLED`) are removed; classroom playback, the slide editor, and the whiteboard always use `@openmaic/renderer` and `@openmaic/editor`.
+- New additive PostgreSQL tables for durable video export (`RENDER_DURABLE_QUEUE`, off by default) and Sign in with ChatGPT (preview) are created lazily only when those features are used.
+
 ### Breaking Changes
 
-- Provider configuration (1.6.0): migrate provider environment variables, `server-providers.yml`, `DEFAULT_MODEL`, `MODEL_FALLBACK` and `MODEL_ROUTES` to `openmaic.yml` or Model Settings. Startup logs the names of detected legacy settings at error level and continues so a workspace without a model can open first-run setup. Existing `${VAR}` references and operator force-off settings still work.
-- API clients: remove deprecated provider headers such as `x-api-key` and `x-model`. The server returns HTTP 400 with migration instructions. `/api/health` ignores deprecated provider headers. Replace `/api/server-providers` with `/api/generate-classroom/capabilities` for generation capabilities or `/api/health` for scene concurrency. [Migration guide](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration)
+- Provider configuration: migrate provider environment variables, `server-providers.yml`, `DEFAULT_MODEL`, `MODEL_FALLBACK` and `MODEL_ROUTES` to `openmaic.yml` or Model Settings. Startup logs the names of detected legacy settings at error level and continues so a workspace without a model can open first-run setup. Existing `${VAR}` references and operator force-off settings still work. [#2423](https://github.com/THU-MAIC/OpenMAIC/pull/2423) (by @LING-6150)
+- API clients: remove deprecated provider headers such as `x-api-key`, `x-model`, and `x-model-routes`. The server returns HTTP 400 with migration instructions; `/api/health` ignores deprecated provider headers. Replace `/api/server-providers` with `/api/generate-classroom/capabilities` for generation capabilities or `/api/health` for scene concurrency. [Migration guide](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) [#2423](https://github.com/THU-MAIC/OpenMAIC/pull/2423) (by @LING-6150)
 
 ### Behavior Changes
 
-- Slides: the old in-app slide canvas and element renderers are removed, together with the `NEXT_PUBLIC_MAIC_PLAYBACK_RENDERER_ENABLED` and `NEXT_PUBLIC_MAIC_EDITOR_RENDERER_ENABLED` build flags. Classroom playback and the slide editor always use `@openmaic/renderer` and `@openmaic/editor`; a build that set either flag to `false` now gets the package canvases. The whiteboard also renders through `@openmaic/renderer`, keeping its entrance and clear animations, code typing, selectable text and code, and generated-media states. A generated image or video now shows as soon as its completion arrives on every slide surface, instead of after the course syncs. `@openmaic/renderer` 0.2.5 adds a `selectable` option to `SlideElement` and exports `SLIDE_RENDERER_STYLES` for hosts that draw elements outside `SlideCanvas`. [#2441](https://github.com/THU-MAIC/OpenMAIC/issues/2441)
-
-### Other Changes
-
-- Models: remove retired video models from the built-in catalogs (existing saved IDs remain user-managed): [#2424](https://github.com/THU-MAIC/OpenMAIC/pull/2424)
+- Slides: the old in-app slide canvas and element renderers are removed, together with the `NEXT_PUBLIC_MAIC_PLAYBACK_RENDERER_ENABLED` and `NEXT_PUBLIC_MAIC_EDITOR_RENDERER_ENABLED` build flags. Classroom playback and the slide editor always use `@openmaic/renderer` and `@openmaic/editor`; a build that set either flag to `false` now gets the package canvases. The whiteboard also renders through `@openmaic/renderer`, keeping its entrance and clear animations, code typing, selectable text and code, and generated-media states. A generated image or video now shows as soon as its completion arrives on every slide surface, instead of after the course syncs. `@openmaic/renderer` 0.2.5 adds a `selectable` option to `SlideElement` and exports `SLIDE_RENDERER_STYLES` for hosts that draw elements outside `SlideCanvas`. [#2442](https://github.com/THU-MAIC/OpenMAIC/pull/2442), closes [#2441](https://github.com/THU-MAIC/OpenMAIC/issues/2441)
+- Models: remove retired video models from the built-in catalogs (existing saved IDs remain user-managed): [#2424](https://github.com/THU-MAIC/OpenMAIC/pull/2424) (by @LING-6150)
   - seedance: `doubao-seedance-1-0-pro-250528` and `doubao-seedance-1-0-pro-fast-251015` (shut down November 24, 2026, not migrated automatically), `doubao-seedance-1-0-lite-t2v-250428` (shut down May 11, 2026). Use `doubao-seedance-2-0-mini-260615`.
   - openrouter-video: `kwaivgi/kling-v3.0-pro`, which no OpenRouter endpoint serves any more. Use `google/veo-3.1` or `bytedance/seedance-2.5`, or Kling through the built-in Kling provider.
+
+### Features
+
+- PBL v3: add a tutor companion and project explanation boards, acknowledge learner answers before advancing guided steps, let course authors label decision inputs and configure role narration voices, and guide learners to the completion report when a project finishes. [#2382](https://github.com/THU-MAIC/OpenMAIC/pull/2382), [#2427](https://github.com/THU-MAIC/OpenMAIC/pull/2427), [#2429](https://github.com/THU-MAIC/OpenMAIC/pull/2429), [#2430](https://github.com/THU-MAIC/OpenMAIC/pull/2430), [#2436](https://github.com/THU-MAIC/OpenMAIC/pull/2436) (by @Irisdai517)
+- Video export: keep video export jobs in PostgreSQL behind `RENDER_DURABLE_QUEUE`, stop admitting new render jobs on `SIGTERM` for graceful shutdowns, and log a sanitized failure reason when a render job fails. [#2410](https://github.com/THU-MAIC/OpenMAIC/pull/2410), [#2411](https://github.com/THU-MAIC/OpenMAIC/pull/2411) (by @LING-6150), [#2406](https://github.com/THU-MAIC/OpenMAIC/pull/2406)
+- Workbench: dictate directly into the composer using the shared speech button. [#2418](https://github.com/THU-MAIC/OpenMAIC/pull/2418)
+- Token Plan & model settings: show Token Plan quotas and hide capabilities a tier lacks; add an opt-in per-model vision flag for custom models; dispatch image and video providers through a unified server registry. [#2398](https://github.com/THU-MAIC/OpenMAIC/pull/2398), [#2453](https://github.com/THU-MAIC/OpenMAIC/pull/2453) (by @LING-6150), [#2443](https://github.com/THU-MAIC/OpenMAIC/pull/2443) (by @Cham1229)
+- Providers & voices: Sign in with ChatGPT on personal installations (preview), MiniMax voice management in TTS settings, and `MiniMax-M3.1-Flash` in the built-in catalog. [#2437](https://github.com/THU-MAIC/OpenMAIC/pull/2437), [#2361](https://github.com/THU-MAIC/OpenMAIC/pull/2361) (by @YizukiAme), [#2447](https://github.com/THU-MAIC/OpenMAIC/pull/2447) (by @SaladDay)
+
+### Bug Fixes
+
+- Slide editor: portal the LaTeX formula dialog above the editor chrome so it is not clipped. [#2425](https://github.com/THU-MAIC/OpenMAIC/pull/2425) (by @cosarah)
+- Classroom & chat: split Native discussion speech at whiteboard actions, preserve bracketed speech across streamed output, report rejected drawing actions to the Director, include learner text in the director state message, and handle stream errors without waiting for a loading drawing. [#2397](https://github.com/THU-MAIC/OpenMAIC/pull/2397), [#2413](https://github.com/THU-MAIC/OpenMAIC/pull/2413), [#2375](https://github.com/THU-MAIC/OpenMAIC/pull/2375), [#2432](https://github.com/THU-MAIC/OpenMAIC/pull/2432), [#2440](https://github.com/THU-MAIC/OpenMAIC/pull/2440) (by @LING-6150)
+- Classroom & playback: show mobile suggested replies in chat, keep the completion card above PBL workspaces, leave arrow keys to a focused video, and hide raw interactive runtime errors from viewers. [#2435](https://github.com/THU-MAIC/OpenMAIC/pull/2435) (by @xuyuanwei678), [#2412](https://github.com/THU-MAIC/OpenMAIC/pull/2412) (by @LING-6150), [#2433](https://github.com/THU-MAIC/OpenMAIC/pull/2433) (by @chuenchen309), [#2404](https://github.com/THU-MAIC/OpenMAIC/pull/2404)
+- PBL v3: preserve spoken handoffs across whiteboard actions, scale the companion project cover in narrow panels, and drop Markdown-wrapped `NONE` narration while localizing the empty-turn notice. [#2426](https://github.com/THU-MAIC/OpenMAIC/pull/2426), [#2428](https://github.com/THU-MAIC/OpenMAIC/pull/2428) (by @Irisdai517), [#2401](https://github.com/THU-MAIC/OpenMAIC/pull/2401) (by @cosarah)
+- Generation & import: report interactive page runtime errors back to the authoring agent, run interactive runtime checks without inlining libraries in the app process, declare shared diagram reveal state so narration advances reliably, and number imported classroom scenes starting from 1. [#2405](https://github.com/THU-MAIC/OpenMAIC/pull/2405), [#2416](https://github.com/THU-MAIC/OpenMAIC/pull/2416), [#2403](https://github.com/THU-MAIC/OpenMAIC/pull/2403), [#2439](https://github.com/THU-MAIC/OpenMAIC/pull/2439) (by @LING-6150)
+- Video export: resolve chunk-plan fonts offline instead of failing export, place clips and effects against the slide's own size, and pass the proxied fetcher when inlining interactive-scene HTML. [#2421](https://github.com/THU-MAIC/OpenMAIC/pull/2421), [#2380](https://github.com/THU-MAIC/OpenMAIC/pull/2380) (by @cosarah), [#2431](https://github.com/THU-MAIC/OpenMAIC/pull/2431) (by @chuenchen309)
+- Media, providers, build & i18n: download MiniMax image results over HTTPS, report invalid model discovery responses, run the Docker server with async context frames, stop Turbopack tracing runtime filesystem paths into standalone builds, and translate project labels into Brazilian Portuguese. [#2385](https://github.com/THU-MAIC/OpenMAIC/pull/2385) (by @LING-6150), [#2391](https://github.com/THU-MAIC/OpenMAIC/pull/2391) (by @DivyamTalwar), [#2434](https://github.com/THU-MAIC/OpenMAIC/pull/2434), [#2445](https://github.com/THU-MAIC/OpenMAIC/pull/2445) (by @rome-xi), [#2448](https://github.com/THU-MAIC/OpenMAIC/pull/2448) (by @jepharaujo)
+
+### Packages
+
+- `@openmaic/editor` 0.0.14 (was 0.0.13), `@openmaic/generation` 0.3.35 (was 0.3.33), `@openmaic/renderer` 0.2.5 (was 0.2.4), and `@openmaic/storage` 0.39.5 (was 0.39.4), all already tagged and on npm.
+
+### Known issues
+
+- The 1.5.0 known issues still apply, except [#2365](https://github.com/THU-MAIC/OpenMAIC/issues/2365), which [#2412](https://github.com/THU-MAIC/OpenMAIC/pull/2412) resolved.
 
 ## [1.5.0] - 2026-11-24
 
