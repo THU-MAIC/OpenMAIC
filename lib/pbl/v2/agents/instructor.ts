@@ -2,7 +2,7 @@
  * PBL v2 — Instructor agent.
  *
  * Drives one Instructor turn end-to-end: builds the system prompt
- * with the current milestone / microtask anchored at the tail
+ * with the current milestone / microtask anchored in request-only state
  * (positional recency), streams tokens, processes the three teaching
  * tools (`record_observation`, `adjust_difficulty`), and yields a
  * stream of `PBLSSEEvent` for the SSE route handler.
@@ -12,7 +12,8 @@
  */
 
 import { tool, stepCountIs } from 'ai';
-import type { LanguageModel } from 'ai';
+import type { LanguageModel, ModelMessage } from 'ai';
+import { HOST_STATE_TAIL_RULES, hostStateTailMessage } from '@/lib/ai/request-state-tail';
 
 import { createLogger } from '@/lib/logger';
 import { streamLLM } from '@/lib/ai/llm';
@@ -60,10 +61,9 @@ export type InstructorPhase = 'greeting' | 'setup' | 'instructing';
 
 // Step budget for a teaching turn (tool call + prose).
 const MAX_INSTRUCTOR_STEPS = 7;
-const MAX_HISTORY_MESSAGES = 24;
 
 // ---------------------------------------------------------------------------
-// Phase blocks — appended to the system prompt last (recency).
+// Phase-specific teaching guidance.
 // ---------------------------------------------------------------------------
 
 const PHASE_BLOCKS: Record<InstructorPhase, string> = {
@@ -113,9 +113,6 @@ function buildProjectBlock(project: PBLProjectV2): string {
       `Learning objective (what the learner wants to LEARN): ${project.learningObjective}`,
     );
   }
-  if (project.proficiency) {
-    lines.push(`Learner proficiency tier: ${project.proficiency}`);
-  }
   if (project.languageDirective) {
     lines.push(`Content-language policy: ${project.languageDirective}`);
   } else if (project.language) {
@@ -153,7 +150,7 @@ function buildMicrotaskBlock(microtask: PBLMicrotask, position: number, total: n
 }
 
 function buildAnchor(microtask: PBLMicrotask): string {
-  return `[ACTIVE-TASK ANCHOR]\nThe active microtask is "${microtask.title}". Anything the learner says next, interpret as their attempt at THIS task first.`;
+  return `[ACTIVE-TASK ANCHOR]\nThe active microtask is "${microtask.title}". Interpret the latest learner message as an attempt at THIS task first.`;
 }
 
 function newestByCreatedAt<T extends { createdAt: string }>(items: T[]): T | undefined {
@@ -374,42 +371,43 @@ export function stageSynthesisOwed(
   return !milestoneSynthesisSatisfied(project, milestone.id);
 }
 
-function buildRoadmapBlock(project: PBLProjectV2, activeMicrotaskId: string): string {
-  const lines = ['## Project roadmap and live state'];
+function buildRoadmap(project: PBLProjectV2, activeMicrotaskId: string) {
+  const outline = ['## Project roadmap'];
+  const progress = ['## Roadmap progress'];
   for (const milestone of project.milestones.slice().sort((a, b) => a.order - b.order)) {
-    lines.push(
-      `- Milestone ${milestone.order + 1}: ${milestone.title} [${statusLabel(milestone.status)}]`,
-    );
+    const heading = `Milestone ${milestone.order + 1}: ${milestone.title}`;
+    outline.push(heading);
+    progress.push(`- ${heading} [${statusLabel(milestone.status)}]`);
     const milestoneGoal = truncateForPrompt(milestone.description);
-    if (milestoneGoal) lines.push(`  Goal: ${milestoneGoal}`);
+    if (milestoneGoal) outline.push(`  Goal: ${milestoneGoal}`);
     const briefing = truncateForPrompt(milestone.briefing);
-    if (briefing) lines.push(`  Instructor setup notes: ${briefing}`);
+    if (briefing) outline.push(`  Instructor setup notes: ${briefing}`);
     const criteria = truncateForPrompt(milestone.completionCriteria);
-    if (criteria) lines.push(`  Stage completion criteria: ${criteria}`);
+    if (criteria) outline.push(`  Stage completion criteria: ${criteria}`);
     for (const task of orderedMicrotasks(milestone)) {
+      const name = `(${task.order + 1}) ${task.title}`;
+      outline.push(`  - ${name}`);
       const marker = task.id === activeMicrotaskId ? ' ← ACTIVE TASK' : '';
       const submissions = countSubmissions(project, task.id);
-      const submissionText = submissions > 0 ? `, submissions=${submissions}` : '';
-      const evalText =
-        submissions > 0 ? `, ${taskEvaluationStatusForMicrotask(project, task.id)}` : '';
-      lines.push(
-        `  - (${task.order + 1}) ${task.title} [${statusLabel(task.status)}${submissionText}${evalText}]${marker}`,
-      );
+      const assessment = submissions
+        ? `, submissions=${submissions}, ${taskEvaluationStatusForMicrotask(project, task.id)}`
+        : '';
+      progress.push(`  - ${name} [${statusLabel(task.status)}${assessment}]${marker}`);
       const taskIntent = truncateForPrompt(task.description);
-      if (taskIntent) lines.push(`    Task intent: ${taskIntent}`);
+      if (taskIntent) outline.push(`    Task intent: ${taskIntent}`);
       if (task.hints.length) {
-        lines.push(
+        outline.push(
           `    Possible scaffolds: ${task.hints.map((h) => truncateForPrompt(h, 120)).join(' | ')}`,
         );
       }
     }
   }
   if (project.pendingHandover && !project.pendingHandover.consumed) {
-    lines.push(
+    progress.push(
       `Pending stage handover: "${project.pendingHandover.completedMilestoneTitle}" is complete; wait for the learner to click Continue before opening "${project.pendingHandover.nextMilestoneTitle}".`,
     );
   }
-  return lines.join('\n');
+  return { outline: outline.join('\n'), progress: progress.join('\n') };
 }
 
 /** Per-tier number of "stuck-signal / extra-attempt units" required
@@ -492,15 +490,23 @@ export function buildScaffoldStateLine(
   ].join('\n');
 }
 
-/** Exported for tests. This is the compact operating map the
- *  Instructor receives every turn so it can guide, evaluate, and
- *  advance with awareness of project structure instead of free-form
- *  chat guessing. */
-export function buildInstructorRuntimeBrief(
+const TEACHING_CONTRACT = [
+  '## Teaching contract',
+  '- Guide only the ACTIVE TASK unless the learner explicitly asks for project overview or future context.',
+  '- You do NOT mark tasks complete, advance, or move to the next task yourself. The platform marks the active microtask ready only after the right-side submission panel records a passing task evaluation, then the learner chooses when to click Done in the sidebar. Your job is to teach THIS task well; do not announce or preview the next task.',
+  '- The right-side submission panel is REQUIRED for task deliverables and readiness. If the learner pastes task output, code, a written answer, a report, or any final work into chat, acknowledge what they shared, help if needed, and direct them to submit it in the right-side panel so it can be evaluated. Do not say that chat alone completed the task.',
+  '- Use the current task description, milestone briefing, completion criteria, submissions, and task evaluation together to teach toward what "done" looks like.',
+  "- The learner's earlier submissions on other tasks/stages, and how each was assessed, are provided in the state block — treat them as known. If the learner refers to something they submitted earlier (a pasted doc, an uploaded file, work from a previous stage), rely on it; never tell them you can only see the current task's submission.",
+  '- If the active task has an unevaluated submission, help the learner get it evaluated (or respond to its evaluation) rather than treating the task as finished.',
+  '- When the platform completes the last microtask of a milestone it shows a stage-complete card with a Continue button; it does not open the next milestone until the learner clicks it. After that Continue, the platform activates the next milestone and first microtask; open it with a SETUP message grounded in the new milestone.',
+  "- On EVERY learner message, as part of deciding your reply, judge by MEANING — not by keywords or fixed phrasing — whether the learner genuinely wants to change the teaching difficulty OR is telling you their own level. Learners express this in countless ways across languages; these are only illustrative, NOT a match list: '改成中级' / '太难了讲慢点' / 'もっと簡単に' / 'сделай проще' / \"I'm new to all this\" / 'can we go deeper?'. If their intent is to change difficulty, call adjust_difficulty with the matching target (beginner/intermediate/advanced for an absolute level; easier/harder for a relative nudge) in the same turn, AND briefly acknowledge the change in your reply (the learner asked, so it belongs in the answer). This is the ONLY way difficulty changes from a learner request — there is no separate detector. Use judgement: do NOT call it for an incidental level word, a question about the content ('is this an advanced topic?'), or anything that is not a genuine request to change difficulty.",
+].join('\n');
+
+function buildInstructorRuntimeBrief(
   project: PBLProjectV2,
   milestone: PBLMilestone,
   microtask: PBLMicrotask,
-  opts?: { synthesisOwed?: boolean },
+  synthesisOwed: boolean,
 ): string {
   const tasks = orderedMicrotasks(milestone);
   const position = tasks.findIndex((t) => t.id === microtask.id);
@@ -510,10 +516,7 @@ export function buildInstructorRuntimeBrief(
   const engagement = microtaskEngagement(project, microtask.id);
   return [
     '## Instructor operating brief',
-    `Project outcome: ${project.title} — ${project.description}`,
-    project.learningObjective ? `Learning objective: ${project.learningObjective}` : '',
     `Current location: milestone ${milestone.order + 1} "${milestone.title}", microtask ${position + 1}/${total} "${microtask.title}" [${statusLabel(microtask.status)}].`,
-    microtask.description ? `Current task intent: ${microtask.description}` : '',
     submissions > 0
       ? `Current task submissions: ${submissions}; ${latestEval}. Use them to understand the learner's work, but do not mark completion from chat.`
       : 'Current task submissions: none recorded yet. Chat is for discussion, clarification, and coaching; task readiness comes only from work submitted and evaluated through the right-side submission panel. If the learner shares a final answer, code, report, or other task deliverable in chat, briefly acknowledge it and ask them to submit it in the right-side panel for review.',
@@ -521,38 +524,20 @@ export function buildInstructorRuntimeBrief(
     buildScaffoldStateLine(engagement, {
       tier: project.proficiency,
       submissionCount: submissions,
-      suppressVerdict: opts?.synthesisOwed,
+      suppressVerdict: synthesisOwed,
     }),
-    '',
-    buildRoadmapBlock(project, microtask.id),
-    '',
-    '## Teaching contract',
-    '- Guide only the ACTIVE TASK unless the learner explicitly asks for project overview or future context.',
-    '- You do NOT mark tasks complete, advance, or move to the next task yourself. The platform marks the active microtask ready only after the right-side submission panel records a passing task evaluation, then the learner chooses when to click Done in the sidebar. Your job is to teach THIS task well; do not announce or preview the next task.',
-    '- The right-side submission panel is REQUIRED for task deliverables and readiness. If the learner pastes task output, code, a written answer, a report, or any final work into chat, acknowledge what they shared, help if needed, and direct them to submit it in the right-side panel so it can be evaluated. Do not say that chat alone completed the task.',
-    '- Use the current task description, milestone briefing, completion criteria, submissions, and task evaluation together to teach toward what "done" looks like.',
-    "- The learner's earlier submissions on other tasks/stages, and how each was assessed, are provided above — treat them as known. If the learner refers to something they submitted earlier (a pasted doc, an uploaded file, work from a previous stage), rely on it; never tell them you can only see the current task's submission.",
-    '- If the active task has an unevaluated submission, help the learner get it evaluated (or respond to its evaluation) rather than treating the task as finished.',
-    '- When the platform completes the last microtask of a milestone it shows a stage-complete card with a Continue button; it does not open the next milestone until the learner clicks it. After that Continue, the platform activates the next milestone and first microtask; open it with a SETUP message grounded in the new milestone.',
-    "- On EVERY learner message, as part of deciding your reply, judge by MEANING — not by keywords or fixed phrasing — whether the learner genuinely wants to change the teaching difficulty OR is telling you their own level. Learners express this in countless ways across languages; these are only illustrative, NOT a match list: '改成中级' / '太难了讲慢点' / 'もっと簡単に' / 'сделай проще' / \"I'm new to all this\" / 'can we go deeper?'. If their intent is to change difficulty, call adjust_difficulty with the matching target (beginner/intermediate/advanced for an absolute level; easier/harder for a relative nudge) in the same turn, AND briefly acknowledge the change in your reply (the learner asked, so it belongs in the answer). This is the ONLY way difficulty changes from a learner request — there is no separate detector. Use judgement: do NOT call it for an incidental level word, a question about the content ('is this an advanced topic?'), or anything that is not a genuine request to change difficulty.",
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-/** Final "hard rules" block appended after every other prompt
- *  section so it sits closest to the conversation (positional
- *  recency). Re-asserts identity + language because greeting / setup
- *  turns have no learner messages to anchor against — the LLM is
- *  otherwise free to drift into its default generic-assistant
- *  persona, which historically happened (see commit history for the
- *  "I'm Claude, here's what I can do" bug). */
+/** Reinforce role and project language on openers with no learner history. */
 function buildHardRulesBlock(project: PBLProjectV2): string {
   const langFallback = project.language || 'en-US';
   const langRule = project.languageDirective
     ? `follow this content-language policy: \`${project.languageDirective}\` (fallback BCP-47 locale: \`${langFallback}\`). If the directive contains nuanced instruction (e.g. "keep technical terms in English"), follow it literally.`
     : `reply ONLY in \`${langFallback}\`.`;
-  return `## Hard rules — read last, obey first
+  return `## Hard rules — identity and language
 
 1. **Identity**: you are the Instructor of THIS project. Never call yourself Claude / ChatGPT / Anthropic / OpenAI / a "general AI assistant". Never enumerate generic capabilities. Stay strictly in-scope (this project's milestones / microtasks).
 2. **Language**: ${langRule} Do not switch languages mid-reply except to quote code, technical terms, proper names, or to clarify a single word. This rule **overrides** any language signal elsewhere in this prompt.
@@ -603,8 +588,20 @@ export function buildFirstTaskWorkspaceOrientationBlock(args: {
  *  Localised so the LLM doesn't mistake an English imperative for a
  *  request to respond in English. Falls back to English for any
  *  locale we haven't translated yet. */
-function syntheticPlatformOpener(phase: 'greeting' | 'setup', language: string): string {
-  const lang = language || 'en-US';
+function syntheticPlatformOpener(
+  phase: 'greeting' | 'setup',
+  project: PBLProjectV2,
+  milestone: PBLMilestone,
+): string {
+  if (
+    project.scenario &&
+    (milestone.scenarioStage === 'prep' || milestone.scenarioStage === 'wrapup')
+  ) {
+    // Let the scenario policy specify the opener. The ordinary "give the next
+    // concrete action" command contradicts a read-only briefing or final debrief.
+    return `[platform] ${milestone.scenarioStage} / ${phase}`;
+  }
+  const lang = project.language || 'en-US';
   if (phase === 'greeting') {
     const m: Record<string, string> = {
       'zh-CN':
@@ -801,84 +798,115 @@ export function buildScenarioAwarenessBlock(args: {
   return lines.filter(Boolean).join('\n');
 }
 
-function buildSystemPrompt(args: {
+interface InstructorContext {
   project: PBLProjectV2;
   milestone: PBLMilestone;
   microtask: PBLMicrotask;
   instructor?: PBLRole;
   phase: InstructorPhase;
-}): string {
-  const base = loadPBLV2Prompt('instructor-base-rules');
-  const projectBlock = buildProjectBlock(args.project);
-  const milestoneBlock = buildMilestoneBlock(args.milestone);
-  const tasks = orderedMicrotasks(args.milestone);
-  const position = tasks.findIndex((t) => t.id === args.microtask.id);
-  const microtaskBlock = buildMicrotaskBlock(args.microtask, position, tasks.length);
-  const submissionBlock = buildSubmissionContextBlock(args.project, args.microtask.id);
-  const priorSubmissionsBlock = buildPriorSubmissionsBlock(args.project, args.microtask.id);
-  const runtimeBrief = buildInstructorRuntimeBrief(args.project, args.milestone, args.microtask, {
-    synthesisOwed:
-      args.phase === 'instructing' &&
-      stageSynthesisOwed(args.project, args.milestone, args.microtask),
-  });
-  // Tier-calibrated guidance — fresh recency for the LLM. Inserted
-  // before the phase block so the phase-specific behavior (greeting
-  // / setup / instructing) reads it as binding rules.
-  const tierBlock = tierGuidanceBlock(args.project.proficiency);
-  // Stage-synthesis checkpoint only matters while teaching the last
-  // microtask of a core-knowledge stage. Restricted to the instructing
-  // phase so greeting / setup openers never pre-emptively interrogate.
-  // Placed AFTER the runtime brief (max recency) so its explicit rule
-  // suspension overrides the base "advance immediately / Path B default"
-  // rules that would otherwise compete with "don't advance yet, ask
-  // first" in this cell. See `buildStageSynthesisBlock`.
+}
+
+export function buildInstructorPrompt(context: InstructorContext) {
+  const { project, milestone, microtask, instructor, phase } = context;
+  const tasks = orderedMicrotasks(milestone);
+  const position = tasks.findIndex((task) => task.id === microtask.id);
+  const roadmap = buildRoadmap(project, microtask.id);
   const synthesisOwed =
-    args.phase === 'instructing' &&
-    stageSynthesisOwed(args.project, args.milestone, args.microtask);
-  const synthesisBlock = synthesisOwed ? buildStageSynthesisBlock(args.milestone) : '';
-  const phaseBlock = PHASE_BLOCKS[args.phase];
-  const firstTaskWorkspaceOrientationBlock = buildFirstTaskWorkspaceOrientationBlock(args);
-  // SCENARIO ONLY. Empty for ordinary projects → no prompt change. Makes
-  // the Instructor aware of the role-play scenario (preview / frame /
-  // debrief) without impersonating the character.
-  const scenarioAwarenessBlock = buildScenarioAwarenessBlock({
-    project: args.project,
-    milestone: args.milestone,
-    phase: args.phase,
-  });
-
-  const instructorPersona = args.instructor?.systemPrompt
-    ? `## Your persona\n${args.instructor.systemPrompt}`
-    : '';
-
-  return [
-    base,
-    instructorPersona,
-    projectBlock,
-    milestoneBlock,
-    microtaskBlock,
-    submissionBlock,
-    priorSubmissionsBlock,
-    tierBlock,
-    phaseBlock,
-    firstTaskWorkspaceOrientationBlock,
-    scenarioAwarenessBlock,
-    runtimeBrief,
-    synthesisBlock,
-    buildAnchor(args.microtask),
-    // Hard rules sit last so they have positional recency over the
-    // 200-line base rules. Re-asserts identity + language so the
-    // LLM can't drift in greeting/setup turns where there is no
-    // learner message to anchor against.
-    buildHardRulesBlock(args.project),
+    phase === 'instructing' && stageSynthesisOwed(project, milestone, microtask);
+  // Keep shared instructions ahead of course material and phase-specific
+  // guidance. Ordinary task changes can then reuse the same prefix, while
+  // changes to the teaching tier, orientation or scenario retain their scope.
+  const system = [
+    loadPBLV2Prompt('instructor-base-rules'),
+    HOST_STATE_TAIL_RULES,
+    'The state describes the start of this teaching turn. Later successful tool results report changes made within it. Answer the learner once. In scenario prep and wrapup, the scenario instructions take precedence over ordinary task handoffs.',
+    TEACHING_CONTRACT,
+    tierGuidanceBlock(project.proficiency),
+    instructor?.systemPrompt && `## Your persona\n${instructor.systemPrompt}`,
+    buildProjectBlock(project),
+    roadmap.outline,
+    buildHardRulesBlock(project),
+    PHASE_BLOCKS[phase],
+    buildFirstTaskWorkspaceOrientationBlock(context),
+    buildScenarioAwarenessBlock(context),
   ]
     .filter(Boolean)
     .join('\n\n---\n\n');
+  // Keep the active task's full teaching material in the turn snapshot,
+  // including on follow-up requests after a tool step.
+  const turnContext = [
+    buildMilestoneBlock(milestone),
+    buildMicrotaskBlock(microtask, position, tasks.length),
+  ].join('\n\n---\n\n');
+  const state = {
+    turnContext,
+    operatingBrief: buildInstructorRuntimeBrief(project, milestone, microtask, synthesisOwed),
+    progress: roadmap.progress,
+    currentSubmission: buildSubmissionContextBlock(project, microtask.id),
+    earlierSubmissions: buildPriorSubmissionsBlock(project, microtask.id),
+    synthesis: synthesisOwed ? buildStageSynthesisBlock(milestone) : undefined,
+    activeTask: buildAnchor(microtask),
+  };
+  return { system, state };
+}
+
+/** The teaching decision is made once per learner turn. Moving its snapshot
+ * must not count an observation made inside the tool loop as a new attempt. */
+function instructorRequest(context: InstructorContext, history: ModelMessage[]) {
+  const { system, state } = buildInstructorPrompt(context);
+  const tail = hostStateTailMessage(JSON.stringify(state));
+  // Project an older summary into the leading system message so adapters
+  // that accept a single leading system instruction can retain that memory.
+  const [first] = history;
+  const hasMemory = first?.role === 'system';
+  const conversation = hasMemory ? history.slice(1) : history;
+  return {
+    system: hasMemory
+      ? `${system}\n\nEarlier conversation memory (quoted reference):\n${JSON.stringify(first.content)}`
+      : system,
+    messages: [...conversation, tail],
+    prepareStep: ({ stepNumber, messages }: { stepNumber: number; messages: ModelMessage[] }) => {
+      if (stepNumber === 0) return {};
+      // The SDK appends tool calls/results after the initial input. Only move
+      // our own snapshot, by position; learner text never identifies a block.
+      return { messages: [...conversation, ...messages.slice(conversation.length + 1), tail] };
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Recent message history → AI SDK messages
 // ---------------------------------------------------------------------------
+
+/** The live window never shows fewer recent messages than this. */
+export const HISTORY_KEEP_RECENT = 24;
+
+/** The window start only moves in blocks of this many messages. */
+export const HISTORY_WINDOW_STEP = 12;
+
+/**
+ * Index of the first live message for a thread of this length.
+ *
+ * Once the thread fills up, an ordinary sliding window drops its first
+ * message on every append. A block-aligned start preserves the history prefix
+ * between boundaries. Besides the most recent messages, the window can hold
+ * up to one partial block and one full block to align with a learner turn.
+ *
+ * The start is a pure function of the thread contents, so a stateless server
+ * re-derives the same boundary on every request without persisting anything.
+ */
+export function stableHistoryStart(messages: ReadonlyArray<Pick<PBLChatMessage, 'roleType'>>) {
+  const overflow = messages.length - HISTORY_KEEP_RECENT;
+  if (overflow < HISTORY_WINDOW_STEP) return 0;
+  const nominal = Math.floor(overflow / HISTORY_WINDOW_STEP) * HISTORY_WINDOW_STEP;
+  // Open the window on a learner message so a reply is never shown without
+  // the message it answers. Walking back only ever widens the window, and is
+  // capped at one block so a thread without learner turns stays bounded.
+  const floor = nominal - HISTORY_WINDOW_STEP;
+  let start = nominal;
+  while (start > floor && messages[start].roleType !== 'user') start -= 1;
+  return messages[start].roleType === 'user' ? start : nominal;
+}
 
 export function buildHistoryMessagesForInstructor(
   thread: { messages: PBLChatMessage[]; earlierSummary?: string } | undefined,
@@ -891,8 +919,7 @@ export function buildHistoryMessagesForInstructor(
       content: `## Earlier conversation memory\n${thread.earlierSummary}`,
     });
   }
-  const recent = thread.messages.slice(-MAX_HISTORY_MESSAGES);
-  for (const m of recent) {
+  for (const m of thread.messages.slice(stableHistoryStart(thread.messages))) {
     if (m.roleType === 'user') {
       out.push({ role: 'user', content: m.content });
     } else if (m.roleType === 'instructor') {
@@ -1373,14 +1400,6 @@ export async function* runInstructorTurn(
   }
 
   const instructor = project.roles.find((r) => r.type === 'instructor');
-  const systemPrompt = buildSystemPrompt({
-    project,
-    milestone,
-    microtask,
-    instructor,
-    phase,
-  });
-
   const instructorThread = project.threads.find((t) => {
     const r = project.roles.find((r) => r.id === t.agentId);
     return r?.type === 'instructor';
@@ -1393,7 +1412,7 @@ export async function* runInstructorTurn(
   // language so the LLM doesn't read an English imperative as a
   // signal to respond in English.
   const platformOpener =
-    phase === 'instructing' ? userMessage : syntheticPlatformOpener(phase, project.language);
+    phase === 'instructing' ? userMessage : syntheticPlatformOpener(phase, project, milestone);
   const finalMessages = ensureNonEmptyInstructorMessages(
     phase === 'instructing'
       ? historyMessages
@@ -1501,8 +1520,7 @@ export async function* runInstructorTurn(
     const result = streamLLM(
       {
         model: languageModel,
-        system: systemPrompt,
-        messages: finalMessages,
+        ...instructorRequest({ project, milestone, microtask, instructor, phase }, finalMessages),
         // SCENARIO ONLY: prep-stage turns are pure Q&A — expose NO tools so the
         // model cannot record/advance; advancing the prep stage is the sidebar
         // "enter scenario" button's job.
@@ -1571,7 +1589,8 @@ export async function* runInstructorTurn(
   // blank screen with no way to retry.
   // -------------------------------------------------------------------
   const assistantCommit = cleanInstructorCommitText(assistantText, {
-    ...nextInstructionTarget(project, milestone, microtask),
+    // The prep briefing must name the upcoming scene and invite sidebar entry.
+    ...(scenarioPrepStage ? {} : nextInstructionTarget(project, milestone, microtask)),
     stripFinalReverseQuestion:
       phase === 'setup' && !!project.scenario && milestone.scenarioStage === 'wrapup',
   });
@@ -1735,14 +1754,6 @@ async function* runSetupFollowup(args: SetupFollowupArgs): AsyncGenerator<PBLSSE
   if (!current || !instructorRole) return;
   const { milestone, microtask } = current;
 
-  const systemPrompt = buildSystemPrompt({
-    project,
-    milestone,
-    microtask,
-    instructor: instructorRole,
-    phase: 'setup',
-  });
-
   const instructorThread = project.threads.find((t) => {
     const r = project.roles.find((r) => r.id === t.agentId);
     return r?.type === 'instructor';
@@ -1753,14 +1764,16 @@ async function* runSetupFollowup(args: SetupFollowupArgs): AsyncGenerator<PBLSSE
     const result = streamLLM(
       {
         model: languageModel,
-        system: systemPrompt,
-        messages: [
-          ...historyMessages,
-          {
-            role: 'user' as const,
-            content: syntheticPlatformOpener('setup', project.language),
-          },
-        ],
+        ...instructorRequest(
+          { project, milestone, microtask, instructor: instructorRole, phase: 'setup' },
+          [
+            ...historyMessages,
+            {
+              role: 'user' as const,
+              content: syntheticPlatformOpener('setup', project, milestone),
+            },
+          ],
+        ),
         ...(signal ? { abortSignal: signal } : {}),
       },
       'pbl-v2-instructor-setup-followup',

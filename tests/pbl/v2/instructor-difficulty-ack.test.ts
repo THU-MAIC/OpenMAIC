@@ -253,3 +253,147 @@ describe('Instructor — adjust_difficulty leaves a visible, tier-agnostic reply
     expect(hasEmptyOutputError(events)).toBe(true);
   });
 });
+
+describe('Instructor request-only teaching state', () => {
+  it('keeps the turn decision after the actual tool result without adding a second learner turn', async () => {
+    const model = scriptedModel([toolCallStep('adjust_difficulty', { target: 'beginner' })]);
+    const project = makeProject();
+    const question = '请把难度改成初级。';
+    const events: PBLSSEEvent[] = [];
+    for await (const event of runInstructorTurn({
+      project,
+      userMessage: question,
+      phase: 'instructing',
+      languageModel: model as never,
+    }))
+      events.push(event);
+
+    const [first, afterTool] = model.doStreamCalls.map((call) => call.prompt);
+    expect(first.map((m) => m.role)).toEqual(['system', 'user', 'user']);
+    expect(afterTool.map((m) => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
+    expect(first[1]).toEqual(afterTool[1]);
+    expect(first.at(-1)).toEqual(afterTool.at(-1));
+    expect(JSON.stringify(afterTool.at(-2))).toContain('beginner');
+    expect(project.proficiency).toBe('beginner');
+    expect(
+      project.threads[0].messages.filter((m) => m.roleType === 'user').map((m) => m.content),
+    ).toEqual([question]);
+    expect(JSON.stringify(project)).not.toContain('<openmaic-host-state>');
+    expect(hasEmptyOutputError(events)).toBe(false);
+  });
+
+  it('keeps the fixed prompt and retained dialogue intact when only a new learner turn changes state', async () => {
+    const model = scriptedModel([]);
+    const project = makeProject();
+    project.threads[0].earlierSummary = 'The learner has already chosen a hash function.';
+    const messages = ['I have chosen a key.', 'How should I check its bucket?'];
+    for (const userMessage of messages) {
+      for await (const _event of runInstructorTurn({
+        project,
+        userMessage,
+        phase: 'instructing',
+        languageModel: model as never,
+      })) {
+        /* drain */
+      }
+    }
+    const [first, second] = model.doStreamCalls.map((call) => call.prompt);
+    expect(first.filter((m) => m.role === 'system')).toHaveLength(1);
+    expect(JSON.stringify(first[0])).toContain(project.threads[0].earlierSummary);
+    expect(second.slice(0, first.length - 1)).toEqual(first.slice(0, -1));
+    expect(second.at(-1)).not.toEqual(first.at(-1));
+  });
+
+  it('preserves the scene name in a prep reply without activating the next milestone', async () => {
+    const project = makeProject();
+    project.scenario = {
+      setting: 'Community library',
+      characters: [{ id: 'reader', name: '林安', persona: '读者', situation: '下班后来借书' }],
+    };
+    const prep = project.milestones[0];
+    prep.scenarioStage = 'prep';
+    project.milestones.push({
+      ...structuredClone(prep),
+      id: 'scene',
+      order: 1,
+      status: 'locked',
+      scenarioStage: 'roleplay',
+      title: '访谈',
+      microtasks: [{ ...prep.microtasks[0], id: 'scene-task', status: 'todo' }],
+    });
+    const reply = '访谈对象是林安。你可以先了解设定，准备好了再从左侧进入场景。';
+    const model = scriptedModel([
+      [
+        { type: 'stream-start', warnings: [] },
+        { type: 'text-start', id: '1' },
+        { type: 'text-delta', id: '1', delta: reply },
+        { type: 'text-end', id: '1' },
+        FINISH_STOP,
+      ],
+    ]);
+    const events: PBLSSEEvent[] = [];
+    for await (const event of runInstructorTurn({
+      project,
+      userMessage: '访谈对象是谁？',
+      phase: 'instructing',
+      languageModel: model as never,
+    }))
+      events.push(event);
+    expect(committedMessages(events)).toEqual([reply]);
+    expect(project.milestones[0].status).toBe('active');
+    expect(model.doStreamCalls[0].tools ?? []).toHaveLength(0);
+  });
+});
+
+it('keeps platform and course material ahead of task changes in the serialized provider request', async () => {
+  const { createOpenAI } = await import('@ai-sdk/openai');
+  const requests: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+  const model = createOpenAI({
+    apiKey: 'fixture',
+    fetch: async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return new Response('data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    },
+  }).chat('fixture');
+  const base = makeProject();
+  const milestone = base.milestones[0];
+  milestone.microtasks.push({
+    ...milestone.microtasks[0],
+    order: 1,
+    id: 't2',
+    title: 'Verify an absent key',
+    status: 'todo',
+  });
+  async function capture(project: PBLProjectV2) {
+    for await (const _event of runInstructorTurn({
+      project,
+      userMessage: 'Where do I start?',
+      phase: 'instructing',
+      languageModel: model,
+    })) {
+      /* capture the wire input */
+    }
+    return requests.at(-1)!.messages;
+  }
+  const original = await capture(structuredClone(base));
+  const otherCourse = structuredClone(base);
+  otherCourse.title = 'A different course';
+  const course = await capture(otherCourse);
+  const next = structuredClone(base);
+  next.milestones[0].microtasks[0].status = 'completed';
+  next.milestones[0].microtasks[1].status = 'in_progress';
+  const task = await capture(next);
+  const head = original[0].content;
+  const projectStart = head.indexOf('## Project\nTitle:');
+  expect(projectStart).toBeGreaterThan(0);
+  // Turn-dependent teaching blocks never live in the leading system message.
+  expect(head).not.toContain('## Active microtask (');
+  expect(course[0].content.slice(0, projectStart)).toBe(head.slice(0, projectStart));
+  expect(course[0].content).not.toBe(head);
+  // A task change only lands in the host-state tail; the system message (the
+  // cached prefix) must stay byte-identical.
+  expect(task[0].content).toBe(head);
+  const tail = task.at(-1)?.content ?? '';
+  expect(tail).toContain('## Active microtask (');
+  expect(tail).toContain('Verify an absent key');
+});
