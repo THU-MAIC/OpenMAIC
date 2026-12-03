@@ -6,6 +6,7 @@ import { interactiveLibraryPrompt, interactiveLibraryUrl } from '../interactive-
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatOutlineAspectRatios } from '../outline-types.js';
 import type { LoadedPrompt, PromptId, PromptVariableDefaults, SnippetId } from './types.js';
 
 // `src/prompts` and `dist/prompts` have the same depth below the package root.
@@ -14,6 +15,9 @@ import type { LoadedPrompt, PromptId, PromptVariableDefaults, SnippetId } from '
 const DEFAULT_PROMPTS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 const PROMPT_VARIABLE_DEFAULTS = {
+  'requirements-to-outlines': {
+    videoAspectRatios: formatOutlineAspectRatios(),
+  },
   'pbl-actions': {
     projectSummary:
       '(No generated milestones are available; introduce the project topic without inventing any.)',

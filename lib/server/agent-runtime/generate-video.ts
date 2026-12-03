@@ -1,14 +1,18 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { AssetStore } from '@openmaic/storage';
 import { nanoid } from 'nanoid';
-import { Type, type Static } from 'typebox';
+import { Type, type Static, type TSchema } from 'typebox';
 
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import {
+  describeVideoOptionChoice,
   describeVideoOptions,
   formatVideoOptionsIssues,
   UnsupportedVideoOptionsError,
   validateVideoOptions,
+  videoOptionChoices,
+  type VideoOptionChoices,
+  type VideoOptionField,
 } from '@/lib/media/video-capabilities';
 import { generateVideo } from '@/lib/server/media/video-registry';
 import {
@@ -19,10 +23,12 @@ import {
 } from '@/lib/server/media-provider-fetch';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import type {
+  VideoAspectRatio,
   VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
   VideoProviderId,
+  VideoResolution,
 } from '@/lib/media/types';
 import { enabledProviderIds, isServerProviderDisabled } from '@/lib/server/provider-config';
 import { createLogger } from '@/lib/logger';
@@ -76,21 +82,110 @@ export const GenerateVideoParams = Type.Object({
         Type.Literal('3:4'),
         Type.Literal('21:9'),
       ],
-      { description: 'Requested output aspect ratio. Provider capabilities may normalize it.' },
+      { description: 'Requested output aspect ratio.' },
     ),
   ),
   durationSec: Type.Optional(
     Type.Number({
       minimum: 1,
-      description: 'Requested duration in seconds. Provider capabilities may normalize it.',
+      description: 'Requested duration in seconds.',
     }),
   ),
   resolution: Type.Optional(
     Type.Union([Type.Literal('480p'), Type.Literal('720p'), Type.Literal('1080p')], {
-      description: 'Requested output resolution. Provider capabilities may normalize it.',
+      description: 'Requested output resolution.',
     }),
   ),
 });
+
+/**
+ * The parameters execute reads. The schema the agent sees is built for the
+ * configured model ({@link generateVideoParamsFor}), so values such as
+ * `adaptive` or `4k` arrive that the fallback schema above does not list.
+ */
+type GenerateVideoToolParams = Omit<
+  Static<typeof GenerateVideoParams>,
+  'aspectRatio' | 'resolution'
+> & {
+  aspectRatio?: VideoAspectRatio;
+  resolution?: VideoResolution;
+};
+
+const FIELD_NAMES: Record<VideoOptionField, string> = {
+  aspectRatio: 'aspect ratio',
+  duration: 'duration',
+  resolution: 'resolution',
+};
+
+function acceptedValues(field: VideoOptionField, choices: VideoOptionChoices): string {
+  return `The configured video model accepts: ${describeVideoOptionChoice(field, choices)}.`;
+}
+
+function omittedValue(value: string | number | undefined): string {
+  return value === undefined ? '' : ` Omit for ${value}.`;
+}
+
+/**
+ * The parameter schema for a model that declares its capabilities: only the
+ * values it accepts. Durations are whole seconds as `multipleOf: 1` rather
+ * than an integer type, because the tool runtime converts arguments to the
+ * schema before checking them, and an integer type would turn 7.5 into 7.
+ */
+function modelVideoParams(choices: VideoOptionChoices): TSchema | undefined {
+  const { aspectRatios, resolutions, durations, defaults } = choices;
+  if (!aspectRatios || !resolutions || !durations || 'values' in durations) return undefined;
+  const durationDescription = `Requested duration in seconds. ${acceptedValues('duration', choices)}${omittedValue(defaults.duration)}`;
+  const range = { minimum: durations.min, maximum: durations.max, multipleOf: 1 };
+  return Type.Object({
+    stageId: GenerateVideoParams.properties.stageId,
+    prompt: GenerateVideoParams.properties.prompt,
+    aspectRatio: Type.Optional(
+      Type.Union(
+        aspectRatios.map((ratio) => Type.Literal(ratio)),
+        {
+          description: `Requested output aspect ratio. ${acceptedValues('aspectRatio', choices)}${omittedValue(defaults.aspectRatio)}`,
+        },
+      ),
+    ),
+    durationSec: Type.Optional(
+      durations.extra?.length
+        ? Type.Union([Type.Number(range), ...durations.extra.map((value) => Type.Literal(value))], {
+            description: durationDescription,
+          })
+        : Type.Number({ ...range, description: durationDescription }),
+    ),
+    resolution: Type.Optional(
+      Type.Union(
+        resolutions.map((resolution) => Type.Literal(resolution)),
+        {
+          description: `Requested output resolution. ${acceptedValues('resolution', choices)}${omittedValue(defaults.resolution)}`,
+        },
+      ),
+    ),
+  });
+}
+
+/**
+ * The parameter schema and a one-line summary of the accepted values for the
+ * configured model. Only a provider that declares per-model capabilities gets
+ * them; a legacy provider (whose provider-wide lists the legacy normalization
+ * adjusts to rather than enforces) and a model that cannot be read keep the
+ * fallback {@link GenerateVideoParams}.
+ */
+export function generateVideoParamsFor(
+  providerId: VideoProviderId | undefined,
+  model: string | undefined,
+): { parameters: TSchema; summary?: string } {
+  if (!providerId) return { parameters: GenerateVideoParams };
+  const choices = videoOptionChoices(providerId, model ?? '');
+  if (choices.source === 'legacy') return { parameters: GenerateVideoParams };
+  const parameters = modelVideoParams(choices);
+  if (!parameters) return { parameters: GenerateVideoParams };
+  const fields = (['aspectRatio', 'duration', 'resolution'] as const)
+    .map((field) => `${FIELD_NAMES[field]} ${describeVideoOptionChoice(field, choices)}`)
+    .join('; ');
+  return { parameters, summary: `The configured video model accepts ${fields}.` };
+}
 
 type GenerateConfiguredVideo = (
   config: VideoGenerationConfig,
@@ -333,6 +428,17 @@ function videoProviderSource(deps: Partial<GenerateVideoToolDeps>) {
       deps.resolveVideoProviderConfig ??
       ((providerId: VideoProviderId) => slotVideoConfig(deps.videoConnection, providerId)),
   };
+}
+
+/** The provider a call goes to: the first configured one that has its required key. */
+function selectVideoProvider(
+  getConfigured: () => Record<string, { models?: string[]; disabled?: boolean }>,
+  resolveConfig: (providerId: VideoProviderId) => VideoGenerationConfig,
+): VideoProviderId | undefined {
+  return configuredProviderIds(getConfigured()).find((id) => {
+    const provider = VIDEO_PROVIDERS[id];
+    return !provider.requiresApiKey || !!resolveConfig(id).apiKey;
+  });
 }
 
 /** Capability gate used before the tool enters a session's registered toolset. */
@@ -709,26 +815,44 @@ export function generateVideoPromptBlock(): string {
   return 'generate_video is asynchronous: it returns a `gen_vid_...` placeholder immediately and the video completes in the background. Patch the placeholder onto a video element with patch_stage right away; the page updates itself when the video is ready.';
 }
 
-export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<
-  typeof GenerateVideoParams,
-  unknown
-> & {
+const GENERATE_VIDEO_DESCRIPTION =
+  'Start creating a new video from a prompt for the explicitly targeted course. Returns IMMEDIATELY with a placeholder ref (gen_vid_...): the video generates in the background (this can take minutes) and the page updates itself when it is ready. Right after this call, put the returned ref on a video element — patch_stage set mediaRef (or src) of an existing element, or add a new video element carrying it. Video elements also support autoplay and poster. Do not wait for the video and do not retry while a ref is pending. This tool never edits a page itself.';
+
+/** The schema for the provider and model a call would use (see execute). */
+function configuredVideoParams(
+  getConfigured: () => Record<string, { models?: string[]; disabled?: boolean }>,
+  resolveConfig: (providerId: VideoProviderId) => VideoGenerationConfig,
+): { parameters: TSchema; summary?: string } {
+  try {
+    const providerId = selectVideoProvider(getConfigured, resolveConfig);
+    return generateVideoParamsFor(
+      providerId,
+      providerId ? resolveConfig(providerId).model : undefined,
+    );
+  } catch (error) {
+    log.warn('Video tool schema falls back to the generic one:', error);
+    return { parameters: GenerateVideoParams };
+  }
+}
+
+export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<TSchema, unknown> & {
   capability: 'video';
   promptBlock: string;
 } {
   const { getConfigured, resolveConfig } = videoProviderSource(deps);
   const callProvider = deps.generateConfiguredVideo ?? generateVideo;
   const persist = deps.persistGeneratedVideo ?? defaultPersistGeneratedVideo;
+  const { parameters, summary } = configuredVideoParams(getConfigured, resolveConfig);
 
   return {
     name: GENERATE_VIDEO_TOOL_NAME,
     label: 'Generate video',
-    description:
-      'Start creating a new video from a prompt for the explicitly targeted course. Returns IMMEDIATELY with a placeholder ref (gen_vid_...): the video generates in the background (this can take minutes) and the page updates itself when it is ready. Right after this call, put the returned ref on a video element — patch_stage set mediaRef (or src) of an existing element, or add a new video element carrying it. Video elements also support autoplay and poster. Do not wait for the video and do not retry while a ref is pending. This tool never edits a page itself.',
-    parameters: GenerateVideoParams,
+    description: summary ? `${GENERATE_VIDEO_DESCRIPTION} ${summary}` : GENERATE_VIDEO_DESCRIPTION,
+    parameters,
     capability: 'video',
     promptBlock: generateVideoPromptBlock(),
-    async execute(toolCallId, params: Static<typeof GenerateVideoParams>, signal) {
+    async execute(toolCallId, rawParams, signal) {
+      const params = rawParams as GenerateVideoToolParams;
       const callerSignal = signal ?? deps.abortSignal;
       throwIfAborted(callerSignal);
 
@@ -736,11 +860,7 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<
       if (!prompt) return errorResult('Video generation failed: prompt must not be empty.');
       const stageId = params.stageId;
 
-      const configured = getConfigured();
-      const providerId = configuredProviderIds(configured).find((id) => {
-        const provider = VIDEO_PROVIDERS[id];
-        return !provider.requiresApiKey || !!resolveConfig(id).apiKey;
-      });
+      const providerId = selectVideoProvider(getConfigured, resolveConfig);
       if (!providerId) {
         log.warn(`[${toolCallId}] Video generation unavailable: no enabled server video provider`);
         return errorResult(

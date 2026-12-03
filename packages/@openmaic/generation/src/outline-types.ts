@@ -81,11 +81,22 @@ export interface WidgetOutline {
   [key: string]: unknown;
 }
 
+/** The aspect ratios an outline's media request may name. */
+export const OUTLINE_ASPECT_RATIOS = ['16:9', '4:3', '1:1', '9:16'] as const;
+
+/**
+ * Aspect ratios as the outline prompt lists them (`"16:9", "1:1"`); all of
+ * {@link OUTLINE_ASPECT_RATIOS} when none are given.
+ */
+export function formatOutlineAspectRatios(ratios?: readonly string[]): string {
+  return (ratios ?? OUTLINE_ASPECT_RATIOS).map((ratio) => `"${ratio}"`).join(', ');
+}
+
 export interface MediaGenerationRequest {
   type: 'image' | 'video';
   prompt: string;
   elementId: string;
-  aspectRatio?: '16:9' | '4:3' | '1:1' | '9:16';
+  aspectRatio?: (typeof OUTLINE_ASPECT_RATIOS)[number];
   style?: string;
 }
 

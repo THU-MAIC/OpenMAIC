@@ -639,7 +639,8 @@ Use video generation only for slide scenes where motion is essential to understa
 
 - Add a \`mediaGenerations\` entry only when a generated video genuinely enhances the content
 - Use \`type: "video"\`
-- Each video request specifies: \`prompt\` (description for the generation model), \`elementId\` (unique placeholder), and optionally \`aspectRatio\` (default "16:9") and \`style\`
+- Each video request specifies: \`prompt\` (description for the generation model), \`elementId\` (unique placeholder), and optionally \`aspectRatio\` (one of "16:9", "4:3", "1:1", "9:16"; default "16:9") and \`style\`
+- Use only the aspect ratios listed above: the configured video model does not accept others
 - **Video IDs**: use \`"gen_vid_1"\`, \`"gen_vid_2"\`, etc. IDs are globally unique across the entire course, not reset per scene
 - The prompt should describe the desired motion clearly and specifically
 - Video generation is slow (1-2 minutes each), so request videos sparingly

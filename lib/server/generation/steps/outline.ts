@@ -26,6 +26,8 @@ import {
   buildOutlinePrompt,
   uniquifyMediaElementIds,
   formatTeacherPersonaForPrompt,
+  formatOutlineAspectRatios,
+  OUTLINE_ASPECT_RATIOS,
 } from '@openmaic/generation';
 import type { AgentInfo } from '@openmaic/generation';
 import { DEFAULT_LANGUAGE_DIRECTIVE } from '@openmaic/generation';
@@ -39,6 +41,9 @@ import type {
   ImageMapping,
 } from '@/lib/types/generation';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
+import { resolveMediaSlot } from '@/lib/server/model-config/media';
+import { videoOptionChoices } from '@/lib/media/video-capabilities';
+import type { VideoProviderId } from '@/lib/media/types';
 import { isNonRetryableHostFailure } from '@/lib/server/generation-run-hooks/runtime';
 import { providerActionRequired } from '@/lib/server/llm-error-response';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
@@ -52,6 +57,7 @@ import {
   type StepLanguageModel,
   type WorkspaceStepContext,
 } from './context';
+import { resolveVideoStepModel } from './video';
 
 const MAX_STREAM_RETRIES = 2;
 // Hard ceiling on the accumulated stream buffer. Legitimate outline JSON is
@@ -371,6 +377,34 @@ export class OutlineGenerationError extends Error {
 }
 
 /**
+ * The outline's aspect ratios the video slot's model accepts, so the outline
+ * asks only for values the media step will take. Undefined when the slot or
+ * its model cannot be read here: the outline then offers all of its ratios,
+ * and the media step still checks each request.
+ */
+async function outlineVideoAspectRatios(
+  workspaceId: string | null,
+  log: StepContext['log'],
+): Promise<string[] | undefined> {
+  try {
+    const connection = await resolveMediaSlot('video', { workspaceId });
+    const model = resolveVideoStepModel(connection);
+    const accepted = videoOptionChoices(
+      connection.providerId as VideoProviderId,
+      model ?? '',
+    ).aspectRatios;
+    const ratios = OUTLINE_ASPECT_RATIOS.filter(
+      (ratio) => !accepted || (accepted as readonly string[]).includes(ratio),
+    );
+    if (ratios.length > 0) return ratios;
+    log.warn('The video model accepts none of the outline aspect ratios; offering all of them');
+  } catch (error) {
+    log.warn('Could not read the video model for the outline aspect ratios:', error);
+  }
+  return undefined;
+}
+
+/**
  * Build the outline prompts: resolve the vision images, read whether the
  * slots offer media, and pick the template for the mode.
  */
@@ -482,6 +516,9 @@ async function prepareOutline(
   const videoGenerationEnabled =
     capabilities.videoGeneration && input.allowVideoGeneration !== false;
   const mediaGenerationEnabled = imageGenerationEnabled || videoGenerationEnabled;
+  const videoAspectRatios = videoGenerationEnabled
+    ? await outlineVideoAspectRatios(ctx.workspaceId, ctx.log)
+    : undefined;
   const hasSourceImages = (pdfImages?.length ?? 0) > 0;
 
   // Build teacher context from agents (if available)
@@ -502,6 +539,7 @@ async function prepareOutline(
     imageMapping: resolvedImageMapping ?? imageMapping,
     imageGenerationEnabled,
     videoGenerationEnabled,
+    ...(videoAspectRatios ? { videoAspectRatios } : {}),
     researchContext,
     teacherContext,
   });
@@ -519,6 +557,7 @@ async function prepareOutline(
       imageEnabled: imageGenerationEnabled,
       videoEnabled: videoGenerationEnabled,
       mediaEnabled: mediaGenerationEnabled,
+      videoAspectRatios: formatOutlineAspectRatios(videoAspectRatios),
       teacherContext,
       userProfile: userProfileText,
     });
