@@ -134,6 +134,12 @@ third zero-dependency `normalize*` family repairs a document to satisfy them:
    a present-but-wrong-typed field — returning a fully-defaulted document that
    then satisfies the validators. Pure and non-mutating; idempotent.
 
+   Tables must contain an array of cell arrays, object cells whose non-null text
+   is a string, and finite numeric column widths. Malformed table structure
+   throws rather than guessing row layout; producers can use the existing
+   `normalizeSlideWith({ onInvalid: 'drop', onDropped })` policy to omit and
+   report the invalid element while retaining the rest of the slide.
+
    The *static* defaults (`ELEMENT_DEFAULTS`) are the single source of truth and
    also ride out on the JSON Schema as `@default` annotations (so non-TS
    consumers ship them too); a test pins the two together. `normalize*` owns only

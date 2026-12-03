@@ -49,6 +49,7 @@ import type {
   PPTImageElement,
   PPTShapeElement,
   PPTLineElement,
+  PPTTableElement,
   LinePoint,
   LineStyleType,
 } from './slides.js';
@@ -546,12 +547,37 @@ function normalizeLinePoints(el: Raw): [LinePoint, LinePoint] {
   return v;
 }
 
+/** Validate the structure consumers iterate; never guess or reshape table content. */
+function normalizeTable(el: Raw): PPTTableElement {
+  if (!Array.isArray(el.data)) fail(el, 'data', 'an array of cell arrays');
+  el.data.forEach((row, rowIndex) => {
+    const rowPath = `data[${rowIndex}]`;
+    if (!Array.isArray(row)) fail(el, rowPath, 'an array of cells', row);
+    row.forEach((cell, columnIndex) => {
+      const cellPath = `${rowPath}[${columnIndex}]`;
+      if (!isObject(cell)) fail(el, cellPath, 'a cell object', cell);
+      // Missing text remains an empty cell in legacy tables. A non-string
+      // value cannot be handed to the renderer's HTML/math text helpers.
+      if (cell.text != null && typeof cell.text !== 'string') {
+        fail(el, `${cellPath}.text`, 'a string when present', cell.text);
+      }
+    });
+  });
+  if (
+    !Array.isArray(el.colWidths) ||
+    !el.colWidths.every((width) => typeof width === 'number' && Number.isFinite(width))
+  ) {
+    fail(el, 'colWidths', 'an array of finite numbers');
+  }
+  return { ...el } as unknown as PPTTableElement;
+}
+
 /**
  * Normalize a single element: fill its required content defaults, derive
  * geometry, and fail loud on malformed content. Returns a fresh, content-
  * defaulted element; the input is never mutated. Base identity / geometry
  * (`id`, `left/top/width/height/rotate`) is out of scope (see the module note).
- * Element kinds the contract owns no defaults for yet (chart / table / latex /
+ * Element kinds the contract owns no defaults for yet (chart / latex /
  * video / audio / code) pass through unchanged.
  *
  * @throws if `el` is not an object, its `type` is not a known element type, or a
@@ -571,8 +597,9 @@ export function normalizeElement(el: unknown): PPTElement {
       return normalizeShape(el);
     case 'line':
       return normalizeLine(el);
-    case 'chart':
     case 'table':
+      return normalizeTable(el);
+    case 'chart':
     case 'latex':
     case 'video':
     case 'audio':
