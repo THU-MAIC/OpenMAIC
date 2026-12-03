@@ -173,15 +173,15 @@ describe('validateVideoOptions', () => {
   it('hands a provider without capabilities to the legacy normalization first', () => {
     // Values the per-model check would reject are normalized, as before.
     const input = options({ resolution: '8k', aspectRatio: '2:1', duration: 3 });
-    expect(validateVideoOptions('kling', 'kling-v2-6', input)).toEqual({
-      options: normalizeVideoOptions('kling', input),
+    expect(validateVideoOptions('openrouter-video', 'google/veo-3.1', input)).toEqual({
+      options: normalizeVideoOptions('openrouter-video', input),
       source: 'legacy',
     });
   });
 
   it('returns no model and leaves the input untouched', () => {
     const input = options({ duration: 3 });
-    const result = validateVideoOptions('kling', 'kling-v2-6', input);
+    const result = validateVideoOptions('openrouter-video', 'google/veo-3.1', input);
     expect(Object.keys(result).sort()).toEqual(['options', 'source']);
     expect(result.options).not.toHaveProperty('model');
     expect(input).toEqual(options({ duration: 3 }));

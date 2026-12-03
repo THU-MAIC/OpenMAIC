@@ -193,7 +193,7 @@ describe('videoOptionChoices', () => {
 
 describe('describeVideoOptionChoice', () => {
   const seedance = videoOptionChoices('seedance', 'doubao-seedance-2-0-fast-260128');
-  const kling = videoOptionChoices('kling', 'kling-v2-6');
+  const grok = videoOptionChoices('grok-video', 'grok-imagine-video');
 
   it('describes per-model values, with the meaning of adaptive and -1', () => {
     expect(describeVideoOptionChoice('aspectRatio', seedance)).toBe(
@@ -215,9 +215,9 @@ describe('describeVideoOptionChoice', () => {
   });
 
   it('describes legacy lists, and nothing for a field without one', () => {
-    expect(describeVideoOptionChoice('aspectRatio', kling)).toBe('16:9, 1:1, 9:16');
-    expect(describeVideoOptionChoice('duration', kling)).toBe('5, 10 s');
-    expect(describeVideoOptionChoice('resolution', kling)).toBeUndefined();
+    expect(describeVideoOptionChoice('aspectRatio', grok)).toBe('16:9, 1:1, 9:16');
+    expect(describeVideoOptionChoice('duration', grok)).toBe('6 s');
+    expect(describeVideoOptionChoice('resolution', grok)).toBeUndefined();
   });
 
   it('never names the provider or model', () => {

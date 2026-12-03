@@ -1251,7 +1251,10 @@ describe('generate_video parameters from the configured model', () => {
     clearPendingMediaTasks();
   });
 
-  function toolFor(providerId: 'seedance' | 'kling' | 'grok-video', model: string) {
+  function toolFor(
+    providerId: 'seedance' | 'kling' | 'grok-video' | 'openrouter-video',
+    model: string,
+  ) {
     const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
     const tool = buildGenerateVideoTool({
       sessionId: 'session-owner',
@@ -1329,7 +1332,7 @@ describe('generate_video parameters from the configured model', () => {
   });
 
   it.each([
-    ['kling', 'kling-v2-6', { aspectRatio: '16:9', duration: 5 }],
+    ['openrouter-video', 'google/veo-3.1', { aspectRatio: '4:3', duration: 4 }],
     ['grok-video', 'grok-imagine-video', { aspectRatio: '16:9', duration: 6 }],
   ] as const)(
     'keeps the generic schema and normalization for legacy %s',
