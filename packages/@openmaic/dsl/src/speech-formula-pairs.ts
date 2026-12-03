@@ -274,9 +274,16 @@ function isProseDollarSpan(raw: string, latex: string, afterClose: string): bool
     )
   )
     return false;
+  // A minus or slash between math operands is an operator. A hyphen or slash
+  // inside price prose such as "$5 per-person" or "$5 per/day" is not.
+  const hasMathOperator =
+    /[\\^_={}+*<>|]/.test(latex) ||
+    /(?:[\d)]|(?:^|\P{L})\p{L})\s*[-/−]\s*(?:[\d(]|\p{L}(?!\p{L})|(?:sin|cos|tan|log|ln)\b)/u.test(
+      latex,
+    );
   return (
     /^\d[\d,.]*(?:[,;，；、]\s*[\p{L}]|\s+[\p{L}]|[\p{sc=Han}])/u.test(latex) &&
-    (!/[\\^_={}+*<>|]/.test(latex) || /\\[([]/.test(raw))
+    (!hasMathOperator || /\\[([]/.test(raw))
   );
 }
 

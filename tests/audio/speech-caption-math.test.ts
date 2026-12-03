@@ -26,7 +26,13 @@ describe('speech caption KaTeX and spokenText decoupling', () => {
   it.each([
     ['Use $2 x$ and $y$.', ['2 x', 'y']],
     ['Use $2 sin x$ and $3.5 θ$.', ['2 sin x', '3.5 θ']],
+    ['[[$2 x - y$ | 二乘以 x 减 y]]', ['2 x - y']],
+    ['[[$2 x / y$ | 二乘以 x 除以 y]]', ['2 x / y']],
+    ['比较 $2 x-y$ 和 $3 θ/2$。', ['2 x-y', '3 θ/2']],
+    ['比较 $2 x − y$ 和 $2 x / sin y$。', ['2 x − y', '2 x / sin y']],
     ['The fee is $5 per item ($n$ items).', ['n']],
+    ['Tickets are $5 per-person ($n$ tickets).', ['n']],
+    ['Tickets are $5 per/day ($n$ days).', ['n']],
     ['It costs $5 today—$x$ tomorrow.', ['x']],
   ] as const)('distinguishes complete coefficients and prices in %s', (text, expected) => {
     expect(
@@ -41,6 +47,7 @@ describe('speech caption KaTeX and spokenText decoupling', () => {
       'Tickets cost $5 and $10 today.',
       'Prices are $5, $10, and $20.',
       'Prices are $5,$10, and $20.',
+      'Tickets cost $5-$10 or $5/$10.',
     ]) {
       expect(renderCaptionMathText(line)).toEqual([{ type: 'text', value: line }]);
       expect(hasCaptionMath(line)).toBe(false);
