@@ -1152,20 +1152,21 @@
     "runPaused": "Paused"
   },
   "upload": {
-    "pdfSizeLimit": "Supports PDF files up to 50MB",
-    "courseMaterialFormats": "Supports {{formats}} — up to {{size}}MB per file",
+    "courseMaterialFormats": "Supports {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Failed to generate classroom, please try again",
     "requirementPlaceholder": "Tell me anything you want to learn, e.g.\n\"Teach me Python from scratch in 30 minutes\"\n\"Explain Fourier Transform on the whiteboard\"\n\"How to play the board game Avalon\"",
     "requirementRequired": "Please enter course requirements",
-    "fileTooLarge": "File too large. Please select a file smaller than 50MB",
+    "fileTooLarge": "File too large. Compress or split the file and try again.",
     "courseMaterialCountLimit": "You can upload up to 5 course material files",
-    "courseMaterialTotalSizeLimit": "Total course material size must be under 150MB",
+    "courseMaterialTotalSizeLimit": "The files for this course exceed the {{size}} total limit.",
     "unsupportedCourseMaterial": "{{parser}} can't read this file type. Supported: {{formats}}",
     "unsupportedMaterialFormat": "This format isn't supported by the current extractor. Switch the extractor or pick a different file.",
     "materialQuotaExceeded": "Your material storage is full. Delete some materials and try again.",
     "materialUploadFailed": "Uploading {{name}} failed. Please try again.",
-    "materialTooLarge": "{{name}} is too large: a material can be at most {{size}}."
+    "materialTooLarge": "{{name}} exceeds the {{size}} file limit.",
+    "courseMaterialDocumentLimit": "Documents and images: up to {{size}} per file",
+    "courseMaterialBundleLimit": "Up to {{count}} files per course, {{size}} total"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "This saved voice must be cloned again. Upload suitable reference audio in voice settings, select the new voice, then start a new generation. Retrying this paused run keeps its original voice.",

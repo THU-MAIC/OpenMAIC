@@ -181,10 +181,24 @@ export function materialMime(file: File): string {
   );
 }
 
-/** A byte count as the upload limits are written (MB, rounded down; KB below 1 MB). */
-export function formatBytes(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  return mb >= 1 ? `${Math.floor(mb)}MB` : `${Math.max(1, Math.floor(bytes / 1024))}KB`;
+/** Show at most one decimal, rounded down so the hint never overstates the upload limit. */
+export function formatBytes(bytes: number, locale: string): string {
+  const options = {
+    style: 'unit',
+    maximumFractionDigits: 1,
+    useGrouping: false,
+    numberingSystem: 'latn',
+  } as const;
+  for (const [unit, divisor] of [
+    ['megabyte', 1024 * 1024],
+    ['kilobyte', 1024],
+  ] as const) {
+    if (bytes >= divisor) {
+      const value = Math.floor((bytes / divisor) * 10) / 10;
+      return value.toLocaleString(locale, { ...options, unit });
+    }
+  }
+  return bytes.toLocaleString(locale, { ...options, unit: 'byte', unitDisplay: 'long' });
 }
 
 function uploadFailureKey(status: number): string {
@@ -226,7 +240,15 @@ export interface OwnerMaterialView {
  */
 export function uploadMaterial(
   file: File,
-  { onProgress, signal }: { onProgress?: (sent: number) => void; signal?: AbortSignal } = {},
+  {
+    onProgress,
+    signal,
+    locale,
+  }: {
+    onProgress?: (sent: number) => void;
+    signal?: AbortSignal;
+    locale: string;
+  },
 ): Promise<OwnerMaterialView> {
   return new Promise((resolve, reject) => {
     const failed = (status: number, body: { errorCode?: unknown; maxBytes?: unknown } | null) => {
@@ -242,7 +264,10 @@ export function uploadMaterial(
           status === 413 && maxBytes !== null
             ? 'upload.materialTooLarge'
             : uploadFailureKey(status),
-          { name: file.name, ...(maxBytes !== null ? { size: formatBytes(maxBytes) } : {}) },
+          {
+            name: file.name,
+            ...(maxBytes !== null ? { size: formatBytes(maxBytes, locale) } : {}),
+          },
         ),
       );
     };

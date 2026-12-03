@@ -1152,20 +1152,21 @@
     "runPaused": "En pause"
   },
   "upload": {
-    "pdfSizeLimit": "Accepte les fichiers PDF jusqu’à 50 Mo",
-    "courseMaterialFormats": "Formats pris en charge : {{formats}} — jusqu’à {{size}} Mo par fichier",
+    "courseMaterialFormats": "Formats pris en charge : {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Échec de la génération de la classe, veuillez réessayer",
     "requirementPlaceholder": "Dites-moi ce que vous voulez apprendre, par exemple :\n« Apprends-moi Python en partant de zéro en 30 minutes »\n« Explique la transformation de Fourier au tableau »\n« Comment jouer au jeu de société Avalon »",
     "requirementRequired": "Veuillez saisir vos attentes pour le cours",
-    "fileTooLarge": "Fichier trop volumineux. Veuillez choisir un fichier de moins de 50 Mo",
+    "fileTooLarge": "Fichier trop volumineux. Compressez-le ou scindez-le, puis réessayez.",
     "courseMaterialCountLimit": "Vous pouvez envoyer jusqu’à 5 supports de cours",
-    "courseMaterialTotalSizeLimit": "La taille totale des supports de cours doit rester sous 150 Mo",
+    "courseMaterialTotalSizeLimit": "Les supports de cours peuvent totaliser jusqu’à {{size}}.",
     "unsupportedCourseMaterial": "{{parser}} ne prend pas en charge ce type de fichier. Formats pris en charge : {{formats}}",
     "unsupportedMaterialFormat": "Ce format n’est pas pris en charge par l’extracteur actuel. Changez d’extracteur ou choisissez un autre fichier.",
     "materialQuotaExceeded": "Votre espace de stockage des supports est plein. Supprimez des supports et réessayez.",
     "materialUploadFailed": "Échec de l'envoi de {{name}}. Veuillez réessayer.",
-    "materialTooLarge": "{{name}} est trop volumineux : un support peut faire au plus {{size}}."
+    "materialTooLarge": "{{name}} est trop volumineux : un support peut faire au plus {{size}}.",
+    "courseMaterialDocumentLimit": "Documents et images : jusqu’à {{size}} par fichier",
+    "courseMaterialBundleLimit": "Jusqu’à {{count}} fichiers par cours, {{size}} au total"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Cette voix enregistrée doit être clonée à nouveau. Importez un enregistrement de référence adapté dans les paramètres vocaux, sélectionnez la nouvelle voix, puis lancez une nouvelle génération. Réessayer cette génération en pause conserve la voix initiale.",

@@ -1152,20 +1152,21 @@
     "runPaused": "一時停止中"
   },
   "upload": {
-    "pdfSizeLimit": "50MBまでのPDFファイルに対応しています",
-    "courseMaterialFormats": "対応形式：{{formats}}（1ファイル最大{{size}}MB）",
+    "courseMaterialFormats": "対応形式：{{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "教室の生成に失敗しました。もう一度お試しください",
     "requirementPlaceholder": "学びたいことを自由に入力してください。例えば：\n「Pythonをゼロから30分で教えて」\n「フーリエ変換をホワイトボードで解説して」\n「ボードゲーム『アバロン』の遊び方」",
     "requirementRequired": "コースの要件を入力してください",
-    "fileTooLarge": "ファイルが大きすぎます。50MB以下のファイルを選択してください",
+    "fileTooLarge": "ファイルが大きすぎます。圧縮または分割して再試行してください。",
     "courseMaterialCountLimit": "教材ファイルは最大5件までアップロードできます",
-    "courseMaterialTotalSizeLimit": "教材の合計サイズは150MB未満にしてください",
+    "courseMaterialTotalSizeLimit": "講座の教材は合計{{size}}までです。",
     "unsupportedCourseMaterial": "{{parser}} はこのファイル形式に対応していません。対応形式：{{formats}}",
     "unsupportedMaterialFormat": "現在の解析器はこの形式に対応していません。解析器を切り替えるか、別のファイルを選択してください。",
     "materialQuotaExceeded": "資料の保存容量がいっぱいです。資料を削除してから再度お試しください。",
     "materialUploadFailed": "{{name}} のアップロードに失敗しました。再度お試しください。",
-    "materialTooLarge": "{{name}} が大きすぎます。資料は最大 {{size}} までです。"
+    "materialTooLarge": "{{name}} が大きすぎます。資料は最大 {{size}} までです。",
+    "courseMaterialDocumentLimit": "文書・画像は1ファイル最大{{size}}",
+    "courseMaterialBundleLimit": "1講座につき最大{{count}}ファイル、合計{{size}}まで"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。この一時停止中の処理を再試行すると、元の音声が使われます。",

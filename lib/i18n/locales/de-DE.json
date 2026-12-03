@@ -1152,20 +1152,21 @@
     "runPaused": "Pausiert"
   },
   "upload": {
-    "pdfSizeLimit": "Unterstützt PDF-Dateien bis zu 50 MB",
-    "courseMaterialFormats": "Unterstützt {{formats}} – bis zu {{size}} MB pro Datei",
+    "courseMaterialFormats": "Unterstützt {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Kurs konnte nicht erstellt werden. Bitte versuche es erneut.",
     "requirementPlaceholder": "Beschreibe, was du lernen möchtest, z. B.\n\"Bring mir Python in 30 Minuten von Grund auf bei\"\n\"Erkläre die Fourier-Transformation am Whiteboard\"\n\"Wie spielt man das Brettspiel Avalon?\"",
     "requirementRequired": "Bitte gib die Kursanforderungen ein",
-    "fileTooLarge": "Die Datei ist zu groß. Wähle bitte eine Datei unter 50 MB aus.",
+    "fileTooLarge": "Datei zu groß. Komprimieren oder teilen Sie die Datei und versuchen Sie es erneut.",
     "courseMaterialCountLimit": "Du kannst bis zu 5 Dateien als Kursmaterial hochladen",
-    "courseMaterialTotalSizeLimit": "Die Gesamtgröße der Kursmaterialien muss unter 150 MB liegen",
+    "courseMaterialTotalSizeLimit": "Kursmaterialien dürfen insgesamt bis zu {{size}} groß sein.",
     "unsupportedCourseMaterial": "{{parser}} kann diesen Dateityp nicht lesen. Unterstützt: {{formats}}",
     "unsupportedMaterialFormat": "Dieses Format wird vom aktuellen Extraktor nicht unterstützt. Wechsle den Extraktor oder wähle eine andere Datei.",
     "materialQuotaExceeded": "Dein Materialspeicher ist voll. Lösche einige Materialien und versuche es erneut.",
     "materialUploadFailed": "Hochladen von {{name}} fehlgeschlagen. Bitte versuche es erneut.",
-    "materialTooLarge": "{{name}} ist zu groß: Ein Material darf höchstens {{size}} groß sein."
+    "materialTooLarge": "{{name}} ist zu groß: Ein Material darf höchstens {{size}} groß sein.",
+    "courseMaterialDocumentLimit": "Dokumente und Bilder: bis zu {{size}} pro Datei",
+    "courseMaterialBundleLimit": "Bis zu {{count}} Dateien pro Kurs, insgesamt {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Diese gespeicherte Stimme muss erneut geklont werden. Laden Sie in den Stimmeinstellungen eine geeignete Referenzaufnahme hoch, wählen Sie die neue Stimme und starten Sie eine neue Generierung. Ein erneuter Versuch dieses pausierten Laufs verwendet weiterhin die ursprüngliche Stimme.",

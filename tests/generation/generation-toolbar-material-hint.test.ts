@@ -11,8 +11,9 @@ import i18next, { type i18n as I18n } from 'i18next';
 
 import enUS from '@/lib/i18n/locales/en-US.json';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
+import frFR from '@/lib/i18n/locales/fr-FR.json';
 
-const i18nState = vi.hoisted(() => ({ locale: 'en-US' as 'en-US' | 'zh-CN' }));
+const i18nState = vi.hoisted(() => ({ locale: 'en-US' as 'en-US' | 'zh-CN' | 'fr-FR' }));
 let i18n: I18n;
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
@@ -44,7 +45,11 @@ beforeAll(async () => {
   await i18n.init({
     lng: 'en-US',
     fallbackLng: 'en-US',
-    resources: { 'en-US': { translation: enUS }, 'zh-CN': { translation: zhCN } },
+    resources: {
+      'en-US': { translation: enUS },
+      'zh-CN': { translation: zhCN },
+      'fr-FR': { translation: frFR },
+    },
     interpolation: { escapeValue: false },
   });
 });
@@ -61,6 +66,7 @@ function viewWithExtractor(registryId: string): ModelSettingsView {
 
 function props(overrides: Partial<GenerationToolbarProps> = {}): GenerationToolbarProps {
   return {
+    maxDocumentBytes: 50 * 1024 * 1024,
     courseMaterials: [],
     onCourseMaterialsAdd: () => {},
     onCourseMaterialRemove: () => {},
@@ -69,22 +75,51 @@ function props(overrides: Partial<GenerationToolbarProps> = {}): GenerationToolb
   };
 }
 
-function render(registryId: string): string {
+function render(registryId: string, overrides: Partial<GenerationToolbarProps> = {}): string {
   modelSettingsClient.adopt(viewWithExtractor(registryId));
-  return renderToStaticMarkup(createElement(GenerationToolbar, props()));
+  return renderToStaticMarkup(createElement(GenerationToolbar, props(overrides)));
 }
 
 describe('the course-material dropzone hint', () => {
+  it.each([
+    [512 * 1024, '512 kB'],
+    [1024 * 1024, '1 MB'],
+    [12.5 * 1024 * 1024, '12.5 MB'],
+    [50 * 1024 * 1024, '50 MB'],
+    [100_000_000, '95.3 MB'],
+    [200 * 1024 * 1024, '200 MB'],
+  ])(
+    'shows the server document cap %i without changing the course total',
+    (maxDocumentBytes, size) => {
+      const markup = render('unpdf', { maxDocumentBytes });
+      expect(markup).toContain(`Documents and images: up to ${size} per file`);
+      expect(markup).toContain('Up to 5 files per course, 150 MB total');
+    },
+  );
+
+  it('does not describe the document cap as the limit for audio and video', () => {
+    const markup = render('alidocmind', { maxDocumentBytes: 1024 * 1024 });
+    expect(markup).toContain('MP3');
+    expect(markup).toContain('Documents and images: up to 1 MB per file');
+  });
+
+  it('retains French decimals and unit labels in the rendered hint', () => {
+    i18nState.locale = 'fr-FR';
+    const markup = render('unpdf', { maxDocumentBytes: 12.5 * 1024 * 1024 }).replace(/\s/g, ' ');
+    expect(markup).toContain('12,5 Mo par fichier');
+    expect(markup).toContain('150 Mo au total');
+  });
+
   it('lists only PDF and plain text with unpdf', () => {
     const markup = render('unpdf');
-    expect(markup).toContain('Supports PDF, TXT, MD — up to 50MB per file');
+    expect(markup).toContain('Supports PDF, TXT, MD');
     expect(markup).not.toContain('DOCX');
     expect(markup).not.toContain('PNG');
   });
 
   it('localizes the hint', () => {
     i18nState.locale = 'zh-CN';
-    expect(render('unpdf')).toContain('支持 PDF、TXT、MD，单个最大 50MB');
+    expect(render('unpdf')).toContain('支持 PDF、TXT、MD');
   });
 
   it('lists every format a broader extractor accepts', () => {
@@ -92,10 +127,6 @@ describe('the course-material dropzone hint', () => {
     for (const label of ['PDF', 'DOC', 'DOCX', 'PPT', 'PPTX', 'XLS', 'XLSX', 'PNG', 'TXT', 'MD']) {
       expect(markup).toMatch(new RegExp(`Supports [^<]*\\b${label}\\b`));
     }
-  });
-
-  it('keeps the file-count limit line', () => {
-    expect(render('unpdf')).toContain('You can upload up to 5 course material files');
   });
 });
 

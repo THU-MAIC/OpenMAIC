@@ -147,8 +147,9 @@ const initialFormState: FormState = {
   vocationalTestMode: false,
 };
 
-function HomePage() {
-  const { t } = useI18n();
+/** The Classic home rendered at `/` when the workbench entry is off. */
+export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number }) {
+  const { t, locale } = useI18n();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const mobile = useMobileLayout();
@@ -560,7 +561,7 @@ function HomePage() {
   };
 
   // Attached materials upload and extract at once; Generate waits for them.
-  const courseMaterials = useCourseMaterials();
+  const courseMaterials = useCourseMaterials(locale);
   const reportRemovedMaterials = useCallback(
     (message: string) => {
       setMaterialNotice(message);
@@ -695,6 +696,7 @@ function HomePage() {
 
   const generationToolbar = (
     <GenerationToolbar
+      maxDocumentBytes={maxDocumentBytes}
       materialView={mobile ? (mobileMaterialsOpen ? 'panel' : 'entry') : 'popover'}
       onMaterialOpen={mobile ? openMobileMaterials : undefined}
       courseMaterials={courseMaterials.materials}
@@ -2339,9 +2341,4 @@ function ClassroomCard({
       )}
     </div>
   );
-}
-
-/** The classic home, rendered at `/` whenever the workbench entry is off (see `app/page.tsx`). */
-export function ClassicHomePage() {
-  return <HomePage />;
 }

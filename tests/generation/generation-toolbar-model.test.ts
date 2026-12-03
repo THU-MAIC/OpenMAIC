@@ -20,6 +20,7 @@ function render(view: ModelSettingsView) {
   modelSettingsClient.adopt(view);
   return renderToStaticMarkup(
     createElement(GenerationToolbar, {
+      maxDocumentBytes: 50 * 1024 * 1024,
       courseMaterials: [],
       onCourseMaterialsAdd: () => {},
       onCourseMaterialRemove: () => {},

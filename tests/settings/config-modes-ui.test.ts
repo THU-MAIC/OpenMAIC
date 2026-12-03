@@ -488,6 +488,7 @@ describe('the course material extractor picker', () => {
   const openMaterials = async () => {
     mount(
       createElement(GenerationToolbar, {
+        maxDocumentBytes: 50 * 1024 * 1024,
         courseMaterials: [],
         onCourseMaterialsAdd: () => {},
         onCourseMaterialRemove: () => {},
@@ -528,6 +529,7 @@ describe('the course material extractor picker', () => {
 describe('the home toolbar model picker', () => {
   const toolbar = () =>
     createElement(GenerationToolbar, {
+      maxDocumentBytes: 50 * 1024 * 1024,
       courseMaterials: [],
       onCourseMaterialsAdd: () => {},
       onCourseMaterialRemove: () => {},
@@ -548,6 +550,7 @@ describe('the home toolbar model picker', () => {
     const open = vi.fn();
     mount(
       createElement(GenerationToolbar, {
+        maxDocumentBytes: 50 * 1024 * 1024,
         courseMaterials: [],
         onCourseMaterialsAdd: () => {},
         onCourseMaterialRemove: () => {},

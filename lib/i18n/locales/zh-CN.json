@@ -1152,20 +1152,21 @@
     "runPaused": "已暂停"
   },
   "upload": {
-    "pdfSizeLimit": "支持最大50MB的PDF文件",
-    "courseMaterialFormats": "支持 {{formats}}，单个最大 {{size}}MB",
+    "courseMaterialFormats": "支持 {{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "生成课堂失败，请重试",
     "requirementPlaceholder": "输入你想学的任何内容，例如：\n「从零学 Python，30 分钟写出第一个程序」\n「用白板给我讲解傅里叶变换」\n「阿瓦隆桌游怎么玩」",
     "requirementRequired": "请输入课程需求",
-    "fileTooLarge": "文件过大，请选择小于 50MB 的文件",
+    "fileTooLarge": "文件过大，请压缩或拆分后重试。",
     "courseMaterialCountLimit": "最多可上传 5 个课程材料文件",
-    "courseMaterialTotalSizeLimit": "课程材料总大小需小于 150MB",
+    "courseMaterialTotalSizeLimit": "这节课的文件总大小超过了 {{size}}。",
     "unsupportedCourseMaterial": "{{parser}} 不支持该文件类型，当前支持：{{formats}}",
     "unsupportedMaterialFormat": "当前解析器不支持该格式，请切换解析器或选择其他文件",
     "materialQuotaExceeded": "素材存储空间已满，请删除部分素材后重试。",
     "materialUploadFailed": "上传 {{name}} 失败，请重试。",
-    "materialTooLarge": "{{name}} 过大：单个素材最大为 {{size}}。"
+    "materialTooLarge": "{{name}} 超过了单个文件 {{size}} 的上限。",
+    "courseMaterialDocumentLimit": "文档和图片：每个文件不超过 {{size}}",
+    "courseMaterialBundleLimit": "每节课最多 {{count}} 个文件，总共不超过 {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "此已保存音色需要重新克隆。请在音色设置中上传合适的参考音频，选择新音色后重新发起生成。重试此暂停任务仍会使用原音色。",
