@@ -175,12 +175,12 @@ async function releaseWithoutArchive(store: LearningStore, row: Study, service: 
 async function handleUnsettledWriter(
   store: LearningStore,
   row: Study,
-  service: SandboxService,
   stage: 'execution' | 'terminal',
+  releaseAfterFailure: () => Promise<void>,
 ) {
   const now = await store.now();
   if (now.getTime() - row.last_used_at.getTime() < pblIdleTimeoutMs()) return;
-  if (archiveGraceExpired(row, now)) return releaseWithoutArchive(store, row, service);
+  if (archiveGraceExpired(row, now)) return releaseAfterFailure();
   await store.recordCheckpointFailure(row, {
     environmentId: row.environment_id!,
     reason: 'execution-unsettled',
@@ -226,13 +226,25 @@ function maintenanceDiagnostic(error: unknown) {
   return { errorClass, reason: checkpointFailure(error).reason, ...(httpStatus && { httpStatus }) };
 }
 
+type MaintenanceOutcome = 'local-admission-deferred' | void;
+
+function localMaintenanceAdmissionBusy(error: unknown) {
+  return (
+    sandboxAdmissionBusy(error) ||
+    (error instanceof SandboxError &&
+      error.code === 'PBL_BUSY' &&
+      error.status === 429 &&
+      error.reason === 'STUDY_BUSY')
+  );
+}
+
 /** No browser timers, per-tab counts, or independently maintained busy flags. */
 export async function maintainStudy(
   store: LearningStore,
   id: string,
   ownerId: string,
   pendingEnvironmentId?: string,
-) {
+): Promise<MaintenanceOutcome> {
   let periodic: Study | undefined;
   let periodicBesideApplication = false;
   const control = await store.reconcileIdleTurns({ id, owner_id: ownerId });
@@ -266,10 +278,8 @@ export async function maintainStudy(
       );
       await renewForMaintenance(store, service, id, currentEnvironmentId);
     } catch (error) {
-      if (
-        !sandboxAdmissionBusy(error) &&
-        !(error instanceof SandboxError && error.reason === 'ENVIRONMENT_BUSY')
-      )
+      if (sandboxAdmissionBusy(error)) return 'local-admission-deferred';
+      if (!(error instanceof SandboxError && error.reason === 'ENVIRONMENT_BUSY'))
         console.warn('[pbl-lifecycle] Active task renewal deferred', {
           studyId: id,
           environmentId: currentEnvironmentId,
@@ -292,11 +302,16 @@ export async function maintainStudy(
         environmentIds: () => [environmentId],
         operations: ['checkpoint', 'destroy'],
       },
-      async () => {
+      async (): Promise<MaintenanceOutcome> => {
         let operation: MaintenanceOperation = 'reconcile';
         const releaseAfterFailure = () => {
           operation = 'release';
           return releaseWithoutArchive(store, row, service);
+        };
+        const handleCheckpointContention = async (error: unknown): Promise<MaintenanceOutcome> => {
+          if (row.idle_turn_cleanup && archiveGraceExpired(row, await store.now()))
+            return releaseAfterFailure();
+          if (sandboxAdmissionBusy(error)) return 'local-admission-deferred';
         };
         try {
           const env = await service.reconcile(environmentId, false);
@@ -344,7 +359,7 @@ export async function maintainStudy(
             try {
               await service.stopApplications(environmentId);
             } catch {
-              await handleUnsettledWriter(store, row, service, 'execution');
+              await handleUnsettledWriter(store, row, 'execution', releaseAfterFailure);
               return;
             }
           }
@@ -389,7 +404,7 @@ export async function maintainStudy(
           if (agents.rows.length) return;
           if (commandsBusy) {
             if (overdueCommands === commandsBusy)
-              await handleUnsettledWriter(store, row, service, 'execution');
+              await handleUnsettledWriter(store, row, 'execution', releaseAfterFailure);
             return;
           }
           // Inactivity counts from the learner's last real input. Settled writers and finished
@@ -408,11 +423,7 @@ export async function maintainStudy(
             try {
               collected = await collectStudyExecution(store, row, service);
             } catch (error) {
-              if (checkpointBusy(error)) {
-                if (row.idle_turn_cleanup && archiveGraceExpired(row, await store.now()))
-                  await releaseAfterFailure();
-                return;
-              }
+              if (checkpointBusy(error)) return await handleCheckpointContention(error);
               const failedAt = await store.now();
               await store.recordCheckpointFailure(row, {
                 environmentId,
@@ -458,13 +469,14 @@ export async function maintainStudy(
                 }
               } catch (error) {
                 if (sandboxAdmissionBusy(error)) {
-                  if (archiveGraceExpired(row, await store.now())) await releaseAfterFailure();
-                  return;
+                  if (archiveGraceExpired(row, await store.now()))
+                    return await releaseAfterFailure();
+                  return 'local-admission-deferred';
                 }
                 terminalsClosed = false;
               }
               if (!terminalsClosed) {
-                await handleUnsettledWriter(store, row, service, 'terminal');
+                await handleUnsettledWriter(store, row, 'terminal', releaseAfterFailure);
                 return;
               }
             }
@@ -519,11 +531,7 @@ export async function maintainStudy(
                 (row.idle_turn_cleanup && !latest.idle_turn_cleanup)
               )
                 return;
-              if (checkpointBusy(error)) {
-                if (row.idle_turn_cleanup && archiveGraceExpired(row, await store.now()))
-                  await releaseAfterFailure();
-                return;
-              }
+              if (checkpointBusy(error)) return await handleCheckpointContention(error);
               const cause = checkpointFailure(error);
               const failureStage = error instanceof CheckpointAttemptError ? error.stage : stage;
               await store.recordCheckpointFailure(row, {
@@ -548,6 +556,7 @@ export async function maintainStudy(
             if (idle && (await store.claimIdleRelease(row))) await service.destroy(environmentId);
           }
         } catch (error) {
+          if (localMaintenanceAdmissionBusy(error)) return 'local-admission-deferred';
           if (checkpointBusy(error)) return;
           console.warn('[pbl-lifecycle] Workspace maintenance deferred', {
             studyId: id,
@@ -560,12 +569,15 @@ export async function maintainStudy(
       },
     );
   };
-  await store.exclusive(id, maintain, 'maintenance').catch(async (error: unknown) => {
-    if (error instanceof SandboxError && error.reason === 'STUDY_BUSY' && currentEnvironmentId)
-      await renewDeferredStudy(store, id, ownerId, currentEnvironmentId);
-    throw error;
-  });
-  if (periodic) await checkpointDirtyStudy(store, periodic, periodicBesideApplication);
+  const outcome = await store
+    .exclusive(id, maintain, 'maintenance')
+    .catch(async (error: unknown) => {
+      if (error instanceof SandboxError && error.reason === 'STUDY_BUSY' && currentEnvironmentId)
+        await renewDeferredStudy(store, id, ownerId, currentEnvironmentId);
+      throw error;
+    });
+  if (periodic) return checkpointDirtyStudy(store, periodic, periodicBesideApplication);
+  return outcome;
 }
 
 /**
@@ -577,7 +589,7 @@ async function checkpointDirtyStudy(
   store: LearningStore,
   captured: Study,
   besideApplication: boolean,
-) {
+): Promise<MaintenanceOutcome> {
   const environmentId = captured.environment_id!;
   const unchanged = (current: Study) =>
     current.environment_id === environmentId &&
@@ -643,6 +655,7 @@ async function checkpointDirtyStudy(
       );
     });
   } catch (error) {
+    if (localMaintenanceAdmissionBusy(error)) return 'local-admission-deferred';
     if (
       checkpointBusy(error) ||
       (error instanceof SandboxError &&
@@ -686,6 +699,7 @@ export async function maintainLearningEnvironments(maintain = maintainStudy) {
       id: string;
       owner_id: string;
       environment_id: string;
+      claimed_at: string;
     }>(
       `WITH candidates AS (
          SELECT s.id,s.owner_id,e.id AS environment_id FROM sandbox_environments e
@@ -697,7 +711,8 @@ export async function maintainLearningEnvironments(maintain = maintainStudy) {
          AND e.id <> ALL($2::text[])
          ORDER BY e.maintenance_checked_at NULLS FIRST,e.id LIMIT $3 FOR UPDATE OF e SKIP LOCKED)
        UPDATE sandbox_environments e SET maintenance_checked_at=clock_timestamp()
-         FROM candidates c WHERE e.id=c.environment_id RETURNING c.id,c.owner_id,e.id AS environment_id`,
+         FROM candidates c WHERE e.id=c.environment_id
+         RETURNING c.id,c.owner_id,e.id AS environment_id,e.maintenance_checked_at::text AS claimed_at`,
       [PBL_LIFECYCLE_INTERVAL_MS, visited, limit],
     );
     visited.push(...rows.map((row) => row.environment_id));
@@ -707,11 +722,28 @@ export async function maintainLearningEnvironments(maintain = maintainStudy) {
   const workers = await Promise.allSettled(
     initial.map(async (row) => {
       for (;;) {
+        let localAdmissionDeferred: boolean;
         try {
-          await maintain(store, row.id, row.owner_id, row.environment_id);
+          localAdmissionDeferred =
+            (await maintain(store, row.id, row.owner_id, row.environment_id)) ===
+            'local-admission-deferred';
         } catch (error) {
-          if (!(error instanceof SandboxError && [409, 429].includes(error.status)))
+          localAdmissionDeferred = localMaintenanceAdmissionBusy(error);
+          if (
+            !localAdmissionDeferred &&
+            !(error instanceof SandboxError && [409, 429].includes(error.status))
+          )
             console.warn('[pbl-lifecycle] Study reconciliation deferred', { studyId: row.id });
+        }
+        if (localAdmissionDeferred) {
+          // Requeue behind other due rows. Match the original microsecond timestamp so a
+          // late refusal cannot release a newer replica's claim.
+          await store.pool.query(
+            `UPDATE sandbox_environments
+             SET maintenance_checked_at=statement_timestamp() - $3 * interval '1 millisecond'
+             WHERE id=$1 AND maintenance_checked_at=$2::timestamptz`,
+            [row.environment_id, row.claimed_at, PBL_LIFECYCLE_INTERVAL_MS],
+          );
         }
         const [next] = await claim(1);
         if (!next) return;
