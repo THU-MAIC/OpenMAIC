@@ -287,7 +287,7 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 DEFAULT_MODEL=openai:gpt-5.5
 MODEL_FALLBACK=anthropic:claude-sonnet-4-6
-IMAGE_OPENAI_MODELS=gpt-image-1-mini
+IMAGE_OPENAI_MODELS=gpt-image-2
 TTS_MINIMAX_API_KEY=...
 TTS_MINIMAX_MODELS=speech-2.8-turbo
 ASR_OPENAI_API_KEY=sk-...
@@ -310,7 +310,7 @@ providers:
   openai-image:
     preset: openai-image
     apiKey: ${OPENAI_API_KEY}
-    models: [gpt-image-1-mini]
+    models: [gpt-image-2]
   minimax-tts:
     preset: minimax-tts
     apiKey: ${TTS_MINIMAX_API_KEY}
@@ -332,7 +332,7 @@ slots:
     model: openai:gpt-5.5
     fallback: anthropic:claude-sonnet-4-6
   agent: null
-  image: openai-image:gpt-image-1-mini
+  image: openai-image:gpt-image-2
   tts: minimax-tts:speech-2.8-turbo
   asr: openai-whisper:whisper-1
   video: seedance:doubao-seedance-2-0-mini-260615
@@ -699,7 +699,7 @@ slots:
   image: comfyui
 ```
 
-把以 API 格式导出的工作流 JSON 放到 OpenMAIC 的 `public/` 目录中，文件名需匹配 `comfyui-*.json` 或包含 `workflow`；OpenMAIC 会自动发现这些文件并作为工作流提供。使用 Docker 时，请在构建镜像前加入工作流，或把单个工作流文件挂载到容器内的 `/app/public/`。由于该服务商由部署声明，运行在宿主机或内网中的 ComfyUI 不需要 `ALLOW_LOCAL_NETWORKS`。
+把以 API 格式导出的工作流 JSON 放到 OpenMAIC 的 `public/` 目录中，文件名需匹配 `comfyui-*.json` 或包含 `workflow`；OpenMAIC 会自动发现这些文件并作为工作流提供。使用 Docker 时，请在构建镜像前加入工作流，或把单个工作流文件挂载到容器内的 `/app/public/`。由于该服务商由部署声明，运行在宿主机或内网中的 ComfyUI 不需要 `ALLOW_LOCAL_NETWORKS`。工作流节点命名与 API 格式导出步骤见 [ComfyUI Image](./comfyui.mdx)。
 
 ### 视频生成提供方
 

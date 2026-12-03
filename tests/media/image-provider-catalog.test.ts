@@ -100,6 +100,24 @@ describe('image provider catalog', () => {
     expect([...CATALOG_IDS].sort()).toEqual(Object.keys(adapterMocks).sort());
   });
 
+  it.each([
+    ['seedream', 'doubao-seedream-5-0-260128'],
+    ['seedream', 'doubao-seedream-5-0-lite-260128'],
+    ['seedream', 'doubao-seedream-4-5-251128'],
+    ['seedream', 'doubao-seedream-4-0-250828'],
+    ['openai-image', 'gpt-image-1.5'],
+    ['openai-image', 'gpt-image-1'],
+    ['openai-image', 'gpt-image-1-mini'],
+    ['openai-image', 'chatgpt-image-latest'],
+    ['lemonade', 'sd-cpp'],
+  ] as const)('does not list the retired %s model %s', (providerId, modelId) => {
+    // Ark shut the four Seedream models down on 2026-11-24 and OpenAI shut the
+    // GPT Image 1.x models and chatgpt-image-latest down. `sd-cpp` is a
+    // Lemonade recipe name, not a model. A model that cannot generate is not
+    // offered.
+    expect(IMAGE_PROVIDERS[providerId].models.map((model) => model.id)).not.toContain(modelId);
+  });
+
   it.each(CATALOG_IDS)('registers %s with its own catalog entry', (id) => {
     expect(getImageProvider(id)?.catalog).toBe(IMAGE_PROVIDERS[id]);
   });

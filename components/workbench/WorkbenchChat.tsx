@@ -56,11 +56,13 @@ import { ComposerPillRow } from './composer-pill';
 import { ElementRefPills } from './element-ref-pills';
 import { CourseMentionMenu } from './course-mention-menu';
 import { stagedMaterialOf, type MaterialMentionCandidate } from '@/lib/workbench/material-mention';
+import { composerFilesFromClipboard } from '@/lib/workbench/composer-file-transfer';
 import {
-  composerImagesFromClipboard,
-  composerImagesFromDrop,
-  composerTransferHasImages,
-} from '@/lib/workbench/composer-image-transfer';
+  blockSentence,
+  ComposerAttachments,
+  ComposerDropLabel,
+  useComposerFileDrop,
+} from './composer-attachments';
 import {
   cancelWorkbenchSession,
   postWorkbenchMessage,
@@ -69,12 +71,12 @@ import {
   type ChatNode,
   type PlannedPage,
   type SessionStatus,
+  sentMaterialOf,
   type WorkbenchMaterial,
 } from '@/lib/workbench/session-store';
 import {
   AtSignButton,
   AttachButton,
-  MaterialChips,
   SkillButton,
   SkillSlashMenu,
   VoiceButton,
@@ -884,15 +886,17 @@ export function WorkbenchChat({
   // same height it always was. A loaded skill is NOT one of these things: it is
   // text in the box, not something staged beside it.
   // A course is only ever named in the text; a material picked from the `@`
-  // menu is too, so only uploads keep a pill.
-  const pillMaterials = materials.materials.filter(
-    (item) => !inlineMentions.has('material', item.materialId),
-  );
-  const hasComposerContext =
-    pillMaterials.length > 0 ||
-    materials.uploading.length > 0 ||
-    materials.failed.length > 0 ||
-    elementRefs.length > 0;
+  // menu is too, so it has no card.
+  const mentionedMaterial = (materialId: string) => inlineMentions.has('material', materialId);
+  const attachmentBlockReason = materials.sendBlock
+    ? blockSentence(materials.sendBlock, t)
+    : undefined;
+  const sendLabel = t('workbench.common.send');
+  const drop = useComposerFileDrop({
+    enabled: materials.enabled,
+    disabled: !canSend,
+    onFiles: materials.addFiles,
+  });
 
   /**
    * A skill handle was written into the draft (picked from the `/` menu, opened
@@ -1191,11 +1195,10 @@ export function WorkbenchChat({
     const typed = draft;
     const sentMentions = inlineMentions.mentions;
     if (
-      (!hasWords && materials.materials.length === 0) ||
+      (!hasWords && materials.attachments.length === 0) ||
       busy ||
       speechActive ||
       !canSend ||
-      materials.busy ||
       awaitingMaterial ||
       // A click on the send button must respect an open menu exactly as Enter
       // does (onKeyDown returns early) — sending a half-typed `/query` is the
@@ -1204,6 +1207,9 @@ export function WorkbenchChat({
     ) {
       return;
     }
+    // A failed upload, or one still on its way, holds the message: it would
+    // leave without that file. Parsing or transcription can continue after sending.
+    if (materials.sendBlock) return;
     const selectedMaterials = materials.materials;
     // Snapshot the staged element references: a reference is part of THIS
     // message, and the picker stays usable while the POST is in flight.
@@ -1223,7 +1229,7 @@ export function WorkbenchChat({
         key: `opening-${Date.now()}`,
         kind: 'user',
         text,
-        ...(selectedMaterials.length ? { materials: selectedMaterials.map((m) => m.name) } : {}),
+        ...(selectedMaterials.length ? { materials: selectedMaterials.map(sentMaterialOf) } : {}),
         ...(selectedRefs.length ? { elementRefs: [...selectedRefs] } : {}),
         ...(selectedCourses.length ? { courseRefs: [...selectedCourses] } : {}),
       });
@@ -1414,48 +1420,32 @@ export function WorkbenchChat({
             ) : (
               <div
                 className={styles.composer.inputBox}
-                onDragOver={(event) => {
-                  if (!materials.enabled || !composerTransferHasImages(event.dataTransfer)) return;
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'copy';
-                }}
-                onDrop={(event) => {
-                  if (!materials.enabled) return;
-                  const images = composerImagesFromDrop(event.dataTransfer);
-                  if (images.length === 0) return;
-                  event.preventDefault();
-                  materials.addFiles(images);
-                }}
+                data-attach-dragging={drop.dragging ? 'true' : undefined}
+                data-attach-variant="chat"
+                {...drop.handlers}
               >
-                {/* The composer's context block: everything attached to the next
-                    message, in one pill vocabulary (see `composer-pill`), INSIDE
-                    the box it is attached to so it can never overlap the
-                    transcript. ONE row, not one per kind: a file and an element
-                    reference are the same kind of thing here — something staged
-                    on this message — and a row each said they were separate
-                    mechanisms. They wrap through each other, ordered by how
-                    tightly each binds to the sentence: files, then the elements
-                    it is about, then the named courses.
+                {drop.dragging ? <ComposerDropLabel /> : null}
+                {/* Everything attached to the next message, INSIDE the box it is
+                    attached to so it can never overlap the transcript: the
+                    files as cards (see `composer-attachments`), then the slide
+                    elements it is about, in the pill vocabulary
+                    (`composer-pill`).
 
                     A loaded skill is deliberately NOT here. Its `/handle` is
                     text the model reads, so it lives in the box as text — see
                     `lib/workbench/composer-skills`. */}
-                {hasComposerContext ? (
+                <ComposerAttachments
+                  variant="chat"
+                  materials={materials}
+                  hidden={mentionedMaterial}
+                  dropping={drop.fileCount}
+                  onFocusInput={() => composerRef.current?.focus()}
+                />
+                {elementRefs.length > 0 ? (
                   <ComposerPillRow
                     testId="workbench-composer-context"
                     className={styles.composer.context}
                   >
-                    <MaterialChips
-                      inline
-                      materials={pillMaterials}
-                      uploading={materials.uploading}
-                      failed={materials.failed}
-                      onRemove={materials.remove}
-                      onRemoveFailed={materials.removeFailed}
-                      extraction={materials.extraction}
-                      onRetryFailed={materials.retryFailed}
-                      onRetryExtraction={materials.retryExtraction}
-                    />
                     <ElementRefPills
                       inline
                       refs={elementRefs}
@@ -1501,10 +1491,10 @@ export function WorkbenchChat({
                   }}
                   onPaste={(event) => {
                     if (!materials.enabled || !event.clipboardData) return;
-                    const images = composerImagesFromClipboard(event.clipboardData);
-                    if (images.length === 0) return;
+                    const files = composerFilesFromClipboard(event.clipboardData);
+                    if (files.length === 0) return;
                     event.preventDefault();
-                    materials.addFiles(images);
+                    materials.addFiles(files);
                   }}
                   onKeyDown={(e) => {
                     if (openMenu === 'skill') return; // the slash menu owns Enter while open
@@ -1621,12 +1611,15 @@ export function WorkbenchChat({
                         busy ||
                         speechActive ||
                         (!stripMentions(draft, inlineMentions.mentions) &&
-                          materials.materials.length === 0) ||
+                          materials.attachments.length === 0) ||
                         !canSend ||
                         awaitingMaterial
                       }
-                      title={t('workbench.common.send')}
-                      aria-label={t('workbench.common.send')}
+                      aria-disabled={attachmentBlockReason ? true : undefined}
+                      title={attachmentBlockReason ?? sendLabel}
+                      aria-label={
+                        attachmentBlockReason ? `${sendLabel}. ${attachmentBlockReason}` : sendLabel
+                      }
                       aria-keyshortcuts={COMPOSER_SEND_ARIA_KEYSHORTCUTS}
                       className={styles.composer.sendAction}
                     >

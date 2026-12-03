@@ -287,7 +287,7 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 DEFAULT_MODEL=openai:gpt-5.5
 MODEL_FALLBACK=anthropic:claude-sonnet-4-6
-IMAGE_OPENAI_MODELS=gpt-image-1-mini
+IMAGE_OPENAI_MODELS=gpt-image-2
 TTS_MINIMAX_API_KEY=...
 TTS_MINIMAX_MODELS=speech-2.8-turbo
 ASR_OPENAI_API_KEY=sk-...
@@ -310,7 +310,7 @@ providers:
   openai-image:
     preset: openai-image
     apiKey: ${OPENAI_API_KEY}
-    models: [gpt-image-1-mini]
+    models: [gpt-image-2]
   minimax-tts:
     preset: minimax-tts
     apiKey: ${TTS_MINIMAX_API_KEY}
@@ -332,7 +332,7 @@ slots:
     model: openai:gpt-5.5
     fallback: anthropic:claude-sonnet-4-6
   agent: null
-  image: openai-image:gpt-image-1-mini
+  image: openai-image:gpt-image-2
   tts: minimax-tts:speech-2.8-turbo
   asr: openai-whisper:whisper-1
   video: seedance:doubao-seedance-2-0-mini-260615
@@ -697,7 +697,7 @@ slots:
   image: comfyui
 ```
 
-Поместите JSON рабочего процесса, экспортированный в формате API, в каталог `public/` OpenMAIC. Имена файлов должны соответствовать `comfyui-*.json` или содержать `workflow`; OpenMAIC автоматически находит эти файлы и предлагает их как рабочие процессы. В Docker добавьте рабочий процесс до сборки образа или смонтируйте отдельный файл в `/app/public/` контейнера. Поскольку провайдер объявлен развёртыванием, серверу ComfyUI на хосте или в частной сети не нужен `ALLOW_LOCAL_NETWORKS`.
+Поместите JSON рабочего процесса, экспортированный в формате API, в каталог `public/` OpenMAIC. Имена файлов должны соответствовать `comfyui-*.json` или содержать `workflow`; OpenMAIC автоматически находит эти файлы и предлагает их как рабочие процессы. В Docker добавьте рабочий процесс до сборки образа или смонтируйте отдельный файл в `/app/public/` контейнера. Поскольку провайдер объявлен развёртыванием, серверу ComfyUI на хосте или в частной сети не нужен `ALLOW_LOCAL_NETWORKS`. Требуемые названия узлов и экспорт в формате API описаны в [ComfyUI Image](./comfyui.mdx).
 
 ### Провайдеры генерации видео
 

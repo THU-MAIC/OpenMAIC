@@ -352,7 +352,7 @@ OPENAI_API_KEY=sk-...
 ANTHROPIC_API_KEY=sk-ant-...
 DEFAULT_MODEL=openai:gpt-5.5
 MODEL_FALLBACK=anthropic:claude-sonnet-4-6
-IMAGE_OPENAI_MODELS=gpt-image-1-mini
+IMAGE_OPENAI_MODELS=gpt-image-2
 TTS_MINIMAX_API_KEY=...
 TTS_MINIMAX_MODELS=speech-2.8-turbo
 ASR_OPENAI_API_KEY=sk-...
@@ -375,7 +375,7 @@ providers:
   openai-image:
     preset: openai-image
     apiKey: ${OPENAI_API_KEY}
-    models: [gpt-image-1-mini]
+    models: [gpt-image-2]
   minimax-tts:
     preset: minimax-tts
     apiKey: ${TTS_MINIMAX_API_KEY}
@@ -397,7 +397,7 @@ slots:
     model: openai:gpt-5.5
     fallback: anthropic:claude-sonnet-4-6
   agent: null
-  image: openai-image:gpt-image-1-mini
+  image: openai-image:gpt-image-2
   tts: minimax-tts:speech-2.8-turbo
   asr: openai-whisper:whisper-1
   video: seedance:doubao-seedance-2-0-mini-260615
@@ -764,7 +764,7 @@ slots:
   image: comfyui
 ```
 
-Place workflow JSON exported in API format in OpenMAIC's `public/` directory. Use filenames matching `comfyui-*.json` or containing `workflow`; OpenMAIC discovers these files automatically and offers them as workflows. With Docker, add the workflow before building the image or mount an individual workflow file into `/app/public/` in the container. Because the provider is declared by the deployment, a ComfyUI server on the host or a private network does not need `ALLOW_LOCAL_NETWORKS`.
+Place workflow JSON exported in API format in OpenMAIC's `public/` directory. Use filenames matching `comfyui-*.json` or containing `workflow`; OpenMAIC discovers these files automatically and offers them as workflows. With Docker, add the workflow before building the image or mount an individual workflow file into `/app/public/` in the container. Because the provider is declared by the deployment, a ComfyUI server on the host or a private network does not need `ALLOW_LOCAL_NETWORKS`. For required workflow node titles and API-format export steps, see [ComfyUI Image](./comfyui.mdx).
 
 ### Video generation providers
 
