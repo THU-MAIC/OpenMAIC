@@ -40,6 +40,7 @@ vi.mock('@/lib/store/settings', () => ({
 // the queue logic under test is the same for any set, so these tests offer
 // several (a browser and two server providers) to exercise the ordering.
 const defaultSelection = {
+  explicit: false,
   providerId: mocks.settings.ttsProviderId,
   voice: mocks.settings.ttsVoice,
   speed: 1,
@@ -299,6 +300,7 @@ describe('PBL tutor voices', () => {
     const providerId = 'doubao-tts';
     const unavailable = { providerId, voiceId: 'retired' };
     selection = {
+      explicit: true,
       providerId,
       voice: 'host-narrator',
       speed: 1,
@@ -376,6 +378,7 @@ describe('discussion TTS synthesis lookahead', () => {
     const providerId = 'minimax-tts';
     vi.spyOn(console, 'error').mockImplementation(() => {});
     selection = {
+      explicit: true,
       providerId,
       voice: narrator,
       speed: 1,
@@ -512,6 +515,7 @@ describe('discussion TTS synthesis lookahead', () => {
   ])('resolves a student roster voice %s without a browser profile', async (voiceId, expected) => {
     const providerId = 'minimax-tts';
     selection = {
+      explicit: true,
       providerId,
       voice: 'female-yujie',
       speed: 1,
@@ -533,6 +537,7 @@ describe('discussion TTS synthesis lookahead', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const providerId = 'minimax-tts';
     selection = {
+      explicit: true,
       providerId,
       voice: registeredVoice,
       accountScope: 'first-account',
@@ -580,6 +585,41 @@ describe('discussion TTS synthesis lookahead', () => {
     act(() => root.render(createElement(Probe)));
     await seal('third', 'student');
     expect(requests[3].body.ttsVoice).toBe(registeredVoice);
+  });
+
+  it('routes a female teacher and male student to their MOSS references even with old roster voices', async () => {
+    const original = selection.providersConfig['openai-tts'];
+    const maleId = 'test-film-voice';
+    selection.providersConfig['openai-tts'] = Object.assign({}, original, {
+      isServerConfigured: true,
+      modelId: 'hosted-classroom-voice',
+      providerOptions: { backend: 'moss' },
+      voices: [
+        { id: 'course-narrator', name: '讲师', gender: 'female' },
+        { id: maleId, name: '影视解说男声', gender: 'male' },
+      ],
+    });
+    try {
+      agents = [
+        {
+          ...teacher,
+          voiceDesign: { gender: 'female', identity: '老师', texture: '', delivery: '' },
+        },
+        {
+          ...teacher,
+          id: 'student',
+          role: 'student',
+          voiceDesign: { gender: 'male', identity: '学生', texture: '', delivery: '' },
+        },
+      ];
+      act(() => root.render(createElement(Probe)));
+      await seal('teacher-line', 'teacher');
+      await seal('student-line', 'student');
+      await respond(0);
+      expect(requests.map((r) => r.body.ttsVoice)).toEqual(['course-narrator', maleId]);
+    } finally {
+      selection.providersConfig['openai-tts'] = original;
+    }
   });
 
   it('requests B during A playback and consumes the prepared result exactly once', async () => {

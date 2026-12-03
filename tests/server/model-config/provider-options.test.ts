@@ -219,3 +219,101 @@ describe('workspace providers', () => {
     expect(next.providers?.mm).toEqual({ preset: 'minimax-tts', apiKey: 'sk-workspace-key-123' });
   });
 });
+
+describe('POST /api/generate/tts with Mandarin MOSS normalization', () => {
+  const helper = 'https://normalizer.test/normalize';
+  const speech = 'https://moss.test/v1/audio/speech';
+  const original = '会议09:05开始。';
+  const spoken = '会议九点零五分开始。';
+
+  async function synthesize(
+    text: string,
+    options: Record<string, string>,
+    previousTexts?: string[],
+  ) {
+    vi.resetModules();
+    const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: {
+            narrator: {
+              preset: 'openai-tts',
+              baseUrl: 'https://moss.test/v1',
+              apiKey: 'test',
+              models: ['mandarin'],
+              options,
+            },
+          },
+          slots: { tts: 'narrator:mandarin' },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+    try {
+      const { POST } = await import('@/app/api/generate/tts/route');
+      return await POST(
+        new NextRequest('http://localhost/api/generate/tts', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            text,
+            previousTexts,
+            subject: '物理',
+            audioId: 'test',
+            ttsVoice: 'teacher',
+            ttsProviderOptions: { backend: 'moss', weTextUrl: 'https://from-client.test/' },
+          }),
+        }),
+      );
+    } finally {
+      setDeploymentConfigForTests();
+    }
+  }
+
+  it('uses the deployment endpoint and sends the spoken line to MOSS', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(spoken, { headers: { 'content-type': 'text/plain' } }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response('试剂重两千克。', { headers: { 'content-type': 'text/plain' } }),
+    );
+    const previous = ['先看公式。', '试剂重2kg。'];
+    expect(
+      (await synthesize(original, { backend: 'moss', weTextUrl: helper }, previous)).status,
+    ).toBe(200);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([helper, helper, speech]);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ text: original });
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('Authorization');
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({
+      previous_texts: ['先看公式。', '试剂重两千克。'],
+      subject: '物理',
+      input: spoken,
+      voice: 'teacher',
+    });
+  });
+
+  it.each([
+    [original, { backend: 'moss' }],
+    [original, { backend: 'dots', weTextUrl: helper }],
+    ['The bag weighs 2kg.', { backend: 'moss', weTextUrl: helper }],
+    ['荷物は2kgです。', { backend: 'moss', weTextUrl: helper }],
+  ] as const)(
+    'passes the original input through when out of scope (%s, %o)',
+    async (text, options) => {
+      expect((await synthesize(text, options)).status).toBe(200);
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([speech]);
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).input).toBe(text);
+    },
+  );
+
+  it('does not synthesize an error document as narration', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('<html>unavailable</html>', { headers: { 'content-type': 'text/html' } }),
+    );
+    expect((await synthesize(original, { backend: 'moss', weTextUrl: helper })).ok).toBe(false);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([helper]);
+  });
+});

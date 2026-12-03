@@ -76,11 +76,16 @@ export async function generateAndStoreTTS(
   text: string,
   language?: string,
   signal?: AbortSignal,
-  retryOptions?: ClientRetryOptions<TTSApiResponse>,
+  options?: ClientRetryOptions<TTSApiResponse> & {
+    previousTexts?: readonly string[];
+    /** The course's subject label (or title); the server forwards it to managed MOSS. */
+    subject?: string;
+  },
   stageId?: string,
   // A retry supplies its chosen voice explicitly and cannot trigger another voice retry.
   overrideVoice?: ResolvedVoice,
 ): Promise<string | null> {
+  const { previousTexts, subject, ...retryOptions } = options ?? {};
   // The `tts` slot's provider, and the user's voice for it.
   const selection = ttsSelection(await loadModelCapabilities());
   if (!selection) return null;
@@ -101,8 +106,9 @@ export async function generateAndStoreTTS(
     overrideVoice ??
     resolveNarratorVoiceBinding(
       boundUnavailable ? undefined : boundVoice,
-      globalVoice,
+      { ...globalVoice, explicit: selection.explicit },
       providersConfig,
+      teacher?.voiceDesign,
     );
 
   if (
@@ -154,6 +160,8 @@ export async function generateAndStoreTTS(
           // voice-clone model on the server.
           body: JSON.stringify({
             text,
+            ...(previousTexts?.length ? { previousTexts } : {}),
+            ...(subject ? { subject } : {}),
             audioId: requestId,
             ttsVoice,
             ttsSpeed: selection.speed,
@@ -194,15 +202,7 @@ export async function generateAndStoreTTS(
         if (markVoiceBindingNoticeShown(key)) {
           toast.warning(getClientTranslation('settings.qwenCloneNarrationUnavailable'));
         }
-        return generateAndStoreTTS(
-          requestId,
-          text,
-          language,
-          signal,
-          retryOptions,
-          stageId,
-          retryVoice,
-        );
+        return generateAndStoreTTS(requestId, text, language, signal, options, stageId, retryVoice);
       }
     }
     throw error;

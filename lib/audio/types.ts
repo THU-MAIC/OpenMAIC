@@ -180,6 +180,10 @@ export interface TTSSpeaker {
  */
 export interface TTSModelConfig {
   providerId: TTSProviderId;
+  /** Previous course speech lines in reading order, for context-aware normalization. */
+  previousTexts?: readonly string[];
+  /** The course's subject label (or title), sent to managed MOSS to steer pinyin handling. */
+  subject?: string;
   modelId?: string;
   apiKey?: string;
   baseUrl?: string;
@@ -189,6 +193,8 @@ export interface TTSModelConfig {
   speed?: number;
   format?: string;
   providerOptions?: Record<string, unknown>;
+  /** Trusted deployment endpoint for Mandarin MOSS text normalization. */
+  mossWeTextUrl?: string;
   /**
    * Who is speaking, for a provider that designs a voice from a description
    * when no voice of its own was chosen. The browser sends that description in
