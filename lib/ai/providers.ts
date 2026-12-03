@@ -688,6 +688,14 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     requiresApiKey: true,
     icon: '/logos/glm.svg',
     models: [
+      // GLM-5.4 uses the same always-on thinking controls as GLM-5.3.
+      {
+        id: 'glm-5.4',
+        name: 'GLM-5.4',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
       // GLM-5.3 Series - Flagship; thinking cannot be disabled, only scaled
       // via reasoning_effort low/high/max (the API rejects "disabled").
       {
@@ -2700,6 +2708,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
           if (
             capability?.requestAdapter === 'anthropic' &&
             capability.control !== 'none' &&
+            capability.toggleable !== false &&
             getThinkingMode(thinking) === 'disabled' &&
             init?.body &&
             typeof init.body === 'string'
