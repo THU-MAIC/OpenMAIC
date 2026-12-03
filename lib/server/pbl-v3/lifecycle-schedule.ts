@@ -21,16 +21,18 @@ export function startLearningLifecycle(run?: () => Promise<void>): Schedule | un
   pblArchiveFailureGraceMs();
   const scan = run ?? createLearningLifecyclePass();
   let stopped = false;
-  let pending: Promise<void> | undefined;
+  const pending = new Set<Promise<void>>();
   const runNow = async () => {
-    if (stopped || pending) return;
-    pending = scan().catch(() =>
+    // Custom one-shot scans do not share the built-in worker-slot controller.
+    if (stopped || (run && pending.size)) return;
+    const work = scan().catch(() =>
       console.warn('[pbl-lifecycle] Reconciliation unavailable; retrying.'),
     );
+    pending.add(work);
     try {
-      await pending;
+      await work;
     } finally {
-      pending = undefined;
+      pending.delete(work);
     }
   };
   const timer = setInterval(() => void runNow(), PBL_LIFECYCLE_INTERVAL_MS);
@@ -40,7 +42,7 @@ export function startLearningLifecycle(run?: () => Promise<void>): Schedule | un
     async stop() {
       stopped = true;
       clearInterval(timer);
-      await pending;
+      await Promise.all(pending);
       if (state[KEY] === schedule) delete state[KEY];
     },
   };

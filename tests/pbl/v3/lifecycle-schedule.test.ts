@@ -38,10 +38,15 @@ it('skips duplicate schedules and overlapping scans, and drains on shutdown', as
   expect(run).toHaveBeenCalledTimes(1);
 });
 
-it('keeps one maintenance pass per schedule and creates a fresh one on restart', async () => {
+it('ticks the same worker pool during slow work, drains all ticks and creates a fresh pool on restart', async () => {
   vi.useFakeTimers();
   vi.stubEnv('DATABASE_URL', 'fixture');
-  const first = vi.fn(async () => {}),
+  const initial = Promise.withResolvers<void>();
+  const refill = Promise.withResolvers<void>();
+  const first = vi
+      .fn(async () => {})
+      .mockReturnValueOnce(initial.promise)
+      .mockReturnValueOnce(refill.promise),
     second = vi.fn(async () => {});
   vi.mocked(createLearningLifecyclePass).mockReturnValueOnce(first).mockReturnValueOnce(second);
   const running = startLearningLifecycle()!;
@@ -49,7 +54,19 @@ it('keeps one maintenance pass per schedule and creates a fresh one on restart',
     expect(startLearningLifecycle()).toBe(running);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(first).toHaveBeenCalledTimes(2);
+    let stopped = false;
+    const stopping = running.stop().then(() => {
+      stopped = true;
+    });
+    initial.resolve();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(first).toHaveBeenCalledTimes(2);
+    expect(stopped).toBe(false);
+    refill.resolve();
+    await stopping;
   } finally {
+    initial.resolve();
+    refill.resolve();
     await running.stop();
   }
   const restarted = startLearningLifecycle()!;

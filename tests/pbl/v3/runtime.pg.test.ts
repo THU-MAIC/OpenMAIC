@@ -1533,6 +1533,59 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       pool.options.max = previousMax;
     }
   });
+  it('retains the study admission result when its fallback renewal finds the environment locked', async () => {
+    const fresh = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([fresh.id]));
+    const before = await store.get(fresh.id, principal.ownerId);
+    const sandbox = await SandboxStore.open();
+    const maintain = () => maintainStudy(store, fresh.id, principal.ownerId);
+    const previousMax = pool.options.max;
+    try {
+      // One occupied maintenance slot prevents even a different study from starting.
+      pool.options.max = 10;
+      await store.exclusive(
+        randomUUID(),
+        async () => {
+          await sandbox.exclusive(before.environment_id!, async () => {
+            await expect(maintain()).rejects.toMatchObject({
+              code: 'PBL_BUSY',
+              status: 429,
+              reason: 'STUDY_BUSY',
+            });
+          });
+          const unavailable = Object.assign(new Error('Provider renewal failed.'), { status: 429 });
+          const renew = vi
+            .spyOn(E2BCompatibleSandboxProvider.prototype, 'renew')
+            .mockRejectedValueOnce(unavailable);
+          try {
+            await expect(maintain()).rejects.toBe(unavailable);
+          } finally {
+            renew.mockRestore();
+          }
+        },
+        'maintenance',
+      );
+      // With a slot free, contention on this study and its environment is entirely shared.
+      pool.options.max = 12;
+      await store.exclusive(fresh.id, () =>
+        sandbox.exclusive(before.environment_id!, async () => {
+          await expect(maintain()).rejects.toMatchObject({
+            code: 'SANDBOX_CONFLICT',
+            status: 409,
+            reason: 'ENVIRONMENT_BUSY',
+          });
+        }),
+      );
+      expect(await store.get(fresh.id, principal.ownerId)).toMatchObject({
+        environment_checked_at: null,
+        last_used_at: before.last_used_at,
+        lifecycle_error: null,
+      });
+    } finally {
+      pool.options.max = previousMax;
+    }
+  });
+
   it.each(['greeting-python-lab', 'greeting-java'])(
     'completes both seven-step milestones with a tool-completed final recap and no appended exploration for %s',
     async (projectId) => {
@@ -10500,6 +10553,116 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     }
     expect(started).toHaveLength(3);
   });
+
+  it('fills a free slot on later ticks while one long checkpoint remains in progress', async () => {
+    const [slow, regular, later] = await maintenanceEnvironments(3);
+    await pool.query(
+      'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=ANY($1::text[])',
+      [[regular, later]],
+    );
+    const due = (...ids: string[]) =>
+      pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-interval '31 seconds' WHERE id=ANY($1::text[])",
+        [ids],
+      );
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const attempts: string[] = [];
+    const scan = createLearningLifecyclePass(async (_store, _id, _owner, environment) => {
+      attempts.push(environment!);
+      if (environment === slow) await first.promise;
+      if (environment === regular) await second.promise;
+    });
+    const initial = scan();
+    let refill: Promise<void> | undefined;
+    try {
+      await vi.waitFor(() => expect(attempts).toEqual([slow]));
+      await due(slow, regular);
+      refill = scan();
+      await vi.waitFor(() => expect(attempts).toEqual([slow, regular]));
+      await due(later);
+      // With both slots occupied, the third environment stays unclaimed.
+      await scan();
+      expect(attempts).toEqual([slow, regular]);
+      second.resolve();
+      await refill;
+      expect(attempts).toEqual([slow, regular, later]);
+      // A later tick can renew the regular environment again while the long
+      // checkpoint remains active, even though its own claim has expired.
+      await due(regular);
+      await scan();
+      expect(attempts).toEqual([slow, regular, later, regular]);
+    } finally {
+      first.resolve();
+      second.resolve();
+      await Promise.allSettled([initial, refill]);
+    }
+  });
+
+  it.each([false, true])(
+    'queues a second local claim behind a delayed query (first fails: %s)',
+    async (failFirst) => {
+      const [a, b, target] = await maintenanceEnvironments(3);
+      await pool.query(
+        'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
+        [target],
+      );
+      const releaseA = Promise.withResolvers<void>(),
+        releaseB = Promise.withResolvers<void>();
+      const releaseClaim = Promise.withResolvers<void>();
+      let refills = 0;
+      const original = pool.query;
+      const query = vi.spyOn(pool, 'query').mockImplementation((async (...args: unknown[]) => {
+        const params = args[1];
+        if (
+          String(args[0]).includes('e.maintenance_checked_at::text AS claimed_at') &&
+          Array.isArray(params) &&
+          params[2] === 1 &&
+          ++refills === 1
+        ) {
+          await releaseClaim.promise;
+          if (failFirst) throw new Error('Claim unavailable.');
+        }
+        return Reflect.apply(original, pool, args);
+      }) as typeof pool.query);
+      const seen: string[] = [];
+      const scan = createLearningLifecyclePass(async (_store, _id, _owner, env) => {
+        seen.push(env!);
+        if (env === a) await releaseA.promise;
+        if (env === b) await releaseB.promise;
+        if (env === target) return 'local-admission-deferred';
+      });
+      const scanning = scan();
+      try {
+        await vi.waitFor(() => expect(seen.toSorted()).toEqual([a, b].toSorted()));
+        await pool.query(
+          'UPDATE sandbox_environments SET maintenance_checked_at=NULL WHERE id=$1',
+          [target],
+        );
+        releaseA.resolve();
+        await vi.waitFor(() => expect(refills).toBe(1));
+        releaseB.resolve();
+        // Both workers have finished maintenance; the next claim must see the first result.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(refills).toBe(1);
+        releaseClaim.resolve();
+        if (failFirst) await expect(scanning).rejects.toThrow('Claim unavailable.');
+        else await scanning;
+        expect(seen.filter((id) => id === target)).toHaveLength(1);
+        const healthy: string[] = [];
+        await maintainLearningEnvironments(async (_store, _id, _owner, env) => {
+          healthy.push(env!);
+        });
+        expect(healthy).toEqual([target]);
+      } finally {
+        releaseA.resolve();
+        releaseB.resolve();
+        releaseClaim.resolve();
+        await Promise.allSettled([scanning]);
+        query.mockRestore();
+      }
+    },
+  );
 
   it('hands locally refused maintenance to a healthy replica while keeping other claims cooled', async () => {
     const environments = await maintenanceEnvironments(8);
