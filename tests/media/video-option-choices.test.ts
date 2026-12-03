@@ -205,6 +205,15 @@ describe('describeVideoOptionChoice', () => {
     );
   });
 
+  it('describes a one-value range plus extras as a list of lengths', () => {
+    const lengths: VideoOptionChoices = {
+      source: 'model',
+      durations: { min: 5, max: 5, extra: [10] },
+      defaults: { duration: 5 },
+    };
+    expect(describeVideoOptionChoice('duration', lengths)).toBe('5, 10 s');
+  });
+
   it('describes legacy lists, and nothing for a field without one', () => {
     expect(describeVideoOptionChoice('aspectRatio', kling)).toBe('16:9, 1:1, 9:16');
     expect(describeVideoOptionChoice('duration', kling)).toBe('5, 10 s');
