@@ -28,4 +28,4 @@ options:
 
 Use a service hostname reachable from OpenMAIC when the two processes run in separate containers. Select the configured provider in the TTS slot as usual. Removing `weTextUrl` disables the extra step. An unavailable or invalid configured helper fails the synthesis request so it can be retried.
 
-The helper is intended for Mandarin MOSS narration. OpenMAIC skips lines without a digit or a Han character, and lines containing kana or Hangul. Times require a clock cue such as “开会” or “出发”. A score such as “打成9:05” stays with the existing frontend.
+The helper is intended for Mandarin MOSS narration. OpenMAIC skips lines without a digit or a Han character, and lines containing kana or Hangul. The helper looks at the words immediately around each time. For example, it reads the time in “会议1:10开始”, and preserves the original digits in “以1:10结束比赛” and “按1:10开始配制溶液”. A generic “开始” or “结束” in prose needs a scheduling cue before it can trigger a clock reading.

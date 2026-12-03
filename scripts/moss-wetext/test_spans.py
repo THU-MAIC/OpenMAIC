@@ -44,3 +44,16 @@ class NarrationTest(unittest.TestCase):
                 self.assertEqual(normalize_spans(text, self.model.normalize), text)
         self.assertEqual(normalize_spans("称量1,200kg。", self.model.normalize),
                          "称量一千二百千克。")
+
+    def test_markup_boundaries(self):
+        for text, expected in [
+            ("``用 ` 记录 2kg``，再称2kg。", "``用 ` 记录 2kg``，再称<2kg>。"),
+            ("```python\nmass = '2kg'\n```，再称2kg。", "```python\nmass = '2kg'\n```，再称<2kg>。"),
+            (r"[[$2kg$ | 两千克]]，再看 \[3kg\] 和 \(4kg\)。",
+             r"[[$2kg$ | 两千克]]，再看 \[3kg\] 和 \(4kg\)。"),
+            ("`未闭合；称2kg，再看 $x+2kg$。", "`未闭合；称<2kg>，再看 $x+2kg$。"),
+            (r"单价 \$5，公式 $x+\$5$，总价￥12。", r"单价 \$5，公式 $x+\$5$，总价<￥12>。"),
+            ("$5、$10 和 $$x+2kg$$，再看 $5$。", "<$5>、<$10> 和 $$x+2kg$$，再看 $5$。"),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(normalize_spans(text, lambda raw: f"<{raw}>"), expected)
