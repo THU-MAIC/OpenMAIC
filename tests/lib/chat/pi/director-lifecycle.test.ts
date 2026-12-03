@@ -194,6 +194,109 @@ describe('Pi Director completion and request cancellation', () => {
       expect(done(events).cueUserReceived).toBe(true);
     },
   );
+  it.each(['cue_user', 'close_session'])(
+    'stops after three rejected %s calls without an agent result',
+    async (toolName) => {
+      let calls = 0;
+      mocks.streamLLM.mockImplementation(() =>
+        ++calls <= 8
+          ? result([call(toolName, 'terminal-' + calls, {}), finish('tool-calls')])
+          : speech('Safety stop'),
+      );
+      const events: StatelessEvent[] = [];
+      await runRoute(events);
+      expect(calls).toBe(3);
+      expect(done(events).directorToolTrace).toHaveLength(3);
+      expect(done(events).agentHadContent).toBe(false);
+      expect(done(events).cueUserReceived).toBe(false);
+      expect(done(events).sessionClosed).toBe(false);
+    },
+  );
+
+  it('counts alternating terminal rejections across scene reads and fresh call IDs', async () => {
+    const names = ['cue_user', 'read_scene', 'close_session', 'read_scene', 'cue_user'];
+    let calls = 0;
+    mocks.streamLLM.mockImplementation(() => {
+      const name = names[calls++];
+      return name
+        ? result([
+            call(name, 'call-' + calls, name === 'read_scene' ? { sceneId: 'missing' } : {}),
+            finish('tool-calls'),
+          ])
+        : speech('Safety stop');
+    });
+    const events: StatelessEvent[] = [];
+    await runRoute(events);
+    expect(calls).toBe(5);
+    expect(done(events).directorToolTrace).toHaveLength(5);
+    expect(done(events).agentHadContent).toBe(false);
+  });
+
+  it('keeps termination set across mixed tool batches after the rejection limit', async () => {
+    let calls = 0;
+    mocks.streamLLM.mockImplementation(() => {
+      calls++;
+      if (calls > 5) return speech('Safety stop');
+      return result([
+        call('read_scene', 'read-' + calls, { sceneId: 'missing' }),
+        call('cue_user', 'cue-' + calls, {}),
+        call('read_scene', 'tail-read-' + calls, { sceneId: 'missing' }),
+        finish('tool-calls'),
+      ]);
+    });
+    const events: StatelessEvent[] = [];
+    await runRoute(events);
+    // The third batch's first read predates the sticky flag. Pi requires every
+    // result to terminate, so the next batch settles without a fifth request.
+    expect(calls).toBe(4);
+    expect(done(events).directorToolTrace).toHaveLength(12);
+    expect(done(events).agentHadContent).toBe(false);
+  });
+
+  it.each(['cue_user', 'close_session'])(
+    'recovers from a rejected %s with a teacher response',
+    async (toolName) => {
+      let calls = 0;
+      mocks.streamLLM.mockImplementation((_p, source) => {
+        if (source !== 'pi-chat-director') return speech();
+        calls++;
+        if (calls > 3) return speech('Safety stop');
+        return result([
+          calls === 2 ? invoke('teacher') : call(toolName, 'terminal-' + calls, {}),
+          finish('tool-calls'),
+        ]);
+      });
+      const events: StatelessEvent[] = [];
+      await runRoute(events);
+      expect(calls).toBe(3);
+      expect(done(events).totalAgents).toBe(1);
+      expect(done(events).agentHadContent).toBe(true);
+      expect(done(events).cueUserReceived).toBe(toolName === 'cue_user');
+      expect(done(events).sessionClosed).toBe(toolName === 'close_session');
+    },
+  );
+
+  it('resets terminal rejection counting after a new empty agent result', async () => {
+    let directorCalls = 0;
+    let childCalls = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') return speech(++childCalls === 1 ? '' : 'Useful answer');
+      directorCalls++;
+      if (directorCalls > 7) return speech('Safety stop');
+      return result([
+        directorCalls === 3 || directorCalls === 6
+          ? invoke('teacher-' + directorCalls)
+          : call('close_session', 'close-' + directorCalls, {}),
+        finish('tool-calls'),
+      ]);
+    });
+    const events: StatelessEvent[] = [];
+    await runRoute(events);
+    expect(directorCalls).toBe(7);
+    expect(childCalls).toBe(2);
+    expect(done(events).sessionClosed).toBe(true);
+  });
+
   it('allows twenty Director tools through the route under default settings', async () => {
     let n = 0;
     mocks.streamLLM.mockImplementation(() =>
