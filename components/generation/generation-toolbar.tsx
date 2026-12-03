@@ -70,6 +70,8 @@ export {
 
 // ─── Types ───────────────────────────────────────────────────
 export interface GenerationToolbarProps {
+  /** Attachment count supplied by the server-rendered home page. */
+  maxMaterialCount?: number;
   /** Effective document/image upload cap supplied by the server-rendered home page. */
   maxDocumentBytes: number;
   /** Desktop popover, phone navigation entry, or the shared material body. */
@@ -101,6 +103,7 @@ export interface GenerationToolbarProps {
 
 // ─── Component ───────────────────────────────────────────────
 export function GenerationToolbar({
+  maxMaterialCount = MAX_DOCUMENT_BUNDLE_FILES,
   maxDocumentBytes,
   materialView = 'popover',
   onMaterialOpen,
@@ -365,7 +368,7 @@ export function GenerationToolbar({
             </p>
             <p className="text-[10px] text-muted-foreground/70 text-center">
               {t('upload.courseMaterialBundleLimit', {
-                count: MAX_DOCUMENT_BUNDLE_FILES,
+                count: maxMaterialCount,
                 size: formatBytes(MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES, locale),
               })}
             </p>

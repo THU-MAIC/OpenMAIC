@@ -10,6 +10,7 @@ vi.mock('@/app/classic-home', () => ({
 
 import HomePage from '@/app/page';
 import { ClassicHomePage } from '@/app/classic-home';
+import { MAX_CLASSROOM_MATERIALS } from '@/lib/server/classroom-materials';
 import { WorkspaceEntry } from '@/components/workbench/WorkspaceEntry';
 
 /**
@@ -33,7 +34,10 @@ const RUNTIME: Env = {
 function rendersWorkspace(env: Env): boolean {
   for (const [name, value] of Object.entries(env)) process.env[name] = value;
   const home = HomePage() as ReactElement;
-  if (home.type === ClassicHomePage) return false;
+  if (home.type === ClassicHomePage) {
+    expect(home.props).toMatchObject({ maxMaterialCount: MAX_CLASSROOM_MATERIALS });
+    return false;
+  }
   expect(home.type).toBe(WorkspaceEntry);
   return true;
 }
