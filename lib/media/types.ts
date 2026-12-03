@@ -249,9 +249,10 @@ export interface VideoCapabilities {
   resolutions: readonly VideoResolution[];
   aspectRatios: readonly VideoAspectRatio[];
   /**
-   * Whole seconds from `min` to `max`, plus any `extra` values the provider
-   * gives a meaning of its own (e.g. `-1`). An `extra` value is accepted only
-   * when a request names it; it is never a default.
+   * Whole seconds from `min` to `max`, plus any `extra` values: lengths
+   * outside the range (5 or 10 s is `{ min: 5, max: 5, extra: [10] }`) or
+   * values the provider gives a meaning of its own (e.g. `-1`). An `extra`
+   * value is accepted only when a request names it; it is never a default.
    */
   durations: { min: number; max: number; extra?: readonly number[] };
   /** The value an unset field gets. Each one is in its own list above. */
