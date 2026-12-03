@@ -1,5 +1,5 @@
 import 'server-only';
-import { maintainLearningEnvironments } from './lifecycle';
+import { createLearningLifecyclePass } from './lifecycle';
 import {
   PBL_LIFECYCLE_INTERVAL_MS,
   pblIdleTimeoutMs,
@@ -14,16 +14,17 @@ interface Schedule {
 const state = globalThis as typeof globalThis & { [key: symbol]: Schedule | undefined };
 
 /** One process schedule, durable state, and existing PG locks across replicas. */
-export function startLearningLifecycle(run = maintainLearningEnvironments): Schedule | undefined {
+export function startLearningLifecycle(run?: () => Promise<void>): Schedule | undefined {
   if (state[KEY]) return state[KEY];
   if (!process.env.DATABASE_URL) return;
   pblIdleTimeoutMs();
   pblArchiveFailureGraceMs();
+  const scan = run ?? createLearningLifecyclePass();
   let stopped = false;
   let pending: Promise<void> | undefined;
   const runNow = async () => {
     if (stopped || pending) return;
-    pending = run().catch(() =>
+    pending = scan().catch(() =>
       console.warn('[pbl-lifecycle] Reconciliation unavailable; retrying.'),
     );
     try {

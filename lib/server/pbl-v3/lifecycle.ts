@@ -679,7 +679,20 @@ async function checkpointDirtyStudy(
   }
 }
 
-export async function maintainLearningEnvironments(maintain = maintainStudy) {
+/** One schedule yields its own successful handoffs for the following pass only. */
+export function createLearningLifecyclePass(maintain = maintainStudy) {
+  let handedOff: string[] = [];
+  return () => {
+    const previous = handedOff;
+    handedOff = [];
+    return maintainLearningEnvironments(maintain, { previous, current: handedOff });
+  };
+}
+
+export async function maintainLearningEnvironments(
+  maintain = maintainStudy,
+  handoffs?: { previous: readonly string[]; current: string[] },
+) {
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
   const existing = await pool.query<{ ready: boolean }>(
     "SELECT to_regclass('pbl_v3_studies') IS NOT NULL AND to_regclass('sandbox_environments') IS NOT NULL AS ready",
@@ -709,11 +722,14 @@ export async function maintainLearningEnvironments(maintain = maintainStudy) {
          AND (e.maintenance_checked_at IS NULL
            OR e.maintenance_checked_at <= statement_timestamp() - $1 * interval '1 millisecond')
          AND e.id <> ALL($2::text[])
+         -- Handoffs are backdated one interval. Resume directly after two more intervals.
+         AND (e.id <> ALL($4::text[]) OR
+           e.maintenance_checked_at <= statement_timestamp() - 3 * ($1 * interval '1 millisecond'))
          ORDER BY e.maintenance_checked_at NULLS FIRST,e.id LIMIT $3 FOR UPDATE OF e SKIP LOCKED)
        UPDATE sandbox_environments e SET maintenance_checked_at=clock_timestamp()
          FROM candidates c WHERE e.id=c.environment_id
          RETURNING c.id,c.owner_id,e.id AS environment_id,e.maintenance_checked_at::text AS claimed_at`,
-      [PBL_LIFECYCLE_INTERVAL_MS, visited, limit],
+      [PBL_LIFECYCLE_INTERVAL_MS, visited, limit, handoffs?.previous ?? []],
     );
     visited.push(...rows.map((row) => row.environment_id));
     return rows;
@@ -738,12 +754,13 @@ export async function maintainLearningEnvironments(maintain = maintainStudy) {
         if (localAdmissionDeferred) {
           // Requeue behind other due rows. Match the original microsecond timestamp so a
           // late refusal cannot release a newer replica's claim.
-          await store.pool.query(
+          const released = await store.pool.query(
             `UPDATE sandbox_environments
              SET maintenance_checked_at=statement_timestamp() - $3 * interval '1 millisecond'
              WHERE id=$1 AND maintenance_checked_at=$2::timestamptz`,
             [row.environment_id, row.claimed_at, PBL_LIFECYCLE_INTERVAL_MS],
           );
+          if (released.rowCount) handoffs?.current.push(row.environment_id);
         }
         const [next] = await claim(1);
         if (!next) return;

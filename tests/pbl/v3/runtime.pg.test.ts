@@ -374,7 +374,11 @@ import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import * as catalog from '@/lib/server/pbl-v3/catalog';
 import { SandboxError } from '@/lib/sandbox/errors';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
-import { maintainLearningEnvironments, maintainStudy } from '@/lib/server/pbl-v3/lifecycle';
+import {
+  createLearningLifecyclePass,
+  maintainLearningEnvironments,
+  maintainStudy,
+} from '@/lib/server/pbl-v3/lifecycle';
 import { pblArchiveFailureGraceMs, pblIdleTimeoutMs } from '@/lib/server/pbl-v3/lifecycle-config';
 import {
   commandStudy,
@@ -10563,6 +10567,73 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await healthy();
     expect(handled).toEqual([environment]);
   });
+
+  it('yields its returned environment when the same replica starts first on every tick', async () => {
+    const [target, other] = await maintenanceEnvironments(2);
+    await pool.query(
+      'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
+      [other],
+    );
+    const firstAttempts: string[] = [],
+      healthyAttempts: string[] = [];
+    let gate: Promise<void>;
+    const first = createLearningLifecyclePass(async (_store, _id, _owner, env) => {
+      firstAttempts.push(env!);
+      await gate;
+      if (env === target) return 'local-admission-deferred';
+    });
+    const healthy = createLearningLifecyclePass(async (_store, _id, _owner, env) => {
+      healthyAttempts.push(env!);
+    });
+    const tick = async () => {
+      const previousCount = firstAttempts.length;
+      const finish = Promise.withResolvers<void>();
+      gate = finish.promise;
+      const scanning = first();
+      try {
+        await vi.waitFor(() => expect(firstAttempts.length).toBeGreaterThan(previousCount));
+        // The healthy replica always polls before the first replica finishes its work.
+        await healthy();
+      } finally {
+        finish.resolve();
+        await scanning;
+      }
+    };
+    await tick();
+    expect(healthyAttempts).toEqual([]);
+    await pool.query(
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-interval '31 seconds' WHERE id=$1",
+      [other],
+    );
+    await tick();
+    expect(firstAttempts).toEqual([target, other]);
+    expect(healthyAttempts).toEqual([target]);
+  });
+
+  it.each([
+    { elapsed: 30, attemptsAfterNextPass: 1 },
+    { elapsed: 75, attemptsAfterNextPass: 2 },
+  ])(
+    'retries a handoff on a single recovered replica after a $elapsed-second pause',
+    async ({ elapsed, attemptsAfterNextPass }) => {
+      const [target] = await maintenanceEnvironments(1);
+      let attempts = 0;
+      const scan = createLearningLifecyclePass(async () => {
+        if (++attempts === 1) return 'local-admission-deferred';
+      });
+      await scan();
+      await pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=maintenance_checked_at-$2*interval '1 second' WHERE id=$1",
+        [target, elapsed],
+      );
+      await scan();
+      expect(attempts).toBe(attemptsAfterNextPass);
+      await scan();
+      expect(attempts).toBe(2);
+      await scan();
+      expect(attempts).toBe(2);
+    },
+  );
 
   it.each(['command', 'maintenance'] as const)(
     'protects a slow %s checkpoint when the configured lease is only sixty seconds',

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/server/pbl-v3/lifecycle', () => ({ maintainLearningEnvironments: vi.fn() }));
+vi.mock('@/lib/server/pbl-v3/lifecycle', () => ({ createLearningLifecyclePass: vi.fn() }));
+import { createLearningLifecyclePass } from '@/lib/server/pbl-v3/lifecycle';
 import { startLearningLifecycle } from '@/lib/server/pbl-v3/lifecycle-schedule';
 import { pblIdleTimeoutMs } from '@/lib/server/pbl-v3/lifecycle-config';
 
@@ -35,6 +36,29 @@ it('skips duplicate schedules and overlapping scans, and drains on shutdown', as
   await stop;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it('keeps one maintenance pass per schedule and creates a fresh one on restart', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('DATABASE_URL', 'fixture');
+  const first = vi.fn(async () => {}),
+    second = vi.fn(async () => {});
+  vi.mocked(createLearningLifecyclePass).mockReturnValueOnce(first).mockReturnValueOnce(second);
+  const running = startLearningLifecycle()!;
+  try {
+    expect(startLearningLifecycle()).toBe(running);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(first).toHaveBeenCalledTimes(2);
+  } finally {
+    await running.stop();
+  }
+  const restarted = startLearningLifecycle()!;
+  try {
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).toHaveBeenCalledTimes(2);
+  } finally {
+    await restarted.stop();
+  }
 });
 
 it('has one bounded, configurable inactivity threshold', async () => {
