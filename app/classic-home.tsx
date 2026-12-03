@@ -147,6 +147,7 @@ const initialFormState: FormState = {
   vocationalTestMode: false,
 };
 
+/** The Classic home rendered at `/` when the workbench entry is off. */
 export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number }) {
   const { t, locale } = useI18n();
   const { theme, setTheme } = useTheme();

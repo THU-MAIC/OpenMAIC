@@ -1152,7 +1152,6 @@
     "runPaused": "Đã tạm dừng"
   },
   "upload": {
-    "pdfSizeLimit": "Nhận tệp PDF tối đa 50MB",
     "courseMaterialFormats": "Hỗ trợ {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Không tạo được lớp học, vui lòng thử lại",

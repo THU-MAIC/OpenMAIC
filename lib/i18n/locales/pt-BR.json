@@ -1152,7 +1152,6 @@
     "runPaused": "Pausado"
   },
   "upload": {
-    "pdfSizeLimit": "Suporta arquivos PDF de até 50 MB",
     "courseMaterialFormats": "Suporta {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Falha ao gerar a sala, tente novamente",

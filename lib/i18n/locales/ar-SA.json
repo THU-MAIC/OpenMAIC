@@ -1152,7 +1152,6 @@
     "runPaused": "متوقف مؤقتًا"
   },
   "upload": {
-    "pdfSizeLimit": "يدعم ملفات PDF حتى 50 ميغابايت",
     "courseMaterialFormats": "الصيغ المدعومة: {{formats}}",
     "formatListSeparator": "، ",
     "generateFailed": "فشل توليد الفصل، يرجى المحاولة مرة أخرى",

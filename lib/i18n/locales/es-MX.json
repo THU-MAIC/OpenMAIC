@@ -1152,7 +1152,6 @@
     "runPaused": "En pausa"
   },
   "upload": {
-    "pdfSizeLimit": "Admite archivos PDF de hasta 50 MB",
     "courseMaterialFormats": "Admite {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "No se pudo generar el aula, inténtalo de nuevo",

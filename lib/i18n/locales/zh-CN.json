@@ -1152,7 +1152,6 @@
     "runPaused": "已暂停"
   },
   "upload": {
-    "pdfSizeLimit": "支持最大50MB的PDF文件",
     "courseMaterialFormats": "支持 {{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "生成课堂失败，请重试",

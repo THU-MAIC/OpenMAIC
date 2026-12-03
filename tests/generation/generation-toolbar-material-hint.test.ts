@@ -86,6 +86,7 @@ describe('the course-material dropzone hint', () => {
     [1024 * 1024, '1 MB'],
     [12.5 * 1024 * 1024, '12.5 MB'],
     [50 * 1024 * 1024, '50 MB'],
+    [100_000_000, '95.3 MB'],
     [200 * 1024 * 1024, '200 MB'],
   ])(
     'shows the server document cap %i without changing the course total',

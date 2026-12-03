@@ -158,7 +158,7 @@ export function policyRefusal(
   policy: MaterialPolicy,
   current: readonly Pick<SelectedCourseMaterial, 'size'>[],
   files: readonly File[],
-  locale = 'en-US',
+  locale: string,
 ): CourseMaterialMessage | null {
   const supported = new Set(policy.formats.map((format) => format.mime));
   if (files.some((file) => !supported.has(materialMime(file)))) {
@@ -211,7 +211,7 @@ export interface CourseMaterials {
   verify(): Promise<boolean>;
 }
 
-export function useCourseMaterials(locale = 'en-US'): CourseMaterials {
+export function useCourseMaterials(locale: string): CourseMaterials {
   const [materials, setMaterials] = useState<CourseMaterialEntry[]>([]);
   const latest = useRef(materials);
   latest.current = materials;

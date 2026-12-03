@@ -1152,7 +1152,6 @@
     "runPaused": "Pausiert"
   },
   "upload": {
-    "pdfSizeLimit": "Unterstützt PDF-Dateien bis zu 50 MB",
     "courseMaterialFormats": "Unterstützt {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Kurs konnte nicht erstellt werden. Bitte versuche es erneut.",

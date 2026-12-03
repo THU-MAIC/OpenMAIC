@@ -181,19 +181,24 @@ export function materialMime(file: File): string {
   );
 }
 
-/** Format binary upload limits with the learner's decimal separator and unit label. */
-export function formatBytes(bytes: number, locale = 'en-US'): string {
-  // Use the largest unit that displays the exact limit in at most three decimals.
+/** Show at most one decimal, rounded down so the hint never overstates the upload limit. */
+export function formatBytes(bytes: number, locale: string): string {
+  const options = {
+    style: 'unit',
+    maximumFractionDigits: 1,
+    useGrouping: false,
+    numberingSystem: 'latn',
+  } as const;
   for (const [unit, divisor] of [
     ['megabyte', 1024 * 1024],
     ['kilobyte', 1024],
   ] as const) {
-    const value = bytes / divisor;
-    if (value >= 1 && Number.isInteger(value * 1000)) {
-      return value.toLocaleString(locale, { style: 'unit', unit });
+    if (bytes >= divisor) {
+      const value = Math.floor((bytes / divisor) * 10) / 10;
+      return value.toLocaleString(locale, { ...options, unit });
     }
   }
-  return bytes.toLocaleString(locale, { style: 'unit', unit: 'byte', unitDisplay: 'long' });
+  return bytes.toLocaleString(locale, { ...options, unit: 'byte', unitDisplay: 'long' });
 }
 
 function uploadFailureKey(status: number): string {
@@ -238,12 +243,12 @@ export function uploadMaterial(
   {
     onProgress,
     signal,
-    locale = 'en-US',
+    locale,
   }: {
     onProgress?: (sent: number) => void;
     signal?: AbortSignal;
-    locale?: string;
-  } = {},
+    locale: string;
+  },
 ): Promise<OwnerMaterialView> {
   return new Promise((resolve, reject) => {
     const failed = (status: number, body: { errorCode?: unknown; maxBytes?: unknown } | null) => {

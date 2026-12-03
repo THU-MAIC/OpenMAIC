@@ -32,7 +32,10 @@ describe('Classic upload limits and localized refusals', () => {
     [12.5 * MiB, 'en-US', '12.5 MB'],
     [12.5 * MiB, 'fr-FR', '12,5 Mo'],
     [12.5 * MiB, 'de-DE', '12,5 MB'],
-    [MiB + 1, 'en-US', '1,048,577 bytes'],
+    [MiB + 1, 'en-US', '1 MB'],
+    [100_000_000, 'en-US', '95.3 MB'],
+    [1024 * MiB, 'de-DE', '1024 MB'],
+    [150 * MiB, 'ar-SA', '150 م.ب'],
     [10, 'en-US', '10 bytes'],
   ])('formats %i bytes in %s', (bytes, locale, expected) => {
     expect(formatBytes(bytes, locale).replace(/\s/g, ' ')).toBe(expected);
@@ -44,7 +47,7 @@ describe('Classic upload limits and localized refusals', () => {
     );
     expect(refusal?.values?.size?.toString().replace(/\s/g, ' ')).toBe(expected);
   });
-  it.each([512 * 1024, MiB, 50 * MiB])(
+  it.each([512 * 1024, MiB, 50 * MiB, 50 * MiB + 1])(
     'accepts the exact %i document boundary and keeps the independent media cap',
     (maxDocumentBytes) => {
       const configured = { ...policy, maxDocumentBytes, maxMediaBytes: 100 * MiB };
@@ -52,8 +55,8 @@ describe('Classic upload limits and localized refusals', () => {
         [maxDocumentBytes, 'text/plain'],
         [100 * MiB, 'audio/mpeg'],
       ] as const) {
-        expect(policyRefusal(configured, [], [file(size, type)])).toBeNull();
-        expect(policyRefusal(configured, [], [file(size + 1, type)])?.key).toBe(
+        expect(policyRefusal(configured, [], [file(size, type)], 'en-US')).toBeNull();
+        expect(policyRefusal(configured, [], [file(size + 1, type)], 'en-US')?.key).toBe(
           'upload.materialTooLarge',
         );
       }
@@ -61,12 +64,12 @@ describe('Classic upload limits and localized refusals', () => {
   );
   it('retains course count and total limits when a deployment raises the per-file cap', () => {
     const raised = { ...policy, maxDocumentBytes: 200 * MiB };
-    expect(policyRefusal(raised, [], [file(150 * MiB)])).toBeNull();
-    expect(policyRefusal(raised, [], [file(150 * MiB + 1)])?.key).toBe(
+    expect(policyRefusal(raised, [], [file(150 * MiB)], 'en-US')).toBeNull();
+    expect(policyRefusal(raised, [], [file(150 * MiB + 1)], 'en-US')?.key).toBe(
       'upload.courseMaterialTotalSizeLimit',
     );
-    expect(policyRefusal(raised, [{ size: 40 * MiB }], [file(110 * MiB)])).toBeNull();
-    expect(policyRefusal(raised, [{ size: 40 * MiB }], [file(110 * MiB + 1)])?.key).toBe(
+    expect(policyRefusal(raised, [{ size: 40 * MiB }], [file(110 * MiB)], 'en-US')).toBeNull();
+    expect(policyRefusal(raised, [{ size: 40 * MiB }], [file(110 * MiB + 1)], 'en-US')?.key).toBe(
       'upload.courseMaterialTotalSizeLimit',
     );
     expect(
@@ -74,10 +77,11 @@ describe('Classic upload limits and localized refusals', () => {
         raised,
         Array.from({ length: 5 }, () => ({ size: 1 })),
         [file(1)],
+        'en-US',
       )?.key,
     ).toBe('upload.courseMaterialCountLimit');
   });
-  it.each(['<html>Too large</html>', '{}', JSON.stringify({ maxBytes: 12.5 * MiB })])(
+  it.each(['<html>Too large</html>', '{}', JSON.stringify({ maxBytes: 100_000_000 })])(
     'handles a 413 response %s',
     async (responseText) => {
       class Xhr {
@@ -98,7 +102,7 @@ describe('Classic upload limits and localized refusals', () => {
       if (responseText.includes('maxBytes')) {
         expect(error).toMatchObject({
           fallbackKey: 'upload.materialTooLarge',
-          fallbackValues: { size: formatBytes(12.5 * MiB, 'fr-FR') },
+          fallbackValues: { size: expect.stringMatching(/^95,3\sMo$/u) },
         });
       } else {
         expect(error).toMatchObject({ fallbackKey: 'upload.fileTooLarge' });

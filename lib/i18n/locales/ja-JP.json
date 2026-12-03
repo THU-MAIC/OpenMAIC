@@ -1152,7 +1152,6 @@
     "runPaused": "一時停止中"
   },
   "upload": {
-    "pdfSizeLimit": "50MBまでのPDFファイルに対応しています",
     "courseMaterialFormats": "対応形式：{{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "教室の生成に失敗しました。もう一度お試しください",

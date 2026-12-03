@@ -1152,7 +1152,6 @@
     "runPaused": "已暫停"
   },
   "upload": {
-    "pdfSizeLimit": "支援最大50MB的PDF檔案",
     "courseMaterialFormats": "支援 {{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "生成課堂失敗，請重試",

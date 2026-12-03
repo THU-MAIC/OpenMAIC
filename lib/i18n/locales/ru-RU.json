@@ -1152,7 +1152,6 @@
     "runPaused": "Приостановлено"
   },
   "upload": {
-    "pdfSizeLimit": "Поддержка PDF до 50 МБ",
     "courseMaterialFormats": "Поддерживаются: {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Ошибка генерации, попробуйте снова",
