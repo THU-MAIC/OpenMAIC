@@ -257,6 +257,12 @@ const doubaoSeed20Effort: ThinkingCapability = {
 
 const minimaxM3Thinking = toggleCapability('anthropic', false);
 
+const minimaxFlashEffort: ThinkingCapability = {
+  ...effortCapability('anthropic', ['low', 'medium', 'high', 'xhigh', 'max'], 'max'),
+  budgetAdjustable: false,
+  anthropicThinking: { type: 'adaptive' },
+};
+
 const openaiGpt56Effort: ThinkingCapability = {
   control: 'effort',
   requestAdapter: 'openai',
@@ -356,6 +362,7 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
     -1,
   ),
 
+  [getModelMetadataKey('glm', 'glm-5.4')]: glm53Effort,
   [getModelMetadataKey('glm', 'glm-5.3')]: glm53Effort,
   [getModelMetadataKey('glm', 'glm-5.3-flash')]: glm53Effort,
   [getModelMetadataKey('glm', 'glm-5.2')]: glm52Effort,
@@ -449,6 +456,8 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   [getModelMetadataKey('grok', 'grok-4.20-multi-agent')]: fixedThinkingCapability,
 
   [getModelMetadataKey('minimax', 'MiniMax-M3')]: minimaxM3Thinking,
+  // Flash always thinks; sending thinking: {type:'disabled'} returns 400 / 2013.
+  [getModelMetadataKey('minimax', 'MiniMax-M3.1-Flash')]: minimaxFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M2.7')]: fixedThinkingCapability,
   // Same always-on record as M2.7 (requestAdapter none): no extra thinking
   // field is sent. Highspeed variants keep the base model's effect.

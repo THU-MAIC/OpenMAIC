@@ -71,7 +71,8 @@
     "materialFailed": "失敗",
     "materialRetry": "重試",
     "materialMediaLabel": "影音",
-    "materialUnavailable": "此素材已無法使用，請移除後重新加入檔案。"
+    "materialUnavailable": "此素材已無法使用，請移除後重新加入檔案。",
+    "usingAccount": "正在使用 {{provider}}"
   },
   "export": {
     "pptx": "匯出 PPTX",
@@ -167,6 +168,9 @@
     "videoQueueFull": "渲染佇列繁忙，請稍後再試。",
     "videoRenderInProgress": "已有渲染工作正在進行，請稍後再試。",
     "videoTooLarge": "匯出檔案超過服務允許的大小。",
+    "videoUploading": "正在上傳影片專案...",
+    "videoQueued": "排隊等待轉檔...",
+    "videoQueuePosition": "排隊中，第 {{position}} 位",
     "videoWarnings": "影片警告：缺少 {{assets}} 個素材，匯出報告有 {{diagnostics}} 個問題。",
     "videoMp4Success": "MP4 影片已就緒",
     "videoServiceUnavailable": "未設定渲染服務 — 已下載專案 ZIP 供本機渲染。",
@@ -267,10 +271,6 @@
         "videoMetadata": "影片（僅引用中繼資料）",
         "audioMetadata": "音訊（僅引用中繼資料）"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "這個互動未能執行",
-      "dismiss": "關閉"
     },
     "interactiveMoreBelow": "下方還有內容",
     "tabs": {
@@ -805,7 +805,11 @@
     "restore": "恢復",
     "noHistory": "暫無歷史紀錄",
     "restored": "已恢復白板內容",
-    "elementCount": "{{count}} 個元素"
+    "elementCount": "{{count}} 個元素",
+    "mobileEmpty": "老師還沒有新增板書",
+    "mobileEmptyHint": "老師補充的推導、公式和圖示會顯示在這裡",
+    "zoomIn": "放大板書",
+    "zoomOut": "縮小板書"
   },
   "quiz": {
     "title": "課堂小測",
@@ -938,7 +942,8 @@
         "emptyChatHint": "你和 {{name}} 的專案導學會從這裡開始。",
         "continueError": "無法繼續到下一階段：{{error}}",
         "stillTyping": "仍在輸入中",
-        "handoverHint": "請先點擊「繼續到下一階段」。"
+        "handoverHint": "請先點擊「繼續到下一階段」。",
+        "emptyOutput": "這一輪沒有新的回覆，請再試一次。"
       },
       "scene": {
         "expand": "展開",
@@ -1147,20 +1152,21 @@
     "runPaused": "已暫停"
   },
   "upload": {
-    "pdfSizeLimit": "支援最大50MB的PDF檔案",
-    "courseMaterialFormats": "支援 {{formats}}，單檔最大 {{size}}MB",
+    "courseMaterialFormats": "支援 {{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "生成課堂失敗，請重試",
     "requirementPlaceholder": "輸入你想學的任何內容，例如：\n「從零學 Python，30 分鐘寫出第一個程式」\n「用白板為我講解傅立葉轉換」\n「阿瓦隆桌遊怎麼玩」",
     "requirementRequired": "請輸入課程需求",
-    "fileTooLarge": "檔案過大，請選擇小於 50MB 的檔案",
+    "fileTooLarge": "檔案過大，請壓縮或分割後重試。",
     "courseMaterialCountLimit": "最多可上傳 5 個課程材料檔案",
-    "courseMaterialTotalSizeLimit": "課程材料總大小需小於 150MB",
+    "courseMaterialTotalSizeLimit": "這堂課的檔案總大小超過了 {{size}}。",
     "unsupportedCourseMaterial": "{{parser}} 不支援此檔案類型，目前支援：{{formats}}",
     "unsupportedMaterialFormat": "目前的解析器不支援此格式，請切換解析器或選擇其他檔案",
     "materialQuotaExceeded": "素材儲存空間已滿，請刪除部分素材後重試。",
     "materialUploadFailed": "上傳 {{name}} 失敗，請重試。",
-    "materialTooLarge": "{{name}} 過大：單個素材最大為 {{size}}。"
+    "materialTooLarge": "{{name}} 超過單一檔案 {{size}} 的上限。",
+    "courseMaterialDocumentLimit": "文件與圖片：每個檔案最多 {{size}}",
+    "courseMaterialBundleLimit": "每堂課最多 {{count}} 個檔案，合計不超過 {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "此已儲存音色需要重新複刻。請在音色設定中上傳合適的參考音訊，選擇新音色後重新開始產生。重試此暫停任務仍會使用原音色。",
@@ -1381,7 +1387,51 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "內建讀取服務"
+      "builtin": "內建讀取服務",
+      "chatgpt-plan": "ChatGPT 方案"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC 已用完你的 ChatGPT 方案分配給它的額度。請至 ChatGPT 設定查看用量。 https://chatgpt.com/settings/usage",
+      "connectInSettings": "請在「設定 → Token Plan」連結 ChatGPT 帳號，然後再試一次。",
+      "accountIneligible": "這個帳號無法在 OpenMAIC 使用 ChatGPT 方案。請選擇其他帳號或模型。",
+      "accountUnconfirmed": "ChatGPT 無法確認你的帳號。請再試一次，若問題持續發生，請到設定中重新登入。",
+      "requestUnsupported": "ChatGPT 方案不支援這項請求。請調整請求或選擇其他模型。",
+      "requestTooLarge": "請求內容過大。請縮短對話或減少附件後重試。",
+      "modelUnavailable": "所選模型目前無法使用。請至設定重新整理模型清單，再選擇模型。",
+      "differentAccount": "使用其他帳號",
+      "forgetConfirm": "下次登入時，你可以選擇其他 ChatGPT 帳號或工作區。",
+      "callbackSharingDisabled": "未啟用 ChatGPT 方案用量",
+      "usingPlan": "正在使用 ChatGPT 方案",
+      "callbackConnected": "已連線至 ChatGPT",
+      "callbackComplete": "你可以關閉此分頁並返回 OpenMAIC。",
+      "callbackFailed": "未能完成 ChatGPT 登入",
+      "callbackReturn": "返回 OpenMAIC",
+      "signIn": "使用 ChatGPT 繼續",
+      "signInAgain": "重新登入",
+      "signInHint": "使用 ChatGPT 方案提供的模型，無須 API 金鑰。",
+      "reconnectHint": "請使用此處已綁定的 ChatGPT 帳號和工作區登入。",
+      "noticeBody": "使用這些模型會計入 ChatGPT 方案的用量。你可以在 ChatGPT 設定中查看用量。",
+      "noticeAccept": "知道了",
+      "waiting": "請在新分頁中完成登入，完成後此頁面會自動更新。",
+      "openSignIn": "開啟登入頁面",
+      "pasteToggle": "改為貼上網址",
+      "pasteHint": "核准後，瀏覽器會開啟一個無法載入的頁面。請從該分頁的網址列複製完整網址，貼到這裡。",
+      "returnAddress": "登入後的網址",
+      "pasteSubmit": "連線",
+      "refreshModels": "重新整理模型",
+      "disconnectConfirm": "中斷連線後，OpenMAIC 會停止使用你的 ChatGPT 方案，直到你重新連線。",
+      "notRevoked": "已在這裡移除連線，但 ChatGPT 未確認。你也可以在 ChatGPT 設定中中斷 OpenMAIC 的連線。",
+      "sharingDisabled": "登入時未允許 OpenMAIC 使用訂閱額度。請重新登入並允許。",
+      "reauthRequired": "ChatGPT 連線已過期，請重新登入以繼續。",
+      "unavailableDisabled": "這裡尚未啟用 ChatGPT 登入。",
+      "unavailableNotPersonal": "此服務供應商僅在個人部署中可用。",
+      "errorExpired": "此次登入已過期或已被使用，請重新開始。",
+      "errorDenied": "已在 ChatGPT 中取消登入。",
+      "errorAccountMismatch": "此註冊資料綁定了另一個 ChatGPT 帳號。請使用原帳號登入，或在中斷連線後前往 OpenMAIC 設定選擇「使用其他帳號」。",
+      "errorInvalidCallback": "此網址不屬於此次登入。請從核准後開啟的分頁複製完整網址。",
+      "errorFailed": "ChatGPT 無法完成請求，請重試。",
+      "unavailable": "此部署無法使用 ChatGPT 登入。",
+      "errorDisconnectFirst": "請先中斷目前的 ChatGPT 帳號連線。"
     },
     "modelCount": "個模型",
     "modelSingular": "個模型",
@@ -1405,7 +1455,7 @@
     "resetToDefaultDescription": "將模型清單恢復到預設狀態（保留 API 密鑰和 Base URL）",
     "cannotDeleteBuiltInModel": "無法刪除內建模型",
     "cannotEditBuiltInModel": "無法編輯內建模型",
-    "noModelsAvailable": "沒有可用於測試的模型",
+    "noModelsAvailable": "目前沒有可用的模型",
     "providerMetadata": "Provider 中繼資料",
     "modelsManagementDescription": "在此管理該供應商的模型清單。若需選擇使用的模型，請前往「一般設定」。",
     "howToUse": "使用說明",
@@ -1489,6 +1539,13 @@
     "voxcpmStopPreview": "停止預覽",
     "voxcpmPreviewVoice": "預覽聲音",
     "voxcpmDeleteVoice": "刪除聲音",
+    "minimaxVoicesTitle": "MiniMax 自訂音色",
+    "minimaxReferenceHint": "上傳一段 10–60 秒的清晰人聲。音訊將轉換為 24 kHz 單聲道 WAV。",
+    "minimaxActivationHint": "首次試聽或用於旁白時會啟用新複製的音色，MiniMax 可能收取費用。",
+    "minimaxRemoveLocal": "從此瀏覽器移除",
+    "minimaxDeleteRemote": "從 MiniMax 刪除",
+    "minimaxDeleteConfirm": "確定要從你的 MiniMax 帳戶永久刪除「{{name}}」嗎？使用這個音色的課程和其他應用程式將無法再使用它。",
+    "minimaxDeleteFailed": "MiniMax 尚未確認音色已刪除。",
     "qwenCloneVoicesTitle": "Qwen TTS 複刻音色",
     "qwenCloneUploadShort": "上傳",
     "qwenCloneRefAudioHint": "請使用 5–60 秒的清晰人聲，建議 10–20 秒；音訊將轉換為 24 kHz 單聲道 PCM WAV。",
@@ -1833,34 +1890,48 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan 一鍵設定",
-      "desc": "選擇你的 Token Plan 服務商並填入金鑰，將自動設定所有已適配的模態（語言模型/影像/影片/語音/網路搜尋/網頁擷取）。",
       "selectPlan": "選擇服務商",
+      "region": "站點",
+      "regionHintDomestic": "顯示國內站帳號可用的方案。",
+      "regionHintInternational": "顯示海外站帳號可用的方案。",
       "apiKey": "API 金鑰",
       "updateKey": "更新金鑰",
       "modelsCount": "{{n}} 個模型",
-      "capabilities": "套餐提供的能力",
       "offeredNote": "此方案提供的模型清單。請在生成介面選擇需要使用的模型——是否可用取決於你的方案檔位，不支援的模型會在生成時報錯。",
+      "quotaTitle": "方案額度",
+      "quotaRemaining": "剩餘 {{percent}}%",
+      "quotaCalls": "已用 {{used}} / {{total}} 次",
+      "quotaUnlimited": "不限額",
+      "quotaExhausted": "已用盡",
+      "quotaUnknown": "查不到剩餘",
+      "quotaResetsAt": "{{time}} 重置",
+      "quotaResetUnknown": "重置時間無法查詢",
+      "quotaNoReset": "按量計費，沒有重置週期。",
+      "deploymentUsage": "本部署用量",
+      "deploymentUsageNote": "本伺服器所有工作區的呼叫",
       "statusConnected": "已連接",
       "applyModelsNote": "連接後會將此方案推薦的模型套用到課程環節；如果會取代環節目前所用的模型（你選的模型或伺服器預設值），會先徵求你的確認。",
-      "saveKey": "儲存並啟用",
+      "saveKey": "連接方案",
       "cancelKeyUpdate": "取消更新",
-      "manageAccount": "管理帳號",
       "disconnect": "解除連線",
       "disconnectTitle": "解除套餐連線？",
       "disconnectBody": "解除後不再使用此套餐發起新調用，不會取消你在服務商處的訂閱。",
       "statusNotConnected": "未連接",
-      "balanceManagement": "餘額管理",
-      "modelPlan": "查看模型方案",
       "planNoteEntitlement": "套餐能力與費用以服務商為準。",
       "planUnavailable": "模型未披露",
       "planNoteEditable": "此為預設配置，各節點對應模型可在「課程模型設定」中修改",
       "capImage": "圖像生成",
+      "capImageShort": "圖像",
       "capLlm": "文字生成",
+      "capLlmShort": "對話",
       "capTts": "語音合成",
+      "capTtsShort": "語音",
       "capVideo": "影片生成",
+      "capVideoShort": "影片",
       "capWebSearch": "網路搜尋",
+      "capWebSearchShort": "網路搜尋",
       "capWebFetch": "網頁擷取",
+      "capWebFetchShort": "網頁擷取",
       "capAsr": "語音辨識",
       "capDocument": "文件解析",
       "saved": "連線設定已儲存",
@@ -1869,7 +1940,66 @@
       "applyTitle": "使用此方案的推薦設定？",
       "applyBody": "{{name}} 為以下環節推薦了自己的模型。使用它們會取代這些環節目前所用的模型，包括伺服器預設值：",
       "applyKeep": "保留目前設定",
-      "applyRecommended": "使用方案推薦設定"
+      "applyRecommended": "使用方案推薦設定",
+      "subtitle": "連結方案，即可使用其中的模型和服務。",
+      "connectedCount": "已連接（{{n}}）",
+      "availableCount": "可連接（{{n}}）",
+      "priorityOrder": "優先順序",
+      "priorityNote": "排在前面的方案優先服務共有的能力。",
+      "setUp": "去連接",
+      "regionGlobal": "全球",
+      "payAsYouGo": "按量計費",
+      "keyLabel": "金鑰",
+      "priority": "優先順序 #{{n}}",
+      "connectHint": "填入 {{name}} 的金鑰即可設定它的能力。",
+      "consoleLink": "{{name}} 控制台",
+      "portalLink": "{{name}} 入口網站",
+      "platformLink": "{{name}} 開放平台",
+      "more": "更多",
+      "subscribeOn": "訂閱（{{site}}）",
+      "connectTitle": "連接 {{name}}",
+      "missingCapability": "檔位不含：{{name}}",
+      "missingCapabilityShort": "無{{name}}",
+      "listSeparator": "、",
+      "deploymentConnection": "部署連接",
+      "workspaceConnection": "工作區連接",
+      "quotaNa": "額度不可查",
+      "quotaLeft": "可用",
+      "quotaUpdatedAt": "{{time}} 更新",
+      "windowHours": "{{n}} 小時視窗",
+      "windowWeek": "每週視窗",
+      "windowMonth": "本月",
+      "balanceTitle": "帳戶餘額",
+      "balanceOf": "{{currency}} 餘額",
+      "openPlatform": "開啟平台",
+      "checkBalance": "查看餘額",
+      "quotaUnavailableTitle": "{{name}} 的額度無法在這裡查看",
+      "quotaUnavailableBody": "請到 {{name}} 網站查看剩餘額度。",
+      "capsTitle": "在 OpenMAIC 中的能力",
+      "capsTitlePreview": "連接後可用的能力",
+      "capsCount": "{{serving}} 項使用中 · 包含 {{included}}/{{total}} 項",
+      "capsCountPreview": "包含 {{included}}/{{total}} 項",
+      "capActive": "使用中",
+      "capIncluded": "已包含",
+      "capNotInTier": "檔位不含",
+      "capUnavailable": "不可用",
+      "capNotOffered": "不提供",
+      "capViaPlan": "由 {{name}} 提供",
+      "searchBy": "{{name}} 搜尋",
+      "notInTierReason": "目前 {{name}} 檔位不含此項",
+      "unavailableReason": "此連接不可用",
+      "notOfferedBy": "{{name}} 不提供",
+      "routeDefault": "預設 · {{target}}",
+      "routeOther": "已包含 · 目前由 {{target}} 服務",
+      "routeHandledBy": "不提供 · 由 {{target}} 負責",
+      "routeOff": "已關閉",
+      "routeUnset": "未設定預設",
+      "routeInvalid": "預設設定無效",
+      "stageRoutes": "（另有 {{n}} 個環節）",
+      "moreModels": "等 {{n}} 個",
+      "alsoProvides": "同一金鑰還提供{{list}}。",
+      "modelsRouting": "模型與預設路由",
+      "viewStats": "查看統計"
     },
     "skills": {
       "nav": "技能",
@@ -1975,6 +2105,12 @@
     "mineruSelfHostFormatsNote": "解析 PDF 和圖片需要 MinerU 伺服器安裝 mineru[pipeline] 或 mineru[core] 相依套件。輕量版 mineru-api 可能僅支援 Office 文件。",
     "modelId": "模型ID",
     "modelIdPlaceholder": "例如：gpt-4o",
+    "contextWindowTokens": "上下文視窗（tokens）",
+    "contextWindowTokensPlaceholder": "例如：1000000",
+    "contextWindowHint": "可選。僅對內建目錄不認識的模型生效，供壓縮與上下文預算檢查使用；留空則使用預設值。",
+    "contextWindowInvalid": "請輸入正整數 token 數，或留空。",
+    "supportsImages": "支援圖像",
+    "supportsImagesHint": "選填。僅對內建目錄不認識的模型生效；開啟後智能體可查看場景預覽等圖像。",
     "modelSelectedViaVoice": "模型隨聲線選擇自動確定",
     "modelServices": {
       "configured": "已設定",
@@ -1993,7 +2129,9 @@
       "notConfigured": "未設定",
       "notConfiguredHint": "尚未設定，填寫憑證後即可使用",
       "pending": "待設定",
-      "ready": "已就緒"
+      "ready": "已就緒",
+      "preview": "預覽",
+      "manageUsage": "管理用量"
     },
     "models": "模型",
     "more": "更多操作",
@@ -2008,14 +2146,14 @@
       "international": "海外"
     },
     "providerName": "名稱",
-    "providerNamePlaceholder": "例如：我的OpenAI代理",
+    "providerNamePlaceholder": "例如：my-relay",
     "providers": "語言模型",
     "requestUrl": "請求位址",
     "reset": "重設",
     "resetConfirmDescription": "此作業將清除所有自訂模型，恢復到內建的預設模型清單。API 密鑰和 Base URL 將被保留。",
     "resetToDefault": "重設為預設設定",
     "saveModel": "儲存",
-    "searxngServerOnlyNotice": "SearXNG 須由伺服器端設定。請設定 SEARXNG_BASE_URL 環境變數（或在 server-providers.yml 的 web-search 區段中設定）。不接受用戶端自行填寫實例位址。",
+    "searxngServerOnlyNotice": "在 openmaic.yml 中宣告供應商，設定 preset: searxng 和 baseUrl，再將供應商 ID 填入 slots.webSearch。",
     "serverConfigured": "服務端",
     "serverConfiguredNotice": "此供應商由伺服器端管理，無法在此編輯。",
     "startRecording": "開始錄音",
@@ -2055,10 +2193,11 @@
       "showKey": "顯示金鑰",
       "hideKey": "隱藏金鑰",
       "inUse": "使用中",
-      "modelFromCatalogue": "模型名稱、能力與上下文視窗來自內建目錄。",
+      "modelFromCatalogue": "模型名稱與能力來自內建目錄。",
       "modelWhenInUse": "在「課程模型設定」中選用此服務後生效。",
       "planServer": "由伺服器設定",
       "providerIdHint": "儲存為「{{id}}」",
+      "providerNameNeedsLatin": "名稱需包含英文字母或數字，否則無法轉換為 id 儲存。",
       "openaiCompatible": "OpenAI 相容",
       "notNarration": "此服務不是目前工作區的旁白語音。",
       "useForNarration": "用作旁白語音",
@@ -2218,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "還沒有可用的語言模型。在「模型服務」中設定服務，或在「Token Plan」中連接方案，其模型會填入尚未設定的環節。",
+        "prompt": "連結服務或方案後，在這裡選擇語言模型。",
         "open": "開啟模型服務",
         "askAdmin": "尚未設定語言模型，請聯絡伺服器管理員。"
       },
@@ -3081,7 +3220,8 @@
       "currentMilestone": "目前階段",
       "milestoneGoal": "目標：",
       "milestoneResult": "成果：",
-      "completionHandoff": "本環節已完成。下一步操作請看學習助手底部的任務列。",
+      "acceptedResponse": "謝謝，這一步需要確認的內容已經說清楚了。",
+      "completionHandoff": "本環節已完成。",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3089,7 +3229,7 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "本環節已就緒，準備好後點擊「{{action}}」。",
+      "ready": "本環節已就緒，「{{action}}」按鈕已可用。",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
@@ -3224,6 +3364,12 @@
     },
     "recoverEnvironment": "恢復學習環境",
     "retryOpening": "重試本環節開場",
+    "completion": {
+      "title": "恭喜你，完成了這個專案！",
+      "description": "在學習報告裡，回顧你做過的決策與完成的作品。",
+      "openReport": "查看學習報告",
+      "stay": "留在工作台"
+    },
     "reportCopy": {
       "waitFinal": "最後一輪復盤回覆儲存完成後，即可產生報告。",
       "generating": "Preparing your project report…",
@@ -3358,8 +3504,9 @@
       "failed": "歷史記錄載入失敗，請重試。",
       "empty": "本頁暫無對話內容。"
     },
-    "decisionResponse": "你的決策",
+    "decisionResponse": "決策",
     "decisionRationale": "為什麼這樣決定？",
+    "decisionRationaleInput": "理由",
     "submitDecision": "提交決策",
     "decisionSaved": "回答已儲存",
     "decisionUnsaved": "修改尚未提交",
@@ -3442,6 +3589,138 @@
         }
       },
       "close": "關閉指引"
+    },
+    "resetProgress": "重置進度",
+    "resetProgressConfirm": "重置後這個專案會回到開始之前：對話、環節進度、白板和你改過的程式碼都從頭再來。確定重置嗎？",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "Text",
+        "table": "Table",
+        "code": "Code",
+        "shape": "Shape",
+        "line": "Line",
+        "latex": "Formula",
+        "chart": "Chart",
+        "edit": "Code edit",
+        "delete": "Erase",
+        "clear": "Clear",
+        "read": "Read",
+        "point": "指程式碼",
+        "open": "開啟",
+        "close": "收起"
+      },
+      "speed": "播放速度 {{speed}}x，點擊切換",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "開始吧",
+      "welcome": {
+        "title": "歡迎來到你的專案工作臺",
+        "body": "這一課你要親手把一個作品做出來。花半分鐘認一下這裡的幾樣東西，之後就交給你和你的夥伴了。"
+      },
+      "preview": {
+        "title": "這是你的作品，真的能用",
+        "body": "它不是截圖，是正在執行的程式。隨時可以點一點、發句話試試，看它現在能做什麼、還差什麼。"
+      },
+      "companion": {
+        "title": "帶你做專案的夥伴",
+        "body": "每個環節都有一位夥伴陪你。它的話會在這裡一句一句冒出來，還會讀給你聽。講話時點一下氣泡可以暫停；點它的頭像，可以看完整的對話記錄。"
+      },
+      "progress": {
+        "title": "外圈就是進度",
+        "body": "頭像外面這一圈分成幾段，一段是一個環節。滑鼠移到哪一段，就告訴你那一步要做什麼；點一下，進入目前任務。"
+      },
+      "controls": {
+        "title": "它身邊的按鈕",
+        "body": "滑鼠移到頭像上，身邊會展開兩個按鈕：調朗讀的快慢，或者關掉聲音。輪到你說話時，氣泡下面會出現輸入框，可以打字，也可以點麥克風用語音說。"
+      },
+      "layout": {
+        "title": "白板和程式碼會自己出現",
+        "body": "講到需要畫的地方，白板會自己冒出來；講到你的程式碼，檔案會自己開啟。想自己開關，或者把對話停靠到右邊，都在這三個按鈕上。"
+      },
+      "start": {
+        "title": "準備好了就開始",
+        "body": "點「開始學習」，你的夥伴會先帶你看清這一課要做成什麼。不懂就問，它不趕時間。"
+      },
+      "conversationPane": {
+        "title": "與夥伴的對話",
+        "body": "在這裡查看夥伴的講解、提問和回饋，也可以回顧先前的訊息。"
+      },
+      "learningPath": {
+        "title": "查看學習進度",
+        "body": "這裡會顯示目前的階段與步驟。點開即可查看專案的學習路徑。"
+      },
+      "reply": {
+        "title": "回覆夥伴",
+        "body": "輪到你時，在這裡輸入並送出回覆。"
+      },
+      "collapsePane": {
+        "title": "切回頭像和對話泡泡",
+        "body": "收合對話面板即可回到頭像和對話泡泡。頭像旁可以調整朗讀速度或靜音。"
+      },
+      "replay": {
+        "title": "再次查看導覽",
+        "body": "以後想複習這些操作，可以隨時從這裡重新開啟導覽。"
+      },
+      "greeting": "你好，我是{{name}}，這一課由我帶你做。準備好了就點下面的開始，我先帶你看清要做成什麼。"
+    },
+    "cast": {
+      "title": "陪你做這個專案的夥伴",
+      "hint": "四位夥伴都在工作臺等你。",
+      "discussion": {
+        "part": "講解與決策",
+        "line": "我先陪你把問題看明白，再一起把要怎麼做定下來。"
+      },
+      "planner": {
+        "part": "計畫",
+        "line": "定好了方向，我把它拆成一步一步的計畫給你過目。"
+      },
+      "coder": {
+        "part": "編碼",
+        "line": "計畫你點頭了我就動手寫，每一處改動都講給你聽。"
+      },
+      "mentor": {
+        "part": "測試與複盤",
+        "line": "最後我帶你測一測、回頭看，哪些是真的學會了。"
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "聲音設定",
+    "playSound": "播放聲音",
+    "materials": "課堂資料",
+    "classroom": "課堂",
+    "directory": "目錄",
+    "lecture": "筆記",
+    "volume": "音量",
+    "mute": "靜音",
+    "roundtable": "圓桌成員",
+    "captions": "字幕",
+    "controls": "播放控制",
+    "send": "傳送",
+    "join": "加入",
+    "skip": "略過",
+    "play": "播放",
+    "pause": "暫停",
+    "pblDesktop": "暫不支援預覽，請用電腦開啟體驗",
+    "chat": "聊天",
+    "askTeacher": "向老師提問…",
+    "viewInNotes": "在筆記中查看",
+    "viewInChat": "在聊天中查看",
+    "fullSpeech": "完整發言",
+    "me": "我",
+    "listening": "旁聽中",
+    "whiteboardTitle": "課堂白板"
   }
 }

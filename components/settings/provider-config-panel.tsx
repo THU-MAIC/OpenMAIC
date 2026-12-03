@@ -82,7 +82,20 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
     [view, apply, entry, t],
   );
 
-  const saveModels = (ids: string[] | null) => save({ models: ids && ids.length ? ids : null });
+  const saveModels = (
+    ids: string[] | null,
+    windows?: Record<string, number> | null,
+    visions?: Record<string, boolean> | null,
+  ) =>
+    save({
+      models: ids && ids.length ? ids : null,
+      ...(windows !== undefined
+        ? { modelContextWindows: windows && Object.keys(windows).length ? windows : null }
+        : {}),
+      ...(visions !== undefined
+        ? { modelVision: visions && Object.keys(visions).length ? visions : null }
+        : {}),
+    });
 
   const handleTestApi = useCallback(async () => {
     setTestStatus('testing');
@@ -135,6 +148,11 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
           t('settings.fetchModelsResult')
             .replace('{added}', String(additions.length))
             .replace('{total}', String(ids.length)),
+        );
+      } else if (data.errorCode === 'PROVIDER_ACTION_REQUIRED') {
+        setFetchStatus('error');
+        setFetchMessage(
+          data.messageKey ? t(data.messageKey, { defaultValue: data.error }) : data.error,
         );
       } else if (response.status === 404) {
         setFetchStatus('error');
@@ -486,14 +504,50 @@ export function ProviderConfigPanel({ view, apply, entry }: ServicePanelProps) {
         modelId={editing?.id ?? ''}
         isNew={editing?.index === null}
         providerId={provider ? entry.id : undefined}
-        onSave={async (id) => {
+        contextWindow={
+          editing?.id &&
+          provider?.modelContextWindows &&
+          Object.hasOwn(provider.modelContextWindows, editing.id)
+            ? provider.modelContextWindows[editing.id]
+            : undefined
+        }
+        vision={
+          editing?.id && provider?.modelVision && Object.hasOwn(provider.modelVision, editing.id)
+            ? provider.modelVision[editing.id]
+            : undefined
+        }
+        effectiveVision={
+          editing !== null && editing.index !== null
+            ? models[editing.index]?.capabilities?.vision === true
+            : undefined
+        }
+        onSave={async (id, contextWindow, vision) => {
           const ids = models.map((model) => model.id);
+          // The declared windows and vision flags travel with the list: the
+          // edited model's entry moves to its (possibly new) id; the server
+          // prunes keys the list no longer holds. Build from entries so no
+          // model id (including '__proto__') can invoke a prototype setter or
+          // delete the prototype.
+          const prevWindows = provider?.modelContextWindows ?? {};
+          const baseWindowEntries = Object.entries(prevWindows).filter(([k]) => k !== editing?.id);
+          const windowEntries: [string, number][] =
+            contextWindow !== undefined
+              ? [...baseWindowEntries, [id, contextWindow]]
+              : baseWindowEntries;
+          const windows = Object.fromEntries(windowEntries);
+
+          const prevVisions = provider?.modelVision ?? {};
+          const baseVisionEntries = Object.entries(prevVisions).filter(([k]) => k !== editing?.id);
+          const visionEntries: [string, boolean][] =
+            vision !== undefined ? [...baseVisionEntries, [id, vision]] : baseVisionEntries;
+          const visions = Object.fromEntries(visionEntries);
+
           if (editing?.index === null || editing === null) {
             if (!ids.includes(id)) ids.push(id);
           } else {
             ids[editing.index] = id;
           }
-          await saveModels([...new Set(ids)]);
+          await saveModels([...new Set(ids)], windows, visions);
           setEditing(null);
         }}
       />

@@ -11,6 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ArtifactStore } from './artifact-store.js';
 import { config } from './config.js';
+import { sanitizeFailureReason } from './failure-reason.js';
 import type { JobStore } from './job-store.js';
 import type { RenderExecutor } from './render-executor.js';
 import { emitRenderEvent, type RenderEventSink, type RenderOutcome } from './events.js';
@@ -30,7 +31,11 @@ import type {
  * Machine-readable admission-rejection code, surfaced as `reason` on HTTP 429
  * responses so clients can react to backpressure without parsing prose.
  */
-export type RenderRejectionReason = 'queue_full' | 'per_identity_limit' | 'resource_unavailable';
+export type RenderRejectionReason =
+  | 'queue_full'
+  | 'per_identity_limit'
+  | 'resource_unavailable'
+  | 'shutting_down';
 
 /**
  * Thrown when admission control rejects a submission (mapped to HTTP 429).
@@ -47,6 +52,10 @@ export class RenderRejectedError extends Error {
     super(message);
   }
 }
+
+// Family names come from uploaded HTML; keep the warning line bounded.
+const MAX_LOGGED_FONT_FAMILIES = 8;
+const MAX_LOGGED_FONT_FAMILY_LENGTH = 80;
 
 function planPathForProject(dir: string): string {
   return join(
@@ -90,6 +99,10 @@ export class RenderCoordinator {
   private readonly controllers = new Map<string, AbortController>();
   private readonly activeByIdentity = new Map<AdmissionIdentity, number>();
   private pending = 0;
+  /** Set once the process is asked to stop; see {@link closeAdmission}. */
+  private admissionClosed = false;
+  /** Called once, when admission is closed and nothing is left in the system. */
+  private onIdle: (() => void) | undefined;
   private readonly maxConcurrency: number;
   private readonly maxQueue: number;
   private readonly maxJobsPerUser: number;
@@ -135,7 +148,31 @@ export class RenderCoordinator {
    * them would leak the list of active users' addresses.
    */
   get accepting(): boolean {
-    return this.executor.accepting?.() !== false && this.inSystem < this.maxQueue;
+    return (
+      !this.admissionClosed &&
+      this.executor.accepting?.() !== false &&
+      this.inSystem < this.maxQueue
+    );
+  }
+
+  /**
+   * Stop admitting renders for good (the process received SIGTERM): `/health`
+   * reports `accepting: false` from now on, so a caller that checks it sends
+   * its next render elsewhere or waits. Renders already admitted keep running;
+   * `onIdle` is called once nothing is reserved, queued or running (now, if
+   * the system is already empty).
+   */
+  closeAdmission(onIdle?: () => void): void {
+    this.admissionClosed = true;
+    this.onIdle = onIdle;
+    this.settleIfIdle();
+  }
+
+  private settleIfIdle(): void {
+    if (!this.admissionClosed || this.inSystem > 0 || !this.onIdle) return;
+    const onIdle = this.onIdle;
+    this.onIdle = undefined;
+    onIdle();
   }
 
   /**
@@ -145,6 +182,9 @@ export class RenderCoordinator {
    * holds `maxJobsPerUser` active jobs.
    */
   reserve(admissionIdentity: AdmissionIdentity): Reservation {
+    if (this.admissionClosed) {
+      throw new RenderRejectedError('The render service is shutting down.', 'shutting_down');
+    }
     if (this.executor.accepting?.() === false) {
       throw new RenderRejectedError('The resource owner is unavailable.', 'resource_unavailable');
     }
@@ -174,6 +214,7 @@ export class RenderCoordinator {
     reservation.consumed = true;
     this.pending = Math.max(0, this.pending - 1);
     this.decrementIdentity(reservation.admissionIdentity);
+    this.settleIfIdle();
   }
 
   private decrementIdentity(identity: AdmissionIdentity): void {
@@ -186,6 +227,10 @@ export class RenderCoordinator {
   async submit({ reservation, ownerId, projectDir, options }: RenderSubmission): Promise<string> {
     if (reservation.consumed) throw new RenderRejectedError('Reservation already used');
 
+    if (this.admissionClosed) {
+      this.release(reservation);
+      throw new RenderRejectedError('The render service is shutting down.', 'shutting_down');
+    }
     if (this.executor.accepting?.() === false) {
       this.release(reservation);
       throw new RenderRejectedError('The resource owner is unavailable.', 'resource_unavailable');
@@ -263,6 +308,7 @@ export class RenderCoordinator {
         failure,
       });
       await this.cleanupProject(queued.record.projectDir);
+      this.settleIfIdle();
     }
     return true;
   }
@@ -279,7 +325,12 @@ export class RenderCoordinator {
    * Close a job's lifecycle in the log. Also drops its submission timestamp so
    * the map cannot grow without bound across a long-lived process.
    */
-  private finishEvent(id: string, outcome: RenderOutcome, errorCode?: string): void {
+  private finishEvent(
+    id: string,
+    outcome: RenderOutcome,
+    errorCode?: string,
+    failureMessage?: string,
+  ): void {
     // Deleting the timing entry is also what makes this idempotent. A terminal
     // job-store write can reject *after* an outcome is known, which lands in the
     // caller's catch and would otherwise close the same job a second time with a
@@ -301,6 +352,9 @@ export class RenderCoordinator {
             renderMs: now - timing.startedAt,
           }),
       ...(errorCode === undefined ? {} : { errorCode }),
+      ...(outcome === 'failed' && failureMessage !== undefined
+        ? { failureReason: sanitizeFailureReason(failureMessage) }
+        : {}),
     });
   }
 
@@ -314,11 +368,12 @@ export class RenderCoordinator {
     projectDir: string,
     result: Exclude<RenderExecutionResult, { status: 'succeeded' }>,
   ): Promise<void> {
-    // `failure.code` is a fixed vocabulary; the free-text message is not logged.
+    // Keep the fixed failure code and add only a sanitized diagnostic.
     this.finishEvent(
       id,
       result.status,
       result.status === 'failed' ? result.failure.code : undefined,
+      result.status === 'failed' ? result.failure.message : undefined,
     );
     try {
       await this.jobs.update(id, {
@@ -367,6 +422,15 @@ export class RenderCoordinator {
           options,
           signal: abort.signal,
           deadlineMs: this.jobDeadlineMs,
+          onFontFallback: ({ families }) =>
+            this.onEvent({
+              event: 'render_font_fallback',
+              jobId: id,
+              fontFallbackCount: families.length,
+              fontFallbackFamilies: families
+                .slice(0, MAX_LOGGED_FONT_FAMILIES)
+                .map((family) => family.slice(0, MAX_LOGGED_FONT_FAMILY_LENGTH)),
+            }),
           onProgress: async (progress) => {
             await this.jobs.update(id, {
               status: 'running',
@@ -433,7 +497,7 @@ export class RenderCoordinator {
           code: 'execution_failed',
           message: error instanceof Error ? error.message : String(error),
         };
-        this.finishEvent(id, 'failed', failure.code);
+        this.finishEvent(id, 'failed', failure.code, failure.message);
         await this.jobs
           .update(id, {
             status: 'failed',
@@ -469,7 +533,19 @@ export class RenderCoordinator {
       this.decrementIdentity(record.admissionIdentity);
       this.running -= 1;
       this.pump();
+      this.settleIfIdle();
     }
+  }
+
+  /**
+   * Position of a queued job in the wait list, 0-indexed (0 = next to run).
+   * Returns null when the job is not in the queue (running, terminal, or not found).
+   * The HTTP layer only emits this when the job store also says `queued`; once
+   * `pump()` shifts a job its position is stale, so callers omit it then.
+   */
+  getQueuePosition(id: string): number | null {
+    const idx = this.queue.findIndex((j) => j.record.id === id);
+    return idx === -1 ? null : idx;
   }
 
   /** Best-effort recursive delete of a job's unzipped project dir. */

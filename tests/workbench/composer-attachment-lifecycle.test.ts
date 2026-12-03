@@ -1,0 +1,275 @@
+// @vitest-environment jsdom
+/**
+ * The attachment area's moving parts that a click-through cannot show: the
+ * drop highlight across child elements (one removed mid-drag included), the
+ * local previews released on every way a card leaves, and where focus goes
+ * in the image preview.
+ */
+import { act, createElement, StrictMode, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/hooks/use-i18n', () => ({
+  useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
+}));
+
+import { useComposerFileDrop } from '@/components/workbench/composer-attachments';
+import {
+  useComposerMaterials,
+  type ComposerMaterials,
+} from '@/components/workbench/compose-extras';
+import { ImagePreviewDialog } from '@/components/workbench/image-preview-dialog';
+
+let root: Root | undefined;
+let container: HTMLElement;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  container = document.body.appendChild(document.createElement('div'));
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = undefined;
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function render(element: Parameters<Root['render']>[0]) {
+  root ??= createRoot(container);
+  await act(async () => root!.render(element));
+}
+
+const until = (check: () => void) =>
+  vi.waitFor(
+    async () => {
+      await act(async () => {});
+      check();
+    },
+    { timeout: 5000 },
+  );
+
+describe('the drop highlight', () => {
+  const dropped = vi.fn();
+
+  function Target() {
+    const drop = useComposerFileDrop({ enabled: true, onFiles: dropped });
+    const [showChild, setShowChild] = useState(true);
+    return createElement(
+      'div',
+      {
+        'data-testid': 'root',
+        'data-dragging': String(drop.dragging),
+        'data-count': String(drop.fileCount),
+        ...drop.handlers,
+      },
+      showChild
+        ? createElement('span', { 'data-testid': 'child', onClick: () => setShowChild(false) })
+        : null,
+      createElement('i', { 'data-testid': 'other' }),
+    );
+  }
+
+  const files = [new File(['x'], 'a.pdf', { type: 'application/pdf' })];
+  const fire = async (type: string, testId: string) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: { types: ['Files'], files, items: [], dropEffect: 'none' },
+    });
+    await act(async () => {
+      container.querySelector(`[data-testid="${testId}"]`)!.dispatchEvent(event);
+    });
+  };
+  const dragging = () =>
+    container.querySelector('[data-testid="root"]')!.getAttribute('data-dragging');
+
+  it('stays on while the pointer crosses into a child, and goes when the files leave', async () => {
+    await render(createElement(Target));
+    await fire('dragenter', 'root');
+    await fire('dragenter', 'child');
+    await fire('dragleave', 'root');
+    expect(dragging()).toBe('true');
+    await fire('dragleave', 'child');
+    expect(dragging()).toBe('false');
+  });
+
+  it('does not stick when the child under the pointer is removed mid-drag', async () => {
+    await render(createElement(Target));
+    await fire('dragenter', 'root');
+    await fire('dragenter', 'child');
+    await fire('dragleave', 'root');
+    // The child leaves the document without a dragleave of its own.
+    await act(async () =>
+      (container.querySelector('[data-testid="child"]') as HTMLElement).click(),
+    );
+    await fire('dragenter', 'other');
+    await fire('dragover', 'other');
+    await fire('dragleave', 'other');
+    expect(dragging()).toBe('false');
+  });
+
+  it('counts the files over it for the drop slot, only while lit', async () => {
+    await render(createElement(Target));
+    const count = () => container.querySelector('[data-testid="root"]')!.getAttribute('data-count');
+    expect(count()).toBe('null');
+    const event = new Event('dragenter', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: ['Files'],
+        files: [],
+        items: [{ kind: 'file' }, { kind: 'file' }, { kind: 'string' }],
+        dropEffect: 'none',
+      },
+    });
+    await act(async () => {
+      container.querySelector('[data-testid="root"]')!.dispatchEvent(event);
+    });
+    expect(count()).toBe('2');
+    await fire('dragleave', 'root');
+    expect(count()).toBe('null');
+  });
+
+  it('goes when the drag is cancelled, and a drop hands the files over', async () => {
+    await render(createElement(Target));
+    await fire('dragenter', 'root');
+    // Escape: the browser fires dragleave at the element under the pointer.
+    await fire('dragleave', 'root');
+    expect(dragging()).toBe('false');
+    await fire('dragenter', 'root');
+    await fire('drop', 'root');
+    expect(dragging()).toBe('false');
+    expect(dropped).toHaveBeenCalledWith(files);
+  });
+});
+
+describe('local previews', () => {
+  const staged = (id: string) =>
+    Response.json(
+      { materialId: id, originalName: `${id}.png`, bytes: 3, mime: 'image/png' },
+      { status: 201 },
+    );
+  let answer: () => Promise<Response>;
+  let urls = 0;
+
+  beforeEach(() => {
+    urls = 0;
+    URL.createObjectURL = vi.fn(() => `blob:preview-${++urls}`);
+    URL.revokeObjectURL = vi.fn();
+    vi.stubGlobal('XMLHttpRequest', undefined);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/agent/runtime') return Response.json({ enabled: true });
+        if (url === '/api/materials?scope=library' && init?.method === 'POST') return answer();
+        return new Response('not found', { status: 404 });
+      }),
+    );
+  });
+
+  async function mountHook() {
+    const sink: { current: ComposerMaterials | null } = { current: null };
+    const record = (materials: ComposerMaterials) => {
+      sink.current = materials;
+    };
+    function Harness() {
+      record(useComposerMaterials());
+      return null;
+    }
+    await render(createElement(StrictMode, null, createElement(Harness)));
+    await until(() => expect(sink.current?.enabled).toBe(true));
+    return sink;
+  }
+  const image = () => new File(['png'], 'shot.png', { type: 'image/png' });
+
+  it('releases it once the message carrying it is sent', async () => {
+    answer = async () => staged('mat_a');
+    const sink = await mountHook();
+    await act(async () => sink.current!.addFiles([image()]));
+    await until(() => expect(sink.current!.materials).toHaveLength(1));
+    // Still shown on the staged card until the send.
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await act(async () => sink.current!.removeSent(sink.current!.materials));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1');
+  });
+
+  it('releases a failed card on clear, and an uploading one on startOver', async () => {
+    answer = async () => Response.json({ error: 'down' }, { status: 500 });
+    const sink = await mountHook();
+    await act(async () => sink.current!.addFiles([image()]));
+    await until(() => expect(sink.current!.attachments[0]?.status).toBe('failed'));
+    await act(async () => sink.current!.clear());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1');
+
+    answer = () => new Promise<Response>(() => undefined);
+    await act(async () => sink.current!.addFiles([image()]));
+    await act(async () => sink.current!.startOver());
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-2');
+  });
+
+  it('releases what is still held when the composer goes away', async () => {
+    answer = () => new Promise<Response>(() => undefined);
+    const sink = await mountHook();
+    await act(async () => sink.current!.addFiles([image()]));
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1');
+  });
+});
+
+describe('the image preview', () => {
+  const items = [
+    { key: 'a', src: 'blob:a', name: 'a.png' },
+    { key: 'b', src: 'blob:b', name: 'b.png' },
+  ];
+
+  function Host({ withOpener = true }: { withOpener?: boolean }) {
+    const [open, setOpen] = useState<string | null>(null);
+    const [opener, setOpener] = useState(withOpener);
+    return createElement(
+      'div',
+      null,
+      opener
+        ? createElement('button', { 'data-testid': 'opener', onClick: () => setOpen('a') }, 'open')
+        : null,
+      createElement('input', { 'data-testid': 'fallback' }),
+      createElement(
+        'button',
+        { 'data-testid': 'drop-opener', onClick: () => setOpener(false) },
+        'drop',
+      ),
+      createElement(ImagePreviewDialog, {
+        items,
+        openKey: open,
+        onOpenKeyChange: setOpen,
+        returnFocus: () =>
+          (document.querySelector('[data-testid="fallback"]') as HTMLElement).focus(),
+      }),
+    );
+  }
+
+  const button = (label: string) =>
+    document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+
+  it('keeps focus on the button that switched the image, and returns it to the opener on close', async () => {
+    await render(createElement(Host));
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="opener"]')!;
+    opener.focus();
+    await act(async () => opener.click());
+    await until(() => expect(button('workbench.material.nextImage')).not.toBeNull());
+
+    const next = button('workbench.material.nextImage');
+    next.focus();
+    await act(async () => next.click());
+    expect(document.querySelector('.cab-lb-stage img')?.getAttribute('src')).toBe('blob:b');
+    expect(document.activeElement).toBe(next);
+
+    await act(async () => button('workbench.material.closePreview').click());
+    await until(() =>
+      expect(document.querySelector('[data-testid="workbench-image-preview"]')).toBeNull(),
+    );
+    // Radix hands focus back on the next tick.
+    await until(() => expect(document.activeElement).toBe(opener));
+  });
+});

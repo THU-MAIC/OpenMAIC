@@ -19,6 +19,7 @@ import { validateClientBaseUrl } from '@/lib/server/ssrf-guard';
 import type { ProviderId, ThinkingConfig } from '@/lib/types/provider';
 
 import { isPiGeminiCompatibleRoute, PiGeminiNativeRequiredError } from './pi-gemini-route';
+import { serverAdapterModel, serverLanguageModelAdapter } from './server-adapters';
 import { checkRequirement, type ResolvedModelTarget, type SlotResolution } from './resolve-slot';
 import { lookupStage, requestMayChoose, SlotDisabledError, SlotUnassignedError } from './runtime';
 
@@ -65,6 +66,15 @@ export async function languageModelFor(
       `The ${target.presetId} preset has no chat adapter`,
     );
   }
+  const adapter = serverLanguageModelAdapter(registryId);
+  if (adapter) {
+    return serverAdapterModel(adapter, {
+      registryId,
+      modelId,
+      thinkingConfig,
+      contextWindow: target.declaredContextWindow,
+    });
+  }
   const userEndpoint = target.providerSource === 'workspace';
   if (userEndpoint) {
     // Bedrock signs with the server's AWS credential chain when it has no key
@@ -110,9 +120,33 @@ export async function languageModelFor(
     proxy: target.proxy,
     fetchImpl: userEndpoint ? clientBaseUrlLlmFetch : fetchWithRedirectValidation,
   });
+  // Per-model overrides declared for models the catalogue may not describe.
+  // The catalogue still wins where it has a value; declarations fill gaps when
+  // the row exists without the field, and win outright on a preset that
+  // distrusts the catalogue.
+  const declaredWindow = target.declaredContextWindow;
+  const declaredVision = target.declaredVision;
+  let resolvedInfo = modelInfo;
+  if (declaredWindow !== undefined) {
+    if (resolvedInfo === null) {
+      resolvedInfo = { id: modelId, name: modelId, contextWindow: declaredWindow };
+    } else if (target.catalogue === false || resolvedInfo.contextWindow === undefined) {
+      resolvedInfo = { ...resolvedInfo, contextWindow: declaredWindow };
+    }
+  }
+  if (declaredVision !== undefined) {
+    if (resolvedInfo === null) {
+      resolvedInfo = { id: modelId, name: modelId, capabilities: { vision: declaredVision } };
+    } else if (target.catalogue === false || resolvedInfo.capabilities?.vision === undefined) {
+      resolvedInfo = {
+        ...resolvedInfo,
+        capabilities: { ...resolvedInfo.capabilities, vision: declaredVision },
+      };
+    }
+  }
   return {
     model,
-    modelInfo,
+    modelInfo: resolvedInfo,
     modelString: `${registryId}:${modelId}`,
     providerId: registryId,
     modelId,
@@ -162,6 +196,9 @@ export async function slotLanguageModel(
     throw new PiGeminiNativeRequiredError();
   }
   const resolved = await languageModelFor(resolution, resolution.thinking);
+  // A subscription authorizes calls on the connected account. Automatically
+  // switching to another provider would change who pays for the request.
+  if (serverLanguageModelAdapter(resolution.registryId)) return { ...resolved, resolution };
   // Retries go to the slot's fallback and nowhere else: none attached means none.
   const { fallback } = resolution;
   const fallbackUnmet =

@@ -162,7 +162,7 @@ async function loadWorkflow(
         log.error('No ComfyUI workflow files found in public/');
         throw new Error(
           'ComfyUI: no workflow JSON files found in the public/ folder. ' +
-            'Add at least one comfyui-*.json workflow — see comfyui-setup-instructions.md.',
+            'Add at least one comfyui-*.json workflow — see packages/docs/content/docs/comfyui.mdx.',
         );
       }
       filename = known[0];
@@ -328,7 +328,7 @@ function patchWorkflow(
     log.error(`Prompt node (id: ${promptNodeId}) has no "inputs" object`);
     throw new Error(
       `ComfyUI workflow prompt node (id: ${promptNodeId}) is malformed — it has no "inputs" object. ` +
-        'Re-export the workflow in API format (see comfyui-setup-instructions.md).',
+        'Re-export the workflow in API format (see packages/docs/content/docs/comfyui.mdx).',
     );
   }
   promptInputs['value'] = options.prompt;

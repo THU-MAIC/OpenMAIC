@@ -74,23 +74,6 @@ export function isMaicEditorEnabled(): boolean {
 }
 
 /**
- * Experimental playback canvas renderer. Default OFF so classroom playback uses
- * the legacy in-app renderer unless explicitly enabled in `.env.local`.
- */
-export function isPlaybackRendererEnabled(): boolean {
-  return readBoolean(process.env.NEXT_PUBLIC_MAIC_PLAYBACK_RENDERER_ENABLED);
-}
-
-/**
- * Experimental Pro-mode slide editor renderer. Default OFF so professional
- * editing keeps using the legacy in-app editor canvas unless explicitly enabled
- * in `.env.local`.
- */
-export function isEditorRendererEnabled(): boolean {
-  return readBoolean(process.env.NEXT_PUBLIC_MAIC_EDITOR_RENDERER_ENABLED);
-}
-
-/**
  * Unified playback courseware-reference gate for PPT and Interactive scenes.
  * Default OFF and independently disableable while Pi chat remains available.
  */

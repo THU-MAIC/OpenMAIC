@@ -13,7 +13,8 @@ import { prepareVisionImages } from '../vision-images';
 import { attachedModelFallback, fallbackMaxOutputTokens } from '@/lib/ai/model-fallbacks';
 import { streamLLM } from '@/lib/ai/llm';
 import {
-  resolveFallbackModel,
+  type FallbackResolution,
+  sameModelRetry,
   shouldFallbackFor,
   logFallbackFired,
 } from '@/lib/server/llm-fallback';
@@ -25,6 +26,8 @@ import {
   buildOutlinePrompt,
   uniquifyMediaElementIds,
   formatTeacherPersonaForPrompt,
+  formatOutlineAspectRatios,
+  OUTLINE_ASPECT_RATIOS,
 } from '@openmaic/generation';
 import type { AgentInfo } from '@openmaic/generation';
 import { DEFAULT_LANGUAGE_DIRECTIVE } from '@openmaic/generation';
@@ -38,10 +41,11 @@ import type {
   ImageMapping,
 } from '@/lib/types/generation';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
-import {
-  isNonRetryableHostFailure,
-  isProviderQuotaRefusal,
-} from '@/lib/server/generation-run-hooks/runtime';
+import { resolveMediaSlot } from '@/lib/server/model-config/media';
+import { videoOptionChoices } from '@/lib/media/video-capabilities';
+import type { VideoProviderId } from '@/lib/media/types';
+import { isNonRetryableHostFailure } from '@/lib/server/generation-run-hooks/runtime';
+import { providerActionRequired } from '@/lib/server/llm-error-response';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
 import { resolveVocationalActive } from '@/lib/config/feature-flags';
 
@@ -53,6 +57,7 @@ import {
   type StepLanguageModel,
   type WorkspaceStepContext,
 } from './context';
+import { resolveVideoStepModel } from './video';
 
 const MAX_STREAM_RETRIES = 2;
 // Hard ceiling on the accumulated stream buffer. Legitimate outline JSON is
@@ -372,6 +377,34 @@ export class OutlineGenerationError extends Error {
 }
 
 /**
+ * The outline's aspect ratios the video slot's model accepts, so the outline
+ * asks only for values the media step will take. Undefined when the slot or
+ * its model cannot be read here: the outline then offers all of its ratios,
+ * and the media step still checks each request.
+ */
+async function outlineVideoAspectRatios(
+  workspaceId: string | null,
+  log: StepContext['log'],
+): Promise<string[] | undefined> {
+  try {
+    const connection = await resolveMediaSlot('video', { workspaceId });
+    const model = resolveVideoStepModel(connection);
+    const accepted = videoOptionChoices(
+      connection.providerId as VideoProviderId,
+      model ?? '',
+    ).aspectRatios;
+    const ratios = OUTLINE_ASPECT_RATIOS.filter(
+      (ratio) => !accepted || (accepted as readonly string[]).includes(ratio),
+    );
+    if (ratios.length > 0) return ratios;
+    log.warn('The video model accepts none of the outline aspect ratios; offering all of them');
+  } catch (error) {
+    log.warn('Could not read the video model for the outline aspect ratios:', error);
+  }
+  return undefined;
+}
+
+/**
  * Build the outline prompts: resolve the vision images, read whether the
  * slots offer media, and pick the template for the mode.
  */
@@ -483,6 +516,9 @@ async function prepareOutline(
   const videoGenerationEnabled =
     capabilities.videoGeneration && input.allowVideoGeneration !== false;
   const mediaGenerationEnabled = imageGenerationEnabled || videoGenerationEnabled;
+  const videoAspectRatios = videoGenerationEnabled
+    ? await outlineVideoAspectRatios(ctx.workspaceId, ctx.log)
+    : undefined;
   const hasSourceImages = (pdfImages?.length ?? 0) > 0;
 
   // Build teacher context from agents (if available)
@@ -503,6 +539,7 @@ async function prepareOutline(
     imageMapping: resolvedImageMapping ?? imageMapping,
     imageGenerationEnabled,
     videoGenerationEnabled,
+    ...(videoAspectRatios ? { videoAspectRatios } : {}),
     researchContext,
     teacherContext,
   });
@@ -520,6 +557,7 @@ async function prepareOutline(
       imageEnabled: imageGenerationEnabled,
       videoEnabled: videoGenerationEnabled,
       mediaEnabled: mediaGenerationEnabled,
+      videoAspectRatios: formatOutlineAspectRatios(videoAspectRatios),
       teacherContext,
       userProfile: userProfileText,
     });
@@ -586,18 +624,11 @@ async function streamOutlines(
   // shared log line live in lib/server/llm-fallback.ts — one place, same
   // semantics as the non-streaming callLLM path.
   const maybeFallback = async (error: unknown, text?: string): Promise<boolean> => {
-    if (fellBack) return false;
-    // The fallback only protects primaries the SERVER resolved (routed
-    // stage or server-configured provider). A client-supplied x-model
-    // with a garbage key must never be allowed to burn the operator's
-    // fallback key by failing on purpose.
-    if (!model.serverManaged) return false;
+    if (fellBack || !model.serverManaged) return false;
     if (!shouldFallbackFor(error, text)) return false;
-    let fallback: Awaited<ReturnType<typeof resolveFallbackModel>>;
+    let fallback: FallbackResolution | null | undefined;
     try {
-      // The slot's own fallback when the model came from a slot.
-      const attached = attachedModelFallback(languageModel);
-      fallback = attached ? await attached() : await resolveFallbackModel();
+      fallback = await attachedModelFallback(languageModel)?.();
     } catch {
       // Misconfigured fallback provider — keep the real error instead of
       // surfacing e.g. "API key required for provider: …" to the caller.
@@ -726,9 +757,13 @@ async function streamOutlines(
         }
       }
 
-      // A host failure no retry helps fails the step as it is, even after
-      // some outlines streamed: they are not the outline the model meant.
-      if (streamError !== undefined && isNonRetryableHostFailure(streamError)) throw streamError;
+      // An adapter's explicit refusal, like a terminal host failure, invalidates
+      // any scenes the model sent before refusing the request.
+      if (
+        streamError !== undefined &&
+        (providerActionRequired(streamError) || isNonRetryableHostFailure(streamError))
+      )
+        throw streamError;
 
       // Validate: got outlines?
       if (parsedOutlines.length > 0) {
@@ -782,15 +817,15 @@ async function streamOutlines(
       // stop immediately, don't burn retries re-running generation.
       if (signal?.aborted) throw new StepAbortedError();
       if (isNonRetryableHostFailure(error)) throw error;
+      // A refusal the user has to act on invalidates outlines streamed before it.
+      if (providerActionRequired(error)) parsedOutlines = [];
       lastCause = error;
       lastError = error instanceof Error ? error.message : String(error);
       log.warn(
         `Outlines stream error detail (attempt ${attempt}/${MAX_STREAM_RETRIES + 1}): ${lastError}`,
       );
 
-      // No retry of this model serves an exhausted quota, and the fallback
-      // round is the last attempt.
-      if (!isProviderQuotaRefusal(error) && !fellBack && attempt <= MAX_STREAM_RETRIES) {
+      if ((sameModelRetry(error) ?? true) && !fellBack && attempt <= MAX_STREAM_RETRIES) {
         log.warn(`Stream error (attempt ${attempt}/${MAX_STREAM_RETRIES + 1}), retrying...`, error);
         emit({ type: 'retry', attempt, maxAttempts: MAX_STREAM_RETRIES + 1 });
         continue;

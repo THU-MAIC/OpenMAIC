@@ -1,35 +1,45 @@
 /**
- * Video Generation Service -- routes to provider adapters
+ * Video provider catalog: what each video provider offers (models, aspect
+ * ratios, durations, resolutions, defaults), plus option normalization
+ * against it.
+ *
+ * Browser-safe: the settings UI and shared presets import this module, so it
+ * holds plain data and pure functions only and never imports an adapter.
+ * Generation, connectivity checks and task endpoints live in the server-side
+ * registry in lib/server/media/video-registry.ts.
  */
 
 import type {
-  VideoProviderId,
-  VideoGenerationConfig,
+  VideoCapabilities,
   VideoGenerationOptions,
-  VideoGenerationResult,
   VideoProviderConfig,
+  VideoProviderId,
 } from './types';
-import type { PolledTaskControl } from './polled-task';
-import {
-  generateWithSeedance,
-  seedanceApiRoot,
-  testSeedanceConnectivity,
-} from './adapters/seedance-adapter';
-import { generateWithKling, testKlingConnectivity } from './adapters/kling-adapter';
-import {
-  generateWithMiniMaxVideo,
-  testMiniMaxVideoConnectivity,
-} from './adapters/minimax-video-adapter';
-import { generateWithGrokVideo, testGrokVideoConnectivity } from './adapters/grok-video-adapter';
-import { generateWithHappyHorse, testHappyHorseConnectivity } from './adapters/happyhorse-adapter';
-import {
-  generateWithOpenRouterVideo,
-  testOpenRouterVideoConnectivity,
-} from './adapters/openrouter-video-adapter';
-import {
-  OPENROUTER_DEFAULT_BASE_URL,
-  openRouterBaseUrl,
-} from './adapters/openrouter-image-adapter';
+import { OPENROUTER_DEFAULT_BASE_URL } from './openrouter-defaults';
+
+/**
+ * Seedance 2.0 family values, from Volcengine Ark's create-video-generation-task
+ * reference (resolution, ratio, duration; updated 2026-11-27):
+ * https://docs.volcengine.com/docs/ark/create-video-generation-task-api
+ * The reference gives no default duration for the 2.0 family; 5 s is ours.
+ */
+const SEEDANCE_2_0_RATIOS = ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'] as const;
+/** Whole seconds 4–15, or -1 for the model to choose within that range. */
+const SEEDANCE_2_0_DURATIONS = { min: 4, max: 15, extra: [-1] } as const;
+const SEEDANCE_2_0_DEFAULTS = {
+  resolution: '720p',
+  aspectRatio: 'adaptive',
+  duration: 5,
+} as const;
+
+function seedance20(resolutions: VideoCapabilities['resolutions']): VideoCapabilities {
+  return {
+    resolutions,
+    aspectRatios: SEEDANCE_2_0_RATIOS,
+    durations: SEEDANCE_2_0_DURATIONS,
+    defaults: SEEDANCE_2_0_DEFAULTS,
+  };
+}
 
 export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   seedance: {
@@ -38,29 +48,29 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     requiresApiKey: true,
     defaultBaseUrl: 'https://ark.cn-beijing.volces.com',
     models: [
-      { id: 'doubao-seedance-2-0-260128', name: 'Seedance 2.0' },
+      {
+        id: 'doubao-seedance-2-0-260128',
+        name: 'Seedance 2.0',
+        // The Ark Agent Plan's id for this model, as the token-plan preset
+        // names it (lib/config/token-plan-presets.ts); no official model list
+        // confirms it. The plan's Mini id is unconfirmed, so it is not listed
+        // and gets the provider-wide values below.
+        aliases: ['doubao-seedance-2.0'],
+        videoCapabilities: seedance20(['480p', '720p', '1080p', '4k']),
+      },
       {
         id: 'doubao-seedance-2-0-fast-260128',
         name: 'Seedance 2.0 Fast',
+        videoCapabilities: seedance20(['480p', '720p']),
       },
       {
         id: 'doubao-seedance-2-0-mini-260615',
         name: 'Seedance 2.0 Mini',
-      },
-      { id: 'doubao-seedance-1-0-pro-250528', name: 'Seedance 1.0 Pro' },
-      {
-        id: 'doubao-seedance-1-0-pro-fast-251015',
-        name: 'Seedance 1.0 Pro Fast',
-      },
-      {
-        id: 'doubao-seedance-1-0-lite-t2v-250428',
-        name: 'Seedance 1.0 Lite T2V',
+        videoCapabilities: seedance20(['480p', '720p']),
       },
     ],
-    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16', '3:4', '21:9'],
-    supportedDurations: [5, 10],
-    supportedResolutions: ['480p', '720p', '1080p'],
-    maxDuration: 10,
+    // Any other model id (a custom model, an endpoint id): the 2.0 family's values.
+    videoCapabilities: seedance20(['480p', '720p', '1080p', '4k']),
   },
   kling: {
     id: 'kling',
@@ -123,7 +133,6 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     // catalog; this seed keeps the picker usable offline.
     models: [
       { id: 'google/veo-3.1', name: 'Veo 3.1' },
-      { id: 'kwaivgi/kling-v3.0-pro', name: 'Kling v3.0 Pro' },
       { id: 'bytedance/seedance-2.5', name: 'Seedance 2.5' },
     ],
     supportedAspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
@@ -133,34 +142,14 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   },
 };
 
-export async function testVideoConnectivity(
-  config: VideoGenerationConfig,
-): Promise<{ success: boolean; message: string }> {
-  switch (config.providerId) {
-    case 'seedance':
-      return testSeedanceConnectivity(config);
-    case 'kling':
-      return testKlingConnectivity(config);
-    case 'minimax-video':
-      return testMiniMaxVideoConnectivity(config);
-    case 'grok-video':
-      return testGrokVideoConnectivity(config);
-    case 'happyhorse':
-      return testHappyHorseConnectivity(config);
-    case 'openrouter-video':
-      return testOpenRouterVideoConnectivity(config);
-    default:
-      return {
-        success: false,
-        message: `Unsupported video provider: ${config.providerId}`,
-      };
-  }
-}
-
 /**
  * Normalize video generation options against provider capabilities.
  * Ensures duration, aspectRatio, and resolution are valid for the given provider.
  * Falls back to the first supported value when the requested value is unsupported.
+ *
+ * @deprecated Legacy normalization for providers that do not declare
+ * `videoCapabilities`; callers use `validateVideoOptions`
+ * (lib/media/video-capabilities.ts), which still applies this for them.
  */
 export function normalizeVideoOptions(
   providerId: VideoProviderId,
@@ -197,48 +186,4 @@ export function normalizeVideoOptions(
   }
 
   return normalized;
-}
-
-/**
- * The endpoint a provider's video tasks live on, as its adapter reaches it
- * from a configured base URL: the provider's default when none is set, with
- * the adapter's own normalization and without trailing slashes. Two base
- * URLs with the same endpoint reach the same tasks.
- */
-export function videoTaskEndpoint(providerId: VideoProviderId, baseUrl?: string): string {
-  const root =
-    providerId === 'seedance'
-      ? seedanceApiRoot(baseUrl)
-      : providerId === 'openrouter-video'
-        ? openRouterBaseUrl(baseUrl)
-        : baseUrl || VIDEO_PROVIDERS[providerId]?.defaultBaseUrl || '';
-  return root.replace(/\/+$/, '');
-}
-
-/**
- * Generate a video: submit the provider task and wait for it. `control`
- * learns the provider's task id before the wait, or resumes the wait on a
- * task submitted earlier.
- */
-export async function generateVideo(
-  config: VideoGenerationConfig,
-  options: VideoGenerationOptions,
-  control?: PolledTaskControl,
-): Promise<VideoGenerationResult> {
-  switch (config.providerId) {
-    case 'seedance':
-      return generateWithSeedance(config, options, control);
-    case 'kling':
-      return generateWithKling(config, options, control);
-    case 'minimax-video':
-      return generateWithMiniMaxVideo(config, options, control);
-    case 'grok-video':
-      return generateWithGrokVideo(config, options, control);
-    case 'happyhorse':
-      return generateWithHappyHorse(config, options, control);
-    case 'openrouter-video':
-      return generateWithOpenRouterVideo(config, options, control);
-    default:
-      throw new Error(`Unsupported video provider: ${config.providerId}`);
-  }
 }

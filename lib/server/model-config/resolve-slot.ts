@@ -23,9 +23,9 @@ import type { ConfiguredTTSVoice } from '@/lib/audio/types';
 import { DEFAULT_WEB_FETCH_PROVIDER } from '@/lib/web-fetch/registry';
 import { officialRegionalEndpoint } from '@/lib/config/official-endpoints';
 import {
-  assertDeploymentModelAuthorized,
   deploymentDefaultModel,
-  usesServerCredentials,
+  ModelAuthorizationError,
+  providerModelAllowlist,
   selectsUpstreamModel,
 } from './model-authorization';
 import { getModelInfo } from '@/lib/ai/providers';
@@ -60,6 +60,8 @@ export type SlotSource = 'default' | 'workspace' | 'locked';
 export interface ModelConfigLayer {
   source: ConfigSource;
   config: ModelConfigFile;
+  /** Stored workspace revision, when this layer came from the settings database. */
+  revision?: number;
 }
 
 /** Where a model comes from: one declared provider and one of its models. */
@@ -87,6 +89,19 @@ export interface ResolvedModelTarget {
   customBaseUrl?: true;
   /** Absent: the provider's default model (never for chat). */
   modelId?: string;
+  /**
+   * The context window the configuration declared for this chat model
+   * (`modelContextWindows` on the provider). Catalogue metadata still wins for
+   * a provider the catalogue covers; a preset that distrusts the catalogue
+   * (`catalogue: false`) takes this over a name-colliding catalogue hit.
+   */
+  declaredContextWindow?: number;
+  /**
+   * Opt-in vision flag the configuration declared for this chat model
+   * (`modelVision` or `{ id, vision }` on the provider). Catalogue metadata
+   * still wins when the catalogue knows the model; unknown stays unsupported.
+   */
+  declaredVision?: boolean;
 }
 
 export interface RequirementCheck {
@@ -218,7 +233,9 @@ function resolveTarget(
         : `${at}: the provider has an unknown preset`,
     );
   }
-  const target = preset.capabilities[capability];
+  const target = provider.unsupportedCapabilities?.includes(capability)
+    ? undefined
+    : preset.capabilities[capability];
   if (!target) {
     throw new SlotResolutionError(
       `${at}: the provider (preset "${preset.id}") does not offer ${capability}`,
@@ -227,18 +244,17 @@ function resolveTarget(
   const effectiveModel =
     modelId ?? target.defaultModel ?? deploymentDefaultModel(provider.preset, capability);
   if (
-    found.source === 'deployment' &&
     selectsUpstreamModel(provider.preset, capability) &&
     !providerOnly &&
-    usesServerCredentials(provider) &&
     (effectiveModel !== undefined || capability === 'chat')
   ) {
-    assertDeploymentModelAuthorized(
+    const allowed = providerModelAllowlist(
       layers.find((layer) => layer.source === 'deployment')?.config,
       providerId,
-      effectiveModel ?? '',
+      target.registryId,
       capability,
     );
+    if (allowed && !allowed.includes(effectiveModel ?? '')) throw new ModelAuthorizationError();
   }
   // A service whose official endpoint is per region (Azure Speech) names its
   // region with an endpoint of its own: one on the official host is the
@@ -266,6 +282,18 @@ function resolveTarget(
     // plan's), else the registry's, which the adapter applies.
     ...(effectiveModel !== undefined ? { modelId: effectiveModel } : {}),
     ...(preset.trustsModelCatalogue === false ? { catalogue: false as const } : {}),
+    ...(capability === 'chat' &&
+    effectiveModel !== undefined &&
+    provider.modelContextWindows !== undefined &&
+    Object.hasOwn(provider.modelContextWindows, effectiveModel)
+      ? { declaredContextWindow: provider.modelContextWindows[effectiveModel] }
+      : {}),
+    ...(capability === 'chat' &&
+    effectiveModel !== undefined &&
+    provider.modelVision !== undefined &&
+    Object.hasOwn(provider.modelVision, effectiveModel)
+      ? { declaredVision: provider.modelVision[effectiveModel] }
+      : {}),
   };
 }
 

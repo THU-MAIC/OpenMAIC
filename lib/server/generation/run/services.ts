@@ -653,7 +653,9 @@ export const defaultRunStepServices: RunStepServices = {
       {
         options: {
           prompt: input.request.prompt,
-          ...(input.request.aspectRatio ? { aspectRatio: input.request.aspectRatio } : {}),
+          // The outline's own default (video-instructions.md), stated here so
+          // a provider's default ratio does not apply instead.
+          aspectRatio: input.request.aspectRatio ?? '16:9',
           ...(ctx.signal ? { signal: ctx.signal } : {}),
         },
         connection: input.connection,

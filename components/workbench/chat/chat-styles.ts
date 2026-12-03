@@ -81,6 +81,25 @@ export const wbStyles = {
     count: 'tabular-nums',
   },
   /**
+   * The compaction divider — the timeline's one "the conversation itself
+   * changed shape" marker: everything above it lives on as a summary. Same
+   * centered caption register as `boundary` (a fact, not a warning), plus the
+   * one thing a boundary never has — something behind it. The caption row is
+   * the toggle; the expanded panel reads as prose in a quiet card, because the
+   * summary IS prose the model wrote about the messages it replaces.
+   */
+  compaction: {
+    row: 'flex flex-col items-center gap-2 py-2',
+    toggle:
+      'inline-flex cursor-pointer items-center gap-1.5 rounded-[var(--wb-radius-sm)] border-0 bg-transparent px-1 py-0.5 text-[11px] leading-none text-[var(--wb-text-faint)] transition-colors duration-[var(--wb-duration-base)] hover:text-[var(--wb-text-muted)] focus-visible:outline-none focus-visible:shadow-[var(--wb-focus-ring)] motion-reduce:transition-none',
+    icon: 'inline-flex shrink-0 items-center',
+    car: 'inline-flex shrink-0 items-center',
+    body: 'w-full rounded-[var(--wb-radius-md)] border border-[var(--wb-line)] bg-[var(--wb-surface-sunken)]/50 px-3 py-2',
+    meta: 'm-0 mb-1 text-[11px] leading-4 text-[var(--wb-text-faint)]',
+    summary:
+      'm-0 max-h-[42vh] overflow-y-auto whitespace-pre-wrap break-words text-[length:var(--wb-text-sm)] leading-relaxed text-[var(--wb-text-muted)] [overflow-wrap:anywhere]',
+  },
+  /**
    * The in-chat course link, both forms — THE one place its look is decided.
    * Degrading the block form to a plain underlined link is an edit to `base` +
    * `block` here and to nothing else.
@@ -361,7 +380,7 @@ export const wbStyles = {
      * so a long draft scrolled to the middle ran its lines under the buttons.
      */
     inputBox:
-      'relative rounded-2xl border pb-10 border-[var(--wb-line)] bg-[var(--wb-surface)] shadow-[0_10px_32px_-14px_rgba(15,23,42,0.22)] transition duration-150 focus-within:border-[var(--wb-accent)] focus-within:shadow-[var(--wb-focus-ring),0_10px_32px_-14px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_36px_-12px_rgba(0,0,0,0.55)]',
+      'relative rounded-[20px] border pb-10 border-[var(--wb-line)] bg-[var(--wb-surface)] shadow-[0_10px_32px_-14px_rgba(15,23,42,0.22)] transition duration-150 focus-within:border-[var(--wb-accent)] focus-within:shadow-[var(--wb-focus-ring),0_10px_32px_-14px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_36px_-12px_rgba(0,0,0,0.55)]',
     /**
      * Everything attached to the next message, INSIDE the box it is attached to.
      *
@@ -381,9 +400,9 @@ export const wbStyles = {
     input:
       'box-border block max-h-[164px] min-h-[22px] w-full rounded-lg border-0 bg-transparent px-3 pb-1 pt-2.5 text-[length:var(--wb-text-sm)] leading-relaxed text-[var(--wb-text)] [--composer-placeholder:var(--wb-text-faint)]',
     actionsLeft: 'absolute bottom-2 left-2 z-10 flex items-center',
-    actionsRow: 'absolute bottom-2 right-2 z-10 flex items-center',
+    actionsRow: 'absolute bottom-2 right-2 z-10 flex items-center gap-1',
     sendAction:
-      'inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-primary p-0 text-primary-foreground transition-colors duration-150 disabled:cursor-default disabled:opacity-40',
+      'inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-primary p-0 text-primary-foreground transition-colors duration-150 disabled:cursor-default disabled:opacity-40 aria-disabled:cursor-default aria-disabled:opacity-40',
     stopAction:
       'inline-flex size-[30px] cursor-pointer items-center justify-center rounded-full border-0 bg-[var(--wb-danger-soft)] p-0 text-[var(--wb-danger)] transition-colors duration-150 hover:not-disabled:bg-[var(--wb-danger)] hover:not-disabled:text-primary-foreground disabled:cursor-default disabled:opacity-50',
     /**

@@ -28,6 +28,7 @@ import type { ThinkingConfig } from '@/lib/types/provider';
 import type { ChildRuntimeMode } from '../child-runtime';
 import type { DirectorSceneEvidenceMetadata } from './read-scene';
 import { buildNativeWebSearchTool, type NativeWebSearchConfig } from './web-search';
+import type { ClassroomFetchUrlOptions } from '@/lib/server/agent-runtime/fetch-url';
 import type { ParsedAction, StatelessChatRequest } from '@/lib/types/chat';
 import {
   buildChildPrompt,
@@ -576,6 +577,8 @@ export function buildCallAgentTool(opts: {
   childRuntimeMode?: ChildRuntimeMode;
   enableNativeChildSpotlight?: boolean;
   nativeWebSearchConfig?: NativeWebSearchConfig;
+  /** Reader and workspace resolved for this request's Native Children. */
+  nativeWebFetch?: ClassroomFetchUrlOptions;
   nativeWhiteboardService?: WhiteboardRuntimeService;
   nativeWhiteboardStageId?: string;
   nativeWhiteboardLearnerKey?: string;
@@ -761,8 +764,32 @@ export function buildCallAgentTool(opts: {
                     opts.requestStartManualVisibilityRevision ?? 0,
                 })
               : []),
+          ];
+          const webTools: AgentTool[] = [
             buildNativeWebSearchTool({ config: opts.nativeWebSearchConfig }),
           ];
+          if (opts.nativeWebFetch) {
+            const { buildFetchUrlTool } = await import('@/lib/server/agent-runtime/fetch-url');
+            webTools.push(buildFetchUrlTool(opts.nativeWebFetch));
+          }
+          for (const tool of webTools) {
+            nativeTools.push({
+              ...tool,
+              async execute(actionId, params, signal, onUpdate) {
+                await send({
+                  type: 'action',
+                  data: {
+                    actionId,
+                    actionName: tool.name,
+                    params: {},
+                    agentId: agent.id,
+                    messageId,
+                  },
+                });
+                return tool.execute(actionId, params, signal, onUpdate);
+              },
+            });
+          }
           const availableToolNames = nativeTools.map((tool) => tool.name);
           const sanitizeNativeDelta = createVisibleSpeechDeltaSanitizer();
           const nativeResult = await runNativeChild({
@@ -1071,6 +1098,12 @@ export function buildCallAgentTool(opts: {
           actionCount,
           status: childStatus,
           stopReason: stopReason === 'length' ? 'output_token_limit' : undefined,
+          rejectedDrawingActions: actionWarnings
+            .filter(
+              (warning) =>
+                warning.reason === 'invalid_params' && warning.actionName?.startsWith('wb_draw_'),
+            )
+            .map((warning) => warning.message),
         });
 
         return {

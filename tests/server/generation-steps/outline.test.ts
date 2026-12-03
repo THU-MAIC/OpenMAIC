@@ -13,11 +13,16 @@ import { fakeModel, testLogger } from './helpers';
 const mocks = vi.hoisted(() => ({
   streamLLM: vi.fn(),
   capabilities: vi.fn(),
+  resolveMediaSlot: vi.fn(),
 }));
 
 vi.mock('@/lib/ai/llm', () => ({ streamLLM: mocks.streamLLM }));
 vi.mock('@/lib/server/generation-capabilities', () => ({
   resolveServerGenerationCapabilities: mocks.capabilities,
+}));
+vi.mock('@/lib/server/model-config/media', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/model-config/media')>()),
+  resolveMediaSlot: mocks.resolveMediaSlot,
 }));
 
 const model = fakeModel();
@@ -72,6 +77,8 @@ describe('outline step', () => {
     vi.resetModules();
     mocks.streamLLM.mockReset();
     mocks.capabilities.mockReset();
+    mocks.resolveMediaSlot.mockReset();
+    mocks.resolveMediaSlot.mockRejectedValue(new Error('no video slot in this test'));
     mocks.capabilities.mockResolvedValue({
       webSearch: false,
       imageGeneration: false,
@@ -153,5 +160,70 @@ describe('outline step', () => {
     );
     const optedOut = (mocks.streamLLM.mock.calls[0]![0] as { system: string }).system;
     expect(optedOut).not.toEqual(offered);
+  });
+  describe('video aspect ratios', () => {
+    const videoOn = {
+      webSearch: false,
+      imageGeneration: false,
+      videoGeneration: true,
+      tts: false,
+    };
+    const slot = (providerId: string, modelId?: string) => ({
+      providerId,
+      ...(modelId ? { modelId } : {}),
+      apiKey: 'k',
+      managed: false,
+      userEndpoint: false,
+      origin: 'configuration' as const,
+    });
+    /** The ratio list the video instructions offer, from the prompt the model got. */
+    async function offeredRatios(input: Partial<OutlineInput> = {}) {
+      mocks.streamLLM.mockClear();
+      streams(OUTLINE_TEXT);
+      const ctx = stepContext([]);
+      await generateOutlines({ ...body, model, ...input }, ctx);
+      const system = (mocks.streamLLM.mock.calls[0]![0] as { system: string }).system;
+      expect(system).not.toContain('{{videoAspectRatios}}');
+      return { line: system.match(/`aspectRatio` \(one of ([^;]*);/)?.[1], ctx };
+    }
+
+    beforeEach(() => {
+      mocks.capabilities.mockResolvedValue(videoOn);
+    });
+
+    it("offers only the ratios the slot's model accepts", async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(slot('kling', 'kling-v2-6'));
+      expect((await offeredRatios()).line).toBe('"16:9", "1:1", "9:16"');
+      expect(mocks.resolveMediaSlot).toHaveBeenCalledWith('video', { workspaceId: null });
+    });
+
+    it('offers all four for a model that accepts them, a slot without a model included', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(slot('seedance', 'doubao-seedance-2-0-fast-260128'));
+      expect((await offeredRatios()).line).toBe('"16:9", "4:3", "1:1", "9:16"');
+      mocks.resolveMediaSlot.mockResolvedValue(slot('seedance'));
+      expect((await offeredRatios()).line).toBe('"16:9", "4:3", "1:1", "9:16"');
+    });
+
+    it('offers all four, and still plans the course, when the slot cannot be read', async () => {
+      mocks.resolveMediaSlot.mockRejectedValue(new Error('slot lookup failed'));
+      const { line, ctx } = await offeredRatios();
+      expect(line).toBe('"16:9", "4:3", "1:1", "9:16"');
+      expect(ctx.log.warn).toHaveBeenCalled();
+    });
+
+    it('fills the ratios into the interactive-mode prompt too', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(slot('grok-video'));
+      const { line } = await offeredRatios({
+        requirements: { ...body.requirements, interactiveMode: true },
+      });
+      expect(line).toBe('"16:9", "1:1", "9:16"');
+    });
+
+    it('does not read the slot when video is off', async () => {
+      mocks.capabilities.mockResolvedValue({ ...videoOn, videoGeneration: false });
+      streams(OUTLINE_TEXT);
+      await generateOutlines({ ...body, model }, stepContext([]));
+      expect(mocks.resolveMediaSlot).not.toHaveBeenCalled();
+    });
   });
 });

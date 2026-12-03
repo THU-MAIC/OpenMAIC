@@ -5,12 +5,10 @@
  * Endpoint: https://ark.cn-beijing.volces.com/api/v3/images/generations
  *
  * Supported models:
- * - doubao-seedream-5-0-260128  (latest / Lite, text2img + img2img + multi-ref + group)
- * - doubao-seedream-5-0-lite-260128  (explicit Lite alias)
- * - doubao-seedream-4-5-251128
- * - doubao-seedream-4-0-250828
+ * - doubao-seedream-5-5-261028
+ * - doubao-seedream-4-0-260415
  *
- * API docs: https://www.volcengine.com/docs/6791/1399028
+ * API docs: https://docs.volcengine.com/docs/ark/image-generation-api
  */
 
 import type {
@@ -24,7 +22,7 @@ import { assertNotRedirected } from '../redirect-guard';
 import { requireModel } from '../require-model';
 import { appAttributionHeaders } from '@/lib/config/app-attribution';
 
-const DEFAULT_MODEL = 'doubao-seedream-5-0-260128';
+const DEFAULT_MODEL = 'doubao-seedream-5-5-261028';
 const DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com';
 
 /**

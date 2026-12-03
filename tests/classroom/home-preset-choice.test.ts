@@ -80,7 +80,7 @@ describe('a preset choice kept aside for a course with a roster', () => {
   }
 
   it('is the selection again as soon as the mobile home page renders', async () => {
-    await render(createElement(HomePage));
+    await render(createElement(HomePage, { maxDocumentBytes: 50 * 1024 * 1024 }));
 
     expect(useSettingsStore.getState()).toMatchObject(restored);
     await expect(selectedRunAgents()).resolves.toEqual({

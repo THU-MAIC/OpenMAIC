@@ -71,7 +71,8 @@
     "materialFailed": "Ошибка",
     "materialRetry": "Повторить",
     "materialMediaLabel": "Аудио/видео",
-    "materialUnavailable": "Этот материал больше недоступен. Удалите его и прикрепите файл снова."
+    "materialUnavailable": "Этот материал больше недоступен. Удалите его и прикрепите файл снова.",
+    "usingAccount": "Используется {{provider}}"
   },
   "export": {
     "pptx": "Экспорт PPTX",
@@ -167,6 +168,9 @@
     "videoQueueFull": "Очередь рендеринга заполнена. Повторите попытку немного позже.",
     "videoRenderInProgress": "Рендеринг уже выполняется. Повторите попытку немного позже.",
     "videoTooLarge": "Размер архива экспорта превышает ограничение сервиса.",
+    "videoUploading": "Загрузка видеопроекта...",
+    "videoQueued": "Ожидание в очереди рендеринга...",
+    "videoQueuePosition": "В очереди, позиция {{position}}",
     "videoWarnings": "Отсутствует ресурсов: {{assets}}; проблем в отчёте об экспорте: {{diagnostics}}.",
     "videoMp4Success": "Видео отрендерено",
     "videoServiceUnavailable": "Сервис рендеринга не настроен — ZIP проекта загружен для локального рендеринга.",
@@ -267,10 +271,6 @@
         "videoMetadata": "Видео (только метаданные)",
         "audioMetadata": "Аудио (только метаданные)"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "Этот интерактив не удалось запустить",
-      "dismiss": "Закрыть"
     },
     "interactiveMoreBelow": "Ниже есть ещё",
     "tabs": {
@@ -805,7 +805,11 @@
     "restore": "Восстановить",
     "noHistory": "Истории пока нет",
     "restored": "Доска восстановлена",
-    "elementCount": "{{count}} элементов"
+    "elementCount": "{{count}} элементов",
+    "mobileEmpty": "На доске пока ничего нет",
+    "mobileEmptyHint": "Здесь появятся выводы, формулы и схемы, которые добавит преподаватель",
+    "zoomIn": "Увеличить",
+    "zoomOut": "Уменьшить"
   },
   "quiz": {
     "title": "Тест",
@@ -938,7 +942,8 @@
         "emptyChatHint": "Знакомство с проектом под руководством {{name}} начнётся здесь.",
         "continueError": "Не удалось продолжить: {{error}}",
         "stillTyping": "Всё ещё печатает",
-        "handoverHint": "Нажмите «Перейти к следующему этапу», чтобы продолжить."
+        "handoverHint": "Нажмите «Перейти к следующему этапу», чтобы продолжить.",
+        "emptyOutput": "В этот раз нового ответа не пришло. Попробуйте ещё раз."
       },
       "scene": {
         "expand": "Развернуть",
@@ -1147,20 +1152,21 @@
     "runPaused": "Приостановлено"
   },
   "upload": {
-    "pdfSizeLimit": "Поддержка PDF до 50 МБ",
-    "courseMaterialFormats": "Поддерживаются: {{formats}} — до {{size}} МБ на файл",
+    "courseMaterialFormats": "Поддерживаются: {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Ошибка генерации, попробуйте снова",
     "requirementPlaceholder": "Расскажите, что вы хотите изучить, например:\n\"Научи меня Python с нуля за 30 минут\"\n\"Объясни преобразование Фурье на доске\"\n\"Как играть в настольную игру Авалон\"",
     "requirementRequired": "Пожалуйста, укажите требования к курсу",
-    "fileTooLarge": "Файл слишком большой. Выберите файл до 50 МБ",
+    "fileTooLarge": "Файл слишком большой. Сожмите или разделите его и повторите попытку.",
     "courseMaterialCountLimit": "Можно загрузить до 5 файлов материалов курса",
-    "courseMaterialTotalSizeLimit": "Общий размер материалов курса должен быть меньше 150 МБ",
+    "courseMaterialTotalSizeLimit": "Общий размер материалов курса — до {{size}}.",
     "unsupportedCourseMaterial": "{{parser}} не поддерживает этот тип файла. Поддерживаются: {{formats}}",
     "unsupportedMaterialFormat": "Текущий парсер не поддерживает этот формат. Смените парсер или выберите другой файл.",
     "materialQuotaExceeded": "Хранилище материалов заполнено. Удалите часть материалов и повторите попытку.",
     "materialUploadFailed": "Не удалось загрузить {{name}}. Повторите попытку.",
-    "materialTooLarge": "Файл {{name}} слишком большой: материал может быть не больше {{size}}."
+    "materialTooLarge": "Файл {{name}} слишком большой: материал может быть не больше {{size}}.",
+    "courseMaterialDocumentLimit": "Документы и изображения: до {{size}} на файл",
+    "courseMaterialBundleLimit": "До {{count}} файлов на курс, всего до {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Этот сохранённый голос нужно клонировать заново. Загрузите подходящую аудиозапись в настройках голоса, выберите новый голос и начните новую генерацию. Повтор приостановленной генерации по-прежнему использует исходный голос.",
@@ -1381,7 +1387,51 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "Встроенный сервис чтения"
+      "builtin": "Встроенный сервис чтения",
+      "chatgpt-plan": "Подписка ChatGPT"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC исчерпал выделенный ему лимит вашего тарифа ChatGPT. Проверьте расход в настройках ChatGPT. https://chatgpt.com/settings/usage",
+      "connectInSettings": "Подключите учётную запись ChatGPT в разделе Token Plan в настройках и попробуйте снова.",
+      "accountIneligible": "Эта учётная запись не может использовать тариф ChatGPT в OpenMAIC. Выберите другую учётную запись или модель.",
+      "accountUnconfirmed": "ChatGPT не удалось подтвердить вашу учётную запись. Попробуйте ещё раз. Если проблема сохранится, снова войдите в учётную запись в настройках.",
+      "requestUnsupported": "Ваш тариф ChatGPT не поддерживает этот запрос. Измените запрос или выберите другую модель.",
+      "requestTooLarge": "Запрос слишком большой. Сократите переписку или уберите часть вложений.",
+      "modelUnavailable": "Выбранная модель недоступна. Обновите список моделей в настройках и выберите доступную модель.",
+      "differentAccount": "Использовать другую учётную запись",
+      "forgetConfirm": "При следующем входе можно выбрать другую учётную запись или рабочее пространство ChatGPT.",
+      "callbackSharingDisabled": "Расходование лимита ChatGPT отключено",
+      "usingPlan": "Используется тариф ChatGPT",
+      "callbackConnected": "Подключение к ChatGPT установлено",
+      "callbackComplete": "Можно закрыть вкладку и вернуться в OpenMAIC.",
+      "callbackFailed": "Не удалось завершить вход в ChatGPT",
+      "callbackReturn": "Вернуться в OpenMAIC",
+      "signIn": "Продолжить с ChatGPT",
+      "signInAgain": "Войти снова",
+      "signInHint": "Используйте модели из подписки ChatGPT без ключа API.",
+      "reconnectHint": "Войдите с учётной записью ChatGPT и рабочей областью, связанными с этой регистрацией.",
+      "noticeBody": "Запросы к этим моделям расходуют лимит подписки ChatGPT. Расход можно посмотреть в настройках ChatGPT.",
+      "noticeAccept": "Понятно",
+      "waiting": "Завершите вход в новой вкладке. Эта страница обновится, когда вы закончите.",
+      "openSignIn": "Открыть страницу входа",
+      "pasteToggle": "Вставить адрес вручную",
+      "pasteHint": "После подтверждения браузер откроет страницу, которая не загрузится. Скопируйте полный адрес из адресной строки этой вкладки и вставьте его сюда.",
+      "returnAddress": "Адрес после входа",
+      "pasteSubmit": "Подключить",
+      "refreshModels": "Обновить модели",
+      "disconnectConfirm": "OpenMAIC перестанет использовать вашу подписку ChatGPT до следующего подключения.",
+      "notRevoked": "Подключение удалено здесь, но ChatGPT этого не подтвердил. Вы также можете отключить OpenMAIC в настройках ChatGPT.",
+      "sharingDisabled": "При входе использование подписки для OpenMAIC не было разрешено. Войдите снова и разрешите его.",
+      "reauthRequired": "Срок действия подключения к ChatGPT истёк. Войдите снова, чтобы продолжить.",
+      "unavailableDisabled": "Вход через ChatGPT здесь отключён.",
+      "unavailableNotPersonal": "Этот провайдер доступен только в персональных установках.",
+      "errorExpired": "Срок действия этого входа истёк, или он уже использован. Начните заново.",
+      "errorDenied": "Вход в ChatGPT был отменён.",
+      "errorAccountMismatch": "Эта регистрация связана с другой учётной записью ChatGPT. Войдите в неё или после отключения выберите «Использовать другую учётную запись» в настройках OpenMAIC.",
+      "errorInvalidCallback": "Этот адрес не относится к этому входу. Скопируйте полный адрес из вкладки, открывшейся после подтверждения.",
+      "errorFailed": "ChatGPT не удалось выполнить запрос. Повторите попытку.",
+      "unavailable": "Вход через ChatGPT недоступен в этой установке.",
+      "errorDisconnectFirst": "Сначала отключите текущую учётную запись ChatGPT."
     },
     "modelCount": "моделей",
     "modelSingular": "модель",
@@ -1405,7 +1455,7 @@
     "resetToDefaultDescription": "Восстановить список моделей по умолчанию (API-ключ и Base URL будут сохранены)",
     "cannotDeleteBuiltInModel": "Нельзя удалить встроенную модель",
     "cannotEditBuiltInModel": "Нельзя редактировать встроенную модель",
-    "noModelsAvailable": "Нет доступных моделей для тестирования",
+    "noModelsAvailable": "Нет доступных моделей",
     "providerMetadata": "Метаданные провайдера",
     "modelsManagementDescription": "Управляйте моделями и возможностями, доступными для этого провайдера.",
     "howToUse": "Как использовать",
@@ -1489,6 +1539,13 @@
     "voxcpmStopPreview": "Остановить прослушивание",
     "voxcpmPreviewVoice": "Прослушать голос",
     "voxcpmDeleteVoice": "Удалить голос",
+    "minimaxVoicesTitle": "Пользовательские голоса MiniMax",
+    "minimaxReferenceHint": "Загрузите запись разборчивой речи длительностью 10–60 секунд. Она будет преобразована в монофонический WAV с частотой 24 кГц.",
+    "minimaxActivationHint": "Первое прослушивание или озвучивание активирует новый клон голоса. MiniMax может взимать за это плату.",
+    "minimaxRemoveLocal": "Удалить из этого браузера",
+    "minimaxDeleteRemote": "Удалить из MiniMax",
+    "minimaxDeleteConfirm": "Навсегда удалить голос «{{name}}» из вашего аккаунта MiniMax? Курсы и другие приложения больше не смогут использовать этот голос.",
+    "minimaxDeleteFailed": "MiniMax не подтвердил удаление голоса.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "Загрузить",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1833,34 +1890,48 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan Setup",
-      "desc": "Pick your token plan provider and enter the key — it auto-configures every adapted modality (LLM/image/video/speech/web search/web fetch).",
       "selectPlan": "Select Provider",
+      "region": "Сайт",
+      "regionHintDomestic": "Тарифы для аккаунтов на сайте для материкового Китая.",
+      "regionHintInternational": "Тарифы для аккаунтов на международном сайте.",
       "apiKey": "API Key",
       "updateKey": "Update key",
       "modelsCount": "{{n}} models",
-      "capabilities": "Capabilities offered",
       "offeredNote": "Models offered by this plan. Pick the ones you want on the generation bar — availability depends on your plan tier, and unsupported models will error at generation time.",
+      "quotaTitle": "Лимит тарифа",
+      "quotaRemaining": "Осталось {{percent}}%",
+      "quotaCalls": "Использовано {{used}} / {{total}} вызовов",
+      "quotaUnlimited": "Без ограничений",
+      "quotaExhausted": "Исчерпан",
+      "quotaUnknown": "Остаток неизвестен",
+      "quotaResetsAt": "Сброс {{time}}",
+      "quotaResetUnknown": "Время сброса недоступно",
+      "quotaNoReset": "Оплата по факту: периода сброса нет.",
+      "deploymentUsage": "Использование развертывания",
+      "deploymentUsageNote": "Вызовы сервера во всех рабочих пространствах",
       "statusConnected": "Подключено",
       "applyModelsNote": "При подключении к этапам курса применяются рекомендуемые модели тарифа; если при этом заменится то, что этап использует сейчас (выбранная вами модель или значение сервера по умолчанию), сначала будет запрошено подтверждение.",
-      "saveKey": "Сохранить и включить",
+      "saveKey": "Подключить тариф",
       "cancelKeyUpdate": "Отменить изменение",
-      "manageAccount": "Управление аккаунтом",
       "disconnect": "Отключить",
       "disconnectTitle": "Отключить этот тариф?",
       "disconnectBody": "После отключения тариф больше не будет использоваться для новых запросов. Подписка у провайдера не отменяется.",
       "statusNotConnected": "Не подключено",
-      "balanceManagement": "Управление балансом",
-      "modelPlan": "Посмотреть план моделей",
       "planNoteEntitlement": "Возможности и цены тарифа определяет провайдер.",
       "planUnavailable": "Модель не раскрыта",
       "planNoteEditable": "Это конфигурация по умолчанию; модель каждого узла можно изменить в настройке моделей курса.",
       "capImage": "Генерация изображений",
+      "capImageShort": "Изображения",
       "capLlm": "Генерация текста",
+      "capLlmShort": "LLM-чат",
       "capTts": "Синтез речи",
+      "capTtsShort": "Речь",
       "capVideo": "Генерация видео",
+      "capVideoShort": "Видео",
       "capWebSearch": "Веб-поиск",
+      "capWebSearchShort": "Веб-поиск",
       "capWebFetch": "Загрузка веб-страниц",
+      "capWebFetchShort": "Веб-загрузка",
       "capAsr": "Распознавание речи",
       "capDocument": "Обработка документов",
       "saved": "Настройки подключения сохранены",
@@ -1869,7 +1940,66 @@
       "applyTitle": "Использовать рекомендуемую настройку тарифа?",
       "applyBody": "{{name}} рекомендует свои модели для этих этапов. Их использование заменит то, что каждый этап использует сейчас, включая значения сервера по умолчанию:",
       "applyKeep": "Оставить мою настройку",
-      "applyRecommended": "Использовать рекомендуемую настройку"
+      "applyRecommended": "Использовать рекомендуемую настройку",
+      "subtitle": "Подключите подписку, чтобы использовать её модели и сервисы.",
+      "connectedCount": "Подключены ({{n}})",
+      "availableCount": "Доступны ({{n}})",
+      "priorityOrder": "Порядок приоритета",
+      "priorityNote": "Тарифы с более высоким приоритетом обслуживают общие возможности первыми.",
+      "setUp": "Настроить",
+      "regionGlobal": "Глобальный",
+      "payAsYouGo": "Оплата по факту",
+      "keyLabel": "Ключ",
+      "priority": "Приоритет #{{n}}",
+      "connectHint": "Вставьте ключ {{name}}, чтобы настроить его возможности.",
+      "consoleLink": "Консоль {{name}}",
+      "portalLink": "Портал {{name}}",
+      "platformLink": "Платформа {{name}}",
+      "more": "Ещё",
+      "subscribeOn": "Подписка ({{site}})",
+      "connectTitle": "Подключить {{name}}",
+      "missingCapability": "Не в тарифе: {{name}}",
+      "missingCapabilityShort": "Нет: {{name}}",
+      "listSeparator": ", ",
+      "deploymentConnection": "подключение развертывания",
+      "workspaceConnection": "подключение рабочего пространства",
+      "quotaNa": "Лимит недоступен",
+      "quotaLeft": "осталось",
+      "quotaUpdatedAt": "Обновлено {{time}}",
+      "windowHours": "Окно {{n}} ч",
+      "windowWeek": "Недельное окно",
+      "windowMonth": "Этот месяц",
+      "balanceTitle": "Баланс аккаунта",
+      "balanceOf": "Баланс в {{currency}}",
+      "openPlatform": "Открыть платформу",
+      "checkBalance": "Проверить баланс",
+      "quotaUnavailableTitle": "Лимит {{name}} здесь получить нельзя",
+      "quotaUnavailableBody": "Остаток смотрите на сайте {{name}}.",
+      "capsTitle": "Возможности в OpenMAIC",
+      "capsTitlePreview": "Что даёт подключение этого тарифа",
+      "capsCount": "Активно: {{serving}} · включено {{included}} из {{total}}",
+      "capsCountPreview": "Включено {{included}} из {{total}}",
+      "capActive": "Активно",
+      "capIncluded": "Включено",
+      "capNotInTier": "Не в тарифе",
+      "capUnavailable": "Недоступно",
+      "capNotOffered": "Не предлагается",
+      "capViaPlan": "Через {{name}}",
+      "searchBy": "Поиск {{name}}",
+      "notInTierReason": "Не входит в текущий тариф {{name}}",
+      "unavailableReason": "Недоступно в этом подключении",
+      "notOfferedBy": "{{name}} не предлагает",
+      "routeDefault": "По умолчанию · {{target}}",
+      "routeOther": "Включено · Обслуживает {{target}}",
+      "routeHandledBy": "Не предлагается · Отвечает {{target}}",
+      "routeOff": "Выключено",
+      "routeUnset": "Не задано по умолчанию",
+      "routeInvalid": "Настройка по умолчанию недействительна",
+      "stageRoutes": "(+{{n}} этапов)",
+      "moreModels": "ещё {{n}}",
+      "alsoProvides": "Тот же ключ также даёт: {{list}}.",
+      "modelsRouting": "Модели и маршрутизация по умолчанию",
+      "viewStats": "Смотреть статистику"
     },
     "skills": {
       "nav": "Навыки",
@@ -1975,6 +2105,12 @@
     "mineruSelfHostFormatsNote": "Для обработки PDF и изображений на сервере MinerU требуются дополнительные пакеты mineru[pipeline] или mineru[core]. Облегчённые установки mineru-api могут обрабатывать только документы Office.",
     "modelId": "ID модели",
     "modelIdPlaceholder": "напр., gpt-4o",
+    "contextWindowTokens": "Окно контекста (токены)",
+    "contextWindowTokensPlaceholder": "напр., 1000000",
+    "contextWindowHint": "Необязательно. Применяется только к моделям, которых нет во встроенном каталоге; используется при компактации и проверке бюджета контекста. Оставьте пустым для значения по умолчанию.",
+    "contextWindowInvalid": "Введите положительное целое число токенов или оставьте поле пустым.",
+    "supportsImages": "Поддержка изображений",
+    "supportsImagesHint": "Необязательно. Применяется только к моделям вне встроенного каталога; позволяет агенту видеть изображения, например превью сцен.",
     "modelSelectedViaVoice": "Модель определяется выбором голоса",
     "modelServices": {
       "configured": "Настроено",
@@ -1993,7 +2129,9 @@
       "notConfigured": "Не настроено",
       "notConfiguredHint": "Ещё не настроено — заполните доступы, чтобы включить",
       "pending": "Требует настройки",
-      "ready": "Готово"
+      "ready": "Готово",
+      "preview": "Предварительная версия",
+      "manageUsage": "Управление использованием"
     },
     "models": "Модели",
     "more": "Ещё действия",
@@ -2008,14 +2146,14 @@
       "international": "Международный"
     },
     "providerName": "Название",
-    "providerNamePlaceholder": "напр., Мой OpenAI Proxy",
+    "providerNamePlaceholder": "напр., my-relay",
     "providers": "LLM",
     "requestUrl": "URL запроса",
     "reset": "Сброс",
     "resetConfirmDescription": "Это удалит все пользовательские модели и восстановит встроенный список. API-ключ и Base URL будут сохранены.",
     "resetToDefault": "Сбросить на стандартные",
     "saveModel": "Сохранить",
-    "searxngServerOnlyNotice": "SearXNG должен быть настроен на сервере. Установите переменную окружения SEARXNG_BASE_URL (или раздел web-search в server-providers.yml). URL экземпляра от клиента не принимаются.",
+    "searxngServerOnlyNotice": "В openmaic.yml объявите провайдера с preset: searxng и его baseUrl, затем укажите его ID в slots.webSearch.",
     "serverConfigured": "Сервер",
     "serverConfiguredNotice": "Этот провайдер управляется сервером и не редактируется здесь.",
     "startRecording": "Начать запись",
@@ -2055,10 +2193,11 @@
       "showKey": "Показать ключ",
       "hideKey": "Скрыть ключ",
       "inUse": "Используется",
-      "modelFromCatalogue": "Название, возможности и окно контекста модели берутся из встроенного каталога.",
+      "modelFromCatalogue": "Название и возможности модели берутся из встроенного каталога.",
       "modelWhenInUse": "Используется, когда этот сервис выбран в настройке моделей курса.",
       "planServer": "Настроено сервером",
       "providerIdHint": "Сохраняется как «{{id}}»",
+      "providerNameNeedsLatin": "Чтобы сохранить имя как идентификатор, в нём должна быть хотя бы одна латинская буква (a–z) или цифра.",
       "openaiCompatible": "Совместимый с OpenAI",
       "notNarration": "Этот сервис не используется для озвучки рабочего пространства.",
       "useForNarration": "Использовать для озвучки",
@@ -2218,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "Языковой модели пока нет. Настройте сервис в «Сервисах моделей» или подключите тариф в Token Plan — его модели займут ненастроенные части.",
+        "prompt": "Подключите сервис или подписку, затем выберите здесь языковую модель.",
         "open": "Открыть сервисы моделей",
         "askAdmin": "Языковая модель не настроена. Попросите администратора сервера её настроить."
       },
@@ -3081,7 +3220,8 @@
       "currentMilestone": "Текущий этап",
       "milestoneGoal": "Цель:",
       "milestoneResult": "Результат:",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "Спасибо, мы прояснили всё, что нужно для этого шага.",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3089,7 +3229,7 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
@@ -3224,6 +3364,12 @@
     },
     "recoverEnvironment": "Restore learning environment",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "title": "Поздравляем с завершением проекта!",
+      "description": "В отчёте об обучении можно посмотреть, какие решения вы приняли и что создали.",
+      "openReport": "Открыть отчёт об обучении",
+      "stay": "Остаться в рабочей области"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3360,6 +3506,7 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
@@ -3442,6 +3589,138 @@
         }
       },
       "close": "Закрыть руководство"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "Text",
+        "table": "Table",
+        "code": "Code",
+        "shape": "Shape",
+        "line": "Line",
+        "latex": "Formula",
+        "chart": "Chart",
+        "edit": "Code edit",
+        "delete": "Erase",
+        "clear": "Clear",
+        "read": "Read",
+        "point": "указал на код",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "Скорость {{speed}}x, нажмите для смены",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "Ваш диалог",
+        "body": "Здесь можно прочитать объяснения, вопросы и отзывы наставника, а также предыдущие сообщения."
+      },
+      "learningPath": {
+        "title": "Ход обучения",
+        "body": "Здесь указаны текущая веха и шаг. Откройте маршрут обучения, чтобы увидеть этапы проекта."
+      },
+      "reply": {
+        "title": "Ответ наставнику",
+        "body": "Когда придёт ваша очередь, введите и отправьте ответ здесь."
+      },
+      "collapsePane": {
+        "title": "Вернуться к аватару",
+        "body": "Сверните панель, чтобы вернуться к аватару и облачку диалога. Рядом с аватаром можно изменить скорость чтения или выключить звук."
+      },
+      "replay": {
+        "title": "Посмотреть подсказки ещё раз",
+        "body": "Здесь можно снова открыть руководство и освежить в памяти эти шаги."
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "Planning",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "Coding",
+        "line": "When you approve the plan I write the code, and tell you about every change."
+      },
+      "mentor": {
+        "part": "Testing and looking back",
+        "line": "At the end we test it together and look back at what you really learned."
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "Настройки звука",
+    "playSound": "Воспроизводить звук",
+    "materials": "Материалы",
+    "classroom": "Урок",
+    "directory": "Содержание",
+    "lecture": "Заметки",
+    "volume": "Громкость",
+    "mute": "Без звука",
+    "roundtable": "Участники",
+    "captions": "Субтитры",
+    "controls": "Управление воспроизведением",
+    "send": "Отправить",
+    "join": "Присоединиться",
+    "skip": "Пропустить",
+    "play": "Воспроизвести",
+    "pause": "Пауза",
+    "pblDesktop": "Предпросмотр на телефоне недоступен. Откройте проект на компьютере, чтобы попробовать.",
+    "chat": "Чат",
+    "askTeacher": "Спросите преподавателя…",
+    "viewInNotes": "Посмотреть в заметках",
+    "viewInChat": "Посмотреть в чате",
+    "fullSpeech": "Полное сообщение",
+    "me": "Я",
+    "listening": "Слушаю",
+    "whiteboardTitle": "Доска занятия"
   }
 }

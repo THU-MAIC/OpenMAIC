@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, Fragment, type ReactNode } from 'react';
+import { act, createElement, createRef, Fragment, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -32,8 +32,13 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
 
 vi.mock('@/lib/contexts/scene-context', () => ({
   useSceneSelector: () => ({
-    fontColor: '#333333',
-    fontName: 'Microsoft YaHei',
+    slideId: 'slide-1',
+    theme: {
+      backgroundColor: '#ffffff',
+      themeColors: ['#5b9bd5'],
+      fontColor: '#333333',
+      fontName: 'Microsoft YaHei',
+    },
   }),
   useSceneData: () => ({
     sceneId: 'scene-1',
@@ -46,9 +51,10 @@ vi.mock('shiki', () => ({
   createHighlighter: () => new Promise(() => {}),
 }));
 
-import { WhiteboardCanvas } from '@/components/whiteboard/whiteboard-canvas';
-import { BaseCodeElement } from '@/components/slide-renderer/components/element/CodeElement/BaseCodeElement';
-import { ScreenElement } from '@/components/slide-renderer/Editor/ScreenElement';
+import {
+  WhiteboardCanvas,
+  type WhiteboardCanvasHandle,
+} from '@/components/whiteboard/whiteboard-canvas';
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -165,11 +171,15 @@ describe('WhiteboardCanvas selection and interaction contract', () => {
     expect(codeSelectableWrapper).not.toBeNull();
     expect(codeSelectableWrapper?.classList.contains('cursor-text')).toBe(true);
 
-    const codeBody = codeDom?.querySelector('.select-text');
+    // The code body itself allows selection instead of drag-scrolling
+    const codeBody = codeDom?.querySelector<HTMLElement>('.slide-renderer-code-body');
     expect(codeBody).not.toBeNull();
+    expect(codeBody?.style.userSelect).toBe('text');
     // Line numbers in code must remain non-selectable
-    const lineNum = codeDom?.querySelector('.select-none');
-    expect(lineNum).not.toBeNull();
+    const lineNum = [...(codeDom?.querySelectorAll<HTMLElement>('span') ?? [])].find(
+      (span) => span.textContent === '1',
+    );
+    expect(lineNum?.style.userSelect).toBe('none');
 
     // Shape and Image element wrappers are NOT selectable (inherit select-none from viewport)
     const shapeDom = container.querySelector(`[data-maic-element-id="${shapeElement.id}"]`);
@@ -181,6 +191,18 @@ describe('WhiteboardCanvas selection and interaction contract', () => {
     expect(imageDom).not.toBeNull();
     const imageSelectableWrapper = imageDom?.closest('.select-text');
     expect(imageSelectableWrapper).toBeNull();
+
+    // Elements keep the screen-element DOM ids, and the renderer lets only
+    // selectable elements take the pointer themselves.
+    for (const element of whiteboard.elements) {
+      expect(container.querySelector(`#screen-element-${element.id}`)).not.toBeNull();
+    }
+    const hitTarget = (dom: Element | null | undefined) =>
+      dom?.querySelector<HTMLElement>('.slide-element-hit-target')?.style.pointerEvents;
+    expect(hitTarget(textDom)).toBe('auto');
+    expect(hitTarget(codeDom)).toBe('auto');
+    expect(hitTarget(shapeDom)).toBe('');
+    expect(hitTarget(imageDom)).toBe('');
 
     await act(async () => root.unmount());
   });
@@ -260,179 +282,6 @@ describe('WhiteboardCanvas selection and interaction contract', () => {
       shapeDom!.dispatchEvent(shapeDblClick);
     });
     expect(shapeDblClick.defaultPrevented).toBe(true);
-
-    await act(async () => root.unmount());
-  });
-
-  it('preserves non-whiteboard drag-to-scroll and userSelect none for slide callers', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    const setPointerCaptureSpy = vi.fn();
-    const releasePointerCaptureSpy = vi.fn();
-    HTMLElement.prototype.setPointerCapture = setPointerCaptureSpy;
-    HTMLElement.prototype.releasePointerCapture = releasePointerCaptureSpy;
-    HTMLElement.prototype.hasPointerCapture = vi.fn(() => true);
-
-    await act(async () => {
-      // Default / slide playback caller (without selectable prop)
-      root.render(
-        createElement(BaseCodeElement, {
-          elementInfo: codeElement,
-        }),
-      );
-    });
-
-    const codeWrapper = container.querySelector('.base-element-code');
-    expect(codeWrapper).not.toBeNull();
-
-    // Code body must NOT have select-text or cursor-text
-    const codeBody = codeWrapper?.querySelector('.overflow-auto') as HTMLElement;
-    expect(codeBody).not.toBeNull();
-    expect(codeBody.classList.contains('select-text')).toBe(false);
-    expect(codeBody.classList.contains('cursor-text')).toBe(false);
-
-    // Code body must have userSelect: none and touchAction: none
-    expect(codeBody.style.userSelect).toBe('none');
-    expect(codeBody.style.touchAction).toBe('none');
-    expect(codeBody.style.cursor).toBe('grab');
-
-    // Trigger drag-to-scroll interaction
-    codeBody.scrollLeft = 0;
-    codeBody.scrollTop = 0;
-
-    const pointerDownEvent = new PointerEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-      clientX: 100,
-      clientY: 100,
-      pointerId: 42,
-    });
-    await act(async () => {
-      codeBody.dispatchEvent(pointerDownEvent);
-    });
-
-    expect(setPointerCaptureSpy).toHaveBeenCalledWith(42);
-    expect(codeBody.style.cursor).toBe('grabbing');
-
-    // Pointer move updates scroll position
-    const pointerMoveEvent = new PointerEvent('pointermove', {
-      bubbles: true,
-      cancelable: true,
-      clientX: 80,
-      clientY: 70,
-      pointerId: 42,
-    });
-    await act(async () => {
-      codeBody.dispatchEvent(pointerMoveEvent);
-    });
-
-    // scrollLeft was 0 - (80 - 100) = 20
-    expect(codeBody.scrollLeft).toBe(20);
-    // scrollTop was 0 - (70 - 100) = 30
-    expect(codeBody.scrollTop).toBe(30);
-
-    // Pointer up ends drag
-    const pointerUpEvent = new PointerEvent('pointerup', {
-      bubbles: true,
-      cancelable: true,
-      clientX: 80,
-      clientY: 70,
-      pointerId: 42,
-    });
-    await act(async () => {
-      codeBody.dispatchEvent(pointerUpEvent);
-    });
-
-    expect(releasePointerCaptureSpy).toHaveBeenCalledWith(42);
-    expect(codeBody.style.cursor).toBe('grab');
-
-    await act(async () => root.unmount());
-  });
-
-  it('disables drag-to-scroll and enables text selection when selectable is passed', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    const setPointerCaptureSpy = vi.fn();
-    HTMLElement.prototype.setPointerCapture = setPointerCaptureSpy;
-
-    await act(async () => {
-      // Whiteboard caller (with selectable = true)
-      root.render(
-        createElement(BaseCodeElement, {
-          elementInfo: codeElement,
-          selectable: true,
-        }),
-      );
-    });
-
-    const codeWrapper = container.querySelector('.base-element-code');
-    const codeBody = codeWrapper?.querySelector('.overflow-auto') as HTMLElement;
-    expect(codeBody).not.toBeNull();
-
-    // Has selectable classes
-    expect(codeBody.classList.contains('select-text')).toBe(true);
-    expect(codeBody.classList.contains('cursor-text')).toBe(true);
-
-    // Does not have userSelect: none or touchAction: none
-    expect(codeBody.style.userSelect).not.toBe('none');
-    expect(codeBody.style.touchAction).not.toBe('none');
-    expect(codeBody.style.cursor).not.toBe('grab');
-
-    // Pointer down should NOT start drag or capture pointer
-    const pointerDownEvent = new PointerEvent('pointerdown', {
-      bubbles: true,
-      cancelable: true,
-      button: 0,
-      clientX: 100,
-      clientY: 100,
-      pointerId: 42,
-    });
-    await act(async () => {
-      codeBody.dispatchEvent(pointerDownEvent);
-    });
-
-    expect(setPointerCaptureSpy).not.toHaveBeenCalled();
-    expect(codeBody.style.cursor).not.toBe('grabbing');
-
-    await act(async () => root.unmount());
-  });
-
-  it('ScreenElement passes selectable prop to element components when requested', async () => {
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    const root = createRoot(container);
-
-    // 1. Without selectable
-    await act(async () => {
-      root.render(
-        createElement(ScreenElement, {
-          elementInfo: codeElement,
-          elementIndex: 1,
-        }),
-      );
-    });
-    let codeBody = container.querySelector('.base-element-code .overflow-auto') as HTMLElement;
-    expect(codeBody.classList.contains('select-text')).toBe(false);
-    expect(codeBody.style.userSelect).toBe('none');
-
-    // 2. With selectable
-    await act(async () => {
-      root.render(
-        createElement(ScreenElement, {
-          elementInfo: codeElement,
-          elementIndex: 1,
-          selectable: true,
-        }),
-      );
-    });
-    codeBody = container.querySelector('.base-element-code .overflow-auto') as HTMLElement;
-    expect(codeBody.classList.contains('select-text')).toBe(true);
-    expect(codeBody.style.userSelect).not.toBe('none');
 
     await act(async () => root.unmount());
   });
@@ -663,4 +512,78 @@ describe('WhiteboardCanvas selection and interaction contract', () => {
 
     await act(async () => root.unmount());
   });
+
+  it.each(['buttons', 'pinch', 'resize'] as const)(
+    'keeps the board within pan bounds after a %s change',
+    async (method) => {
+      const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+      const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(400);
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      const board = createRef<WhiteboardCanvasHandle>();
+      let resize: ResizeObserverCallback | undefined;
+      globalThis.ResizeObserver = class extends FakeResizeObserver {
+        constructor(callback: ResizeObserverCallback) {
+          super();
+          resize = callback;
+        }
+      } as unknown as typeof ResizeObserver;
+      try {
+        await act(async () =>
+          root.render(createElement(WhiteboardCanvas, { ref: board, whiteboard })),
+        );
+        await act(async () => board.current!.setZoom(0.2));
+        const viewport = container.querySelector<HTMLElement>('.select-none')!;
+        const pointer = async (type: string, pointerId: number, x: number, y: number) => {
+          await act(async () =>
+            viewport.dispatchEvent(
+              new PointerEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                button: 0,
+                pointerId,
+                clientX: x,
+                clientY: y,
+              }),
+            ),
+          );
+        };
+        await pointer('pointerdown', 1, 0, 0);
+        await pointer('pointermove', 1, 300, 240);
+        await pointer('pointerup', 1, 300, 240);
+        if (method === 'buttons') {
+          await act(async () => board.current!.setZoom(1));
+        } else if (method === 'resize') {
+          await act(async () =>
+            resize!(
+              [{ contentRect: { width: 900, height: 200 } } as ResizeObserverEntry],
+              {} as ResizeObserver,
+            ),
+          );
+        } else {
+          await pointer('pointerdown', 2, 0, 0);
+          await pointer('pointerdown', 3, 100, 0);
+          await pointer('pointermove', 3, 500, 0);
+        }
+        const sheet = viewport.querySelector<HTMLElement>(':scope > .absolute')!;
+        const transform = sheet.style.transform.match(
+          /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/,
+        )!;
+        expect(transform).not.toBeNull();
+        const [x, y, scale] = transform.slice(1).map(Number);
+        expect(scale).toBeCloseTo(method === 'resize' ? (200 / 562.5) * 0.2 : 0.6);
+        expect(x).toBeLessThanOrEqual(method === 'resize' ? 900.0001 : 600.0001);
+        expect(y).toBeLessThanOrEqual(method === 'resize' ? 200.0001 : 400.0001);
+        expect(x + 1000 * scale).toBeGreaterThanOrEqual(0);
+        expect(y + 562.5 * scale).toBeGreaterThanOrEqual(0);
+      } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        width.mockRestore();
+        height.mockRestore();
+        globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+      }
+    },
+  );
 });

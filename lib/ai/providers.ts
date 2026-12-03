@@ -51,6 +51,7 @@ import type {
 } from '@/lib/types/provider';
 import { applyModelMetadata, getCatalogThinkingCapability } from './model-metadata';
 import { findModelById, getCatalogAliasModelId } from './model-aliases';
+import { CHATGPT_USAGE_SETTINGS_URL } from '@/lib/chatgpt-plan/shared';
 import {
   getDefaultThinkingConfig,
   getThinkingMode,
@@ -71,7 +72,12 @@ const log = createLogger('AIProviders');
 export type { ProviderId, ProviderConfig, ModelInfo, ModelConfig };
 
 /** Provider IDs whose logos are monochrome-dark and need `dark:invert` in dark mode */
-export const MONO_LOGO_PROVIDERS: ReadonlySet<string> = new Set(['openai', 'openrouter', 'ollama']);
+export const MONO_LOGO_PROVIDERS: ReadonlySet<string> = new Set([
+  'openai',
+  'openrouter',
+  'ollama',
+  'chatgpt-plan',
+]);
 
 /**
  * Provider registry
@@ -214,6 +220,21 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         },
       },
     ],
+  },
+
+  // ChatGPT plan usage (preview): the server signs in with ChatGPT and sends
+  // Responses API requests on the user's plan. Its models come from the
+  // signed-in account (lib/server/chatgpt-plan), so the catalogue lists none.
+  'chatgpt-plan': {
+    id: 'chatgpt-plan',
+    name: 'ChatGPT plan',
+    type: 'openai',
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    requiresApiKey: false,
+    serverAdapter: { usageUrl: CHATGPT_USAGE_SETTINGS_URL },
+    replaysReasoning: true,
+    icon: '/logos/openai.svg',
+    models: [],
   },
 
   azure: {
@@ -667,6 +688,14 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     requiresApiKey: true,
     icon: '/logos/glm.svg',
     models: [
+      // GLM-5.4 uses the same always-on thinking controls as GLM-5.3.
+      {
+        id: 'glm-5.4',
+        name: 'GLM-5.4',
+        contextWindow: 1000000,
+        outputWindow: 128000,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
       // GLM-5.3 Series - Flagship; thinking cannot be disabled, only scaled
       // via reasoning_effort low/high/max (the API rejects "disabled").
       {
@@ -1068,6 +1097,13 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     requiresApiKey: true,
     icon: '/logos/minimax.svg',
     models: [
+      {
+        id: 'MiniMax-M3.1-Flash',
+        name: 'MiniMax M3.1 Flash',
+        contextWindow: 1000000,
+        outputWindow: 524288,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
       {
         id: 'MiniMax-M3',
         name: 'MiniMax M3',
@@ -1640,6 +1676,7 @@ export interface ModelWithInfo {
  * two cannot drift apart again.
  */
 export function preservesReasoning(providerId: string, modelId: string): boolean {
+  if (PROVIDERS[providerId as ProviderId]?.replaysReasoning) return true;
   if (providerId === 'kimi' && modelId === 'kimi-k3') return true;
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }
@@ -2344,6 +2381,12 @@ export function getModel(config: ModelConfig): ModelWithInfo {
   const provider = getProviderConfig(config.providerId);
   const requiresApiKey = config.requiresApiKey ?? provider?.requiresApiKey ?? true;
 
+  if (provider?.serverAdapter) {
+    throw new Error(
+      `${config.providerId} models are built on the server from its signed-in account, not from a key.`,
+    );
+  }
+
   if (provider && providerType && providerType !== provider.type) {
     throw new Error(
       `Provider type mismatch for ${config.providerId}: expected ${provider.type}, received ${providerType}.`,
@@ -2592,7 +2635,9 @@ export function getModel(config: ModelConfig): ModelWithInfo {
           }
 
           if (isStreamingRequest) {
-            return response;
+            // wrapResponseWithReasoning took over response.body; returning the
+            // original response would hand the SDK a locked stream.
+            return normalizedReasoningResponse;
           }
 
           try {
@@ -2663,6 +2708,7 @@ export function getModel(config: ModelConfig): ModelWithInfo {
           if (
             capability?.requestAdapter === 'anthropic' &&
             capability.control !== 'none' &&
+            capability.toggleable !== false &&
             getThinkingMode(thinking) === 'disabled' &&
             init?.body &&
             typeof init.body === 'string'

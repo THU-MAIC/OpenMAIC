@@ -23,8 +23,8 @@ vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
   requestWorkspaceId: async () => 'user:alice',
 }));
-vi.mock('@/lib/media/image-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/image-providers')>()),
+vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/image-registry')>()),
   testImageConnectivity: mocks.testImageConnectivity,
 }));
 vi.mock('@/lib/ai/llm', () => ({ callLLM: mocks.callLLM }));

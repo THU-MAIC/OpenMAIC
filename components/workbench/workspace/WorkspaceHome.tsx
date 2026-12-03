@@ -139,8 +139,10 @@ export function WorkspaceHome({
 
           {/* Beat two: the composer, the one object on this page with real
               craft spent on it. It gets the larger gap of the two, because the
-              gap is what says which of them the page is actually about. */}
-          <div className="ws-home-composer ws-enter ws-d2 mt-8">
+              gap is what says which of them the page is actually about. It
+              also leaves room for a failed attachment's popover, which rises
+              about 34px above the composer, to clear the tagline. */}
+          <div className="ws-home-composer ws-enter ws-d2 mt-11">
             <ProLaunchPanel
               autoFocus
               focusSignal={composerReset}

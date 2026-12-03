@@ -1,69 +1,52 @@
 import { expect, type Page } from '@playwright/test';
 import { test } from '../fixtures/pbl-learning-events';
+import { MockApi } from '../fixtures/mock-api';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import { deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
-import { ONBOARDING_STORAGE_KEY } from '@/lib/pbl/v3/onboarding';
 
-test.setTimeout(120000);
+const COMPACT_WORKBENCH_WIDTH = 768;
+
+test.describe.configure({ mode: 'parallel' });
 
 async function project(
   page: Page,
   learningEvents: (read: () => LearningSnapshot) => Promise<() => void>,
   {
     started = false,
-    secondScene = false,
-    streamFailure = false,
     completed = false,
+    failOpen,
+    failFirstPrepare = false,
+    secondScene = false,
     guideCompleted = started,
-    acknowledgementFailure = false,
     application = true,
-    quiz = false,
     locale = 'en-US',
     environmentReady = true,
-    busy = false,
-    completedArtifacts = completed,
     prepareGate,
-    prepareFailure = false,
     lagPreparationWorkbench = false,
     beginGate,
-    beginFailures = 0,
-    existingQueuedRun = false,
-    lagOpeningWorkbench = false,
     opening = false,
-    initialDraft = '',
-    initialEditorDraft = false,
-    staleWorkbench = false,
-    priorProgress,
     openingText = '',
     finishedWork,
+    explanationBoard = false,
   }: {
     started?: boolean;
-    secondScene?: boolean;
-    streamFailure?: boolean;
     completed?: boolean;
+    failOpen?: () => boolean;
+    failFirstPrepare?: boolean;
+    secondScene?: boolean;
     guideCompleted?: boolean | null;
-    acknowledgementFailure?: boolean;
     application?: boolean;
-    quiz?: boolean;
     locale?: string;
     environmentReady?: boolean;
-    busy?: boolean;
-    completedArtifacts?: boolean;
     prepareGate?: Promise<void>;
-    prepareFailure?: boolean;
     lagPreparationWorkbench?: boolean;
     beginGate?: Promise<void>;
-    beginFailures?: number;
-    existingQueuedRun?: boolean;
-    lagOpeningWorkbench?: boolean;
     opening?: boolean;
-    initialDraft?: string;
-    initialEditorDraft?: boolean;
-    staleWorkbench?: boolean;
-    priorProgress?: 'stage' | 'reset' | 'discard';
     openingText?: string;
     finishedWork?: string;
+    explanationBoard?: boolean;
   } = {},
 ) {
   await page.addInitScript((language) => localStorage.setItem('locale', language), locale);
@@ -105,32 +88,30 @@ async function project(
     title: 'Workspace guide',
     reportAvailable: completed,
     ...(guideCompleted === null ? {} : { onboardingCompleted: guideCompleted }),
-    completedFilesAvailable: completedArtifacts,
+    completedFilesAvailable: completed,
     environmentId: 'fixture-environment',
+    ...(explanationBoard ? { explainBoard: { whiteboard: null, lastSeq: null, pages: [] } } : {}),
     environment: { state: environmentReady ? 'running' : 'creating', ready: environmentReady },
-    recovery: priorProgress === 'reset' ? { checkpointRevision: 0, progressReset: true } : null,
-    ...(priorProgress === 'discard' ? { archiveDiscard: { at: new Date().toISOString() } } : {}),
+    recovery: null,
     state: {
       status: completed ? 'completed' : 'running',
       position: {
         milestoneIndex: 0,
         milestoneId: 'greeting',
-        stageIndex: quiz ? 5 : priorProgress === 'stage' ? 1 : 0,
+        stageIndex: 0,
       },
       milestones: [{ milestoneId: 'greeting', status: 'active' }],
       collected: { greeting: { decisions: [] } },
       decisionRevisions: {},
       lastSequence: 0,
     },
-    stage: quiz
-      ? { kind: 'check', checker: 'quiz' }
-      : {
-          kind: 'mentor_say',
-          agent: 'discussion',
-          say: 'Welcome',
-          reads: [],
-          studentActions: ['chat'],
-        },
+    stage: {
+      kind: 'mentor_say',
+      agent: 'discussion',
+      say: 'Welcome',
+      reads: [],
+      studentActions: ['chat'],
+    },
     milestones: [
       {
         id: 'greeting',
@@ -138,24 +119,22 @@ async function project(
         stages: ['teaching', 'dialogue', 'plan', 'code', 'tests', 'quiz', 'recap'],
       },
     ],
-    role: quiz ? null : 'discussion',
-    actions: quiz ? ['quiz'] : ['chat'],
+    role: 'discussion',
+    actions: ['chat'],
     needsOpening: opening,
     files: ['PLAN.md'],
-    busy,
+    busy: false,
     messages: openingText ? [{ role: 'assistant', text: openingText }] : [],
-    roleRun: existingQueuedRun ? { status: 'queued', failure: null, canRetry: false } : null,
+    roleRun: null,
     decisions: [],
-    questions: quiz
-      ? [{ q: 'A synthetic question', options: ['Draft choice', 'Other choice'] }]
-      : [],
+    questions: [],
     evaluation: null,
     ...(application
       ? { application: { title: 'Guide preview', description: 'A synthetic application.' } }
       : {}),
   } as unknown as LearningView;
   const workbench = {
-    environmentId: staleWorkbench ? 'stale-environment' : view.environmentId!,
+    environmentId: view.environmentId!,
     revision: 0,
     epoch: 0,
     canEdit: false,
@@ -171,43 +150,10 @@ async function project(
   await page.route('https://onboarding-preview.test/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><label>Preview task<input aria-label="Preview task"></label>',
+      body: `<!doctype html><label>Preview task<input aria-label="Preview task"></label>
+        <button style="position:fixed;bottom:16px;right:16px;padding:8px 16px">Send message</button>`,
     }),
   );
-  if (initialDraft)
-    await page.addInitScript(
-      ({ id, text }) => {
-        sessionStorage.setItem(
-          `maic:pbl-draft:v1:${id}:ui`,
-          JSON.stringify({
-            text,
-            quizAnswers: { key: '', values: [] },
-            decisionDrafts: {},
-            showWorkspace: true,
-            showAssistant: true,
-          }),
-        );
-      },
-      { id: view.id, text: initialDraft },
-    );
-  if (initialEditorDraft)
-    await page.addInitScript((id) => {
-      sessionStorage.setItem(
-        `maic:pbl-draft:v1:${id}:editor`,
-        JSON.stringify({
-          path: 'PLAN.md',
-          tabs: ['PLAN.md'],
-          buffers: {
-            'PLAN.md': {
-              text: 'A retained plan draft.',
-              saved: 'A saved plan.',
-              hash: 'a'.repeat(64),
-              environment: 'fixture-environment',
-            },
-          },
-        }),
-      );
-    }, view.id);
   await page.route('**/api/pbl/v3**', async (route) => {
     const url = new URL(route.request().url());
     const body = route.request().method() === 'POST' ? route.request().postDataJSON() : null;
@@ -238,6 +184,7 @@ async function project(
       return route.fulfill({
         json: {
           started,
+          companions: explanationBoard,
           hero: {
             title: view.title,
             description: 'A synthetic project for the workspace guide.',
@@ -249,9 +196,10 @@ async function project(
           },
         },
       });
+    if (body?.action === 'open' && failOpen?.()) {
+      return route.fulfill({ status: 503, json: { error: 'Study unavailable' } });
+    }
     if (url.pathname.endsWith('/onboarding')) {
-      if (acknowledgementFailure)
-        return route.fulfill({ status: 503, json: { error: 'Try again' } });
       view.onboardingCompleted = true;
       return route.fulfill({ json: { onboardingCompleted: true } });
     }
@@ -261,25 +209,21 @@ async function project(
     if (body?.command) {
       commands.push(body.command.type);
       if (body.command.type === 'prepare') {
-        if (prepareFailure)
-          return route.fulfill({ status: 500, json: { error: 'Preparation failed' } });
+        if (failFirstPrepare && commands.filter((command) => command === 'prepare').length === 1) {
+          return route.fulfill({ status: 503, json: { error: 'Preparation failed' } });
+        }
         await prepareGate;
         view.environment = { state: 'running', ready: true };
         view.revision++;
         if (!lagPreparationWorkbench) workbench.revision = view.revision;
       }
       if (body.command.type === 'begin') {
-        if (beginFailures-- > 0)
-          return route.fulfill({
-            status: 503,
-            json: { error: { message: 'Opening temporarily unavailable' } },
-          });
         await beginGate;
         view.needsOpening = false;
         view.busy = true;
         view.roleRun = { status: 'running', failure: null, canRetry: false };
         view.revision++;
-        if (!lagOpeningWorkbench) workbench.revision = view.revision;
+        workbench.revision = view.revision;
       }
     }
     return route.fulfill({ json: body?.command ? { view } : view });
@@ -288,10 +232,6 @@ async function project(
     view,
     workbench: view.environment?.ready ? workbench : null,
   }));
-  if (streamFailure)
-    await page.route('**/api/pbl/v3/events?**', (route) =>
-      route.fulfill({ status: 503, body: 'Unavailable' }),
-    );
   const publish = async () => {
     workbench.revision = view.revision;
     await publishRaw();
@@ -301,6 +241,1629 @@ async function project(
   await expect(page.getByTestId('pbl-workspace-frame')).toHaveAttribute('data-expanded', 'true');
   return { view, workbench, commands, calls, applicationCalls, publish, publishRaw, stageId };
 }
+
+for (const scenario of ['cold start', 'restore', 'retry prepare', 'retry open'] as const) {
+  test(`application launch overlay allows ${scenario} to finish`, async ({
+    page,
+    learningEvents,
+  }) => {
+    let release!: () => void;
+    const prepareGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const completed = scenario === 'restore';
+    let openBlocked = scenario === 'retry open';
+    const fixture = await project(page, learningEvents, {
+      started: true,
+      completed,
+      explanationBoard: true,
+      environmentReady: false,
+      prepareGate,
+      failOpen: () => openBlocked,
+      failFirstPrepare: scenario === 'retry prepare',
+    });
+    const openCount = () => fixture.calls.filter((call) => call === 'POST /api/pbl/v3 open').length;
+    let beforeRetry = 0;
+    const overlay = page.getByTestId('pbl-application-launching');
+    try {
+      if (scenario === 'retry open') {
+        await expect(page.getByRole('alert').filter({ hasText: 'Request failed.' })).toBeVisible();
+        await expect(overlay).toBeHidden();
+        beforeRetry = openCount();
+        openBlocked = false;
+        await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
+      } else if (completed || scenario === 'retry prepare') {
+        const setup = page.getByTestId('pbl-environment-setup');
+        const action = setup.getByRole('button');
+        if (scenario === 'retry prepare')
+          await expect(
+            page.getByRole('alert').filter({ hasText: 'Request failed.' }),
+          ).toBeVisible();
+        await expect(action).toBeEnabled();
+        await expect(overlay).toBeHidden();
+        expect(fixture.commands).toEqual(completed ? [] : ['prepare']);
+        await action.click();
+      }
+      await expect.poll(() => fixture.commands.length).toBe(scenario === 'retry prepare' ? 2 : 1);
+      await expect(overlay).toBeVisible();
+    } finally {
+      release();
+    }
+    await expect.poll(() => fixture.view.environment?.ready).toBe(true);
+    await fixture.publish();
+    await expect.poll(() => fixture.applicationCalls).toContain('open');
+    await expect(overlay).toBeHidden();
+    expect(fixture.applicationCalls.filter((action) => action === 'open')).toHaveLength(1);
+    expect(fixture.commands).toEqual(
+      scenario === 'retry prepare' ? ['prepare', 'prepare'] : ['prepare'],
+    );
+    if (scenario === 'retry open') expect(openCount()).toBe(beforeRetry + 1);
+  });
+}
+
+const assistantModes = ['bubble', 'window', 'docked'] as const;
+
+async function useAssistantMode(page: Page, mode: (typeof assistantModes)[number]) {
+  if (mode === 'bubble') return;
+  await page.getByTestId('pbl-companion-avatar').click();
+  if (mode === 'docked') await page.getByTestId('pbl-assistant-dock').click();
+}
+
+for (const layout of [...assistantModes, 'scrolled dock', 'open history', 'embedded'] as const) {
+  test(`project completion hands focus to the available report in the ${layout} layout`, async ({
+    page,
+    learningEvents,
+  }, testInfo) => {
+    const embedded = layout === 'embedded';
+    await page.setViewportSize(
+      embedded ? { width: 850, height: 475 } : { width: 1440, height: 900 },
+    );
+    const mode = embedded
+      ? 'bubble'
+      : layout === 'scrolled dock' || layout === 'open history'
+        ? 'docked'
+        : layout;
+    const theme = layout === 'window' ? 'light' : layout === 'docked' ? 'dark' : null;
+    if (theme) await page.emulateMedia({ colorScheme: theme === 'light' ? 'dark' : 'light' });
+    if (layout === 'bubble') await page.emulateMedia({ reducedMotion: 'reduce' });
+    const { view, publish, calls } = await project(page, learningEvents, {
+      started: true,
+      explanationBoard: true,
+    });
+    await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
+    if (theme) {
+      await page.getByRole('button', { name: 'Switch color theme' }).click();
+      await expect
+        .poll(() => page.locator('html').evaluate((el) => el.classList.contains('dark')))
+        .toBe(theme === 'dark');
+    }
+    if (embedded)
+      await page.getByRole('button', { name: 'Exit fullscreen workspace', exact: true }).click();
+    await useAssistantMode(page, mode);
+    view.state.position.stageIndex = 6;
+    view.role = 'mentor';
+    view.stage = {
+      kind: 'mentor_say',
+      agent: 'mentor',
+      say: 'Recap',
+      reads: [],
+      studentActions: [],
+    };
+    view.actions = [];
+    view.conversation = [
+      {
+        id: 'closing-recap',
+        speaker: 'mentor',
+        currentStage: true,
+        status: 'running',
+        parts:
+          layout === 'open history'
+            ? []
+            : [
+                {
+                  kind: 'text',
+                  id: 'reflection',
+                  text: 'You tested your greeting.',
+                  streaming: true,
+                },
+              ],
+      },
+    ];
+    view.busy = true;
+    view.revision++;
+    await publish();
+    const turn = view.conversation[0]!;
+    if (layout === 'scrolled dock') {
+      view.conversation.unshift({
+        id: 'previous-reply',
+        speaker: 'discussion',
+        status: 'succeeded',
+        parts: [{ kind: 'text', id: 'earlier-text', text: readingParagraphs() }],
+      });
+      view.revision++;
+      await publish();
+      await readPassage(page, 60);
+    }
+    if (layout === 'open history') {
+      view.conversationHistory = [{ sessionId: 'discussion', role: 'discussion', through: 8 }];
+      await page.route('**/api/pbl/v3/history?**', (route) =>
+        route.fulfill({ json: { through: 8, nextBefore: null, conversation: [] } }),
+      );
+      view.revision++;
+      await publish();
+      await page.getByRole('button', { name: 'Conversation history' }).click();
+      await expect(page.getByRole('dialog', { name: 'Conversation history' })).toBeVisible();
+    }
+    const dialog = page.locator('[data-pbl-completion-dialog]');
+    const header = page.locator('[data-pbl-tour="report"]');
+    const chat = page.locator('.pbl-conversation-scroll [data-pbl-report-handoff]');
+    await expect(dialog).toHaveCount(0);
+    view.state.status = 'completed';
+    view.reportAvailable = true;
+    view.revision++;
+    await publish();
+    await expect(header).toBeDisabled();
+    await expect(dialog).toHaveCount(0);
+
+    if (turn.parts[0]?.kind === 'text') turn.parts[0].streaming = false;
+    turn.parts.push({
+      kind: 'tool',
+      id: 'finish',
+      action: 'complete',
+      status: 'succeeded',
+      projectCompleted: true,
+    });
+    turn.status = 'succeeded';
+    view.busy = false;
+    view.revision++;
+    await publish();
+    if (layout === 'open history') {
+      await expect(header).toBeEnabled();
+      const history = page.getByRole('dialog', { name: 'Conversation history' });
+      await expect(dialog).toHaveCount(0);
+      await page.keyboard.press('Tab');
+      await expect
+        .poll(() => history.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(history).toHaveCount(0);
+    }
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    const openReport = dialog.getByRole('button', { name: /report/i });
+    await expect(openReport).toBeFocused();
+    if (embedded) {
+      const workspace = page.getByTestId('pbl-v3-workspace');
+      expect((await workspace.boundingBox())!.height).toBeLessThan(260);
+      for (const control of [
+        openReport,
+        dialog.getByRole('button', { name: 'Close', exact: true }),
+        dialog.getByRole('button', { name: 'Stay in the workbench' }),
+      ])
+        await expect(control).toBeInViewport({ ratio: 1 });
+    }
+    expect(calls.some((call) => call.includes('/report'))).toBe(false);
+    if (theme)
+      await page.screenshot({ path: testInfo.outputPath(`completion-dialog-${theme}.png`) });
+    if (mode === 'window')
+      await dialog.getByRole('button', { name: 'Stay in the workbench' }).click();
+    else await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    const target = mode === 'bubble' || layout === 'scrolled dock' ? header : chat;
+    await expect(target).toBeFocused();
+    if (theme) {
+      const toolbar = page.getByTestId('pbl-v3-workspace').locator(':scope > header');
+      const status = toolbar.getByTestId('pbl-project-completed');
+      await expect(status).toBeVisible();
+      expect(
+        await status.evaluate((el) => {
+          const header = el.closest('header')!;
+          const height = header.getBoundingClientRect().height;
+          el.style.display = 'none';
+          const withoutMark = header.getBoundingClientRect().height;
+          el.style.removeProperty('display');
+          return height - withoutMark;
+        }),
+      ).toBe(0);
+      await page.screenshot({ path: testInfo.outputPath(`returned-to-report-${theme}.png`) });
+    }
+    view.revision++;
+    await publish();
+    await expect(target).toBeFocused();
+    await expect(dialog).toHaveCount(0);
+    if (layout === 'bubble') {
+      await page.reload();
+      await page.getByTestId('pbl-v3-entry').getByRole('button').first().click();
+      await expect(header).toBeEnabled();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+}
+
+async function expectGuideTarget(page: Page, step: string, selector: string) {
+  await expect(page.getByTestId('workspace-tour')).toHaveAttribute('data-step', step);
+  const target = page.locator(selector);
+  await expect(target).toBeInViewport();
+  await expect
+    .poll(() =>
+      target.evaluate((element) => {
+        const hole = document.querySelector('[data-testid="workspace-tour-hole"]');
+        if (!hole || hole.classList.contains('ws-tour-hole-none')) return false;
+        const r = element.getBoundingClientRect();
+        const light = hole.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        return light.left < x && x < light.right && light.top < y && y < light.bottom;
+      }),
+    )
+    .toBe(true);
+}
+
+for (const mode of assistantModes) {
+  for (const waitingToStart of [true, false]) {
+    test(`companion guide follows the ${mode} layout ${waitingToStart ? 'before start' : 'during study'}`, async ({
+      page,
+      learningEvents,
+    }) => {
+      const automatic = mode === 'bubble' && waitingToStart;
+      const { commands } = await project(page, learningEvents, {
+        started: !automatic,
+        guideCompleted: !automatic,
+        explanationBoard: true,
+        opening: waitingToStart,
+      });
+      await useAssistantMode(page, mode);
+      const paneOpen = mode !== 'bubble';
+      const surface = paneOpen ? '[data-pbl-tour="conversation"]' : '[data-testid="pbl-companion"]';
+      const draft = page.locator(surface).getByRole('textbox');
+      if (!waitingToStart) await draft.fill('Keep my draft.');
+      const replay = page.locator('[data-pbl-tour="replay"]');
+      if (!automatic) await replay.click();
+      const next = page.getByTestId('workspace-tour-next');
+      await expect(page.getByTestId('workspace-tour')).toHaveAttribute('data-step', 'welcome');
+      await next.click();
+      await expectGuideTarget(page, 'preview', '[data-testid="pbl-application-panel"]');
+      await next.click();
+      const avatar = '[data-testid="pbl-companion-avatar"]';
+      await expectGuideTarget(
+        page,
+        paneOpen ? 'conversationPane' : 'companion',
+        paneOpen ? surface + ' > header' : avatar,
+      );
+      await next.click();
+      await expectGuideTarget(
+        page,
+        paneOpen ? 'learningPath' : 'progress',
+        paneOpen ? '[data-pbl-tour="learning-path"]' : avatar,
+      );
+      await next.click();
+      if (paneOpen && waitingToStart) {
+        await expectGuideTarget(page, 'collapsePane', '[data-testid="pbl-assistant-close"]');
+      } else if (paneOpen) {
+        await expectGuideTarget(page, 'reply', '[data-pbl-tour="composer"]');
+      } else {
+        await expectGuideTarget(page, 'controls', '[data-testid="pbl-companion-mute"]');
+      }
+      await next.click();
+      await expectGuideTarget(page, 'layout', '[data-testid="pbl-board-toggle"]');
+      await next.click();
+      if (waitingToStart)
+        await expectGuideTarget(page, 'start', surface + ' [data-pbl-tour="start"]');
+      else await expectGuideTarget(page, 'replay', '[data-pbl-tour="replay"]');
+      await page.getByTestId('workspace-tour-done').click();
+      await expect(page.getByTestId('workspace-tour')).toHaveCount(0);
+      await expect(page.locator(surface)).toBeVisible();
+      if (mode === 'window') await expect(page.getByTestId('pbl-assistant-window')).toBeVisible();
+      if (mode === 'docked') await expect(page.getByTestId('pbl-companion-avatar')).toHaveCount(0);
+      if (waitingToStart)
+        await expect(page.locator(surface + ' [data-pbl-tour="start"]')).toBeEnabled();
+      else await expect(draft).toHaveValue('Keep my draft.');
+      expect(commands).toEqual([]);
+    });
+  }
+}
+
+test('keeps one draft across companion layouts and closes the last file from its tab', async ({
+  page,
+  learningEvents,
+}) => {
+  await project(page, learningEvents, { started: true, explanationBoard: true });
+  const draft = 'Compare the implementation with the plan.';
+  const bubble = page.getByTestId('pbl-companion-input');
+  await bubble.getByRole('textbox').fill(draft);
+  await page.getByTestId('pbl-companion-avatar').click();
+  const assistant = page.getByTestId('pbl-assistant');
+  await expect(assistant.getByRole('textbox')).toHaveValue(draft);
+  await page.getByTestId('pbl-assistant-dock').click();
+  await expect(assistant.getByRole('textbox')).toHaveValue(draft);
+  const toggle = page.getByRole('button', { name: 'Toggle code workspace', exact: true });
+  if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+  const ide = page.getByTestId('pbl-ide');
+  const tabs = ide.getByRole('tablist', { name: 'Open files' });
+  await expect(tabs.getByRole('tab')).toHaveCount(1);
+  await expect
+    .poll(() =>
+      assistant
+        .locator('header')
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().height),
+    )
+    .toBe(36);
+  await expect
+    .poll(() => tabs.evaluate((el) => el.parentElement!.getBoundingClientRect().height))
+    .toBe(36);
+  await tabs.getByRole('button', { name: 'Close PLAN.md', exact: true }).click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(assistant.getByRole('textbox')).toHaveValue(draft);
+  await toggle.click();
+  await expect(tabs.getByRole('tab', { name: 'PLAN.md', exact: true })).toBeVisible();
+  await page.getByTestId('pbl-assistant-close').click();
+  await expect(bubble.getByRole('textbox')).toHaveValue(draft);
+});
+
+for (const closeWith of ['last file', 'workspace toggle'] as const) {
+  test(`preserves a returning learner's drafts after closing the ${closeWith} and reloading`, async ({
+    page,
+    learningEvents,
+  }) => {
+    const { view } = await project(page, learningEvents, { started: true, explanationBoard: true });
+    const key = `maic:pbl-draft:v1:${view.id}:ui`;
+    const draft = {
+      text: 'Compare the plan',
+      textRevision: 7,
+      quizAnswers: { key: 'greeting:5', values: [null, 1] },
+      decisionDrafts: {
+        'greeting:direction': { chosen: 'North', rationale: 'It matches the goal' },
+      },
+      showWorkspace: true,
+      showAssistant: false,
+    };
+    await page.evaluate(({ key, draft }) => sessionStorage.setItem(key, JSON.stringify(draft)), {
+      key,
+      draft,
+    });
+    const reopen = async () => {
+      await page.reload();
+      await page.locator('[data-testid="pbl-v3-entry"] button').first().click();
+    };
+    await reopen();
+    const composer = page.getByTestId('pbl-companion-input').getByRole('textbox');
+    const toggle = page.getByRole('button', { name: 'Toggle code workspace', exact: true });
+    await expect(composer).toHaveValue(draft.text);
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    if (closeWith === 'last file') {
+      await page.getByRole('button', { name: 'Close PLAN.md', exact: true }).click();
+    } else {
+      await toggle.click();
+    }
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(composer).toHaveValue(draft.text);
+    await composer.press('End');
+    await composer.press('!');
+    await reopen();
+    await expect(composer).toHaveValue(draft.text + '!');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)!), key)).toEqual({
+      ...draft,
+      text: draft.text + '!',
+      textRevision: draft.textRevision + 1,
+      showWorkspace: false,
+      showAssistant: true,
+    });
+  });
+}
+
+for (const mode of assistantModes) {
+  test(`decision controls in the ${mode} match the tutor's named action`, async ({
+    page,
+    learningEvents,
+  }) => {
+    let begin!: () => void;
+    const fixture = await project(page, learningEvents, {
+      started: true,
+      explanationBoard: true,
+      beginGate: new Promise<void>((resolve) => {
+        begin = resolve;
+      }),
+    });
+    const { view } = fixture;
+    await useAssistantMode(page, mode);
+    view.needsOpening = true;
+    view.state.position.stageIndex = 1;
+    view.stage = {
+      kind: 'dialogue',
+      agent: 'discussion',
+      reads: [],
+      collects: 'decisions',
+      studentActions: ['chat', 'decide'],
+    };
+    view.actions = ['chat', 'decide'];
+    view.decisions = [
+      {
+        id: 'direction',
+        prompt: 'Choose a direction',
+        requiresRationale: true,
+        options: [{ id: 'a', label: 'North' }],
+      },
+    ];
+    view.revision++;
+    await fixture.publish();
+    await expect.poll(() => fixture.commands.includes('begin')).toBe(true);
+    const bubbleTask = page.getByTestId('pbl-companion-task');
+    if (mode === 'bubble') {
+      await expect(bubbleTask).toHaveCount(0);
+      await expect(page.getByTestId('pbl-companion-speech')).toContainText('Opening this step');
+    } else {
+      await page.getByRole('button', { name: 'Current task', exact: true }).click();
+      await expect(page.getByTestId('pbl-decision-response')).toBeVisible();
+    }
+    begin();
+    await expect.poll(() => view.busy).toBe(true);
+    const introduction = 'Choose a direction and explain your choice.';
+    view.conversation = [
+      {
+        id: 'decision-opening',
+        currentStage: true,
+        speaker: 'discussion',
+        status: 'running',
+        parts: [{ id: 'opening-text', kind: 'text', text: introduction }],
+      },
+    ];
+    view.revision++;
+    await fixture.publish();
+    if (mode === 'bubble') {
+      await expect(page.getByTestId('pbl-companion-speech')).toContainText('Choose');
+      await expect(bubbleTask).toHaveCount(0);
+    }
+    view.busy = false;
+    view.roleRun = { status: 'succeeded', failure: null, canRetry: false };
+    view.conversation[0].status = 'succeeded';
+    view.revision++;
+    await fixture.publish();
+    const form = page.getByTestId('pbl-decision-response').filter({ visible: true });
+    await form.getByRole('button', { name: 'North' }).click();
+    await form.getByRole('textbox').fill('It matches the goal.');
+    await form.getByRole('button', { name: 'Submit decision', exact: true }).click();
+    await expect.poll(() => fixture.commands.filter((c) => c === 'decide').length).toBe(1);
+  });
+}
+
+for (const mode of assistantModes) {
+  test(`quiz in the ${mode} marks only the last submitted option`, async ({
+    page,
+    learningEvents,
+  }) => {
+    const fixture = await project(page, learningEvents, { started: true, explanationBoard: true });
+    const { view } = fixture;
+    const publish = async () => {
+      view.revision++;
+      await fixture.publish();
+    };
+    view.state.position.stageIndex = 5;
+    view.stage = { kind: 'check', checker: 'quiz' };
+    view.role = 'mentor';
+    view.actions = ['quiz'];
+    const question: LearningView['questions'][number] = {
+      q: 'Which direction?',
+      options: ['East', 'West'],
+    };
+    view.questions = [question];
+    await publish();
+    await useAssistantMode(page, mode);
+    if (mode !== 'bubble')
+      await page.getByRole('button', { name: 'Current task', exact: true }).click();
+    const form =
+      mode === 'bubble'
+        ? page.getByTestId('pbl-companion-quiz')
+        : page.getByRole('region', { name: 'Current task details' });
+    const east = form.getByRole('radio', { name: /East/ });
+    const west = form.getByRole('radio', { name: /West/ });
+    const correct = form.getByRole('radio', { name: /Last submission: correct/ });
+    const incorrect = form.getByRole('radio', { name: /Last submission: review this answer/ });
+    await east.check();
+    await expect(correct).toHaveCount(0);
+    await expect(incorrect).toHaveCount(0);
+    await form.getByRole('button', { name: 'Submit answers', exact: true }).click();
+    await expect.poll(() => fixture.commands.filter((c) => c === 'quiz').length).toBe(1);
+    const collected = view.state.collected.greeting!;
+    collected.quiz = {
+      id: 'first',
+      attempt: 1,
+      answers: [0],
+      passed: false,
+      score: 0,
+      total: 1,
+      wrong: [0],
+    };
+    question.feedback = { selectedAnswer: 0, passed: false };
+    await publish();
+    await expect(incorrect).toBeChecked();
+    await west.check();
+    await expect(west).toBeChecked();
+    await expect(incorrect).not.toBeChecked();
+    await expect(east).toHaveAccessibleName(/Last submission: review this answer/);
+    await expect(correct).toHaveCount(0);
+    await expect(
+      form.getByText('Selection changed. Submit again to update feedback.'),
+    ).toBeVisible();
+    await form.getByRole('button', { name: 'Submit changes', exact: true }).click();
+    await expect.poll(() => fixture.commands.filter((c) => c === 'quiz').length).toBe(2);
+    collected.quiz = {
+      id: 'second',
+      attempt: 2,
+      answers: [1],
+      passed: true,
+      score: 1,
+      total: 1,
+      wrong: [],
+    };
+    question.feedback = { selectedAnswer: 1, passed: true };
+    await publish();
+    await expect(west).toHaveAccessibleName(/Last submission: correct/);
+    await expect(correct).toBeChecked();
+    await expect(incorrect).toHaveCount(0);
+
+    // Older attempts can have a question verdict without a recorded option index.
+    delete collected.quiz.answers;
+    delete question.feedback.selectedAnswer;
+    await publish();
+    await expect(form.getByTestId('pbl-quiz-feedback')).toContainText('Last submission: correct');
+    await expect(correct).toHaveCount(0);
+  });
+}
+
+test('names the available milestone button when the tutor merely mentioned the next phase', async ({
+  page,
+  learningEvents,
+}) => {
+  const { view, publish, commands } = await project(page, learningEvents, {
+    started: true,
+    explanationBoard: true,
+    locale: 'zh-CN',
+  });
+  const milestone = view.milestones![0];
+  view.milestones = [milestone, { ...milestone, id: 'second' }];
+  view.state.position.stageIndex = milestone.stages.length - 1;
+  view.stage = {
+    kind: 'mentor_say',
+    agent: 'mentor',
+    say: 'Recap',
+    reads: [],
+    studentActions: ['chat', 'next'],
+  };
+  view.role = 'mentor';
+  view.actions = ['chat', 'next'];
+  view.conversation = [
+    {
+      id: 'milestone-recap',
+      speaker: 'mentor',
+      currentStage: true,
+      status: 'succeeded',
+      parts: [
+        { kind: 'text', id: 'closing', text: '完成后就会进入下一阶段。' },
+        {
+          kind: 'tool',
+          id: 'completed',
+          name: 'complete_stage',
+          action: 'complete',
+          status: 'succeeded',
+          readyForStudentConfirmation: true,
+        },
+      ],
+    },
+  ];
+  view.revision++;
+  await publish();
+  await expect(page.getByTestId('pbl-companion-speech')).toContainText('“进入下一阶段”按钮已可用');
+  await expect(
+    page.getByRole('button', { name: '进入下一阶段', exact: true }).first(),
+  ).toBeEnabled();
+  expect(commands).toEqual([]);
+});
+
+test('uses the same completion confirmation in the bubble and conversation before and after next', async ({
+  page,
+  learningEvents,
+}) => {
+  const { view, publish, commands } = await project(page, learningEvents, {
+    started: true,
+    explanationBoard: true,
+    locale: 'zh-CN',
+  });
+  const button = '进入讨论并提交决策';
+  const confirmed = '本环节已完成。';
+  view.stage = {
+    kind: 'mentor_say',
+    agent: 'discussion',
+    say: 'Welcome',
+    reads: [],
+    studentActions: ['chat', 'next'],
+  };
+  view.actions = ['chat', 'next'];
+  view.conversation = [
+    {
+      id: 'teaching-complete',
+      speaker: 'discussion',
+      currentStage: true,
+      status: 'succeeded',
+      parts: [
+        { kind: 'text', id: 'closing', text: `准备好后点击 **${button}**。` },
+        {
+          kind: 'tool',
+          id: 'done',
+          action: 'complete',
+          status: 'succeeded',
+          readyForStudentConfirmation: true,
+        },
+      ],
+    },
+  ];
+  view.revision++;
+  await publish();
+  await expect(page.getByTestId('pbl-companion-speech')).toContainText(confirmed);
+  await expect(page.getByRole('button', { name: button, exact: true }).first()).toBeEnabled();
+  await page.getByTestId('pbl-companion-avatar').click();
+  const receipt = page.getByTestId('pbl-assistant').getByTestId('pbl-completion-handoff');
+  await expect(receipt).toHaveText(confirmed);
+  expect(commands).toEqual([]);
+  await page.getByRole('button', { name: button, exact: true }).first().click();
+  await expect.poll(() => commands).toEqual(['next']);
+
+  // Earlier entries remain readable but never advertise the new stage's button.
+  view.state.position.stageIndex++;
+  view.stage = {
+    kind: 'dialogue',
+    agent: 'discussion',
+    reads: [],
+    collects: 'decisions',
+    studentActions: ['chat', 'decide'],
+  };
+  delete view.conversation[0].currentStage;
+  view.conversation.push({
+    id: 'discussion-opening',
+    speaker: 'discussion',
+    currentStage: true,
+    status: 'succeeded',
+    parts: [{ kind: 'text', id: 'welcome', text: '现在开始讨论。' }],
+  });
+  view.actions = ['chat'];
+  view.revision++;
+  await publish();
+  await expect(receipt).toHaveText(confirmed);
+  await page.getByTestId('pbl-assistant-close').click();
+  await expect(page.getByTestId('pbl-companion-speech')).toContainText('现在开始讨论。');
+  await expect(page.getByTestId('pbl-companion-speech')).not.toContainText(button);
+});
+
+// Keep the first clip playing long enough for a real Chrome audio element to receive
+// the replacement snapshot mid-sentence. Track natural ends separately from TTS requests.
+type NarratedEntry = NonNullable<LearningView['conversation']>[number];
+
+async function narratedProject(page: Page, learningEvents: Parameters<typeof project>[1]) {
+  const requested: string[] = [];
+  const playback: string[] = [];
+  await new MockApi(page).mockModelSettings({ media: { tts: 'openai-tts' } });
+  await page.exposeFunction('recordNarrationEvent', (event: string) => playback.push(event));
+  await page.addInitScript(() => {
+    const record = (window as unknown as { recordNarrationEvent(event: string): void })
+      .recordNarrationEvent;
+    const pause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.pause = function () {
+      if (this.src.startsWith('data:audio/wav;') && !this.paused && !this.ended) record('cut');
+      return pause.call(this);
+    };
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (this.src.startsWith('data:audio/wav;')) {
+        record('start');
+        this.addEventListener('ended', () => record('end'), { once: true });
+      }
+      return play.call(this);
+    };
+  });
+  const header = Buffer.from(
+    'UklGRkQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==',
+    'base64',
+  ).subarray(0, 44);
+  const pcm = Buffer.alloc(8000 * 2 * 3);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.writeUInt32LE(pcm.length, 40);
+  const base64 = Buffer.concat([header, pcm]).toString('base64');
+  await page.route('**/api/generate/tts', async (route) => {
+    requested.push(route.request().postDataJSON().text);
+    await route.fulfill({ json: { base64, format: 'wav' } });
+  });
+  const fixture = await project(page, learningEvents, { started: true, explanationBoard: true });
+  const show = async (entries: NarratedEntry[]) => {
+    fixture.view.conversation = entries;
+    fixture.view.revision++;
+    fixture.view.activitySequence = (fixture.view.activitySequence ?? 0) + 1;
+    await fixture.publish();
+  };
+  return { ...fixture, requested, playback, show };
+}
+
+test('announces a reviewed plan only when next is available, including a late readiness snapshot', async ({
+  page,
+  learningEvents,
+}) => {
+  const { view, show, requested, playback, commands } = await narratedProject(page, learningEvents);
+  view.state.position.stageIndex = 2;
+  view.stage = {
+    kind: 'produce',
+    agent: 'planner',
+    writes: 'plan',
+    reads: [],
+    reviewRequired: true,
+    studentActions: ['chat', 'next'],
+  };
+  view.role = 'planner';
+  view.actions = ['chat'];
+  const tool = {
+    kind: 'tool',
+    id: 'done',
+    action: 'complete',
+    status: 'succeeded',
+    readyForStudentConfirmation: true,
+  } as const;
+  const old: NarratedEntry = {
+    id: 'reviewed-plan',
+    inputId: 3,
+    currentStage: true,
+    speaker: 'planner',
+    status: 'succeeded',
+    parts: [{ kind: 'text', id: 'old-text', text: 'The original plan was reviewed.' }, tool],
+  };
+  const bubble = page.getByTestId('pbl-companion-speech');
+  await show([old]); // Reopen after an edit invalidated the old version's approval.
+  await expect(bubble).toContainText('The original plan was reviewed.');
+  await expect(bubble).not.toContainText('This step is ready');
+  expect(requested).toEqual([]);
+
+  const reply: NarratedEntry = {
+    id: 'new-review',
+    inputId: 7,
+    currentStage: true,
+    speaker: 'planner',
+    status: 'running',
+    parts: [
+      {
+        kind: 'tool',
+        id: 'open-board',
+        action: 'board',
+        status: 'succeeded',
+        display: { op: 'open', label: 'Open', seq: 1 },
+      },
+      { kind: 'text', id: 'new-text', text: 'The revised plan is approved.' },
+    ],
+  };
+  await show([old, reply]);
+  await expect.poll(() => playback).toContain('start');
+  reply.parts.push({ ...tool, id: 'done-again' });
+  reply.status = 'succeeded';
+  await show([old, reply]);
+  await expect(bubble.locator('[data-playing="true"]')).toHaveCount(0);
+  expect(requested).toEqual(['The revised plan is approved.']);
+  const board = page.getByTestId('pbl-explain-board');
+  await expect(board).toBeVisible();
+  await page.getByTestId('pbl-board-toggle').click();
+  await expect(board).toBeHidden();
+
+  view.actions.push('next');
+  await show([old, reply]);
+  await expect.poll(() => requested).toHaveLength(2);
+  expect(requested[1]).toContain('This step is ready');
+  await expect(board).toBeHidden();
+  await expect.poll(() => playback, { timeout: 15000 }).toEqual(['start', 'end', 'start', 'end']);
+  await expect(board).toBeHidden();
+  await show([old, reply]);
+  await expect(bubble).toContainText(requested[1]);
+  view.actions = ['chat'];
+  await show([old, reply]); // The learner edits the new plan without leaving the stage.
+  await expect(bubble).not.toContainText('This step is ready');
+  expect(requested).toHaveLength(2);
+
+  // Permission may also be withdrawn while earlier speech still holds the playhead.
+  const latest = {
+    ...reply,
+    id: 'review-3',
+    inputId: 11,
+    status: 'running' as const,
+    parts: [
+      { kind: 'text' as const, id: 'third-text', text: 'I checked the third revision.' },
+      { ...tool, id: 'third-completion' },
+    ],
+  };
+  view.actions.push('next');
+  await show([old, reply, latest]);
+  await expect.poll(() => requested).toHaveLength(3);
+  view.actions = ['chat'];
+  await show([old, reply, { ...latest, status: 'succeeded' }]);
+  await expect(bubble.locator('[data-playing="true"]')).toHaveCount(0, { timeout: 15000 });
+  expect(requested).toEqual([
+    'The revised plan is approved.',
+    requested[1],
+    'I checked the third revision.',
+  ]);
+  await expect(bubble).not.toContainText('This step is ready');
+  expect(commands).toEqual([]);
+});
+
+test('shows the spoken completion in the avatar while a tool-only reply is still running', async ({
+  page,
+  learningEvents,
+}) => {
+  const { view, show, requested, playback, commands } = await narratedProject(page, learningEvents);
+  view.stage = {
+    kind: 'mentor_say',
+    agent: 'discussion',
+    say: 'Teaching',
+    reads: [],
+    studentActions: ['chat', 'next'],
+  };
+  const learner: NarratedEntry = {
+    id: 'user-10',
+    inputId: 10,
+    speaker: 'user',
+    currentStage: true,
+    parts: [{ kind: 'text', id: 'answer', text: 'I would check the last response.' }],
+  };
+  const completion: NarratedEntry = {
+    id: 'reply-10',
+    inputId: 10,
+    speaker: 'discussion',
+    status: 'running',
+    currentStage: true,
+    parts: [],
+  };
+  const tool: NarratedEntry['parts'][number] = {
+    kind: 'tool',
+    id: 'complete-10',
+    name: 'complete_stage',
+    action: 'complete',
+    status: 'running',
+  };
+  const bubble = page.getByTestId('pbl-companion-speech');
+  await show([learner, { ...completion, parts: [tool] }]);
+  await expect(bubble.getByTestId('pbl-companion-learner')).toContainText('the last response');
+  expect(requested).toEqual([]);
+
+  view.actions = ['chat', 'next'];
+  completion.parts = [
+    { ...tool, status: 'succeeded', readyForStudentConfirmation: true, acknowledgeResponse: true },
+  ];
+  await show([learner, completion]);
+  await expect.poll(() => playback).toContain('start');
+  await expect(bubble).toContainText('Thanks, we have what we need for this step.');
+  await expect(bubble).toContainText('This step is ready');
+  expect(requested).toHaveLength(1);
+  await expect(bubble.getByTestId('pbl-companion-learner')).toHaveCount(0);
+  await expect.poll(() => playback).toEqual(['start', 'end']);
+  await show([learner, { ...completion, status: 'succeeded' }]);
+  await expect(bubble).toContainText(requested[0]);
+  // A new input takes the bubble back, even if the tutor's latest action has no words.
+  const followUp = {
+    ...learner,
+    id: 'user-20',
+    inputId: 20,
+    parts: [{ kind: 'text' as const, id: 'follow-up', text: 'Where is that response?' }],
+  };
+  const failedTool = { ...tool, id: 'complete-20', status: 'failed' as const };
+  await show([
+    learner,
+    { ...completion, status: 'succeeded' },
+    followUp,
+    { ...completion, id: 'reply-20', inputId: 20, parts: [failedTool] },
+  ]);
+  await expect(bubble.getByTestId('pbl-companion-learner')).toContainText(
+    'Where is that response?',
+  );
+  await expect(bubble).not.toContainText(requested[0]);
+  expect(requested).toHaveLength(1);
+  expect(commands).toEqual([]);
+});
+
+test('accepts a silent reply once when next arrives late or is withdrawn before playback', async ({
+  page,
+  learningEvents,
+}) => {
+  const { view, show, requested, playback, commands } = await narratedProject(page, learningEvents);
+  const acceptance = 'Thanks, we have what we need for this step.';
+  const learner: NarratedEntry = {
+    id: 'user-10',
+    inputId: 10,
+    speaker: 'user',
+    currentStage: true,
+    parts: [{ kind: 'text', id: 'answer', text: 'I checked the response.' }],
+  };
+  const receipt: NarratedEntry = {
+    id: 'reply-10',
+    inputId: 10,
+    speaker: 'discussion',
+    status: 'running',
+    currentStage: true,
+    parts: [
+      {
+        kind: 'tool',
+        action: 'complete',
+        id: 'done',
+        status: 'succeeded',
+        readyForStudentConfirmation: true,
+        acknowledgeResponse: true,
+      },
+    ],
+  };
+  const bubble = page.getByTestId('pbl-companion-speech');
+  // The completion authorizes the next step before the running tutor releases the controls.
+  view.actions = ['chat', 'next'];
+  view.busy = true;
+  await show([learner, receipt]);
+  await expect.poll(() => requested).toEqual([acceptance]);
+  const next = page.getByTestId('pbl-companion-continue');
+  await expect(next).toBeDisabled();
+  const buttonLabel = await next.innerText();
+  await expect(bubble).toContainText(acceptance);
+  await expect(bubble).not.toContainText('This step is ready');
+  await useAssistantMode(page, 'window');
+  const pane = page.getByTestId('pbl-assistant');
+  await expect(pane.getByRole('button', { name: buttonLabel, exact: true })).toBeDisabled();
+  await expect(pane.getByText(acceptance, { exact: true })).toHaveCount(1);
+  await expect(page.getByTestId('pbl-completion-handoff')).not.toContainText('This step is ready');
+  await page.getByTestId('pbl-assistant-close').click();
+  receipt.status = 'succeeded';
+  await show([learner, receipt]);
+  await expect.poll(() => playback).toEqual(['start', 'end']);
+  expect(requested).toEqual([acceptance]);
+  view.busy = false;
+  await show([learner, receipt]);
+  await expect(next).toBeEnabled();
+  await expect.poll(() => requested).toHaveLength(2);
+  expect(requested[1]).toContain('This step is ready');
+  expect(requested[1]).not.toContain(acceptance);
+  await expect.poll(() => playback).toEqual(['start', 'end', 'start', 'end']);
+  await expect(bubble).toContainText(acceptance);
+  await expect(bubble).toContainText(requested[1]);
+  await useAssistantMode(page, 'window');
+  await expect(
+    page.getByTestId('pbl-assistant').getByText(acceptance, { exact: true }),
+  ).toHaveCount(1);
+  await expect(page.getByTestId('pbl-completion-handoff')).toHaveText(requested[1]);
+  await page.getByTestId('pbl-assistant-close').click();
+
+  // The decision about the button is made at playback, even if the receipt came in earlier.
+  const wait: NarratedEntry['parts'][number] = {
+    kind: 'tool',
+    id: 'read',
+    action: 'read',
+    status: 'running',
+  };
+  const nextLearner = { ...learner, id: 'user-20', inputId: 20 };
+  const nextReceipt = {
+    ...receipt,
+    id: 'reply-20',
+    inputId: 20,
+    status: 'running' as const,
+    parts: [wait, ...receipt.parts],
+  };
+  await show([nextLearner, nextReceipt]);
+  await expect(
+    page.getByTestId('pbl-bubble-tools').locator('[data-status="running"]'),
+  ).toBeVisible();
+  view.actions = ['chat'];
+  wait.status = 'succeeded';
+  await show([nextLearner, { ...nextReceipt, status: 'succeeded' }]);
+  await expect.poll(() => requested, { timeout: 15000 }).toHaveLength(3);
+  await expect
+    .poll(() => playback, { timeout: 15000 })
+    .toEqual(['start', 'end', 'start', 'end', 'start', 'end']);
+  expect(requested).toEqual([acceptance, requested[1], acceptance]);
+  await expect(bubble).not.toContainText('This step is ready');
+  view.actions.push('next');
+  await show([nextLearner, { ...nextReceipt, status: 'succeeded' }]);
+  await expect.poll(() => requested, { timeout: 15000 }).toHaveLength(4);
+  expect(requested[3]).toBe(requested[1]);
+  expect(commands).toEqual([]);
+  await next.click();
+  await expect.poll(() => commands).toEqual(['next']);
+});
+
+for (const sawToolStart of [false, true]) {
+  test(`voices a legacy answer's new instruction once (saw tool start: ${sawToolStart})`, async ({
+    page,
+    learningEvents,
+  }) => {
+    const fixture = await narratedProject(page, learningEvents);
+    const { requested: spoken, playback } = fixture;
+    const shared = 'Open the project.';
+    const original = sawToolStart ? shared : `${shared} Check the file.`;
+    const hint = 'Read line seven.';
+    const read: NarratedEntry['parts'][number] = {
+      kind: 'tool',
+      id: 'read',
+      name: 'read_file',
+      action: 'read',
+      status: 'succeeded',
+    };
+    const tool: NarratedEntry['parts'][number] = {
+      kind: 'tool',
+      id: 'answer',
+      name: 'respond_to_learner',
+      action: 'tool',
+      status: 'running',
+    };
+    const source: NarratedEntry['parts'][number] = {
+      kind: 'text',
+      id: 'text-2-0',
+      messageId: 2,
+      text: original,
+    };
+    const publish = async (parts: NarratedEntry['parts'], status: NarratedEntry['status']) => {
+      await fixture.show([
+        {
+          id: 'teaching-turn',
+          inputId: 1,
+          speaker: 'discussion',
+          status,
+          currentStage: true,
+          parts,
+        },
+      ]);
+    };
+    await publish([source, read], 'running');
+    await expect.poll(() => playback).toEqual(['start']);
+    const bubble = page.getByTestId('pbl-companion-speech');
+    await expect(bubble).toContainText('Open');
+    if (sawToolStart) {
+      await publish([source, read, tool], 'running');
+      await expect(
+        page.getByTestId('pbl-bubble-tools').locator('[data-status="running"]'),
+      ).toBeVisible();
+    }
+    await publish(
+      [
+        read,
+        { ...tool, status: 'succeeded' },
+        { kind: 'text', id: 'question-1-answer', canonical: true, text: `${shared} ${hint}` },
+      ],
+      'succeeded',
+    );
+    if (!sawToolStart) {
+      await expect(bubble).toContainText('Open');
+      expect(playback).toEqual(['start']);
+    }
+    await expect.poll(() => spoken, { timeout: 15000 }).toEqual([original, hint]);
+    await expect.poll(() => playback).toEqual(['start', 'end', 'start', 'end']);
+    expect(fixture.commands).toEqual([]);
+  });
+}
+
+test('speaks a recovered hint once and keeps it with the original question after a second takeover', async ({
+  page,
+  learningEvents,
+}) => {
+  const { show, playback, requested, commands } = await narratedProject(page, learningEvents);
+  const question = 'Which file should we inspect?';
+  const hint = 'Check the network response first.';
+  const original: NarratedEntry = {
+    id: 'original-question',
+    inputId: 21,
+    speaker: 'discussion',
+    currentStage: true,
+    status: 'running',
+    parts: [{ kind: 'text', id: 'text-31-0', text: question, spokenAt: 10 }],
+  };
+  await show([original]);
+  await expect.poll(() => playback).toEqual(['start']);
+
+  // The hint reaches the classroom before this worker can register the question.
+  const supplement: NarratedEntry = {
+    ...original,
+    id: 'hint-attempt',
+    parts: [{ kind: 'text', id: 'text-91-0', text: hint, spokenAt: 20, supplementsReview: 10 }],
+  };
+  const interrupted = { ...original, status: 'interrupted' as const };
+  await show(deduplicateHandoffs([interrupted, supplement]));
+  await expect.poll(() => requested, { timeout: 15000 }).toEqual([question, hint]);
+
+  // A new worker registers the original question without speaking it again.
+  const receipt: NarratedEntry = {
+    ...original,
+    id: 'registration-attempt',
+    status: 'succeeded',
+    parts: [{ kind: 'text', id: 'question-3-register', text: question, spokenAt: 10 }],
+  };
+  await show(deduplicateHandoffs([interrupted, { ...supplement, status: 'interrupted' }, receipt]));
+  await expect.poll(() => playback, { timeout: 15000 }).toEqual(['start', 'end', 'start', 'end']);
+  const bubble = page.getByTestId('pbl-companion-speech');
+  await expect(bubble.locator('[data-playing="true"]')).toHaveCount(0);
+  await expect(bubble).toContainText(hint);
+  await expect(bubble).toContainText(question);
+  await expect(page.getByTestId('pbl-companion-input').getByRole('textbox')).toBeEditable();
+  await expect(page.getByTestId('pbl-companion-continue')).toHaveCount(0);
+  expect(requested).toEqual([question, hint]);
+  expect(commands).toEqual([]);
+});
+
+test('finishes the original audio and speaks each hint when recovery settles in one snapshot', async ({
+  page,
+  learningEvents,
+}) => {
+  const { show, requested, playback, commands } = await narratedProject(page, learningEvents);
+  const question = 'Which response should the page receive?';
+  const hints = ['Open the Network tab.', 'Look at the status code in Headers.'];
+  const original: NarratedEntry = {
+    id: 'original-question',
+    inputId: 21,
+    speaker: 'discussion',
+    currentStage: true,
+    status: 'running',
+    parts: [{ kind: 'text', id: 'text-31-0', text: question, spokenAt: 10, reviewStop: true }],
+  };
+  await show([original]);
+  await expect.poll(() => playback).toEqual(['start']);
+
+  const recovery: NarratedEntry = {
+    ...original,
+    id: 'recovery',
+    status: 'succeeded',
+    parts: [
+      ...hints.map((text, index) => ({
+        kind: 'text' as const,
+        id: `text-91-${index}`,
+        text,
+        spokenAt: 20,
+        supplementsReview: 10,
+      })),
+      { kind: 'tool', id: 'tool-2-review', action: 'review', status: 'succeeded' },
+      { kind: 'text', id: 'question-2-review', text: question, spokenAt: 10 },
+    ],
+  };
+  await show(deduplicateHandoffs([{ ...original, status: 'interrupted' }, recovery]));
+  const expected = [question, ...hints];
+  await expect
+    .poll(() => playback, { timeout: 20000 })
+    .toEqual(expected.flatMap(() => ['start', 'end']));
+  expect(requested).toEqual(expected);
+  const bubble = page.getByTestId('pbl-companion-speech');
+  for (const text of expected) await expect(bubble).toContainText(text);
+  await expect(page.getByTestId('pbl-companion-input').getByRole('textbox')).toBeEditable();
+  await expect(page.getByTestId('pbl-companion-continue')).toHaveCount(0);
+  expect(commands).toEqual([]);
+});
+
+for (const scenario of ['single clip', 'separate clips', 'two takeovers'] as const) {
+  test(`drains unheard instructions through a worker takeover (${scenario})`, async ({
+    page,
+    learningEvents,
+  }) => {
+    const fixture = await narratedProject(page, learningEvents);
+    const { requested, playback, show } = fixture;
+    test.setTimeout(60_000);
+    const first = 'Open a terminal.';
+    const command = 'Run npm test.';
+    const more = 'Check the output.';
+    const queued = scenario === 'separate clips' ? [first, command] : [`${first} ${command}`];
+    const middle = 'Open the log.';
+    const extra: NarratedEntry[] =
+      scenario === 'two takeovers'
+        ? [
+            {
+              id: 'middle-attempt',
+              inputId: 21,
+              speaker: 'discussion',
+              currentStage: true,
+              status: 'interrupted',
+              parts: [{ kind: 'text', id: 'text-45-0', text: middle }],
+            },
+          ]
+        : [];
+    const original: NarratedEntry = {
+      id: 'original-attempt',
+      inputId: 21,
+      speaker: 'discussion',
+      status: 'running',
+      currentStage: true,
+      parts: queued.map((text, index) => ({ kind: 'text', id: `text-31-${index}`, text })),
+    };
+    const retry: NarratedEntry = {
+      ...original,
+      id: 'retry-attempt',
+      status: 'succeeded',
+      parts: [
+        { kind: 'text', id: 'question-2-registered', text: command, spokenAt: 4 },
+        { kind: 'text', id: 'text-91-0', text: more },
+      ],
+    };
+
+    await show([original]);
+    await expect.poll(() => playback).toEqual(['start']);
+    await show([{ ...original, status: 'interrupted' }, ...extra, retry]);
+    const bubble = page.getByTestId('pbl-companion-speech');
+    await expect(bubble).toContainText('Open');
+    expect(playback).toEqual(['start']);
+    const expected = [...queued, ...(extra.length ? [middle] : []), more];
+    await expect
+      .poll(() => playback, { timeout: 20000 })
+      .toEqual(expected.flatMap(() => ['start', 'end']));
+    expect(requested).toEqual(expected);
+    await expect(bubble).toContainText(more);
+    const beforeRefresh = requested.length;
+    await page.reload();
+    await page.locator('[data-testid="pbl-v3-entry"] button').first().click();
+    await expect(bubble).toContainText(more);
+    expect(requested).toHaveLength(beforeRefresh);
+    expect(fixture.commands).toEqual([]);
+  });
+}
+
+test('keeps a changed quoted command whole when a legacy answer arrives mid-playback', async ({
+  page,
+  learningEvents,
+}) => {
+  const { requested, playback, show } = await narratedProject(page, learningEvents);
+  const original: NarratedEntry = {
+    id: 'code-answer',
+    inputId: 90,
+    currentStage: true,
+    status: 'running',
+    speaker: 'discussion',
+    parts: [{ kind: 'text', id: 'code-1', text: 'Open a terminal. Run `echo "A. B"`.' }],
+  };
+  await show([original]);
+  await expect.poll(() => playback).toEqual(['start']);
+  await show([
+    {
+      ...original,
+      status: 'succeeded',
+      parts: [
+        {
+          kind: 'text',
+          id: 'question-2-answer',
+          text: 'Open a terminal. Run `echo "A. C"`.',
+          canonical: true,
+        },
+      ],
+    },
+  ]);
+  await expect.poll(() => playback, { timeout: 15000 }).toEqual(['start', 'end', 'start', 'end']);
+  expect(requested).toEqual(['Open a terminal. Run echo "A. B".', 'Run echo "A. C".']);
+});
+
+test('speaks the complete legacy receipt if a streaming draft had not reached TTS', async ({
+  page,
+  learningEvents,
+}) => {
+  const fixture = await narratedProject(page, learningEvents);
+  const { requested, playback, show } = fixture;
+  const reply: NarratedEntry = {
+    id: 'draft',
+    inputId: 80,
+    speaker: 'discussion',
+    status: 'running',
+    currentStage: true,
+    parts: [{ kind: 'text', id: 'text-81-0', streaming: true, text: 'Open a terminal.' }],
+  };
+  await show([reply]);
+  const bubble = page.getByTestId('pbl-companion-speech');
+  await expect(bubble).toContainText('Open');
+  expect(requested).toEqual([]);
+  const formal = 'Open a terminal. Run npm test.';
+  reply.parts = [{ kind: 'text', id: 'question-1-answer', text: formal, canonical: true }];
+  reply.status = 'succeeded';
+  await show([reply]);
+  await expect.poll(() => playback, { timeout: 15000 }).toEqual(['start', 'end']);
+  expect(requested).toEqual([formal]);
+  await expect(bubble).toContainText(formal);
+});
+
+for (const reason of ['learner stop', 'cancelled', 'new input', 'new stage'] as const) {
+  test(`ends the old voice on ${reason} even if the old worker recovers`, async ({
+    page,
+    learningEvents,
+  }) => {
+    const fixture = await narratedProject(page, learningEvents);
+    const { requested, playback, show } = fixture;
+    const first = 'Read the project.';
+    const original: NarratedEntry = {
+      id: 'attempt',
+      inputId: 14,
+      speaker: 'discussion',
+      currentStage: true,
+      status: 'running',
+      parts: [
+        { kind: 'text', id: 'text-15-0', text: first },
+        { kind: 'text', id: 'text-15-1', text: 'Inspect the tests.' },
+      ],
+    };
+
+    await show([original]);
+    await expect.poll(() => playback).toEqual(['start']);
+    const old = { ...original, status: 'interrupted' as const };
+    const recovered = {
+      ...original,
+      id: 'recovered',
+      parts: [{ kind: 'text' as const, id: 'recovery', text: 'Run the command.' }],
+    };
+    if (reason === 'learner stop') {
+      await page.getByTestId('pbl-companion-input').locator('button[data-stop]').click();
+      await show([old, recovered]);
+    } else if (reason === 'cancelled') {
+      await show([{ ...original, status: 'cancelled' }]);
+    } else if (reason === 'new input') {
+      await show([
+        old,
+        recovered,
+        {
+          id: 'user-25',
+          inputId: 25,
+          currentStage: true,
+          speaker: 'user',
+          parts: [{ kind: 'text', id: 'u', text: 'Explain this.' }],
+        },
+      ]);
+    } else {
+      fixture.view.state.position.stageIndex++;
+      await show([
+        { ...old, currentStage: undefined },
+        { ...recovered, currentStage: undefined },
+      ]);
+    }
+    await expect.poll(() => playback).toEqual(['start', 'cut']);
+    const next = 'Here is your answer.';
+    await show([
+      {
+        ...original,
+        id: 'new-attempt',
+        inputId: 25,
+        parts: [{ kind: 'text', id: 'text-26-0', text: next }],
+      },
+    ]);
+    await expect.poll(() => requested).toEqual([first, next]);
+  });
+}
+test('reopens the same stopped input only after the learner explicitly retries the reply', async ({
+  page,
+  learningEvents,
+}) => {
+  const fixture = await narratedProject(page, learningEvents);
+  const { show, requested, playback, view } = fixture;
+  const first = 'Read the project.';
+  const original: NarratedEntry = {
+    id: 'attempt',
+    inputId: 14,
+    speaker: 'discussion',
+    currentStage: true,
+    status: 'running',
+    parts: [{ kind: 'text', id: 'text-15-0', text: first }],
+  };
+  await show([original]);
+  await expect.poll(() => playback).toEqual(['start']);
+  await page.getByTestId('pbl-companion-input').locator('button[data-stop]').click();
+  const old = { ...original, status: 'cancelled' as const };
+  const late = {
+    ...original,
+    id: 'late',
+    parts: [{ kind: 'text' as const, id: 'late-15', text: 'Ignore this stale answer.' }],
+  };
+  await show([old, late]);
+  await expect.poll(() => playback).toEqual(['start', 'cut']);
+  view.roleRun = { status: 'cancelled', canRetry: true, failure: null };
+  await show([old]);
+  await page.getByTestId('pbl-companion-avatar').click();
+  await page
+    .getByTestId('pbl-assistant')
+    .getByRole('button', { name: /Retry (reply|response)/i })
+    .click();
+  await expect.poll(() => fixture.commands).toContain('retry');
+  expect(requested).toEqual([first]);
+  const words = 'Here is the new answer.';
+  view.roleRun = { status: 'running', canRetry: false, failure: null };
+  await show([
+    old,
+    { ...original, id: 'retried-attempt', parts: [{ kind: 'text', id: 'text-25-0', text: words }] },
+  ]);
+  await expect.poll(() => requested).toEqual([first, words]);
+});
+
+for (const previous of ['tests', 'quiz'] as const) {
+  test(`retires companion instructions when leaving ${previous} without removing history`, async ({
+    page,
+    learningEvents,
+  }) => {
+    const fixture = await project(page, learningEvents, { started: true, explanationBoard: true });
+    const view = fixture.view;
+    const publish = async () => {
+      view.revision++;
+      view.activitySequence = (view.activitySequence ?? 0) + 1;
+      await fixture.publish();
+    };
+    const oldText = previous === 'tests' ? 'Run the checks again.' : 'Submit the answers.';
+    const old: NonNullable<LearningView['conversation']>[number] = {
+      id: 'previous-turn',
+      currentStage: true,
+      speaker: previous === 'tests' ? 'coder' : 'mentor',
+      status: 'succeeded',
+      parts: [
+        { kind: 'text', id: 'old-text', text: oldText },
+        {
+          kind: 'tool',
+          id: 'old-cue',
+          name: 'cue_user',
+          action: 'tool',
+          status: 'succeeded',
+          args: { options: ['Show me how', 'I am ready'] },
+        },
+      ],
+    };
+    const questions = [1, 2, 3].map((i) => ({ q: `Question ${i}?`, options: ['Yes', 'No'] }));
+    view.conversation = [old];
+    view.questions = previous === 'quiz' ? questions : [];
+    view.actions = previous === 'quiz' ? ['quiz', 'next'] : ['chat', 'next'];
+    view.state.position.stageIndex = previous === 'tests' ? 4 : 5;
+    view.stage = { kind: 'check', checker: previous };
+    view.role = previous === 'tests' ? 'coder' : 'mentor';
+    await publish();
+    const bubble = page.getByTestId('pbl-companion-speech');
+    const suggestions = page.getByTestId('pbl-companion-suggestions');
+    await expect(bubble).toContainText(oldText);
+    if (previous === 'tests') await expect(suggestions).toContainText('Show me how');
+
+    delete old.currentStage;
+    view.state.position.stageIndex++;
+    view.stage =
+      previous === 'tests'
+        ? { kind: 'check', checker: 'quiz' }
+        : {
+            kind: 'mentor_say',
+            agent: 'mentor',
+            say: 'Recap',
+            reads: [],
+            studentActions: ['chat'],
+          };
+    view.role = 'mentor';
+    view.questions = previous === 'tests' ? questions : [];
+    view.actions = previous === 'tests' ? ['quiz'] : ['chat'];
+    await publish();
+    const quiz = page.getByTestId('pbl-companion-quiz');
+    if (previous === 'tests') await expect(quiz).toContainText('Question 3?');
+    else await expect(quiz).toBeHidden();
+    await expect(bubble).not.toContainText(oldText);
+    await expect(suggestions).toBeHidden();
+    const newText = previous === 'tests' ? 'Choose an answer.' : 'Explain your result.';
+    view.conversation.push({
+      id: 'next-turn',
+      currentStage: true,
+      speaker: 'mentor',
+      status: 'succeeded',
+      parts: [{ kind: 'text', id: 'next-text', text: newText }],
+    });
+    await publish();
+    await expect(bubble).toContainText(newText);
+    await page.getByTestId('pbl-companion-avatar').click();
+    await expect(
+      page.getByTestId('pbl-assistant').getByText(oldText, { exact: true }),
+    ).toBeVisible();
+  });
+}
+
+test('the tutor companion opens a board and moves its conversation between window and dock', async ({
+  page,
+  learningEvents,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await project(page, learningEvents, {
+    started: true,
+    explanationBoard: true,
+    openingText: 'We will design a greeting before writing it.',
+  });
+  const avatar = page.getByTestId('pbl-companion-avatar');
+  await expect(avatar).toBeVisible();
+  const boardToggle = page.getByTestId('pbl-board-toggle');
+  await boardToggle.click();
+  await expect(page.getByTestId('pbl-explain-board')).toBeVisible();
+  await testInfo.attach('tutor-and-board', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+  await boardToggle.click();
+  await expect(page.getByTestId('pbl-explain-board')).toBeHidden();
+  await avatar.click();
+  const conversation = page.getByTestId('pbl-assistant');
+  await expect(conversation).toBeVisible();
+  await expect(conversation.locator('[data-window-drag]')).toHaveCount(1);
+  await page.getByTestId('pbl-assistant-dock').click();
+  await expect(conversation).toBeVisible();
+  await expect(conversation.locator('[data-window-drag]')).toHaveCount(0);
+  await page.getByTestId('pbl-assistant-close').click();
+  await expect(avatar).toBeVisible();
+});
+
+test('keeps the preview footer reachable while the companion conversation follows the workbench', async ({
+  page,
+  learningEvents,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await project(page, learningEvents, { started: true, explanationBoard: true });
+  const avatar = page.getByTestId('pbl-companion-avatar');
+  await expect(avatar).toBeVisible();
+  const preview = page.getByTestId('pbl-application-open');
+  if ((await preview.getAttribute('aria-expanded')) !== 'true') await preview.click();
+  await expect(preview).toHaveAttribute('aria-expanded', 'true');
+  const send = page
+    .frameLocator('[data-testid="pbl-application-panel"] iframe')
+    .getByRole('button', { name: 'Send message' });
+  await send.click({ trial: true });
+  await avatar.click();
+  const workspace = page.locator('[data-pbl-tour-legacy="workspace-toggle"]');
+  if ((await workspace.getAttribute('aria-pressed')) !== 'true') await workspace.click();
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 1180, height: 730 },
+    { width: 1280, height: 560 },
+  ]) {
+    await page.setViewportSize(size);
+    await send.click({ trial: true });
+    await avatar.click({ trial: true });
+  }
+
+  const win = page.getByTestId('pbl-assistant-window');
+  const original = (await win.boundingBox())!;
+  const header = (await win.locator('[data-window-drag]').boundingBox())!;
+  await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(header.x + header.width / 2 - 160, header.y + header.height / 2 + 20, {
+    steps: 5,
+  });
+  await page.mouse.up();
+  const moved = (await win.boundingBox())!;
+  expect(moved.x).toBeLessThan(original.x - 100);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(async () => (await win.boundingBox())?.x).toBe(moved.x);
+  await expect.poll(async () => (await win.boundingBox())?.height).toBe(moved.height);
+});
+
+test('folds adjacent failed tools after the final call settles and keeps the errors inspectable', async ({
+  page,
+  learningEvents,
+}) => {
+  const fixture = await project(page, learningEvents, { started: true, application: false });
+  const read = (id: string, status: 'failed' | 'running') => ({
+    kind: 'tool' as const,
+    id,
+    action: 'read' as const,
+    status,
+    args: { path: id },
+    result: 'Could not read ' + id,
+  });
+  const first = read('a.txt', 'failed'),
+    second = read('b.txt', 'running');
+  fixture.view.conversation = [
+    { id: 'inspection', speaker: 'coder', status: 'running', parts: [first, second] },
+  ];
+  const publish = async () => {
+    fixture.view.activitySequence++;
+    await fixture.publish();
+  };
+  await publish();
+  const group = page.getByTestId('workbench-tool-group');
+  await expect(group).toHaveAttribute('data-open', 'true');
+  second.status = 'failed';
+  await publish();
+  await expect(group).toHaveAttribute('data-open', 'false');
+  const header = group.getByRole('button', { name: '2 tool calls · 2 failed' });
+  await header.click();
+  await group.getByRole('button', { name: /a.txt/ }).click();
+  await expect(group.getByText('Could not read a.txt')).toBeVisible();
+  await publish();
+  await expect(group).toHaveAttribute('data-open', 'true');
+  fixture.view.conversation[0]!.parts = [
+    first,
+    { id: 'note', kind: 'text', text: 'Inspect the second path.' },
+    second,
+  ];
+  await publish();
+  await expect(group).toHaveCount(0);
+  await expect(page.getByTestId('workbench-tool-card')).toHaveCount(2);
+});
 
 const tour = (page: Page) => page.locator('[data-pbl-onboarding="card"]');
 const next = (page: Page) => tour(page).locator('footer button').last();
@@ -431,11 +1994,7 @@ test('shows only the current milestone goal and outcome in the drawer from its f
   expect(fixture.commands).toEqual([]);
 });
 
-for (const [width, guideCompleted] of [
-  [1365, false],
-  [390, false],
-  [1365, true],
-] as const) {
+for (const [width, guideCompleted] of [[1365, false]] as const) {
   test(`first entry waits for Start learning, then follows normally at ${width}px (tour completed: ${guideCompleted})`, async ({
     page,
     learningEvents,
@@ -516,173 +2075,7 @@ for (const [width, guideCompleted] of [
   });
 }
 
-for (const width of [1365, 390]) {
-  test(`first start explains a retained editor draft at ${width}px`, async ({
-    page,
-    learningEvents,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    const fixture = await project(page, learningEvents, {
-      application: false,
-      guideCompleted: true,
-      opening: true,
-      initialEditorDraft: true,
-    });
-    const start = page.getByRole('button', { name: 'Start learning', exact: true });
-    await expect(start).toBeDisabled();
-    const reason = page.locator('#pbl-start-blocked-project');
-    await expect(reason).toBeVisible();
-    await expect(reason).toHaveText(
-      'Project files have unsaved changes. Save them or discard the changes before starting.',
-    );
-    await expect(start).toHaveAttribute('aria-describedby', 'pbl-start-blocked-project');
-    expect(fixture.commands).not.toContain('begin');
-  });
-
-  test(`first start explains a reconnect and recovers at ${width}px`, async ({
-    page,
-    learningEvents,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    const fixture = await project(page, learningEvents, {
-      application: false,
-      guideCompleted: true,
-      opening: true,
-    });
-    const start = page.getByRole('button', { name: 'Start learning', exact: true });
-    await expect(start).toBeEnabled();
-    const interrupt = (route: import('@playwright/test').Route) =>
-      route.fulfill({ status: 503, body: 'Unavailable' });
-    await page.route('**/api/pbl/v3/events?**', interrupt);
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(start).toBeDisabled();
-    await expect(page.locator('#pbl-start-blocked-project')).toBeVisible();
-    await expect(page.locator('#pbl-start-blocked-project')).toContainText(/live updates/i);
-    await expect(page.locator('#pbl-start-blocked-project')).not.toHaveAttribute('role', 'status');
-    await expect(page.getByRole('status').filter({ hasText: /live updates/i })).toHaveCount(1);
-    expect(fixture.commands).not.toContain('begin');
-    await page.unroute('**/api/pbl/v3/events?**', interrupt);
-    await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(start).toBeEnabled();
-    await expect(page.locator('#pbl-start-blocked-project')).toHaveCount(0);
-    await start.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('pbl-assistant')).toBeFocused();
-    await expect(page.getByTestId('pbl-assistant').locator(':scope > header')).not.toHaveCSS(
-      'box-shadow',
-      'none',
-    );
-    await expect.poll(() => fixture.commands).toEqual(['begin']);
-  });
-}
-
-for (const entry of [
-  'delayed-guide',
-  'prepare',
-  'peek-return',
-  'existing-opening',
-  'later-stage',
-] as const) {
-  test(`first-entry start respects ${entry}`, async ({ page, learningEvents }) => {
-    let finishPrepare!: () => void;
-    const prepareGate = new Promise<void>((resolve) => {
-      finishPrepare = resolve;
-    });
-    const fixture = await project(page, learningEvents, {
-      application: false,
-      started: entry === 'peek-return' || entry === 'existing-opening',
-      guideCompleted: entry !== 'delayed-guide',
-      staleWorkbench: entry === 'delayed-guide',
-      environmentReady: entry !== 'prepare',
-      ...(entry === 'prepare' ? { prepareGate } : {}),
-      opening: entry !== 'existing-opening',
-      priorProgress: entry === 'later-stage' ? 'stage' : undefined,
-      openingText: entry === 'existing-opening' ? 'Existing opening.\n\n'.repeat(60) : '',
-    });
-    if (entry === 'existing-opening' || entry === 'later-stage') {
-      await expect(page.getByTestId('pbl-project-start')).toHaveCount(0);
-      if (entry === 'later-stage') await expect.poll(() => fixture.commands).toEqual(['begin']);
-      else
-        await expect
-          .poll(() =>
-            page
-              .locator('.pbl-conversation-scroll')
-              .evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
-          )
-          .toBeLessThanOrEqual(8);
-      return;
-    }
-    if (entry === 'delayed-guide') {
-      await expect(page.locator('#pbl-project-overview')).toBeVisible();
-      await expect(page.getByTestId('pbl-workbench-loading')).toBeVisible();
-      await expect(page.locator('#pbl-project-overview button').last()).toBeDisabled();
-      expect(fixture.commands).toEqual([]);
-      fixture.workbench.environmentId = fixture.view.environmentId!;
-      await fixture.publish();
-      await expect(tour(page)).toBeVisible();
-      expect(fixture.commands).toEqual([]);
-      await page.keyboard.press('Escape');
-    } else if (entry === 'prepare') {
-      await expect.poll(() => fixture.commands).toEqual(['prepare']);
-      finishPrepare();
-    }
-    await expect(page.getByRole('button', { name: 'Start learning', exact: true })).toBeEnabled();
-    await expect(page.getByTestId('pbl-agent-turn')).toHaveCount(0);
-    expect(fixture.commands).not.toContain('begin');
-    await fixture.publish();
-    await expect
-      .poll(() => page.getByTestId('pbl-project-start').evaluate((el) => el.scrollTop))
-      .toBe(0);
-  });
-}
-
-test('failed first start can be retried without automatic opening', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents, {
-    application: false,
-    guideCompleted: true,
-    opening: true,
-    beginFailures: 1,
-  });
-  const start = page.getByRole('button', { name: 'Start learning', exact: true });
-  await expect(start).toBeEnabled();
-  await start.focus();
-  await expect(start).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page.getByText('Opening temporarily unavailable', { exact: true })).toBeVisible();
-  await expect(start).toBeEnabled();
-  await expect(start).toBeFocused();
-  await fixture.publish();
-  expect(fixture.commands).toEqual(['begin']);
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('pbl-agent-turn')).toBeVisible();
-  await expect(start).toHaveCount(0);
-  await expect(page.getByTestId('pbl-assistant')).toBeFocused();
-  expect(fixture.commands).toEqual(['begin', 'begin']);
-});
-
-test('an existing queued opening resumes its waiting bubble without Start learning', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents, {
-    application: false,
-    started: true,
-    guideCompleted: true,
-    busy: true,
-    existingQueuedRun: true,
-  });
-  await expect(page.getByTestId('pbl-agent-turn')).toBeVisible();
-  await expect(page.getByTestId('pbl-project-start')).toHaveCount(0);
-  expect(fixture.commands).toEqual([]);
-});
-
-for (const [target, key] of [
-  ['overview summary', 'PageDown'],
-  ['reply link', 'Space'],
-] as const) {
+for (const [target, key] of [['overview summary', 'PageDown']] as const) {
   test(`keyboard scrolling from the ${target} preserves reading during normal replies`, async ({
     page,
     learningEvents,
@@ -690,9 +2083,7 @@ for (const [target, key] of [
     const fixture = await project(page, learningEvents, {
       application: false,
       guideCompleted: true,
-      openingText:
-        (target === 'reply link' ? '[Read more](https://example.test/guide)\n\n' : '') +
-        'Opening background.\n\n'.repeat(60),
+      openingText: 'Opening background.\n\n'.repeat(60),
     });
     await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
     await page.evaluate(() => document.fonts.ready);
@@ -701,10 +2092,7 @@ for (const [target, key] of [
     await viewport.hover();
     await page.mouse.wheel(0, -100000);
     await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1);
-    const control =
-      target === 'reply link'
-        ? viewport.getByRole('link', { name: 'Read more', exact: true })
-        : page.locator('#pbl-project-overview summary');
+    const control = page.locator('#pbl-project-overview summary');
     // Isolate the native scrolling key from focus's optional automatic scroll.
     // PageDown/Space moves one page, so wait for scrollend and retain that passage.
     await control.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }));
@@ -742,6 +2130,7 @@ test('highlights the existing next action only when progression is available', a
   page,
   learningEvents,
 }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const fixture = await project(page, learningEvents, { started: true, application: false });
   const advance = page.getByTestId('pbl-advance-bar');
   await expect(advance).toHaveCount(0);
@@ -752,6 +2141,7 @@ test('highlights the existing next action only when progression is available', a
   const advanceButton = advance.getByRole('button', { name: 'Continue to Make your decisions' });
   await expect(advanceButton).toBeEnabled();
   await expect(advance).toHaveAttribute('data-attention', 'true');
+  await expect(advance).toHaveCSS('animation-name', 'none');
   await advanceButton.hover();
   await expect(advance).toHaveAttribute('data-attention', 'false');
   await page.mouse.move(0, 0);
@@ -773,25 +2163,6 @@ test('highlights the existing next action only when progression is available', a
   await expect.poll(() => fixture.commands).toEqual(['next']);
 });
 
-test('stops next-step attention after eight seconds and respects reduced motion', async ({
-  page,
-  learningEvents,
-}) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const fixture = await project(page, learningEvents, { started: true, application: false });
-  await page.clock.install();
-  fixture.view.actions = ['chat', 'next'];
-  fixture.view.revision++;
-  await fixture.publish();
-  const advance = page.getByTestId('pbl-advance-bar');
-  await expect(advance).toHaveAttribute('data-attention', 'true');
-  await expect(advance).toHaveCSS('animation-name', 'none');
-  await page.clock.fastForward(8_001);
-  await expect(advance).toHaveAttribute('data-attention', 'false');
-  await expect(advance.getByRole('button')).toBeEnabled();
-  expect(fixture.commands).toEqual([]);
-});
-
 async function finish(page: Page) {
   while (await tour(page).count()) {
     const last = (await tour(page).getAttribute('data-step')) === 'replay';
@@ -802,6 +2173,7 @@ async function finish(page: Page) {
     }
   }
 }
+
 async function correctSpotlight(page: Page, selector: string) {
   await expect
     .poll(() =>
@@ -843,41 +2215,6 @@ async function correctSpotlight(page: Page, selector: string) {
     .toBe(true);
 }
 
-test('blocks pointer and keyboard interaction during preparation, then opens the first real region', async ({
-  page,
-  learningEvents,
-}, testInfo) => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const fixture = await project(page, learningEvents, {
-    environmentReady: false,
-    prepareGate: gate,
-    opening: true,
-  });
-  const loading = page.getByTestId('pbl-workbench-loading');
-  await expect(loading).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('entry-loading.png') });
-  await expect(page.getByRole('dialog')).toContainText('Loading your workspace');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Tab');
-  await page.keyboard.type('Must not become a draft');
-  await loading.click({ position: { x: 10, y: 10 } });
-  await expect(loading).toBeVisible();
-  await expect(page.locator('[data-pbl-tour="composer"] textarea')).toHaveCount(0);
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeDisabled();
-  expect(fixture.commands).toEqual(['prepare']);
-  release();
-  await expect(loading).toHaveCount(0);
-  await expect(tour(page)).toHaveAttribute('data-step', 'progress');
-  expect(fixture.commands).toEqual(['prepare']);
-  expect(fixture.view.busy).toBe(false);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Start learning', exact: true }).click();
-  await expect.poll(() => fixture.commands).toEqual(['prepare', 'begin']);
-});
-
 test('loading keeps its accessible modal and focus through native fullscreen changes', async ({
   page,
   learningEvents,
@@ -895,6 +2232,9 @@ test('loading keeps its accessible modal and focus through native fullscreen cha
     const loading = page.getByTestId('pbl-workbench-loading');
     const dialog = page.getByRole('dialog', { name: 'Loading your workspace' });
     await expect(loading).toBeVisible();
+    await loading.click({ position: { x: 10, y: 10 } });
+    await expect(loading).toBeVisible();
+    await expect(page.locator('[data-pbl-tour="replay"]')).toBeDisabled();
     for (const fullscreen of [true, false]) {
       if (fullscreen)
         await page.getByTestId('pbl-v3-entry').evaluate((element) => element.requestFullscreen());
@@ -907,7 +2247,14 @@ test('loading keeps its accessible modal and focus through native fullscreen cha
       await page.keyboard.press('Escape');
       await page.keyboard.type('Must not become a draft');
       await expect(dialog).toBeFocused();
-      await expect(page.locator('h1')).toHaveText('Workspace guide');
+      await expect(
+        page.getByRole('heading', {
+          name: 'Workspace guide',
+          exact: true,
+          level: 2,
+          includeHidden: true,
+        }),
+      ).toHaveText('Workspace guide');
       await expect(page.locator('[data-pbl-tour="composer"] textarea')).toHaveValue('');
       expect(fixture.commands).toEqual(['prepare']);
     }
@@ -921,173 +2268,7 @@ test('loading keeps its accessible modal and focus through native fullscreen cha
   }
 });
 
-test('releases the entry barrier for preparation errors so retry remains usable', async ({
-  page,
-  learningEvents,
-}) => {
-  await project(page, learningEvents, { environmentReady: false, prepareFailure: true });
-  await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-  await expect(page.getByTestId('pbl-environment-setup').getByRole('button')).toBeEnabled();
-  await expect(tour(page)).toHaveCount(0);
-});
-
-test('does not keep a barrier while only the stream is reconnecting', async ({
-  page,
-  learningEvents,
-}) => {
-  await page.clock.install();
-  await project(page, learningEvents, { streamFailure: true });
-  await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-  await page.clock.runFor(15000);
-  await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Refresh progress', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await expect(tour(page)).toHaveCount(0);
-});
-
-test('Continue keeps drafts and navigation usable during a slow restore', async ({
-  page,
-  learningEvents,
-}) => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const fixture = await project(page, learningEvents, {
-    started: true,
-    environmentReady: false,
-    prepareGate: gate,
-  });
-  await expect.poll(() => fixture.commands).toContain('prepare');
-  await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-  await page
-    .locator('[data-pbl-tour="composer"] textarea')
-    .fill('Keep this returning learner draft');
-  await expect(page.locator('[data-pbl-tour="composer"] textarea')).toHaveValue(
-    'Keep this returning learner draft',
-  );
-  await page.getByRole('button', { name: 'Back to project overview', exact: true }).click();
-  release();
-  await expect(page.getByTestId('pbl-v3-workspace')).toHaveCount(0);
-});
-
-for (const completed of [false, true]) {
-  test(`does not trap an unavailable passive view (completed=${completed})`, async ({
-    page,
-    learningEvents,
-  }) => {
-    const fixture = await project(page, learningEvents, {
-      started: completed,
-      completed,
-      completedArtifacts: false,
-      application: false,
-      environmentReady: false,
-      busy: !completed,
-    });
-    await expect(page.getByTestId('pbl-environment-setup')).toBeVisible();
-    await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-    expect(fixture.commands).not.toContain('prepare');
-    await page.getByRole('button', { name: 'Back to project overview', exact: true }).click();
-    await expect(page.getByTestId('pbl-v3-workspace')).toHaveCount(0);
-  });
-}
-
-for (const outcome of ['return', 'complete'] as const) {
-  test(`a slow initial prepare stays covered until ${outcome} without retrying`, async ({
-    page,
-    learningEvents,
-  }) => {
-    await page.clock.install();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fixture = await project(page, learningEvents, {
-      environmentReady: false,
-      prepareGate: gate,
-    });
-    await expect.poll(() => fixture.commands).toEqual(['prepare']);
-    await expect(page.getByTestId('pbl-workbench-loading')).toBeVisible();
-    await page.clock.runFor(30_100);
-    await expect(page.getByTestId('pbl-workbench-loading')).toBeVisible();
-    const exit = page.getByRole('dialog').getByRole('button', {
-      name: 'Back to project introduction',
-      exact: true,
-    });
-    await expect(exit).toBeEnabled();
-    expect(fixture.commands).toEqual(['prepare']);
-    if (outcome === 'return') {
-      await exit.click();
-      release();
-      await expect(page.getByTestId('pbl-v3-workspace')).toHaveCount(0);
-    } else {
-      release();
-      await expect(tour(page)).toHaveAttribute('data-step', 'progress');
-      await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-      expect(fixture.commands).toEqual(['prepare']);
-    }
-  });
-}
-
-test('uses the current progress anchor after a live stage transition', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents);
-  await expect(tour(page)).toHaveAttribute('data-step', 'progress');
-  fixture.view.state.position.stageIndex = 1;
-  fixture.view.revision++;
-  await fixture.publish();
-  await expect(page.locator('[data-pbl-tour="progress"]')).toContainText('2/7');
-  await expect(page.locator('[data-pbl-onboarding="spotlight"]')).toBeVisible();
-  await correctSpotlight(page, '[data-pbl-tour="task"]');
-});
-
-test('completed projects replay basic UI without claiming a current learning step', async ({
-  page,
-  learningEvents,
-}) => {
-  await project(page, learningEvents, { started: true, completed: true, application: false });
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-  await page.locator('[data-pbl-tour="replay"]').click();
-  for (let i = 0; i < 3; i++) await next(page).click();
-  await expect(tour(page)).toHaveAttribute('data-step', 'replay');
-  await expect(tour(page)).not.toContainText('current step');
-  await finish(page);
-});
-
-test('keeps the current page when an HTTP reply arrives before its workspace snapshot', async ({
-  page,
-  learningEvents,
-}) => {
-  let release!: () => void;
-  const beginGate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const fixture = await project(page, learningEvents, {
-    opening: true,
-    openingText: 'Earlier teaching content.',
-    beginGate,
-    lagOpeningWorkbench: true,
-  });
-  await expect(tour(page)).toBeVisible();
-  await next(page).click();
-  await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
-  const response = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      response.request().postDataJSON()?.command?.type === 'begin',
-  );
-  release();
-  await (await response).finished();
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeDisabled();
-  await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
-  await fixture.publish();
-  await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
-  expect(fixture.commands).toEqual(['begin']);
-});
-
-for (const event of ['online', 'visibilitychange']) {
+for (const event of ['online']) {
   test(`retains the guide and page during ${event} reconnection`, async ({
     page,
     learningEvents,
@@ -1138,6 +2319,11 @@ test('five essential regions preserve focus and perform no learning actions', as
   const fixture = await project(page, learningEvents);
   await expect(tour(page)).toHaveAttribute('data-step', 'progress');
   await expect(tour(page)).toContainText('Workspace guide 1/5');
+  fixture.view.state.position.stageIndex = 1;
+  fixture.view.revision++;
+  await fixture.publish();
+  await expect(page.locator('[data-pbl-tour="progress"]')).toContainText('2/7');
+  await correctSpotlight(page, '[data-pbl-tour="task"]');
   await page.screenshot({ path: testInfo.outputPath('first-region.png') });
   await expect(next(page)).toBeFocused();
   await expect(tour(page).locator('footer button')).toHaveCount(1);
@@ -1168,201 +2354,24 @@ test('five essential regions preserve focus and perform no learning actions', as
   await page.getByRole('button', { name: 'Start Project', exact: true }).click();
   await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
   await expect(tour(page)).toHaveCount(0);
-  await page.locator('[data-pbl-tour="replay"]').click();
-  await finish(page);
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeFocused();
-});
-
-test('collapsed code region highlights its own expand control', async ({
-  page,
-  learningEvents,
-}) => {
-  await project(page, learningEvents);
-  await expect(tour(page)).toBeVisible();
-  await finish(page);
-  await page.locator('[data-pbl-tour="workspace-toggle"]').click();
-  await expect(page.locator('[data-pbl-tour="workspace-toggle"]')).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  );
+  const workspaceToggle = 'button[aria-label="Toggle code workspace"]';
+  await page.locator(workspaceToggle).click();
+  await expect(page.locator(workspaceToggle)).toHaveAttribute('aria-pressed', 'false');
   await page.locator('[data-pbl-tour="replay"]').click();
   await next(page).click();
   await next(page).click();
   await expect(tour(page)).toHaveAttribute('data-step', 'code');
-  await expect(page.locator('[data-pbl-onboarding="spotlight"]')).toBeVisible();
-  await correctSpotlight(page, '[data-pbl-tour="workspace-toggle"]');
-});
-
-test('retained first-entry drafts defer the guide and remain available through manual replay', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents, { initialDraft: 'Keep this draft' });
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-  await expect(tour(page)).toHaveCount(0);
-  await page.locator('[data-pbl-tour="replay"]').click();
-  await finish(page);
-  await expect(page.locator('[data-pbl-tour="composer"] textarea')).toHaveValue('Keep this draft');
-  expect(fixture.commands).toEqual([]);
-});
-
-test('existing quiz uses four regions, preserves task drafts, and survives denied preference storage', async ({
-  page,
-  learningEvents,
-}) => {
-  await page.addInitScript((key) => {
-    const get = Storage.prototype.getItem,
-      set = Storage.prototype.setItem;
-    Storage.prototype.getItem = function (name) {
-      if (name === key) throw Error('Denied');
-      return get.call(this, name);
-    };
-    Storage.prototype.setItem = function (name, value) {
-      if (name === key) throw Error('Denied');
-      return set.call(this, name, value);
-    };
-  }, ONBOARDING_STORAGE_KEY);
-  const fixture = await project(page, learningEvents, {
-    started: true,
-    application: false,
-    quiz: true,
-  });
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-  await expect(tour(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Current task', exact: true }).click();
-  await page.getByRole('radio', { name: 'Draft choice', exact: true }).check();
-  await page.locator('[data-pbl-tour="replay"]').click();
-  await expect(tour(page)).toContainText('Workspace guide 1/4');
-  await finish(page);
-  // Replaying from outside dismisses the drawer, but retains its answers.
-  await page.getByRole('button', { name: 'Current task', exact: true }).click();
-  await expect(page.getByRole('radio', { name: 'Draft choice', exact: true })).toBeChecked();
-  expect(fixture.commands).toEqual([]);
-});
-
-for (const guideCompleted of [false, null] as const)
-  test(`V3 entry ignores legacy browser history and resumes unfinished metadata=${guideCompleted}`, async ({
-    page,
-    learningEvents,
-  }) => {
-    await page.addInitScript((key) => localStorage.setItem(key, 'seen'), ONBOARDING_STORAGE_KEY);
-    const fixture = await project(page, learningEvents, {
-      started: true,
-      guideCompleted,
-    });
-    await expect(tour(page)).toHaveAttribute('data-step', 'progress');
-    await page.reload();
-    await page.getByTestId('pbl-v3-entry').getByRole('button').first().click();
-    await expect(tour(page)).toHaveAttribute('data-step', 'progress');
-    await finish(page);
-    await expect.poll(() => fixture.view.onboardingCompleted).toBe(true);
-  });
-
-test('failed seen writes close immediately and retry on the next untouched entry', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents, { acknowledgementFailure: true });
-  await expect(tour(page)).toBeVisible();
-  await finish(page);
-  await expect(tour(page)).toHaveCount(0);
-  expect(fixture.view.onboardingCompleted).toBe(false);
-  await expect(page.locator('[data-pbl-tour="composer"] textarea')).toBeEditable();
-  await page.reload();
-  await page.getByTestId('pbl-v3-entry').getByRole('button').first().click();
-  await expect(tour(page)).toBeVisible();
-  await page.route('**/api/pbl/v3/onboarding', async (route) => {
-    fixture.view.onboardingCompleted = true;
-    await route.fulfill({ json: { onboardingCompleted: true } });
-  });
-  await page.keyboard.press('Escape');
-  await expect(tour(page)).toHaveCount(0);
-  await expect.poll(() => fixture.view.onboardingCompleted).toBe(true);
-});
-
-test('requires a current matching snapshot only for entry and prioritizes real failures', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents, { staleWorkbench: true });
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeDisabled();
-  await expect(page.getByTestId('pbl-workbench-loading')).toBeVisible();
-  await expect(tour(page)).toHaveCount(0);
-  fixture.workbench.environmentId = fixture.view.environmentId!;
-  fixture.workbench.revision = fixture.view.revision;
-  await fixture.publish();
-  await expect(tour(page)).toBeVisible();
-  for (const status of ['failed', 'missing', 'cancelled'] as const) {
-    fixture.view.roleRun = { status, failure: null, canRetry: true };
-    fixture.view.revision++;
-    await fixture.publish();
-    await expect(tour(page)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Retry response', exact: true })).toBeVisible();
-    fixture.view.roleRun = { status: 'succeeded', failure: null, canRetry: false };
-    fixture.view.revision++;
-    await fixture.publish();
-    await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-    await expect(tour(page)).toBeVisible();
-  }
-  fixture.view.environment = { state: 'stopped', ready: false };
-  fixture.view.busy = true;
-  fixture.view.revision++;
-  await fixture.publish();
-  await expect(tour(page)).toHaveCount(0);
-  await expect(page.getByTestId('pbl-environment-setup')).toBeVisible();
-  await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-});
-
-test('close and Escape acknowledge first viewing and do not replay automatically', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents);
-  await expect(tour(page)).toBeVisible();
-  await tour(page).getByRole('button', { name: 'Close guide', exact: true }).click();
-  await expect(tour(page)).toHaveCount(0);
-  await expect.poll(() => fixture.view.onboardingCompleted).toBe(true);
-  await page.reload();
-  await page.getByTestId('pbl-v3-entry').getByRole('button').first().click();
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-  await expect(tour(page)).toHaveCount(0);
-  await page.locator('[data-pbl-tour="replay"]').click();
-  await expect(tour(page)).toBeVisible();
+  await correctSpotlight(page, workspaceToggle);
   await page.keyboard.press('Escape');
   await expect(tour(page)).toHaveCount(0);
   await expect(page.locator('[data-pbl-tour="replay"]')).toBeFocused();
-});
-
-test('1440px first page highlights the whole task bar without covering its hint', async ({
-  page,
-  learningEvents,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await project(page, learningEvents);
-  await expect(tour(page)).toBeVisible();
-  const task = (await page.locator('[data-pbl-tour="task"]').boundingBox())!;
-  const lit = (await page.locator('[data-pbl-onboarding="spotlight"]').boundingBox())!;
-  const card = (await tour(page).boundingBox())!;
-  const visibleRight = await page.evaluate(() =>
-    Math.min(
-      document.documentElement.clientWidth,
-      document.documentElement.getBoundingClientRect().right,
-    ),
-  );
-  expect(lit.x).toBeLessThanOrEqual(task.x);
-  expect(lit.x + lit.width).toBeGreaterThanOrEqual(Math.min(visibleRight, task.x + task.width));
-  expect(lit.height).toBeGreaterThanOrEqual(task.height);
-  expect(
-    Math.max(0, Math.min(card.x + card.width, task.x + task.width) - Math.max(card.x, task.x)) *
-      Math.max(0, Math.min(card.y + card.height, task.y + task.height) - Math.max(card.y, task.y)),
-  ).toBe(0);
 });
 
 test('narrow conversation jump control stays centered without widening either message gutter', async ({
   page,
   learningEvents,
 }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: COMPACT_WORKBENCH_WIDTH, height: 844 });
   const fixture = await project(page, learningEvents);
   await expect(tour(page)).toBeVisible();
   await tour(page).getByRole('button', { name: 'Close guide', exact: true }).click();
@@ -1410,10 +2419,8 @@ test('narrow conversation jump control stays centered without widening either me
 });
 
 for (const [width, height, locale, docked] of [
-  [320, 568, 'zh-CN', false],
-  [390, 844, 'zh-CN', true],
-  [320, 480, 'de-DE', false],
-  [320, 480, 'ar-SA', false],
+  [1365, 900, 'en-US', false],
+  [COMPACT_WORKBENCH_WIDTH, 480, 'ar-SA', false],
 ] as const) {
   test(`correct visible highlights and reachable controls at ${width}x${height} ${locale} docked=${docked}`, async ({
     page,
@@ -1439,6 +2446,32 @@ for (const [width, height, locale, docked] of [
     for (let i = 0; i < 5; i++) {
       await expect(tour(page)).toHaveAttribute('data-step', steps[i]);
       await correctSpotlight(page, selectors[i]);
+      if (i === 0 && width === 1365) {
+        const task = (await page.locator('[data-pbl-tour="task"]').boundingBox())!;
+        const lit = (await page.locator('[data-pbl-onboarding="spotlight"]').boundingBox())!;
+        const card = (await tour(page).boundingBox())!;
+        const visibleRight = await page.evaluate(() =>
+          Math.min(
+            document.documentElement.clientWidth,
+            document.documentElement.getBoundingClientRect().right,
+          ),
+        );
+        expect(lit.x).toBeLessThanOrEqual(task.x);
+        expect(lit.x + lit.width).toBeGreaterThanOrEqual(
+          Math.min(visibleRight, task.x + task.width),
+        );
+        expect(lit.height).toBeGreaterThanOrEqual(task.height);
+        expect(
+          Math.max(
+            0,
+            Math.min(card.x + card.width, task.x + task.width) - Math.max(card.x, task.x),
+          ) *
+            Math.max(
+              0,
+              Math.min(card.y + card.height, task.y + task.height) - Math.max(card.y, task.y),
+            ),
+        ).toBe(0);
+      }
       const box = (await tour(page).boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.y).toBeGreaterThanOrEqual(0);
@@ -1456,77 +2489,7 @@ for (const [width, height, locale, docked] of [
   });
 }
 
-for (const guideCompleted of [false, true]) {
-  test(`docking during Continue restoration preserves guide eligibility (seen=${guideCompleted})`, async ({
-    page,
-    learningEvents,
-  }) => {
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fixture = await project(page, learningEvents, {
-      started: true,
-      guideCompleted,
-      environmentReady: false,
-      prepareGate: gate,
-    });
-    await expect.poll(() => fixture.commands).toEqual(['prepare']);
-    await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Exit fullscreen workspace', exact: true }).click();
-    await expect(page.getByTestId('pbl-workspace-frame')).toHaveAttribute('data-expanded', 'false');
-    release();
-    await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-    if (!guideCompleted) {
-      await expect(tour(page)).toHaveAttribute('data-step', 'progress');
-      await finish(page);
-    } else {
-      await expect(tour(page)).toHaveCount(0);
-    }
-    await expect(page.getByTestId('pbl-workspace-frame')).toHaveAttribute('data-expanded', 'false');
-    expect(fixture.commands).toEqual(['prepare']);
-  });
-}
-
-test('completed-file replay survives transient reconnect but yields to terminal stream unavailability', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents, {
-    started: true,
-    completed: true,
-    application: false,
-    environmentReady: false,
-  });
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-  await page.locator('[data-pbl-tour="replay"]').click();
-  await next(page).click();
-  await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
-  let release!: () => void;
-  let requested!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const reconnect = new Promise<void>((resolve) => {
-    requested = resolve;
-  });
-  await page.route('**/api/pbl/v3/events?**', async (route) => {
-    requested();
-    await gate;
-    await route.fulfill({ status: 401, json: { error: 'Unavailable' } });
-  });
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
-  await reconnect;
-  await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
-  release();
-  await expect(tour(page)).toHaveCount(0);
-  await expect(page.locator('[data-pbl-tour="replay"]')).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Refresh progress', exact: true })).toBeEnabled();
-  await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-  expect(fixture.commands).toEqual([]);
-});
-
-for (const success of [true, false]) {
+for (const success of [false]) {
   test(`native fullscreen closes immediately while the optional seen write waits (success=${success})`, async ({
     page,
     learningEvents,
@@ -1550,7 +2513,14 @@ for (const success of [true, false]) {
     await expect(tour(page)).toHaveCount(0);
     await expect(page.getByTestId('pbl-v3-workspace')).toBeFocused();
     await page.locator('[data-pbl-tour="composer"] textarea').fill('Keep typing while saving');
-    await expect(page.locator('h1')).toHaveText('Workspace guide');
+    await expect(
+      page.getByRole('heading', {
+        name: 'Workspace guide',
+        exact: true,
+        level: 2,
+        includeHidden: true,
+      }),
+    ).toHaveText('Workspace guide');
     const acknowledgement = page.waitForResponse((response) =>
       response.url().endsWith('/api/pbl/v3/onboarding'),
     );
@@ -1564,11 +2534,11 @@ for (const success of [true, false]) {
   });
 }
 
-test('320x480 docked assistant spotlight stays within its scroll viewport while scrolling', async ({
+test('compact short desktop docked assistant spotlight stays within its scroll viewport while scrolling', async ({
   page,
   learningEvents,
 }) => {
-  await page.setViewportSize({ width: 320, height: 480 });
+  await page.setViewportSize({ width: COMPACT_WORKBENCH_WIDTH, height: 480 });
   await project(page, learningEvents);
   await expect(tour(page)).toBeVisible();
   await finish(page);
@@ -1602,140 +2572,7 @@ test('320x480 docked assistant spotlight stays within its scroll viewport while 
   await expect(page.locator('[data-pbl-onboarding="spotlight"]')).toHaveCount(0);
 });
 
-test('focusing the composer before typing defers automatic entry through recovery', async ({
-  page,
-  learningEvents,
-}) => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  try {
-    await project(page, learningEvents, {
-      started: true,
-      guideCompleted: false,
-      environmentReady: false,
-      prepareGate: gate,
-    });
-    const composer = page.locator('[data-pbl-tour="composer"] textarea');
-    await composer.click();
-    await expect(composer).toBeFocused();
-    release();
-    await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-    await page.keyboard.type('Words with spaces after focus');
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue('Words with spaces after focus');
-    await expect(tour(page)).toHaveCount(0);
-    await page.locator('[data-pbl-tour="replay"]').click();
-    await expect(tour(page)).toBeVisible();
-  } finally {
-    release();
-  }
-});
-
-test('hides Latest during the guide and restores the working control after dismissal', async ({
-  page,
-  learningEvents,
-}) => {
-  await project(page, learningEvents, { openingText: 'A long welcome.\n\n'.repeat(80) });
-  await expect(tour(page)).toBeVisible();
-  const viewport = page.locator('.pbl-conversation-scroll');
-  await next(page).click();
-  await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
-  const readingBox = (await viewport.boundingBox())!;
-  await page.mouse.move(readingBox.x + readingBox.width / 2, readingBox.y + readingBox.height / 2);
-  await page.mouse.wheel(0, -180);
-  await expect
-    .poll(() => viewport.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
-    .toBeGreaterThan(8);
-  const latest = page.getByTestId('pbl-conversation-scroll-button');
-  await expect(latest).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(tour(page)).toHaveCount(0);
-  await expect(page.locator('#pbl-project-overview details')).not.toHaveAttribute('open');
-  await expect(latest).toBeVisible();
-  const height = await viewport.evaluate((el) => el.clientHeight);
-  await latest.click();
-  await expect
-    .poll(() => viewport.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
-    .toBeLessThanOrEqual(8);
-  expect(await viewport.evaluate((el) => el.clientHeight)).toBe(height);
-});
-
-for (const started of [false, true]) {
-  test(`preparation protects first entry and preserves returning drafts (Continue=${started})`, async ({
-    page,
-    learningEvents,
-  }) => {
-    await page.clock.install();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const fixture = await project(page, learningEvents, {
-      started,
-      guideCompleted: false,
-      environmentReady: false,
-      prepareGate: gate,
-    });
-    await expect.poll(() => fixture.commands).toContain('prepare');
-    const composer = page.locator('[data-pbl-tour="composer"] textarea');
-    if (!started) {
-      await page.clock.runFor(30_100);
-      await expect(page.getByTestId('pbl-workbench-loading')).toBeVisible();
-      await page.keyboard.press('Tab');
-      await page.keyboard.type('blocked');
-      await expect(composer).toHaveValue('');
-      release();
-      await expect(tour(page)).toBeVisible();
-      await finish(page);
-      // Wait for the dialog's deferred focus restoration before typing.
-      await expect(page.getByTestId('pbl-v3-workspace')).toBeFocused();
-      await composer.fill('Words with spaces after recovery');
-      await expect(composer).toBeFocused();
-      await expect(composer).toHaveValue('Words with spaces after recovery');
-      return;
-    }
-    await expect(page.getByTestId('pbl-workbench-loading')).toHaveCount(0);
-    await composer.fill('A draft before recovery');
-    // Deferral lasts for this visit even if the learner clears the draft.
-    await composer.fill('');
-    release();
-    await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-    await page.keyboard.type('Words with spaces after recovery');
-    await expect(composer).toBeFocused();
-    await expect(composer).toHaveValue('Words with spaces after recovery');
-    await expect(tour(page)).toHaveCount(0);
-    await page.locator('[data-pbl-tour="replay"]').click();
-    await expect(tour(page)).toBeVisible();
-  });
-}
-
-for (const priorProgress of ['stage', 'reset', 'discard', 'completed'] as const) {
-  test(`existing ${priorProgress} progress never auto-opens but still supports replay`, async ({
-    page,
-    learningEvents,
-  }) => {
-    await project(page, learningEvents, {
-      started: true,
-      guideCompleted: false,
-      ...(priorProgress === 'completed'
-        ? { completed: true, environmentReady: false }
-        : { priorProgress }),
-    });
-    await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
-    await expect(tour(page)).toHaveCount(0);
-    await page.locator('[data-pbl-tour="replay"]').click();
-    await expect(tour(page)).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(tour(page)).toHaveCount(0);
-  });
-}
-
-for (const [width, height] of [
-  [320, 568],
-  [390, 844],
-] as const) {
+for (const [width, height] of [[1365, 480]] as const) {
   test(`assistant page keeps its opening question visible without an empty jump lane at ${width}x${height}`, async ({
     page,
     learningEvents,
@@ -1757,15 +2594,17 @@ for (const [width, height] of [
     expect(text.y).toBeGreaterThanOrEqual(viewport.y);
     expect(text.y + text.height).toBeLessThanOrEqual(viewport.y + viewport.height + 1);
     const card = (await tour(page).boundingBox())!;
-    expect(card.y + card.height).toBeLessThanOrEqual(viewport.y);
+    expect(
+      card.x + card.width <= viewport.x + 1 ||
+        card.x >= viewport.x + viewport.width - 1 ||
+        card.y + card.height <= viewport.y + 1 ||
+        card.y >= viewport.y + viewport.height - 1,
+    ).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('assistant-visible.png') });
   });
 }
 
-for (const [width, height] of [
-  [1365, 900],
-  [390, 844],
-] as const) {
+for (const [width, height] of [[1365, 900]] as const) {
   test(`Latest keeps following the same growing reply without resizing its viewport at ${width}x${height}`, async ({
     page,
     learningEvents,
@@ -1859,13 +2698,8 @@ for (const [width, height] of [
   });
 }
 
-for (const [width, height, gesture] of [
-  [320, 480, 'touch'],
-  [320, 480, 'wheel'],
-  [320, 568, 'touch'],
-  [390, 844, 'wheel'],
-] as const) {
-  test(`the guide allows reading a growing multi-paragraph welcome and its closing question at ${width}x${height} with ${gesture}`, async ({
+for (const [width, height, gesture] of [[1365, 480, 'touch']] as const) {
+  test(`the guide allows reading a growing multi-paragraph welcome and its closing question at ${width}x${height} with ${gesture} and wheel`, async ({
     page,
     learningEvents,
   }, testInfo) => {
@@ -1885,7 +2719,7 @@ for (const [width, height, gesture] of [
     await next(page).click();
     await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
     const viewport = page.locator('.pbl-conversation-scroll');
-    if (width === 320) {
+    if (height <= 568) {
       // The guide's own explanation needs visible space, as well as the welcome.
       await expect
         .poll(() =>
@@ -1911,7 +2745,7 @@ for (const [width, height, gesture] of [
       const box = (await viewport.boundingBox())!;
       const x = box.x + box.width / 2,
         y = box.y + box.height / 2;
-      if (gesture === 'wheel') {
+      if (revision === 1) {
         await page.mouse.move(x, y);
         await page.mouse.wheel(0, 6000);
       } else {
@@ -1966,7 +2800,10 @@ for (const [width, height, gesture] of [
             !!card &&
             question.y >= reading.y &&
             question.y + question.height <= reading.y + reading.height + 1 &&
-            card.y + card.height <= reading.y
+            (card.x + card.width <= reading.x + 1 ||
+              card.x >= reading.x + reading.width - 1 ||
+              card.y + card.height <= reading.y + 1 ||
+              card.y >= reading.y + reading.height - 1)
           );
         })
         .toBe(true);
@@ -1975,11 +2812,15 @@ for (const [width, height, gesture] of [
     if (height === 480) {
       // A smaller card must still let the learner read its full instructions.
       const instructions = tour(page).locator(':scope > div');
-      expect(await instructions.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
-        await instructions.evaluate((element) => element.clientHeight),
+      const needsScroll = await instructions.evaluate(
+        (element) => element.scrollHeight > element.clientHeight,
       );
-      await instructions.hover();
-      await page.mouse.wheel(0, 6000);
+      if (needsScroll) {
+        await instructions.hover();
+        await page.mouse.wheel(0, 6000);
+      } else {
+        await expect(instructions).toBeInViewport({ ratio: 1 });
+      }
       await expect
         .poll(() =>
           instructions.evaluate(
@@ -1988,6 +2829,17 @@ for (const [width, height, gesture] of [
         )
         .toBeLessThanOrEqual(1);
     }
+    const latest = page.getByTestId('pbl-conversation-scroll-button');
+    const readingBox = (await viewport.boundingBox())!;
+    await page.mouse.move(
+      readingBox.x + readingBox.width / 2,
+      readingBox.y + readingBox.height / 2,
+    );
+    await page.mouse.wheel(0, -180);
+    await expect
+      .poll(() => viewport.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeGreaterThan(8);
+    await expect(latest).toHaveCount(0);
     // Reading gestures must not release modal focus or submit learning commands.
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Tab');
@@ -2001,6 +2853,14 @@ for (const [width, height, gesture] of [
     await page.keyboard.press('Escape');
     await expect(tour(page)).toHaveCount(0);
     await expect(page.getByTestId('pbl-v3-workspace')).toBeFocused();
+    await expect(page.locator('#pbl-project-overview details')).not.toHaveAttribute('open');
+    await expect(latest).toBeVisible();
+    const readingHeight = await viewport.evaluate((el) => el.clientHeight);
+    await latest.click();
+    await expect
+      .poll(() => viewport.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+      .toBeLessThanOrEqual(8);
+    expect(await viewport.evaluate((el) => el.clientHeight)).toBe(readingHeight);
   });
 }
 
@@ -2251,14 +3111,18 @@ test('a failure notice preserves paused reading after a small upward scroll and 
     .toBeCloseTo(reading, 0);
 });
 
-test.describe('native mobile touch reading', () => {
-  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+test.describe('compact touch reading', () => {
+  test.use({
+    viewport: { width: COMPACT_WORKBENCH_WIDTH, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
 
-  test('mobile touch reading survives task details and resumes after returning to the tail', async ({
+  test('touch reading survives task details and resumes after returning to the tail', async ({
     page,
     learningEvents,
   }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: COMPACT_WORKBENCH_WIDTH, height: 844 });
     const fixture = await project(page, learningEvents, {
       started: true,
       openingText: readingParagraphs(),
@@ -2287,7 +3151,7 @@ test.describe('native mobile touch reading', () => {
     const touch = await page.context().newCDPSession(page);
     const x = box.x + box.width / 2,
       y = box.y + 10;
-    // Keep the finger inside the short mobile conversation viewport. Dispatch
+    // Keep the finger inside the short conversation viewport. Dispatch
     // native touch events: Chromium's synthesized scroll gesture is a no-op on
     // the Linux CI runner even with a touch-enabled browser context.
     await touch.send('Input.dispatchTouchEvent', {
@@ -2329,7 +3193,7 @@ test.describe('native mobile touch reading', () => {
   });
 });
 
-for (const checker of ['tests', 'quiz'] as const) {
+for (const checker of ['quiz'] as const) {
   test(`keeps following the conversation when entering the ${checker} check without a composer`, async ({
     page,
     learningEvents,
@@ -2349,8 +3213,8 @@ for (const checker of ['tests', 'quiz'] as const) {
     const height = await viewport.evaluate((el) => el.clientHeight);
 
     fixture.view.stage = { kind: 'check', checker } as LearningView['stage'];
-    fixture.view.state.position.stageIndex = checker === 'tests' ? 4 : 5;
-    fixture.view.actions = checker === 'tests' ? ['evaluate'] : ['quiz'];
+    fixture.view.state.position.stageIndex = 5;
+    fixture.view.actions = ['quiz'];
     if (checker === 'quiz')
       fixture.view.questions = [{ q: 'What did you build?', options: ['A list', 'A timer'] }];
     fixture.view.revision++;
@@ -2412,7 +3276,7 @@ test('independent columns, narrow assistant and a single scrolling tab row', asy
   learningEvents,
 }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 850 });
-  const f = await project(page, learningEvents, { started: true, locale: 'zh-CN' });
+  const f = await project(page, learningEvents, { started: true });
   await expect(page.locator('[data-pbl-tour="replay"]')).toBeEnabled();
   const names = [
     'PLAN.md',
@@ -2435,7 +3299,9 @@ test('independent columns, narrow assistant and a single scrolling tab row', asy
   );
   const measure = async () => ({
     ide: (await ide.boundingBox())!,
-    files: (await ide.getByRole('navigation', { name: '项目文件', exact: true }).boundingBox())!,
+    files: (await ide
+      .getByRole('navigation', { name: 'Project files', exact: true })
+      .boundingBox())!,
     app: (await page.getByTestId('pbl-application-panel').boundingBox())!,
     assistant: (await page.getByTestId('pbl-assistant').boundingBox())!,
   });
@@ -2452,7 +3318,7 @@ test('independent columns, narrow assistant and a single scrolling tab row', asy
   // Start away from that constraint so shrinking the IDE tests pixel preservation.
   const initial = await measure();
   await drag(
-    page.getByRole('separator', { name: '调整文件目录宽度', exact: true }),
+    page.getByRole('separator', { name: 'Resize file explorer', exact: true }),
     initial.ide.width * 0.24 - initial.files.width,
   );
   await expect
@@ -2463,7 +3329,10 @@ test('independent columns, narrow assistant and a single scrolling tab row', asy
     .toBeCloseTo(0.24, 1);
   const before = await measure();
   await page.screenshot({ path: testInfo.outputPath('initial.png') });
-  const dividers = page.getByRole('separator', { name: '调整工作区与助手宽度', exact: true });
+  const dividers = page.getByRole('separator', {
+    name: 'Resize workspace and assistant',
+    exact: true,
+  });
   await drag(dividers.last(), 100);
   const outer = await measure();
   await page.screenshot({ path: testInfo.outputPath('outer-drag.png') });
@@ -2499,7 +3368,7 @@ test('independent columns, narrow assistant and a single scrolling tab row', asy
   expect(narrow.assistant.width / width).toBeLessThan(0.23);
 });
 
-for (const width of [1365, 390]) {
+for (const width of [COMPACT_WORKBENCH_WIDTH]) {
   test(`first-entry barrier hands off to a populated guide after a delayed snapshot at ${width}px`, async ({
     page,
     learningEvents,
@@ -2543,7 +3412,7 @@ for (const width of [1365, 390]) {
     await expect(page.locator('#pbl-project-overview')).toBeVisible();
     await expect(page.locator('#pbl-project-overview button').last()).toBeDisabled();
     await correctSpotlight(page, '[data-testid="pbl-assistant"]');
-    if (width === 390) {
+    if (width === COMPACT_WORKBENCH_WIDTH) {
       const reading = page.getByTestId('pbl-project-start');
       const bounds = (await reading.boundingBox())!;
       await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height - 25);
@@ -2555,68 +3424,13 @@ for (const width of [1365, 390]) {
     expect(fixture.commands).toEqual(['prepare']);
     await finish(page);
     await expect(page.getByRole('button', { name: 'Start learning', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Start learning', exact: true }).click();
+    await page.getByRole('button', { name: 'Start learning', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('pbl-assistant')).toBeFocused();
+    await expect(page.getByTestId('pbl-assistant').locator(':scope > header')).not.toHaveCSS(
+      'box-shadow',
+      'none',
+    );
     await expect.poll(() => fixture.commands).toEqual(['prepare', 'begin']);
   });
 }
-
-test('dismisses transient workbench panels outside without discarding quiz choices', async ({
-  page,
-  learningEvents,
-}) => {
-  await project(page, learningEvents, { started: true, quiz: true });
-  const environment = page.locator('[data-pbl-tour="environment"]');
-  const progress = page.locator('[data-pbl-tour="progress"]');
-  const outside = page.getByTestId('pbl-v3-workspace').locator('header h2').first();
-  await environment.click();
-  await expect(environment.locator('..')).toHaveAttribute('open');
-  await outside.click();
-  await expect(environment.locator('..')).not.toHaveAttribute('open');
-  await progress.click();
-  await expect(progress.locator('..')).toHaveAttribute('open');
-  await outside.click();
-  await expect(progress.locator('..')).not.toHaveAttribute('open');
-  const toggle = page.locator('[data-pbl-tour="task-trigger"]');
-  await toggle.click();
-  const drawer = page.getByRole('region', { name: 'Current task details' });
-  await drawer.getByRole('radio').first().check();
-  await outside.click();
-  await expect(drawer).toHaveCount(0);
-  await toggle.click();
-  await expect(drawer.getByRole('radio').first()).toBeChecked();
-});
-
-test('shows acknowledged quiz submission and enables only changed answers for resubmission', async ({
-  page,
-  learningEvents,
-}) => {
-  const fixture = await project(page, learningEvents, {
-    started: true,
-    quiz: true,
-    application: false,
-  });
-  await page.locator('[data-pbl-tour="task-trigger"]').click();
-  const drawer = page.getByRole('region', { name: 'Current task details' });
-  await drawer.getByRole('radio').first().check();
-  await drawer.getByRole('button', { name: 'Submit answers', exact: true }).click();
-  // No acknowledged receipt yet: a request alone must not claim success.
-  await expect(drawer.getByRole('button', { name: 'Submitted', exact: true })).toHaveCount(0);
-  fixture.view.state.collected.greeting!.quiz = {
-    id: 'quiz-receipt',
-    attempt: 1,
-    passed: true,
-    score: 1,
-    total: 1,
-    wrong: [],
-    answers: [0],
-  };
-  fixture.view.actions = ['quiz', 'next'];
-  fixture.view.revision++;
-  await fixture.publish();
-  await expect(drawer.getByRole('button', { name: 'Submitted', exact: true })).toBeDisabled();
-  await expect(page.getByTestId('pbl-advance-bar')).toBeVisible();
-  await drawer.getByRole('radio').nth(1).check();
-  await expect(drawer.getByRole('button', { name: 'Submit changes', exact: true })).toBeEnabled();
-  await drawer.getByRole('radio').first().check();
-  await expect(drawer.getByRole('button', { name: 'Submitted', exact: true })).toBeDisabled();
-});

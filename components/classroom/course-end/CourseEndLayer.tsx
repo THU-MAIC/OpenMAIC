@@ -6,7 +6,7 @@ import { motion } from 'motion/react';
 import { visibleClientRect } from '@/lib/edit/visible-client-rect';
 import { observeFullscreenPortalTarget } from '@/lib/hooks/use-fullscreen-portal-target';
 
-function InteractiveCourseEndPortal({ children }: { readonly children: ReactNode }) {
+function SceneCourseEndPortal({ children }: { readonly children: ReactNode }) {
   const [portal, setPortal] = useState<HTMLDivElement | null>(null);
 
   const attachAnchor = useCallback((anchor: HTMLDivElement | null) => {
@@ -14,7 +14,9 @@ function InteractiveCourseEndPortal({ children }: { readonly children: ReactNode
 
     // React keeps CourseEnd mounted while its portal container stays the same.
     const layer = document.createElement('div');
-    layer.className = 'fixed z-[2] overflow-hidden';
+    // CSS raises the portal only while a PBL workspace is expanded; ordinary
+    // scene overlays must remain below header dialogs.
+    layer.className = 'ce-scene-portal fixed overflow-hidden';
     const unsubscribe = observeFullscreenPortalTarget((target) => {
       if (layer.parentElement === target) return;
       if (layer.isConnected && 'moveBefore' in target && typeof target.moveBefore === 'function') {
@@ -62,15 +64,17 @@ function InteractiveCourseEndPortal({ children }: { readonly children: ReactNode
 }
 
 export function CourseEndLayer({
-  overInteractive,
+  overPortaledScene,
+  mobileStage,
   children,
 }: {
-  readonly overInteractive: boolean;
+  readonly overPortaledScene: boolean;
+  readonly mobileStage?: Element | null;
   readonly children: ReactNode;
 }) {
   const overlay = (
     <motion.div
-      className="absolute inset-0 z-[130]"
+      className={mobileStage ? 'absolute inset-0 z-[300]' : 'absolute inset-0 z-[130]'}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.18 }}
     >
@@ -78,11 +82,10 @@ export function CourseEndLayer({
     </motion.div>
   );
 
-  // The interactive host paints at z-index 1 outside the isolated canvas.
-  // Share its portal target so the card covers it without changing the iframe.
-  return overInteractive ? (
-    <InteractiveCourseEndPortal>{overlay}</InteractiveCourseEndPortal>
-  ) : (
-    overlay
-  );
+  // The phone stage owns its rotation and its full-screen card in the same coordinate space.
+  if (mobileStage) return createPortal(overlay, mobileStage);
+
+  // Interactive and PBL scenes paint outside the isolated canvas. Lift only
+  // the completion card so the scene and its unsaved runtime state stay mounted.
+  return overPortaledScene ? <SceneCourseEndPortal>{overlay}</SceneCourseEndPortal> : overlay;
 }

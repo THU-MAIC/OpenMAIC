@@ -71,7 +71,8 @@
     "materialFailed": "실패",
     "materialRetry": "다시 시도",
     "materialMediaLabel": "오디오/비디오",
-    "materialUnavailable": "이 자료는 더 이상 사용할 수 없습니다. 제거한 뒤 파일을 다시 첨부하세요."
+    "materialUnavailable": "이 자료는 더 이상 사용할 수 없습니다. 제거한 뒤 파일을 다시 첨부하세요.",
+    "usingAccount": "{{provider}} 사용 중"
   },
   "export": {
     "pptx": "PPTX 내보내기",
@@ -167,6 +168,9 @@
     "videoQueueFull": "렌더링 대기열이 혼잡합니다. 잠시 후 다시 시도해 주세요.",
     "videoRenderInProgress": "이미 렌더링 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
     "videoTooLarge": "내보내기 파일이 서비스의 크기 제한을 초과했습니다.",
+    "videoUploading": "비디오 프로젝트 업로드 중...",
+    "videoQueued": "렌더링 대기열에서 대기 중...",
+    "videoQueuePosition": "대기열에서 {{position}}번째",
     "videoWarnings": "{{assets}}개의 에셋이 누락되었고 내보내기 보고서에 {{diagnostics}}개의 문제가 있습니다.",
     "videoMp4Success": "동영상이 렌더링되었습니다",
     "videoServiceUnavailable": "렌더 서비스가 구성되지 않았습니다 — 로컬 렌더링용 프로젝트 ZIP을 다운로드했습니다.",
@@ -267,10 +271,6 @@
         "videoMetadata": "비디오 (메타데이터만)",
         "audioMetadata": "오디오 (메타데이터만)"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "이 인터랙티브를 실행하지 못했습니다",
-      "dismiss": "닫기"
     },
     "interactiveMoreBelow": "아래에 내용이 더 있습니다",
     "tabs": {
@@ -805,7 +805,11 @@
     "restore": "복원",
     "noHistory": "아직 기록이 없습니다",
     "restored": "화이트보드가 복원되었습니다",
-    "elementCount": "요소 {{count}}개"
+    "elementCount": "요소 {{count}}개",
+    "mobileEmpty": "아직 판서가 없습니다",
+    "mobileEmptyHint": "선생님이 추가한 풀이, 수식, 도표가 여기에 표시됩니다",
+    "zoomIn": "확대",
+    "zoomOut": "축소"
   },
   "quiz": {
     "title": "퀴즈",
@@ -938,7 +942,8 @@
         "emptyChatHint": "Your project walkthrough with {{name}} will start here.",
         "continueError": "Unable to continue: {{error}}",
         "stillTyping": "Still typing",
-        "handoverHint": "Click \"Continue to Next Stage\" to keep going."
+        "handoverHint": "Click \"Continue to Next Stage\" to keep going.",
+        "emptyOutput": "이번에는 새 응답이 없었습니다. 다시 시도해 주세요."
       },
       "scene": {
         "expand": "Expand",
@@ -1147,20 +1152,21 @@
     "runPaused": "일시 중지됨"
   },
   "upload": {
-    "pdfSizeLimit": "최대 50MB PDF 파일을 지원합니다",
-    "courseMaterialFormats": "{{formats}} 지원 — 파일당 최대 {{size}}MB",
+    "courseMaterialFormats": "{{formats}} 지원",
     "formatListSeparator": ", ",
     "generateFailed": "교실 생성에 실패했습니다. 다시 시도해주세요",
     "requirementPlaceholder": "학습하고 싶은 내용을 자유롭게 입력하세요, 예:\n\"파이썬을 30분 만에 처음부터 가르쳐주세요\"\n\"칠판에 푸리에 변환을 설명해주세요\"\n\"보드게임 Avalon 하는 방법\"",
     "requirementRequired": "강좌 요구사항을 입력해주세요",
-    "fileTooLarge": "파일이 너무 큽니다. 50MB 미만의 파일을 선택해주세요",
+    "fileTooLarge": "파일이 너무 큽니다. 압축하거나 나눈 후 다시 시도해 주세요.",
     "courseMaterialCountLimit": "강의 자료 파일은 최대 5개까지 업로드할 수 있습니다",
-    "courseMaterialTotalSizeLimit": "강의 자료 전체 크기는 150MB 미만이어야 합니다",
+    "courseMaterialTotalSizeLimit": "강좌 자료의 총 크기는 최대 {{size}}입니다.",
     "unsupportedCourseMaterial": "{{parser}}에서 지원하지 않는 파일 형식입니다. 지원 형식: {{formats}}",
     "unsupportedMaterialFormat": "현재 파서가 이 형식을 지원하지 않습니다. 파서를 변경하거나 다른 파일을 선택하세요.",
     "materialQuotaExceeded": "자료 저장 공간이 가득 찼습니다. 일부 자료를 삭제한 후 다시 시도하세요.",
     "materialUploadFailed": "{{name}} 업로드에 실패했습니다. 다시 시도하세요.",
-    "materialTooLarge": "{{name}} 파일이 너무 큽니다. 자료는 최대 {{size}}까지 가능합니다."
+    "materialTooLarge": "{{name}} 파일이 너무 큽니다. 자료는 최대 {{size}}까지 가능합니다.",
+    "courseMaterialDocumentLimit": "문서 및 이미지: 파일당 최대 {{size}}",
+    "courseMaterialBundleLimit": "강좌당 최대 {{count}}개 파일, 합계 {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "저장된 음성을 다시 복제해야 합니다. 음성 설정에서 적절한 참조 오디오를 업로드하고 새 음성을 선택한 다음 새 생성을 시작하세요. 일시 중지된 작업을 재시도하면 기존 음성을 계속 사용합니다.",
@@ -1381,7 +1387,51 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "내장 리더"
+      "builtin": "내장 리더",
+      "chatgpt-plan": "ChatGPT 요금제"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC에 할당된 ChatGPT 요금제 사용 한도에 도달했습니다. ChatGPT 설정에서 사용량을 확인하세요. https://chatgpt.com/settings/usage",
+      "connectInSettings": "설정 → Token Plan에서 ChatGPT 계정을 연결한 후 다시 시도하세요.",
+      "accountIneligible": "이 계정의 ChatGPT 요금제는 OpenMAIC에서 사용할 수 없습니다. 다른 계정이나 모델을 선택하세요.",
+      "accountUnconfirmed": "ChatGPT에서 계정을 확인할 수 없습니다. 다시 시도해 보세요. 문제가 계속되면 설정에서 다시 로그인하세요.",
+      "requestUnsupported": "ChatGPT 요금제에서 지원하지 않는 요청입니다. 요청을 수정하거나 다른 모델을 선택하세요.",
+      "requestTooLarge": "요청이 너무 큽니다. 대화를 줄이거나 첨부 파일 수를 줄여 보세요.",
+      "modelUnavailable": "선택한 모델을 사용할 수 없습니다. 설정에서 모델 목록을 새로 고친 후 사용 가능한 모델을 선택하세요.",
+      "differentAccount": "다른 계정 사용",
+      "forgetConfirm": "다음에 로그인할 때 다른 ChatGPT 계정이나 워크스페이스를 선택할 수 있습니다.",
+      "callbackSharingDisabled": "ChatGPT 요금제 사용이 꺼져 있습니다",
+      "usingPlan": "ChatGPT 요금제 사용 중",
+      "callbackConnected": "ChatGPT에 연결되었습니다",
+      "callbackComplete": "이 탭을 닫고 OpenMAIC로 돌아가세요.",
+      "callbackFailed": "ChatGPT 로그인이 완료되지 않았습니다",
+      "callbackReturn": "OpenMAIC로 돌아가기",
+      "signIn": "ChatGPT로 계속하기",
+      "signInAgain": "다시 로그인",
+      "signInHint": "API 키 없이 ChatGPT 요금제의 모델을 사용할 수 있습니다.",
+      "reconnectHint": "이곳에 등록된 ChatGPT 계정과 워크스페이스로 로그인하세요.",
+      "noticeBody": "이 모델을 사용하면 ChatGPT 요금제의 사용량에 포함됩니다. 사용량은 ChatGPT 설정에서 확인할 수 있습니다.",
+      "noticeAccept": "확인",
+      "waiting": "새 탭에서 로그인을 완료하세요. 완료되면 이 페이지가 업데이트됩니다.",
+      "openSignIn": "로그인 페이지 열기",
+      "pasteToggle": "대신 주소 붙여넣기",
+      "pasteHint": "승인하면 브라우저가 로드되지 않는 페이지를 엽니다. 그 탭의 주소 표시줄에서 전체 주소를 복사해 여기에 붙여넣으세요.",
+      "returnAddress": "로그인 후 주소",
+      "pasteSubmit": "연결",
+      "refreshModels": "모델 새로 고침",
+      "disconnectConfirm": "다시 연결할 때까지 OpenMAIC는 ChatGPT 요금제를 사용하지 않습니다.",
+      "notRevoked": "여기서는 연결을 제거했지만 ChatGPT에서 확인되지 않았습니다. ChatGPT 설정에서 OpenMAIC 연결을 해제할 수도 있습니다.",
+      "sharingDisabled": "로그인할 때 OpenMAIC의 요금제 사용이 허용되지 않았습니다. 다시 로그인해 허용하세요.",
+      "reauthRequired": "ChatGPT 연결이 만료되었습니다. 계속하려면 다시 로그인하세요.",
+      "unavailableDisabled": "여기서는 ChatGPT 로그인이 꺼져 있습니다.",
+      "unavailableNotPersonal": "이 제공자는 개인 설치에서만 사용할 수 있습니다.",
+      "errorExpired": "이 로그인은 만료되었거나 이미 사용되었습니다. 다시 시작하세요.",
+      "errorDenied": "ChatGPT에서 로그인이 취소되었습니다.",
+      "errorAccountMismatch": "이 등록 정보는 다른 ChatGPT 계정에 연결되어 있습니다. 원래 계정으로 로그인하거나, 연결을 해제한 뒤 OpenMAIC 설정에서 ‘다른 계정 사용’을 선택하세요.",
+      "errorInvalidCallback": "이 주소는 이 로그인에 속하지 않습니다. 승인 후 열린 탭에서 전체 주소를 복사하세요.",
+      "errorFailed": "ChatGPT가 요청을 완료하지 못했습니다. 다시 시도하세요.",
+      "unavailable": "이 설치에서는 ChatGPT 로그인을 사용할 수 없습니다.",
+      "errorDisconnectFirst": "먼저 현재 ChatGPT 계정의 연결을 해제하세요."
     },
     "modelCount": "개 모델",
     "modelSingular": "개 모델",
@@ -1405,7 +1455,7 @@
     "resetToDefaultDescription": "모델 목록을 기본 설정으로 복원합니다 (API 키 및 Base URL은 유지됩니다)",
     "cannotDeleteBuiltInModel": "기본 내장 모델은 삭제할 수 없습니다",
     "cannotEditBuiltInModel": "기본 내장 모델은 수정할 수 없습니다",
-    "noModelsAvailable": "테스트할 수 있는 모델이 없습니다",
+    "noModelsAvailable": "사용 가능한 모델이 없습니다",
     "providerMetadata": "제공업체 메타데이터",
     "modelsManagementDescription": "이 제공업체에서 사용 가능한 모델과 기능을 관리하세요.",
     "howToUse": "사용 방법",
@@ -1489,6 +1539,13 @@
     "voxcpmStopPreview": "미리 듣기 중지",
     "voxcpmPreviewVoice": "음성 미리 듣기",
     "voxcpmDeleteVoice": "음성 삭제",
+    "minimaxVoicesTitle": "MiniMax 사용자 지정 음성",
+    "minimaxReferenceHint": "또렷한 목소리가 담긴 10~60초 길이의 녹음을 업로드하세요. 샘플은 24 kHz 모노 WAV로 변환됩니다.",
+    "minimaxActivationHint": "새로 복제한 음성은 첫 미리 듣기 또는 내레이션에서 활성화되며, MiniMax 요금이 부과될 수 있습니다.",
+    "minimaxRemoveLocal": "이 브라우저에서 제거",
+    "minimaxDeleteRemote": "MiniMax에서 삭제",
+    "minimaxDeleteConfirm": "MiniMax 계정에서 “{{name}}” 음성을 영구적으로 삭제할까요? 이 음성을 사용하는 수업과 다른 앱에서도 더 이상 사용할 수 없습니다.",
+    "minimaxDeleteFailed": "MiniMax에서 음성 삭제를 확인하지 못했습니다.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "업로드",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1833,34 +1890,48 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan Setup",
-      "desc": "Pick your token plan provider and enter the key — it auto-configures every adapted modality (LLM/image/video/speech/web search/web fetch).",
       "selectPlan": "Select Provider",
+      "region": "사이트",
+      "regionHintDomestic": "중국 본토 사이트 계정용 요금제를 표시합니다.",
+      "regionHintInternational": "해외 사이트 계정용 요금제를 표시합니다.",
       "apiKey": "API Key",
       "updateKey": "Update key",
       "modelsCount": "{{n}} models",
-      "capabilities": "Capabilities offered",
       "offeredNote": "Models offered by this plan. Pick the ones you want on the generation bar — availability depends on your plan tier, and unsupported models will error at generation time.",
+      "quotaTitle": "요금제 한도",
+      "quotaRemaining": "{{percent}}% 남음",
+      "quotaCalls": "{{used}} / {{total}}회 사용",
+      "quotaUnlimited": "무제한",
+      "quotaExhausted": "모두 사용함",
+      "quotaUnknown": "남은 양 알 수 없음",
+      "quotaResetsAt": "{{time}} 재설정",
+      "quotaResetUnknown": "재설정 시간을 알 수 없음",
+      "quotaNoReset": "종량제라 재설정 주기가 없습니다.",
+      "deploymentUsage": "배포 사용량",
+      "deploymentUsageNote": "서버 전체, 모든 워크스페이스의 호출",
       "statusConnected": "연결됨",
       "applyModelsNote": "연결하면 이 플랜의 추천 모델이 코스 단계에 적용됩니다. 단계가 현재 사용하는 모델(직접 선택한 모델이나 서버 기본값)이 바뀌는 경우 먼저 확인을 요청합니다.",
-      "saveKey": "저장하고 사용 설정",
+      "saveKey": "요금제 연결",
       "cancelKeyUpdate": "업데이트 취소",
-      "manageAccount": "계정 관리",
       "disconnect": "연결 해제",
       "disconnectTitle": "이 플랜의 연결을 해제할까요?",
       "disconnectBody": "해제 후 이 플랜은 새 요청에 사용되지 않습니다. 서비스 제공자의 구독은 취소되지 않습니다.",
       "statusNotConnected": "연결 안 됨",
-      "balanceManagement": "잔액 관리",
-      "modelPlan": "모델 플랜 보기",
       "planNoteEntitlement": "플랜 기능과 요금은 서비스 제공자 기준입니다.",
       "planUnavailable": "모델 미공개",
       "planNoteEditable": "기본 구성입니다. 각 노드의 모델은 '코스 모델 설정'에서 변경할 수 있습니다.",
       "capImage": "이미지 생성",
+      "capImageShort": "이미지",
       "capLlm": "텍스트 생성",
+      "capLlmShort": "채팅",
       "capTts": "음성 합성",
+      "capTtsShort": "음성",
       "capVideo": "영상 생성",
+      "capVideoShort": "영상",
       "capWebSearch": "웹 검색",
+      "capWebSearchShort": "웹 검색",
       "capWebFetch": "웹 페이지 가져오기",
+      "capWebFetchShort": "웹 가져오기",
       "capAsr": "음성 인식",
       "capDocument": "문서 파싱",
       "saved": "연결 설정이 저장되었습니다",
@@ -1869,7 +1940,66 @@
       "applyTitle": "이 플랜의 추천 구성을 사용할까요?",
       "applyBody": "{{name}}에서 다음 단계에 자체 모델을 추천합니다. 사용하면 서버 기본값을 포함해 각 단계가 현재 사용하는 모델이 바뀝니다:",
       "applyKeep": "현재 구성 유지",
-      "applyRecommended": "플랜 추천 구성 사용"
+      "applyRecommended": "플랜 추천 구성 사용",
+      "subtitle": "구독을 연결해 제공되는 모델과 서비스를 이용하세요.",
+      "connectedCount": "연결됨 ({{n}})",
+      "availableCount": "연결 가능 ({{n}})",
+      "priorityOrder": "우선순위",
+      "priorityNote": "순위가 높은 요금제가 공통 기능을 먼저 담당합니다.",
+      "setUp": "설정",
+      "regionGlobal": "글로벌",
+      "payAsYouGo": "종량제",
+      "keyLabel": "키",
+      "priority": "우선순위 #{{n}}",
+      "connectHint": "{{name}} 키를 붙여 넣으면 기능이 설정됩니다.",
+      "consoleLink": "{{name}} 콘솔",
+      "portalLink": "{{name}} 포털",
+      "platformLink": "{{name}} 플랫폼",
+      "more": "더보기",
+      "subscribeOn": "구독 ({{site}})",
+      "connectTitle": "{{name}} 연결",
+      "missingCapability": "등급 미포함: {{name}}",
+      "missingCapabilityShort": "{{name}} 없음",
+      "listSeparator": ", ",
+      "deploymentConnection": "배포 연결",
+      "workspaceConnection": "워크스페이스 연결",
+      "quotaNa": "사용량 조회 불가",
+      "quotaLeft": "남음",
+      "quotaUpdatedAt": "{{time}} 업데이트",
+      "windowHours": "{{n}}시간 구간",
+      "windowWeek": "주간 구간",
+      "windowMonth": "이번 달",
+      "balanceTitle": "계정 잔액",
+      "balanceOf": "{{currency}} 잔액",
+      "openPlatform": "플랫폼 열기",
+      "checkBalance": "잔액 확인",
+      "quotaUnavailableTitle": "{{name}} 사용량은 여기서 조회할 수 없습니다",
+      "quotaUnavailableBody": "남은 사용량은 {{name}} 사이트에서 확인하세요.",
+      "capsTitle": "OpenMAIC의 기능",
+      "capsTitlePreview": "연결하면 쓸 수 있는 기능",
+      "capsCount": "{{serving}}개 사용 중 · {{total}}개 중 {{included}}개 포함",
+      "capsCountPreview": "{{total}}개 중 {{included}}개 포함",
+      "capActive": "사용 중",
+      "capIncluded": "포함",
+      "capNotInTier": "등급 미포함",
+      "capUnavailable": "사용 불가",
+      "capNotOffered": "미제공",
+      "capViaPlan": "{{name}} 통해 제공",
+      "searchBy": "{{name}} 검색",
+      "notInTierReason": "현재 {{name}} 등급에 포함되지 않음",
+      "unavailableReason": "이 연결에서는 사용할 수 없음",
+      "notOfferedBy": "{{name}}에서 제공하지 않음",
+      "routeDefault": "기본 · {{target}}",
+      "routeOther": "포함 · {{target}}에서 담당 중",
+      "routeHandledBy": "미제공 · {{target}}에서 담당",
+      "routeOff": "꺼짐",
+      "routeUnset": "기본값 없음",
+      "routeInvalid": "기본 설정이 잘못됨",
+      "stageRoutes": "(단계 {{n}}개 추가)",
+      "moreModels": "외 {{n}}개",
+      "alsoProvides": "같은 키로 {{list}}도 제공합니다.",
+      "modelsRouting": "모델 및 기본 라우팅",
+      "viewStats": "통계 보기"
     },
     "skills": {
       "nav": "스킬",
@@ -1975,6 +2105,12 @@
     "mineruSelfHostFormatsNote": "PDF 및 이미지 파싱에는 MinerU 서버에 mineru[pipeline] 또는 mineru[core] 추가 종속성이 필요합니다. 경량 mineru-api 설치에서는 Office 문서만 처리할 수 있습니다.",
     "modelId": "모델 ID",
     "modelIdPlaceholder": "예: gpt-4o",
+    "contextWindowTokens": "컨텍스트 윈도우(tokens)",
+    "contextWindowTokensPlaceholder": "예: 1000000",
+    "contextWindowHint": "선택 사항. 내장 카탈로그에 없는 모델에만 적용되며, 압축과 컨텍스트 예산 검사에 사용됩니다. 비워 두면 기본값을 사용합니다.",
+    "contextWindowInvalid": "양의 정수(token 수)를 입력하거나 비워 두세요.",
+    "supportsImages": "이미지 지원",
+    "supportsImagesHint": "선택 사항. 내장 카탈로그에 없는 모델에만 적용되며, 에이전트가 장면 미리보기 등의 이미지를 볼 수 있게 합니다.",
     "modelSelectedViaVoice": "모델은 음성 선택으로 결정됩니다",
     "modelServices": {
       "configured": "구성됨",
@@ -1993,7 +2129,9 @@
       "notConfigured": "미구성",
       "notConfiguredHint": "아직 구성되지 않았습니다. 자격 증명을 입력하면 사용할 수 있습니다",
       "pending": "설정 필요",
-      "ready": "준비됨"
+      "ready": "준비됨",
+      "preview": "미리 보기",
+      "manageUsage": "사용량 관리"
     },
     "models": "모델",
     "more": "더보기",
@@ -2008,14 +2146,14 @@
       "international": "해외"
     },
     "providerName": "이름",
-    "providerNamePlaceholder": "예: 나의 OpenAI 프록시",
+    "providerNamePlaceholder": "예: my-relay",
     "providers": "LLM",
     "requestUrl": "요청 URL",
     "reset": "초기화",
     "resetConfirmDescription": "이 작업은 모든 사용자 지정 모델을 제거하고 기본 내장 모델 목록을 복원합니다. API 키 및 Base URL은 유지됩니다.",
     "resetToDefault": "기본값으로 초기화",
     "saveModel": "저장",
-    "searxngServerOnlyNotice": "SearXNG는 서버에서 구성해야 합니다. SEARXNG_BASE_URL 환경 변수(또는 server-providers.yml의 web-search 섹션)를 설정하세요. 클라이언트가 제공한 인스턴스 URL은 허용되지 않습니다.",
+    "searxngServerOnlyNotice": "openmaic.yml에서 preset: searxng와 baseUrl을 지정해 공급자를 선언한 뒤 공급자 ID를 slots.webSearch에 할당하세요.",
     "serverConfigured": "서버",
     "serverConfiguredNotice": "이 제공업체는 서버에서 관리되므로 여기서 편집할 수 없습니다.",
     "startRecording": "녹음 시작",
@@ -2055,10 +2193,11 @@
       "showKey": "키 표시",
       "hideKey": "키 숨기기",
       "inUse": "사용 중",
-      "modelFromCatalogue": "모델 이름, 기능, 컨텍스트 창은 내장 카탈로그에서 가져옵니다.",
+      "modelFromCatalogue": "모델 이름과 기능은 내장 카탈로그에서 가져옵니다.",
       "modelWhenInUse": "코스 모델 설정에서 이 서비스를 선택하면 사용됩니다.",
       "planServer": "서버에서 구성됨",
       "providerIdHint": "\"{{id}}\"(으)로 저장",
+      "providerNameNeedsLatin": "이름에 영문자(a–z) 또는 숫자를 포함해야 ID로 저장할 수 있습니다.",
       "openaiCompatible": "OpenAI 호환",
       "notNarration": "이 서비스는 워크스페이스의 내레이션이 아닙니다.",
       "useForNarration": "내레이션에 사용",
@@ -2218,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "아직 언어 모델이 없습니다. 모델 서비스에서 서비스를 설정하거나 Token Plan에서 플랜을 연결하면 설정되지 않은 부분에 해당 모델이 지정됩니다.",
+        "prompt": "서비스나 구독을 연결한 다음 여기에서 언어 모델을 선택하세요.",
         "open": "모델 서비스 열기",
         "askAdmin": "언어 모델이 구성되지 않았습니다. 서버 관리자에게 설정을 요청하세요."
       },
@@ -3081,7 +3220,8 @@
       "currentMilestone": "현재 단계",
       "milestoneGoal": "목표:",
       "milestoneResult": "결과:",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "고마워요. 이번 단계에서 확인할 내용은 모두 짚었어요.",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3089,7 +3229,7 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
@@ -3224,6 +3364,12 @@
     },
     "recoverEnvironment": "Restore learning environment",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "title": "축하합니다! 프로젝트를 마쳤습니다.",
+      "description": "학습 보고서에서 내가 내린 결정과 완성한 결과물을 돌아보세요.",
+      "openReport": "학습 보고서 보기",
+      "stay": "작업 공간에 머무르기"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3360,6 +3506,7 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
@@ -3442,6 +3589,138 @@
         }
       },
       "close": "안내 닫기"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "Text",
+        "table": "Table",
+        "code": "Code",
+        "shape": "Shape",
+        "line": "Line",
+        "latex": "Formula",
+        "chart": "Chart",
+        "edit": "Code edit",
+        "delete": "Erase",
+        "clear": "Clear",
+        "read": "Read",
+        "point": "코드 가리킴",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "재생 속도 {{speed}}x, 클릭하여 변경",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "파트너와의 대화",
+        "body": "여기에서 파트너의 설명과 질문, 피드백을 읽을 수 있어요. 이전 메시지도 확인할 수 있어요."
+      },
+      "learningPath": {
+        "title": "학습 경로",
+        "body": "현재 마일스톤과 단계가 표시돼요. 눌러서 프로젝트의 학습 경로를 확인하세요."
+      },
+      "reply": {
+        "title": "파트너에게 답하기",
+        "body": "내 차례가 되면 여기에 답을 입력하고 보내세요."
+      },
+      "collapsePane": {
+        "title": "아바타로 돌아가기",
+        "body": "이 패널을 접으면 아바타와 말풍선이 다시 나타나요. 아바타 옆에서 읽기 속도를 바꾸거나 음소거할 수 있어요."
+      },
+      "replay": {
+        "title": "가이드 다시 보기",
+        "body": "사용 방법이 궁금할 때 언제든 여기에서 가이드를 다시 열 수 있어요."
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "Planning",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "Coding",
+        "line": "When you approve the plan I write the code, and tell you about every change."
+      },
+      "mentor": {
+        "part": "Testing and looking back",
+        "line": "At the end we test it together and look back at what you really learned."
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "소리 설정",
+    "playSound": "소리 재생",
+    "materials": "수업 자료",
+    "classroom": "수업",
+    "directory": "목차",
+    "lecture": "노트",
+    "volume": "음량",
+    "mute": "음소거",
+    "roundtable": "참여자",
+    "captions": "자막",
+    "controls": "재생 컨트롤",
+    "send": "보내기",
+    "join": "참여",
+    "skip": "건너뛰기",
+    "play": "재생",
+    "pause": "일시정지",
+    "pblDesktop": "휴대폰에서는 미리보기를 지원하지 않습니다. 컴퓨터에서 열어 체험해 주세요.",
+    "chat": "채팅",
+    "askTeacher": "선생님께 질문…",
+    "viewInNotes": "노트에서 보기",
+    "viewInChat": "채팅에서 보기",
+    "fullSpeech": "전체 발언",
+    "me": "나",
+    "listening": "청강 중",
+    "whiteboardTitle": "수업 화이트보드"
   }
 }

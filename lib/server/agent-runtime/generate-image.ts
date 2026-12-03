@@ -2,7 +2,8 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { AssetStore } from '@openmaic/storage';
 import { Type, type Static } from 'typebox';
 
-import { generateImage, IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { generateImage } from '@/lib/server/media/image-registry';
 import { managedMediaProviderFetch, mediaProviderFetch } from '@/lib/server/media-provider-fetch';
 import { serverMediaConnection, type MediaConnection } from '@/lib/server/model-config/media';
 import type {
@@ -379,12 +380,15 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         );
       }
 
-      const options = resolveImageSize({
-        prompt: params.styleHint
-          ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
-          : prompt,
-        aspectRatio: params.aspectRatio ?? '16:9',
-      });
+      const options = resolveImageSize(
+        {
+          prompt: params.styleHint
+            ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
+            : prompt,
+          aspectRatio: params.aspectRatio ?? '16:9',
+        },
+        { providerId, modelId: model },
+      );
       const ioSignal = combineSignals(callerSignal, deps.timeoutMs ?? GENERATE_IMAGE_TIMEOUT_MS);
 
       try {

@@ -30,6 +30,8 @@ import {
   ModelSettingsError,
   type ModelSettingsChange,
 } from '@/lib/server/model-config/settings';
+import { fetchPlanStatus, reportsPlanCapabilities } from '@/lib/server/plan-status';
+import type { SlotCapability } from '@/lib/config/model-slots';
 
 export const runtime = 'nodejs';
 
@@ -43,9 +45,9 @@ async function pool() {
 
 export async function GET(req: NextRequest) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
-  return withRequestOwner(req, async ({ ownerId }, headers) => {
-    const stored = await readWorkspaceModelConfig(await pool(), ownerId);
-    return NextResponse.json(modelSettingsView(stored), { headers });
+  return withRequestOwner(req, async (owner, headers) => {
+    const stored = await readWorkspaceModelConfig(await pool(), owner.ownerId);
+    return NextResponse.json(modelSettingsView(stored, owner), { headers });
   });
 }
 
@@ -72,6 +74,11 @@ const bodySchema = z
           apiKey: z.string().optional(),
           baseUrl: z.string().min(1).nullable().optional(),
           models: z.array(z.string().min(1)).nullable().optional(),
+          modelContextWindows: z
+            .record(z.string().min(1), z.number().int().positive())
+            .nullable()
+            .optional(),
+          modelVision: z.record(z.string().min(1), z.boolean()).nullable().optional(),
         })
         .strict(),
       z.object({ kind: z.literal('remove-provider'), id }).strict(),
@@ -100,19 +107,36 @@ export async function PUT(req: NextRequest) {
   const revision = parsed.data.revision;
   const change = parsed.data.change as ModelSettingsChange;
 
-  return withRequestOwner(req, async ({ ownerId }, headers) => {
+  return withRequestOwner(req, async (owner, headers) => {
+    const { ownerId } = owner;
     const queryable = await pool();
     try {
       const current = await readWorkspaceModelConfig(queryable, ownerId);
       if ((current?.revision ?? null) !== revision) {
         return jsonError(409, 'CONFLICT', 'The settings changed; reload them', headers);
       }
-      const next = await applyModelSettingsChange(current?.config ?? null, change);
+      // A token plan's new key: ask its vendor what the account's plan lacks,
+      // so the provider never offers a capability every call would fail. Only
+      // on the plan's own endpoint: a key for a custom one (kept when the
+      // change leaves the endpoint out) is never sent to the vendor.
+      let unsupportedCapabilities: SlotCapability[] | undefined;
+      if (change.kind === 'provider' && change.apiKey && reportsPlanCapabilities(change.preset)) {
+        const stored = current?.config.providers ?? {};
+        const kept = Object.hasOwn(stored, change.id) ? stored[change.id]?.baseUrl : undefined;
+        const endpoint = change.baseUrl === undefined ? kept : change.baseUrl;
+        if (!endpoint) {
+          unsupportedCapabilities = (await fetchPlanStatus(change.preset, change.apiKey))
+            .unsupported;
+        }
+      }
+      const next = await applyModelSettingsChange(current?.config ?? null, change, {
+        unsupportedCapabilities,
+      });
       await saveWorkspaceModelConfig(queryable, ownerId, next, revision, {
         clearKeys: keysClearedBy(change),
       });
       const stored = await readWorkspaceModelConfig(queryable, ownerId);
-      return NextResponse.json(modelSettingsView(stored), { headers });
+      return NextResponse.json(modelSettingsView(stored, owner), { headers });
     } catch (error) {
       const authorization = modelAuthorizationResponse(error);
       if (authorization)

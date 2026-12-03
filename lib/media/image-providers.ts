@@ -1,40 +1,15 @@
 /**
- * Image Generation Service -- routes to provider adapters
+ * Image provider catalog: what each image provider offers (models, aspect
+ * ratios, defaults), plus the sizing helpers built on it.
+ *
+ * Browser-safe: the settings UI and shared presets import this module, so it
+ * holds plain data and pure functions only and never imports an adapter.
+ * Generation and connectivity checks dispatch through the server-side
+ * registry in lib/server/media/image-registry.ts.
  */
 
-import type {
-  ImageProviderId,
-  ImageGenerationConfig,
-  ImageGenerationOptions,
-  ImageGenerationResult,
-  ImageProviderConfig,
-} from './types';
-import { generateWithSeedream, testSeedreamConnectivity } from './adapters/seedream-adapter';
-import {
-  generateWithOpenAIImage,
-  testOpenAIImageConnectivity,
-} from './adapters/openai-image-adapter';
-import { generateWithQwenImage, testQwenImageConnectivity } from './adapters/qwen-image-adapter';
-import { generateWithNanoBanana, testNanoBananaConnectivity } from './adapters/nano-banana-adapter';
-import {
-  generateWithMiniMaxImage,
-  testMiniMaxImageConnectivity,
-} from './adapters/minimax-image-adapter';
-import { generateWithGrokImage, testGrokImageConnectivity } from './adapters/grok-image-adapter';
-import { generateWithGlmImage, testGlmImageConnectivity } from './adapters/glm-image-adapter';
-import {
-  generateWithComfyuiImage,
-  testComfyuiImageConnectivity,
-} from './adapters/comfyui-image-adapter';
-import {
-  generateWithLemonadeImage,
-  testLemonadeImageConnectivity,
-} from './adapters/lemonade-image-adapter';
-import {
-  generateWithOpenRouterImage,
-  testOpenRouterImageConnectivity,
-  OPENROUTER_DEFAULT_BASE_URL,
-} from './adapters/openrouter-image-adapter';
+import type { ImageProviderConfig, ImageProviderId } from './types';
+import { OPENROUTER_DEFAULT_BASE_URL } from './openrouter-defaults';
 
 export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
   seedream: {
@@ -43,10 +18,8 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     requiresApiKey: true,
     defaultBaseUrl: 'https://ark.cn-beijing.volces.com',
     models: [
-      { id: 'doubao-seedream-5-0-260128', name: 'Seedream 5.0 Lite' },
-      { id: 'doubao-seedream-5-0-lite-260128', name: 'Seedream 5.0 Lite (Alias)' },
-      { id: 'doubao-seedream-4-5-251128', name: 'Seedream 4.5' },
-      { id: 'doubao-seedream-4-0-250828', name: 'Seedream 4.0' },
+      { id: 'doubao-seedream-5-5-261028', name: 'Seedream 5.5' },
+      { id: 'doubao-seedream-4-0-260415', name: 'Seedream 4.0' },
     ],
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },
@@ -58,10 +31,6 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     models: [
       { id: 'gpt-image-2', name: 'GPT Image 2' },
       { id: 'gpt-image-2-2026-04-21', name: 'GPT Image 2 (2026-04-21)' },
-      { id: 'gpt-image-1.5', name: 'GPT Image 1.5' },
-      { id: 'gpt-image-1', name: 'GPT Image 1' },
-      { id: 'gpt-image-1-mini', name: 'GPT Image 1 Mini' },
-      { id: 'chatgpt-image-latest', name: 'ChatGPT Image Latest' },
     ],
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },
@@ -154,7 +123,7 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     icon: '/logos/lemonade.svg',
     models: [
       { id: 'Qwen-Image-GGUF', name: 'Qwen Image GGUF' },
-      { id: 'sd-cpp', name: 'Stable Diffusion (sd-cpp)' },
+      { id: 'SD-Turbo', name: 'SD Turbo' },
     ],
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
     maxResolution: { width: 1024, height: 1024 },
@@ -174,68 +143,6 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },
 };
-
-export async function testImageConnectivity(
-  config: ImageGenerationConfig,
-): Promise<{ success: boolean; message: string }> {
-  switch (config.providerId) {
-    case 'seedream':
-      return testSeedreamConnectivity(config);
-    case 'openai-image':
-      return testOpenAIImageConnectivity(config);
-    case 'qwen-image':
-      return testQwenImageConnectivity(config);
-    case 'nano-banana':
-      return testNanoBananaConnectivity(config);
-    case 'minimax-image':
-      return testMiniMaxImageConnectivity(config);
-    case 'grok-image':
-      return testGrokImageConnectivity(config);
-    case 'glm-image':
-      return testGlmImageConnectivity(config);
-    case 'comfyui-image':
-      return testComfyuiImageConnectivity(config);
-    case 'lemonade':
-      return testLemonadeImageConnectivity(config);
-    case 'openrouter-image':
-      return testOpenRouterImageConnectivity(config);
-    default:
-      return {
-        success: false,
-        message: `Unsupported image provider: ${config.providerId}`,
-      };
-  }
-}
-
-export async function generateImage(
-  config: ImageGenerationConfig,
-  options: ImageGenerationOptions,
-): Promise<ImageGenerationResult> {
-  switch (config.providerId) {
-    case 'seedream':
-      return generateWithSeedream(config, options);
-    case 'openai-image':
-      return generateWithOpenAIImage(config, options);
-    case 'qwen-image':
-      return generateWithQwenImage(config, options);
-    case 'nano-banana':
-      return generateWithNanoBanana(config, options);
-    case 'minimax-image':
-      return generateWithMiniMaxImage(config, options);
-    case 'grok-image':
-      return generateWithGrokImage(config, options);
-    case 'glm-image':
-      return generateWithGlmImage(config, options);
-    case 'comfyui-image':
-      return generateWithComfyuiImage(config, options);
-    case 'lemonade':
-      return generateWithLemonadeImage(config, options);
-    case 'openrouter-image':
-      return generateWithOpenRouterImage(config, options);
-    default:
-      throw new Error(`Unsupported image provider: ${config.providerId}`);
-  }
-}
 
 export function aspectRatioToDimensions(
   ratio: string,

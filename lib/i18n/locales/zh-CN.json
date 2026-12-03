@@ -71,7 +71,8 @@
     "materialFailed": "失败",
     "materialRetry": "重试",
     "materialMediaLabel": "音视频",
-    "materialUnavailable": "该素材已不可用，请移除后重新添加文件。"
+    "materialUnavailable": "该素材已不可用，请移除后重新添加文件。",
+    "usingAccount": "正在使用 {{provider}}"
   },
   "export": {
     "pptx": "导出 PPTX",
@@ -167,6 +168,9 @@
     "videoQueueFull": "渲染队列繁忙，请稍后重试。",
     "videoRenderInProgress": "已有渲染任务正在进行，请稍后重试。",
     "videoTooLarge": "导出文件超过服务允许的大小。",
+    "videoUploading": "正在上传视频工程...",
+    "videoQueued": "排队等待渲染...",
+    "videoQueuePosition": "排队中，第 {{position}} 位",
     "videoWarnings": "有 {{assets}} 个素材缺失，导出报告中有 {{diagnostics}} 个问题。",
     "videoMp4Success": "视频已渲染",
     "videoServiceUnavailable": "未配置渲染服务 —— 已下载项目 ZIP 供本地渲染。",
@@ -267,10 +271,6 @@
         "videoMetadata": "视频（仅引用元数据）",
         "audioMetadata": "音频（仅引用元数据）"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "这个互动未能运行",
-      "dismiss": "关闭"
     },
     "interactiveMoreBelow": "下方还有内容",
     "tabs": {
@@ -805,7 +805,11 @@
     "restore": "恢复",
     "noHistory": "暂无历史记录",
     "restored": "已恢复白板内容",
-    "elementCount": "{{count}} 个元素"
+    "elementCount": "{{count}} 个元素",
+    "mobileEmpty": "老师还没有添加板书",
+    "mobileEmptyHint": "老师补充的推导、公式和图示会显示在这里",
+    "zoomIn": "放大板书",
+    "zoomOut": "缩小板书"
   },
   "quiz": {
     "title": "随堂测验",
@@ -938,7 +942,8 @@
         "emptyChatHint": "你和 {{name}} 的项目导学会从这里开始。",
         "continueError": "无法继续到下一阶段：{{error}}",
         "stillTyping": "仍在输入中",
-        "handoverHint": "请先点击「继续到下一阶段」。"
+        "handoverHint": "请先点击「继续到下一阶段」。",
+        "emptyOutput": "这一轮没有新的回复，请再试一次。"
       },
       "scene": {
         "expand": "展开",
@@ -1147,20 +1152,21 @@
     "runPaused": "已暂停"
   },
   "upload": {
-    "pdfSizeLimit": "支持最大50MB的PDF文件",
-    "courseMaterialFormats": "支持 {{formats}}，单个最大 {{size}}MB",
+    "courseMaterialFormats": "支持 {{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "生成课堂失败，请重试",
     "requirementPlaceholder": "输入你想学的任何内容，例如：\n「从零学 Python，30 分钟写出第一个程序」\n「用白板给我讲解傅里叶变换」\n「阿瓦隆桌游怎么玩」",
     "requirementRequired": "请输入课程需求",
-    "fileTooLarge": "文件过大，请选择小于 50MB 的文件",
+    "fileTooLarge": "文件过大，请压缩或拆分后重试。",
     "courseMaterialCountLimit": "最多可上传 5 个课程材料文件",
-    "courseMaterialTotalSizeLimit": "课程材料总大小需小于 150MB",
+    "courseMaterialTotalSizeLimit": "这节课的文件总大小超过了 {{size}}。",
     "unsupportedCourseMaterial": "{{parser}} 不支持该文件类型，当前支持：{{formats}}",
     "unsupportedMaterialFormat": "当前解析器不支持该格式，请切换解析器或选择其他文件",
     "materialQuotaExceeded": "素材存储空间已满，请删除部分素材后重试。",
     "materialUploadFailed": "上传 {{name}} 失败，请重试。",
-    "materialTooLarge": "{{name}} 过大：单个素材最大为 {{size}}。"
+    "materialTooLarge": "{{name}} 超过了单个文件 {{size}} 的上限。",
+    "courseMaterialDocumentLimit": "文档和图片：每个文件不超过 {{size}}",
+    "courseMaterialBundleLimit": "每节课最多 {{count}} 个文件，总共不超过 {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "此已保存音色需要重新克隆。请在音色设置中上传合适的参考音频，选择新音色后重新发起生成。重试此暂停任务仍会使用原音色。",
@@ -1381,7 +1387,51 @@
       "baidu": "百度",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "内置读取服务"
+      "builtin": "内置读取服务",
+      "chatgpt-plan": "ChatGPT 套餐"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC 已用完你的 ChatGPT 套餐分配给它的额度。请在 ChatGPT 设置中查看用量。 https://chatgpt.com/settings/usage",
+      "connectInSettings": "请在「设置 → Token Plan」中连接 ChatGPT 账号，然后重试。",
+      "accountIneligible": "这个账号无法在 OpenMAIC 中使用 ChatGPT 套餐。请选择其他账号或模型。",
+      "accountUnconfirmed": "ChatGPT 未能确认你的账号。请重试，若问题仍然存在，请在设置中重新登录。",
+      "requestUnsupported": "ChatGPT 套餐不支持这项请求。请调整请求或选择其他模型。",
+      "requestTooLarge": "请求内容过大。请缩短对话或减少附件后重试。",
+      "modelUnavailable": "所选模型当前不可用。请在设置中刷新模型列表后重新选择。",
+      "differentAccount": "使用其他账号",
+      "forgetConfirm": "下次登录时，你可以选择其他 ChatGPT 账号或工作区。",
+      "callbackSharingDisabled": "尚未授权使用 ChatGPT 套餐",
+      "usingPlan": "正在使用 ChatGPT 套餐",
+      "callbackConnected": "已连接 ChatGPT",
+      "callbackComplete": "你可以关闭此标签页，返回 OpenMAIC。",
+      "callbackFailed": "未能完成 ChatGPT 登录",
+      "callbackReturn": "返回 OpenMAIC",
+      "signIn": "使用 ChatGPT 继续",
+      "signInAgain": "重新登录",
+      "signInHint": "使用 ChatGPT 套餐中的模型，无需 API 密钥。",
+      "reconnectHint": "请使用此处已绑定的 ChatGPT 账号和工作区登录。",
+      "noticeBody": "使用这些模型会消耗 ChatGPT 套餐额度。你可以在 ChatGPT 设置中查看用量。",
+      "noticeAccept": "知道了",
+      "waiting": "请在新标签页中完成登录。",
+      "openSignIn": "打开登录页面",
+      "pasteToggle": "改为粘贴地址",
+      "pasteHint": "授权后，如果新标签页无法打开，请复制地址栏中的完整地址并粘贴到这里。",
+      "returnAddress": "登录后的地址",
+      "pasteSubmit": "连接",
+      "refreshModels": "刷新模型",
+      "disconnectConfirm": "断开后，OpenMAIC 将停止使用你的 ChatGPT 套餐，直到你重新连接。",
+      "notRevoked": "已在这里移除连接，但 ChatGPT 未确认。你也可以在 ChatGPT 设置中断开 OpenMAIC。",
+      "sharingDisabled": "请重新登录，并允许 OpenMAIC 使用 ChatGPT 套餐额度。",
+      "reauthRequired": "ChatGPT 连接已过期，请重新登录后继续。",
+      "unavailableDisabled": "此处尚未启用 ChatGPT 登录。",
+      "unavailableNotPersonal": "该服务商仅在个人部署中可用。",
+      "errorExpired": "登录链接已失效，请重新登录。",
+      "errorDenied": "已在 ChatGPT 中取消登录。",
+      "errorAccountMismatch": "此注册信息绑定的是另一个 ChatGPT 账号。请用原账号登录，或在断开连接后到 OpenMAIC 设置中选择“使用其他账号”。",
+      "errorInvalidCallback": "地址与这次登录不匹配，请复制授权后地址栏中的完整地址。",
+      "errorFailed": "ChatGPT 未能完成请求，请重试。",
+      "unavailable": "此部署无法使用 ChatGPT 登录。",
+      "errorDisconnectFirst": "请先断开当前的 ChatGPT 账号。"
     },
     "modelCount": "个模型",
     "modelSingular": "个模型",
@@ -1405,7 +1455,7 @@
     "resetToDefaultDescription": "将模型列表恢复到默认状态（保留 API 密钥和 Base URL）",
     "cannotDeleteBuiltInModel": "无法删除内置模型",
     "cannotEditBuiltInModel": "无法编辑内置模型",
-    "noModelsAvailable": "没有可用于测试的模型",
+    "noModelsAvailable": "暂无可用模型",
     "providerMetadata": "Provider 元数据",
     "modelsManagementDescription": "管理此提供方可用的模型列表和模型能力。",
     "howToUse": "使用说明",
@@ -1489,6 +1539,13 @@
     "voxcpmStopPreview": "停止试听",
     "voxcpmPreviewVoice": "试听音色",
     "voxcpmDeleteVoice": "删除音色",
+    "minimaxVoicesTitle": "MiniMax 自定义音色",
+    "minimaxReferenceHint": "上传一段 10–60 秒的清晰人声。样本将转换为 24 kHz 单声道 WAV。",
+    "minimaxActivationHint": "首次试听或用于旁白时会激活新克隆的音色，MiniMax 可能收取费用。",
+    "minimaxRemoveLocal": "从此浏览器移除",
+    "minimaxDeleteRemote": "从 MiniMax 删除",
+    "minimaxDeleteConfirm": "确定从你的 MiniMax 账号永久删除“{{name}}”吗？使用该音色的课程和其他应用将无法再使用它。",
+    "minimaxDeleteFailed": "MiniMax 未确认音色已删除。",
     "qwenCloneVoicesTitle": "Qwen TTS 克隆音色",
     "qwenCloneUploadShort": "上传",
     "qwenCloneRefAudioHint": "请使用 5–60 秒的干净人声，推荐 10–20 秒；音频会转换为 24 kHz 单声道 PCM WAV。",
@@ -1530,8 +1587,8 @@
     "voiceBaseUrlRequired": "需要 Base URL",
     "ttsTestTextPlaceholder": "输入要转换的文本",
     "ttsTestTextDefault": "你好，这是一段测试语音。",
-    "recording": "录音中...",
-    "transcribing": "识别中...",
+    "recording": "正在录音",
+    "transcribing": "正在识别",
     "transcriptionResult": "识别结果",
     "noTranscriptionResult": "无识别结果",
     "baseUrlOptional": "Base URL（可选）",
@@ -1833,34 +1890,48 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan 一键配置",
-      "desc": "选择你的 Token Plan 服务商并填入密钥，将自动配置所有已适配的模态(语言模型/图像/视频/语音/网络搜索/网页抓取)。",
       "selectPlan": "选择服务商",
+      "region": "站点",
+      "regionHintDomestic": "显示国内站账号可用的套餐。",
+      "regionHintInternational": "显示海外站账号可用的套餐。",
       "apiKey": "API 密钥",
       "updateKey": "更新密钥",
       "modelsCount": "{{n}} 个模型",
-      "capabilities": "套餐提供的能力",
       "offeredNote": "套餐提供的模型清单。请在生成界面选择需要使用的模型——是否可用取决于你的套餐档位，不支持的模型会在生成时报错。",
+      "quotaTitle": "套餐额度",
+      "quotaRemaining": "剩余 {{percent}}%",
+      "quotaCalls": "已用 {{used}} / {{total}} 次",
+      "quotaUnlimited": "不限额",
+      "quotaExhausted": "已用尽",
+      "quotaUnknown": "查不到剩余",
+      "quotaResetsAt": "{{time}} 重置",
+      "quotaResetUnknown": "重置时间无法查询",
+      "quotaNoReset": "按量计费，没有重置周期。",
+      "deploymentUsage": "本部署用量",
+      "deploymentUsageNote": "本服务器所有工作区的调用",
       "statusConnected": "已连接",
       "applyModelsNote": "连接后会将该套餐推荐的模型应用到课程环节；如果会替换环节当前所用的模型（你选的模型或服务端默认值），会先征求你的确认。",
-      "saveKey": "保存并启用",
+      "saveKey": "连接套餐",
       "cancelKeyUpdate": "取消更新",
-      "manageAccount": "管理账号",
       "disconnect": "解除连接",
       "disconnectTitle": "解除套餐连接？",
       "disconnectBody": "解除后不再使用此套餐发起新调用，不会取消你在服务商处的订阅。",
       "statusNotConnected": "未连接",
-      "balanceManagement": "余额管理",
-      "modelPlan": "查看模型方案",
       "planNoteEntitlement": "套餐能力与费用以服务商为准。",
       "planUnavailable": "模型未披露",
       "planNoteEditable": "此为默认配置，各节点对应模型可在「课程模型配置」中修改",
       "capImage": "图像生成",
+      "capImageShort": "图像",
       "capLlm": "文本生成",
+      "capLlmShort": "对话",
       "capTts": "语音合成",
+      "capTtsShort": "语音",
       "capVideo": "视频生成",
+      "capVideoShort": "视频",
       "capWebSearch": "联网搜索",
+      "capWebSearchShort": "联网搜索",
       "capWebFetch": "网页抓取",
+      "capWebFetchShort": "网页抓取",
       "capAsr": "语音识别",
       "capDocument": "文档解析",
       "saved": "连接设置已保存",
@@ -1869,7 +1940,66 @@
       "applyTitle": "使用该套餐的推荐配置？",
       "applyBody": "{{name}} 为以下环节推荐了自己的模型。使用它们会替换这些环节当前所用的模型，包括服务端默认值：",
       "applyKeep": "保留当前配置",
-      "applyRecommended": "使用套餐推荐配置"
+      "applyRecommended": "使用套餐推荐配置",
+      "subtitle": "连接套餐，使用其中的模型和服务。",
+      "connectedCount": "已连接（{{n}}）",
+      "availableCount": "可连接（{{n}}）",
+      "priorityOrder": "优先级顺序",
+      "priorityNote": "排在前面的套餐优先服务共有的能力。",
+      "setUp": "去连接",
+      "regionGlobal": "全球",
+      "payAsYouGo": "按量计费",
+      "keyLabel": "密钥",
+      "priority": "优先级 #{{n}}",
+      "connectHint": "填入 {{name}} 的密钥即可配置它的能力。",
+      "consoleLink": "{{name}} 控制台",
+      "portalLink": "{{name}} 门户",
+      "platformLink": "{{name}} 开放平台",
+      "more": "更多",
+      "subscribeOn": "订阅（{{site}}）",
+      "connectTitle": "连接 {{name}}",
+      "missingCapability": "档位不含：{{name}}",
+      "missingCapabilityShort": "无{{name}}",
+      "listSeparator": "、",
+      "deploymentConnection": "部署连接",
+      "workspaceConnection": "工作区连接",
+      "quotaNa": "额度不可查",
+      "quotaLeft": "可用",
+      "quotaUpdatedAt": "{{time}} 更新",
+      "windowHours": "{{n}} 小时窗口",
+      "windowWeek": "每周窗口",
+      "windowMonth": "本月",
+      "balanceTitle": "账户余额",
+      "balanceOf": "{{currency}} 余额",
+      "openPlatform": "打开平台",
+      "checkBalance": "查看余额",
+      "quotaUnavailableTitle": "{{name}} 的额度无法在这里查看",
+      "quotaUnavailableBody": "请到 {{name}} 网站查看剩余额度。",
+      "capsTitle": "在 OpenMAIC 中的能力",
+      "capsTitlePreview": "连接后可用的能力",
+      "capsCount": "{{serving}} 项使用中 · 包含 {{included}}/{{total}} 项",
+      "capsCountPreview": "包含 {{included}}/{{total}} 项",
+      "capActive": "使用中",
+      "capIncluded": "已包含",
+      "capNotInTier": "档位不含",
+      "capUnavailable": "不可用",
+      "capNotOffered": "不提供",
+      "capViaPlan": "由 {{name}} 提供",
+      "searchBy": "{{name}} 搜索",
+      "notInTierReason": "当前 {{name}} 档位不含此项",
+      "unavailableReason": "此连接不可用",
+      "notOfferedBy": "{{name}} 不提供",
+      "routeDefault": "默认 · {{target}}",
+      "routeOther": "已包含 · 当前由 {{target}} 服务",
+      "routeHandledBy": "不提供 · 由 {{target}} 负责",
+      "routeOff": "已关闭",
+      "routeUnset": "未设置默认",
+      "routeInvalid": "默认设置无效",
+      "stageRoutes": "（另有 {{n}} 个环节）",
+      "moreModels": "等 {{n}} 个",
+      "alsoProvides": "同一密钥还提供{{list}}。",
+      "modelsRouting": "模型与默认路由",
+      "viewStats": "查看统计"
     },
     "skills": {
       "nav": "技能",
@@ -1975,6 +2105,12 @@
     "mineruSelfHostFormatsNote": "解析 PDF 和图片需要 MinerU 服务器安装 mineru[pipeline] 或 mineru[core] 依赖。轻量版 mineru-api 可能仅支持 Office 文档。",
     "modelId": "模型ID",
     "modelIdPlaceholder": "例如：gpt-4o",
+    "contextWindowTokens": "上下文窗口（tokens）",
+    "contextWindowTokensPlaceholder": "例如：1000000",
+    "contextWindowHint": "可选。仅对内置目录不认识的模型生效，供压缩与上下文预算检查使用；留空则使用默认值。",
+    "contextWindowInvalid": "请输入正整数 token 数，或留空。",
+    "supportsImages": "支持图像",
+    "supportsImagesHint": "可选。仅对内置目录不认识的模型生效；开启后智能体可查看场景预览等图像。",
     "modelSelectedViaVoice": "模型随音色选择自动确定",
     "modelServices": {
       "configured": "已配置",
@@ -1993,7 +2129,9 @@
       "notConfigured": "未配置",
       "notConfiguredHint": "未配置，填写凭证后即可使用",
       "pending": "待配置",
-      "ready": "已就绪"
+      "ready": "已就绪",
+      "preview": "预览",
+      "manageUsage": "管理用量"
     },
     "models": "模型",
     "more": "更多操作",
@@ -2008,14 +2146,14 @@
       "international": "海外"
     },
     "providerName": "名称",
-    "providerNamePlaceholder": "例如：我的OpenAI代理",
+    "providerNamePlaceholder": "例如：my-relay",
     "providers": "语言模型",
     "requestUrl": "请求地址",
     "reset": "重置",
     "resetConfirmDescription": "此操作将清除所有自定义模型，恢复到内置的默认模型列表。API 密钥和 Base URL 将被保留。",
     "resetToDefault": "重置为默认配置",
     "saveModel": "保存",
-    "searxngServerOnlyNotice": "SearXNG 须由服务端配置。请设置 SEARXNG_BASE_URL 环境变量（或在 server-providers.yml 的 web-search 段中配置）。不接受客户端自行填写实例地址。",
+    "searxngServerOnlyNotice": "在 openmaic.yml 中声明服务商，设置 preset: searxng 和 baseUrl，再把服务商 ID 填入 slots.webSearch。",
     "serverConfigured": "服务端",
     "serverConfiguredNotice": "此提供方由服务端托管，无法在此修改。",
     "startRecording": "开始录音",
@@ -2055,10 +2193,11 @@
       "showKey": "显示密钥",
       "hideKey": "隐藏密钥",
       "inUse": "使用中",
-      "modelFromCatalogue": "模型名称、能力与上下文窗口来自内置目录。",
+      "modelFromCatalogue": "模型名称与能力来自内置目录。",
       "modelWhenInUse": "在「课程模型配置」中选用此服务后生效。",
       "planServer": "由服务器配置",
       "providerIdHint": "保存为「{{id}}」",
+      "providerNameNeedsLatin": "名称需包含英文字母或数字，否则无法转换为 id 保存。",
       "openaiCompatible": "OpenAI 兼容",
       "notNarration": "此服务不是当前工作区的旁白语音。",
       "useForNarration": "用作旁白语音",
@@ -2218,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "还没有可用的语言模型。在「模型服务」中配置服务，或在「Token Plan」中接入套餐，其模型会填入尚未设置的环节。",
+        "prompt": "连接服务或套餐后，在这里选择语言模型。",
         "open": "打开模型服务",
         "askAdmin": "尚未配置语言模型，请联系服务器管理员。"
       },
@@ -3081,7 +3220,8 @@
       "currentMilestone": "当前阶段",
       "milestoneGoal": "目标：",
       "milestoneResult": "成果：",
-      "completionHandoff": "本环节已完成。下一步操作请看学习助手底部的任务栏。",
+      "acceptedResponse": "谢谢，这一步需要确认的内容已经说清楚了。",
+      "completionHandoff": "本环节已完成。",
       "startConversation": "学习环境就绪后，助手会主动开始当前环节。",
       "latest": "回到最新消息",
       "expand": "展开项目工作台",
@@ -3089,7 +3229,7 @@
       "fullscreenUnavailable": "暂时无法全屏，可以继续在课堂内学习。",
       "currentTask": "当前学习环节",
       "collectResult": "请先收集执行结果，再继续学习。",
-      "ready": "本环节已就绪，准备好后点击“{{action}}”。",
+      "ready": "本环节已就绪，“{{action}}”按钮已可用。",
       "followStep": "按下方要求完成当前环节；助手可能正在等待你的回答或确认。",
       "steps": {
         "intro": "项目介绍",
@@ -3224,6 +3364,12 @@
     },
     "recoverEnvironment": "恢复学习环境",
     "retryOpening": "重试本环节开场",
+    "completion": {
+      "title": "恭喜你，完成了这个项目！",
+      "description": "在学习报告里，回看你做过的决策和完成的作品。",
+      "openReport": "查看学习报告",
+      "stay": "留在工作台"
+    },
     "reportCopy": {
       "waitFinal": "最后一轮复盘回复保存完成后，即可生成报告。",
       "generating": "正在依据项目过程生成报告…",
@@ -3358,8 +3504,9 @@
       "failed": "历史记录加载失败，请重试。",
       "empty": "本页暂无对话内容。"
     },
-    "decisionResponse": "你的决策",
+    "decisionResponse": "决策",
     "decisionRationale": "为什么这样决定？",
+    "decisionRationaleInput": "理由",
     "submitDecision": "提交决策",
     "decisionSaved": "回答已保存",
     "decisionUnsaved": "修改尚未提交",
@@ -3442,6 +3589,138 @@
         }
       },
       "close": "关闭指引"
+    },
+    "resetProgress": "重置进度",
+    "resetProgressConfirm": "重置后这个项目会回到开始之前：对话、环节进度、白板和你改过的代码都从头再来。确定重置吗？",
+    "personas": {
+      "mentor": "莫老师",
+      "discussion": "小问",
+      "planner": "阿策",
+      "coder": "码仔"
+    },
+    "board": {
+      "previous": "上一块板",
+      "next": "下一块板",
+      "current": "当前",
+      "ops": {
+        "text": "文字",
+        "table": "表格",
+        "code": "代码",
+        "shape": "图形",
+        "line": "连线",
+        "latex": "公式",
+        "chart": "图表",
+        "edit": "改代码",
+        "delete": "擦除",
+        "clear": "清空",
+        "read": "查看",
+        "point": "指代码",
+        "open": "打开",
+        "close": "收起"
+      },
+      "speed": "播放速度 {{speed}}x，点击切换",
+      "collapse": "收起",
+      "dock": "展开完整对话",
+      "float": "收成小窗"
+    },
+    "tour": {
+      "done": "开始吧",
+      "welcome": {
+        "title": "欢迎来到你的项目工作台",
+        "body": "这一课你要亲手把一个作品做出来。花半分钟认一下这里的几样东西，之后就交给你和你的伙伴了。"
+      },
+      "preview": {
+        "title": "这是你的作品，真的能用",
+        "body": "它不是截图，是正在运行的程序。随时可以点一点、发句话试试，看它现在能做什么、还差什么。"
+      },
+      "companion": {
+        "title": "带你做项目的伙伴",
+        "body": "每个环节都有一位伙伴陪你。它的话会在这里一句一句冒出来，还会读给你听。讲话时点一下气泡可以暂停；点它的头像，可以看完整的对话记录。"
+      },
+      "progress": {
+        "title": "外圈就是进度",
+        "body": "头像外面这一圈分成几段，一段是一个环节。鼠标移到哪一段，就告诉你那一步要做什么；点一下，进入当前任务。"
+      },
+      "controls": {
+        "title": "它身边的按钮",
+        "body": "鼠标移到头像上，身边会展开两个按钮：调朗读的快慢，或者关掉声音。轮到你说话时，气泡下面会出现输入框，可以打字，也可以点话筒用语音说。"
+      },
+      "layout": {
+        "title": "白板和代码会自己出现",
+        "body": "讲到需要画的地方，白板会自己冒出来；讲到你的代码，文件会自己打开。想自己开关，或者把对话停靠到右边，都在这三个按钮上。"
+      },
+      "start": {
+        "title": "准备好了就开始",
+        "body": "点「开始学习」，你的伙伴会先带你看清这一课要做成什么。不懂就问，它不赶时间。"
+      },
+      "conversationPane": {
+        "title": "与伙伴的对话",
+        "body": "在这里看伙伴的讲解、提问和反馈，也可以回看之前的消息。"
+      },
+      "learningPath": {
+        "title": "查看学习进度",
+        "body": "这里显示当前阶段和环节。点开可以查看项目的学习路径。"
+      },
+      "reply": {
+        "title": "回复伙伴",
+        "body": "轮到你时，在这里输入并发送回复。"
+      },
+      "collapsePane": {
+        "title": "切回头像和气泡",
+        "body": "收起对话面板就能回到头像和气泡。头像旁可以调整朗读速度或静音。"
+      },
+      "replay": {
+        "title": "再看指引",
+        "body": "以后想重看这些操作，可以随时点这里的「新手指引」。"
+      },
+      "greeting": "你好，我是{{name}}，这一课由我带你做。准备好了就点下面的开始，我先带你看清要做成什么。"
+    },
+    "cast": {
+      "title": "陪你做这个项目的伙伴",
+      "hint": "四位伙伴都在工作台等你。",
+      "discussion": {
+        "part": "讲解与决策",
+        "line": "我先陪你把问题看明白，再一起把要怎么做定下来。"
+      },
+      "planner": {
+        "part": "计划",
+        "line": "定好了方向，我把它拆成一步一步的计划给你过目。"
+      },
+      "coder": {
+        "part": "编码",
+        "line": "计划你点头了我就动手写，每一处改动都讲给你听。"
+      },
+      "mentor": {
+        "part": "测试与复盘",
+        "line": "最后我带你测一测、回头看，哪些是真的学会了。"
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "声音设置",
+    "playSound": "播放声音",
+    "materials": "课堂资料",
+    "classroom": "课堂",
+    "directory": "目录",
+    "lecture": "笔记",
+    "volume": "音量",
+    "mute": "静音",
+    "roundtable": "圆桌成员",
+    "captions": "字幕",
+    "controls": "播放控件",
+    "send": "发送",
+    "join": "加入",
+    "skip": "跳过",
+    "play": "播放",
+    "pause": "暂停",
+    "pblDesktop": "暂不支持预览，请用电脑打开体验",
+    "chat": "聊天",
+    "askTeacher": "向老师提问…",
+    "viewInNotes": "在笔记中查看",
+    "viewInChat": "在聊天中查看",
+    "fullSpeech": "完整发言",
+    "me": "我",
+    "listening": "旁听中",
+    "whiteboardTitle": "课堂白板"
   }
 }

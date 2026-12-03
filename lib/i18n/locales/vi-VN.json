@@ -71,7 +71,8 @@
     "materialFailed": "Thất bại",
     "materialRetry": "Thử lại",
     "materialMediaLabel": "Âm thanh/video",
-    "materialUnavailable": "Tài liệu này không còn khả dụng. Hãy xóa và đính kèm lại tệp."
+    "materialUnavailable": "Tài liệu này không còn khả dụng. Hãy xóa và đính kèm lại tệp.",
+    "usingAccount": "Đang dùng {{provider}}"
   },
   "export": {
     "pptx": "Xuất PPTX",
@@ -167,6 +168,9 @@
     "videoQueueFull": "Hàng đợi kết xuất đang bận. Vui lòng thử lại sau ít phút.",
     "videoRenderInProgress": "Đã có tác vụ kết xuất đang chạy. Vui lòng thử lại sau ít phút.",
     "videoTooLarge": "Tệp xuất vượt quá giới hạn kích thước của dịch vụ.",
+    "videoUploading": "Đang tải dự án video lên...",
+    "videoQueued": "Đang xếp hàng chờ kết xuất...",
+    "videoQueuePosition": "Trong hàng đợi, vị trí {{position}}",
     "videoWarnings": "Thiếu {{assets}} tài nguyên và có {{diagnostics}} vấn đề trong báo cáo xuất.",
     "videoMp4Success": "Đã kết xuất video",
     "videoServiceUnavailable": "Chưa cấu hình dịch vụ kết xuất — đã tải về tệp ZIP dự án để bạn kết xuất tại máy.",
@@ -267,10 +271,6 @@
         "videoMetadata": "Video (chỉ siêu dữ liệu)",
         "audioMetadata": "Âm thanh (chỉ siêu dữ liệu)"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "Tương tác này không chạy được",
-      "dismiss": "Đóng"
     },
     "interactiveMoreBelow": "Còn nội dung bên dưới",
     "tabs": {
@@ -805,7 +805,11 @@
     "restore": "Phục hồi",
     "noHistory": "Chưa có lịch sử",
     "restored": "Đã phục hồi bảng",
-    "elementCount": "{{count}} phần tử"
+    "elementCount": "{{count}} phần tử",
+    "mobileEmpty": "Chưa có nội dung trên bảng",
+    "mobileEmptyHint": "Các bước suy luận, công thức và sơ đồ giáo viên thêm sẽ hiển thị ở đây",
+    "zoomIn": "Phóng to",
+    "zoomOut": "Thu nhỏ"
   },
   "quiz": {
     "title": "Câu đố",
@@ -938,7 +942,8 @@
         "emptyChatHint": "Hành trình đi qua dự án cùng {{name}} sẽ bắt đầu tại đây.",
         "continueError": "Không tiếp tục được: {{error}}",
         "stillTyping": "Vẫn đang nhập",
-        "handoverHint": "Bấm \"Sang giai đoạn tiếp theo\" để đi tiếp."
+        "handoverHint": "Bấm \"Sang giai đoạn tiếp theo\" để đi tiếp.",
+        "emptyOutput": "Lần này không có phản hồi mới. Vui lòng thử lại."
       },
       "scene": {
         "expand": "Mở rộng",
@@ -1147,20 +1152,21 @@
     "runPaused": "Đã tạm dừng"
   },
   "upload": {
-    "pdfSizeLimit": "Nhận tệp PDF tối đa 50MB",
-    "courseMaterialFormats": "Hỗ trợ {{formats}} — tối đa {{size}}MB mỗi tệp",
+    "courseMaterialFormats": "Hỗ trợ {{formats}}",
     "formatListSeparator": ", ",
     "generateFailed": "Không tạo được lớp học, vui lòng thử lại",
     "requirementPlaceholder": "Hãy nói bạn muốn học gì, ví dụ\n\"Dạy tôi Python từ đầu trong 30 phút\"\n\"Giảng phép biến đổi Fourier trên bảng\"\n\"Cách chơi board game Avalon\"",
     "requirementRequired": "Vui lòng nhập yêu cầu về bài học",
-    "fileTooLarge": "Tệp quá lớn. Vui lòng chọn tệp nhỏ hơn 50MB",
+    "fileTooLarge": "Tệp quá lớn. Hãy nén hoặc chia nhỏ tệp rồi thử lại.",
     "courseMaterialCountLimit": "Bạn chỉ tải lên được tối đa 5 tệp tài liệu",
-    "courseMaterialTotalSizeLimit": "Tổng dung lượng tài liệu phải dưới 150MB",
+    "courseMaterialTotalSizeLimit": "Tổng dung lượng tài liệu khóa học tối đa là {{size}}.",
     "unsupportedCourseMaterial": "{{parser}} không hỗ trợ loại tệp này. Định dạng được hỗ trợ: {{formats}}",
     "unsupportedMaterialFormat": "Bộ bóc tách hiện tại không hỗ trợ định dạng này. Hãy đổi bộ bóc tách hoặc chọn tệp khác.",
     "materialQuotaExceeded": "Bộ nhớ tài liệu đã đầy. Hãy xóa bớt tài liệu rồi thử lại.",
     "materialUploadFailed": "Tải lên {{name}} thất bại. Vui lòng thử lại.",
-    "materialTooLarge": "{{name}} quá lớn: mỗi tài liệu tối đa {{size}}."
+    "materialTooLarge": "{{name}} quá lớn: mỗi tài liệu tối đa {{size}}.",
+    "courseMaterialDocumentLimit": "Tài liệu và hình ảnh: tối đa {{size}} mỗi tệp",
+    "courseMaterialBundleLimit": "Tối đa {{count}} tệp mỗi khóa học, tổng cộng {{size}}"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "Giọng đã lưu này cần được nhân bản lại. Hãy tải âm thanh tham chiếu phù hợp lên phần cài đặt giọng nói, chọn giọng mới rồi bắt đầu một lần tạo mới. Thử lại tác vụ đang tạm dừng vẫn dùng giọng ban đầu.",
@@ -1381,7 +1387,51 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "Trình đọc tích hợp"
+      "builtin": "Trình đọc tích hợp",
+      "chatgpt-plan": "Gói ChatGPT"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC đã dùng hết hạn mức được cấp trong gói ChatGPT của bạn. Hãy xem mức sử dụng trong phần cài đặt ChatGPT. https://chatgpt.com/settings/usage",
+      "connectInSettings": "Hãy kết nối tài khoản ChatGPT trong mục Gói token của phần cài đặt rồi thử lại.",
+      "accountIneligible": "Tài khoản này không thể dùng gói ChatGPT trong OpenMAIC. Hãy chọn tài khoản hoặc mô hình khác.",
+      "accountUnconfirmed": "ChatGPT không thể xác nhận tài khoản của bạn. Hãy thử lại. Nếu vẫn gặp lỗi, hãy đăng nhập lại trong phần cài đặt.",
+      "requestUnsupported": "Gói ChatGPT của bạn không hỗ trợ yêu cầu này. Hãy sửa yêu cầu hoặc chọn mô hình khác.",
+      "requestTooLarge": "Yêu cầu quá lớn. Hãy rút ngắn cuộc trò chuyện hoặc giảm số tệp đính kèm.",
+      "modelUnavailable": "Mô hình đã chọn hiện không khả dụng. Hãy làm mới danh sách trong phần cài đặt và chọn một mô hình khả dụng.",
+      "differentAccount": "Dùng tài khoản khác",
+      "forgetConfirm": "Lần đăng nhập tới, bạn có thể chọn tài khoản hoặc không gian làm việc ChatGPT khác.",
+      "callbackSharingDisabled": "Chưa bật quyền sử dụng gói ChatGPT",
+      "usingPlan": "Đang dùng gói ChatGPT",
+      "callbackConnected": "Đã kết nối ChatGPT",
+      "callbackComplete": "Bạn có thể đóng thẻ này và quay lại OpenMAIC.",
+      "callbackFailed": "Chưa hoàn tất đăng nhập ChatGPT",
+      "callbackReturn": "Quay lại OpenMAIC",
+      "signIn": "Tiếp tục với ChatGPT",
+      "signInAgain": "Đăng nhập lại",
+      "signInHint": "Dùng các mô hình trong gói ChatGPT mà không cần khóa API.",
+      "reconnectHint": "Đăng nhập bằng tài khoản ChatGPT và không gian làm việc đã đăng ký tại đây.",
+      "noticeBody": "Lượt dùng các mô hình này được tính vào gói ChatGPT của bạn. Bạn có thể xem mức sử dụng trong phần cài đặt ChatGPT.",
+      "noticeAccept": "Đã hiểu",
+      "waiting": "Hoàn tất đăng nhập trong thẻ mới. Trang này sẽ cập nhật khi bạn xong.",
+      "openSignIn": "Mở trang đăng nhập",
+      "pasteToggle": "Dán địa chỉ thay thế",
+      "pasteHint": "Sau khi bạn chấp thuận, trình duyệt mở một trang không tải được. Sao chép toàn bộ địa chỉ từ thanh địa chỉ của thẻ đó và dán vào đây.",
+      "returnAddress": "Địa chỉ sau khi đăng nhập",
+      "pasteSubmit": "Kết nối",
+      "refreshModels": "Làm mới mô hình",
+      "disconnectConfirm": "OpenMAIC sẽ ngừng dùng gói ChatGPT của bạn cho đến khi bạn kết nối lại.",
+      "notRevoked": "Kết nối đã được xóa ở đây, nhưng ChatGPT chưa xác nhận. Bạn cũng có thể ngắt kết nối OpenMAIC trong phần cài đặt ChatGPT.",
+      "sharingDisabled": "Khi đăng nhập, việc dùng gói cho OpenMAIC chưa được cho phép. Hãy đăng nhập lại và cho phép.",
+      "reauthRequired": "Kết nối ChatGPT đã hết hạn. Hãy đăng nhập lại để tiếp tục.",
+      "unavailableDisabled": "Đăng nhập bằng ChatGPT chưa được bật ở đây.",
+      "unavailableNotPersonal": "Nhà cung cấp này chỉ khả dụng trên bản cài đặt cá nhân.",
+      "errorExpired": "Phiên đăng nhập này đã hết hạn hoặc đã được dùng. Hãy bắt đầu lại.",
+      "errorDenied": "Đăng nhập đã bị hủy trong ChatGPT.",
+      "errorAccountMismatch": "Thông tin đăng ký này gắn với một tài khoản ChatGPT khác. Hãy đăng nhập bằng tài khoản đó hoặc ngắt kết nối rồi chọn “Dùng tài khoản khác” trong phần cài đặt OpenMAIC.",
+      "errorInvalidCallback": "Địa chỉ đó không thuộc phiên đăng nhập này. Hãy sao chép toàn bộ địa chỉ từ thẻ đã mở sau khi bạn chấp thuận.",
+      "errorFailed": "ChatGPT không thể hoàn tất yêu cầu. Hãy thử lại.",
+      "unavailable": "Không thể đăng nhập bằng ChatGPT trên bản cài đặt này.",
+      "errorDisconnectFirst": "Hãy ngắt kết nối tài khoản ChatGPT hiện tại trước."
     },
     "modelCount": "model",
     "modelSingular": "mô hình",
@@ -1405,7 +1455,7 @@
     "resetToDefaultDescription": "Đưa danh sách model về cấu hình mặc định (khóa API và địa chỉ gốc vẫn được giữ)",
     "cannotDeleteBuiltInModel": "Không xóa được model có sẵn",
     "cannotEditBuiltInModel": "Không sửa được model có sẵn",
-    "noModelsAvailable": "Không có model nào để kiểm tra",
+    "noModelsAvailable": "Không có mô hình nào khả dụng",
     "providerMetadata": "Thông tin nhà cung cấp",
     "modelsManagementDescription": "Quản lý các model và khả năng khả dụng của nhà cung cấp này.",
     "howToUse": "Cách dùng",
@@ -1489,6 +1539,13 @@
     "voxcpmStopPreview": "Dừng nghe thử",
     "voxcpmPreviewVoice": "Nghe thử giọng",
     "voxcpmDeleteVoice": "Xóa giọng",
+    "minimaxVoicesTitle": "Giọng nói tùy chỉnh của MiniMax",
+    "minimaxReferenceHint": "Tải lên đoạn ghi âm giọng nói rõ ràng dài 10–60 giây. Mẫu sẽ được chuyển sang WAV đơn kênh 24 kHz.",
+    "minimaxActivationHint": "Lần nghe thử hoặc thuyết minh đầu tiên sẽ kích hoạt giọng nói mới nhân bản. MiniMax có thể tính phí cho lần này.",
+    "minimaxRemoveLocal": "Gỡ khỏi trình duyệt này",
+    "minimaxDeleteRemote": "Xóa khỏi MiniMax",
+    "minimaxDeleteConfirm": "Xóa vĩnh viễn “{{name}}” khỏi tài khoản MiniMax của bạn? Các lớp học và ứng dụng khác sẽ không còn sử dụng được giọng nói này.",
+    "minimaxDeleteFailed": "MiniMax chưa xác nhận đã xóa giọng nói.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "Tải lên",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1833,34 +1890,48 @@
     },
     "tokenPlan": {
       "nav": "Gói token",
-      "title": "Thiết lập gói token",
-      "desc": "Chọn nhà cung cấp gói token và nhập khóa — hệ thống sẽ tự cấu hình mọi loại nội dung tương thích (model ngôn ngữ / ảnh / video / giọng nói / tìm web / lấy trang web).",
       "selectPlan": "Chọn nhà cung cấp",
+      "region": "Trang",
+      "regionHintDomestic": "Các gói cho tài khoản trên trang Trung Quốc đại lục.",
+      "regionHintInternational": "Các gói cho tài khoản trên trang quốc tế.",
       "apiKey": "Khóa API",
       "updateKey": "Cập nhật khóa",
       "modelsCount": "{{n}} model",
-      "capabilities": "Khả năng được cung cấp",
       "offeredNote": "Các model gói này cung cấp. Hãy chọn những model bạn muốn hiện trên thanh tạo bài — mức khả dụng tùy hạng gói của bạn, và model không được hỗ trợ sẽ báo lỗi lúc tạo bài.",
+      "quotaTitle": "Hạn mức gói",
+      "quotaRemaining": "Còn {{percent}}%",
+      "quotaCalls": "Đã dùng {{used}} / {{total}} lượt",
+      "quotaUnlimited": "Không giới hạn",
+      "quotaExhausted": "Đã dùng hết",
+      "quotaUnknown": "Không rõ còn lại",
+      "quotaResetsAt": "Đặt lại lúc {{time}}",
+      "quotaResetUnknown": "Không có thời gian đặt lại",
+      "quotaNoReset": "Trả theo mức dùng: không có chu kỳ đặt lại.",
+      "deploymentUsage": "Mức dùng của bản triển khai",
+      "deploymentUsageNote": "Lệnh gọi toàn máy chủ, mọi không gian làm việc",
       "statusConnected": "Đã kết nối",
       "applyModelsNote": "Khi kết nối, các mô hình được gói này đề xuất sẽ được áp dụng cho các bước khóa học; nếu việc đó thay thế mô hình một bước đang dùng (mô hình bạn đã chọn hoặc mặc định của máy chủ), bạn sẽ được hỏi trước.",
-      "saveKey": "Lưu và bật",
+      "saveKey": "Kết nối gói",
       "cancelKeyUpdate": "Hủy cập nhật",
-      "manageAccount": "Quản lý tài khoản",
       "disconnect": "Ngắt kết nối",
       "disconnectTitle": "Ngắt kết nối gói này?",
       "disconnectBody": "Sau khi ngắt kết nối, gói này sẽ không còn được dùng cho yêu cầu mới. Không hủy đăng ký của bạn với nhà cung cấp.",
       "statusNotConnected": "Chưa kết nối",
-      "balanceManagement": "Quản lý số dư",
-      "modelPlan": "Xem kế hoạch mô hình",
       "planNoteEntitlement": "Năng lực và phí của gói do nhà cung cấp quyết định.",
       "planUnavailable": "Mô hình chưa công bố",
       "planNoteEditable": "Đây là cấu hình mặc định; mô hình của từng nút có thể thay đổi trong «Cấu hình mô hình khóa học».",
       "capImage": "Tạo ảnh",
+      "capImageShort": "Ảnh",
       "capLlm": "Tạo văn bản",
+      "capLlmShort": "Chat LLM",
       "capTts": "Tổng hợp giọng nói",
+      "capTtsShort": "Giọng nói",
       "capVideo": "Tạo video",
+      "capVideoShort": "Video",
       "capWebSearch": "Tìm kiếm web",
+      "capWebSearchShort": "Tìm kiếm web",
       "capWebFetch": "Lấy trang web",
+      "capWebFetchShort": "Lấy trang web",
       "capAsr": "Nhận dạng giọng nói",
       "capDocument": "Bóc tách tài liệu",
       "saved": "Đã lưu cài đặt kết nối",
@@ -1869,7 +1940,66 @@
       "applyTitle": "Dùng cấu hình đề xuất của gói này?",
       "applyBody": "{{name}} đề xuất mô hình riêng cho các bước sau. Dùng chúng sẽ thay thế mô hình mỗi bước đang dùng, kể cả mặc định của máy chủ:",
       "applyKeep": "Giữ cấu hình hiện tại",
-      "applyRecommended": "Dùng cấu hình đề xuất của gói"
+      "applyRecommended": "Dùng cấu hình đề xuất của gói",
+      "subtitle": "Kết nối gói thuê bao để sử dụng các mô hình và dịch vụ trong gói.",
+      "connectedCount": "Đã kết nối ({{n}})",
+      "availableCount": "Có thể kết nối ({{n}})",
+      "priorityOrder": "Thứ tự ưu tiên",
+      "priorityNote": "Gói xếp trên phục vụ các khả năng dùng chung trước.",
+      "setUp": "Thiết lập",
+      "regionGlobal": "Toàn cầu",
+      "payAsYouGo": "Trả theo mức dùng",
+      "keyLabel": "Khóa",
+      "priority": "Ưu tiên #{{n}}",
+      "connectHint": "Dán khóa {{name}} để thiết lập các khả năng.",
+      "consoleLink": "Bảng điều khiển {{name}}",
+      "portalLink": "Cổng {{name}}",
+      "platformLink": "Nền tảng {{name}}",
+      "more": "Thêm",
+      "subscribeOn": "Đăng ký ({{site}})",
+      "connectTitle": "Kết nối {{name}}",
+      "missingCapability": "Không có trong hạng: {{name}}",
+      "missingCapabilityShort": "Không có {{name}}",
+      "listSeparator": ", ",
+      "deploymentConnection": "kết nối của bản triển khai",
+      "workspaceConnection": "kết nối của không gian làm việc",
+      "quotaNa": "Không tra được hạn mức",
+      "quotaLeft": "còn lại",
+      "quotaUpdatedAt": "Cập nhật {{time}}",
+      "windowHours": "Khung {{n}} giờ",
+      "windowWeek": "Khung tuần",
+      "windowMonth": "Tháng này",
+      "balanceTitle": "Số dư tài khoản",
+      "balanceOf": "Số dư {{currency}}",
+      "openPlatform": "Mở nền tảng",
+      "checkBalance": "Xem số dư",
+      "quotaUnavailableTitle": "Không tra được hạn mức của {{name}} tại đây",
+      "quotaUnavailableBody": "Xem phần còn lại trên trang {{name}}.",
+      "capsTitle": "Khả năng trong OpenMAIC",
+      "capsTitlePreview": "Những gì gói này mang lại khi kết nối",
+      "capsCount": "Đang dùng {{serving}} · gồm {{included}}/{{total}}",
+      "capsCountPreview": "Gồm {{included}}/{{total}}",
+      "capActive": "Đang dùng",
+      "capIncluded": "Có trong gói",
+      "capNotInTier": "Không có trong hạng",
+      "capUnavailable": "Không khả dụng",
+      "capNotOffered": "Không cung cấp",
+      "capViaPlan": "Qua {{name}}",
+      "searchBy": "Tìm kiếm {{name}}",
+      "notInTierReason": "Không có trong hạng {{name}} hiện tại",
+      "unavailableReason": "Không khả dụng trên kết nối này",
+      "notOfferedBy": "{{name}} không cung cấp",
+      "routeDefault": "Mặc định · {{target}}",
+      "routeOther": "Có trong gói · {{target}} đang phục vụ",
+      "routeHandledBy": "Không cung cấp · Do {{target}} đảm nhận",
+      "routeOff": "Đã tắt",
+      "routeUnset": "Chưa đặt mặc định",
+      "routeInvalid": "Thiết lập mặc định không hợp lệ",
+      "stageRoutes": "(+{{n}} bước)",
+      "moreModels": "+{{n}} khác",
+      "alsoProvides": "Cùng khóa này còn cung cấp {{list}}.",
+      "modelsRouting": "Mô hình và định tuyến mặc định",
+      "viewStats": "Xem thống kê"
     },
     "skills": {
       "nav": "Skill",
@@ -1975,6 +2105,12 @@
     "mineruSelfHostFormatsNote": "Việc bóc tách PDF và ảnh cần bản mineru[pipeline] hoặc mineru[core] trên máy chủ MinerU của bạn. Bản mineru-api gọn nhẹ có thể chỉ xử lý được tài liệu Office.",
     "modelId": "Mã model",
     "modelIdPlaceholder": "ví dụ: gpt-4o",
+    "contextWindowTokens": "Cửa sổ ngữ cảnh (token)",
+    "contextWindowTokensPlaceholder": "vd: 1000000",
+    "contextWindowHint": "Tùy chọn. Chỉ áp dụng cho mô hình mà danh mục tích hợp không biết; dùng cho nén và kiểm tra ngân sách ngữ cảnh. Để trống sẽ dùng giá trị mặc định.",
+    "contextWindowInvalid": "Nhập số nguyên dương token, hoặc để trống.",
+    "supportsImages": "Hỗ trợ hình ảnh",
+    "supportsImagesHint": "Tùy chọn. Chỉ áp dụng cho các mô hình không có trong danh mục tích hợp; cho phép tác nhân xem hình ảnh như bản xem trước cảnh.",
     "modelSelectedViaVoice": "Model được xác định theo giọng đã chọn",
     "modelServices": {
       "configured": "Đã cấu hình",
@@ -1993,7 +2129,9 @@
       "notConfigured": "Chưa cấu hình",
       "notConfiguredHint": "Chưa cấu hình — hãy nhập thông tin xác thực để bật",
       "pending": "Chờ cấu hình",
-      "ready": "Sẵn sàng"
+      "ready": "Sẵn sàng",
+      "preview": "Bản xem trước",
+      "manageUsage": "Quản lý mức sử dụng"
     },
     "models": "Các model",
     "more": "Thao tác khác",
@@ -2008,14 +2146,14 @@
       "international": "Quốc tế"
     },
     "providerName": "Tên",
-    "providerNamePlaceholder": "ví dụ: Proxy OpenAI của tôi",
+    "providerNamePlaceholder": "ví dụ: my-relay",
     "providers": "Model ngôn ngữ",
     "requestUrl": "Địa chỉ yêu cầu",
     "reset": "Đặt lại",
     "resetConfirmDescription": "Việc này sẽ bỏ mọi model tùy chỉnh và đưa về danh sách model mặc định. Khóa API và địa chỉ gốc vẫn được giữ.",
     "resetToDefault": "Đặt lại mặc định",
     "saveModel": "Lưu",
-    "searxngServerOnlyNotice": "SearXNG phải được cấu hình trên máy chủ. Hãy đặt biến môi trường SEARXNG_BASE_URL (hoặc mục web-search trong server-providers.yml). Địa chỉ do phía người dùng gửi lên sẽ không được nhận.",
+    "searxngServerOnlyNotice": "Trong openmaic.yml, khai báo nhà cung cấp với preset: searxng và baseUrl, rồi gán ID của nhà cung cấp cho slots.webSearch.",
     "serverConfigured": "Máy chủ",
     "serverConfiguredNotice": "Nhà cung cấp này do máy chủ quản lý nên không sửa được ở đây.",
     "startRecording": "Bắt đầu ghi âm",
@@ -2055,10 +2193,11 @@
       "showKey": "Hiện khóa",
       "hideKey": "Ẩn khóa",
       "inUse": "Đang dùng",
-      "modelFromCatalogue": "Tên, khả năng và cửa sổ ngữ cảnh của mô hình lấy từ danh mục tích hợp.",
+      "modelFromCatalogue": "Tên và khả năng của mô hình lấy từ danh mục tích hợp.",
       "modelWhenInUse": "Được dùng khi dịch vụ này được chọn trong cấu hình mô hình khóa học.",
       "planServer": "Do máy chủ cấu hình",
       "providerIdHint": "Lưu với tên \"{{id}}\"",
+      "providerNameNeedsLatin": "Tên cần có ít nhất một chữ cái a–z hoặc chữ số để được lưu làm ID.",
       "openaiCompatible": "Tương thích OpenAI",
       "notNarration": "Dịch vụ này không phải giọng thuyết minh của không gian làm việc.",
       "useForNarration": "Dùng cho thuyết minh",
@@ -2218,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "Chưa có mô hình ngôn ngữ. Thiết lập dịch vụ trong Dịch vụ mô hình hoặc kết nối gói trong Token Plan; các mô hình của nó sẽ điền vào những phần chưa thiết lập.",
+        "prompt": "Kết nối một dịch vụ hoặc gói thuê bao, rồi chọn mô hình ngôn ngữ ở đây.",
         "open": "Mở Dịch vụ mô hình",
         "askAdmin": "Chưa cấu hình mô hình ngôn ngữ. Hãy nhờ quản trị viên máy chủ thiết lập."
       },
@@ -3081,7 +3220,8 @@
       "currentMilestone": "Giai đoạn hiện tại",
       "milestoneGoal": "Mục tiêu:",
       "milestoneResult": "Kết quả:",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "Cảm ơn bạn, chúng ta đã làm rõ những điều cần thiết ở bước này.",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3089,7 +3229,7 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
@@ -3224,6 +3364,12 @@
     },
     "recoverEnvironment": "Restore learning environment",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "title": "Chúc mừng bạn đã hoàn thành dự án!",
+      "description": "Xem lại những quyết định và sản phẩm của bạn trong báo cáo học tập.",
+      "openReport": "Xem báo cáo học tập",
+      "stay": "Ở lại không gian làm việc"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3360,6 +3506,7 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
@@ -3442,6 +3589,138 @@
         }
       },
       "close": "Đóng hướng dẫn"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "Text",
+        "table": "Table",
+        "code": "Code",
+        "shape": "Shape",
+        "line": "Line",
+        "latex": "Formula",
+        "chart": "Chart",
+        "edit": "Code edit",
+        "delete": "Erase",
+        "clear": "Clear",
+        "read": "Read",
+        "point": "chỉ vào mã",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "Tốc độ {{speed}}x, nhấn để đổi",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "Cuộc trò chuyện",
+        "body": "Đọc lời giải thích, câu hỏi và phản hồi của người đồng hành tại đây. Bạn cũng có thể xem lại các tin nhắn trước."
+      },
+      "learningPath": {
+        "title": "Lộ trình học tập",
+        "body": "Đây là cột mốc và bước hiện tại. Mở mục này để xem lộ trình của dự án."
+      },
+      "reply": {
+        "title": "Trả lời người đồng hành",
+        "body": "Khi đến lượt bạn, hãy nhập và gửi câu trả lời tại đây."
+      },
+      "collapsePane": {
+        "title": "Quay lại ảnh đại diện",
+        "body": "Thu gọn bảng này để quay lại ảnh đại diện và bong bóng hội thoại. Bên cạnh ảnh đại diện có các nút điều chỉnh tốc độ đọc và tắt tiếng."
+      },
+      "replay": {
+        "title": "Xem lại hướng dẫn",
+        "body": "Bạn có thể mở lại hướng dẫn tại đây bất cứ khi nào muốn xem lại các bước."
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "Planning",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "Coding",
+        "line": "When you approve the plan I write the code, and tell you about every change."
+      },
+      "mentor": {
+        "part": "Testing and looking back",
+        "line": "At the end we test it together and look back at what you really learned."
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "Cài đặt âm thanh",
+    "playSound": "Phát âm thanh",
+    "materials": "Tài liệu lớp học",
+    "classroom": "Lớp học",
+    "directory": "Mục lục",
+    "lecture": "Ghi chú",
+    "volume": "Âm lượng",
+    "mute": "Tắt tiếng",
+    "roundtable": "Người tham gia",
+    "captions": "Phụ đề",
+    "controls": "Điều khiển phát",
+    "send": "Gửi",
+    "join": "Tham gia",
+    "skip": "Bỏ qua",
+    "play": "Phát",
+    "pause": "Tạm dừng",
+    "pblDesktop": "Chưa hỗ trợ xem trước trên điện thoại. Hãy mở dự án trên máy tính để trải nghiệm.",
+    "chat": "Trò chuyện",
+    "askTeacher": "Hỏi giáo viên…",
+    "viewInNotes": "Xem trong ghi chú",
+    "viewInChat": "Xem trong trò chuyện",
+    "fullSpeech": "Phát biểu đầy đủ",
+    "me": "Tôi",
+    "listening": "Đang nghe",
+    "whiteboardTitle": "Bảng lớp học"
   }
 }

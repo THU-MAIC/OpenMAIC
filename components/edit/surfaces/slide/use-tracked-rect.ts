@@ -1,5 +1,6 @@
 'use client';
 
+import { measureEditorToolbarAnchor } from '@openmaic/editor/ui';
 import { useEffect, useState } from 'react';
 import { useCanvasStore } from '@/lib/store/canvas';
 
@@ -30,10 +31,8 @@ const STABLE_FRAMES_BEFORE_IDLE = 20;
  * `#editable-element-{id}` is only a zero-size `absolute` wrapper (it carries
  * just a z-index); the geometry lives on its inner `.element-content` root
  * (text, image, shape, …), which has the real left/top/width/height and
- * inherits the viewport scale. Both the legacy editor and renderer expose this
- * class, while only the legacy editor exposes `.editable-element-{type}`.
- * Measuring the wrapper itself would collapse to a 0x0 rect at the canvas
- * origin.
+ * inherits the viewport scale. Measuring the wrapper itself would collapse to
+ * a 0x0 rect at the canvas origin.
  *
  * Measurement is via getBoundingClientRect (one call already resolves canvas
  * scale, viewport offset and page scroll). A requestAnimationFrame loop drives
@@ -74,7 +73,7 @@ export function useTrackedRect(elementId: string): TrackedRect | null {
       const wrapper = document.getElementById(`editable-element-${elementId}`);
       const node = wrapper?.querySelector<HTMLElement>('.element-content') ?? null;
       if (!node) return null;
-      const r = node.getBoundingClientRect();
+      const r = measureEditorToolbarAnchor(node, elementId);
       return {
         left: r.left,
         top: r.top,

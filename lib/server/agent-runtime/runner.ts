@@ -88,6 +88,7 @@ import {
 } from './skills';
 import { registerSessionUrls } from './session-urls';
 import { buildScenePreviewTools } from './scene-preview';
+import { createInteractiveRuntimeClient } from './interactive-runtime';
 import {
   AgentSessionEntryStorage,
   loadSessionEntryHistory,
@@ -1791,6 +1792,9 @@ async function executeSession(
             imageConnection: capabilities.connections.image,
             videoConnection: capabilities.connections.video,
             capabilities,
+            checkInteractiveRuntime: capabilities.isAvailable('interactive_runtime_check')
+              ? createInteractiveRuntimeClient(meta.ownerId)
+              : undefined,
             stageAccess,
             onCheckpoint: (info) => emit(LIFECYCLE.checkpoint, info),
             sessionId: id,
@@ -2048,11 +2052,16 @@ async function executeSession(
             }),
         },
         onCompaction: (event) => {
-          emit(LIFECYCLE.trace, {
-            message:
-              `context compacted: ${event.tokensBefore} -> ${event.tokensAfter} tokens, ` +
-              `${event.messagesBefore} -> ${event.messagesAfter} messages, ` +
-              `${event.summaryCalls} summary call(s)`,
+          // This used to emit a `trace`, which folds onto a running tool's
+          // card and is dropped without one — and compaction runs before the
+          // model call, so there usually is none. The durable frame is what
+          // makes the compaction divider survive refresh and replay.
+          emit(LIFECYCLE.contextCompacted, {
+            summary: event.summary,
+            tokensBefore: event.tokensBefore,
+            tokensAfter: event.tokensAfter,
+            messagesBefore: event.messagesBefore,
+            messagesAfter: event.messagesAfter,
           });
         },
       });
@@ -2130,6 +2139,7 @@ async function executeSession(
     const unsubscribe = agent.subscribe((event: AgentEvent) => {
       emit(event.type, event);
       if (event.type === 'message_end') {
+        teaching?.observeReviewSpeech?.(event.message);
         // A tool call becomes pending as soon as its assistant frame is
         // emitted, so an abort can queue its receipt even while that frame is
         // still waiting on the ordered write chain. A result stops being
@@ -2386,6 +2396,14 @@ async function executeSession(
             }),
         });
         adoptPreload(repair, false);
+        if (teaching?.observeReviewSpeech) {
+          // A resumed review can still record a question spoken before the worker stopped.
+          // Only the latest learner input owns this closing.
+          const start = agent.state.messages.findLastIndex((message) => message.role === 'user');
+          if (start >= 0)
+            for (const message of agent.state.messages.slice(start))
+              teaching.observeReviewSpeech(message);
+        }
         const filePreload =
           teaching?.preloadMessages(agent.state.messages, {
             api: driver.piModel.api,

@@ -42,6 +42,17 @@ describe('thinking config metadata', () => {
     expect(supportsConfigurableThinking(kimiK27CodeHighSpeedThinking)).toBe(false);
   });
 
+  it('exposes MiniMax M3.1 Flash effort without allowing thinking to be disabled', () => {
+    const thinking = getThinking('minimax', 'MiniMax-M3.1-Flash');
+    expect(thinking?.effortValues).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(thinking?.toggleable).toBe(false);
+    expect(getDefaultThinkingConfig(thinking)).toEqual({ mode: 'enabled', effort: 'max' });
+    expect(normalizeThinkingConfig(thinking, { mode: 'disabled' })).toEqual({
+      mode: 'enabled',
+      effort: 'low',
+    });
+  });
+
   it('exposes MiniMax M3 thinking as a toggle through the Anthropic adapter', () => {
     const thinking = getThinking('minimax', 'MiniMax-M3');
 
@@ -103,6 +114,7 @@ describe('thinking config metadata', () => {
     });
     expect(hunyuanModels).toEqual(['hy3']);
     expect(minimaxModels).toEqual([
+      'MiniMax-M3.1-Flash',
       'MiniMax-M3',
       'MiniMax-M2.7',
       'MiniMax-M2.7-highspeed',
@@ -312,8 +324,8 @@ describe('thinking config normalization', () => {
     });
   });
 
-  it('normalizes GLM-5.3 thinking as forced low/high/max effort levels', () => {
-    for (const modelId of ['glm-5.3', 'glm-5.3-flash']) {
+  it('normalizes GLM-5.4 and GLM-5.3 thinking as forced low/high/max effort levels', () => {
+    for (const modelId of ['glm-5.4', 'glm-5.3', 'glm-5.3-flash']) {
       const thinking = getThinking('glm', modelId);
 
       expect(supportsConfigurableThinking(thinking)).toBe(true);

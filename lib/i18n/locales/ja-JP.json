@@ -71,7 +71,8 @@
     "materialFailed": "失敗",
     "materialRetry": "再試行",
     "materialMediaLabel": "音声/動画",
-    "materialUnavailable": "この資料は利用できなくなりました。削除してからファイルを追加し直してください。"
+    "materialUnavailable": "この資料は利用できなくなりました。削除してからファイルを追加し直してください。",
+    "usingAccount": "{{provider}} を使用中"
   },
   "export": {
     "pptx": "PPTXエクスポート",
@@ -167,6 +168,9 @@
     "videoQueueFull": "レンダリングキューが混雑しています。しばらくしてから再試行してください。",
     "videoRenderInProgress": "レンダリング処理がすでに進行中です。しばらくしてから再試行してください。",
     "videoTooLarge": "エクスポートファイルがサービスのサイズ上限を超えています。",
+    "videoUploading": "ビデオプロジェクトをアップロード中...",
+    "videoQueued": "レンダリングキューで待機中...",
+    "videoQueuePosition": "キュー待機中、{{position}} 番目",
     "videoWarnings": "{{assets}} 個の素材が不足しており、エクスポートレポートに {{diagnostics}} 件の問題があります。",
     "videoMp4Success": "動画をレンダリングしました",
     "videoServiceUnavailable": "レンダーサービスが未設定です — ローカルレンダリング用にプロジェクト ZIP をダウンロードしました。",
@@ -267,10 +271,6 @@
         "videoMetadata": "動画（メタデータのみ）",
         "audioMetadata": "音声（メタデータのみ）"
       }
-    },
-    "interactiveRuntimeError": {
-      "title": "このインタラクティブは実行できませんでした",
-      "dismiss": "閉じる"
     },
     "interactiveMoreBelow": "下に続きがあります",
     "tabs": {
@@ -805,7 +805,11 @@
     "restore": "復元",
     "noHistory": "履歴はまだありません",
     "restored": "ホワイトボードを復元しました",
-    "elementCount": "{{count}} 個の要素"
+    "elementCount": "{{count}} 個の要素",
+    "mobileEmpty": "まだ板書はありません",
+    "mobileEmptyHint": "先生が追加した導出・数式・図がここに表示されます",
+    "zoomIn": "拡大",
+    "zoomOut": "縮小"
   },
   "quiz": {
     "title": "クイズ",
@@ -938,7 +942,8 @@
         "emptyChatHint": "{{name}}とのプロジェクトガイドはここから始まります。",
         "continueError": "続行できません：{{error}}",
         "stillTyping": "まだ入力中",
-        "handoverHint": "「次のステージへ進む」を押してください。"
+        "handoverHint": "「次のステージへ進む」を押してください。",
+        "emptyOutput": "今回は新しい応答がありませんでした。もう一度お試しください。"
       },
       "scene": {
         "expand": "展開",
@@ -1147,20 +1152,21 @@
     "runPaused": "一時停止中"
   },
   "upload": {
-    "pdfSizeLimit": "50MBまでのPDFファイルに対応しています",
-    "courseMaterialFormats": "対応形式：{{formats}}（1ファイル最大{{size}}MB）",
+    "courseMaterialFormats": "対応形式：{{formats}}",
     "formatListSeparator": "、",
     "generateFailed": "教室の生成に失敗しました。もう一度お試しください",
     "requirementPlaceholder": "学びたいことを自由に入力してください。例えば：\n「Pythonをゼロから30分で教えて」\n「フーリエ変換をホワイトボードで解説して」\n「ボードゲーム『アバロン』の遊び方」",
     "requirementRequired": "コースの要件を入力してください",
-    "fileTooLarge": "ファイルが大きすぎます。50MB以下のファイルを選択してください",
+    "fileTooLarge": "ファイルが大きすぎます。圧縮または分割して再試行してください。",
     "courseMaterialCountLimit": "教材ファイルは最大5件までアップロードできます",
-    "courseMaterialTotalSizeLimit": "教材の合計サイズは150MB未満にしてください",
+    "courseMaterialTotalSizeLimit": "講座の教材は合計{{size}}までです。",
     "unsupportedCourseMaterial": "{{parser}} はこのファイル形式に対応していません。対応形式：{{formats}}",
     "unsupportedMaterialFormat": "現在の解析器はこの形式に対応していません。解析器を切り替えるか、別のファイルを選択してください。",
     "materialQuotaExceeded": "資料の保存容量がいっぱいです。資料を削除してから再度お試しください。",
     "materialUploadFailed": "{{name}} のアップロードに失敗しました。再度お試しください。",
-    "materialTooLarge": "{{name}} が大きすぎます。資料は最大 {{size}} までです。"
+    "materialTooLarge": "{{name}} が大きすぎます。資料は最大 {{size}} までです。",
+    "courseMaterialDocumentLimit": "文書・画像は1ファイル最大{{size}}",
+    "courseMaterialBundleLimit": "1講座につき最大{{count}}ファイル、合計{{size}}まで"
   },
   "generation": {
     "qwenCloneNewGenerationHint": "この保存済み音声は再クローンが必要です。音声設定で適切な参考音声をアップロードし、新しい音声を選んでから新しく生成を開始してください。この一時停止中の処理を再試行すると、元の音声が使われます。",
@@ -1381,7 +1387,51 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
-      "builtin": "組み込みリーダー"
+      "builtin": "組み込みリーダー",
+      "chatgpt-plan": "ChatGPT プラン"
+    },
+    "chatgptPlan": {
+      "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
+      "connectInSettings": "「設定 → Token Plan」で ChatGPT アカウントを接続してから、もう一度お試しください。",
+      "accountIneligible": "このアカウントの ChatGPT プランは OpenMAIC で利用できません。別のアカウントまたはモデルを選んでください。",
+      "accountUnconfirmed": "ChatGPT でアカウントを確認できませんでした。もう一度お試しください。問題が続く場合は、設定から再度サインインしてください。",
+      "requestUnsupported": "このリクエストは ChatGPT プランに対応していません。内容を変更するか、別のモデルを選んでください。",
+      "requestTooLarge": "リクエストが大きすぎます。会話を短くするか、添付ファイルを減らしてください。",
+      "modelUnavailable": "選択したモデルは利用できません。設定でモデル一覧を更新し、利用可能なモデルを選んでください。",
+      "differentAccount": "別のアカウントを使用",
+      "forgetConfirm": "次回のサインイン時に、別の ChatGPT アカウントやワークスペースを選べます。",
+      "callbackSharingDisabled": "ChatGPT プランの使用が許可されていません",
+      "usingPlan": "ChatGPT プランを使用中",
+      "callbackConnected": "ChatGPT に接続しました",
+      "callbackComplete": "このタブを閉じて OpenMAIC に戻れます。",
+      "callbackFailed": "ChatGPT へのサインインが完了しませんでした",
+      "callbackReturn": "OpenMAIC に戻る",
+      "signIn": "ChatGPT で続行",
+      "signInAgain": "もう一度サインイン",
+      "signInHint": "API キーを使わずに、ChatGPT プランのモデルを利用できます。",
+      "reconnectHint": "ここに登録されている ChatGPT アカウントとワークスペースでサインインしてください。",
+      "noticeBody": "これらのモデルの利用分は ChatGPT プランに計上されます。利用状況は ChatGPT の設定で確認できます。",
+      "noticeAccept": "わかりました",
+      "waiting": "新しいタブでサインインを完了してください。完了するとこのページが更新されます。",
+      "openSignIn": "サインインページを開く",
+      "pasteToggle": "代わりにアドレスを貼り付ける",
+      "pasteHint": "承認すると、ブラウザーは読み込めないページを開きます。そのタブのアドレスバーから完全なアドレスをコピーして、ここに貼り付けてください。",
+      "returnAddress": "サインイン後のアドレス",
+      "pasteSubmit": "接続",
+      "refreshModels": "モデルを更新",
+      "disconnectConfirm": "再接続するまで、OpenMAIC は ChatGPT プランを使用しません。",
+      "notRevoked": "ここでは接続を削除しましたが、ChatGPT からの確認はありませんでした。ChatGPT の設定から OpenMAIC の接続を解除することもできます。",
+      "sharingDisabled": "サインイン時に OpenMAIC でのプラン利用が許可されませんでした。もう一度サインインして許可してください。",
+      "reauthRequired": "ChatGPT の接続の有効期限が切れました。続けるにはもう一度サインインしてください。",
+      "unavailableDisabled": "この環境では ChatGPT でのサインインが無効です。",
+      "unavailableNotPersonal": "このプロバイダーは個人用のインストールでのみ利用できます。",
+      "errorExpired": "このサインインは期限切れか、すでに使用されています。最初からやり直してください。",
+      "errorDenied": "ChatGPT でサインインがキャンセルされました。",
+      "errorAccountMismatch": "この登録は別の ChatGPT アカウントに紐づいています。元のアカウントでサインインするか、接続を解除してから OpenMAIC の設定で「別のアカウントを使用」を選んでください。",
+      "errorInvalidCallback": "このアドレスはこのサインインのものではありません。承認後に開いたタブから完全なアドレスをコピーしてください。",
+      "errorFailed": "ChatGPT がリクエストを完了できませんでした。もう一度お試しください。",
+      "unavailable": "このインストールでは ChatGPT サインインを利用できません。",
+      "errorDisconnectFirst": "先に現在の ChatGPT アカウントの接続を解除してください。"
     },
     "modelCount": "モデル",
     "modelSingular": "モデル",
@@ -1405,7 +1455,7 @@
     "resetToDefaultDescription": "モデルリストをデフォルト設定に復元します（APIキーとベースURLは保持されます）",
     "cannotDeleteBuiltInModel": "組み込みモデルは削除できません",
     "cannotEditBuiltInModel": "組み込みモデルは編集できません",
-    "noModelsAvailable": "テスト可能なモデルがありません",
+    "noModelsAvailable": "利用できるモデルはありません",
     "providerMetadata": "プロバイダーメタデータ",
     "modelsManagementDescription": "このプロバイダーで利用できるモデルと機能を管理します。",
     "howToUse": "使い方",
@@ -1489,6 +1539,13 @@
     "voxcpmStopPreview": "試聴を停止",
     "voxcpmPreviewVoice": "音色を試聴",
     "voxcpmDeleteVoice": "音色を削除",
+    "minimaxVoicesTitle": "MiniMax のカスタム音声",
+    "minimaxReferenceHint": "10～60 秒の明瞭な音声をアップロードしてください。サンプルは 24 kHz のモノラル WAV に変換されます。",
+    "minimaxActivationHint": "新しいクローン音声は最初の試聴またはナレーションで有効になります。その際に MiniMax の料金が発生する場合があります。",
+    "minimaxRemoveLocal": "このブラウザーから削除",
+    "minimaxDeleteRemote": "MiniMax から削除",
+    "minimaxDeleteConfirm": "MiniMax アカウントから「{{name}}」を完全に削除しますか？ この音声を使用している授業や他のアプリでも利用できなくなります。",
+    "minimaxDeleteFailed": "MiniMax で音声の削除を確認できませんでした。",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "アップロード",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1833,34 +1890,48 @@
     },
     "tokenPlan": {
       "nav": "Token Plan",
-      "title": "Token Plan Setup",
-      "desc": "Pick your token plan provider and enter the key — it auto-configures every adapted modality (LLM/image/video/speech/web search/web fetch).",
       "selectPlan": "Select Provider",
+      "region": "サイト",
+      "regionHintDomestic": "中国国内サイトのアカウント向けプランを表示しています。",
+      "regionHintInternational": "海外サイトのアカウント向けプランを表示しています。",
       "apiKey": "API Key",
       "updateKey": "Update key",
       "modelsCount": "{{n}} models",
-      "capabilities": "Capabilities offered",
       "offeredNote": "Models offered by this plan. Pick the ones you want on the generation bar — availability depends on your plan tier, and unsupported models will error at generation time.",
+      "quotaTitle": "プランの残量",
+      "quotaRemaining": "残り {{percent}}%",
+      "quotaCalls": "{{used}} / {{total}} 回使用",
+      "quotaUnlimited": "無制限",
+      "quotaExhausted": "使い切りました",
+      "quotaUnknown": "残量不明",
+      "quotaResetsAt": "{{time}} にリセット",
+      "quotaResetUnknown": "リセット時刻は取得できません",
+      "quotaNoReset": "従量課金のためリセット周期はありません。",
+      "deploymentUsage": "デプロイの使用量",
+      "deploymentUsageNote": "サーバー全体・全ワークスペースの呼び出し",
       "statusConnected": "接続済み",
       "applyModelsNote": "接続すると、このプランの推奨モデルがコース工程に適用されます。工程が現在使っているモデル（選択したモデルやサーバー既定）を置き換える場合は、事前に確認します。",
-      "saveKey": "保存して有効化",
+      "saveKey": "プランを接続",
       "cancelKeyUpdate": "更新をキャンセル",
-      "manageAccount": "アカウント管理",
       "disconnect": "接続を解除",
       "disconnectTitle": "このプランの接続を解除しますか？",
       "disconnectBody": "解除後、このプランは新しいリクエストに使用されません。サービス提供元のサブスクリプションは解除されません。",
       "statusNotConnected": "未接続",
-      "balanceManagement": "残高管理",
-      "modelPlan": "モデルプランを表示",
       "planNoteEntitlement": "プランの能力と料金はサービス提供元に従います。",
       "planUnavailable": "モデル非公開",
       "planNoteEditable": "これはデフォルト設定です。各ノードのモデルは「コースモデル設定」で変更できます。",
       "capImage": "画像生成",
+      "capImageShort": "画像",
       "capLlm": "テキスト生成",
+      "capLlmShort": "チャット",
       "capTts": "音声合成",
+      "capTtsShort": "音声",
       "capVideo": "動画生成",
+      "capVideoShort": "動画",
       "capWebSearch": "ウェブ検索",
+      "capWebSearchShort": "ウェブ検索",
       "capWebFetch": "Webページ取得",
+      "capWebFetchShort": "Web取得",
       "capAsr": "音声認識",
       "capDocument": "ドキュメント解析",
       "saved": "接続設定を保存しました",
@@ -1869,7 +1940,66 @@
       "applyTitle": "このプランの推奨構成を使いますか？",
       "applyBody": "{{name}} は次の工程に独自のモデルを推奨しています。使うと、サーバー既定を含め、各工程が現在使っているモデルが置き換わります：",
       "applyKeep": "現在の構成を維持",
-      "applyRecommended": "プランの推奨構成を使う"
+      "applyRecommended": "プランの推奨構成を使う",
+      "subtitle": "プランを接続して、利用できるモデルやサービスを使えます。",
+      "connectedCount": "接続済み（{{n}}）",
+      "availableCount": "未接続（{{n}}）",
+      "priorityOrder": "優先順位",
+      "priorityNote": "上位のプランが共通の機能を優先して担当します。",
+      "setUp": "設定する",
+      "regionGlobal": "グローバル",
+      "payAsYouGo": "従量課金",
+      "keyLabel": "キー",
+      "priority": "優先度 #{{n}}",
+      "connectHint": "{{name}} のキーを貼り付けると機能を設定できます。",
+      "consoleLink": "{{name}} コンソール",
+      "portalLink": "{{name}} ポータル",
+      "platformLink": "{{name}} プラットフォーム",
+      "more": "その他",
+      "subscribeOn": "購読（{{site}}）",
+      "connectTitle": "{{name}} に接続",
+      "missingCapability": "プラン外：{{name}}",
+      "missingCapabilityShort": "{{name}}なし",
+      "listSeparator": "、",
+      "deploymentConnection": "デプロイの接続",
+      "workspaceConnection": "ワークスペースの接続",
+      "quotaNa": "残量を取得できません",
+      "quotaLeft": "残り",
+      "quotaUpdatedAt": "{{time}} に更新",
+      "windowHours": "{{n}} 時間枠",
+      "windowWeek": "週間枠",
+      "windowMonth": "今月",
+      "balanceTitle": "アカウント残高",
+      "balanceOf": "{{currency}} 残高",
+      "openPlatform": "プラットフォームを開く",
+      "checkBalance": "残高を確認",
+      "quotaUnavailableTitle": "{{name}} の残量はここでは確認できません",
+      "quotaUnavailableBody": "残量は {{name}} のサイトで確認してください。",
+      "capsTitle": "OpenMAIC での機能",
+      "capsTitlePreview": "接続すると使える機能",
+      "capsCount": "使用中 {{serving}} 件 · {{total}} 件中 {{included}} 件を含む",
+      "capsCountPreview": "{{total}} 件中 {{included}} 件を含む",
+      "capActive": "使用中",
+      "capIncluded": "含まれる",
+      "capNotInTier": "プラン外",
+      "capUnavailable": "利用不可",
+      "capNotOffered": "提供なし",
+      "capViaPlan": "{{name}} 経由",
+      "searchBy": "{{name}} 検索",
+      "notInTierReason": "現在の {{name}} プランには含まれません",
+      "unavailableReason": "この接続では利用できません",
+      "notOfferedBy": "{{name}} は提供していません",
+      "routeDefault": "既定 · {{target}}",
+      "routeOther": "含まれる · {{target}} が担当中",
+      "routeHandledBy": "提供なし · {{target}} が担当",
+      "routeOff": "オフ",
+      "routeUnset": "既定が未設定",
+      "routeInvalid": "既定の設定が無効です",
+      "stageRoutes": "（ほか {{n}} 段階）",
+      "moreModels": "ほか {{n}} 件",
+      "alsoProvides": "同じキーで{{list}}も利用できます。",
+      "modelsRouting": "モデルと既定のルーティング",
+      "viewStats": "統計を見る"
     },
     "skills": {
       "nav": "スキル",
@@ -1975,6 +2105,12 @@
     "mineruSelfHostFormatsNote": "PDF と画像の解析には、MinerU サーバーに mineru[pipeline] または mineru[core] の追加依存関係が必要です。軽量版の mineru-api では Office 文書のみに対応する場合があります。",
     "modelId": "モデルID",
     "modelIdPlaceholder": "例：gpt-4o",
+    "contextWindowTokens": "コンテキストウィンドウ（tokens）",
+    "contextWindowTokensPlaceholder": "例：1000000",
+    "contextWindowHint": "任意。内蔵カタログにないモデルにのみ適用され、圧縮とコンテキスト予算チェックで使われます。空欄なら既定値を使います。",
+    "contextWindowInvalid": "正の整数（token 数）を入力するか、空欄にしてください。",
+    "supportsImages": "画像に対応",
+    "supportsImagesHint": "任意。内蔵カタログにないモデルにのみ適用され、エージェントがシーンプレビューなどの画像を参照できるようになります。",
     "modelSelectedViaVoice": "モデルはボイスの選択によって決まります",
     "modelServices": {
       "configured": "設定済み",
@@ -1993,7 +2129,9 @@
       "notConfigured": "未設定",
       "notConfiguredHint": "未設定です。認証情報を入力すると利用できます",
       "pending": "未設定",
-      "ready": "準備完了"
+      "ready": "準備完了",
+      "preview": "プレビュー",
+      "manageUsage": "利用状況を管理"
     },
     "models": "モデル",
     "more": "その他の操作",
@@ -2008,14 +2146,14 @@
       "international": "海外"
     },
     "providerName": "名前",
-    "providerNamePlaceholder": "例：My OpenAI Proxy",
+    "providerNamePlaceholder": "例：my-relay",
     "providers": "LLM",
     "requestUrl": "リクエストURL",
     "reset": "リセット",
     "resetConfirmDescription": "すべてのカスタムモデルが削除され、組み込みのデフォルトモデルリストに復元されます。APIキーとベースURLは保持されます。",
     "resetToDefault": "デフォルトに戻す",
     "saveModel": "保存",
-    "searxngServerOnlyNotice": "SearXNG はサーバー側で設定する必要があります。SEARXNG_BASE_URL 環境変数（または server-providers.yml の web-search セクション）を設定してください。クライアントからのインスタンス URL は受け付けません。",
+    "searxngServerOnlyNotice": "openmaic.yml で preset: searxng と baseUrl を指定してプロバイダーを宣言し、その ID を slots.webSearch に設定します。",
     "serverConfigured": "サーバー",
     "serverConfiguredNotice": "このプロバイダーはサーバーで管理されており、ここでは編集できません。",
     "startRecording": "録音を開始",
@@ -2055,10 +2193,11 @@
       "showKey": "キーを表示",
       "hideKey": "キーを隠す",
       "inUse": "使用中",
-      "modelFromCatalogue": "モデルの名前・機能・コンテキストウィンドウは内蔵カタログから取得します。",
+      "modelFromCatalogue": "モデルの名前と機能は内蔵カタログから取得します。",
       "modelWhenInUse": "コースモデル設定でこのサービスを選ぶと使われます。",
       "planServer": "サーバーで設定済み",
       "providerIdHint": "「{{id}}」として保存",
+      "providerNameNeedsLatin": "名前に英字（a–z）か数字を含めてください。含まないと ID として保存できません。",
       "openaiCompatible": "OpenAI 互換",
       "notNarration": "このサービスはワークスペースのナレーションではありません。",
       "useForNarration": "ナレーションに使う",
@@ -2218,7 +2357,7 @@
         }
       },
       "empty": {
-        "prompt": "まだ言語モデルがありません。モデルサービスでサービスを設定するか、Token Plan でプランを接続すると、未設定の部分にそのモデルが割り当てられます。",
+        "prompt": "サービスまたはプランを接続してから、ここで言語モデルを選んでください。",
         "open": "モデルサービスを開く",
         "askAdmin": "言語モデルが設定されていません。サーバー管理者に設定を依頼してください。"
       },
@@ -3081,7 +3220,8 @@
       "currentMilestone": "現在の段階",
       "milestoneGoal": "目標：",
       "milestoneResult": "成果：",
-      "completionHandoff": "This step is complete. See the task bar at the bottom of the Learning Assistant pane for the next action.",
+      "acceptedResponse": "ありがとう。このステップで確認したかったことが整理できました。",
+      "completionHandoff": "This step is complete.",
       "startConversation": "Your assistant will open this step when the learning environment is ready.",
       "latest": "Go to the latest message",
       "expand": "Expand project workspace",
@@ -3089,7 +3229,7 @@
       "fullscreenUnavailable": "Fullscreen is unavailable. You can continue in the classroom layout.",
       "currentTask": "Current learning step",
       "collectResult": "Collect the execution result before continuing.",
-      "ready": "This step is ready. Choose “{{action}}” when you are ready to move on.",
+      "ready": "This step is ready. The “{{action}}” button is now available.",
       "followStep": "Follow the current step below. The assistant may need your answer or confirmation.",
       "steps": {
         "intro": "Project introduction",
@@ -3224,6 +3364,12 @@
     },
     "recoverEnvironment": "Restore learning environment",
     "retryOpening": "Retry step opening",
+    "completion": {
+      "title": "おめでとうございます！プロジェクトが完了しました。",
+      "description": "学習レポートで、自分が選んだことや完成した作品を振り返れます。",
+      "openReport": "学習レポートを見る",
+      "stay": "ワークスペースに残る"
+    },
     "reportCopy": {
       "waitFinal": "Wait for the final teaching response to finish before preparing the report.",
       "generating": "Preparing your project report…",
@@ -3360,6 +3506,7 @@
     },
     "decisionResponse": "Your decision",
     "decisionRationale": "Why did you choose this?",
+    "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
@@ -3442,6 +3589,138 @@
         }
       },
       "close": "ガイドを閉じる"
+    },
+    "resetProgress": "Reset progress",
+    "resetProgressConfirm": "Resetting takes this project back to before you started: the conversation, step progress, whiteboard and your code changes all start over. Reset now?",
+    "personas": {
+      "mentor": "Mo",
+      "discussion": "Quinn",
+      "planner": "Ray",
+      "coder": "Cody"
+    },
+    "board": {
+      "previous": "Previous board",
+      "next": "Next board",
+      "current": "Now",
+      "ops": {
+        "text": "Text",
+        "table": "Table",
+        "code": "Code",
+        "shape": "Shape",
+        "line": "Line",
+        "latex": "Formula",
+        "chart": "Chart",
+        "edit": "Code edit",
+        "delete": "Erase",
+        "clear": "Clear",
+        "read": "Read",
+        "point": "コードを指す",
+        "open": "open",
+        "close": "close"
+      },
+      "speed": "再生速度 {{speed}}x（クリックで切替）",
+      "collapse": "Minimise",
+      "dock": "Open full conversation",
+      "float": "Shrink to companion"
+    },
+    "tour": {
+      "done": "Let's go",
+      "welcome": {
+        "title": "Welcome to your project workbench",
+        "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
+      },
+      "preview": {
+        "title": "This is your work, and it runs",
+        "body": "Not a screenshot: the program is live. Click around or send it a line whenever you like, to see what it can do now and what is still missing."
+      },
+      "companion": {
+        "title": "The companion who works with you",
+        "body": "A companion is with you at every step. What it says appears here one sentence at a time, and is read aloud. Click the bubble to pause while it speaks; click its avatar to see the whole conversation."
+      },
+      "progress": {
+        "title": "The ring is your progress",
+        "body": "The ring around the face has one segment per stage. Hover a segment to see what that step is; click it to open the current task."
+      },
+      "controls": {
+        "title": "The buttons beside it",
+        "body": "Move the pointer over the avatar and two buttons open beside it: change the reading speed, or turn the voice off. When it is your turn, an input appears under the bubble where you can type, or tap the mic to speak."
+      },
+      "layout": {
+        "title": "The whiteboard and code show up by themselves",
+        "body": "When something needs drawing the whiteboard appears; when it is about your code the file opens. These three buttons open and close them yourself, or dock the conversation on the right."
+      },
+      "start": {
+        "title": "Start when you are ready",
+        "body": "Press Start learning and your companion will first show you what this lesson builds. Ask anything; it is in no hurry."
+      },
+      "conversationPane": {
+        "title": "パートナーとの会話",
+        "body": "ここでパートナーの説明や質問、フィードバックを読めます。これまでのメッセージも確認できます。"
+      },
+      "learningPath": {
+        "title": "学習の進み具合",
+        "body": "現在のマイルストーンとステップが表示されます。開くとプロジェクトの学習の流れを確認できます。"
+      },
+      "reply": {
+        "title": "パートナーに返信する",
+        "body": "自分の番が来たら、ここに返信を入力して送信します。"
+      },
+      "collapsePane": {
+        "title": "アバター表示に戻す",
+        "body": "このパネルを閉じると、アバターと吹き出しに戻ります。アバターの横で読み上げ速度の変更やミュートができます。"
+      },
+      "replay": {
+        "title": "ガイドをもう一度見る",
+        "body": "操作を確認したいときは、ここからいつでもガイドを開けます。"
+      },
+      "greeting": "Hi, I am {{name}}, and I will work through this lesson with you. Press start below when you are ready, and I will first show you what we are building."
+    },
+    "cast": {
+      "title": "The companions on this project",
+      "hint": "All four are waiting for you at the workbench.",
+      "discussion": {
+        "part": "Explaining and deciding",
+        "line": "I start with you: we look at the problem until it is clear, then decide what to do."
+      },
+      "planner": {
+        "part": "Planning",
+        "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
+      },
+      "coder": {
+        "part": "Coding",
+        "line": "When you approve the plan I write the code, and tell you about every change."
+      },
+      "mentor": {
+        "part": "Testing and looking back",
+        "line": "At the end we test it together and look back at what you really learned."
+      }
     }
+  },
+  "mobileClassroom": {
+    "soundSettings": "音声設定",
+    "playSound": "音声を再生",
+    "materials": "授業資料",
+    "classroom": "教室",
+    "directory": "目次",
+    "lecture": "ノート",
+    "volume": "音量",
+    "mute": "ミュート",
+    "roundtable": "参加者",
+    "captions": "字幕",
+    "controls": "再生操作",
+    "send": "送信",
+    "join": "参加",
+    "skip": "スキップ",
+    "play": "再生",
+    "pause": "一時停止",
+    "pblDesktop": "スマートフォンではプレビューできません。パソコンで開いてお試しください。",
+    "chat": "チャット",
+    "askTeacher": "先生に質問…",
+    "viewInNotes": "ノートで見る",
+    "viewInChat": "チャットで見る",
+    "fullSpeech": "発言の全文",
+    "me": "自分",
+    "listening": "聴講中",
+    "whiteboardTitle": "授業ホワイトボード"
   }
 }

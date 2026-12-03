@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateImageStep } from '@/lib/server/generation/steps/image';
 import { generateVideoStep } from '@/lib/server/generation/steps/video';
+import type { VideoProviderId } from '@/lib/media/types';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 
 import { jsonRequest, testLogger } from './helpers';
@@ -15,12 +16,12 @@ const mocks = vi.hoisted(() => ({
   recordGenerationUsage: vi.fn(),
 }));
 
-vi.mock('@/lib/media/image-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/image-providers')>()),
+vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/image-registry')>()),
   generateImage: mocks.generateImage,
 }));
-vi.mock('@/lib/media/video-providers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/media/video-providers')>()),
+vi.mock('@/lib/server/media/video-registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/media/video-registry')>()),
   generateVideo: mocks.generateVideo,
 }));
 vi.mock('@/lib/server/model-config/media', async (importOriginal) => ({
@@ -230,6 +231,25 @@ describe('video step', () => {
     });
   });
 
+  it('resumes a task submitted on a token plan path from the same path with a trailing slash', async () => {
+    await generateVideoStep(
+      {
+        options: { prompt: 'A river' },
+        connection: {
+          ...videoConnection,
+          modelId: 'model-a',
+          baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3/',
+        },
+        resume: { ...recorded, endpoint: 'https://ark.cn-beijing.volces.com/api/plan/v3' },
+      },
+      { log: testLogger() },
+    );
+    expect(mocks.generateVideo.mock.calls[0]![2]).toEqual({
+      onSubmitted: undefined,
+      resumeTaskId: 'task-7',
+    });
+  });
+
   it.each([
     ['another provider', { providerId: 'kling' }, {}],
     ['another model', { model: 'model-b' }, {}],
@@ -250,13 +270,32 @@ describe('video step', () => {
   });
 
   it.each([
+    ['seedance', undefined, 'https://ark.cn-beijing.volces.com/api/v3'],
+    [
+      'seedance',
+      'https://ark.cn-beijing.volces.com/api/plan/v3/',
+      'https://ark.cn-beijing.volces.com/api/plan/v3',
+    ],
     ['kling', undefined, 'https://api-beijing.klingai.com'],
     ['kling', 'https://api-beijing.klingai.com/', 'https://api-beijing.klingai.com'],
+    ['grok-video', undefined, 'https://api.x.ai/v1'],
+    ['happyhorse', undefined, 'https://dashscope.aliyuncs.com'],
+    ['openrouter-video', undefined, 'https://openrouter.ai/api/v1'],
     ['openrouter-video', 'https://openrouter.ai/api/v1/videos/', 'https://openrouter.ai/api/v1'],
     ['minimax-video', '', 'https://api.minimaxi.com'],
   ] as const)('names the endpoint %s reaches from %o', async (providerId, baseUrl, endpoint) => {
-    const { videoTaskEndpoint } = await import('@/lib/media/video-providers');
+    const { videoTaskEndpoint } = await import('@/lib/server/media/video-registry');
     expect(videoTaskEndpoint(providerId, baseUrl)).toBe(endpoint);
+  });
+
+  it.each([
+    ['no base URL', undefined, ''],
+    ['a custom base URL', 'https://video.example.com/v1//', 'https://video.example.com/v1'],
+  ])('names the endpoint of an unknown provider from %s', async (_case, baseUrl, endpoint) => {
+    // The id is not in the catalog: the endpoint is the configured URL as given,
+    // without trailing slashes, and nothing at all when none is configured.
+    const { videoTaskEndpoint } = await import('@/lib/server/media/video-registry');
+    expect(videoTaskEndpoint('unknown-video' as VideoProviderId, baseUrl)).toBe(endpoint);
   });
 
   it('refuses a provider without a key', async () => {
@@ -265,6 +304,122 @@ describe('video step', () => {
       { log: testLogger() },
     ).catch((error: unknown) => error);
     expect((failure as StepRefusal).reason).toBe('missing-api-key');
+  });
+
+  describe('per-model option validation', () => {
+    // Unmanaged: the deployment allowlist above names only model-a.
+    const unmanaged = { ...videoConnection, managed: false };
+    const fast = { ...unmanaged, modelId: 'doubao-seedance-2-0-fast-260128' };
+
+    it('refuses a value the model does not accept, before any provider call', async () => {
+      const log = testLogger();
+      const failure = await generateVideoStep(
+        { options: { prompt: 'A river', resolution: '1080p', duration: 20 }, connection: fast },
+        { log },
+      ).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(StepRefusal);
+      expect((failure as StepRefusal).reason).toBe('invalid-options');
+      expect((failure as StepRefusal).message).toBe(
+        'Unsupported video options: resolution "1080p" is not supported (supported: 480p, 720p); ' +
+          'duration 20 is not supported (supported: 4–15 s in whole seconds, or -1).',
+      );
+      expect(mocks.generateVideo).not.toHaveBeenCalled();
+      // The server log names the model; the refusal does not.
+      expect(log.warn).toHaveBeenCalledWith(
+        expect.stringContaining('doubao-seedance-2-0-fast-260128'),
+      );
+    });
+
+    it('fills unset fields with the model defaults and logs both', async () => {
+      const log = testLogger();
+      await generateVideoStep(
+        { options: { prompt: 'A river', aspectRatio: '16:9' }, connection: fast },
+        { log },
+      );
+      expect(mocks.generateVideo.mock.calls[0]![1]).toEqual({
+        prompt: 'A river',
+        aspectRatio: '16:9',
+        resolution: '720p',
+        duration: 5,
+      });
+      expect(log.info).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'requested={duration=unset, aspect="16:9", resolution=unset}, ' +
+            'resolved={duration=5, aspect="16:9", resolution="720p"}',
+        ),
+      );
+    });
+
+    it('sends the model the configured id, an alias included', async () => {
+      const onProviderTask = vi.fn();
+      mocks.generateVideo.mockImplementation(
+        async (
+          _config: unknown,
+          _options: unknown,
+          control: { onSubmitted: (id: string) => void },
+        ) => {
+          await control.onSubmitted('task-1');
+          return videoResult;
+        },
+      );
+      await generateVideoStep(
+        {
+          options: { prompt: 'A river', resolution: '4k' },
+          connection: { ...unmanaged, modelId: 'doubao-seedance-2.0' },
+          onProviderTask,
+        },
+        { log: testLogger() },
+      );
+      expect(mocks.generateVideo.mock.calls[0]![0]).toMatchObject({ model: 'doubao-seedance-2.0' });
+      expect(onProviderTask).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'doubao-seedance-2.0' }),
+      );
+    });
+
+    it('waits on a resumed task whatever its options', async () => {
+      await generateVideoStep(
+        {
+          options: { prompt: 'A river', resolution: '1080p' },
+          connection: fast,
+          resume: { ...recorded, model: fast.modelId },
+        },
+        { log: testLogger() },
+      );
+      expect(mocks.generateVideo.mock.calls[0]![1]).toEqual({
+        prompt: 'A river',
+        resolution: '1080p',
+      });
+      expect(mocks.generateVideo.mock.calls[0]![2]).toMatchObject({ resumeTaskId: 'task-7' });
+    });
+
+    it('answers the route with 400 and the supported values', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      const { POST } = await import('@/app/api/generate/video/route');
+      const response = await POST(
+        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river', resolution: '4k' }),
+      );
+      expect(response.status).toBe(400);
+      const body = await response.json();
+      expect(body).toEqual({
+        success: false,
+        errorCode: 'INVALID_REQUEST',
+        error:
+          'Unsupported video options: resolution "4k" is not supported (supported: 480p, 720p).',
+      });
+      expect(JSON.stringify(body)).not.toContain('seedance');
+      expect(mocks.generateVideo).not.toHaveBeenCalled();
+    });
+
+    it('leaves any other failure on its existing path', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      mocks.generateVideo.mockRejectedValue(new Error('upstream exploded'));
+      const { POST } = await import('@/app/api/generate/video/route');
+      const response = await POST(
+        jsonRequest('http://localhost/api/generate/video', { prompt: 'A river' }),
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({ errorCode: 'INTERNAL_ERROR' });
+    });
   });
 
   it('answers the route exactly as the step does', async () => {
