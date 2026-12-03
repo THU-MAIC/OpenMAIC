@@ -10383,7 +10383,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
   );
 
-  it('rotates maintenance beyond the first hundred environments durably', async () => {
+  async function maintenanceEnvironments(count: number) {
     const environments: string[] = [];
     onTestFinished(async () => {
       await pool.query(
@@ -10392,23 +10392,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       );
     });
     await pool.query(
-      "UPDATE sandbox_environments SET maintenance_checked_at=now()+interval '1 day'",
+      "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE state<>'destroyed'",
     );
-    const ids = new Set<string>();
-    for (let n = 0; n < 105; n++) {
-      const study = await store.create(
-        {
-          ownerId: principal.ownerId,
-          stageId: randomUUID(),
-          sceneId: 'scene',
-          projectId: project.ref.id,
-          version: project.ref.version,
-        },
-        startOrchestration(project.definition),
-      );
+    for (let n = 0; n < count; n++) {
+      const study = await unpreparedStudy();
       const env = randomUUID();
       environments.push(env);
-      ids.add(study.id);
       await pool.query(
         `INSERT INTO sandbox_environments(id,owner_id,workspace_id,connection_fingerprint,resource_id,state,workspace_ready)
         VALUES($1,$2,$3,'test',$1,'running',true)`,
@@ -10416,12 +10405,96 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       );
       await pool.query('UPDATE pbl_v3_studies SET environment_id=$2 WHERE id=$1', [study.id, env]);
     }
-    const visited = new Set<string>();
-    for (let round = 0; round < 2; round++)
-      await maintainLearningEnvironments(async (_store, id) => {
-        if (ids.has(id)) visited.add(id);
+    return environments;
+  }
+
+  it('rotates maintenance beyond the first hundred environments durably', async () => {
+    const environments = await maintenanceEnvironments(105);
+    const visited: string[] = [];
+    const scan = () =>
+      maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+        visited.push(environment!);
       });
-    expect(visited.size).toBe(105);
+    await scan();
+    expect(visited).toHaveLength(100);
+    await scan();
+    expect(visited.toSorted()).toEqual(environments.toSorted());
+    await scan();
+    expect(visited).toHaveLength(105);
+  });
+
+  it('claims only live environments bound to the same study workspace and owner', async () => {
+    const [bound, pending, detached, foreignOwner, wrongWorkspace, destroyed] =
+      await maintenanceEnvironments(6);
+    await pool.query(
+      `UPDATE pbl_v3_studies SET environment_id=NULL,
+       environment_recovery=jsonb_build_object('requestId', $1::text) WHERE environment_id=$1`,
+      [pending],
+    );
+    await pool.query('UPDATE pbl_v3_studies SET environment_id=NULL WHERE environment_id=$1', [
+      detached,
+    ]);
+    await pool.query("UPDATE sandbox_environments SET owner_id='other-owner' WHERE id=$1", [
+      foreignOwner,
+    ]);
+    await pool.query(
+      "UPDATE sandbox_environments SET workspace_id='app-'||substr(workspace_id,5) WHERE id=$1",
+      [wrongWorkspace],
+    );
+    await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [destroyed]);
+    const visited: string[] = [];
+    await maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+      visited.push(environment!);
+    });
+    expect(visited.toSorted()).toEqual([bound, pending].toSorted());
+  });
+
+  it('claims only free maintenance slots and lets another replica take over expired work', async () => {
+    const environments = await maintenanceEnvironments(5);
+    const firstSlot = Promise.withResolvers<void>();
+    const blocked = Promise.withResolvers<void>();
+    const started: string[] = [];
+    const slowScan = maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+      started.push(environment!);
+      await (started.length === 1 ? firstSlot.promise : blocked.promise);
+    });
+    const ageClaim = (environment: string, seconds: number) =>
+      pool.query(
+        "UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp()-$2*interval '1 second' WHERE id=$1",
+        [environment, seconds],
+      );
+    try {
+      await vi.waitFor(() => expect(started).toHaveLength(2));
+      const untouched = await pool.query(
+        'SELECT id FROM sandbox_environments WHERE id=ANY($1) AND maintenance_checked_at IS NULL',
+        [environments],
+      );
+      expect(untouched.rowCount).toBe(3);
+      firstSlot.resolve();
+      await vi.waitFor(() => expect(started).toHaveLength(3));
+      const other: string[] = [];
+      const scanReplica = () =>
+        maintainLearningEnvironments(async (_store, _id, _owner, environment) => {
+          other.push(environment!);
+        });
+      await scanReplica();
+      expect([...started, ...other].toSorted()).toEqual(environments.toSorted());
+      await ageClaim(started[1], 25);
+      await scanReplica();
+      expect(other).toHaveLength(2);
+
+      // Age a claim with its worker still blocked: handoff needs neither completion nor unlock.
+      await ageClaim(started[1], 31);
+      await Promise.all([scanReplica(), scanReplica()]);
+      expect(other.slice(2)).toEqual([started[1]]);
+      // The original scan must not loop back on its own expired claim.
+      await ageClaim(started[2], 31);
+    } finally {
+      firstSlot.resolve();
+      blocked.resolve();
+      await slowScan;
+    }
+    expect(started).toHaveLength(3);
   });
 
   it.each(['command', 'maintenance'] as const)(
@@ -10647,6 +10720,81 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(
       await (await SandboxService.forOwner(principal)).get(after.environment_id!),
     ).toMatchObject({ state: 'running' });
+  });
+
+  it.each(['renewForCheckpoint', 'prepareWorkspaceCheckpoint', 'closeTerminal'] as const)(
+    'retries idle maintenance after local saturation at %s without starting an archive failure',
+    async (operation) => {
+      const fresh =
+        operation === 'closeTerminal' ? (await studyWithTerminal()).fresh : await freshStudy();
+      await ageStudy(fresh.id);
+      const before = await store.get(fresh.id, principal.ownerId);
+      const service = await SandboxService.forOwner(principal);
+      const attempt = vi
+        .spyOn(SandboxService.prototype, operation)
+        .mockRejectedValueOnce(new SandboxError('SANDBOX_BUSY', 429, 'Busy.'));
+      onTestFinished(() => attempt.mockRestore());
+      await maintainStudy(store, fresh.id, principal.ownerId);
+      expect(attempt).toHaveBeenCalled();
+      const deferred = await store.get(fresh.id, principal.ownerId);
+      expect(deferred).toMatchObject({
+        environment_id: before.environment_id,
+        last_used_at: before.last_used_at,
+        lifecycle_error: null,
+        checkpoint_failure: null,
+        archive_discard: null,
+      });
+      expect(await service.get(before.environment_id!)).toMatchObject({ state: 'running' });
+      await maintainStudy(store, fresh.id, principal.ownerId);
+      expect(await service.get(before.environment_id!)).toMatchObject({ state: 'destroyed' });
+      expect(
+        (await store.get(fresh.id, principal.ownerId)).environment_recovery?.savedPosition,
+      ).toBeTruthy();
+    },
+  );
+
+  it('keeps a provider renewal failure visible through later local contention', async () => {
+    const fresh = await freshStudy();
+    onTestFinished(() => releasePreparationFixtures([fresh.id]));
+    const before = await store.get(fresh.id, principal.ownerId);
+    const renewal = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'renew').mockRejectedValueOnce(
+      Object.assign(new Error('private provider detail'), {
+        name: 'private provider class',
+        code: 'private provider code',
+        status: 429,
+      }),
+    );
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => {
+      renewal.mockRestore();
+      warning.mockRestore();
+    });
+    await maintainStudy(store, fresh.id, principal.ownerId);
+    expect(warning.mock.calls).toContainEqual([
+      '[pbl-lifecycle] Workspace maintenance deferred',
+      {
+        studyId: fresh.id,
+        environmentId: before.environment_id,
+        operation: 'renew',
+        errorClass: 'Error',
+        reason: 'unavailable',
+        httpStatus: 429,
+      },
+    ]);
+    expect((await store.get(fresh.id, principal.ownerId)).lifecycle_error).toBe(
+      'checkpoint-unavailable',
+    );
+    const busy = vi
+      .spyOn(SandboxService.prototype, 'renewForCheckpoint')
+      .mockRejectedValueOnce(new SandboxError('SANDBOX_BUSY', 429, 'Busy.'));
+    onTestFinished(() => busy.mockRestore());
+    warning.mockClear();
+    await maintainStudy(store, fresh.id, principal.ownerId);
+    expect(busy).toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalled();
+    expect((await store.get(fresh.id, principal.ownerId)).lifecycle_error).toBe(
+      'checkpoint-unavailable',
+    );
   });
 
   it('retains the current environment and exposes retryable failure when checkpoint export fails', async () => {

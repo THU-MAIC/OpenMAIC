@@ -19,6 +19,7 @@ import {
   checkpointBusy,
   checkpointFailure,
   CheckpointAttemptError,
+  sandboxAdmissionBusy,
   type CheckpointStage,
   checkpointStep,
 } from '@/lib/server/sandbox/checkpoint-errors';
@@ -27,6 +28,7 @@ import {
   pblIdleTimeoutMs,
   pblArchiveFailureGraceMs,
   PBL_DIRTY_CHECKPOINT_MS,
+  PBL_LIFECYCLE_INTERVAL_MS,
   PBL_MAX_COMMAND_MS,
 } from './lifecycle-config';
 
@@ -189,6 +191,41 @@ async function handleUnsettledWriter(
   });
 }
 
+type MaintenanceOperation =
+  | 'reconcile'
+  | 'release'
+  | 'renew'
+  | 'execution'
+  | 'collection'
+  | 'terminal'
+  | 'checkpoint';
+
+const maintenanceErrorClasses = new Set([
+  'AbortError',
+  'TimeoutError',
+  'AuthenticationError',
+  'RateLimitError',
+  'SandboxNotFoundError',
+]);
+
+function maintenanceDiagnostic(error: unknown) {
+  let errorClass = 'unknown';
+  if (error instanceof SandboxError) errorClass = 'SandboxError';
+  else if (error instanceof Error) {
+    const name = error.name;
+    errorClass = maintenanceErrorClasses.has(name) ? name : 'Error';
+  }
+  const fields = (error && typeof error === 'object' ? error : {}) as {
+    status?: unknown;
+    statusCode?: unknown;
+  };
+  const httpStatus = [fields.status, fields.statusCode].find(
+    (value): value is number =>
+      typeof value === 'number' && Number.isInteger(value) && value >= 400 && value <= 599,
+  );
+  return { errorClass, reason: checkpointFailure(error).reason, ...(httpStatus && { httpStatus }) };
+}
+
 /** No browser timers, per-tab counts, or independently maintained busy flags. */
 export async function maintainStudy(
   store: LearningStore,
@@ -229,7 +266,10 @@ export async function maintainStudy(
       );
       await renewForMaintenance(store, service, id, currentEnvironmentId);
     } catch (error) {
-      if (!(error instanceof SandboxError && error.reason === 'ENVIRONMENT_BUSY'))
+      if (
+        !sandboxAdmissionBusy(error) &&
+        !(error instanceof SandboxError && error.reason === 'ENVIRONMENT_BUSY')
+      )
         console.warn('[pbl-lifecycle] Active task renewal deferred', {
           studyId: id,
           environmentId: currentEnvironmentId,
@@ -253,8 +293,14 @@ export async function maintainStudy(
         operations: ['checkpoint', 'destroy'],
       },
       async () => {
+        let operation: MaintenanceOperation = 'reconcile';
+        const releaseAfterFailure = () => {
+          operation = 'release';
+          return releaseWithoutArchive(store, row, service);
+        };
         try {
           const env = await service.reconcile(environmentId, false);
+          operation = 'release';
           if (env.state === 'destroyed') {
             if (environmentId === row.environment_id)
               await recordExpiredWorkspace(store, row, service);
@@ -277,6 +323,7 @@ export async function maintainStudy(
             return;
           }
           // Cover collection/export with a fresh provider lease, even after the last tab closes.
+          operation = 'renew';
           if (!archiveGraceExpired(row, await store.now()))
             await renewForMaintenance(store, service, id, environmentId);
           // A deleted course still protects its current writers until the inactivity
@@ -286,6 +333,7 @@ export async function maintainStudy(
             (await store.now()).getTime() - row.last_used_at.getTime() < pblIdleTimeoutMs()
           )
             return;
+          operation = 'execution';
           const agents = await activeStudyTurns(store, id, ownerId);
           // Idle release quiesces applications. A periodic backup must instead
           // leave an active application running: stopping it discards in-memory work.
@@ -352,16 +400,17 @@ export async function maintainStudy(
           }
           if (row.evaluation && !deleted) {
             if (archiveGraceExpired(row, await store.now())) {
-              await releaseWithoutArchive(store, row, service);
+              await releaseAfterFailure();
               return;
             }
+            operation = 'collection';
             let collected;
             try {
               collected = await collectStudyExecution(store, row, service);
             } catch (error) {
               if (checkpointBusy(error)) {
                 if (row.idle_turn_cleanup && archiveGraceExpired(row, await store.now()))
-                  await releaseWithoutArchive(store, row, service);
+                  await releaseAfterFailure();
                 return;
               }
               const failedAt = await store.now();
@@ -384,6 +433,7 @@ export async function maintainStudy(
               await store.clearCheckpointFailure(row, 'collection');
             row = await store.get(id, ownerId);
           }
+          operation = 'checkpoint';
           const now = await store.now();
           const idle = now.getTime() - row.last_used_at.getTime() >= pblIdleTimeoutMs();
           if (
@@ -392,6 +442,7 @@ export async function maintainStudy(
               now.getTime() - row.workspace_dirty_at.getTime() >= PBL_DIRTY_CHECKPOINT_MS)
           ) {
             if (idle) {
+              operation = 'terminal';
               // An abandoned shell is a writer, not learner activity. Close it before taking
               // a file snapshot; failed discovery/cleanup uses the same finite failure grace.
               let terminalsClosed = true;
@@ -405,7 +456,11 @@ export async function maintainStudy(
                     break;
                   }
                 }
-              } catch {
+              } catch (error) {
+                if (sandboxAdmissionBusy(error)) {
+                  if (archiveGraceExpired(row, await store.now())) await releaseAfterFailure();
+                  return;
+                }
                 terminalsClosed = false;
               }
               if (!terminalsClosed) {
@@ -413,6 +468,7 @@ export async function maintainStudy(
                 return;
               }
             }
+            operation = 'release';
             if (deleted) {
               // Keep the last checkpoint and teaching state. All writer cleanup above
               // still applies, but a withdrawn course cannot supply a final archive.
@@ -424,9 +480,10 @@ export async function maintainStudy(
                 ? row.checkpoint_failure
                 : null;
             if (archiveGraceExpired(row, now) && failure) {
-              await releaseWithoutArchive(store, row, service);
+              await releaseAfterFailure();
               return;
             }
+            operation = 'checkpoint';
             const dirtyAt = row.workspace_dirty_at?.toISOString() ?? null;
             // A file/configuration limit is not repaired by repeatedly uploading the same workspace.
             // What failed beside a running application (a socket, say) may have gone with it, so
@@ -464,7 +521,7 @@ export async function maintainStudy(
                 return;
               if (checkpointBusy(error)) {
                 if (row.idle_turn_cleanup && archiveGraceExpired(row, await store.now()))
-                  await releaseWithoutArchive(store, row, service);
+                  await releaseAfterFailure();
                 return;
               }
               const cause = checkpointFailure(error);
@@ -484,19 +541,21 @@ export async function maintainStudy(
                 stage: failureStage,
               });
               if (row.idle_turn_cleanup && archiveGraceExpired(row, await store.now()))
-                await releaseWithoutArchive(store, row, service);
+                await releaseAfterFailure();
               return;
             }
+            operation = 'release';
             if (idle && (await store.claimIdleRelease(row))) await service.destroy(environmentId);
           }
         } catch (error) {
           if (checkpointBusy(error)) return;
-          await store.recordLifecycleError(id, ownerId, 'checkpoint-unavailable');
-          // No SDK message/cause: provider exceptions may contain credentials and signed URLs.
           console.warn('[pbl-lifecycle] Workspace maintenance deferred', {
             studyId: id,
             environmentId,
+            operation,
+            ...maintenanceDiagnostic(error),
           });
+          await store.recordLifecycleError(id, ownerId, 'checkpoint-unavailable');
         }
       },
     );
@@ -615,27 +674,50 @@ export async function maintainLearningEnvironments(maintain = maintainStudy) {
   if (!existing.rows[0]?.ready) return;
   const store = await LearningStore.open();
   await SandboxStore.open();
-  const rows = await store.pool.query<{ id: string; owner_id: string; environment_id: string }>(
-    `WITH candidates AS (SELECT s.id,s.owner_id,e.id AS environment_id FROM pbl_v3_studies s JOIN sandbox_environments e
-       ON (e.id=s.environment_id OR e.id=s.environment_recovery->>'requestId')
-     WHERE e.state<>'destroyed' AND e.owner_id=s.owner_id AND e.workspace_id='pbl-'||s.id
-     ORDER BY e.maintenance_checked_at NULLS FIRST,e.id LIMIT 100 FOR UPDATE OF e SKIP LOCKED)
-     UPDATE sandbox_environments e SET maintenance_checked_at=clock_timestamp()
-       FROM candidates c WHERE e.id=c.environment_id RETURNING c.id,c.owner_id,e.id AS environment_id`,
-  );
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: 2 }, async () => {
+  // A slow pass may outlive the claim interval. Other replicas can then take over,
+  // but this pass only visits each environment once and drains at most 100.
+  const visited: string[] = [];
+  let remaining = 100;
+  async function claim(capacity: number) {
+    const limit = Math.min(capacity, remaining);
+    if (!limit) return [];
+    remaining -= limit;
+    const { rows } = await store.pool.query<{
+      id: string;
+      owner_id: string;
+      environment_id: string;
+    }>(
+      `WITH candidates AS (
+         SELECT s.id,s.owner_id,e.id AS environment_id FROM sandbox_environments e
+         JOIN pbl_v3_studies s ON s.id=substr(e.workspace_id,5) AND s.owner_id=e.owner_id
+         WHERE e.workspace_id LIKE 'pbl-%' AND e.state<>'destroyed'
+         AND (e.id=s.environment_id OR e.id=s.environment_recovery->>'requestId')
+         AND (e.maintenance_checked_at IS NULL
+           OR e.maintenance_checked_at <= statement_timestamp() - $1 * interval '1 millisecond')
+         AND e.id <> ALL($2::text[])
+         ORDER BY e.maintenance_checked_at NULLS FIRST,e.id LIMIT $3 FOR UPDATE OF e SKIP LOCKED)
+       UPDATE sandbox_environments e SET maintenance_checked_at=clock_timestamp()
+         FROM candidates c WHERE e.id=c.environment_id RETURNING c.id,c.owner_id,e.id AS environment_id`,
+      [PBL_LIFECYCLE_INTERVAL_MS, visited, limit],
+    );
+    visited.push(...rows.map((row) => row.environment_id));
+    return rows;
+  }
+  const initial = await claim(2);
+  const workers = await Promise.allSettled(
+    initial.map(async (row) => {
       for (;;) {
-        const row = rows.rows[next++];
-        if (!row) return;
         try {
           await maintain(store, row.id, row.owner_id, row.environment_id);
         } catch (error) {
           if (!(error instanceof SandboxError && [409, 429].includes(error.status)))
             console.warn('[pbl-lifecycle] Study reconciliation deferred', { studyId: row.id });
         }
+        const [next] = await claim(1);
+        if (!next) return;
+        row = next;
       }
     }),
   );
+  for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
 }
