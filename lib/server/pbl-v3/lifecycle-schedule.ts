@@ -1,5 +1,5 @@
 import 'server-only';
-import { maintainLearningEnvironments } from './lifecycle';
+import { createLearningLifecyclePass } from './lifecycle';
 import {
   PBL_LIFECYCLE_INTERVAL_MS,
   pblIdleTimeoutMs,
@@ -14,22 +14,25 @@ interface Schedule {
 const state = globalThis as typeof globalThis & { [key: symbol]: Schedule | undefined };
 
 /** One process schedule, durable state, and existing PG locks across replicas. */
-export function startLearningLifecycle(run = maintainLearningEnvironments): Schedule | undefined {
+export function startLearningLifecycle(run?: () => Promise<void>): Schedule | undefined {
   if (state[KEY]) return state[KEY];
   if (!process.env.DATABASE_URL) return;
   pblIdleTimeoutMs();
   pblArchiveFailureGraceMs();
-  let stopped = false;
-  let pending: Promise<void> | undefined;
+  const shutdown = new AbortController();
+  const scan = run ?? createLearningLifecyclePass(undefined, shutdown.signal);
+  const pending = new Set<Promise<void>>();
   const runNow = async () => {
-    if (stopped || pending) return;
-    pending = run().catch(() =>
+    // Custom one-shot scans do not share the built-in worker-slot controller.
+    if (shutdown.signal.aborted || (run && pending.size)) return;
+    const work = scan().catch(() =>
       console.warn('[pbl-lifecycle] Reconciliation unavailable; retrying.'),
     );
+    pending.add(work);
     try {
-      await pending;
+      await work;
     } finally {
-      pending = undefined;
+      pending.delete(work);
     }
   };
   const timer = setInterval(() => void runNow(), PBL_LIFECYCLE_INTERVAL_MS);
@@ -37,9 +40,9 @@ export function startLearningLifecycle(run = maintainLearningEnvironments): Sche
   const schedule: Schedule = {
     runNow,
     async stop() {
-      stopped = true;
+      shutdown.abort();
       clearInterval(timer);
-      await pending;
+      await Promise.all(pending);
       if (state[KEY] === schedule) delete state[KEY];
     },
   };

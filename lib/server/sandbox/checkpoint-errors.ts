@@ -22,7 +22,7 @@ export type CheckpointStage =
   | 'collection'
   | 'terminal';
 
-export function checkpointBusy(error: unknown) {
+function checkpointWriterBusy(error: unknown) {
   return (
     error instanceof SandboxError &&
     [409, 429].includes(error.status) &&
@@ -36,17 +36,29 @@ export class CheckpointAttemptError extends Error {
   constructor(
     readonly stage: CheckpointStage,
     readonly failure: { reason: CheckpointFailureReason; retryable: boolean },
+    readonly admissionBusy = false,
   ) {
     super('Workspace checkpoint failed.');
   }
+}
+
+/** Local pool admission is distinct from provider rate limits and storage failures. */
+export function sandboxAdmissionBusy(error: unknown): boolean {
+  if (error instanceof CheckpointAttemptError) return error.admissionBusy;
+  return error instanceof SandboxError && error.code === 'SANDBOX_BUSY' && error.status === 429;
+}
+
+export function checkpointBusy(error: unknown) {
+  return checkpointWriterBusy(error) || sandboxAdmissionBusy(error);
 }
 
 export async function checkpointStep<T>(stage: CheckpointStage, action: () => Promise<T>) {
   try {
     return await action();
   } catch (error) {
-    if (checkpointBusy(error)) throw error;
-    throw new CheckpointAttemptError(stage, checkpointFailure(error));
+    if (checkpointWriterBusy(error)) throw error;
+    // Foreground saves keep their sanitized stage error. Maintenance also needs the admission signal.
+    throw new CheckpointAttemptError(stage, checkpointFailure(error), sandboxAdmissionBusy(error));
   }
 }
 
@@ -61,11 +73,12 @@ export function checkpointFailure(error: unknown) {
     reason = 'source-limit';
   else if (code === 'SANDBOX_STORAGE_LIMIT') reason = 'storage-quota';
   else if (
+    typeof code === 'string' &&
     [
       'SANDBOX_CHECKPOINT_CONFIG',
       'SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE',
       'ASSET_STORAGE_CONFIG',
-    ].includes(String(code))
+    ].includes(code)
   )
     reason = 'storage-config';
   else if (code === 'ASSET_STORAGE_PERMISSION') reason = 'storage-permission';
