@@ -10599,9 +10599,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     }
   });
 
-  it.each([false, true])(
-    'queues a second local claim behind a delayed query (first fails: %s)',
-    async (failFirst) => {
+  it.each(['success', 'failure', 'shutdown'] as const)(
+    'queues a second local claim behind a delayed query (%s)',
+    async (outcome) => {
       const [a, b, target] = await maintenanceEnvironments(3);
       await pool.query(
         'UPDATE sandbox_environments SET maintenance_checked_at=clock_timestamp() WHERE id=$1',
@@ -10610,6 +10610,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const releaseA = Promise.withResolvers<void>(),
         releaseB = Promise.withResolvers<void>();
       const releaseClaim = Promise.withResolvers<void>();
+      const shutdown = new AbortController();
       let refills = 0;
       const original = pool.query;
       const query = vi.spyOn(pool, 'query').mockImplementation((async (...args: unknown[]) => {
@@ -10621,7 +10622,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           ++refills === 1
         ) {
           await releaseClaim.promise;
-          if (failFirst) throw new Error('Claim unavailable.');
+          if (outcome === 'failure') throw new Error('Claim unavailable.');
         }
         return Reflect.apply(original, pool, args);
       }) as typeof pool.query);
@@ -10631,7 +10632,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         if (env === a) await releaseA.promise;
         if (env === b) await releaseB.promise;
         if (env === target) return 'local-admission-deferred';
-      });
+      }, shutdown.signal);
       const scanning = scan();
       try {
         await vi.waitFor(() => expect(seen.toSorted()).toEqual([a, b].toSorted()));
@@ -10645,10 +10646,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         // Both workers have finished maintenance; the next claim must see the first result.
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(refills).toBe(1);
+        if (outcome === 'shutdown') shutdown.abort();
         releaseClaim.resolve();
-        if (failFirst) await expect(scanning).rejects.toThrow('Claim unavailable.');
+        if (outcome === 'failure') await expect(scanning).rejects.toThrow('Claim unavailable.');
         else await scanning;
         expect(seen.filter((id) => id === target)).toHaveLength(1);
+        // The submitted claim finished and handed its row back. Its queued
+        // sibling and any subsequent refill must not submit SQL after stop.
+        if (outcome === 'shutdown') expect(refills).toBe(1);
         const healthy: string[] = [];
         await maintainLearningEnvironments(async (_store, _id, _owner, env) => {
           healthy.push(env!);

@@ -50,7 +50,9 @@ it('ticks the same worker pool during slow work, drains all ticks and creates a 
     second = vi.fn(async () => {});
   vi.mocked(createLearningLifecyclePass).mockReturnValueOnce(first).mockReturnValueOnce(second);
   const running = startLearningLifecycle()!;
+  const shutdown = vi.mocked(createLearningLifecyclePass).mock.lastCall![1]!;
   try {
+    expect(shutdown.aborted).toBe(false);
     expect(startLearningLifecycle()).toBe(running);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(first).toHaveBeenCalledTimes(2);
@@ -58,6 +60,7 @@ it('ticks the same worker pool during slow work, drains all ticks and creates a 
     const stopping = running.stop().then(() => {
       stopped = true;
     });
+    expect(shutdown.aborted).toBe(true);
     initial.resolve();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(first).toHaveBeenCalledTimes(2);
@@ -71,6 +74,7 @@ it('ticks the same worker pool during slow work, drains all ticks and creates a 
   }
   const restarted = startLearningLifecycle()!;
   try {
+    expect(vi.mocked(createLearningLifecyclePass).mock.lastCall![1]?.aborted).toBe(false);
     expect(second).toHaveBeenCalledTimes(1);
     expect(first).toHaveBeenCalledTimes(2);
   } finally {

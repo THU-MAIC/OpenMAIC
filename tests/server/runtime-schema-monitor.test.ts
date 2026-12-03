@@ -6,6 +6,7 @@ const runtime = vi.hoisted(() => ({
   agentStop: vi.fn(async () => {}),
   agentHandOff: vi.fn(),
   materialStop: vi.fn(async () => {}),
+  lifecycleStop: vi.fn(async () => {}),
   checkpointStop: vi.fn(async () => {}),
   refuse: undefined as unknown as (error: unknown) => Promise<void>,
   agentRefuse: undefined as unknown as (error: unknown) => Promise<void>,
@@ -41,7 +42,7 @@ vi.mock('@/lib/server/sandbox/checkpoint-collector', () => ({
   startCheckpointCollector: () => ({ stop: runtime.checkpointStop }),
 }));
 vi.mock('@/lib/server/pbl-v3/lifecycle-schedule', () => ({
-  startLearningLifecycle: () => ({ stop: async () => {} }),
+  startLearningLifecycle: () => ({ stop: runtime.lifecycleStop }),
 }));
 vi.mock('@/lib/server/pbl-v3/execution-watchdog', () => ({
   startTeachingExecutionWatchdog: () => ({ stop: async () => {} }),
@@ -307,7 +308,7 @@ it('leaves the exit to a schema-refusal retirement under way when a signal arriv
   }
 });
 
-it('stops generation from claiming while a busy material worker is still draining', async () => {
+it('stops generation and sandbox maintenance from claiming while a busy material worker drains', async () => {
   const draining = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   runtime.materialStop.mockImplementationOnce(() => {
@@ -321,6 +322,7 @@ it('stops generation from claiming while a busy material worker is still drainin
     );
     await draining.promise;
     expect(runtime.generationStop).toHaveBeenCalledOnce();
+    expect(runtime.lifecycleStop).toHaveBeenCalledOnce();
     expect(runtime.poolEnd).not.toHaveBeenCalled();
     release.resolve();
     await retirement;

@@ -741,7 +741,7 @@ async function maintainClaim(
 }
 
 /** Two local worker slots survive timer ticks. Each tick has its own scan budget. */
-export function createLearningLifecyclePass(maintain = maintainStudy) {
+export function createLearningLifecyclePass(maintain = maintainStudy, shutdown?: AbortSignal) {
   const inFlight = new Set<string>();
   let occupied = 0;
   let claimTail = Promise.resolve();
@@ -755,7 +755,9 @@ export function createLearningLifecyclePass(maintain = maintainStudy) {
 
   async function claimDue(store: LearningStore, capacity: number) {
     const limit = Math.min(capacity, pass.remaining);
-    if (!limit) return [];
+    // This also runs for claims waiting on claimTail. Work already submitted
+    // to PostgreSQL can finish, so each stamped row is actually maintained.
+    if (!limit || shutdown?.aborted) return [];
     pass.remaining -= limit;
     const { rows } = await store.pool.query<MaintenanceClaim>(
       `WITH candidates AS (
@@ -794,6 +796,7 @@ export function createLearningLifecyclePass(maintain = maintainStudy) {
   }
 
   return async () => {
+    if (shutdown?.aborted) return;
     pass = nextPass(pass.handedOff);
     const capacity = 2 - occupied;
     if (!capacity) return;

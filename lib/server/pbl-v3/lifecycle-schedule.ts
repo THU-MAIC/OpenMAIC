@@ -19,12 +19,12 @@ export function startLearningLifecycle(run?: () => Promise<void>): Schedule | un
   if (!process.env.DATABASE_URL) return;
   pblIdleTimeoutMs();
   pblArchiveFailureGraceMs();
-  const scan = run ?? createLearningLifecyclePass();
-  let stopped = false;
+  const shutdown = new AbortController();
+  const scan = run ?? createLearningLifecyclePass(undefined, shutdown.signal);
   const pending = new Set<Promise<void>>();
   const runNow = async () => {
     // Custom one-shot scans do not share the built-in worker-slot controller.
-    if (stopped || (run && pending.size)) return;
+    if (shutdown.signal.aborted || (run && pending.size)) return;
     const work = scan().catch(() =>
       console.warn('[pbl-lifecycle] Reconciliation unavailable; retrying.'),
     );
@@ -40,7 +40,7 @@ export function startLearningLifecycle(run?: () => Promise<void>): Schedule | un
   const schedule: Schedule = {
     runNow,
     async stop() {
-      stopped = true;
+      shutdown.abort();
       clearInterval(timer);
       await Promise.all(pending);
       if (state[KEY] === schedule) delete state[KEY];

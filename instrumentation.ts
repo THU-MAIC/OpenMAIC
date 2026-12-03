@@ -127,6 +127,7 @@ export async function register(): Promise<void> {
         ['Agent runner', runner],
         ['Generation runner', generationRunner],
         ['Render queue runner', renderQueueRunner],
+        ['Learning lifecycle', learningLifecycle],
       ] as const;
       await Promise.all([
         ...workers.map(async ([name, worker]) => {
@@ -177,7 +178,6 @@ export async function register(): Promise<void> {
         console.error('[instrumentation] Asset collector drain failed', error);
       }
       await checkpointSchedule?.stop();
-      await learningLifecycle?.stop();
       await teachingWatchdog?.stop();
       const connectionString = process.env.DATABASE_URL?.trim();
       if (connectionString) {
