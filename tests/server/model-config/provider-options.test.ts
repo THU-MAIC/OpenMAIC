@@ -226,7 +226,11 @@ describe('POST /api/generate/tts with Mandarin MOSS normalization', () => {
   const original = '会议09:05开始。';
   const spoken = '会议九点零五分开始。';
 
-  async function synthesize(text: string, options: Record<string, string>) {
+  async function synthesize(
+    text: string,
+    options: Record<string, string>,
+    previousTexts?: string[],
+  ) {
     vi.resetModules();
     const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
     setDeploymentConfigForTests({
@@ -256,6 +260,8 @@ describe('POST /api/generate/tts with Mandarin MOSS normalization', () => {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             text,
+            previousTexts,
+            subject: '物理',
             audioId: 'test',
             ttsVoice: 'teacher',
             ttsProviderOptions: { backend: 'moss', weTextUrl: 'https://from-client.test/' },
@@ -271,11 +277,19 @@ describe('POST /api/generate/tts with Mandarin MOSS normalization', () => {
     fetchMock.mockResolvedValueOnce(
       new Response(spoken, { headers: { 'content-type': 'text/plain' } }),
     );
-    expect((await synthesize(original, { backend: 'moss', weTextUrl: helper })).status).toBe(200);
-    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([helper, speech]);
+    fetchMock.mockResolvedValueOnce(
+      new Response('试剂重两千克。', { headers: { 'content-type': 'text/plain' } }),
+    );
+    const previous = ['先看公式。', '试剂重2kg。'];
+    expect(
+      (await synthesize(original, { backend: 'moss', weTextUrl: helper }, previous)).status,
+    ).toBe(200);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([helper, helper, speech]);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ text: original });
     expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('Authorization');
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({
+      previous_texts: ['先看公式。', '试剂重两千克。'],
+      subject: '物理',
       input: spoken,
       voice: 'teacher',
     });

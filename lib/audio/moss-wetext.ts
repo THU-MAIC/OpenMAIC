@@ -1,4 +1,5 @@
 import { audioProviderFetch } from '@/lib/server/audio-provider-fetch';
+import { isManagedMossTts } from './moss-tts';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 
 /** Only the deployment's MOSS provider may select a normalization endpoint. */
@@ -6,11 +7,9 @@ export function mossWeTextUrl(connection: MediaConnection): string | undefined {
   const { options } = connection;
   if (
     connection.origin === 'configuration' &&
-    connection.managed &&
     !connection.userEndpoint &&
-    connection.providerId === 'openai-tts' &&
-    options?.backend === 'moss' &&
-    typeof options.weTextUrl === 'string'
+    isManagedMossTts(connection) &&
+    typeof options?.weTextUrl === 'string'
   ) {
     return options.weTextUrl.trim() || undefined;
   }

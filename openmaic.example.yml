@@ -74,12 +74,25 @@ providers:
   #     - id: serena
   #       name: Serena
 
-  # For a Mandarin MOSS endpoint using preset: openai-tts, add these two keys
-  # to its options to normalize spoken units, times and prices. Omit weTextUrl
-  # to disable. Start the helper as described in scripts/moss-wetext/README.md.
+  # MOSS uses the same OpenAI-compatible POST /v1/audio/speech transport.
+  # Point slots.tts at moss-api:${MOSS_TTS_MODEL} to use this deployment.
+  # The model and voice IDs come from your API. The backend option enables
+  # previous_texts, subject, and bounded concurrency (see MOSS_TTS_CONCURRENCY in .env.example).
+  # Return audio bytes or JSON with a same-origin signed audioUrl.
+  # moss-api:
+  #   preset: openai-tts
+  #   baseUrl: ${MOSS_TTS_BASE_URL} # Include the /v1 prefix.
+  #   apiKey: ${MOSS_OPENMAIC_API_KEY}
+  #   models:
+  #     - ${MOSS_TTS_MODEL}
   #   options:
   #     backend: moss
-  #     weTextUrl: http://127.0.0.1:8765/normalize
+  #     # Optional Mandarin WeText service (scripts/moss-wetext/README.md).
+  #     # weTextUrl: http://127.0.0.1:8765/normalize
+  #     defaultVoice: teacher-female
+  #   voices:
+  #     - { id: teacher-female, name: Teacher, gender: female }
+  #     - { id: teacher-male, name: Tutor, gender: male }
 
   # Zhipu GLM CogView image generation:
   # glm-image:

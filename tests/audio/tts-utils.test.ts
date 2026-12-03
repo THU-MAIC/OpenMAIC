@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { speechForTts, stripInlineLatexForPlainTts } from '@openmaic/dsl';
 
 import {
   splitLongSpeechText,
@@ -79,5 +80,58 @@ describe('splitLongSpeechActions', () => {
     expect(out.every((a) => a.audioId === undefined)).toBe(true);
     // …and the text is preserved across the split.
     expect(out.map((a) => a.text).join('')).toBe(long);
+  });
+
+  it('limits the actual spoken request after a bare formula expands', () => {
+    const text = 'a'.repeat(1018) + '$x^2$';
+    const chunks = splitLongSpeechActions([speech('legacy', text)], 'glm-tts') as SpeechAction[];
+    expect(chunks.length).toBeGreaterThan(1);
+    const inputs = chunks.map((chunk) => stripInlineLatexForPlainTts(speechForTts(chunk)));
+    expect(inputs.every((line) => line.length <= 1024)).toBe(true);
+    expect(inputs.join('').replaceAll(' ', '')).toBe('a'.repeat(1018) + 'xsquared');
+    expect(chunks.map((chunk) => chunk.text).join('')).toBe(text);
+  });
+
+  it('preserves a complete math token at a UTF-16 hard split', () => {
+    const text = '甲'.repeat(1023) + '$x$' + '乙'.repeat(20);
+    const chunks = splitLongSpeechActions([speech('boundary', text)], 'glm-tts') as SpeechAction[];
+    expect(chunks.map((chunk) => chunk.text).join('')).toBe(text);
+    expect(chunks.some((chunk) => chunk.text.includes('$x$'))).toBe(true);
+  });
+
+  it('splits paired spokenText alongside caption chunks without repeating or exceeding the limit', () => {
+    const max = TTS_MAX_TEXT_LENGTH['glm-tts']!;
+    const displaySentence = '导数定义为 $f(x)$。';
+    const spokenSentence = '导数定义为函数 f 括号 x 括号的极限变化率。';
+    const original: SpeechAction = {
+      id: 'paired',
+      type: 'speech',
+      text: displaySentence.repeat(120),
+      spokenText: spokenSentence.repeat(120),
+      audioId: 'ast_old',
+    };
+    const out = splitLongSpeechActions([original], 'glm-tts') as SpeechAction[];
+    expect(out.length).toBeGreaterThan(1);
+    expect(out.every((a) => a.audioId === undefined)).toBe(true);
+    expect(out.every((a) => a.text.length <= max && speechForTts(a).length <= max)).toBe(true);
+    expect(out.map((a) => a.text).join('')).toBe(original.text);
+    expect(out.map((a) => speechForTts(a)).join('')).toBe(original.spokenText);
+
+    // Also splits when the caption is short but the spoken reading exceeds the provider cap.
+    const shortCaptionLongReading: SpeechAction = {
+      id: 'reading-heavy',
+      type: 'speech',
+      text: '$S_n = \\sum_{k=1}^{n} a_k$',
+      spokenText: '第 k 项从一累加到第 n 项的求和结果。'.repeat(90),
+    };
+    const readingOut = splitLongSpeechActions(
+      [shortCaptionLongReading],
+      'glm-tts',
+    ) as SpeechAction[];
+    expect(readingOut.length).toBeGreaterThan(1);
+    expect(readingOut.every((a) => speechForTts(a).length <= max)).toBe(true);
+    expect(readingOut.map((a) => speechForTts(a)).join('')).toBe(
+      shortCaptionLongReading.spokenText,
+    );
   });
 });
