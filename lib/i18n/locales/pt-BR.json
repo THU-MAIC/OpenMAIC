@@ -282,8 +282,8 @@
       "emptyHint": "Pressione play para iniciar a aula",
       "pageLabel": "Página {{n}}",
       "currentPage": "Atual",
-      "jumpToLine": "Jump to this line",
-      "jumpUnavailable": "Jump unavailable for this line"
+      "jumpToLine": "Ir para este trecho",
+      "jumpUnavailable": "Não é possível ir para este trecho"
     },
     "badge": {
       "qa": "P&R",
