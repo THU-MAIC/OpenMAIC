@@ -1,3 +1,4 @@
+import { mossWeTextUrl } from '@/lib/audio/moss-wetext';
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { configuredDefaultVoice } from '@/lib/audio/provider-default-voice';
 /**
@@ -157,9 +158,10 @@ export async function synthesizeNarration(
     publicOnly,
     // A server-configured provider's endpoint may be on a local network.
     managed,
-    // The provider's own options (a VoxCPM backend, say) with the voice's.
     // A run cancels the request when it loses its lease or its course.
     signal: ctx.signal,
+    mossWeTextUrl: mossWeTextUrl(connection),
+    // The provider's own options (a VoxCPM backend, say) with the voice's.
     providerOptions: adapterOptions(connection, ttsProviderOptions),
   };
 

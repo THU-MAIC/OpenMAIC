@@ -75,6 +75,13 @@ providers:
   #     - id: serena
   #       name: Serena
 
+  # For a Mandarin MOSS endpoint using preset: openai-tts, add these two keys
+  # to its options to normalize spoken units, times and prices. Omit weTextUrl
+  # to disable. Start the helper as described in scripts/moss-wetext/README.md.
+  #   options:
+  #     backend: moss
+  #     weTextUrl: http://127.0.0.1:8765/normalize
+
   # Zhipu GLM CogView image generation:
   # glm-image:
   #   preset: glm-image

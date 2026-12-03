@@ -104,6 +104,7 @@ import {
 } from './constants';
 import { downloadAudio, QwenVoiceCloneError, synthesizeQwenVoiceClone } from './qwen-voice-clone';
 import { evictQwenVoiceRegistrationMemo } from './qwen-voice-clone-registration';
+import { mossSpeechInput } from './moss-wetext';
 import { splitConcatenatedJsonObjects } from './json-stream';
 import {
   VOXCPM_VLLM_MODEL_ID,
@@ -394,7 +395,7 @@ async function generateOpenAITTS(
     },
     body: JSON.stringify({
       model: config.modelId || 'gpt-4o-mini-tts',
-      input: text,
+      input: await mossSpeechInput(config.mossWeTextUrl, text, signal),
       voice: config.voice,
       speed: config.speed || 1.0,
       // Ask for a container the browser can decode. OpenAI defaults to mp3, but

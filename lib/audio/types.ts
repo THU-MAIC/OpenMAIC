@@ -185,6 +185,8 @@ export interface TTSModelConfig {
   speed?: number;
   format?: string;
   providerOptions?: Record<string, unknown>;
+  /** Trusted deployment endpoint for Mandarin MOSS text normalization. */
+  mossWeTextUrl?: string;
   /**
    * Who is speaking, for a provider that designs a voice from a description
    * when no voice of its own was chosen. The browser sends that description in

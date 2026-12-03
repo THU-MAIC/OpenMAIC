@@ -5,6 +5,7 @@ import {
   agentToolBudgetRemainingMs,
   DEFAULT_AGENT_TOOL_TIMEOUT_MS,
 } from '@/lib/agent/runtime/tool-timeout';
+import { mossWeTextUrl } from '@/lib/audio/moss-wetext';
 import { configuredDefaultVoice } from '@/lib/audio/provider-default-voice';
 import {
   authorizeMediaModel,
@@ -414,6 +415,7 @@ export async function synthesizeSceneNarration(input: SceneTtsInput): Promise<Sc
                       voice,
                       ...(activeConnection.voices ? { voices: activeConnection.voices } : {}),
                       speed: speech.speed,
+                      mossWeTextUrl: mossWeTextUrl(activeConnection),
                       // The provider's own options (a VoxCPM backend, say).
                       providerOptions: adapterOptions(activeConnection),
                       ...(speaker ? { speaker } : {}),
