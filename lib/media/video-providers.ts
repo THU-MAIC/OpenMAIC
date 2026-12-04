@@ -56,6 +56,32 @@ const KLING_V2_6: VideoCapabilities = {
   defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
 };
 
+/**
+ * MiniMax text-to-video values, from the v1 and v2 references:
+ * https://platform.minimax.io/docs/api-reference/video-generation-t2v
+ * https://platform.minimax.io/docs/api-reference/video-generation-v2-create
+ * v1 (Hailuo, T2V-01) has no aspect-ratio field, so 16:9 is the only ratio a
+ * v1 model takes; the adapter sends none.
+ */
+const MINIMAX_HAILUO: VideoCapabilities = {
+  resolutions: ['768p', '1080p'],
+  aspectRatios: ['16:9'],
+  durations: { min: 6, max: 6, extra: [10] },
+  defaults: { resolution: '768p', aspectRatio: '16:9', duration: 6 },
+  // 1080P renders 6 s only, so 10 s is 768P only.
+  rules: [{ when: { resolution: '1080p' }, allow: { duration: [6] } }],
+};
+const MINIMAX_T2V_01: VideoCapabilities = {
+  resolutions: ['720p'],
+  aspectRatios: ['16:9'],
+  durations: { min: 6, max: 6 },
+  defaults: { resolution: '720p', aspectRatio: '16:9', duration: 6 },
+};
+/** H3 text-to-video needs a concrete ratio, so `adaptive` is not listed. */
+const MINIMAX_H3_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] as const;
+/** MiniMax documents no H3 defaults (all three fields are required); these are ours. */
+const MINIMAX_H3_DEFAULTS = { resolution: '768p', aspectRatio: '16:9', duration: 6 } as const;
+
 export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   seedance: {
     id: 'seedance',
@@ -109,15 +135,36 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     // Hailuo 2.3 Fast requires Image-to-Video with first_frame_image; this
     // provider currently submits Text-to-Video requests only.
     models: [
-      { id: 'MiniMax-Hailuo-2.3', name: 'Hailuo 2.3' },
-      { id: 'MiniMax-Hailuo-02', name: 'Hailuo 02' },
-      { id: 'T2V-01-Director', name: 'T2V-01 Director' },
-      { id: 'T2V-01', name: 'T2V-01' },
+      { id: 'MiniMax-Hailuo-2.3', name: 'Hailuo 2.3', videoCapabilities: MINIMAX_HAILUO },
+      { id: 'MiniMax-Hailuo-02', name: 'Hailuo 02', videoCapabilities: MINIMAX_HAILUO },
+      { id: 'T2V-01-Director', name: 'T2V-01 Director', videoCapabilities: MINIMAX_T2V_01 },
+      { id: 'T2V-01', name: 'T2V-01', videoCapabilities: MINIMAX_T2V_01 },
+      {
+        id: 'MiniMax-H3',
+        name: 'MiniMax H3',
+        // The id a token plan's gateway uses (lib/config/token-plan-presets.ts).
+        aliases: ['minimax-h3'],
+        videoCapabilities: {
+          resolutions: ['768p', '2k'],
+          aspectRatios: MINIMAX_H3_RATIOS,
+          durations: { min: 4, max: 15 },
+          defaults: MINIMAX_H3_DEFAULTS,
+        },
+      },
+      {
+        id: 'MiniMax-H3-Max',
+        name: 'MiniMax H3 Max',
+        aliases: ['minimax-h3-max'],
+        videoCapabilities: {
+          resolutions: ['480p', '768p'],
+          aspectRatios: MINIMAX_H3_RATIOS,
+          durations: { min: 5, max: 15 },
+          defaults: MINIMAX_H3_DEFAULTS,
+        },
+      },
     ],
-    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
-    supportedDurations: [6, 10],
-    supportedResolutions: ['720p', '1080p'],
-    maxDuration: 10,
+    // Any other model id: the Hailuo 2.3 values.
+    videoCapabilities: MINIMAX_HAILUO,
   },
   'grok-video': {
     id: 'grok-video',

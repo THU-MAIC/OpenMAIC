@@ -12,7 +12,7 @@ import type { VideoGenerationOptions, VideoProviderId } from '@/lib/media/types'
 import { validateVideoOptions } from '@/lib/media/video-capabilities';
 import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 
-type LegacyProviderId = Exclude<VideoProviderId, 'seedance' | 'kling'>;
+type LegacyProviderId = Exclude<VideoProviderId, 'seedance' | 'kling' | 'minimax-video'>;
 
 /** Inputs as a JSON body may carry them, including values outside the option types. */
 const INPUTS = {
@@ -26,21 +26,12 @@ const INPUTS = {
 type InputName = keyof typeof INPUTS | 'valid';
 
 const VALID: Record<LegacyProviderId, Record<string, unknown>> = {
-  'minimax-video': { prompt: 'p', duration: 10, aspectRatio: '4:3', resolution: '1080p' },
   'grok-video': { prompt: 'p', duration: 6, aspectRatio: '1:1' },
   happyhorse: { prompt: 'p', duration: 15, aspectRatio: '3:4', resolution: '1080p' },
   'openrouter-video': { prompt: 'p', duration: 8, aspectRatio: '21:9', resolution: '720p' },
 };
 
 const EXPECTED: Record<LegacyProviderId, Record<InputName, Record<string, unknown>>> = {
-  'minimax-video': {
-    unset: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: '720p' },
-    null: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: '720p' },
-    invalid: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: '720p' },
-    newValues: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: '720p' },
-    zero: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: '720p' },
-    valid: VALID['minimax-video'],
-  },
   'grok-video': {
     unset: { prompt: 'p', duration: 6, aspectRatio: '16:9' },
     null: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: null },
