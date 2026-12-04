@@ -191,6 +191,93 @@ describe('polled video adapter compatibility', () => {
     expect(fetchMock.mock.calls[1][0]).toBe(
       'https://kling.example/v1/videos/text2video/kling-task',
     );
+    // No resolution: Kling's own default, std (720p).
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      model_name: 'kling-v2-6',
+      mode: 'std',
+      duration: '5',
+      aspect_ratio: '16:9',
+    });
+  });
+
+  function klingSucceeds(taskId: string) {
+    return jsonResponse({
+      code: 0,
+      message: 'success',
+      data: {
+        task_id: taskId,
+        task_status: 'succeed',
+        task_result: {
+          videos: [{ id: 'video-1', url: 'https://cdn.example.com/kling.mp4', duration: '10' }],
+        },
+      },
+    });
+  }
+
+  const klingConfig = {
+    providerId: 'kling',
+    apiKey: 'access:secret',
+    baseUrl: 'https://kling.example',
+    model: 'kling-v2-6',
+  } as const;
+
+  it('requests 1080p from Kling as pro and reports a 1080p size', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 0,
+          message: 'success',
+          data: { task_id: 'kling-pro', task_status: 'submitted' },
+        }),
+      )
+      .mockResolvedValueOnce(klingSucceeds('kling-pro'));
+
+    const promise = generateWithKling(klingConfig, {
+      prompt: 'a paper city',
+      aspectRatio: '9:16',
+      duration: 10,
+      resolution: '1080p',
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/kling.mp4',
+      duration: 10,
+      width: 1080,
+      height: 1920,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      mode: 'pro',
+      duration: '10',
+      aspect_ratio: '9:16',
+    });
+  });
+
+  it('submits nothing to Kling for a resolution it does not render', async () => {
+    await expect(
+      generateWithKling(klingConfig, { prompt: 'a paper city', resolution: '480p' }),
+    ).rejects.toThrow('Kling does not support resolution 480p');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps polling a resumed Kling task whatever resolution it was submitted with', async () => {
+    fetchMock.mockResolvedValueOnce(klingSucceeds('kling-old'));
+
+    const promise = generateWithKling(
+      klingConfig,
+      { prompt: 'a paper city', aspectRatio: '1:1', resolution: '4k' },
+      { resumeTaskId: 'kling-old' },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/kling.mp4',
+      duration: 10,
+      width: 720,
+      height: 720,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://kling.example/v1/videos/text2video/kling-old');
   });
 
   it('preserves the Kling timeout message and exact poll count', async () => {

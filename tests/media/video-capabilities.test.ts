@@ -139,6 +139,24 @@ describe('resolving video options against capabilities', () => {
     );
   });
 
+  describe('a set of lengths as a one-value range plus extras', () => {
+    const LENGTHS: VideoCapabilities = {
+      ...WIDE,
+      durations: { min: 5, max: 5, extra: [10] },
+    };
+
+    it.each([5, 10])('accepts duration %s', (duration) => {
+      expect(resolveVideoOptions(LENGTHS, options({ duration }), IDENTITY).duration).toBe(duration);
+    });
+
+    it.each([4, 6, 7.5, 9, 11, -1])('rejects duration %s, listing the lengths', (duration) => {
+      const error = rejection(() => resolveVideoOptions(LENGTHS, options({ duration }), IDENTITY));
+      expect(formatVideoOptionsIssues(error.issues)).toBe(
+        `Unsupported video options: duration ${duration} is not supported (supported: 5, 10 s).`,
+      );
+    });
+  });
+
   it('names the provider and model only in the server-side message', () => {
     const error = rejection(() =>
       resolveVideoOptions(NARROW, options({ resolution: '1080p' }), IDENTITY),
@@ -155,15 +173,15 @@ describe('validateVideoOptions', () => {
   it('hands a provider without capabilities to the legacy normalization first', () => {
     // Values the per-model check would reject are normalized, as before.
     const input = options({ resolution: '8k', aspectRatio: '2:1', duration: 3 });
-    expect(validateVideoOptions('kling', 'kling-v2-6', input)).toEqual({
-      options: normalizeVideoOptions('kling', input),
+    expect(validateVideoOptions('openrouter-video', 'google/veo-3.1', input)).toEqual({
+      options: normalizeVideoOptions('openrouter-video', input),
       source: 'legacy',
     });
   });
 
   it('returns no model and leaves the input untouched', () => {
     const input = options({ duration: 3 });
-    const result = validateVideoOptions('kling', 'kling-v2-6', input);
+    const result = validateVideoOptions('openrouter-video', 'google/veo-3.1', input);
     expect(Object.keys(result).sort()).toEqual(['options', 'source']);
     expect(result.options).not.toHaveProperty('model');
     expect(input).toEqual(options({ duration: 3 }));

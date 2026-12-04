@@ -2,8 +2,8 @@
  * Contract: video providers without per-model capabilities keep the option
  * normalization they had before per-model validation existed. Values outside a
  * provider's lists are replaced with its first listed value, and a provider
- * without a resolution list passes the resolution through untouched (Kling and
- * Grok, including `4k`). These expectations were taken from
+ * without a resolution list passes the resolution through untouched (Grok,
+ * including `4k`). These expectations were taken from
  * `normalizeVideoOptions` before any provider was migrated.
  */
 import { describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ import type { VideoGenerationOptions, VideoProviderId } from '@/lib/media/types'
 import { validateVideoOptions } from '@/lib/media/video-capabilities';
 import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 
-type LegacyProviderId = Exclude<VideoProviderId, 'seedance'>;
+type LegacyProviderId = Exclude<VideoProviderId, 'seedance' | 'kling'>;
 
 /** Inputs as a JSON body may carry them, including values outside the option types. */
 const INPUTS = {
@@ -26,7 +26,6 @@ const INPUTS = {
 type InputName = keyof typeof INPUTS | 'valid';
 
 const VALID: Record<LegacyProviderId, Record<string, unknown>> = {
-  kling: { prompt: 'p', duration: 10, aspectRatio: '9:16' },
   'minimax-video': { prompt: 'p', duration: 10, aspectRatio: '4:3', resolution: '1080p' },
   'grok-video': { prompt: 'p', duration: 6, aspectRatio: '1:1' },
   happyhorse: { prompt: 'p', duration: 15, aspectRatio: '3:4', resolution: '1080p' },
@@ -34,14 +33,6 @@ const VALID: Record<LegacyProviderId, Record<string, unknown>> = {
 };
 
 const EXPECTED: Record<LegacyProviderId, Record<InputName, Record<string, unknown>>> = {
-  kling: {
-    unset: { prompt: 'p', duration: 5, aspectRatio: '16:9' },
-    null: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: null },
-    invalid: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: '8k' },
-    newValues: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: '4k' },
-    zero: { prompt: 'p', duration: 5, aspectRatio: '16:9' },
-    valid: VALID.kling,
-  },
   'minimax-video': {
     unset: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: '720p' },
     null: { prompt: 'p', duration: 6, aspectRatio: '16:9', resolution: '720p' },

@@ -142,6 +142,11 @@ export function describeVideoOptionChoice(
   const durations = choices.durations;
   if (!durations) return undefined;
   if ('values' in durations) return `${durations.values.join(', ')} s`;
+  // A one-value range plus extras is a list of lengths, e.g. `5, 10 s`.
+  if (durations.min === durations.max) {
+    const extras = (durations.extra ?? []).map(describeDurationExtra);
+    return `${[String(durations.min), ...extras].join(', ')} s`;
+  }
   const range = `whole seconds ${durations.min}–${durations.max}`;
   return durations.extra?.length
     ? `${range}, or ${durations.extra.map(describeDurationExtra).join(', ')}`
@@ -203,6 +208,10 @@ export class UnsupportedVideoOptionsError extends Error {
 }
 
 function supportedDurations(durations: VideoCapabilities['durations']): string {
+  // A one-value range plus extras is a list of lengths, e.g. `5, 10 s`.
+  if (durations.min === durations.max) {
+    return `${[durations.min, ...(durations.extra ?? [])].join(', ')} s`;
+  }
   const range = `${durations.min}–${durations.max} s in whole seconds`;
   return durations.extra?.length ? `${range}, or ${durations.extra.join(', ')}` : range;
 }

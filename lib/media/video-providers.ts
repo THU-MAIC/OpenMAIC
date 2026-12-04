@@ -41,6 +41,21 @@ function seedance20(resolutions: VideoCapabilities['resolutions']): VideoCapabil
   };
 }
 
+/**
+ * Kling V2.6 text-to-video values, from the legacy /v1/videos/text2video
+ * reference and the capability map (updated 2026-10-20):
+ * https://klingai.com/document-api/api/video/2-6/text-to-video/legacy
+ * https://klingai.com/document-api/guides/capability-map/video
+ * The adapter sends the resolution as `mode`: std is 720p (Kling's default),
+ * pro is 1080p. Durations are 5 or 10 s.
+ */
+const KLING_V2_6: VideoCapabilities = {
+  resolutions: ['720p', '1080p'],
+  aspectRatios: ['16:9', '9:16', '1:1'],
+  durations: { min: 5, max: 5, extra: [10] },
+  defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+};
+
 export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   seedance: {
     id: 'seedance',
@@ -78,12 +93,13 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     requiresApiKey: true,
     defaultBaseUrl: 'https://api-beijing.klingai.com',
     models: [
-      { id: 'kling-v2-6', name: 'Kling V2.6' },
+      { id: 'kling-v2-6', name: 'Kling V2.6', videoCapabilities: KLING_V2_6 },
+      // Not in Kling's current references; kept until its retirement is
+      // confirmed, and checked against the provider-wide values below.
       { id: 'kling-v1-6', name: 'Kling V1.6' },
     ],
-    supportedAspectRatios: ['16:9', '1:1', '9:16'],
-    supportedDurations: [5, 10],
-    maxDuration: 10,
+    // Any other model id: the V2.6 values.
+    videoCapabilities: KLING_V2_6,
   },
   'minimax-video': {
     id: 'minimax-video',

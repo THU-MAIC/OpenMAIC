@@ -79,11 +79,12 @@ const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
     'kling',
     'kling-v2-6',
     {
-      source: 'legacy',
-      aspectRatios: ['16:9', '1:1', '9:16'],
-      durations: { values: [5, 10] },
-      defaults: { aspectRatio: '16:9', duration: 5 },
-    },
+      source: 'model',
+      aspectRatios: ['16:9', '9:16', '1:1'],
+      resolutions: ['720p', '1080p'],
+      durations: { min: 5, max: 5, extra: [10] },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+    } as VideoOptionChoices,
   ],
   [
     'minimax-video',
@@ -193,7 +194,7 @@ describe('videoOptionChoices', () => {
 
 describe('describeVideoOptionChoice', () => {
   const seedance = videoOptionChoices('seedance', 'doubao-seedance-2-0-fast-260128');
-  const kling = videoOptionChoices('kling', 'kling-v2-6');
+  const grok = videoOptionChoices('grok-video', 'grok-imagine-video');
 
   it('describes per-model values, with the meaning of adaptive and -1', () => {
     expect(describeVideoOptionChoice('aspectRatio', seedance)).toBe(
@@ -205,10 +206,22 @@ describe('describeVideoOptionChoice', () => {
     );
   });
 
+  it('describes a one-value range plus extras as a list of lengths', () => {
+    const lengths: VideoOptionChoices = {
+      source: 'model',
+      durations: { min: 5, max: 5, extra: [10] },
+      defaults: { duration: 5 },
+    };
+    expect(describeVideoOptionChoice('duration', lengths)).toBe('5, 10 s');
+    expect(describeVideoOptionChoice('duration', videoOptionChoices('kling', 'kling-v2-6'))).toBe(
+      '5, 10 s',
+    );
+  });
+
   it('describes legacy lists, and nothing for a field without one', () => {
-    expect(describeVideoOptionChoice('aspectRatio', kling)).toBe('16:9, 1:1, 9:16');
-    expect(describeVideoOptionChoice('duration', kling)).toBe('5, 10 s');
-    expect(describeVideoOptionChoice('resolution', kling)).toBeUndefined();
+    expect(describeVideoOptionChoice('aspectRatio', grok)).toBe('16:9, 1:1, 9:16');
+    expect(describeVideoOptionChoice('duration', grok)).toBe('6 s');
+    expect(describeVideoOptionChoice('resolution', grok)).toBeUndefined();
   });
 
   it('never names the provider or model', () => {

@@ -1251,7 +1251,10 @@ describe('generate_video parameters from the configured model', () => {
     clearPendingMediaTasks();
   });
 
-  function toolFor(providerId: 'seedance' | 'kling' | 'grok-video', model: string) {
+  function toolFor(
+    providerId: 'seedance' | 'kling' | 'grok-video' | 'openrouter-video',
+    model: string,
+  ) {
     const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
     const tool = buildGenerateVideoTool({
       sessionId: 'session-owner',
@@ -1328,8 +1331,46 @@ describe('generate_video parameters from the configured model', () => {
     );
   });
 
+  it("offers Kling V2.6's values, sends them as given, and refuses the rest", async () => {
+    const { tool, generateConfiguredVideo } = toolFor('kling', 'kling-v2-6');
+    for (const resolution of ['720p', '1080p']) {
+      expect(validated(tool, { resolution }).resolution).toBe(resolution);
+    }
+    for (const aspectRatio of ['16:9', '9:16', '1:1']) {
+      expect(validated(tool, { aspectRatio }).aspectRatio).toBe(aspectRatio);
+    }
+    for (const durationSec of [5, 10]) {
+      expect(validated(tool, { durationSec }).durationSec).toBe(durationSec);
+    }
+    expect(() => validated(tool, { resolution: '480p' })).toThrow();
+    expect(() => validated(tool, { aspectRatio: '4:3' })).toThrow();
+    for (const durationSec of [7, 7.5]) {
+      expect(() => validated(tool, { durationSec })).toThrow();
+    }
+
+    const properties = (
+      tool.parameters as unknown as {
+        properties: Record<string, { description?: string }>;
+      }
+    ).properties;
+    expect(properties.durationSec.description).toBe(
+      'Requested duration in seconds. The configured video model accepts: 5, 10 s. Omit for 5.',
+    );
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9, 9:16, 1:1; duration 5, 10 s; resolution 720p, 1080p.',
+    );
+
+    const args = validated(tool, { aspectRatio: '9:16', resolution: '1080p', durationSec: 10 });
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'kling', model: 'kling-v2-6' }),
+      expect.objectContaining({ aspectRatio: '9:16', resolution: '1080p', duration: 10 }),
+    );
+  });
+
   it.each([
-    ['kling', 'kling-v2-6', { aspectRatio: '16:9', duration: 5 }],
+    ['openrouter-video', 'google/veo-3.1', { aspectRatio: '4:3', duration: 4 }],
     ['grok-video', 'grok-imagine-video', { aspectRatio: '16:9', duration: 6 }],
   ] as const)(
     'keeps the generic schema and normalization for legacy %s',
