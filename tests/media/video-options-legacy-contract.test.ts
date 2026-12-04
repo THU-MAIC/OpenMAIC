@@ -77,7 +77,23 @@ function inputFor(provider: LegacyProviderId, name: InputName): VideoGenerationO
 
 const CASES = PROVIDERS.flatMap((provider) => INPUT_NAMES.map((name) => [provider, name] as const));
 
+// `768p` and `2k` joined the resolution values for MiniMax; the legacy
+// providers treat them as any other value outside their lists.
+const ADDED_RESOLUTIONS: Array<[LegacyProviderId, string, string]> = [
+  ['grok-video', '768p', '768p'],
+  ['grok-video', '2k', '2k'],
+  ['happyhorse', '768p', '720p'],
+  ['happyhorse', '2k', '720p'],
+  ['openrouter-video', '768p', '480p'],
+  ['openrouter-video', '2k', '480p'],
+];
+
 describe('legacy video option normalization', () => {
+  it.each(ADDED_RESOLUTIONS)('normalizes %s resolution %s to %s', (provider, input, expected) => {
+    const options = { prompt: 'p', resolution: input } as unknown as VideoGenerationOptions;
+    expect(normalizeVideoOptions(provider, options).resolution).toBe(expected);
+  });
+
   it.each(CASES)('normalizes %s options (%s) as before', (provider, name) => {
     expect(normalizeVideoOptions(provider, inputFor(provider, name))).toEqual(
       EXPECTED[provider][name],

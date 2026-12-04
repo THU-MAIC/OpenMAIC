@@ -236,7 +236,7 @@ export type VideoProviderId =
  * Used to populate UI controls and validate generation requests.
  */
 /** Output resolutions a video model may accept. */
-export type VideoResolution = '480p' | '720p' | '1080p' | '4k';
+export type VideoResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
 
 /** Aspect ratios a video model may accept; `adaptive` lets the model choose. */
 export type VideoAspectRatio = '16:9' | '4:3' | '1:1' | '9:16' | '3:4' | '21:9' | 'adaptive';

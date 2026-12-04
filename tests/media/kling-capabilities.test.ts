@@ -46,6 +46,8 @@ describe('Kling option values', () => {
   it.each([
     { resolution: '480p' },
     { resolution: '4k' },
+    { resolution: '768p' },
+    { resolution: '2k' },
     { aspectRatio: '4:3' },
     { aspectRatio: '21:9' },
     { aspectRatio: 'adaptive' },
