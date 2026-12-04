@@ -7,12 +7,17 @@ import JSZip from 'jszip';
 import PptxGenJS from 'pptxgenjs';
 
 import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
+import { getDocumentExtractorProviders } from '@/lib/document';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import {
   analyzeMaterial,
   type MaterialAnalysisInput,
 } from '@/lib/server/generation/steps/material-analysis';
 import type { ExtractionServices } from '@/lib/server/material-extraction/services';
+import {
+  planSourceExtraction,
+  runSourceExtraction,
+} from '@/lib/server/material-extraction/extract';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
 import { testLogger } from './helpers';
@@ -64,6 +69,14 @@ async function presentation(imageOnly = false) {
     const slide = deck.addSlide();
     slide.addText([{ text: 'Final ' }, { text: 'XML slide', options: { bold: true } }]);
     slide.addTable([[{ text: 'Term' }, { text: 'Meaning' }]]);
+    slide.addChart(deck.ChartType.bar, [
+      { name: 'Revenue', labels: ['2024', '2025'], values: [10, 20] },
+    ]);
+    slide.addChart(
+      deck.ChartType.bar,
+      [{ name: 'Costs', labels: ['2024', '2025'], values: [0, 7.5] }],
+      { catLabelFormatCode: '0' },
+    );
     slide.addNotes('Speaker note for the final XML slide');
   }
   const zip = await JSZip.loadAsync(
@@ -169,13 +182,13 @@ describe('material analysis from the slots', () => {
     );
   });
 
-  it('extracts PPTX locally in presentation order with slide numbers, notes, and table text', async () => {
+  it('extracts PPTX locally in order with slide numbers, notes, table cells, and chart data', async () => {
     await deploymentSlots({});
     const result = await analyze(await presentation());
 
     expect(result.metadata).toMatchObject({ parser: 'local-pptx', pageCount: 3 });
     expect(result.text).toBe(
-      '## Slide 1\n\nFinal XML slide\n\nTerm | Meaning\n\nSpeaker notes:\nSpeaker note for the final XML slide\n\n## Slide 3\n\nFirst XML slide',
+      '## Slide 1\n\nFinal XML slide\n\nTerm | Meaning\n\nRevenue\n2024 | 10\n2025 | 20\n\nCosts\n2024 | 0\n2025 | 7.5\n\nSpeaker notes:\nSpeaker note for the final XML slide\n\n## Slide 3\n\nFirst XML slide',
     );
     expect(result.images).toEqual([]);
     expect(mocks.parseWithMinerUCloud).not.toHaveBeenCalled();
@@ -193,13 +206,50 @@ describe('material analysis from the slots', () => {
 
   it('offers OCR guidance for image-only PPTX even when it has image alt text', async () => {
     await deploymentSlots({ slots: { document: null } });
-
-    await expect(analyze(await presentation(true))).rejects.toMatchObject({
+    const deck = await presentation(true);
+    await expect(analyze(deck)).rejects.toMatchObject({
       reasonCode: 'pptx_no_text',
       retryable: false,
       message: expect.stringContaining('supports PPTX OCR'),
     });
     expect(mocks.parseWithMinerUCloud).not.toHaveBeenCalled();
+
+    const plan = await planSourceExtraction({ bytes: deck.buffer, mime: PPTX }, deck.fileName, {
+      services: { document: null },
+      mediaProviders: () => [],
+      providers: () =>
+        getDocumentExtractorProviders().filter((provider) => !provider.requiresServiceConfig),
+    });
+    await expect(runSourceExtraction(plan, deck.fileName)).rejects.toMatchObject({
+      reasonCode: 'pptx_no_text',
+      retryable: false,
+    });
+  });
+
+  it('keeps an image-only PPTX retryable after a temporary failure from the configured service', async () => {
+    await deploymentSlots({
+      providers: { mc: { preset: 'mineru-cloud', apiKey: 'slot-key' } },
+      slots: { document: 'mc' },
+    });
+    mocks.parseWithMinerUCloud.mockRejectedValueOnce(
+      Object.assign(new Error('Unavailable'), { status: 503 }),
+    );
+    const { resolveExtractionServices } = await import('@/lib/server/material-extraction/services');
+    const deck = await presentation(true);
+    const plan = await planSourceExtraction({ bytes: deck.buffer, mime: PPTX }, deck.fileName, {
+      services: await resolveExtractionServices(),
+      mediaProviders: () => [],
+      providers: () =>
+        getDocumentExtractorProviders().filter(
+          (provider) => provider.id === 'mineru-cloud' || provider.id === 'local-pptx',
+        ),
+    });
+    await expect(runSourceExtraction(plan, deck.fileName)).rejects.toMatchObject({
+      message: expect.stringContaining('local-pptx: No editable text'),
+      reasonCode: undefined,
+      retryable: true,
+    });
+    expect(mocks.parseWithMinerUCloud).toHaveBeenCalledOnce();
   });
 
   it('uses the document default translated from the legacy provider variables', async () => {

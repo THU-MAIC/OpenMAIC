@@ -1,4 +1,4 @@
-import { MaterialSourceRefusedError } from '@/lib/server/material-extraction/errors';
+import { MaterialExtractionError } from '@/lib/server/material-extraction/errors';
 import { readSlideNoteParagraphs } from '../../../packages/@openmaic/importer/src/model/Notes';
 import { buildPresentation } from '../../../packages/@openmaic/importer/src/model/Presentation';
 import {
@@ -23,15 +23,62 @@ function bodyText(body: TextBody | undefined): string[] {
     .filter(Boolean);
 }
 
-function chartLabels(node: SafeXmlNode): string[] {
-  if (node.localName === 't') return [node.text().trim()].filter(Boolean);
-  if (node.localName === 'strCache' || node.localName === 'strLit') {
-    return node
-      .children('pt')
-      .map((point) => point.child('v').text().trim())
-      .filter(Boolean);
+function chartPoints(node: SafeXmlNode): Map<number, string> {
+  const levels = node.child('multiLvlStrRef').child('multiLvlStrCache').children('lvl');
+  const caches = [
+    node.child('strRef').child('strCache'),
+    node.child('numRef').child('numCache'),
+    node.child('strLit'),
+    node.child('numLit'),
+    ...levels.reverse(),
+  ];
+  const points = new Map<number, string>();
+  for (const point of caches.flatMap((cache) => cache.children('pt'))) {
+    const index = point.numAttr('idx');
+    const value = point.child('v').text().trim();
+    if (index === undefined || !Number.isSafeInteger(index) || index < 0 || !value) continue;
+    const parent = points.get(index);
+    points.set(index, parent ? `${parent} / ${value}` : value);
   }
-  return node.allChildren().flatMap(chartLabels);
+  return points;
+}
+
+function richChartText(node: SafeXmlNode): string[] {
+  return node.localName === 't' ? [node.text()] : node.allChildren().flatMap(richChartText);
+}
+
+function chartText(root: SafeXmlNode): string[] {
+  const chart = root.child('chart');
+  const title = chart.child('title').child('tx');
+  const titleText =
+    richChartText(title.child('rich')).join('').trim() ||
+    [...chartPoints(title).values()].join(' ');
+  const series = chart
+    .child('plotArea')
+    .allChildren()
+    .flatMap((plot) => plot.children('ser'));
+  const descriptions = series.map((item, seriesIndex) => {
+    const name = item.child('tx');
+    const seriesName =
+      name.child('v').text().trim() ||
+      [...chartPoints(name).values()].join(' ') ||
+      `Series ${seriesIndex + 1}`;
+    const scatter = item.child('yVal').exists();
+    const labels = chartPoints(item.child(scatter ? 'xVal' : 'cat'));
+    const values = chartPoints(item.child(scatter ? 'yVal' : 'val'));
+    const sizes = chartPoints(item.child('bubbleSize'));
+    const indices = new Set([...labels.keys(), ...values.keys(), ...sizes.keys()]);
+    const rows = [...indices]
+      .sort((a, b) => a - b)
+      .map((index) => {
+        const label = labels.get(index) ?? `Point ${index + 1}`;
+        const value = values.get(index);
+        const size = sizes.get(index);
+        return [label, value, size && `size ${size}`].filter(Boolean).join(' | ');
+      });
+    return rows.length ? [seriesName, ...rows].join('\n') : '';
+  });
+  return [titleText, ...descriptions].filter(Boolean);
 }
 
 export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
@@ -72,7 +119,7 @@ export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
           });
         case 'chart': {
           const chart = presentation.charts.get(node.chartPath);
-          return chart ? chartLabels(chart) : [];
+          return chart ? chartText(chart) : [];
         }
         case 'picture':
           return [];
@@ -96,8 +143,9 @@ export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
     }
 
     if (!blocks.length) {
-      throw new MaterialSourceRefusedError(
+      throw new MaterialExtractionError(
         'No editable text or speaker notes were found in this PPTX. For image-only slides, configure a document service that supports PPTX OCR.',
+        false,
         { reasonCode: 'pptx_no_text' },
       );
     }
