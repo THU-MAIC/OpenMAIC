@@ -70,6 +70,9 @@ export async function runPiDirectorLoop(opts: {
   let sessionClosed = false;
   let endReason: string | undefined;
   let directorToolCalls = 0;
+  let rejectedTerminalCalls = 0;
+  let lastRejectionAgentTurns = 0;
+  let rejectionLimitReached = false;
   const pendingSceneEvidence = new Map<string, DirectorSceneEvidencePacket>();
   // Request-scoped read-only evidence. `metadata` exists only when a component was
   // referenced; area state alone carries content without any element identity.
@@ -295,7 +298,23 @@ export async function runPiDirectorLoop(opts: {
         resultPreview,
         details: context.result.details,
       });
-      const terminate = sessionClosed || userCued || childProviderError !== undefined;
+      const details = context.result.details as { skipped?: boolean; reason?: string } | undefined;
+      if (
+        ((context.toolCall.name === 'cue_user' &&
+          details?.reason === 'no_substantive_teaching_turn') ||
+          (context.toolCall.name === 'close_session' &&
+            details?.reason === 'no_visible_agent_turn')) &&
+        details.skipped === true
+      ) {
+        rejectedTerminalCalls =
+          lastRejectionAgentTurns === piAgentResponses.length ? rejectedTerminalCalls + 1 : 1;
+        lastRejectionAgentTurns = piAgentResponses.length;
+        if (rejectedTerminalCalls >= 3) rejectionLimitReached = true;
+      }
+      // Pi terminates only when every result in the batch requests it. Keep the
+      // flag set for later tools/batches once repeated rejection exhausts recovery.
+      const terminate =
+        sessionClosed || userCued || childProviderError !== undefined || rejectionLimitReached;
       if (!terminate && !evidenceError) return undefined;
       return {
         ...(terminate ? { terminate: true } : {}),
