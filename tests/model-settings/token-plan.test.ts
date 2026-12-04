@@ -156,7 +156,7 @@ describe('token plan recommendation', () => {
     );
     expect(recommendationIn(kimiFirst, 'minimax')).toHaveProperty(
       'llm',
-      'minimax:MiniMax-M3.1-Flash',
+      'minimax:MiniMax-M4',
     );
     expect(tokenPlanConflicts(kimiFirst, recommendationIn(kimiFirst, 'minimax'))).toHaveLength(1);
   });
