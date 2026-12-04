@@ -2423,6 +2423,10 @@
           "label": "Aucun texte extrait",
           "description": "Aucun texte exploitable n’a été extrait cette fois. Vérifiez le contenu ou essayez un autre fichier."
         },
+        "pptx_no_text": {
+          "label": "Aucun texte trouvé dans le PPTX",
+          "description": "Cette présentation ne contient ni texte modifiable ni notes du présentateur. Pour les diapositives composées uniquement d’images, configurez un service de traitement de documents compatible avec l’OCR pour PPTX."
+        },
         "processing_interrupted": {
           "label": "Analyse non terminée",
           "description": "L’analyse n’a pas pu être terminée. Vous pouvez réessayer plus tard."

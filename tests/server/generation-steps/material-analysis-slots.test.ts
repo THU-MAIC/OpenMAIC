@@ -3,7 +3,10 @@
  * the document and speech slots, and no extractor named by the caller.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import JSZip from 'jszip';
+import PptxGenJS from 'pptxgenjs';
 
+import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { analyzeMaterial } from '@/lib/server/generation/steps/material-analysis';
 import type { ExtractionServices } from '@/lib/server/material-extraction/services';
@@ -39,10 +42,41 @@ vi.mock('@/lib/document', async (importOriginal) => ({
 }));
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PPTX = DOCUMENT_MIME_TYPES.pptx;
+const IMAGE =
+  'image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLfkAAAAASUVORK5CYII=';
 
 function source(text: string, mimeType: string, fileName: string) {
   const buffer = Buffer.from(text, 'utf8');
   return { fileName, fileSize: buffer.byteLength, mimeType, buffer };
+}
+
+async function presentation(imageOnly = false) {
+  const deck = new PptxGenJS();
+  if (!imageOnly) {
+    deck.addSlide().addText('First XML slide');
+  }
+  deck.addSlide().addImage({ data: IMAGE, x: 0, y: 0, w: 1, h: 1, altText: 'Image description' });
+  if (!imageOnly) {
+    const slide = deck.addSlide();
+    slide.addText([{ text: 'Final ' }, { text: 'XML slide', options: { bold: true } }]);
+    slide.addTable([['Term', 'Meaning']]);
+    slide.addNotes('Speaker note for the final XML slide');
+  }
+  const zip = await JSZip.loadAsync(
+    Buffer.from((await deck.write({ outputType: 'nodebuffer' })) as Uint8Array),
+  );
+  if (!imageOnly) {
+    const xml = await zip.file('ppt/presentation.xml')!.async('string');
+    zip.file(
+      'ppt/presentation.xml',
+      xml.replace(/<p:sldIdLst>(.*?)<\/p:sldIdLst>/s, (_all, list: string) => {
+        return `<p:sldIdLst>${[...(list.match(/<p:sldId\s[^>]*\/>/g) ?? [])].reverse().join('')}</p:sldIdLst>`;
+      }),
+    );
+  }
+  const buffer = await zip.generateAsync({ type: 'nodebuffer' });
+  return { buffer, mimeType: PPTX, fileName: 'lesson.pptx', fileSize: buffer.length };
 }
 
 /** The deployment's configuration; `legacy` when it was translated from the old variables. */
@@ -130,6 +164,39 @@ describe('material analysis from the slots', () => {
       expect.any(Buffer),
       'lesson.pdf',
     );
+  });
+
+  it('extracts PPTX locally in presentation order with slide numbers, notes, and table text', async () => {
+    await deploymentSlots({});
+    const result = await analyze(await presentation());
+
+    expect(result.metadata).toMatchObject({ parser: 'local-pptx', pageCount: 3 });
+    expect(result.text).toBe(
+      '## Slide 1\n\nFinal XML slide\n\nTerm | Meaning\n\nSpeaker notes:\nSpeaker note for the final XML slide\n\n## Slide 3\n\nFirst XML slide',
+    );
+    expect(result.images).toEqual([]);
+    expect(mocks.parseWithMinerUCloud).not.toHaveBeenCalled();
+  });
+
+  it('keeps a configured PPTX service ahead of local extraction', async () => {
+    await deploymentSlots({
+      providers: { mc: { preset: 'mineru-cloud', apiKey: 'slot-key' } },
+      slots: { document: 'mc' },
+    });
+
+    expect((await analyze(await presentation())).text).toBe('cloud parsed text');
+    expect(mocks.parseWithMinerUCloud).toHaveBeenCalledOnce();
+  });
+
+  it('offers OCR guidance for image-only PPTX even when it has image alt text', async () => {
+    await deploymentSlots({ slots: { document: null } });
+
+    await expect(analyze(await presentation(true))).rejects.toMatchObject({
+      reasonCode: 'pptx_no_text',
+      retryable: false,
+      message: expect.stringContaining('supports PPTX OCR'),
+    });
+    expect(mocks.parseWithMinerUCloud).not.toHaveBeenCalled();
   });
 
   it('uses the document default translated from the legacy provider variables', async () => {

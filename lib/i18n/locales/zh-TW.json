@@ -2423,6 +2423,10 @@
           "label": "未擷取到文字",
           "description": "這次解析未取得可用文字，請檢查資料內容，或嘗試其他檔案。"
         },
+        "pptx_no_text": {
+          "label": "PPTX 中沒有可擷取的文字",
+          "description": "此簡報沒有可編輯的文字或講者備忘稿。如果投影片只有圖片，請設定支援 PPTX 文字辨識（OCR）的文件解析服務。"
+        },
         "processing_interrupted": {
           "label": "解析未完成",
           "description": "本次解析未能完成，可以稍後重試。"
