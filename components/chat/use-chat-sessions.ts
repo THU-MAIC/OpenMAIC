@@ -952,6 +952,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
 
   const clearLiveSessionAfterError = useCallback(
     (sessionId: string, message: string) => {
+      toast.error(message);
       const now = Date.now();
       const errorMessageId = `error-${now}`;
       const session = sessionsRef.current.find((candidate) => candidate.id === sessionId);
