@@ -90,12 +90,34 @@ const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
     'minimax-video',
     'MiniMax-Hailuo-2.3',
     {
-      source: 'legacy',
-      aspectRatios: ['16:9', '4:3', '1:1', '9:16'],
-      resolutions: ['720p', '1080p'],
-      durations: { values: [6, 10] },
-      defaults: { aspectRatio: '16:9', resolution: '720p', duration: 6 },
-    },
+      source: 'model',
+      aspectRatios: ['16:9'],
+      resolutions: ['768p', '1080p'],
+      durations: { min: 6, max: 6, extra: [10] },
+      defaults: { resolution: '768p', aspectRatio: '16:9', duration: 6 },
+    } as VideoOptionChoices,
+  ],
+  [
+    'minimax-video',
+    'T2V-01',
+    {
+      source: 'model',
+      aspectRatios: ['16:9'],
+      resolutions: ['720p'],
+      durations: { min: 6, max: 6 },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 6 },
+    } as VideoOptionChoices,
+  ],
+  [
+    'minimax-video',
+    'minimax-h3',
+    {
+      source: 'alias',
+      aspectRatios: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
+      resolutions: ['768p', '2k'],
+      durations: { min: 4, max: 15 },
+      defaults: { resolution: '768p', aspectRatio: '16:9', duration: 6 },
+    } as VideoOptionChoices,
   ],
   [
     'grok-video',
@@ -216,6 +238,10 @@ describe('describeVideoOptionChoice', () => {
     expect(describeVideoOptionChoice('duration', videoOptionChoices('kling', 'kling-v2-6'))).toBe(
       '5, 10 s',
     );
+    const hailuo = videoOptionChoices('minimax-video', 'MiniMax-Hailuo-2.3');
+    expect(describeVideoOptionChoice('duration', hailuo)).toBe('6, 10 s');
+    const t2v = videoOptionChoices('minimax-video', 'T2V-01');
+    expect(describeVideoOptionChoice('duration', t2v)).toBe('6 s');
   });
 
   it('describes legacy lists, and nothing for a field without one', () => {
