@@ -12,17 +12,6 @@ import { parseZip } from '../../../packages/@openmaic/importer/src/parser/ZipPar
 import type { DocumentBlock, DocumentExtractorProvider } from '../types';
 import { getDocumentExtractorManifestEntry } from './manifest';
 
-function bodyText(body: TextBody | undefined): string[] {
-  return (body?.paragraphs ?? [])
-    .map((paragraph) =>
-      paragraph.runs
-        .map((run) => run.text)
-        .join('')
-        .trim(),
-    )
-    .filter(Boolean);
-}
-
 function chartPoints(node: SafeXmlNode): Map<number, string> {
   const levels = node.child('multiLvlStrRef').child('multiLvlStrCache').children('lvl');
   const caches = [
@@ -95,6 +84,24 @@ export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
       throw new Error('The file is missing the required PPTX presentation parts.');
     }
     const presentation = buildPresentation(files);
+    const { ommlToLatexJs } =
+      await import('../../../packages/@openmaic/importer/src/utils/ommlToLatex');
+
+    function mathText(omml: string, delimiter: '$' | '$$'): string {
+      const latex = ommlToLatexJs(omml);
+      return latex ? `${delimiter}${latex}${delimiter}` : '[Equation could not be extracted]';
+    }
+
+    function bodyText(body: TextBody | undefined): string[] {
+      return (body?.paragraphs ?? [])
+        .map((paragraph) =>
+          paragraph.runs
+            .map((run) => (run.ommlXml ? mathText(run.ommlXml, '$') : run.text))
+            .join('')
+            .trim(),
+        )
+        .filter(Boolean);
+    }
 
     function nodeText(node: SlideNode, slide: SlideData): string[] {
       switch (node.nodeType) {
@@ -106,7 +113,9 @@ export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
             .filter((cells) => cells.some(Boolean))
             .map((cells) => cells.join(' | '));
         case 'math':
-          return [node.plainText.trim()].filter(Boolean);
+          return (node.ommlXmls ?? [node.ommlXml])
+            .filter(Boolean)
+            .map((omml) => mathText(omml, '$$'));
         case 'group':
           return node.children.flatMap((child) => {
             const parsed = parseChildNode(

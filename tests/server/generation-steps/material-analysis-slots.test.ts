@@ -204,6 +204,43 @@ describe('material analysis from the slots', () => {
     expect(mocks.parseWithMinerUCloud).toHaveBeenCalledOnce();
   });
 
+  it('preserves native display fractions and inline superscripts as LaTeX', async () => {
+    await deploymentSlots({});
+    const deck = new PptxGenJS();
+    const slide = deck.addSlide();
+    const mathNamespace = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
+    const math = (body: string) => `<m:oMath xmlns:m="${mathNamespace}">${body}</m:oMath>`;
+    slide.addText('Square: INLINE_FORMULA');
+    slide.addFormula({
+      omml: math(
+        '<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>',
+      ),
+      x: 1,
+      y: 2,
+      w: 4,
+      h: 1,
+    });
+    const zip = await JSZip.loadAsync(
+      Buffer.from((await deck.write({ outputType: 'nodebuffer' })) as Uint8Array),
+    );
+    const slidePath = 'ppt/slides/slide1.xml';
+    const xml = await zip.file(slidePath)!.async('string');
+    const power = math(
+      '<m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>',
+    );
+    zip.file(slidePath, xml.replace(/INLINE_FORMULA<\/a:t>\s*<\/a:r>/, `</a:t></a:r>${power}`));
+    const buffer = await zip.generateAsync({ type: 'nodebuffer' });
+
+    const result = await analyze({
+      buffer,
+      fileName: 'formulas.pptx',
+      fileSize: buffer.length,
+      mimeType: PPTX,
+    });
+    expect(result.text).toContain('Square: $x^{2}$');
+    expect(result.text).toContain('$$\\frac{1}{2}$$');
+  });
+
   it('offers OCR guidance for image-only PPTX even when it has image alt text', async () => {
     await deploymentSlots({ slots: { document: null } });
     const deck = await presentation(true);
