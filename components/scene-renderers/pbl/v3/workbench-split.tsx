@@ -141,6 +141,7 @@ export function WorkbenchSplit({
   const [compact, setCompact] = useState(false);
   const useFourStageDesktopSplit = preferLargerPreview && !compact;
   const editorShare = useFourStageDesktopSplit ? FOUR_STAGE_EDITOR_SHARE : 58.6;
+  const desktopAssistantMinimum = useFourStageDesktopSplit ? '352px' : '20%';
   const chosenEditorShare = useRef(FOUR_STAGE_EDITOR_SHARE);
   const [narrow, setNarrow] = useState(false);
   const dockSlot = useRef<HTMLDivElement>(null);
@@ -303,7 +304,7 @@ export function WorkbenchSplit({
       className="relative min-h-0 flex-1 overflow-auto"
       data-testid="pbl-workbench-split"
     >
-      <div className="h-full min-h-0 overflow-auto">
+      <div data-testid="pbl-workbench-viewport" className="h-full min-h-0 overflow-auto">
         <Group
           orientation={verticalOuter ? 'vertical' : 'horizontal'}
           style={{ height: stacked ? stackHeight : '100%', minHeight: stacked ? stackHeight : 0 }}
@@ -392,7 +393,7 @@ export function WorkbenchSplit({
                   ? STACKED_ASSISTANT_HEIGHT
                   : compact
                     ? 0
-                    : '352px'
+                    : desktopAssistantMinimum
             }
             className="h-full min-w-0"
           >

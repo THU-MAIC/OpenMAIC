@@ -367,6 +367,7 @@ export function CompanionLayer({
                     {startAction && (
                       <OverviewArrival
                         className="pbl-companion-overview"
+                        pauseSway={introducing}
                         testId="pbl-project-start"
                       >
                         {startAction}

@@ -415,11 +415,13 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   fileReadFailures = 1;
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await expect(ide.getByRole('alert')).toBeVisible();
+  await expect(ide.getByRole('alert')).toHaveText(/\S/);
+  await expect(ide.getByLabel('File could not be read', { exact: true })).toBeVisible();
   await ide.screenshot({ path: 'test-results/pbl-ide-read-failure.png' });
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await expect(ide.getByRole('alert')).toHaveCount(0);
+  await expect(ide.getByRole('alert')).toBeEmpty();
+  await expect(ide.getByLabel('File could not be read', { exact: true })).toHaveCount(0);
   await ide.screenshot({ path: 'test-results/pbl-ide-read-recovered.png' });
 
   const baselineConversation = view.conversation!;
@@ -606,7 +608,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await expect.poll(() => openings).toBe(1);
-  const openingRetry = page.getByRole('button', { name: 'Retry step opening', exact: true });
+  const openingRetry = page
+    .getByTestId('pbl-input-blocked')
+    .getByRole('button', { name: 'Retry step opening', exact: true });
   await expect(openingRetry).toBeVisible();
   await page.getByLabel('Your message', { exact: true }).fill('My unsent answer');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
@@ -877,7 +881,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(details.getByText('A Python list', { exact: true })).toBeVisible();
   await expect(details.getByRole('heading', { name: 'Plan output', exact: true })).toBeVisible();
   await expect(
-    details.getByText('Plan review and approval · Awaiting review', { exact: true }),
+    details.getByText(/The plan is saved in PLAN\.md.*accepts the version saved there/),
   ).toBeVisible();
   await details.getByRole('button', { name: 'Close task details' }).click({ timeout: 7000 });
   await expect(details).toHaveCount(0);
@@ -1329,12 +1333,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(summary).toHaveAttribute('data-state', 'idle');
   await expect(runTests).toBeEnabled();
   await page.mouse.move(0, 0);
-  const runTestColors = ['rgb(11, 122, 82)', 'rgb(59, 240, 164)'];
-  await expect
-    .poll(async () =>
-      runTestColors.includes(await runTests.evaluate((el) => getComputedStyle(el).backgroundColor)),
-    )
-    .toBe(true);
+  // Running an assessment is a local action. The stage advance keeps its distinct gradient.
+  await expect(runTests).toHaveAttribute('data-state', 'ready');
+  await expect(runTests).toHaveCSS('background-image', 'none');
   let releaseEvaluate = () => {};
   evaluateGate = new Promise<void>((resolve) => {
     releaseEvaluate = resolve;
@@ -1380,9 +1381,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(summary).toHaveAttribute('aria-busy', 'false');
   await expect(summary.locator('.animate-spin')).toHaveCount(0);
   await expect(summary).toContainText('1/2 passed');
-  await expect(
-    task.getByRole('button', { name: 'Continue to Check your understanding', exact: true }),
-  ).toHaveCount(0);
+  await expect(task.getByRole('button', { name: 'Continue to Quiz', exact: true })).toHaveCount(0);
   await task.getByRole('button', { name: /^Current task$/ }).click();
   await expect(page.getByTestId('pbl-test-details')).toHaveAttribute('data-state', 'failed');
   await expect(
@@ -1432,7 +1431,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(summary).toContainText('2/2 passed');
   await expect(details).toHaveCount(0);
   const enterQuiz = task.getByRole('button', {
-    name: 'Continue to Check your understanding',
+    name: 'Continue to Quiz',
     exact: true,
   });
   await expect(enterQuiz).toBeEnabled();

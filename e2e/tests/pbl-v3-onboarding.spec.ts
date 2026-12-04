@@ -273,8 +273,10 @@ for (const scenario of ['cold start', 'restore', 'retry prepare', 'retry open'] 
         openBlocked = false;
         await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
       } else if (completed || scenario === 'retry prepare') {
-        const setup = page.getByTestId('pbl-environment-setup');
-        const action = setup.getByRole('button');
+        const action = page.getByTestId('pbl-workspace-status').getByRole('button', {
+          name: completed ? 'Restore application environment' : 'Retry project setup',
+          exact: true,
+        });
         if (scenario === 'retry prepare')
           await expect(
             page.getByRole('alert').filter({ hasText: 'Request failed.' }),
@@ -1137,7 +1139,7 @@ test('shows the spoken completion in the avatar while a tool-only reply is still
   await expect(bubble).toContainText('This step is ready');
   expect(requested).toHaveLength(1);
   await expect(bubble.getByTestId('pbl-companion-learner')).toHaveCount(0);
-  await expect.poll(() => playback).toEqual(['start', 'end']);
+  await expect.poll(() => playback, { timeout: 15000 }).toEqual(['start', 'end']);
   await show([learner, { ...completion, status: 'succeeded' }]);
   await expect(bubble).toContainText(requested[0]);
   // A new input takes the bubble back, even if the tutor's latest action has no words.
@@ -1166,6 +1168,8 @@ test('accepts a silent reply once when next arrives late or is withdrawn before 
   page,
   learningEvents,
 }) => {
+  // Four real audio clips play in sequence, with a learner action between handoffs.
+  test.setTimeout(60_000);
   const { view, show, requested, playback, commands } = await narratedProject(page, learningEvents);
   const acceptance = 'Thanks, we have what we need for this step.';
   const learner: NarratedEntry = {
@@ -1193,19 +1197,18 @@ test('accepts a silent reply once when next arrives late or is withdrawn before 
     ],
   };
   const bubble = page.getByTestId('pbl-companion-speech');
-  // The completion authorizes the next step before the running tutor releases the controls.
+  // A legacy teaching turn can record completion before it finishes telling the learner.
   view.actions = ['chat', 'next'];
   view.busy = true;
   await show([learner, receipt]);
   await expect.poll(() => requested).toEqual([acceptance]);
   const next = page.getByTestId('pbl-companion-continue');
-  await expect(next).toBeDisabled();
-  const buttonLabel = await next.innerText();
+  await expect(next).toHaveCount(0);
   await expect(bubble).toContainText(acceptance);
   await expect(bubble).not.toContainText('This step is ready');
   await useAssistantMode(page, 'window');
   const pane = page.getByTestId('pbl-assistant');
-  await expect(pane.getByRole('button', { name: buttonLabel, exact: true })).toBeDisabled();
+  await expect(pane.getByTestId('pbl-advance-bar')).toHaveCount(0);
   await expect(pane.getByText(acceptance, { exact: true })).toHaveCount(1);
   await expect(page.getByTestId('pbl-completion-handoff')).not.toContainText('This step is ready');
   await page.getByTestId('pbl-assistant-close').click();
@@ -1215,11 +1218,11 @@ test('accepts a silent reply once when next arrives late or is withdrawn before 
   expect(requested).toEqual([acceptance]);
   view.busy = false;
   await show([learner, receipt]);
-  await expect(next).toBeEnabled();
   await expect.poll(() => requested).toHaveLength(2);
   expect(requested[1]).toContain('This step is ready');
   expect(requested[1]).not.toContain(acceptance);
   await expect.poll(() => playback).toEqual(['start', 'end', 'start', 'end']);
+  await expect(next).toBeEnabled();
   await expect(bubble).toContainText(acceptance);
   await expect(bubble).toContainText(requested[1]);
   await useAssistantMode(page, 'window');
@@ -1227,6 +1230,7 @@ test('accepts a silent reply once when next arrives late or is withdrawn before 
     page.getByTestId('pbl-assistant').getByText(acceptance, { exact: true }),
   ).toHaveCount(1);
   await expect(page.getByTestId('pbl-completion-handoff')).toHaveText(requested[1]);
+  await expect(pane.getByTestId('pbl-advance-bar').getByRole('button')).toBeEnabled();
   await page.getByTestId('pbl-assistant-close').click();
 
   // The decision about the button is made at playback, even if the receipt came in earlier.
@@ -2018,7 +2022,7 @@ for (const [width, guideCompleted] of [[1365, false]] as const) {
       expect(fixture.commands).toEqual([]);
       await page.keyboard.press('Escape');
     }
-    const start = page.getByRole('button', { name: 'Start learning', exact: true });
+    const start = page.getByRole('button', { name: 'Start project learning', exact: true });
     await expect(start).toBeEnabled();
     await expect(page.getByTestId('pbl-agent-turn')).toHaveCount(0);
     await expect(page.locator('.pbl-conversation-scroll')).toHaveCount(0);
@@ -2546,11 +2550,11 @@ test('compact short desktop docked assistant spotlight stays within its scroll v
   await page.locator('[data-pbl-tour="replay"]').click();
   await next(page).click();
   await expect(tour(page)).toHaveAttribute('data-step', 'discussion');
-  const split = page.getByTestId('pbl-workbench-split');
+  const viewport = page.getByTestId('pbl-workbench-viewport');
   await expect
     .poll(() =>
-      split.evaluate((element) => {
-        const viewport = element.getBoundingClientRect();
+      viewport.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
         const lit = document
           .querySelector('[data-pbl-onboarding="spotlight"]')
           ?.getBoundingClientRect();
@@ -2558,15 +2562,16 @@ test('compact short desktop docked assistant spotlight stays within its scroll v
           !!lit &&
           lit.width > 0 &&
           lit.height > 0 &&
-          lit.left >= viewport.left - 1 &&
-          lit.top >= viewport.top - 1 &&
-          lit.right <= viewport.right + 1 &&
-          lit.bottom <= viewport.bottom + 1
+          lit.left >= bounds.left - 1 &&
+          lit.top >= bounds.top - 1 &&
+          lit.right <= bounds.right + 1 &&
+          lit.bottom <= bounds.bottom + 1
         );
       }),
     )
     .toBe(true);
-  await split.evaluate((element) => {
+  expect(await viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await viewport.evaluate((element) => {
     element.scrollTop = 0;
   });
   await expect(page.locator('[data-pbl-onboarding="spotlight"]')).toHaveCount(0);
@@ -2988,12 +2993,13 @@ test('live and historical turns share regular spacing and body-size handoffs in 
     expect(live.gaps.map(Math.round)).toEqual([5, 12, 12, 5]);
     await page.getByRole('button', { name: 'Conversation history', exact: true }).click();
     await expect(page.locator('.pbl-history [data-testid="pbl-agent-turn"]')).toBeVisible();
+    // The history dialog scales in. Compare all metrics from the same rendered frame.
     await expect
-      .poll(async () => (await measure(page.locator('.pbl-history'))).gaps[0])
-      .toBeCloseTo(5, 1);
-    const history = await measure(page.locator('.pbl-history'));
-    expect({ ...history, gaps: [] }).toEqual({ ...live, gaps: [] });
-    expect(history.gaps.map(Math.round)).toEqual([5, 12, 12, 5]);
+      .poll(async () => {
+        const history = await measure(page.locator('.pbl-history'));
+        return { ...history, gaps: history.gaps.map(Math.round), firstGap: history.gaps[0] };
+      })
+      .toEqual({ ...live, gaps: [5, 12, 12, 5], firstGap: expect.closeTo(5, 1) });
     await page.screenshot({
       path: testInfo.outputPath(dark ? 'history-dark.png' : 'history-light.png'),
     });
@@ -3413,7 +3419,7 @@ for (const width of [COMPACT_WORKBENCH_WIDTH]) {
     await expect(page.locator('#pbl-project-overview button').last()).toBeDisabled();
     await correctSpotlight(page, '[data-testid="pbl-assistant"]');
     if (width === COMPACT_WORKBENCH_WIDTH) {
-      const reading = page.getByTestId('pbl-project-start');
+      const reading = page.getByTestId('pbl-project-start').locator('.pbl-overview-scroll');
       const bounds = (await reading.boundingBox())!;
       await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height - 25);
       await page.mouse.wheel(0, 500);
@@ -3423,8 +3429,9 @@ for (const width of [COMPACT_WORKBENCH_WIDTH]) {
     await page.screenshot({ path: testInfo.outputPath('overview-during-guide.png') });
     expect(fixture.commands).toEqual(['prepare']);
     await finish(page);
-    await expect(page.getByRole('button', { name: 'Start learning', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Start learning', exact: true }).focus();
+    const start = page.getByRole('button', { name: 'Start project learning', exact: true });
+    await expect(start).toBeEnabled();
+    await start.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('pbl-assistant')).toBeFocused();
     await expect(page.getByTestId('pbl-assistant').locator(':scope > header')).not.toHaveCSS(

@@ -11,10 +11,13 @@ import { cn } from '@/lib/utils';
 export function OverviewArrival({
   children,
   className,
+  pauseSway = false,
   testId,
 }: {
   children: ReactNode;
   className?: string;
+  /** Keep the Start target still while the guide points at it. */
+  pauseSway?: boolean;
   testId?: string;
 }) {
   const [caught, setCaught] = useState(false);
@@ -22,7 +25,7 @@ export function OverviewArrival({
   return (
     <div
       data-testid={testId}
-      data-caught={caught || undefined}
+      data-sway-paused={caught || pauseSway || undefined}
       className={cn('pbl-arrival min-h-0', className)}
       onPointerEnter={catchIt}
       onPointerDownCapture={catchIt}

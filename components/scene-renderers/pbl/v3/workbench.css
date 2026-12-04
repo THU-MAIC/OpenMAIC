@@ -662,7 +662,7 @@
   animation: pbl-sway 3.2s ease-in-out 560ms infinite;
   transform-origin: 50% 0;
 }
-.pbl-workbench .pbl-arrival[data-caught] .pbl-arrival-card {
+.pbl-workbench .pbl-arrival[data-sway-paused] .pbl-arrival-card {
   animation-play-state: paused;
 }
 @keyframes pbl-arrive {

@@ -793,7 +793,10 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     view.environment = { state: 'destroyed', ready: false };
     view.activitySequence!++;
     await publishLearning();
-    await expect(page.getByTestId('pbl-environment-setup')).toHaveCount(0);
+    await expect(page.getByTestId('pbl-application-open')).toHaveCount(0);
+    await expect(
+      page.getByTestId('pbl-workspace-status').locator('[data-status-action="environment"]'),
+    ).toHaveCount(0);
     expect(commands).toEqual(['prepare']);
   });
 }
