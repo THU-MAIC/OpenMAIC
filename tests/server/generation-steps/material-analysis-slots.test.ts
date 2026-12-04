@@ -8,7 +8,10 @@ import PptxGenJS from 'pptxgenjs';
 
 import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
-import { analyzeMaterial } from '@/lib/server/generation/steps/material-analysis';
+import {
+  analyzeMaterial,
+  type MaterialAnalysisInput,
+} from '@/lib/server/generation/steps/material-analysis';
 import type { ExtractionServices } from '@/lib/server/material-extraction/services';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
@@ -60,7 +63,7 @@ async function presentation(imageOnly = false) {
   if (!imageOnly) {
     const slide = deck.addSlide();
     slide.addText([{ text: 'Final ' }, { text: 'XML slide', options: { bold: true } }]);
-    slide.addTable([['Term', 'Meaning']]);
+    slide.addTable([[{ text: 'Term' }, { text: 'Meaning' }]]);
     slide.addNotes('Speaker note for the final XML slide');
   }
   const zip = await JSZip.loadAsync(
@@ -70,7 +73,7 @@ async function presentation(imageOnly = false) {
     const xml = await zip.file('ppt/presentation.xml')!.async('string');
     zip.file(
       'ppt/presentation.xml',
-      xml.replace(/<p:sldIdLst>(.*?)<\/p:sldIdLst>/s, (_all, list: string) => {
+      xml.replace(/<p:sldIdLst>([\s\S]*?)<\/p:sldIdLst>/, (_all, list: string) => {
         return `<p:sldIdLst>${[...(list.match(/<p:sldId\s[^>]*\/>/g) ?? [])].reverse().join('')}</p:sldIdLst>`;
       }),
     );
@@ -89,7 +92,7 @@ async function deploymentSlots(config: ModelConfigFile, { legacy = false } = {})
 }
 
 /** Analyse one material with the services the slots resolve to, as a run does. */
-async function analyze(material: ReturnType<typeof source>, services?: ExtractionServices) {
+async function analyze(material: MaterialAnalysisInput['source'], services?: ExtractionServices) {
   const { resolveExtractionServices } = await import('@/lib/server/material-extraction/services');
   return analyzeMaterial(
     {
