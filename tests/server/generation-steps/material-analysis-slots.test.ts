@@ -80,7 +80,13 @@ async function presentation(imageOnly = false) {
     slide.addChart(
       deck.ChartType.line,
       [{ name: 'Users', labels: ['46098', '46112'], values: [16504, 107753] }],
-      { catLabelFormatCode: 'm"月"d"日";@' },
+      {
+        catLabelFormatCode: 'm"月"d"日";@',
+        showCatAxisTitle: true,
+        catAxisTitle: 'Date',
+        showValAxisTitle: true,
+        valAxisTitle: 'User count (people)',
+      },
     );
     slide.addNotes('Speaker note for the final XML slide');
   }
@@ -193,7 +199,7 @@ describe('material analysis from the slots', () => {
 
     expect(result.metadata).toMatchObject({ parser: 'local-pptx', pageCount: 3 });
     expect(result.text).toBe(
-      '## Slide 1\n\nFinal XML slide\n\nTerm | Meaning\n\nRevenue\n2024 | 10\n2025 | 20\n\nCosts\n2024 | 0\n2025 | 7.5\n\nUsers\n3月17日 | 16504\n3月31日 | 107753\n\nSpeaker notes:\nSpeaker note for the final XML slide\n\n## Slide 3\n\nFirst XML slide',
+      '## Slide 1\n\nFinal XML slide\n\nTerm | Meaning\n\nRevenue\n2024 | 10\n2025 | 20\n\nCosts\n2024 | 0\n2025 | 7.5\n\nHorizontal axis: Date\n\nVertical axis: User count (people)\n\nUsers\n3月17日 | 16504\n3月31日 | 107753\n\nSpeaker notes:\nSpeaker note for the final XML slide\n\n## Slide 3\n\nFirst XML slide',
     );
     expect(result.images).toEqual([]);
     expect(mocks.parseWithMinerUCloud).not.toHaveBeenCalled();

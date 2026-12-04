@@ -53,38 +53,69 @@ function richChartText(node: SafeXmlNode): string[] {
   return node.localName === 't' ? [node.text()] : node.allChildren().flatMap(richChartText);
 }
 
+function chartTitle(parent: SafeXmlNode): string {
+  const text = parent.child('title').child('tx');
+  return (
+    richChartText(text.child('rich')).join('').trim() || [...chartPoints(text).values()].join(' ')
+  );
+}
+
+function plotSeriesText(series: SafeXmlNode[]): string[] {
+  return series
+    .map((item, seriesIndex) => {
+      const name = item.child('tx');
+      const seriesName =
+        name.child('v').text().trim() ||
+        [...chartPoints(name).values()].join(' ') ||
+        `Series ${seriesIndex + 1}`;
+      const scatter = item.child('yVal').exists();
+      const labels = chartPoints(item.child(scatter ? 'xVal' : 'cat'));
+      const values = chartPoints(item.child(scatter ? 'yVal' : 'val'));
+      const sizes = chartPoints(item.child('bubbleSize'));
+      const indices = new Set([...labels.keys(), ...values.keys(), ...sizes.keys()]);
+      const rows = [...indices]
+        .sort((a, b) => a - b)
+        .map((index) => {
+          const label = labels.get(index) ?? `Point ${index + 1}`;
+          const value = values.get(index);
+          const size = sizes.get(index);
+          return [label, value, size && `size ${size}`].filter(Boolean).join(' | ');
+        });
+      return rows.length ? [seriesName, ...rows].join('\n') : '';
+    })
+    .filter(Boolean);
+}
+
 function chartText(root: SafeXmlNode): string[] {
   const chart = root.child('chart');
-  const title = chart.child('title').child('tx');
-  const titleText =
-    richChartText(title.child('rich')).join('').trim() ||
-    [...chartPoints(title).values()].join(' ');
-  const series = chart
-    .child('plotArea')
-    .allChildren()
-    .flatMap((plot) => plot.children('ser'));
-  const descriptions = series.map((item, seriesIndex) => {
-    const name = item.child('tx');
-    const seriesName =
-      name.child('v').text().trim() ||
-      [...chartPoints(name).values()].join(' ') ||
-      `Series ${seriesIndex + 1}`;
-    const scatter = item.child('yVal').exists();
-    const labels = chartPoints(item.child(scatter ? 'xVal' : 'cat'));
-    const values = chartPoints(item.child(scatter ? 'yVal' : 'val'));
-    const sizes = chartPoints(item.child('bubbleSize'));
-    const indices = new Set([...labels.keys(), ...values.keys(), ...sizes.keys()]);
-    const rows = [...indices]
-      .sort((a, b) => a - b)
-      .map((index) => {
-        const label = labels.get(index) ?? `Point ${index + 1}`;
-        const value = values.get(index);
-        const size = sizes.get(index);
-        return [label, value, size && `size ${size}`].filter(Boolean).join(' | ');
-      });
-    return rows.length ? [seriesName, ...rows].join('\n') : '';
+  const plots = chart.child('plotArea').allChildren();
+  const axisTitles = new Map<string, string>();
+  for (const axis of plots) {
+    const id = axis.child('axId').attr('val');
+    const title = chartTitle(axis);
+    if (!id || !title) continue;
+    const position = axis.child('axPos').attr('val');
+    const label =
+      position === 'b' || position === 't'
+        ? 'Horizontal axis'
+        : position === 'l' || position === 'r'
+          ? 'Vertical axis'
+          : 'Axis';
+    axisTitles.set(id, `${label}: ${title}`);
+  }
+
+  const descriptions = plots.flatMap((plot) => {
+    const series = plotSeriesText(plot.children('ser'));
+    if (!series.length) return [];
+    // Follow this plot's own axis references so combo charts keep each
+    // series with its axes, including series on a secondary axis.
+    const titles = plot
+      .children('axId')
+      .map((axis) => axisTitles.get(axis.attr('val') ?? ''))
+      .filter(Boolean);
+    return [[...titles, ...series].join('\n\n')];
   });
-  return [titleText, ...descriptions].filter(Boolean);
+  return [chartTitle(chart), ...descriptions].filter(Boolean);
 }
 
 export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
