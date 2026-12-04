@@ -9,8 +9,16 @@ import {
 import type { TextBody } from '../../../packages/@openmaic/importer/src/model/nodes/ShapeNode';
 import type { SafeXmlNode } from '../../../packages/@openmaic/importer/src/parser/XmlParser';
 import { parseZip } from '../../../packages/@openmaic/importer/src/parser/ZipParser';
+import { formatExcelSerialDate } from '../../../packages/@openmaic/importer/src/utils/excelDate';
+import { mapRunSymbols } from '../../../packages/@openmaic/importer/src/utils/symbolFonts';
 import type { DocumentBlock, DocumentExtractorProvider } from '../types';
 import { getDocumentExtractorManifestEntry } from './manifest';
+
+function formattedChartValue(value: string, format: string): string {
+  const date = formatExcelSerialDate(value, format);
+  if (date !== value || !format || /^(general|0)$/i.test(format)) return date;
+  return `${value} (Excel format: ${format})`;
+}
 
 function chartPoints(node: SafeXmlNode): Map<number, string> {
   const levels = node.child('multiLvlStrRef').child('multiLvlStrCache').children('lvl');
@@ -22,12 +30,21 @@ function chartPoints(node: SafeXmlNode): Map<number, string> {
     ...levels.reverse(),
   ];
   const points = new Map<number, string>();
-  for (const point of caches.flatMap((cache) => cache.children('pt'))) {
-    const index = point.numAttr('idx');
-    const value = point.child('v').text().trim();
-    if (index === undefined || !Number.isSafeInteger(index) || index < 0 || !value) continue;
-    const parent = points.get(index);
-    points.set(index, parent ? `${parent} / ${value}` : value);
+  for (const cache of caches) {
+    const defaultFormat = cache.child('formatCode').text();
+    for (const point of cache.children('pt')) {
+      const index = point.numAttr('idx');
+      const raw = point.child('v').text().trim();
+      if (index === undefined || !Number.isSafeInteger(index) || index < 0 || !raw) continue;
+      const format = (
+        point.attr('formatCode') ??
+        point.attr('c:formatCode') ??
+        defaultFormat
+      ).trim();
+      const value = formattedChartValue(raw, format);
+      const parent = points.get(index);
+      points.set(index, parent ? `${parent} / ${value}` : value);
+    }
   }
   return points;
 }
@@ -96,7 +113,9 @@ export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
       return (body?.paragraphs ?? [])
         .map((paragraph) =>
           paragraph.runs
-            .map((run) => (run.ommlXml ? mathText(run.ommlXml, '$') : run.text))
+            .map((run) =>
+              run.ommlXml ? mathText(run.ommlXml, '$') : mapRunSymbols(run.text, run.properties),
+            )
             .join('')
             .trim(),
         )

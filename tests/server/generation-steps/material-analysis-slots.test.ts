@@ -77,6 +77,11 @@ async function presentation(imageOnly = false) {
       [{ name: 'Costs', labels: ['2024', '2025'], values: [0, 7.5] }],
       { catLabelFormatCode: '0' },
     );
+    slide.addChart(
+      deck.ChartType.line,
+      [{ name: 'Users', labels: ['46098', '46112'], values: [16504, 107753] }],
+      { catLabelFormatCode: 'm"月"d"日";@' },
+    );
     slide.addNotes('Speaker note for the final XML slide');
   }
   const zip = await JSZip.loadAsync(
@@ -188,7 +193,7 @@ describe('material analysis from the slots', () => {
 
     expect(result.metadata).toMatchObject({ parser: 'local-pptx', pageCount: 3 });
     expect(result.text).toBe(
-      '## Slide 1\n\nFinal XML slide\n\nTerm | Meaning\n\nRevenue\n2024 | 10\n2025 | 20\n\nCosts\n2024 | 0\n2025 | 7.5\n\nSpeaker notes:\nSpeaker note for the final XML slide\n\n## Slide 3\n\nFirst XML slide',
+      '## Slide 1\n\nFinal XML slide\n\nTerm | Meaning\n\nRevenue\n2024 | 10\n2025 | 20\n\nCosts\n2024 | 0\n2025 | 7.5\n\nUsers\n3月17日 | 16504\n3月31日 | 107753\n\nSpeaker notes:\nSpeaker note for the final XML slide\n\n## Slide 3\n\nFirst XML slide',
     );
     expect(result.images).toEqual([]);
     expect(mocks.parseWithMinerUCloud).not.toHaveBeenCalled();
@@ -204,13 +209,14 @@ describe('material analysis from the slots', () => {
     expect(mocks.parseWithMinerUCloud).toHaveBeenCalledOnce();
   });
 
-  it('preserves native display fractions and inline superscripts as LaTeX', async () => {
+  it('preserves native equations as LaTeX and decodes font-encoded symbols', async () => {
     await deploymentSlots({});
     const deck = new PptxGenJS();
     const slide = deck.addSlide();
     const mathNamespace = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
     const math = (body: string) => `<m:oMath xmlns:m="${mathNamespace}">${body}</m:oMath>`;
     slide.addText('Square: INLINE_FORMULA');
+    slide.addText([{ text: 'Compare: xSYMBOL_RUN' }, { text: '5' }]);
     slide.addFormula({
       omml: math(
         '<m:f><m:num><m:r><m:t>1</m:t></m:r></m:num><m:den><m:r><m:t>2</m:t></m:r></m:den></m:f>',
@@ -228,7 +234,15 @@ describe('material analysis from the slots', () => {
     const power = math(
       '<m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>',
     );
-    zip.file(slidePath, xml.replace(/INLINE_FORMULA<\/a:t>\s*<\/a:r>/, `</a:t></a:r>${power}`));
+    zip.file(
+      slidePath,
+      xml
+        .replace(/INLINE_FORMULA<\/a:t>\s*<\/a:r>/, `</a:t></a:r>${power}`)
+        .replace(
+          /SYMBOL_RUN<\/a:t>\s*<\/a:r>/,
+          '</a:t></a:r><a:r><a:rPr><a:sym typeface="Symbol"/></a:rPr><a:t>\uF0A3</a:t></a:r>',
+        ),
+    );
     const buffer = await zip.generateAsync({ type: 'nodebuffer' });
 
     const result = await analyze({
@@ -239,6 +253,7 @@ describe('material analysis from the slots', () => {
     });
     expect(result.text).toContain('Square: $x^{2}$');
     expect(result.text).toContain('$$\\frac{1}{2}$$');
+    expect(result.text).toContain('Compare: x≤5');
   });
 
   it('offers OCR guidance for image-only PPTX even when it has image alt text', async () => {
