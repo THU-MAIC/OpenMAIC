@@ -257,6 +257,25 @@ export interface VideoCapabilities {
   durations: { min: number; max: number; extra?: readonly number[] };
   /** The value an unset field gets. Each one is in its own list above. */
   defaults: { resolution: VideoResolution; aspectRatio: VideoAspectRatio; duration: number };
+  /** Limits on how the values combine; most models have none. */
+  rules?: readonly VideoOptionRule[];
+}
+
+/** One value per video option field. */
+export interface VideoOptionValues {
+  resolution: VideoResolution;
+  aspectRatio: VideoAspectRatio;
+  duration: number;
+}
+
+/**
+ * A limit on how option values combine: when the options, with defaults filled
+ * in, have every value in `when`, each field in `allow` must take one of its
+ * values (e.g. `{ when: { resolution: '1080p' }, allow: { duration: [6] } }`).
+ */
+export interface VideoOptionRule {
+  when: Partial<VideoOptionValues>;
+  allow: { [F in keyof VideoOptionValues]?: readonly VideoOptionValues[F][] };
 }
 
 /** Model metadata for a video generation model */
