@@ -166,7 +166,7 @@ jobs:
           scripts/ci-run-parallel.sh \
             'prettier' 'pnpm check' \
             'eslint' 'pnpm lint' \
-            'tsc' 'npx tsc --noEmit' \
+            'tsc' 'node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit' \
             'i18n' 'pnpm check:i18n-keys'
 
   # The root suite was ~10 minutes serial. Each shard is its own runner, so
