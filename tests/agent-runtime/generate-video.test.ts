@@ -115,6 +115,12 @@ describe('generate_video tool', () => {
         resolution: '4k',
       }),
     ).toBe(false);
+    // Values only per-model schemas offer stay out of the generic one.
+    for (const resolution of ['768p', '2k']) {
+      expect(
+        Check(GenerateVideoParams, { stageId: 'stage-owner', prompt: 'motion', resolution }),
+      ).toBe(false);
+    }
   });
 
   it('is absent from registration and the allowlist when no provider is configured', () => {
