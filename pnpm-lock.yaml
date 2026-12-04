@@ -269,6 +269,9 @@ importers:
       mdast-util-from-markdown:
         specifier: 2.0.3
         version: 2.0.3
+      mermaid:
+        specifier: 11.15.0
+        version: 11.15.0
       micromark-extension-math:
         specifier: ^3.1.0
         version: 3.1.0
@@ -374,6 +377,12 @@ importers:
       remark-cjk-friendly:
         specifier: ^2.3.1
         version: 2.3.1(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(unified@11.0.5)
+      remark-gfm:
+        specifier: ^4.0.1
+        version: 4.0.1
+      remark-parse:
+        specifier: 11.0.0
+        version: 11.0.0
       sanitize-html:
         specifier: 2.17.0
         version: 2.17.0
@@ -431,6 +440,9 @@ importers:
       undici:
         specifier: 7.29.0
         version: 7.29.0
+      unified:
+        specifier: 11.0.5
+        version: 11.0.5
       unpdf:
         specifier: ^1.4.0
         version: 1.4.0(@napi-rs/canvas@0.1.96)

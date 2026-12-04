@@ -12,26 +12,33 @@ project-level session. Summaries stay inside that existing role session. Handoff
 continue through decisions, contracts, PLAN, code and formal assessment evidence,
 without sharing the roles' full chats.
 
-## Learner-facing review handoff
+What a turn is and how the system prompt is layered are described in
+[Teaching harness](TEACHING-HARNESS.md). This document covers how a request is
+fitted into the model's window.
 
-`request_skill_review` accepts one complete `response`, including the explanation
-and one closing question in its final paragraph. The host displays that response
-once and records its final paragraph as the pending question. It does not generate,
-append or compare a second wording of the question. Readiness and artifact approval
-still require later real learner feedback and the current-version checks.
+## Step history window
 
-Prose-only recovery copies the complete already delivered reply into `response`
-verbatim. Delayed calls using the retired `explanation`/`question` input receive an
-actionable tool error without committing a receipt or changing progress. Existing
-saved split-field receipts remain readable; historical messages are not rewritten.
+A role session can serve several steps. `currentTeachingContext`
+(`lib/server/pbl-v3/teaching-context.ts`) gives each step its own live conversation:
+
+- `TeachingHistoryWindow.studentTurns` is the number of inputs the role has received
+  in the current step, counting the host's step-entry wake-up (`feedback_seq` in
+  `pbl_v3_roles`). Messages from that many user frames back are the live
+  conversation.
+- The earlier text of that role session — learner messages and replies, without
+  tool results — follows the system prompt as quoted, untrusted reference data.
+- A continuation pass adds its request-only instruction and the reply already
+  delivered in this run to the request tail (`continuationInstruction`,
+  `deliveredReply`). Neither becomes a learner frame or a stored message.
 
 ## Request construction
 
 1. Load the existing complete entry tree and run the normal delivery/resume and
    orphan-tool reconciliation. Do not derive delivery cursors from summaries.
-2. Refresh owner/worker/stage authority, current file/version observations,
-   pending review, declared visible decisions, current assessment receipts, and
-   the exact active teaching section from the host. Do not widen artifact access.
+2. Refresh owner/worker/stage authority, current file/version observations, the
+   learner's available actions and the state of the next-step button, declared
+   visible decisions and current assessment results from the host (`liveContext` in
+   `runner-tools.ts`). Do not widen artifact access.
 3. Compose current instructions/material, a quoted historical summary, and recent
    complete interactions. Always retain the latest actual learner message and
    every subsequent assistant/tool group verbatim. They are the active execution,
@@ -86,9 +93,8 @@ For `PBL_CONTEXT_ACTIVE_TURN_CAPACITY`, ask the learner to send a short new mess
 restating their current question or the help they need. A new real input makes
 the preceding tool activity eligible for historical compaction. Retrying the
 same response reuses its actual input and cannot free that active-turn space.
-This is continuation in the current step, not approval or permission to advance;
-pending reviews, formal decisions and all original records remain intact. Do not
-suggest an approval phrase as recovery input. Fixed material, an oversized latest
+This is continuation in the current step: it accepts nothing and moves nothing.
+Formal decisions and all original records remain intact. Fixed material, an oversized latest
 input, insufficient summary space and other capacity failures retain generic
 `PBL_CONTEXT_CAPACITY`; old persisted errors continue to use that guidance.
 
@@ -102,17 +108,18 @@ summary size or mismatched prefix rebuilds from original records.
 
 The existing Session custom-entry mechanism is intentional: unlike a native
 compaction entry, it does not inject a synthetic user message into `buildContext`
-or change stage feedback counts, resume classification and delivery cursors.
+or change the per-step input count that windows the history, resume classification
+and delivery cursors.
 There is no new table, queue, shared memory service or schema migration.
 
-Summaries are untrusted derived reference data. They cannot grant readiness,
-understanding, approval, file permissions or completion. Current host receipts
-and artifact/version checks remain authoritative. Current files must be reread
+Summaries are untrusted derived reference data. They cannot grant file
+permissions, accept a plan or code version, or complete anything. Current host
+records and artifact/version checks remain authoritative. Current files must be reread
 before editing or claiming their behavior. Report evidence, history and recovery
 retain the original messages and events.
 Free-form summaries are lossy model output: use them for historical context,
 ask for clarification when uncertain, and never substitute them for current
-decisions, formal outcomes or approval receipts.
+decisions, formal outcomes or accepted versions.
 
 Checkpoint writes share the source-message chain and lease fence. Cancellation,
 lease loss, stage/environment changes and persistence failures stop the current

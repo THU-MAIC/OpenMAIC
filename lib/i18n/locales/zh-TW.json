@@ -3052,6 +3052,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "這張圖暫時無法顯示。",
+    "workspaceStatus": "工作臺狀態",
+    "statusDetails": {
+      "decisionIssue": "提交決策時發生問題",
+      "quizIssue": "提交小測時發生問題",
+      "messageIssue": "傳送訊息時發生問題",
+      "retrySubmission": "重試上次提交",
+      "operationFailed": "操作未完成",
+      "environmentUnavailable": "學習環境暫時無法使用",
+      "environmentFailedDetail": "編輯器暫時唯讀，草稿和學習進度已保留。若環境已過期，系統會嘗試從最近的封存還原。",
+      "checkpointFailed": "最新修改尚未封存",
+      "checkpointRisk": "環境持續閒置時可能被釋放，尚未封存的修改可能遺失。",
+      "retryCheckpoint": "重新封存",
+      "archiveSkipped": "已略過本次封存",
+      "workspaceRecovered": "工作區已還原",
+      "progressRolledBack": "學習進度已回退",
+      "liveUpdates": "即時更新",
+      "retryOperation": "重試此操作",
+      "resendMessage": "重新傳送訊息"
+    },
+    "attentionNeeded": "需要處理",
+    "exit": {
+      "artifactUnchanged": "這一環節要寫的內容還沒有完成，暫時不能繼續。請讓助手完成後再試。",
+      "planChanged": "PLAN.md 和你已確認的計畫不一致。請先恢復已確認的內容，再進入測試。",
+      "buildRequired": "目前的檔案還沒有成功編譯。請先編譯通過，再進入測試。",
+      "planEarlierChanged": "PLAN.md 裡先前已確認的計畫需要保持原樣，本階段的計畫請寫在它後面。",
+      "testsStale": "檔案在上次測試之後有變動。請先對目前的檔案重新執行測試，再繼續。"
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "即時更新中斷，正在自動重新連線；也可點選重新整理。",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -3071,11 +3099,11 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
+    "submitQuiz": "提交答案",
     "submitting": "提交中…",
     "submitted": "已提交",
     "resubmit": "重新提交",
-    "quizPassed": "測驗通過：答對 {{score}}/{{total}} 題，可以繼續。",
+    "quizPassed": "小測通過：答對 {{score}}/{{total}} 題，可以繼續。",
     "quizRetry": "答對 {{score}}/{{total}} 題，請檢查答案後重新提交。",
     "quizCorrect": "上次提交：回答正確",
     "quizIncorrect": "上次提交：需要再想想",
@@ -3087,12 +3115,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "上次結果 · {{result}}",
+      "changed": "已儲存的程式碼有變更",
+      "versionUnavailable": "暫時無法核對已儲存的程式碼",
+      "saveFirst": "請先儲存或捨棄檔案草稿。",
+      "sameVersion": "這個版本已有正式測試結果。儲存不同的程式碼後，即可重新測試。",
+      "retest": "重新測試",
+      "requestRepair": "請程式設計助手修復",
+      "retryRepair": "重試修復",
+      "repairStale": "這次修復已處理，或已儲存的程式碼已變更。請查看目前的測試狀態。",
       "stale": "測試期間檔案發生變更。請對目前版本重新執行測試。",
       "idle": "可以開始測試",
       "running": "正在執行測試…",
       "collecting": "正在確認測試結果…",
       "passed": "測試通過",
       "failed": "測試未通過",
+      "repairing": "程式設計助理正在修正",
       "error": "評測暫時無法完成",
       "unavailable": "測試結果待確認",
       "retryCollect": "重新取得結果",
@@ -3106,13 +3144,18 @@
         "not_run": "建置未通過，該項尚未執行"
       },
       "hints": {
-        "idle": "點擊狀態列右側的綠色按鈕執行測試，具體結果會在這裡顯示。",
+        "changed": "可以重新測試這次儲存的程式碼。",
+        "versionUnavailable": "工作區就緒後即可核對本次程式碼版本。",
+        "repairInterrupted": "程式設計助手的這次修復中斷了。你可以重試修復，也可以自行修改程式碼。",
+        "repairNotQueued": "程式設計助手尚未開始本次修復。你可以請助手修復，也可以自行修改程式碼。",
+        "idle": "執行測試後，可以在這裡查看結果。",
         "running": "測試正在執行，結束後會自動確認並儲存結果，不需要傳送訊息。",
         "collecting": "執行已結束，正在核對檔案版本並儲存結果。",
-        "passed": "結果已儲存。點擊狀態列右側的「{{action}}」進入下一環節。",
-        "failed": "查看未通過的檢查，可以在對話中聯絡編碼助手修復後重新測試；不會展示隱藏測試和標準答案。",
+        "passed": "結果已儲存。點擊「{{action}}」繼續。",
+        "failed": "請查看未通過的檢查。修正後，請重新執行測試。",
         "error": "尚未取得可靠的測試結論，不能據此認定程式碼有誤。環境可用時，仍可編輯程式碼、聯絡編碼助手排查或重新測試；持續失敗請聯絡課程或平台支援。",
-        "unavailable": "結果尚未確認。請點擊狀態列右側「重新取得結果」；此前的通過記錄不能代替本次結果。"
+        "unavailable": "本次結果尚未確認。點擊「{{retry}}」重新取得。",
+        "repairing": "程式設計助理正在處理這次測試失敗的問題，檔案暫時為唯讀。等助理回覆後，你可以查看變更並重新執行測試。"
       },
       "compile": "程式碼未通過編譯，測試尚未開始",
       "diagnostics": {
@@ -3142,12 +3185,14 @@
       "contextCapacity": "目前課程材料或這則訊息超過所選模型的上下文容量。學習紀錄已儲存，請聯絡課程維護者檢查模型設定或材料後再試。",
       "contextTurnCapacity": "這輪對話累積的內容超過了模型本次能處理的範圍。請傳送一則簡短的新訊息，重新說明目前問題或需要的協助。反覆點選「重試本輪回覆」不會騰出空間。學習進度和記錄已儲存。",
       "contextPreparation": "準備對話上下文暫時失敗。學習紀錄已儲存，可以重試本輪回覆。",
-      "incomplete": "本輪回覆尚未完成目前審閱的記錄，請點擊「重試本輪回覆」繼續。學習進度未被跳過。",
+      "incomplete": "這一輪沒有產生回覆，請重試。你的訊息和學習進度都已保留。",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "重新連線至夥伴",
+      "missingOpening": "本環節的開場尚未完成。重新連線後，夥伴會根據已儲存的進度繼續。",
+      "missing": "教學會話已失效。傳送一則訊息即可繼續目前環節，學習進度會保留。"
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -3170,14 +3215,14 @@
       "plan": "Plan and review",
       "code": "Implementation and review",
       "tests": "Tests",
-      "quiz": "Quiz",
+      "quiz": "小測",
       "course": "Course"
     },
     "evidenceKinds": {
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "小測紀錄",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3187,7 +3232,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
-      "startLearning": "開始學習",
+      "startLearning": "開始專案學習",
       "title": "專案總覽",
       "expand": "展開",
       "collapse": "收起",
@@ -3200,7 +3245,7 @@
       "eachStage": "每個階段怎麼走",
       "yourRole": "由你做決策和審閱，AI 協助撰寫計畫和程式碼。",
       "preview": "在作品預覽區使用自己的產品，檢查做出的效果。",
-      "advance": "目前環節達到推進條件後，輸入框上方才會出現紫色操作列；看到它時，點擊即可繼續。",
+      "advance": "什麼時候往下走由你決定：進入下一環節的按鈕出現後，點擊即可繼續。在計畫和編碼環節，點擊就表示接受目前儲存的版本。",
       "startBlocked": {
         "guide": "請先完成或關閉工作台指引，再開始學習。",
         "connecting": "正在連線即時更新，連線後即可開始學習…",
@@ -3235,30 +3280,40 @@
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "理解與審閱計畫",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "小測",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "學習與決策",
+        "planImplementation": "擬定實作計畫",
+        "implementAndTest": "實作與測試",
+        "recapAndQuiz": "回顧與小測"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "聽完開場後，可以隨時點「{{action}}」，也可以繼續提問。",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "看完目前的計畫，沒有問題就點「{{action}}」，點擊即接受這一版；想改就直接告訴助手，或自己編輯。",
+        "code": "看完目前的程式碼，沒有問題就點「{{action}}」，點擊即接受這一版；想改就直接告訴助手，或自己編輯。",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "完成下方小測，閱讀回饋並修改答錯的題目，通過後即可繼續。",
+        "recap": "聽完開場後，可以隨時點「{{action}}」，也可以繼續提問。",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "可以直接填寫決策，也可以隨時向夥伴提問。提交後，再進入計畫。",
+        "planImplementation": "夥伴會依照你的決策擬定計畫。計畫完成後，你可以直接開始實作，也可以先提問或修改計畫。",
+        "implementAndTest": "查看實作並執行測試。你可以繼續提問、修改程式碼，再測試目前版本。",
+        "recapAndQuiz": "回顧本階段的選擇與作品，然後完成小測。"
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "尚無已儲存的小測結果",
       "reflected": "Reflection recorded",
+      "recapDelivered": "導師已送出回顧摘要",
+      "recapDiscussed": "已參與回顧討論",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3266,8 +3321,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "進入下一階段",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "完成專案",
+      "planArtifact": "計畫儲存在左側的 PLAN.md。點「{{action}}」時，接受的就是這裡儲存的版本。",
+      "codeArtifact": "程式碼就是左側的專案檔案。點「{{action}}」時，接受的就是這裡儲存的版本。",
+      "planReference": "你接受的計畫儲存在左側的 PLAN.md，編碼期間唯讀，可以隨時對照。",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3275,10 +3332,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "產生專案計畫",
+        "implementAndTest": "依計畫開始實作",
+        "recapAndQuiz": "進入回顧與小測"
+      },
+      "decisionForm": "填寫決策"
     },
     "activity": {
       "read": "Reading project files",
@@ -3325,8 +3384,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "恢復的檔案與草稿底稿不同。草稿仍保留；請先複製草稿，再重新載入並核對修改。",
-      "copyDraft": "複製保留的草稿",
+      "recoveryConflict": "檔案已更新，草稿仍保留。請先複製草稿，再重新讀取檔案並核對修改。",
+      "copyDraft": "複製草稿",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3349,12 +3408,16 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "儲存中…",
+      "fileIssue": "檔案異常",
+      "readFailed": "檔案讀取失敗",
+      "draftConflict": "草稿衝突",
       "readOnly": "唯讀",
       "saved": "已儲存",
       "saveFailed": "儲存失敗 · 重試",
       "draftRetained": "修改暫存於此瀏覽器",
       "retryRead": "重試讀取"
     },
+    "waitForReply": "等候助理回覆完畢",
     "inputBlocked": {
       "pending": "正在处理操作，请稍候；输入的内容会保留。",
       "busy": "助手正在回覆，可停止回覆後再傳送。",
@@ -3363,8 +3426,12 @@
       "opening": "助手尚未完成本環節開場，請重試開場；輸入的內容會保留。"
     },
     "recoverEnvironment": "恢復學習環境",
+    "resumeOpening": "繼續這個環節的開場講解",
+    "guideFromBeginning": "帶我從頭學",
     "retryOpening": "重試本環節開場",
     "completion": {
+      "quizMilestone": "小測全部答對了（{{score}}/{{total}}）！這個階段的任務完成了。準備好後，我們再進入下一階段。",
+      "quizProject": "小測全部答對了（{{score}}/{{total}}）！恭喜你完成整個專案，到報告裡回顧自己的作品和決策吧。",
       "title": "恭喜你，完成了這個專案！",
       "description": "在學習報告裡，回顧你做過的決策與完成的作品。",
       "openReport": "查看學習報告",
@@ -3390,7 +3457,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "小測作答次數",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3424,13 +3491,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "正在請求程式設計助手修復…",
       "open": "正在打开项目…",
       "prepare": "正在准备环境…",
       "begin": "正在开始本环节…",
       "chat": "正在发送消息…",
       "next": "正在进入下一环节…",
+      "finish": "正在完成專案…",
       "decide": "正在提交决策…",
-      "quiz": "正在提交测验…",
+      "quiz": "正在提交小測…",
       "evaluate": "正在启动测试…",
       "collect": "正在整理结果…",
       "compile": "正在启动编译…",
@@ -3455,7 +3524,7 @@
       "agent": "助手正在处理，完成后即可编辑，避免同时修改文件。",
       "teaching": "当前是教学环节，进入计划或编码环节后才能编辑文件。",
       "discussion": "当前正在讨论决策，进入计划或编码环节后才能编辑文件。",
-      "quiz": "当前是理解检验环节，项目文件只读。",
+      "quiz": "小測期間，專案檔案為唯讀。",
       "recap": "当前是复盘环节，项目文件只读。",
       "assessment": "当前是测试环节，文件只读；记录到测试失败后会开放修复。",
       "stage": "当前环节的项目文件只读。",
@@ -3481,7 +3550,7 @@
     "recoverWorkspace": "恢復專案檔案",
     "checkpointUnavailable": "最新修改未能封存，請重試儲存。若持續閒置，環境可能被釋放，未封存的修改可能遺失。",
     "checkpointSkipped": "封存持續失敗，復原時可能遺失已封存版本之後的修改。",
-    "lastDurableCheckpoint": "本次回收可復原的封存時間：{{time}}。",
+    "lastDurableCheckpoint": "最近可還原的封存：{{time}}",
     "noDurableCheckpoint": "沒有可復原的封存，專案檔案將從初始版本重新開始。",
     "checkpointReasons": {
       "source-limit": "專案超過檔案數量或大小限制。",
@@ -3508,12 +3577,18 @@
     "decisionRationale": "為什麼這樣決定？",
     "decisionRationaleInput": "理由",
     "submitDecision": "提交決策",
+    "taskStatus": {
+      "decisionsDone": "決策已提交",
+      "decisionProgress": "已提交 {{done}}/{{total}} 項決策",
+      "quizDone": "小測已完成",
+      "quizRevise": "訂正小測"
+    },
     "decisionSaved": "回答已儲存",
     "decisionUnsaved": "修改尚未提交",
     "decisionTooLong": "回答和理由各最多 {max} 個字元，合計還需符合編碼後的大小限制。請縮短後再提交。",
     "decisionInvalidText": "回答或理由中含有無法儲存的字元，請替換這些字元後再提交。",
     "application": {
-      "yourChoice": "你的選擇",
+      "yourChoice": "你的方案",
       "updating": "作品更新中…",
       "open": "Open application",
       "restart": "Restart application",
@@ -3550,7 +3625,7 @@
       "tagline": "從一個小專案開始，和 AI 一起動手寫程式。",
       "testsPassed": "行為測試已通過",
       "decisionsLabel": "實作選擇",
-      "quizLabel": "測驗",
+      "quizLabel": "小測",
       "conceptsLabel": "解鎖的知識點",
       "workshop": "Vibe Coding 工作坊",
       "entryLabel": "Vibe Coding 工作坊前置課入口"
@@ -3598,6 +3673,43 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "compactActivity": {
+      "openingFailed": "本環節開場尚未啟動",
+      "retryingSpeech": "正在重試朗讀",
+      "preparing": "準備回覆",
+      "thinking": "思考中",
+      "replying": "回覆中",
+      "processing": "處理任務",
+      "speaking": "講解中",
+      "paused": "講解已暫停",
+      "timeline": "講解進行中",
+      "repairing": "修復中",
+      "failed": "測試未通過",
+      "interrupted": "回覆中斷",
+      "planReady": "計畫已寫好"
+    },
+    "assistant": {
+      "retryingSpeech": "正在重試朗讀",
+      "openLetter": "打開來信",
+      "avatarHint": "點選頭像開啟對話，浮動視窗右上角可停靠。",
+      "open": "開啟與{{name}}的對話",
+      "dock": "停駐至側欄",
+      "float": "切換為浮動視窗",
+      "pause": "暫停講解",
+      "resume": "繼續講解",
+      "narrationFailed": "朗讀中斷",
+      "retryNarration": "重試朗讀",
+      "repairing": "程式助理正在修復",
+      "replying": "{{name}}正在回覆",
+      "planReady": "實作計畫已儲存",
+      "overview": "檢視專案總覽",
+      "preparing": "{{name}}正在準備回覆",
+      "thinking": "{{name}}正在思考",
+      "processing": "{{name}}正在處理任務",
+      "speaking": "{{name}}正在講解",
+      "paused": "講解已暫停",
+      "ask": "提問"
+    },
     "board": {
       "previous": "Previous board",
       "next": "Next board",
@@ -3625,6 +3737,26 @@
     },
     "tour": {
       "done": "開始吧",
+      "compactCompanion": {
+        "title": "夥伴與目前任務",
+        "body": "點頭像開啟對話，右上角可停駐。頭像旁會顯示夥伴狀態。開場回覆結束後，點「填寫決策」可開啟目前任務。可以測試時，可從頭像旁的工具列執行測試。可以進入下一環節時，下一步按鈕會出現在頭像下方的提問列。"
+      },
+      "compactProgress": {
+        "title": "外圈就是進度",
+        "body": "頭像外圈的每段弧線代表一個環節。將指標移到弧線上，可以查看環節名稱。"
+      },
+      "compactControls": {
+        "title": "朗讀與提問",
+        "body": "移到頭像上，或在觸控螢幕上點聲音設定，即可調整音量和語速。講解時，點頭像右下角可暫停，再點可繼續聽。在頭像下方輸入問題。"
+      },
+      "collapseAssistant": {
+        "title": "返回作品",
+        "body": "收起對話後，隨時點選頭像即可返回。"
+      },
+      "overviewAfterGuide": {
+        "title": "先看專案總覽",
+        "body": "結束導覽後，夥伴會顯示專案目標與階段大綱。準備好後，按「開始專案學習」。"
+      },
       "welcome": {
         "title": "歡迎來到你的專案工作臺",
         "body": "這一課你要親手把一個作品做出來。花半分鐘認一下這裡的幾樣東西，之後就交給你和你的夥伴了。"
@@ -3687,12 +3819,12 @@
         "line": "定好了方向，我把它拆成一步一步的計畫給你過目。"
       },
       "coder": {
-        "part": "編碼",
-        "line": "計畫你點頭了我就動手寫，每一處改動都講給你聽。"
+        "part": "實作與測試",
+        "line": "我按你確認的計畫寫程式，再陪你測試、修正。"
       },
       "mentor": {
-        "part": "測試與複盤",
-        "line": "最後我帶你測一測、回頭看，哪些是真的學會了。"
+        "part": "回顧與小測",
+        "line": "我們回顧你的作品，再用幾道題確認你學會了什麼。"
       }
     }
   },

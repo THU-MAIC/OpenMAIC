@@ -1,20 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createInstance } from 'i18next';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
-import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
+import { markStageOpened, startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { continueActionLabel, stageCompletionCopy } from '@/lib/pbl/v3/presentation';
 import { visibleProductLabels } from '@/lib/server/pbl-v3/ui-labels';
 import { teachingProductContext } from '@/lib/server/pbl-v3/product-context';
-import { renderTeachingPrompt, teachingSection } from '@/lib/server/pbl-v3/teaching-prompt';
-import {
-  learnerExpressionRules,
-  planPresentationRules,
-  stageSkill,
-} from '@/lib/server/pbl-v3/skills';
+import { stageSkill } from '@/lib/server/pbl-v3/skills';
 import type { TeachingPromptInput } from '@/lib/server/pbl-v3/teaching-prompt';
-import { reviewResponse } from '@/lib/server/pbl-v3/review-question';
 
 const definition = installedProject({ id: 'greeting-python', version: '1.0.0' }).definition;
 function fixture(index: number): TeachingPromptInput {
@@ -30,7 +24,6 @@ function fixture(index: number): TeachingPromptInput {
     stageKey: `${milestone.id}:${index}`,
     collected: state.collected[milestone.id]!,
     skill: { ...stageSkill(stage), documents: [] },
-    packaged: false,
     communication: { uiLocale: 'zh-CN', responseLanguage: null },
     workspace: {
       state,
@@ -45,6 +38,47 @@ function fixture(index: number): TeachingPromptInput {
 }
 
 describe('learner-facing actions', () => {
+  it('localizes the plan step and names the same quiz in the workbench, report, and share card', () => {
+    const english = JSON.parse(readFileSync('lib/i18n/locales/en-US.json', 'utf8')).pblV3;
+    for (const file of readdirSync('lib/i18n/locales').filter((name) => name.endsWith('.json'))) {
+      const { pblV3: copy } = JSON.parse(readFileSync(`lib/i18n/locales/${file}`, 'utf8'));
+      if (file !== 'en-US.json') {
+        expect(copy.journey.steps.plan).not.toBe(english.journey.steps.plan);
+        expect(copy.journey.steps.planImplementation).not.toBe(
+          english.journey.steps.planImplementation,
+        );
+      }
+      if (file === 'zh-CN.json') expect(copy.journey.steps.planImplementation).toBe('制定实施计划');
+      expect(copy.stageNames.quiz).toBe(copy.journey.steps.quiz);
+      expect(copy.share.quizLabel).toBe(copy.journey.steps.quiz);
+    }
+  });
+
+  it('gives every four-stage learner and role the same localized action for each destination', async () => {
+    const steps = ['learnAndDecide', 'planImplementation', 'implementAndTest', 'recapAndQuiz'];
+    const state = fixture(0).workspace!.state;
+    state.journey = 'four-stage';
+    for (const file of readdirSync('lib/i18n/locales').filter((file) => file.endsWith('.json'))) {
+      const locale = file.slice(0, -5);
+      const strings = JSON.parse(readFileSync(`lib/i18n/locales/${file}`, 'utf8'));
+      const i18n = createInstance();
+      await i18n.init({ lng: locale, resources: { [locale]: { translation: strings } } });
+      const { plan, implementAndTest, recapAndQuiz } = strings.pblV3.journey.advance;
+      for (const [index, next] of steps.slice(1).entries()) {
+        state.position.stageIndex = index;
+        const view = {
+          state,
+          milestones: [{ id: 'first', title: 'First', optional: false, stages: steps }],
+        };
+        const action = continueActionLabel(view, i18n.t);
+        expect(action).toBe(visibleProductLabels(locale, next, false, false, true).continue);
+        expect(action).toBe([plan, implementAndTest, recapAndQuiz][index]);
+        if (locale === 'zh-CN')
+          expect(action).toBe(['生成项目计划', '按计划开始实现', '进入复盘与小测'][index]);
+      }
+    }
+  });
+
   it('uses the same real destination label in Chinese UI hints and live Agent context for every step', async () => {
     const zh = JSON.parse(readFileSync('lib/i18n/locales/zh-CN.json', 'utf8'));
     const i18n = createInstance();
@@ -60,9 +94,10 @@ describe('learner-facing actions', () => {
       '进入理解与审阅计划',
       '进入理解与审阅实现',
       '进入测试与修复',
-      '进入检验理解',
+      '进入小测',
       '进入复盘本阶段',
-      '继续',
+      // The last step of the only milestone ends the project.
+      '完成项目',
     ];
     for (let index = 0; index < expected.length; index++) {
       const input = fixture(index);
@@ -100,20 +135,43 @@ describe('learner-facing actions', () => {
     }
     // Historical completion messages must not claim a button for a different/current stage.
     expect(i18n.t('pblV3.journey.completionHandoff')).toBe('本环节已完成。');
-    expect(teachingProductContext(fixture(0)).current.continueAvailableAfterReply).toBe(false);
-    const completed = fixture(0);
-    completed.collected.teachingCompleted = true;
-    expect(
-      teachingProductContext({ ...completed, completionRecorded: true }).current
-        .continueAvailableAfterReply,
-    ).toBe(true);
+    // The Agent is told the button is showing only once the host has recorded the tutor's opening.
+    const waiting = fixture(0);
+    expect(teachingProductContext({ ...waiting, uiLocale: 'zh-CN' }).current.exit).toMatchObject({
+      label: expected[0],
+      showing: false,
+    });
+    const opened = fixture(0);
+    opened.workspace!.state = markStageOpened(definition, opened.workspace!.state).state;
+    expect(teachingProductContext({ ...opened, uiLocale: 'zh-CN' }).current.exit).toMatchObject({
+      label: expected[0],
+      showing: true,
+    });
   });
 
-  it('keeps the final milestone and older views on the generic action', () => {
+  it('ends the last milestone with the finish action and keeps older views on the generic one', () => {
     const input = fixture(6);
     const t = (key: string) => key;
+    // A view that carries no milestone list cannot tell where the project ends.
     expect(continueActionLabel({ state: input.workspace!.state }, t)).toBe('pblV3.next');
+    expect(
+      continueActionLabel(
+        {
+          state: input.workspace!.state,
+          milestones: [
+            {
+              ...input.milestone,
+              stages: ['teaching', 'dialogue', 'plan', 'code', 'tests', 'quiz', 'recap'],
+            },
+          ],
+        },
+        t,
+      ),
+    ).toBe('pblV3.journey.finishProject');
     expect(visibleProductLabels('unknown').continue).toBe(visibleProductLabels('en-US').continue);
+    expect(visibleProductLabels('unknown', undefined, false, true).continue).toBe(
+      visibleProductLabels('en-US', undefined, false, true).continue,
+    );
   });
 
   it('names the next milestone in the recap action, ready hint, and Agent context', async () => {
@@ -172,77 +230,26 @@ describe('learner-facing actions', () => {
       expect(action).toBe(visibleProductLabels(locale, 'dialogue').continue);
       expect(i18n.t('pblV3.journey.ready', { action })).toContain(action);
       expect(i18n.t('pblV3.journey.ready', { action })).not.toContain('{{action}}');
-    }
-  });
-});
-
-describe('selective task emphasis and readable plans', () => {
-  const question = '**请看看这两处是否符合你的计划；没有想改的就回复认可当前版本。**';
-  const explanation = '两个函数写好了，编译检查也通过了。';
-
-  it.each(['\n\n', '\r\n\r\n', '\n \n'])(
-    'records the final question from one complete response (separator %j)',
-    (separator) => {
-      const complete = `${explanation}${separator}${question}`;
-      expect(reviewResponse(complete)).toEqual({ response: complete, question });
-      expect(reviewResponse(`  ${complete}\n`)).toEqual({ response: complete, question });
-      expect(reviewResponse(question)).toEqual({ response: question, question });
-    },
-  );
-
-  it('does not rewrite, compare or append prose when recording a complete reply', () => {
-    const paraphrase = '**没有其他想改的地方，就告诉我你认可这一版。**';
-    for (const body of [
-      `${explanation}\n\n${paraphrase}`,
-      `> ${question}\n\n引用的是之前的问题。\n\n${paraphrase}`,
-      `\`\`\`text\n${question}\n\`\`\`\n\n${paraphrase}`,
-      `Example:\n\n    ${question}\n\n${paraphrase}`,
-      `Example:\n\n\t${question}\n\n${paraphrase}`,
-      `Example:\n\n    ${question}\n\n${question}`,
-    ])
-      expect(reviewResponse(body)).toEqual({
-        response: body,
-        question: body.endsWith(paraphrase) ? paraphrase : question,
-      });
-    expect(() => reviewResponse(' \n')).toThrow('complete review response');
-  });
-
-  it('applies action formatting to all roles while retaining teaching order, single handoff and control-only assessments', () => {
-    for (let index = 0; index < 7; index++) {
-      const input = fixture(index);
-      const prompt = renderTeachingPrompt(input).systemPrompt;
-      expect(prompt).toContain(learnerExpressionRules);
-      expect(prompt).toContain('need no action paragraph');
-      expect(prompt).toContain('submit one complete reply');
-      if (input.stage.kind === 'check') {
-        expect(prompt).toContain('do not require any chat answer');
-        expect(prompt).not.toContain('task-bar button');
-        expect(prompt).toContain(
-          'Never read_next_skill, request_skill_review or complete_stage here',
-        );
-      }
-      if (index === 0) expect(prompt).toContain('first state what the learner will accomplish');
-    }
-  });
-
-  it('overlays plan readability on packaged Skills without weakening version/decision contracts or affecting other stages', () => {
-    const input = fixture(2);
-    input.packaged = true;
-    input.skill.content = {
-      'SKILL.md': 'Course-specific plan constraints',
-      'A-plan.md': 'Preserve my supplied interfaces.',
-    };
-    input.skill.progression = ['SKILL.md', 'A-plan.md'];
-    const section = teachingSection(input, 'A-plan.md');
-    expect(section.instruction).toBe('Preserve my supplied interfaces.');
-    expect(section.delivery).toContain(planPresentationRules);
-    const prompt = renderTeachingPrompt(input).systemPrompt;
-    expect(prompt).toContain(planPresentationRules);
-    expect(prompt).toContain('已批准的前序章节必须原样保留');
-    expect(prompt).toContain('哈希校验、审阅、当前版本批准或正式测试');
-    for (const index of [0, 1, 3, 4, 5, 6])
-      expect(renderTeachingPrompt(fixture(index)).systemPrompt).not.toContain(
-        planPresentationRules,
+      // The button that ends the project has the same name in the interface and for the Agent.
+      const last = fixture(6);
+      const finish = continueActionLabel(
+        {
+          state: last.workspace!.state,
+          milestones: [
+            {
+              ...last.milestone,
+              stages: ['teaching', 'dialogue', 'plan', 'code', 'tests', 'quiz', 'recap'],
+            },
+          ],
+        },
+        i18n.t,
       );
+      expect(finish).toBe(data.pblV3.journey.finishProject);
+      expect(finish).not.toBe(data.pblV3.next);
+      expect(visibleProductLabels(locale, undefined, false, true).continue).toBe(finish);
+      expect(teachingProductContext({ ...last, uiLocale: locale }).visibleLabels.continue).toBe(
+        finish,
+      );
+    }
   });
 });

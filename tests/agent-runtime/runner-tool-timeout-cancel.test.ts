@@ -403,8 +403,9 @@ describe('runner: unbounded V3 teaching turns', () => {
           JSON.stringify({ marker: 'EPHEMERAL_LIVE_STATE', revision: 7, approved: false }),
         thinkingConfig: () => ({ mode: 'disabled' }),
         allowedToolNames: new Set(),
-        needsTurnReceipt: () => false,
-        isTurnComplete: () => false,
+        replied: () => true,
+        continuation: () => null,
+        settle: async () => {},
       });
       useResponses([[{ type: 'text-delta', text: 'Ready for review.' }, finish('stop')]]);
       await runSession({ running: new Map(), shuttingDown: false }, meta);
@@ -453,8 +454,11 @@ describe('runner: unbounded V3 teaching turns', () => {
         systemPrompt: 'Teaching test',
         thinkingConfig: () => ({ mode: 'enabled', effort: 'low', level: 'low' }),
         allowedToolNames: new Set([TOOL_NAME]),
-        needsTurnReceipt: () => false,
-        isTurnComplete: () => false,
+        replied: () => true,
+        continuation: () => null,
+        settle: async () => {},
+        historyWindow: { stageKey: 'm:0', studentTurns: 1 },
+        liveContext: async () => '',
       });
       useResponses([[toolCallPart(), finish('tool-calls')]]);
       const ctx = { running: new Map(), shuttingDown: false };
@@ -504,8 +508,11 @@ describe('runner: unbounded V3 teaching turns', () => {
         tools: [],
         systemPrompt: 'Teaching test',
         allowedToolNames: new Set(),
-        needsTurnReceipt: () => false,
-        isTurnComplete: () => false,
+        replied: () => true,
+        continuation: () => null,
+        settle: async () => {},
+        historyWindow: { stageKey: 'm:0', studentTurns: 1 },
+        liveContext: async () => '',
         thinkingConfig: () => ({ mode: 'enabled', effort: 'low', level: 'low' }),
       });
       mocks.streamLLM.mockImplementation(() => ({
@@ -557,8 +564,11 @@ describe('runner: unbounded V3 teaching turns', () => {
       tools: [],
       systemPrompt: 'Teaching test',
       allowedToolNames: new Set(),
-      needsTurnReceipt: () => false,
-      isTurnComplete: () => false,
+      replied: () => true,
+      continuation: () => null,
+      settle: async () => {},
+      historyWindow: { stageKey: 'm:0', studentTurns: 1 },
+      liveContext: async () => '',
       thinkingConfig: () => ({ mode: 'enabled', effort: 'low', level: 'low' }),
     });
     useResponses([[{ type: 'text-delta', text: 'Ready.' }, finish('stop')]]);
@@ -619,8 +629,9 @@ describe('runner: unbounded V3 teaching turns', () => {
         allowedToolNames: new Set(),
         historyWindow: { stageKey: 'm:0', studentTurns: 1 },
         liveContext: async () => JSON.stringify({ currentVersion: 1, approved: false }),
-        needsTurnReceipt: () => false,
-        isTurnComplete: () => false,
+        replied: () => true,
+        continuation: () => null,
+        settle: async () => {},
         thinkingConfig: () => ({ mode: 'enabled', effort: 'low', level: 'low' }),
       });
       mocks.streamLLM.mockImplementation((params, source) => {
@@ -689,8 +700,11 @@ describe('runner: unbounded V3 teaching turns', () => {
       systemPrompt: 'Teaching test',
       thinkingConfig: () => ({ mode: 'enabled', effort: 'low', level: 'low' }),
       allowedToolNames: new Set(),
-      needsTurnReceipt: () => false,
-      isTurnComplete: () => false,
+      replied: () => true,
+      continuation: () => null,
+      settle: async () => {},
+      historyWindow: { stageKey: 'm:0', studentTurns: 1 },
+      liveContext: async () => '',
     });
     let started!: () => void;
     const gate = new Promise<void>((r) => {
@@ -740,8 +754,8 @@ describe('runner: unbounded V3 teaching turns', () => {
       endedAt: finalThinking.ts,
     });
   });
-  it('switches from disabled welcome to low after readiness and retains low across tools', async () => {
-    const meta = makeMeta({ id: 'pbl-role-readiness' }),
+  it('reads the thinking setting again for each request and retains it across tools', async () => {
+    const meta = makeMeta({ id: 'pbl-role-thinking-per-request' }),
       session = await makeEntryTree(),
       store = makeStore(meta);
     mocks.openEntryStorage.mockResolvedValue(session.getStorage());
@@ -761,8 +775,11 @@ describe('runner: unbounded V3 teaching turns', () => {
       thinkingConfig: () =>
         ready ? { mode: 'enabled', effort: 'low', level: 'low' } : { mode: 'disabled' },
       allowedToolNames: new Set([TOOL_NAME]),
-      needsTurnReceipt: () => false,
-      isTurnComplete: () => false,
+      replied: () => true,
+      continuation: () => null,
+      settle: async () => {},
+      historyWindow: { stageKey: 'm:0', studentTurns: 1 },
+      liveContext: async () => '',
     });
     useResponses([
       [toolCallPart(), finish('tool-calls')],
@@ -801,8 +818,11 @@ describe('runner: unbounded V3 teaching turns', () => {
       systemPrompt: 'Teaching test',
       thinkingConfig: () => ({ mode: 'enabled', effort: 'low', level: 'low' }),
       allowedToolNames: new Set([TOOL_NAME]),
-      needsTurnReceipt: () => false,
-      isTurnComplete: () => false,
+      replied: () => true,
+      continuation: () => null,
+      settle: async () => {},
+      historyWindow: { stageKey: 'm:0', studentTurns: 1 },
+      liveContext: async () => '',
     });
     useResponses([
       ...Array.from({ length: 125 }, (_, i) => [
@@ -821,8 +841,8 @@ describe('runner: unbounded V3 teaching turns', () => {
   });
 });
 
-it('fails an ended teaching turn after one receipt repair rather than continuing indefinitely', async () => {
-  const meta = makeMeta({ id: 'pbl-role-no-receipt' });
+it('fails an ended teaching turn after one continuation rather than continuing indefinitely', async () => {
+  const meta = makeMeta({ id: 'pbl-role-no-reply' });
   const session = await makeEntryTree();
   const store = makeStore(meta);
   mocks.openEntryStorage.mockResolvedValue(session.getStorage());
@@ -833,8 +853,11 @@ it('fails an ended teaching turn after one receipt repair rather than continuing
     systemPrompt: 'Teaching test',
     thinkingConfig: () => ({ mode: 'enabled', effort: 'low', level: 'low' }),
     allowedToolNames: new Set(),
-    needsTurnReceipt: () => true,
-    isTurnComplete: () => false,
+    // The host never finds a reply it can accept, whatever the model returns.
+    replied: () => false,
+    continuation: () => 'Runtime continuation: reply now.',
+    settle: async () => {},
+    liveContext: async () => '',
     historyWindow: { stageKey: 'm:0', studentTurns: 1 },
   });
   useResponses([
@@ -848,7 +871,7 @@ it('fails an ended teaching turn after one receipt repair rather than continuing
     WORKER_ID,
     expect.objectContaining({
       status: 'failed',
-      error: expect.stringContaining('Teaching turn ended without recording'),
+      error: expect.stringContaining('Teaching turn ended without a reply'),
     }),
   );
 });
@@ -866,8 +889,11 @@ it('persists a request timeout as failed and releases the worker without cancell
     systemPrompt: 'Teaching test',
     thinkingConfig: () => ({ mode: 'disabled' }),
     allowedToolNames: new Set(),
-    needsTurnReceipt: () => true,
-    isTurnComplete: () => false,
+    replied: () => true,
+    continuation: () => null,
+    settle: async () => {},
+    historyWindow: { stageKey: 'm:0', studentTurns: 1 },
+    liveContext: async () => '',
   });
   let started!: () => void;
   const ready = new Promise<void>((resolve) => {
@@ -897,4 +923,231 @@ it('persists a request timeout as failed and releases the worker without cancell
         call[2].type === 'session_end' && call[2].data?.errorCode === 'MODEL_REQUEST_IDLE_TIMEOUT',
     ),
   ).toBe(true);
+});
+
+describe('runner: one teaching continuation per run', () => {
+  const INSTRUCTION = 'Runtime continuation: PLAN.md has not been written yet. Write it now.';
+  const EARLIER_REPLY = 'I will draft the plan with you.';
+  const usage = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  /** A turn whose reply was saved before its worker stopped: the next claim finds it complete. */
+  const repliedTurn: AgentMessage[] = [
+    { role: 'user', content: 'Write the plan', timestamp: 1 },
+    {
+      role: 'assistant',
+      content: [{ type: 'text', text: EARLIER_REPLY }],
+      api: 'openai-completions',
+      provider: 'openai',
+      model: 'driver-model',
+      usage,
+      stopReason: 'stop',
+      timestamp: 2,
+    },
+  ];
+  type Ctx = Parameters<typeof runSession>[0];
+
+  /** A teaching run whose continuation rule is the one under test. */
+  async function teachingRun(
+    id: string,
+    continuation: (messages: AgentMessage[]) => Promise<string | null>,
+    options: { takeover?: boolean; cancelRequested?: () => boolean } = {},
+  ) {
+    const meta = makeMeta({ id, claimReason: options.takeover ? 'orphaned' : 'queued' });
+    const session = await makeEntryTree();
+    const store = makeStore(meta, { cancelRequested: options.cancelRequested });
+    if (options.takeover) for (const message of repliedTurn) await session.appendMessage(message);
+    mocks.openEntryStorage.mockResolvedValue(session.getStorage());
+    mocks.getAgentSessionStore.mockResolvedValue(store);
+    const settle = vi.fn(async (_messages: AgentMessage[]) => {});
+    const historyWindow: Record<string, unknown> = { stageKey: 'm:0', studentTurns: 1 };
+    mocks.teachingRunnerConfig.mockResolvedValue({
+      preloadMessages: () => [],
+      tools: [],
+      systemPrompt: 'Teaching test',
+      thinkingConfig: () => ({ mode: 'disabled' }),
+      allowedToolNames: new Set(),
+      replied: () => true,
+      continuation,
+      settle,
+      historyWindow,
+      liveContext: async () => '',
+    });
+    const ctx: Ctx = { running: new Map(), shuttingDown: false };
+    return { meta, session, store, settle, historyWindow, ctx };
+  }
+  /** Data of the events of one type the run appended to the session log, in order. */
+  const logged = (store: ReturnType<typeof makeStore>, type: string) =>
+    store.appendRunEvent.mock.calls
+      .filter((call) => call[2].type === type)
+      .map((call) => call[2].data);
+  /** Every way the run reported an end to the session store. */
+  const settlements = (store: ReturnType<typeof makeStore>) =>
+    store.finishSession.mock.calls.map((call) => call[2] as Record<string, unknown>);
+  const modelPasses = () =>
+    mocks.streamLLM.mock.calls.filter((call) => call[1] !== 'pbl-context-compaction');
+
+  it.each([
+    ['an instruction', INSTRUCTION, 2],
+    ['nothing', null, 1],
+  ] as const)(
+    'honours a continuation that resolves later to %s',
+    async (_label, answer, passes) => {
+      // The real rule reads the study before it answers, so its answer arrives later.
+      const continuation = vi.fn(async (_messages: AgentMessage[]) => {
+        await new Promise((resolve) => setImmediate(resolve));
+        return answer;
+      });
+      const { meta, store, settle, historyWindow, ctx } = await teachingRun(
+        'pbl-role-async-continuation',
+        continuation,
+      );
+      useResponses([
+        [{ type: 'text-delta', text: EARLIER_REPLY }, finish('stop')],
+        [{ type: 'text-delta', text: 'PLAN.md is written.' }, finish('stop')],
+      ]);
+      await runSession(ctx, meta);
+      expect(modelPasses()).toHaveLength(passes);
+      if (answer) {
+        // The extra pass carries the instruction and the reply already on screen in its tail.
+        expect(historyWindow).toMatchObject({
+          continuationInstruction: INSTRUCTION,
+          deliveredReply: EARLIER_REPLY,
+        });
+        const request = JSON.stringify(modelPasses()[1]![0].messages);
+        expect(request).toContain(INSTRUCTION);
+        expect(JSON.stringify(modelPasses()[0]![0].messages)).not.toContain(INSTRUCTION);
+        // Asked once: the same answer after the extra pass starts no third one.
+        expect(continuation).toHaveBeenCalledOnce();
+      } else {
+        expect(historyWindow.continuationInstruction).toBeUndefined();
+      }
+      expect(settle).toHaveBeenCalledOnce();
+      expect(settlements(store)).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+      expect(settlements(store)[0]).not.toHaveProperty('error');
+    },
+  );
+
+  it('gives a takeover of an already-replied turn that still owes its file exactly one more pass', async () => {
+    // The file never gets written, so the rule would ask again every time it is consulted.
+    const continuation = vi.fn(async (_messages: AgentMessage[]) => INSTRUCTION);
+    const { meta, session, store, settle, ctx } = await teachingRun(
+      'pbl-role-takeover-owed',
+      continuation,
+      { takeover: true },
+    );
+    useResponses([[{ type: 'text-delta', text: 'PLAN.md is written.' }, finish('stop')]]);
+    await runSession(ctx, meta);
+    expect(modelPasses()).toHaveLength(1);
+    // The run did not end on the saved reply: it was asked for the missing work first.
+    expect(continuation.mock.calls[0]![0].map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+    ]);
+    const request = JSON.stringify(modelPasses()[0]![0].messages);
+    expect(request).toContain(INSTRUCTION);
+    expect(request).toContain(EARLIER_REPLY);
+    expect(logged(store, 'session_resumed')).toHaveLength(1);
+    expect(settle).toHaveBeenCalledOnce();
+    expect(settlements(store)).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+    expect(settlements(store)[0]).not.toHaveProperty('error');
+    // Both replies stay in the learner's history; no learner turn was added.
+    const history = (await session.buildContext()).messages;
+    expect(history.map((message) => message.role)).toEqual(['user', 'assistant', 'assistant']);
+  });
+
+  it('settles a takeover without a model pass when nothing is owed by the time it would continue', async () => {
+    // Owed when the takeover looked first; the learner saved the file before the pass began.
+    const continuation = vi
+      .fn(async (_messages: AgentMessage[]): Promise<string | null> => null)
+      .mockResolvedValueOnce(INSTRUCTION);
+    const { meta, store, settle, ctx } = await teachingRun(
+      'pbl-role-takeover-resolved',
+      continuation,
+      { takeover: true },
+    );
+    await runSession(ctx, meta);
+    expect(continuation.mock.calls.length).toBeGreaterThan(1);
+    expect(modelPasses()).toHaveLength(0);
+    // The history ends in the saved reply, which is recorded as it stands.
+    expect(settle).toHaveBeenCalledOnce();
+    expect(settle.mock.calls[0]![0].at(-1)).toMatchObject({
+      role: 'assistant',
+      content: [{ type: 'text', text: EARLIER_REPLY }],
+    });
+    expect(settlements(store)).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+    expect(JSON.stringify([settlements(store), logged(store, 'session_end')])).not.toContain(
+      'Cannot continue',
+    );
+    expect(logged(store, 'session_end')).toMatchObject([{ status: 'succeeded' }]);
+  });
+
+  it.each(['cancel', 'shutdown'] as const)(
+    'ends a takeover without an error when %s arrives while its continuation is being decided',
+    async (outcome) => {
+      vi.useFakeTimers();
+      let cancelRequested = false;
+      let deciding!: () => void;
+      const reached = new Promise<void>((resolve) => {
+        deciding = resolve;
+      });
+      let decide!: () => void;
+      const decided = new Promise<void>((resolve) => {
+        decide = resolve;
+      });
+      const continuation = vi
+        .fn(async (_messages: AgentMessage[]): Promise<string | null> => {
+          deciding();
+          await decided;
+          return INSTRUCTION;
+        })
+        // The first look, before the run starts, finds the file still owed.
+        .mockResolvedValueOnce(INSTRUCTION);
+      const { meta, store, settle, ctx } = await teachingRun(
+        'pbl-role-takeover-stopped',
+        continuation,
+        { takeover: true, cancelRequested: () => cancelRequested },
+      );
+      const run = runSession(ctx, meta);
+      await reached;
+      if (outcome === 'cancel') cancelRequested = true;
+      else {
+        ctx.shuttingDown = true;
+        ctx.running.get(meta.id)!.abort.abort();
+      }
+      // The cancel is picked up by the runner's own check.
+      await vi.advanceTimersByTimeAsync(5_000);
+      decide();
+      await run;
+      expect(continuation).toHaveBeenCalledTimes(2);
+      expect(modelPasses()).toHaveLength(0);
+      expect(settle).not.toHaveBeenCalled();
+      expect(
+        JSON.stringify([
+          settlements(store),
+          logged(store, 'session_end'),
+          logged(store, 'session_interrupted'),
+        ]),
+      ).not.toContain('Cannot continue');
+      if (outcome === 'cancel') {
+        expect(settlements(store)).toEqual([
+          expect.objectContaining({ status: 'cancelled', consumeCancelRequestedAt: 123 }),
+        ]);
+        expect(settlements(store)[0]).not.toHaveProperty('error');
+        expect(logged(store, 'session_end')).toMatchObject([{ status: 'cancelled' }]);
+      } else {
+        // A stopping worker parks the run for the next one.
+        expect(store.finishSession).not.toHaveBeenCalled();
+        expect(logged(store, 'session_end')).toEqual([]);
+        expect(logged(store, 'session_interrupted')).toMatchObject([{ reason: 'runner shutdown' }]);
+        expect(store.releaseLease).toHaveBeenCalledWith(meta.id, WORKER_ID);
+      }
+      expect(ctx.running.size).toBe(0);
+    },
+  );
 });

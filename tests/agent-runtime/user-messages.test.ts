@@ -62,6 +62,32 @@ describe('readAgentMessageLog', () => {
     expect(store.listUserMessages).not.toHaveBeenCalled();
   });
 
+  it('supersedes only the stopped PBL opening when a newer input arrives', async () => {
+    const events: PersistedAgentSessionEvent[] = [
+      {
+        id: 1,
+        ts: 1,
+        attempt: 0,
+        type: 'user_message',
+        data: { text: 'Host opening', pblOpening: true },
+      },
+      { id: 2, ts: 2, attempt: 0, type: 'pbl_opening_paused', data: { inputSeq: 1 } },
+    ];
+    const store = { readEventsAfter: async () => events, listUserMessages: async () => [] };
+    const inputs = async (session: string) =>
+      (await listAgentUserMessages(store, session)).map((x) => x.text);
+    expect(await inputs('pbl-role-1')).toEqual(['Host opening']);
+    events.push({
+      id: 3,
+      ts: 3,
+      attempt: 0,
+      type: 'user_message',
+      data: { text: 'Why use a list?' },
+    });
+    expect(await inputs('pbl-role-1')).toEqual(['Why use a list?']);
+    expect(await inputs('ordinary-session')).toEqual(['Host opening', 'Why use a list?']);
+  });
+
   it('ignores malformed recovery receipts', async () => {
     const data = [
       null,

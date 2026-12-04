@@ -3052,6 +3052,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "Не удалось отобразить схему.",
+    "workspaceStatus": "Состояние рабочей среды",
+    "statusDetails": {
+      "decisionIssue": "Проблема с отправкой решения",
+      "quizIssue": "Не удалось отправить ответы на тест по теме",
+      "messageIssue": "Проблема с отправкой сообщения",
+      "retrySubmission": "Повторить предыдущую отправку",
+      "operationFailed": "Действие не завершено",
+      "environmentUnavailable": "Учебная среда недоступна",
+      "environmentFailedDetail": "Редактор доступен только для чтения. Черновик и прогресс сохранены. Если срок действия среды истёк, система попытается восстановить последнюю контрольную точку.",
+      "checkpointFailed": "Изменения не сохранены в архиве",
+      "checkpointRisk": "При простое среда может быть освобождена. Неархивированные изменения могут быть потеряны.",
+      "retryCheckpoint": "Повторить архивацию",
+      "archiveSkipped": "Архивация пропущена",
+      "workspaceRecovered": "Рабочая область восстановлена",
+      "progressRolledBack": "Прогресс возвращён на предыдущий этап",
+      "liveUpdates": "Обновления в реальном времени",
+      "retryOperation": "Повторить действие",
+      "resendMessage": "Отправить ещё раз"
+    },
+    "attentionNeeded": "Требует внимания",
+    "exit": {
+      "artifactUnchanged": "Работа этого шага ещё не написана. Попросите ассистента закончить её и повторите попытку.",
+      "planChanged": "PLAN.md больше не совпадает с принятым вами планом. Восстановите принятый план, прежде чем переходить к тестам.",
+      "buildRequired": "Текущие файлы ещё не собраны успешно. Соберите их, прежде чем переходить к тестам.",
+      "planEarlierChanged": "Оставьте без изменений уже принятый план в PLAN.md и добавьте после него раздел для этого этапа.",
+      "testsStale": "Файлы изменились после последнего запуска тестов. Запустите тесты для текущих файлов ещё раз, прежде чем продолжить."
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -3071,11 +3099,11 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
+    "submitQuiz": "Отправить ответы",
     "submitting": "Отправка…",
     "submitted": "Отправлено",
     "resubmit": "Отправить изменения",
-    "quizPassed": "Тест пройден: {{score}} из {{total}} ответов верны. Можно продолжить.",
+    "quizPassed": "Тест по теме пройден: {{score}} из {{total}} ответов верны. Можно продолжить.",
     "quizRetry": "Верных ответов: {{score}} из {{total}}. Проверьте ответы и попробуйте снова.",
     "quizCorrect": "Последний ответ: верно",
     "quizIncorrect": "Последний ответ: проверьте ещё раз",
@@ -3087,12 +3115,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "Последний тест: {{result}}",
+      "changed": "Сохранённый код изменился",
+      "versionUnavailable": "Не удалось сверить сохранённый код",
+      "saveFirst": "Сначала сохраните или отмените изменения в файле.",
+      "sameVersion": "Для этой версии уже есть результат проверки. Измените и сохраните код, чтобы снова запустить тесты.",
+      "retest": "Запустить тесты ещё раз",
+      "requestRepair": "Попросить помощника исправить код",
+      "retryRepair": "Повторить исправление",
+      "repairStale": "Запрос на исправление уже обработан или сохранённый код изменился. Проверьте текущее состояние тестов.",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "Помощник по программированию исправляет ошибку",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -3106,13 +3144,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "Можно проверить новую сохранённую версию.",
+        "versionUnavailable": "Эту версию можно будет проверить, когда рабочая среда будет готова.",
+        "repairInterrupted": "Помощник остановился до завершения исправления. Можно повторить попытку или изменить код самостоятельно.",
+        "repairNotQueued": "Помощник ещё не начал исправление. Можно попросить его исправить код или изменить код самостоятельно.",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "Посмотрите, какие проверки не прошли. После исправления запустите тесты ещё раз.",
         "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "Помощник по программированию разбирается с ошибкой в тесте. Пока файлы доступны только для чтения. После ответа помощника вы сможете проверить изменения и снова запустить тесты."
       },
       "compile": "Код не скомпилирован; тесты ещё не запущены.",
       "diagnostics": {
@@ -3142,12 +3185,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "Содержимое, накопленное за этот ход, превышает объём, который модель может обработать за один раз. Отправьте новое короткое сообщение, заново изложив текущий вопрос или нужную помощь. Повтор того же ответа не освободит место. Прогресс и записи сохранены.",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "В этом раунде ответ не был создан. Повторите попытку. Ваше сообщение и прогресс сохранены.",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "Восстановить связь с помощником",
+      "missingOpening": "Вступление к этапу прервалось. Восстановите связь, чтобы продолжить с сохранённого места.",
+      "missing": "Учебная сессия недоступна. Отправьте сообщение, чтобы продолжить этот шаг; ваш прогресс сохранён."
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -3170,14 +3215,14 @@
       "plan": "Plan and review",
       "code": "Implementation and review",
       "tests": "Tests",
-      "quiz": "Quiz",
+      "quiz": "Тест по теме",
       "course": "Course"
     },
     "evidenceKinds": {
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "Попытка пройти тест по теме",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3187,7 +3232,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
-      "startLearning": "Начать обучение",
+      "startLearning": "Начать работу над проектом",
       "title": "Обзор проекта",
       "expand": "Развернуть",
       "collapse": "Свернуть",
@@ -3200,7 +3245,7 @@
       "eachStage": "Порядок каждой стадии",
       "yourRole": "Вы принимаете решения и проверяете; ИИ помогает написать план и код.",
       "preview": "Испытайте приложение в области предпросмотра и проверьте результат.",
-      "advance": "Фиолетовая кнопка над полем ввода появляется только тогда, когда можно перейти дальше. Когда она появится, нажмите её, чтобы продолжить.",
+      "advance": "Вы сами решаете, когда идти дальше: когда появится кнопка перехода к следующему шагу, нажмите её, чтобы продолжить. На шагах плана и кода это нажатие означает, что вы принимаете сохранённую на этот момент версию.",
       "startBlocked": {
         "guide": "Завершите или закройте руководство по рабочей области, чтобы начать обучение.",
         "connecting": "Подключаем обновления в реальном времени перед началом обучения…",
@@ -3235,30 +3280,40 @@
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "Разобраться в плане и проверить его",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "Тест по теме",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "Обучение и выбор",
+        "planImplementation": "Составить план реализации",
+        "implementAndTest": "Реализация и тесты",
+        "recapAndQuiz": "Итоги и тест по теме"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "После вступления можно в любой момент нажать «{{action}}» или продолжить задавать вопросы.",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "Прочитайте текущий план. Если всё в порядке, нажмите «{{action}}» — этим нажатием вы принимаете эту версию. Чтобы что-то изменить, скажите ассистенту или отредактируйте сами.",
+        "code": "Просмотрите текущий код. Если всё в порядке, нажмите «{{action}}» — этим нажатием вы принимаете эту версию. Чтобы что-то изменить, скажите ассистенту или отредактируйте сами.",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "Ответьте на вопросы теста по теме. Прочитайте комментарии и исправьте ошибки, прежде чем продолжить.",
+        "recap": "После вступления можно в любой момент нажать «{{action}}» или продолжить задавать вопросы.",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "Задавайте вопросы или вводите решение. Когда будете готовы, отправьте его и перейдите к плану.",
+        "planImplementation": "Помощник составит план на основе ваших решений. Когда план будет готов, можно сразу перейти к реализации или сначала задать вопросы и внести изменения.",
+        "implementAndTest": "Изучите реализацию и запустите тесты. Задавайте вопросы, меняйте код и проверяйте текущую версию снова.",
+        "recapAndQuiz": "Обсудите свои решения и результат, затем пройдите тест по теме."
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "Результат теста по теме не сохранён",
       "reflected": "Reflection recorded",
+      "recapDelivered": "Наставник прислал итоги этапа",
+      "recapDiscussed": "Вы участвовали в обсуждении итогов",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3266,8 +3321,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "Следующий этап",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "Завершить проект",
+      "planArtifact": "План сохранён в PLAN.md в IDE. Нажимая «{{action}}», вы принимаете версию, сохранённую там на этот момент.",
+      "codeArtifact": "Код — это файлы проекта в IDE. Нажимая «{{action}}», вы принимаете версию, сохранённую там на этот момент.",
+      "planReference": "Принятый вами план сохранён в PLAN.md в IDE. Во время написания кода он доступен только для чтения; к нему можно обращаться в любой момент.",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3275,10 +3332,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "Составить план проекта",
+        "implementAndTest": "Реализовать план",
+        "recapAndQuiz": "Перейти к итогам и тесту по теме"
+      },
+      "decisionForm": "Ваше решение"
     },
     "activity": {
       "read": "Reading project files",
@@ -3325,8 +3384,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "Восстановленный файл отличается от исходной версии черновика. Черновик сохранён. Скопируйте его перед перезагрузкой, чтобы сверить изменения.",
-      "copyDraft": "Копировать сохранённый черновик",
+      "recoveryConflict": "Файл изменился. Черновик сохранён. Скопируйте его, затем заново загрузите файл и сравните изменения.",
+      "copyDraft": "Скопировать черновик",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3349,12 +3408,16 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "Сохранение…",
+      "fileIssue": "Ошибка файла",
+      "readFailed": "Не удалось прочитать файл",
+      "draftConflict": "Конфликт черновика",
       "readOnly": "Read-only",
       "saved": "Сохранено",
       "saveFailed": "Ошибка · Повторить",
       "draftRetained": "Изменения сохранены в этом браузере",
       "retryRead": "Повторить чтение"
     },
+    "waitForReply": "Дождитесь конца ответа",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
@@ -3363,8 +3426,12 @@
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "Продолжить введение в этап",
+    "guideFromBeginning": "Объясни мне с самого начала",
     "retryOpening": "Retry step opening",
     "completion": {
+      "quizMilestone": "Все ответы верны ({{score}}/{{total}})! Работа над этим этапом завершена. Переходи к следующему, когда будешь готов.",
+      "quizProject": "Все ответы верны ({{score}}/{{total}})! Поздравляю с завершением проекта. В отчёте можно посмотреть результат работы и вспомнить свои решения.",
       "title": "Поздравляем с завершением проекта!",
       "description": "В отчёте об обучении можно посмотреть, какие решения вы приняли и что создали.",
       "openReport": "Открыть отчёт об обучении",
@@ -3390,7 +3457,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "Попытки пройти тест по теме",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3424,13 +3491,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "Отправляется запрос на исправление…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "Завершаем проект…",
       "decide": "Submitting decision…",
-      "quiz": "Submitting quiz…",
+      "quiz": "Отправляем ответы на тест по теме…",
       "evaluate": "Starting tests…",
       "collect": "Collecting results…",
       "compile": "Starting build…",
@@ -3455,7 +3524,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "Во время теста по теме файлы проекта доступны только для чтения.",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3481,7 +3550,7 @@
     "recoverWorkspace": "Восстановить файлы проекта",
     "checkpointUnavailable": "Не удалось сохранить последние изменения в архив. Повторите сохранение. При бездействии среда может быть освобождена, а несохранённые изменения — потеряны.",
     "checkpointSkipped": "Архивация постоянно завершается ошибкой. При восстановлении изменения новее сохранённой версии могут быть потеряны.",
-    "lastDurableCheckpoint": "Сохранение, доступное для этого освобождения среды: {{time}}.",
+    "lastDurableCheckpoint": "Последний доступный архив: {{time}}",
     "noDurableCheckpoint": "Архив недоступен; файлы проекта будут восстановлены из исходной версии.",
     "checkpointReasons": {
       "source-limit": "Превышен предел количества или размера файлов.",
@@ -3508,12 +3577,18 @@
     "decisionRationale": "Why did you choose this?",
     "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "Решения отправлены",
+      "decisionProgress": "Отправлено решений: {{done}}/{{total}}",
+      "quizDone": "Тест завершён",
+      "quizRevise": "Исправить ответы"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "Ваш выбор",
+      "yourChoice": "Ваш подход",
       "updating": "Обновление предпросмотра…",
       "open": "Open application",
       "restart": "Restart application",
@@ -3550,7 +3625,7 @@
       "tagline": "Начните с небольшого проекта. Практикуйтесь писать код вместе с ИИ.",
       "testsPassed": "Проверки поведения пройдены",
       "decisionsLabel": "Принятые решения",
-      "quizLabel": "Викторина",
+      "quizLabel": "Тест по теме",
       "conceptsLabel": "Открытые понятия",
       "workshop": "Мастерская Vibe Coding",
       "entryLabel": "Вводный курс мастерской Vibe Coding"
@@ -3598,6 +3673,43 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "compactActivity": {
+      "openingFailed": "Вступление к этапу ещё не началось",
+      "retryingSpeech": "Повторная попытка озвучивания",
+      "preparing": "Готовит ответ",
+      "thinking": "Обдумывает",
+      "replying": "Отвечает",
+      "processing": "Выполняет задачу",
+      "speaking": "Читает вслух",
+      "paused": "Объяснение на паузе",
+      "timeline": "Объяснение идёт",
+      "repairing": "Исправляет",
+      "failed": "Тест не пройден",
+      "interrupted": "Ответ прерван",
+      "planReady": "План готов"
+    },
+    "assistant": {
+      "retryingSpeech": "Повторная попытка озвучивания",
+      "openLetter": "Открыть письмо",
+      "avatarHint": "Нажмите на аватар, чтобы открыть чат. Его можно закрепить кнопкой вверху справа.",
+      "open": "Открыть чат с {{name}}",
+      "dock": "Закрепить на боковой панели",
+      "float": "Открыть в плавающем окне",
+      "pause": "Приостановить объяснение",
+      "resume": "Продолжить объяснение",
+      "narrationFailed": "Озвучивание прервано",
+      "retryNarration": "Повторить озвучивание",
+      "repairing": "Помощник исправляет код",
+      "replying": "{{name}} отвечает",
+      "planReady": "План реализации сохранён",
+      "overview": "Обзор проекта",
+      "preparing": "{{name}} готовит ответ",
+      "thinking": "{{name}} думает",
+      "processing": "{{name}} работает над заданием",
+      "speaking": "{{name}} читает вслух",
+      "paused": "Объяснение приостановлено",
+      "ask": "Спросить"
+    },
     "board": {
       "previous": "Previous board",
       "next": "Next board",
@@ -3625,6 +3737,26 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactCompanion": {
+        "title": "Помощник и задание",
+        "body": "Нажмите на аватар, чтобы открыть чат. Закрепить его можно справа вверху. Рядом с аватаром виден статус. После вступления появятся решения, а когда можно продолжить — кнопка следующего этапа."
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "Каждая дуга вокруг аватара обозначает этап. Наведите указатель на дугу, чтобы увидеть название этапа."
+      },
+      "compactControls": {
+        "title": "Озвучивание и вопросы",
+        "body": "Наведите указатель на аватар, чтобы настроить громкость и скорость. Во время объяснения его можно приостановить и продолжить кнопкой в правом нижнем углу аватара. Вопрос можно ввести под аватаром. На сенсорном экране нажмите кнопку настройки звука."
+      },
+      "collapseAssistant": {
+        "title": "Вернуться к работе",
+        "body": "Сверните чат. Чтобы открыть его снова, нажмите на аватар."
+      },
+      "overviewAfterGuide": {
+        "title": "Обзор проекта",
+        "body": "После знакомства помощник покажет цель и этапы проекта. Начните, когда будете готовы."
+      },
       "welcome": {
         "title": "Welcome to your project workbench",
         "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
@@ -3683,16 +3815,16 @@
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."
       },
       "planner": {
-        "part": "Planning",
+        "part": "Планирование",
         "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
       },
       "coder": {
-        "part": "Coding",
-        "line": "When you approve the plan I write the code, and tell you about every change."
+        "part": "Разработка и тестирование",
+        "line": "Я реализую твой план и помогу протестировать и исправить код."
       },
       "mentor": {
-        "part": "Testing and looking back",
-        "line": "At the end we test it together and look back at what you really learned."
+        "part": "Итоги и тест по теме",
+        "line": "Обсудим твою работу и проверим, чему ты научился, с помощью нескольких вопросов."
       }
     }
   },

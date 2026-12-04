@@ -343,6 +343,22 @@ describe('declared project applications', () => {
         });
     },
   );
+  it.each(['reset', 'environment changed'] as const)(
+    'discards a process-served preview probe after the classroom is %s',
+    async (change) => {
+      await applicationRequest(owner, request());
+      mock.observe.mockImplementationOnce(async () => {
+        mock.row =
+          change === 'reset'
+            ? { ...mock.row, id: 'another study' }
+            : { ...mock.row, environment_id: 'another environment' };
+        return JSON.stringify({ sourceHash: 'new-source', httpStatus: 200 });
+      });
+      const status = applicationRequest(owner, request('status'));
+      if (change === 'reset') await expect(status).rejects.toThrow('not found');
+      else await expect(status).rejects.toMatchObject({ reason: 'PROGRESS_CHANGED' });
+    },
+  );
   it('rejects apparently healthy status when a source writer has not published its revision', async () => {
     mock.project.application!.frontendPath = 'src/web/index.html';
     await applicationRequest(owner, request());

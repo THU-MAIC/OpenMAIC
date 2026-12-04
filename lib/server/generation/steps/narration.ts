@@ -35,6 +35,8 @@ export interface NarrationInput {
   /** The model a deprecated request names; it applies only to a requested provider. */
   requestedModelId?: string;
   speed?: number;
+  /** Retry only connection timeouts before sending a resumable narration chunk. */
+  retryConnectTimeout?: boolean;
   /** The voice's provider options (a VoxCPM voice prompt or registered voice, say). */
   providerOptions?: Record<string, unknown>;
   /** Filled in as the provider and voice resolve, for the caller's failure log. */
@@ -160,6 +162,7 @@ export async function synthesizeNarration(
     // The provider's own options (a VoxCPM backend, say) with the voice's.
     // A run cancels the request when it loses its lease or its course.
     signal: ctx.signal,
+    ...(input.retryConnectTimeout && { retryConnectTimeout: true }),
     providerOptions: adapterOptions(connection, ttsProviderOptions),
   };
 

@@ -5,31 +5,36 @@ materials, authoritative orchestration state, and registered tools. Product help
 uses those same layers; it does not add another teaching step, shared role memory,
 requirements panel, or general-purpose support Agent.
 
+How a turn runs, how a step is left and how the prompt is layered are described in
+[Teaching harness](TEACHING-HARNESS.md). This document covers what a role knows about
+the product, how it helps, and what course content must provide.
+
 ## Where the instructions live
 
 | Responsibility | Source |
 | --- | --- |
 | Shared product facts, role responsibilities and answer boundaries | [product-context.ts](../../server/pbl-v3/product-context.ts) |
-| Prompt assembly, assessment/repair context and per-request live state | [teaching-prompt.ts](../../server/pbl-v3/teaching-prompt.ts) |
-| Project welcome, milestone opening, pacing and assessment rules | [skills.ts](../../server/pbl-v3/skills.ts) |
-| Built-in progressive teaching, plan, code and recap sections | [teaching-sections.ts](../../server/pbl-v3/teaching-sections.ts) |
-| Bound course Skills/documents and source permissions | [project-package.ts](../../server/pbl-v3/project-package.ts) |
-| Tools, observations and atomic teaching receipts | [runner-tools.ts](../../server/pbl-v3/runner-tools.ts) |
-| Review, current-version approval and assistance state | [guided-review.ts](../../server/pbl-v3/guided-review.ts) |
-| Durable assistance input exclusion and response display | [review-question.ts](../../server/pbl-v3/review-question.ts) |
+| Prompt layers, assessment/repair context and per-request live state | [teaching-prompt.ts](../../server/pbl-v3/teaching-prompt.ts) |
+| Platform Skills: how a tutor speaks, how each step runs, whiteboard teaching | [skills/pbl/](../../../skills/pbl), loaded by [base-skills.ts](../../server/pbl-v3/base-skills.ts) |
+| Step guidance for the built-in samples | [skills.ts](../../server/pbl-v3/skills.ts), [teaching-sections.ts](../../server/pbl-v3/teaching-sections.ts) |
+| Bound course guidance/documents and source permissions | [project-package.ts](../../server/pbl-v3/project-package.ts) |
+| Tools, observations, turn completion and the "opening delivered" fact | [runner-tools.ts](../../server/pbl-v3/runner-tools.ts) |
+| Exit checks for the plan and code steps | [stage-exit.ts](../../server/pbl-v3/stage-exit.ts) |
+| Reading replies recorded under the earlier protocol | [review-question.ts](../../server/pbl-v3/review-question.ts) |
 
 `learner-actions.ts`, `edit-access.ts` and `presentation.ts` supply the existing
 transition gates, editing policy, task-drawer availability and disabled workbench
 features to both the learner view and Agent guidance. These projections do not
-grant authority. Host tools still enforce permissions, versions and completion.
+grant authority. The host still enforces permissions, versions and step exits.
 
 The product guide is included once in the system prompt, with localized labels and
 minimal control locations. Before each model request, the runner rereads persisted
 study/evaluation, completion and environment state, enforcing stage/environment and
 worker-lease fences. Only changing facts are appended as live context: task
-contents, available actions and learner chat support, stage editing permissions, pending evaluation,
-recorded environment readiness, registered tools and files actually observed in
-this turn. A file list is marked complete only after a successful list operation, and loses
+contents, available actions and learner chat support, the next-step button's label
+and whether it is showing (`current.exit`), stage editing permissions, pending
+evaluation, recorded environment readiness, registered tools and files actually
+observed in this turn. A file list is marked complete only after a successful list operation, and loses
 that completeness claim if an external study revision changes. File paths and
 contents remain observations from past tools, not a live filesystem or screen feed;
 the Agent must reread before claiming current contents or writing by hash. Changes
@@ -41,40 +46,31 @@ observation, not a fresh provider inspection on every model request.
 
 ## How a turn is handled
 
-- Project welcome stays inside the first teaching step. It introduces the project,
-  first milestone and learning format, then asks readiness once. Background/product
-  questions preserve that readiness question. They do not start formal teaching.
-- Every formal milestone opening describes the outcome before teaching concepts,
-  avoids repeated explanations, and ends with one recorded question.
-- Normal teaching/review uses the existing Skill and current-version evidence
-  protocol. A mixed turn containing an actual review answer plus a help request
-  can answer the help request and use that actual answer through normal review tools.
-- An assistance-only turn in a guided step uses `respond_to_learner`. The same
-  atomic handoff mechanism records its response and ends the turn. It preserves
-  the pending review, section, coverage and approval. Its source input remains in
-  conversation/report history but is excluded from later understanding/approval
-  candidates. Recovery recognizes the committed receipt without generating again.
-  Replies retain their durable learner-input and model-message identities across
-  worker attempts. Synthesized handoff echoes are removed from the live transcript,
-  merged history pages and report evidence without merging different learner turns.
-- Decision discussion and existing Coder repair chat after test failure answer help
-  directly when the host actions include chat. Ordinary test/quiz steps hide the
-  composer and reject chat; they introduce controls without inviting messages.
-  Adding ordinary assessment chat is deferred to a separate platform PR. Decisions,
-  tests and quizzes still require their controls; help does not create another
-  oral review gate or reveal quiz answers.
-- Where chat is supported, project-related conceptual questions can go beyond the current Skill question.
-  Unrelated requests are redirected briefly. Missing/ambiguous UI information calls
-  for an explicit uncertainty statement and necessary clarification, not an invented
-  button, tool result or staff notification.
-
-The model still judges whether a natural-language turn is assistance-only or mixed.
-The host guarantees the consequences of a committed assistance receipt; it does not
-claim to perfectly classify arbitrary learner language. Assistance cannot be
-committed after advancing a section in the same turn. A misclassified mixed input
-is conservatively excluded; the learner must clarify/restate it. Do not silently
-re-credit assistance inputs or weaken current-version approval. Check ambiguous
-mixed messages with real models during course acceptance.
+- Every reply is ordinary text. A question, a request for help and an answer to the
+  tutor's question are handled the same way: the role replies. The host does not
+  classify what the learner wrote, and no message holds or advances a step.
+- The project welcome is part of the first teaching step: `definition.intro.say`
+  reaches the discussion role as the step's introduction. The host keeps no
+  readiness or welcome state; how the role opens the step is written in the
+  `pbl-teach` Skill.
+- When the learner enters a step, the host wakes the role and it opens the step in
+  one turn, as the platform Skill for that step describes. In the plan and code
+  steps the opening has to write the artifact; a host continuation asks for it when
+  the reply came without one.
+- The learner moves on with the next-step button. A role points to it by its exact
+  label while `current.exit.showing` is true, or when
+  `current.exit.appearsWithThisReply` says it appears as the reply lands; otherwise it
+  says what the button is waiting for. Whether the button is offered never depends on what a role says
+  or asks.
+- Learners can ask the coder for help during implementation and testing, and the
+  mentor during recap and quiz. A formal implementation failure wakes the coder.
+  The learner starts each official test and submits each decision or quiz through
+  its control. Earlier studies with separate assessment steps retain their original
+  control-only behavior. Quiz help stays within the public learning material.
+- Where chat is supported, project-related conceptual questions can go beyond the
+  current step guidance. Unrelated requests are redirected briefly. Missing/ambiguous
+  UI information calls for an explicit uncertainty statement and necessary
+  clarification, not an invented button, tool result or staff notification.
 
 ## Requirements, contracts and assertions
 
@@ -86,19 +82,24 @@ introduced with an explanation when it helps the task.
 Evaluation assertions check behavior. Private tests, expected outputs, answer keys
 and rubric preferences remain evaluator/author inputs, not student-editable files
 or a shortcut to a pass. Public examples and ordinary programming assertions may
-be discussed when relevant. A build pass, test pass, understanding, approval,
-autosaved file and project completion are distinct records.
+be discussed when relevant. A build pass, a test pass, an accepted plan or code
+version, an autosaved file and project completion are distinct records.
+Understanding is not a record.
 
-Skill/tool/thinking cards keep their existing expandable presentation. Returned
-Skill sections and reference documents are therefore learner-visible. A document
-being absent from the IDE does not make it secret. Do not place private answers in
-those payloads, or require a tool card as a substitute for a requirements panel.
+Tool and thinking cards keep their existing expandable presentation, so anything a
+tool returns is learner-visible. Course guidance and reference documents are placed
+in the role's prompt, and the role may explain them; a document being absent from
+the IDE does not make it secret. Do not place private answers in guidance,
+documents or tool payloads, or require a tool card as a substitute for a
+requirements panel.
 
 ## UI verification
 
 The Chromium fixture holds the chat POST response while checking immediate local
 feedback. These are actual component screenshots with mocked teaching commands,
-not a live course or a comparison against a historical build.
+not a live course or a comparison against a historical build. The mocked
+conversation in them includes a tool card of the earlier protocol; the send
+feedback they show is current.
 
 | Before sending | Immediately after sending, before HTTP acknowledgement |
 | --- | --- |
@@ -109,10 +110,6 @@ visibly in the composer before another send can replace the pending record. An
 explicit retry of the original command leaves the newer draft in place; a late
 acknowledgement removes only untouched recovered text. Recovery never replays a
 request automatically.
-
-The existing expandable tool card names assistance clearly:
-
-![Expanded Answer your question card](screenshots/assistance-card.png)
 
 ## FS content PR checklist
 
@@ -127,7 +124,7 @@ These are course-specific follow-ups, not requirements to redesign the shared ho
    scenes, sized for learners who may have no programming experience.
    Each project must start from its authored starter snapshot; later projects use
    the preceding projects' correct baseline, regardless of a learner's other
-   attempts. Each internal milestone keeps the supported seven-step sequence.
+   attempts. New studies use the four-stage journey described in TEACHING-HARNESS.md.
    Release order must not become a prerequisite requiring learners to complete
    earlier projects first. Keep project identity and completion records distinct
    for participation tracking; promotion/rewards are outside this teaching change.
@@ -136,17 +133,19 @@ These are course-specific follow-ups, not requirements to redesign the shared ho
    explanations belong in preceding scenes, the opening, or an intentionally
    visible source/document. Agent reference documents are not automatically IDE
    files. Do not invent a contract/assertion drawer or ask learners to edit tests.
-3. **Every bound Skill and reference.** Inspect root Skills, all progressive sections,
+3. **Every bound guidance file and reference.** Inspect entrypoints, all sections,
    role prompts, stage instructions, reference documents and starter comments.
-   Delete stale UI locations, terminal/preview commands, manual setup/checkpoint
-   instructions and duplicate openings/questions. Keep project welcome separate
-   from formal milestone teaching, and credit already demonstrated understanding.
-   Course instructions must not contradict the shared product/assistance policy.
+   Guidance carries content only. Delete tool names, UI locations, terminal/preview
+   commands, manual setup/checkpoint instructions, flow instructions (waiting for
+   a confirmation, moving to the next step) and completion conditions; the rules
+   are in [Writing guidance for a course package](TEACHING-HARNESS.md#writing-guidance-for-a-course-package).
+   Remove duplicate openings/questions. Course instructions must not contradict the
+   platform Skills or the shared product policy.
 4. **Role scope and evidence.** Bind the appropriate material to each stage/role.
    Keep discussion neutral about choices, Planner focused on PLAN.md, Coder on
    permitted source, and Mentor on recorded assessment/reflection evidence. Check
    reading permissions, source roots and cumulative PLAN update modes. Do not
-   bridge private role conversations or substitute readiness/help for approval.
+   bridge private role conversations.
 5. **Assertions and teaching causality.** Derive checks from observable requirements,
    accept legitimate alternative implementations/wording, and ensure relevant
    decisions have real implementation consequences. Test claims such as interrupted
@@ -158,20 +157,23 @@ These are course-specific follow-ups, not requirements to redesign the shared ho
    entrypoints and deterministic fixtures; verify the prepared template actually
    supplies them. Exercise builds, formal tests and repair through the public
    host path. Distinguish learner implementation failures from dependencies,
-   fixtures and provider failures. Do not add guessed platform workarounds to Skills.
+   fixtures and provider failures. Do not add guessed platform workarounds to
+   guidance.
 7. **Materials and package audit.** Keep private evaluation descriptors, expected
-   outputs and answer/rubric files out of source staging, role seeds and expandable
-   Skill/tool payloads. Verify exported/imported packages and role bindings. Check
+   outputs and answer/rubric files out of source staging, role seeds, step guidance
+   and expandable tool payloads. Verify exported/imported packages and role bindings. Check
    the complete authored model input against the selected model's actual capacity
    during real FS integration; do not add arbitrary teaching reply/tool/time limits.
 8. **Acceptance conversations.** Where chat is supported, test all roles for absent controls, hidden
    panes, editing locks, save problems, early report requests, requirement/test
-   mismatch, deep relevant questions, unrelated questions, and mixed review/help.
+   mismatch, deep relevant questions, unrelated questions, and a learner who wants
+   to move on at once.
    Verify ordinary test/quiz steps remain controls-only and reject chat; do not
    author a task requiring learners to send messages there. Run each course from
-   Hero to final report, including test failures, repair,
-   current-version reapproval, re-entry and returning from the report. Confirm
-   help does not restart the lesson or advance learning. Coordinate live provider
+   Hero to final report, including test failures, repair, refused exits (plan not
+   written, plan changed during coding, missing build), re-entry and returning from
+   the report. Confirm that no reply restarts the lesson or advances learning, and
+   that the next-step button alone does. Coordinate live provider
    lifecycle acceptance separately with its owner; this PR changes no reclamation
    policy.
 
@@ -190,15 +192,13 @@ stage openings and later role changes. Interface controls use their actual local
 labels even when the conversation uses another language. Authored questions remain
 course content; private answers are never exposed for translation.
 
-A learner can accept the unchanged plan/code during an earlier review without using
-a required approval keyword. `artifactApproved` carries the model's semantic assessment
-of that actual reply; the host still checks its sequence, pending task, stage and
-artifact fingerprint. Understanding alone, assistance, mixed acceptance/change
-requests and approvals of a different version are insufficient. Earlier acceptance
-is visible in the teaching context so the final section can reuse it.
+A learner accepts a plan or code version with the next-step button. Nothing said in
+chat accepts a version, and the model does not assess acceptance: at the click the
+host reads the saved files, checks them (`assertArtifactExit`) and records exactly
+that version.
 
 Learner prose explains choices and results rather than internal section labels,
-decision IDs, hashes or build revisions. Full Skill, tool and thinking cards remain
+decision IDs, hashes or build revisions. Full tool and thinking cards remain
 expandable. Public option labels/summaries accompany chosen IDs in downstream role
 context, preserving the selected technique as well as its observable output.
 
@@ -213,12 +213,7 @@ Existing references retain their previous authored content and quiz attempts. Co
 package changes likewise require a new package version and a fresh learner copy
 when the author wants a clean acceptance run.
 
-Guided review delivery uses one committed full response: `request_skill_review`
-receives a complete `response` including one closing question in its final paragraph.
-The pending review records that final paragraph for assessment and the complete
-response for crash recovery. The host does not append a separate question. Once its canonical
-receipt commits, presentation replaces any preceding ordinary prose for the same
-session/input with that response; it does not compare paraphrases or alter the
-persisted model record. Expandable thinking and tool parts remain. Legacy receipts,
-failed/uncommitted calls, other inputs and other role sessions keep their content.
-The same identity rule applies after history pages merge.
+A reply is delivered once, as the assistant's own streamed text. Conversations
+recorded under the earlier protocol, where a reply was registered through a tool,
+are still shown once per reply; see
+[History recorded under the earlier protocol](TEACHING-HARNESS.md#history-recorded-under-the-earlier-protocol).

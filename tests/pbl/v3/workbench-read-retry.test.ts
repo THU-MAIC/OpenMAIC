@@ -32,6 +32,7 @@ vi.mock('react-resizable-panels', () => ({
 }));
 vi.mock('@/components/sandbox/project-terminal', () => ({ ProjectTerminal: () => null }));
 import { LearningWorkbenchPanel } from '@/components/scene-renderers/pbl/v3/workbench-panel';
+import { saveEditorDraft } from '@/components/scene-renderers/pbl/v3/use-project-drafts';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 
@@ -56,7 +57,7 @@ afterEach(async () => {
   onDirtyChange.mockClear();
   failRead = false;
 });
-async function fixture() {
+async function fixture({ conflict = false, discussion = false } = {}) {
   vi.useFakeTimers();
   vi.stubGlobal(
     'ResizeObserver',
@@ -74,15 +75,29 @@ async function fixture() {
     ),
   );
   vi.spyOn(window, 'confirm').mockReturnValue(true);
+  const id = `read-retry-panel-${++fixtureSequence}`;
+  if (conflict)
+    saveEditorDraft(id, {
+      path: 'PLAN.md',
+      tabs: ['PLAN.md'],
+      buffers: {
+        'PLAN.md': {
+          saved: 'Previous version',
+          text: 'Retained learner draft',
+          hash: 'b'.repeat(64),
+          environment: 'previous-environment',
+        },
+      },
+    });
   const view = {
-    id: `read-retry-panel-${++fixtureSequence}`,
+    id,
     environmentId: 'environment',
     environment: { ready: true },
     revision: 1,
     files: ['PLAN.md', 'main.py'],
     state: { status: 'running' },
-    stage: { kind: 'check', checker: 'tests' },
-    actions: ['edit'],
+    stage: discussion ? { kind: 'dialogue' } : { kind: 'check', checker: 'tests' },
+    actions: discussion ? [] : ['edit'],
     busy: false,
     evaluation: null,
   } as unknown as LearningView;
@@ -133,6 +148,15 @@ async function blockedDraft() {
 }
 it('offers a draft-preserving read retry without a discard confirmation or an automatic write while blocked', async () => {
   await blockedDraft();
+  const notice = button('pblV3.ide.retryRead').closest('details')!;
+  expect(notice.closest('.pbl-pane-header')).toBeTruthy();
+  expect(notice.open).toBe(false);
+  await act(async () => notice.querySelector('summary')!.click());
+  expect(notice.open).toBe(true);
+  expect(notice.querySelector('.pbl-notice-heading')?.textContent).toContain(
+    'pblV3.ide.readFailed',
+  );
+  expect(notice.textContent).not.toContain('pblV3.ide.readOnly');
   const confirmations = vi.mocked(window.confirm).mock.calls.length;
   await act(async () => button('pblV3.ide.retryRead').click());
   expect(window.confirm).toHaveBeenCalledTimes(confirmations);
@@ -155,6 +179,39 @@ it('offers a draft-preserving read retry without a discard confirmation or an au
   expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   expect(en.pblV3.inputBlocked.unsaved).toContain('unsaved changes');
   expect(en.pblV3.inputBlocked.unsaved).not.toMatch(/saving|once saving/i);
+});
+
+it('explains the draft conflict once and keeps both the draft and a separate copy failure', async () => {
+  await fixture({ conflict: true });
+  const copy = button('pblV3.ide.copyDraft');
+  const notice = copy.closest('details')!;
+  const clipboard = { writeText: vi.fn().mockRejectedValue(new Error('Clipboard is unavailable')) };
+  vi.spyOn(window, 'navigator', 'get').mockReturnValue(
+    Object.assign(Object.create(window.navigator), { clipboard }) as Navigator,
+  );
+  expect(notice.textContent).toContain('pblV3.ide.draftConflict');
+  expect(notice.querySelectorAll('.pbl-notice-row')).toHaveLength(1);
+  expect(notice.textContent).not.toContain('pblV3.editAccess.stale');
+  expect(document.getElementById(copy.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'pblV3.ide.recoveryConflict',
+  );
+  await act(async () => copy.click());
+  expect(clipboard.writeText).toHaveBeenCalledWith('Retained learner draft');
+  expect(notice.querySelectorAll('.pbl-notice-row')).toHaveLength(2);
+  expect(notice.textContent).toContain('Clipboard is unavailable');
+  expect(button('pblV3.ide.copyDraft').disabled).toBe(false);
+  expect(host.querySelector('textarea')!.value).toBe('Retained learner draft');
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it('keeps an independent stage restriction alongside the conflict', async () => {
+  await fixture({ conflict: true, discussion: true });
+  const notice = button('pblV3.ide.copyDraft').closest('details')!;
+  expect(notice.querySelectorAll('.pbl-notice-row')).toHaveLength(2);
+  expect(notice.textContent).toContain('pblV3.ide.recoveryConflict');
+  expect(notice.textContent).toContain('pblV3.editAccess.discussion');
+  expect(notice.textContent).not.toContain('pblV3.editAccess.stale');
+  expect(host.querySelector('textarea')!.readOnly).toBe(true);
 });
 it('shows saving for a healthy dirty file during the debounce while another file retains a blocked draft', async () => {
   await blockedDraft();

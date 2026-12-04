@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { act, createElement, StrictMode, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProjectCompletionDialog } from '@/components/scene-renderers/pbl/v3/project-completion-dialog';
+import { QuizForm } from '@/components/scene-renderers/pbl/v3/quiz-form';
 import { useProjectCompletion } from '@/components/scene-renderers/pbl/v3/use-project-completion';
+
+vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 type View = Parameters<typeof useProjectCompletion>[0];
@@ -70,4 +74,70 @@ describe('project completion invitation', () => {
     await act(previousDismiss);
     expect(invitation.open).toBe(true);
   });
+});
+
+it('shows the mentor’s delivered score directly in the report invitation', async () => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const open = vi.fn();
+  try {
+    await act(() =>
+      root.render(
+        createElement(ProjectCompletionDialog, {
+          root: { current: container },
+          getReportTarget: () => null,
+          mentorClosing: 'All 3/3 correct. Congratulations on finishing your project!',
+          onDismiss: vi.fn(),
+          onOpenReport: open,
+        }),
+      ),
+    );
+    const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('pblV3.personas.mentor');
+    expect(dialog.textContent).toContain('All 3/3 correct');
+    const report = [...dialog.querySelectorAll('button')].find(
+      (b) => b.textContent === 'pblV3.completion.openReport',
+    )!;
+    await act(() => report.click());
+    expect(open).toHaveBeenCalledOnce();
+  } finally {
+    await act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it('preserves checked answers and feedback on a passed quiz while the learner chooses when to continue', async () => {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(() =>
+      root.render(
+        createElement(QuizForm, {
+          questions: [
+            {
+              q: 'Which type contains this list?',
+              options: ['list', 'str'],
+              feedback: { passed: true, selectedAnswer: 0, explanation: 'It is a list.' },
+            },
+          ],
+          answers: [0],
+          quiz: { passed: true, score: 1, total: 1 },
+          canSubmit: false,
+          disabled: false,
+          unchanged: true,
+          submitting: false,
+          onAnswer: vi.fn(),
+          onSubmit: vi.fn(),
+        }),
+      ),
+    );
+    const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type=radio]'));
+    expect(radios.map((r) => r.checked)).toEqual([true, false]);
+    expect(radios.every((r) => r.disabled)).toBe(true);
+    expect(container.textContent).toContain('It is a list.');
+    expect(container.querySelector('button')).toBeNull();
+  } finally {
+    await act(() => root.unmount());
+  }
 });

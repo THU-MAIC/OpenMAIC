@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
 import { DEFAULT_USER_AVATAR } from '@/components/roundtable/constants';
@@ -11,7 +11,7 @@ import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { BubbleTools } from './tool-activity';
 
 /** One piece of what is said: a step of the reply being told, or a line of the role's own. */
-type Speech = { id: string; text: string };
+type Speech = { id: string; text: string; content?: ReactNode };
 
 /**
  * True for a moment after `value` appears. What the learner sent stays just long enough to be
@@ -30,16 +30,19 @@ function useHeld(value: string | undefined, ms: number) {
 function Segment({
   role,
   speech,
+  delivered,
   tools,
   working,
   paused,
   audio,
   onPause,
   onOpen,
+  onDock,
   onCollapse,
 }: {
   role: AgentRole;
   speech?: Speech;
+  delivered?: { id: string; content: ReactNode };
   tools: readonly ToolPart[];
   /** The reply is still being produced or told. */
   working: boolean;
@@ -47,12 +50,15 @@ function Segment({
   audio: AudioIndicatorState;
   onPause?: () => void;
   onOpen: () => void;
+  onDock?: () => void;
   onCollapse: () => void;
 }) {
   const { t } = useI18n();
   const calls = tools.filter((tool) => !tool.recovered);
   return (
     <PresentationBubbleCard
+      key={delivered?.id ?? 'narration'}
+      content={delivered?.content ?? speech?.content}
       bubble={{
         key: speech?.id ?? 'pending',
         role: 'teacher',
@@ -64,15 +70,16 @@ function Segment({
         text: speech?.text ?? '',
         // No words yet while the role is at work: the bubble says so instead of standing
         // empty. A reply that is over is never shown as waiting.
-        isLoading: !speech?.text && working,
+        isLoading: !delivered && !speech?.text && working,
         isTopicPending: false,
-        follow: true,
+        follow: !delivered,
       }}
       audioIndicatorState={audio}
       isPaused={paused}
       buttonState={onPause ? (paused ? 'play' : 'none') : 'none'}
       onClick={onPause}
       onExpand={onOpen}
+      onDock={onDock}
       onCollapse={onCollapse}
       footer={
         calls.length > 0 ? (
@@ -100,6 +107,7 @@ function Segment({
 export function NarrationBubble({
   role,
   speech,
+  delivered,
   learner,
   tools,
   playing,
@@ -108,10 +116,12 @@ export function NarrationBubble({
   audio,
   onPause,
   onOpen,
+  onDock,
   onCollapse,
 }: {
   role: AgentRole;
   speech?: Speech;
+  delivered?: { id: string; content: ReactNode };
   /** What the learner just sent, held until the role's reply has its first words. */
   learner?: string;
   tools: readonly ToolPart[];
@@ -123,12 +133,14 @@ export function NarrationBubble({
   onPause?: () => void;
   /** Open the whole conversation. */
   onOpen: () => void;
+  /** Put the conversation into the workbench, beside the work, instead of over it. */
+  onDock?: () => void;
   /** Put the bubble away. */
   onCollapse: () => void;
 }) {
   const holding = useHeld(learner, 1600);
   const mine = !!learner && holding;
-  if (!learner && !speech?.text && !tools.length && !playing && !waiting) return null;
+  if (!delivered && !learner && !speech?.text && !tools.length && !playing && !waiting) return null;
   // The classroom's own bubble transition: one leaves, then the next comes in from the side
   // it speaks from. The role's bubble stays put from one piece of text to the next, so within
   // a reply only its words change.
@@ -178,12 +190,14 @@ export function NarrationBubble({
               // Until the reply to what was just sent has words, the role is at work: its tool
               // calls show as they are made.
               speech={learner ? undefined : speech}
+              delivered={learner ? undefined : delivered}
               tools={tools}
               working={playing || waiting || !!learner}
               paused={paused}
               audio={playing ? (waiting && audio === 'idle' ? 'generating' : audio) : 'idle'}
               onPause={playing ? onPause : undefined}
               onOpen={onOpen}
+              onDock={onDock}
               onCollapse={onCollapse}
             />
           </motion.div>

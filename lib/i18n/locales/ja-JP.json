@@ -3052,6 +3052,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "図を表示できませんでした。",
+    "workspaceStatus": "ワークスペースの状態",
+    "statusDetails": {
+      "decisionIssue": "方針の提出時に問題が発生しました",
+      "quizIssue": "クイズの回答を提出できませんでした",
+      "messageIssue": "メッセージの送信時に問題が発生しました",
+      "retrySubmission": "前回の送信を再試行",
+      "operationFailed": "操作が完了しませんでした",
+      "environmentUnavailable": "学習環境を利用できません",
+      "environmentFailedDetail": "エディターは読み取り専用です。下書きと学習の進捗は保持されます。環境の有効期限が切れている場合は、直近の保存時点からの復元を試みます。",
+      "checkpointFailed": "最新の変更は未保存です",
+      "checkpointRisk": "環境を使用しない状態が続くと解放され、未保存の変更が失われることがあります。",
+      "retryCheckpoint": "再度保存",
+      "archiveSkipped": "保存をスキップしました",
+      "workspaceRecovered": "作業環境を復元しました",
+      "progressRolledBack": "学習の進捗を前の段階に戻しました",
+      "liveUpdates": "リアルタイム更新",
+      "retryOperation": "操作を再試行",
+      "resendMessage": "メッセージを再送"
+    },
+    "attentionNeeded": "要確認",
+    "exit": {
+      "artifactUnchanged": "このステップの成果物がまだ書かれていません。アシスタントに仕上げてもらってから、もう一度お試しください。",
+      "planChanged": "PLAN.md が承認済みの計画と一致しません。承認した内容に戻してからテストに進んでください。",
+      "buildRequired": "現在のファイルはまだビルドに成功していません。ビルドを通してからテストに進んでください。",
+      "planEarlierChanged": "PLAN.md の承認済みの計画はそのまま残し、このマイルストーンの計画をその後ろに追加してください。",
+      "testsStale": "前回のテストの後にファイルが変更されています。現在のファイルでもう一度テストを実行してから進んでください。"
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -3071,7 +3099,7 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
+    "submitQuiz": "回答を提出",
     "submitting": "送信中…",
     "submitted": "送信済み",
     "resubmit": "変更を送信",
@@ -3087,12 +3115,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "前回のテスト：{{result}}",
+      "changed": "保存済みのコードが変更されています",
+      "versionUnavailable": "保存済みのコードを確認できません",
+      "saveFirst": "ファイルの変更を保存するか、破棄してください。",
+      "sameVersion": "このバージョンには正式なテスト結果があります。コードを変更して保存すると再テストできます。",
+      "retest": "再テスト",
+      "requestRepair": "コーディングアシスタントに修正を依頼",
+      "retryRepair": "修正を再試行",
+      "repairStale": "この修正は処理済みか、保存済みのコードが変更されています。現在のテスト状況を確認してください。",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "コーディングアシスタントが修正中",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -3106,13 +3144,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "保存したバージョンを再テストできます。",
+        "versionUnavailable": "ワークスペースの準備ができると、このバージョンを確認できます。",
+        "repairInterrupted": "アシスタントによる修正が途中で停止しました。修正を再試行するか、自分でコードを編集できます。",
+        "repairNotQueued": "アシスタントはまだ修正を開始していません。修正を依頼するか、自分でコードを編集できます。",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "失敗したチェックを確認してください。修正後にテストを再実行してください。",
         "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "コーディングアシスタントがテストの失敗に対応しています。ファイルは一時的に読み取り専用です。返信後に変更内容を確認し、テストを再実行できます。"
       },
       "compile": "コンパイルに失敗したため、テストは未実行です",
       "diagnostics": {
@@ -3142,12 +3185,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "このターンで蓄積した内容が、モデルが今回処理できる範囲を超えました。現在の質問や必要な支援を、短い新しいメッセージで改めて伝えてください。同じ応答を再試行しても空きは増えません。進捗と記録は保存されています。",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "今回は返信が生成されませんでした。もう一度お試しください。送信したメッセージと学習の進捗は保存されています。",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "パートナーに再接続",
+      "missingOpening": "このステップの導入が中断されました。再接続すると、保存した内容から続けられます。",
+      "missing": "学習セッションが無効になりました。メッセージを送信すると現在のステップを続けられます。学習の進捗は保持されます。"
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -3170,14 +3215,14 @@
       "plan": "Plan and review",
       "code": "Implementation and review",
       "tests": "Tests",
-      "quiz": "Quiz",
+      "quiz": "クイズ",
       "course": "Course"
     },
     "evidenceKinds": {
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "クイズの回答記録",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3187,7 +3232,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
-      "startLearning": "学習を始める",
+      "startLearning": "プロジェクト学習を始める",
       "title": "プロジェクト概要",
       "expand": "開く",
       "collapse": "折りたたむ",
@@ -3200,7 +3245,7 @@
       "eachStage": "各段階の進め方",
       "yourRole": "判断とレビューはあなたが行い、計画とコードの作成は AI が支援します。",
       "preview": "プレビューでアプリを使い、作成した機能を確かめましょう。",
-      "advance": "現在のステップを進められる状態になると、入力欄の上に紫色のボタンが表示されます。表示されたらクリックして進みましょう。",
+      "advance": "先へ進むタイミングはあなたが決めます。次のステップへ進むボタンが表示されたら、クリックして進みましょう。計画とコーディングのステップでは、クリックした時点で保存されている版を承認したことになります。",
       "startBlocked": {
         "guide": "学習を始めるには、ワークスペースガイドを完了するか閉じてください。",
         "connecting": "学習を始められるよう、リアルタイム更新に接続しています…",
@@ -3235,30 +3280,40 @@
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "計画を理解して確認する",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "クイズ",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "学習と意思決定",
+        "planImplementation": "実装計画を立てる",
+        "implementAndTest": "実装とテスト",
+        "recapAndQuiz": "振り返りとクイズ"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "導入の説明を聞き終えたら、いつでも「{{action}}」を押して進めます。続けて質問することもできます。",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "現在の計画を読み、問題がなければ「{{action}}」を押してください。押した時点の版を承認したことになります。直したいときは、アシスタントに伝えるか、自分で編集してください。",
+        "code": "現在のコードを確認し、問題がなければ「{{action}}」を押してください。押した時点の版を承認したことになります。直したいときは、アシスタントに伝えるか、自分で編集してください。",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "下のクイズに答えましょう。次に進む前に、フィードバックを読んで間違えた問題にもう一度答えてください。",
+        "recap": "導入の説明を聞き終えたら、いつでも「{{action}}」を押して進めます。続けて質問することもできます。",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "わからないところを質問するか、決めた内容を入力してください。送信後に計画へ進めます。",
+        "planImplementation": "あなたが決めた内容をもとに、アシスタントが実装計画を作ります。計画ができたら、そのまま実装に進めます。先に質問したり、計画を修正したりすることもできます。",
+        "implementAndTest": "実装を確認してテストを実行します。質問したり、コードを修正して現在の版を再テストしたりできます。",
+        "recapAndQuiz": "選択した内容と成果を振り返ってから、クイズに答えましょう。"
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "保存されたクイズの結果はありません",
       "reflected": "Reflection recorded",
+      "recapDelivered": "メンターが振り返りのまとめを送りました",
+      "recapDiscussed": "振り返りの話し合いに参加しました",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3266,8 +3321,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "次のステージへ",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "プロジェクトを完了",
+      "planArtifact": "計画は IDE の PLAN.md に保存されています。「{{action}}」を押すと、その時点で保存されている版が承認されます。",
+      "codeArtifact": "コードは IDE のプロジェクトファイルです。「{{action}}」を押すと、その時点で保存されている版が承認されます。",
+      "planReference": "承認した計画は IDE の PLAN.md に保存されています。コーディング中は読み取り専用で、いつでも参照できます。",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3275,10 +3332,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "プロジェクト計画を作成",
+        "implementAndTest": "計画に沿って実装する",
+        "recapAndQuiz": "振り返りとクイズへ"
+      },
+      "decisionForm": "決定を入力"
     },
     "activity": {
       "read": "Reading project files",
@@ -3325,8 +3384,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "復元されたファイルは下書きの元の内容と異なります。下書きは保持されています。再読み込み前にコピーして変更を確認してください。",
-      "copyDraft": "保持された下書きをコピー",
+      "recoveryConflict": "ファイルが更新されました。下書きは保持されています。下書きをコピーしてからファイルを再読み込みし、変更点を確認してください。",
+      "copyDraft": "下書きをコピー",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3349,12 +3408,16 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "保存中…",
+      "fileIssue": "ファイルエラー",
+      "readFailed": "ファイルを読み込めません",
+      "draftConflict": "下書きの競合",
       "readOnly": "Read-only",
       "saved": "保存済み",
       "saveFailed": "保存失敗 · 再試行",
       "draftRetained": "変更をこのブラウザに保持",
       "retryRead": "読み取りを再試行"
     },
+    "waitForReply": "返信が終わるまでお待ちください",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
@@ -3363,8 +3426,12 @@
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "このステップの導入説明を再開",
+    "guideFromBeginning": "基礎から教えて",
     "retryOpening": "Retry step opening",
     "completion": {
+      "quizMilestone": "全問正解です（{{score}}/{{total}}）！ この段階の課題はすべて終わりました。準備ができたら次に進みましょう。",
+      "quizProject": "全問正解です（{{score}}/{{total}}）！ プロジェクトの完成、おめでとうございます。レポートで作品や自分の選択を振り返りましょう。",
       "title": "おめでとうございます！プロジェクトが完了しました。",
       "description": "学習レポートで、自分が選んだことや完成した作品を振り返れます。",
       "openReport": "学習レポートを見る",
@@ -3390,7 +3457,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "クイズの回答回数",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3424,13 +3491,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "コーディングアシスタントに修正を依頼中…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "プロジェクトを完了しています…",
       "decide": "Submitting decision…",
-      "quiz": "Submitting quiz…",
+      "quiz": "クイズの回答を送信中…",
       "evaluate": "Starting tests…",
       "collect": "Collecting results…",
       "compile": "Starting build…",
@@ -3455,7 +3524,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "クイズ中はプロジェクトファイルを編集できません。",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3481,7 +3550,7 @@
     "recoverWorkspace": "プロジェクトファイルを復元",
     "checkpointUnavailable": "最新の変更を保存できませんでした。再試行してください。操作がない状態が続くと環境が解放され、未保存の変更が失われる場合があります。",
     "checkpointSkipped": "アーカイブに繰り返し失敗しました。復元時に保存済みの版より新しい変更が失われる場合があります。",
-    "lastDurableCheckpoint": "今回の解放で復元できる保存日時：{{time}}。",
+    "lastDurableCheckpoint": "復元できる最新の保存時点：{{time}}",
     "noDurableCheckpoint": "復元できるアーカイブがないため、プロジェクトファイルは初期版から再開します。",
     "checkpointReasons": {
       "source-limit": "ファイル数またはサイズの上限を超えています。",
@@ -3508,12 +3577,18 @@
     "decisionRationale": "Why did you choose this?",
     "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "決定を提出済み",
+      "decisionProgress": "決定を {{done}}/{{total}} 件提出済み",
+      "quizDone": "小テスト完了",
+      "quizRevise": "小テストを見直す"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "あなたの選択",
+      "yourChoice": "あなたの方針",
       "updating": "プレビューを更新中…",
       "open": "Open application",
       "restart": "Restart application",
@@ -3598,6 +3673,43 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "compactActivity": {
+      "openingFailed": "この段階の導入はまだ始まっていません",
+      "retryingSpeech": "読み上げを再試行中",
+      "preparing": "返信を準備中",
+      "thinking": "思考中",
+      "replying": "返信中",
+      "processing": "タスクを処理中",
+      "speaking": "読み上げ中",
+      "paused": "解説を一時停止中",
+      "timeline": "解説中",
+      "repairing": "修復中",
+      "failed": "テスト失敗",
+      "interrupted": "返信が中断されました",
+      "planReady": "計画が完成"
+    },
+    "assistant": {
+      "retryingSpeech": "読み上げを再試行中",
+      "openLetter": "手紙を開く",
+      "avatarHint": "アバターを選ぶと会話が開きます。右上のボタンでサイドバーに固定できます。",
+      "open": "{{name}}との会話を開く",
+      "dock": "サイドバーに固定",
+      "float": "フローティング表示",
+      "pause": "解説を一時停止",
+      "resume": "解説を再開",
+      "narrationFailed": "読み上げが中断されました",
+      "retryNarration": "読み上げを再試行",
+      "repairing": "コーディングアシスタントが修正中",
+      "replying": "{{name}}が返信中",
+      "planReady": "実装計画を保存しました",
+      "overview": "プロジェクトの概要を表示",
+      "preparing": "{{name}}が返信を準備中",
+      "thinking": "{{name}}が考え中",
+      "processing": "{{name}}がタスクを処理中",
+      "speaking": "{{name}}が読み上げ中",
+      "paused": "解説を一時停止中",
+      "ask": "質問"
+    },
     "board": {
       "previous": "Previous board",
       "next": "Next board",
@@ -3625,6 +3737,26 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactCompanion": {
+        "title": "パートナーと現在のタスク",
+        "body": "アバターを押すと会話が開き、右上から固定できます。横にはパートナーの状態が表示されます。最初の返信が終わると決定を入力でき、準備が整うと次へ進むボタンが現れます。"
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "アバターを囲む円弧は、それぞれのステップを表します。円弧にポインターを合わせると、ステップ名を確認できます。"
+      },
+      "compactControls": {
+        "title": "読み上げと質問",
+        "body": "アバターにポインターを合わせると音量と速度を調整できます。解説中は、アバター右下のボタンで一時停止や再開ができます。質問はアバターの下に入力します。タッチ操作では音声設定を押します。"
+      },
+      "collapseAssistant": {
+        "title": "作品に戻る",
+        "body": "会話を折りたたみます。アバターを押せばいつでも戻れます。"
+      },
+      "overviewAfterGuide": {
+        "title": "プロジェクト概要を見る",
+        "body": "ガイドが終わると、パートナーが目標と各段階を紹介します。準備ができたら始めましょう。"
+      },
       "welcome": {
         "title": "Welcome to your project workbench",
         "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
@@ -3683,16 +3815,16 @@
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."
       },
       "planner": {
-        "part": "Planning",
+        "part": "計画",
         "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
       },
       "coder": {
-        "part": "Coding",
-        "line": "When you approve the plan I write the code, and tell you about every change."
+        "part": "実装とテスト",
+        "line": "決めた計画に沿ってコードを書き、テストと修正を手伝います。"
       },
       "mentor": {
-        "part": "Testing and looking back",
-        "line": "At the end we test it together and look back at what you really learned."
+        "part": "振り返りとクイズ",
+        "line": "作品を振り返り、短いクイズで学んだことを確かめましょう。"
       }
     }
   },

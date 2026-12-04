@@ -4,6 +4,34 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { continueActionLabel } from '@/lib/pbl/v3/presentation';
 
+export function displayedTestResult(view: LearningView) {
+  if (view.testedVersion === 'unavailable') return view.lastTestResult;
+  if (view.testedVersion === 'changed') return null;
+  return view.state.collected[view.state.position.milestoneId ?? '']?.tests;
+}
+
+export function recordedTestVerdict(
+  result: NonNullable<LearningView['lastTestResult']>,
+  t: ReturnType<typeof useI18n>['t'],
+  version: LearningView['testedVersion'],
+) {
+  const compileFailed = result.status === 'failed' && result.failureKind === 'compile';
+  const title = t(`pblV3.testResult.${compileFailed ? 'compile' : result.status}`);
+  const checks = result.publicDiagnostics?.caseResults;
+  const count =
+    result.status !== 'error' && !compileFailed && checks?.length
+      ? t('pblV3.testResult.count', {
+          passed: checks.filter((check) => check.passed).length,
+          total: checks.length,
+        })
+      : '';
+  const tone =
+    result.status === 'passed' ? 'success' : result.status === 'failed' ? 'danger' : 'neutral';
+  const lastRun = (text: string) =>
+    version === 'unavailable' ? t('pblV3.testResult.lastRun', { result: text }) : text;
+  return { title: lastRun(title), count, compact: lastRun(count || title), tone } as const;
+}
+
 /** OpenPBL's verdict + public diagnostics card, adapted to the host's tokens and i18n. */
 export function TestEvaluation({
   view,
@@ -23,7 +51,7 @@ export function TestEvaluation({
   beside?: boolean;
 }) {
   const { t } = useI18n();
-  const result = view.state.collected[view.state.position.milestoneId ?? '']?.tests;
+  const result = displayedTestResult(view);
   // A newer pending run always takes precedence over an earlier saved pass.
   const phase =
     pendingAction === 'evaluate'
@@ -36,7 +64,14 @@ export function TestEvaluation({
             : ['starting', 'running'].includes(view.evaluation.state)
               ? 'running'
               : 'collecting'
-          : (result?.status ?? 'idle');
+          : (result?.status ??
+            (view.repairingTest
+              ? 'repairing'
+              : view.testedVersion === 'changed'
+                ? 'changed'
+                : view.testedVersion === 'unavailable'
+                  ? 'versionUnavailable'
+                  : 'idle'));
   const active = phase === 'running' || phase === 'collecting';
   const Icon = active
     ? LoaderCircle
@@ -48,23 +83,28 @@ export function TestEvaluation({
   const color =
     phase === 'passed'
       ? 'text-emerald-700 dark:text-emerald-300'
-      : ['failed', 'error', 'unavailable'].includes(phase)
-        ? 'text-amber-700 dark:text-amber-300'
-        : 'text-muted-foreground';
+      : phase === 'failed'
+        ? 'text-red-700 dark:text-red-300'
+        : ['error', 'unavailable'].includes(phase)
+          ? 'text-amber-700 dark:text-amber-300'
+          : 'text-muted-foreground';
   const checks = !active && !view.evaluation ? result?.publicDiagnostics?.caseResults : undefined;
-  const compileFailed = phase === 'failed' && result?.failureKind === 'compile';
+  const verdict =
+    result && !active && !view.evaluation
+      ? recordedTestVerdict(result, t, view.testedVersion)
+      : undefined;
   const building = view.evaluation?.purpose === 'compile';
-  const title = building
-    ? t('pblV3.build')
-    : t(`pblV3.testResult.${compileFailed ? 'compile' : phase}`);
+  const hint =
+    result && view.testedVersion === 'unavailable' && !active && !view.evaluation
+      ? 'versionUnavailable'
+      : phase === 'failed' && view.repairingTest
+        ? 'repairing'
+        : phase === 'failed' && view.repairAction?.type === 'retry'
+          ? 'repairInterrupted'
+          : phase;
+  const title = building ? t('pblV3.build') : (verdict?.title ?? t(`pblV3.testResult.${phase}`));
   const locations = !active && !view.evaluation ? result?.publicDiagnostics?.locations : undefined;
-  const count =
-    checks?.length && !compileFailed
-      ? t('pblV3.testResult.count', {
-          passed: checks.filter((c) => c.passed).length,
-          total: checks.length,
-        })
-      : '';
+  const count = verdict?.count;
   if (mode === 'summary')
     return (
       <span
@@ -116,7 +156,7 @@ export function TestEvaluation({
               {check.passed ? (
                 <CheckCircle2 size={14} className="shrink-0 text-emerald-500" aria-hidden="true" />
               ) : (
-                <XCircle size={14} className="shrink-0 text-amber-500" aria-hidden="true" />
+                <XCircle size={14} className="shrink-0 text-red-500" aria-hidden="true" />
               )}
               <span className="min-w-0 break-words">
                 {check.label}:{' '}
@@ -134,10 +174,11 @@ export function TestEvaluation({
           {result.publicFeedback}
         </pre>
       ) : null}
-      {!(beside && !building && ['idle', 'passed', 'unavailable'].includes(phase)) && (
+      {!(beside && !building && ['idle', 'passed', 'unavailable'].includes(hint)) && (
         <p className="text-xs text-muted-foreground">
-          {t(building ? 'pblV3.editAccess.building' : `pblV3.testResult.hints.${phase}`, {
+          {t(building ? 'pblV3.editAccess.building' : `pblV3.testResult.hints.${hint}`, {
             action: continueActionLabel(view, t),
+            retry: t('pblV3.testResult.retryCollect'),
           })}
         </p>
       )}

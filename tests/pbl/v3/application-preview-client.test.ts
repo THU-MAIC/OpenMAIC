@@ -261,6 +261,45 @@ it('retries temporary standalone launch failures with the same receipt before mo
   }
 });
 
+it.each(['recovered', 'unavailable'])(
+  'rechecks a process-served preview after temporary status failures (%s)',
+  async (outcome) => {
+    vi.useFakeTimers();
+    const unavailable = new SandboxRequestError('Temporary failure', 503);
+    mocks.request
+      .mockResolvedValueOnce(running)
+      .mockRejectedValueOnce(unavailable)
+      .mockRejectedValueOnce(unavailable);
+    if (outcome === 'recovered') mocks.request.mockResolvedValueOnce(running);
+    else mocks.request.mockRejectedValueOnce(unavailable);
+    const f = await fixture();
+    try {
+      await f.click();
+      const frame = f.host.querySelector('iframe')!;
+      await act(async () =>
+        f.root.render(createElement(Harness, { current: { ...view, revision: 1 } })),
+      );
+      await act(async () => vi.advanceTimersByTimeAsync(2_249));
+      expect(f.host.querySelector('[role="alert"]')).toBeNull();
+      expect(frame.hasAttribute('inert')).toBe(false);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(mocks.request.mock.calls.map(([, input]) => input.action)).toEqual([
+        'open',
+        'status',
+        'status',
+        'status',
+      ]);
+      expect(f.host.querySelector('iframe')).toBe(frame);
+      expect(f.host.querySelector('[role="alert"]')?.textContent).toBe(
+        outcome === 'recovered' ? undefined : 'Temporary failure',
+      );
+      expect(frame.hasAttribute('inert')).toBe(outcome === 'unavailable');
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
 it('keeps a running standalone preview usable during a revision status check that hits the study lock', async () => {
   vi.useFakeTimers();
   const current: LearningView = {
@@ -536,44 +575,73 @@ it('keeps the first standalone preview recoverable after repeated startup timeou
   }
 });
 
-it('restores the preview at the write review checkpoint while the reply is still streaming', async () => {
+it('keeps the preview paused from a source write until the turn that made it ends', async () => {
   mocks.request.mockResolvedValue(running);
   const f = await fixture();
   try {
     await f.click();
     const frame = f.host.querySelector('iframe')!;
-    const render = (parts: NonNullable<LearningView['conversation']>[number]['parts']) =>
+    const render = (
+      parts: NonNullable<LearningView['conversation']>[number]['parts'],
+      status: 'running' | 'succeeded' = 'running',
+    ) =>
       f.root.render(
         createElement(Harness, {
           current: {
             ...view,
-            busy: true,
-            conversation: [{ ...sourceWrite![0], parts }],
+            busy: status === 'running',
+            conversation: [{ ...sourceWrite![0], status, parts }],
           },
         }),
       );
     await act(async () => render(sourceWrite![0].parts));
     expect(frame.hasAttribute('inert')).toBe(true);
-    // Finishing the file write alone does not mean the build/review is safe.
+    // Finishing the file write alone does not mean the role is done with the files.
     const written = [{ ...sourceWrite![0].parts[0], status: 'succeeded' as const }];
     await act(async () => render(written));
     expect(frame.hasAttribute('inert')).toBe(true);
+    // Nor does the reply that follows it: the turn can still write or build again.
+    const tail = { id: 'tail', kind: 'text' as const, text: 'Here is what changed.' };
+    await act(async () => render([...written, { ...tail, streaming: true }]));
+    expect(frame.hasAttribute('inert')).toBe(true);
     expect(mocks.request).toHaveBeenCalledTimes(1);
-    await act(async () =>
-      render([
-        ...written,
-        {
-          id: 'review',
-          kind: 'tool',
-          action: 'review',
-          status: 'succeeded',
-        },
-        { id: 'tail', kind: 'text', text: 'Review this version.', streaming: true },
-      ]),
-    );
+    await act(async () => render([...written, tail], 'succeeded'));
     expect(mocks.request.mock.calls.map((call) => call[1].action)).toEqual(['open', 'status']);
     expect(f.host.querySelector('iframe')).toBe(frame);
     expect(frame.hasAttribute('inert')).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('leaves the preview usable beside finished turns, whatever tools their history holds', async () => {
+  mocks.request.mockResolvedValue(running);
+  const f = await fixture();
+  try {
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          current: {
+            ...view,
+            conversation: [
+              {
+                ...sourceWrite![0],
+                status: 'succeeded',
+                parts: [
+                  { ...sourceWrite![0].parts[0], status: 'succeeded' },
+                  // Earlier conversations can hold calls that no longer exist.
+                  { id: 'review', kind: 'tool', action: 'review', status: 'succeeded' },
+                ],
+              },
+            ] as LearningView['conversation'],
+          },
+        }),
+      ),
+    );
+    expect(frame.hasAttribute('inert')).toBe(false);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
   } finally {
     await f.cleanup();
   }
@@ -597,8 +665,8 @@ it('waits for slow startup with one receipt instead of abandoning the initial au
   }
 });
 
-it.each(['failed-review', 'new-write', 'assessment'])(
-  'keeps unsafe work paused despite an earlier review checkpoint (%s)',
+it.each(['build', 'new-write', 'assessment'])(
+  'keeps the preview paused for the rest of a turn that wrote source (%s)',
   async (kind) => {
     mocks.request.mockResolvedValue(running);
     const f = await fixture();
@@ -613,12 +681,7 @@ it.each(['failed-review', 'new-write', 'assessment'])(
           args: { path: 'app.py' },
           status: 'succeeded',
         },
-        {
-          id: 'review',
-          kind: 'tool',
-          action: 'review',
-          status: kind === 'failed-review' ? 'failed' : 'succeeded',
-        },
+        { id: 'build', kind: 'tool', action: 'build', status: 'succeeded' },
       ];
       if (kind === 'new-write') parts.push({ ...sourceWrite![0].parts[0], id: 'second-write' });
       await act(async () =>
@@ -666,7 +729,7 @@ it.each(['ENVIRONMENT_BUSY', 'network'])(
     }
   },
 );
-it('shows only submitted choice labels as read-only context, without claiming implementation success', async () => {
+it('keeps the submitted approach inside the existing application help without changing the preview', async () => {
   const f = await fixture();
   try {
     expect(f.host.querySelector('[data-testid="pbl-application-choices"]')).toBeNull();
@@ -677,16 +740,29 @@ it('shows only submitted choice labels as read-only context, without claiming im
             ...view,
             application: {
               ...view.application!,
-              choices: [{ id: 'position', label: 'New item position', choice: 'New items first' }],
+              choices: [
+                { id: 'position', label: 'New item position', choice: 'Add at the end' },
+                { id: 'deletion', label: 'Deletion rule', choice: 'Delete by displayed number' },
+              ],
             },
           },
         }),
       ),
     );
-    const badge = f.host.querySelector('[data-testid="pbl-application-choices"]')!;
-    expect(badge.textContent).toContain('New items first');
-    expect(badge.textContent).toContain('pblV3.application.yourChoice');
-    expect(badge.querySelector('button, input, select')).toBeNull();
+    const help = f.host.querySelector('header details')!;
+    const choices = help.querySelector('[data-testid="pbl-application-choices"]')!;
+    expect(help.hasAttribute('open')).toBe(false);
+    await act(async () => help.querySelector('summary')!.click());
+    expect(help.hasAttribute('open')).toBe(true);
+    expect(help.textContent).toContain(view.application!.description);
+    expect(help.textContent).not.toContain(view.application!.title);
+    expect(help.textContent).not.toContain('pblV3.application.notice');
+    expect(choices.querySelector('dt')?.textContent).toBe('pblV3.application.yourChoice');
+    expect([...choices.querySelectorAll('dd li')].map((item) => item.textContent)).toEqual([
+      'Add at the end',
+      'Delete by displayed number',
+    ]);
+    expect(choices.querySelector('button, input, select')).toBeNull();
     expect(mocks.request).not.toHaveBeenCalled();
   } finally {
     await f.cleanup();

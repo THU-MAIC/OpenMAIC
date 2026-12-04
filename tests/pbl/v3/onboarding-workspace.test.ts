@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { WorkbenchSplit } from '@/components/scene-renderers/pbl/v3/workbench-split';
 import * as audio from '@/lib/hooks/use-audio-recorder';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
 import { ONBOARDING_STORAGE_KEY } from '@/lib/pbl/v3/onboarding';
+import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
 
 const mocks = vi.hoisted(() => ({
   t: (key: string) => key,
@@ -34,8 +37,22 @@ vi.mock('@/components/scene-renderers/pbl/v3/workspace-frame', () => ({
   WorkspaceFrame: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/workbench-split', () => ({
-  WorkbenchSplit: ({ workspace, assistant }: { workspace: ReactNode; assistant: ReactNode }) =>
-    createElement('div', null, workspace, assistant),
+  WorkbenchSplit: ({
+    workspace,
+    application,
+    assistant,
+    overlay,
+    showAssistant,
+    showApplication,
+  }: Parameters<typeof WorkbenchSplit>[0]) =>
+    createElement(
+      'div',
+      null,
+      workspace,
+      showApplication && application,
+      overlay,
+      showAssistant && assistant,
+    ),
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/workbench-panel', () => ({
   LearningWorkbenchPanel: ({ onDirtyChange }: { onDirtyChange: typeof mocks.dirty }) => {
@@ -117,6 +134,24 @@ async function click(button: HTMLButtonElement | null | undefined) {
   expect(button).toBeTruthy();
   expect(button!.disabled).toBe(false);
   await act(async () => button!.click());
+}
+const envelope = () =>
+  host.querySelector<HTMLButtonElement>('[data-testid="pbl-opening-envelope"]');
+const tourClose = () =>
+  document.querySelector<HTMLButtonElement>('[data-testid="workspace-tour-close"]');
+const advance = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+function compactOpening(id: string) {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  view.id = id;
+  view.state.journey = 'four-stage';
+  view.explainBoard = { whiteboard: null, lastSeq: null };
 }
 beforeEach(() => {
   host = document.createElement('div');
@@ -211,6 +246,92 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   returned.mockClear();
   mocks.reconnect.mockClear();
+});
+
+it('offers the decision shortcut only after delivery of the current opening', async () => {
+  compactOpening('first-decision');
+  view.onboardingCompleted = true;
+  view.needsOpening = false;
+  view.busy = true;
+  view.roleRun = { status: 'running', canRetry: false, failure: null };
+  view.state.collected.first.openedStages = [];
+  view.stage = {
+    kind: 'dialogue',
+    agent: 'discussion',
+    collects: 'decisions',
+    reads: [],
+    studentActions: ['chat', 'decide', 'next'],
+  };
+  view.decisions = [{ id: 'order', prompt: 'Where should new tasks go?', options: [] }];
+  view.actions = ['chat', 'decide'];
+  await render(false);
+  await publish();
+  const decision = () => host.querySelector('[data-testid="pbl-companion-task"]');
+  expect(decision()).toBeNull();
+  view.busy = false;
+  view.roleRun = { status: 'failed', canRetry: true, failure: 'unavailable' };
+  await publish();
+  expect(decision()).toBeNull();
+  view.roleRun = { status: 'succeeded', canRetry: false, failure: null };
+  view.state.collected.first.openedStages = [0];
+  await publish();
+  expect(decision()?.textContent).toBe('pblV3.journey.decisionForm');
+});
+
+it('keeps the compact decision and focused question draft when the tutor becomes idle', async () => {
+  compactOpening('decision-during-reply');
+  view.onboardingCompleted = true;
+  view.needsOpening = false;
+  view.state.collected.first.openedStages = [0];
+  view.stage = {
+    kind: 'dialogue',
+    agent: 'discussion',
+    collects: 'decisions',
+    reads: [],
+    studentActions: ['chat', 'decide', 'next'],
+  };
+  view.actions = ['chat', 'decide'];
+  view.decisions = [{ id: 'order', prompt: 'Where should new tasks go?', options: [] }];
+  view.busy = true;
+  view.roleRun = { status: 'queued', canRetry: false, failure: null };
+  await render(false);
+  await publish();
+  const face = host.querySelector<HTMLElement>('[data-testid="pbl-companion"]')!;
+  const decision = () =>
+    face.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-task"]');
+  const input = face.querySelector<HTMLTextAreaElement>(
+    '[data-testid="pbl-avatar-composer"] textarea',
+  )!;
+  const task = decision()!;
+  const live = face.querySelector('[role="status"]')!;
+  const ribbon = face.querySelector('.pbl-compact-ribbon')!;
+  const avatar = face.querySelector('[data-testid="pbl-companion-avatar"]')!;
+  expect(ribbon.contains(task)).toBe(true);
+  expect(ribbon.contains(input)).toBe(false);
+  expect(document.getElementById(avatar.getAttribute('aria-describedby')!)).toBe(live);
+  expect(live.textContent).toBe('pblV3.compactActivity.preparing');
+  expect(task.textContent).toBe('pblV3.journey.decisionForm');
+  expect(task.closest('[hidden], [inert]')).toBeNull();
+
+  const draft = 'Can I try both orders?';
+  await act(async () => {
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      input,
+      draft,
+    );
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  view.busy = false;
+  view.roleRun = { status: 'succeeded', canRetry: false, failure: null };
+  await publish();
+  expect(live.textContent).toBe('');
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe(draft);
+  expect(decision()).toBe(task);
+  expect(ribbon.contains(task)).toBe(true);
+  expect(task.closest('[hidden], [inert]')).toBeNull();
+  expect(commands).toEqual([]);
 });
 
 it('keeps a typed draft unsent until speech processing finishes', async () => {
@@ -317,6 +438,453 @@ it('retries a failed first start only on explicit input', async () => {
   expect(commands.map((command) => command.type)).toEqual(['begin', 'begin']);
   expect(start()).toBeUndefined();
 });
+
+it('keeps a blocked four-stage overview and its reason accessible in all three assistant layouts', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  view.state.journey = 'four-stage';
+  view.onboardingCompleted = true;
+  view.explainBoard = { whiteboard: null, lastSeq: null };
+  await render();
+  await publish();
+  const overview = () => host.querySelector('#pbl-project-overview');
+  expect(overview()).toBeNull();
+  expect(host.querySelector('[data-testid="pbl-assistant"]')).toBeNull();
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-opening-envelope"]'));
+  const initial = overview();
+  expect(initial).not.toBeNull();
+  await act(async () => mocks.dirty(true));
+  expect(overview()).toBe(initial);
+  function checkDisabled(reason: string) {
+    const button = start()!;
+    expect(button.disabled).toBe(true);
+    const description = document.getElementById(button.getAttribute('aria-describedby')!);
+    expect(description?.textContent).toBe('pblV3.overview.startBlocked.' + reason);
+    expect(description?.classList.contains('sr-only')).toBe(false);
+    button.click();
+    expect(commands).toEqual([]);
+  }
+  checkDisabled('unsaved');
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]'));
+  expect(host.querySelector('[data-testid="pbl-opening-letter"]')).toBeNull();
+  checkDisabled('unsaved');
+  mocks.status = 'retrying';
+  await render();
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-assistant-dock"]'));
+  checkDisabled('retrying');
+  await act(async () => mocks.dirty(false));
+  mocks.status = 'connected';
+  await render();
+  expect(start()?.hasAttribute('aria-describedby')).toBe(false);
+  await click(start());
+  expect(commands.map(({ type }) => type)).toEqual(['begin']);
+  expect(host.querySelector('[data-testid="pbl-assistant"]')).not.toBeNull();
+  expect(host.querySelector('[data-testid="pbl-opening-letter"]')).toBeNull();
+});
+
+it('hands the dimmed guide directly to the sealed letter, even while the receipt is pending', async () => {
+  compactOpening('guided-letter');
+  receipt = 'pending';
+  await render(false);
+  await publish('old-environment');
+  await advance(1100);
+  expect(tourClose()).toBeNull();
+  expect(envelope()).toBeNull();
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]'));
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-assistant-close"]'));
+  expect(host.querySelector('[data-testid="pbl-opening-paper"]')).toBeNull();
+  await publish();
+  expect(tourClose()).not.toBeNull();
+  await advance(1000);
+  expect(envelope()).toBeNull();
+  await click(tourClose());
+  await advance(210);
+  expect(tourClose()).not.toBeNull();
+  expect(document.querySelector('.ws-tour-leaving .pbl-letter-curtain')).not.toBeNull();
+  expect(envelope()).toBeNull();
+  await advance(20);
+  expect(tourClose()).toBeNull();
+  expect(envelope()?.hasAttribute('data-fly')).toBe(true);
+  expect(view.onboardingCompleted).toBe(false);
+  expect(commands).toEqual([]);
+});
+
+it('waits for the current visible workbench and defers the first flight behind a dialog', async () => {
+  compactOpening('visible-letter');
+  view.onboardingCompleted = true;
+  let visibility = 'hidden';
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(
+    () => visibility as DocumentVisibilityState,
+  );
+  await render(false);
+  await publish('old-environment');
+  expect(envelope()).toBeNull();
+  await publish();
+  await advance(1500);
+  expect(envelope()).toBeNull();
+  const dialog = document.createElement('div');
+  dialog.setAttribute('aria-modal', 'true');
+  try {
+    await act(async () => {
+      document.body.append(dialog);
+      visibility = 'visible';
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(envelope()).toBeNull();
+  } finally {
+    await act(async () => dialog.remove());
+  }
+  expect(envelope()?.hasAttribute('data-fly')).toBe(true);
+  const landed = new Event('animationend', { bubbles: true });
+  Object.defineProperty(landed, 'animationName', { value: 'pbl-opening-deliver' });
+  await act(async () => envelope()!.querySelector('.pbl-opening-arrival')!.dispatchEvent(landed));
+  const delivered = envelope();
+  const spotlight = delivered!.closest('[data-pbl-letter-spotlight]')!;
+  await act(async () => spotlight.setAttribute('aria-modal', 'true'));
+  expect(envelope()).toBe(delivered);
+  await act(async () => document.body.append(dialog));
+  expect(envelope()).toBeNull();
+  await act(async () => dialog.remove());
+  expect(envelope()?.hasAttribute('data-fly')).toBe(false);
+  const restored = envelope();
+  mocks.status = 'retrying';
+  await render(false);
+  expect(envelope()).toBe(restored);
+  mocks.status = 'connected';
+  await publish();
+  await click(host.querySelector<HTMLButtonElement>('[data-pbl-tour="replay"]'));
+  expect(envelope()).toBeNull();
+  await click(tourClose());
+  await advance(500);
+  expect(envelope()).not.toBeNull();
+  expect(envelope()?.hasAttribute('data-fly')).toBe(false);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await render(false);
+  await publish();
+  expect(envelope()?.hasAttribute('data-fly')).toBe(true);
+});
+
+it('delivers when a first guide is deferred by restored work, then keeps the opened material across a disconnect', async () => {
+  compactOpening('draft-letter');
+  window.sessionStorage.setItem(
+    'maic:pbl-draft:v1:draft-letter:ui',
+    JSON.stringify({
+      text: 'Saved question',
+      quizAnswers: { key: '', values: [] },
+      showWorkspace: true,
+      showAssistant: true,
+    }),
+  );
+  await render(false);
+  await publish();
+  expect(tourClose()).toBeNull();
+  await click(envelope());
+  const paper = host.querySelector('[data-testid="pbl-opening-paper"]');
+  expect(paper).not.toBeNull();
+  mocks.status = 'retrying';
+  view.environment = { state: 'destroyed', ready: false };
+  await publish();
+  expect(host.querySelector('[data-testid="pbl-opening-paper"]')).toBe(paper);
+  expect(start()?.disabled).toBe(true);
+  mocks.status = 'connected';
+  view.environment = { state: 'running', ready: true };
+  await publish();
+  expect(host.querySelector('[data-testid="pbl-opening-paper"]')).toBe(paper);
+  expect(start()?.disabled).toBe(false);
+  expect(commands).toEqual([]);
+});
+
+it.each([false, true])(
+  'introduces the work only after its frame is visible (returning learner: %s)',
+  async (returning) => {
+    compactOpening('letter-after-preview');
+    view.onboardingCompleted = returning;
+    view.application = { title: 'Todo list', description: 'Add and delete tasks' };
+    const fetch = globalThis.fetch;
+    let launch!: (response: Response) => void;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      url === '/api/pbl/v3/application'
+        ? new Promise<Response>((resolve) => {
+            launch = resolve;
+          })
+        : fetch(url, init),
+    );
+    await render(false);
+    await publish();
+    const overlay = () => host.querySelector('[data-testid="pbl-application-launching"]');
+    const replay = () => host.querySelector<HTMLButtonElement>('[data-pbl-tour="replay"]')!;
+    const expectWaiting = () => {
+      expect(overlay()).not.toBeNull();
+      expect(replay().disabled).toBe(true);
+      expect(tourClose()).toBeNull();
+      expect(envelope()).toBeNull();
+    };
+    await advance(1500);
+    expectWaiting();
+    await act(async () =>
+      launch(
+        response({
+          state: 'running',
+          preview: {
+            url: 'https://preview.example/__openmaic_preview',
+            expiresAt: Date.now() + 120_000,
+          },
+        }),
+      ),
+    );
+    const frame = host.querySelector('iframe')!;
+    await act(async () => {
+      frame.dispatchEvent(new Event('load'));
+    });
+    expectWaiting();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: 'https://preview.example',
+          data: { type: 'openmaic-preview-ready' },
+        }),
+      );
+    });
+    expect(overlay()).toBeNull();
+    if (!returning) {
+      expect(tourClose()).not.toBeNull();
+      expect(envelope()).toBeNull();
+      await click(tourClose());
+      await advance(230);
+    }
+    expect(envelope()?.hasAttribute('data-fly')).toBe(true);
+    await click(replay());
+    expect(tourClose()).not.toBeNull();
+    expect(envelope()).toBeNull();
+    expect(commands).toEqual([]);
+  },
+);
+
+it('keeps return, retry and manual replay reachable if the first frame never becomes ready', async () => {
+  compactOpening('guide-preview-timeout');
+  view.application = { title: 'Todo list', description: 'Add and delete tasks' };
+  const fetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url === '/api/pbl/v3/application'
+      ? Promise.resolve(
+          response({
+            state: 'running',
+            preview: {
+              url: 'https://preview.example/__openmaic_preview',
+              expiresAt: Date.now() + 120_000,
+            },
+          }),
+        )
+      : fetch(url, init),
+  );
+  await render(false);
+  await publish();
+  await advance(60_001);
+  expect(host.querySelector('[data-testid="pbl-application-launching"]')).toBeNull();
+  const paper = host.querySelector('[data-testid="pbl-opening-paper"]');
+  expect(paper).not.toBeNull();
+  expect(paper?.contains(start()!)).toBe(true);
+  expect(start()?.disabled).toBe(false);
+  expect(envelope()).toBeNull();
+  expect(tourClose()).toBeNull();
+  expect(
+    [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'pblV3.application.reopen',
+    )?.disabled,
+  ).toBe(false);
+  const frame = host.querySelector('iframe')!;
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: 'https://preview.example',
+        data: { type: 'openmaic-preview-ready' },
+      }),
+    );
+  });
+  expect(tourClose()).toBeNull();
+  expect(host.querySelector('[data-testid="pbl-opening-paper"]')).toBe(paper);
+  await click(host.querySelector<HTMLButtonElement>('[data-pbl-tour="replay"]'));
+  await click(tourClose());
+  await advance(230);
+  await click(
+    host.querySelector<HTMLButtonElement>('[aria-label="pbl.v2.workspace.returnToHero"]'),
+  );
+  expect(returned).toHaveBeenCalledOnce();
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]'));
+  expect(host.querySelector('[data-testid="pbl-assistant"]')?.contains(start()!)).toBe(true);
+  await click(start());
+  expect(commands.map(({ type }) => type)).toEqual(['begin']);
+});
+
+it('releases the initial launch overlay so a failed standalone application can be retried', async () => {
+  compactOpening('letter-preview-recovery');
+  view.onboardingCompleted = false;
+  view.application = {
+    title: 'Todo list',
+    standaloneFrontend: true,
+  } as LearningView['application'];
+  const fetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url === '/api/pbl/v3/application'
+      ? Promise.resolve(response({ state: 'failed' }))
+      : fetch(url, init),
+  );
+  await render(false);
+  await publish();
+  expect(host.querySelector('[data-testid="pbl-application-launching"]')).toBeNull();
+  expect(
+    [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'pblV3.application.reopen',
+    )?.disabled,
+  ).toBe(false);
+  expect(envelope()).toBeNull();
+  expect(tourClose()).toBeNull();
+  const paper = host.querySelector('[data-testid="pbl-opening-paper"]');
+  expect(paper?.contains(start()!)).toBe(true);
+  await click(start());
+  expect(commands.map(({ type }) => type)).toEqual(['begin']);
+});
+
+it('returns the overview on activation and restores the opened card if Start subsequently fails', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  view.state.journey = 'four-stage';
+  view.onboardingCompleted = true;
+  view.explainBoard = { whiteboard: null, lastSeq: null };
+  await render();
+  await publish();
+  const phase = () =>
+    host.querySelector<HTMLElement>('[data-testid="pbl-opening-letter"]')?.dataset.phase;
+  const avatar = () =>
+    host.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]');
+  expect(phase()).toBe('sealed');
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-opening-envelope"]'));
+  expect(phase()).toBe('open');
+  expect(commands).toEqual([]);
+  const fetch = globalThis.fetch;
+  let releaseStart!: () => void;
+  let hold = true;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (hold && init?.body && JSON.parse(String(init.body)).command?.type === 'begin') {
+      hold = false;
+      await new Promise<void>((resolve) => {
+        releaseStart = resolve;
+      });
+    }
+    return fetch(url, init);
+  });
+  commandFailure = 'begin';
+  await click(start());
+  expect(phase()).toBe('returning');
+  expect(releaseStart).toBeTypeOf('function');
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(phase()).toBeUndefined();
+  expect(envelope()).toBeNull();
+  await act(async () => releaseStart());
+  await publish();
+  expect(phase()).toBe('open');
+  expect(start()?.disabled).toBe(false);
+  commandFailure = undefined;
+  await click(start());
+  expect(phase()).toBe('returning');
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(phase()).toBeUndefined();
+  expect(avatar()?.getAttribute('aria-expanded')).toBe('false');
+  await publish();
+  await click(avatar());
+  expect(phase()).toBeUndefined();
+  expect(host.querySelector('[data-testid="pbl-assistant"] #pbl-project-overview')).not.toBeNull();
+  expect(start()).toBeUndefined();
+  await click(host.querySelector<HTMLButtonElement>('[data-testid="pbl-assistant-close"]'));
+  expect(phase()).toBeUndefined();
+  expect(commands.map(({ type }) => type)).toEqual(['begin', 'begin']);
+});
+
+it('keeps the overview readable and starts once after a dynamic preview releases the study', async () => {
+  vi.useFakeTimers();
+  view.state.journey = 'four-stage';
+  view.onboardingCompleted = true;
+  view.application = { title: 'Todo list', description: 'Add and delete tasks' };
+  const fetch = globalThis.fetch;
+  let resolvePreview!: (response: Response) => void;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/pbl/v3/application')
+      return new Promise<Response>((resolve) => {
+        resolvePreview = resolve;
+      });
+    return fetch(url, init);
+  });
+  await render(false);
+  await publish();
+  expect(resolvePreview).toBeTypeOf('function');
+  await click(start());
+  expect(host.querySelector('#pbl-project-overview')).not.toBeNull();
+  const starting = host.querySelector<HTMLButtonElement>('[data-pbl-tour="start"]')!;
+  expect(starting.disabled).toBe(true);
+  expect(starting.textContent).toContain('pblV3.pendingActions.begin');
+  await act(async () => vi.advanceTimersByTimeAsync(6500));
+  expect(commands).toEqual([]);
+  await act(async () => {
+    resolvePreview(
+      response({
+        state: 'running',
+        preview: { url: 'https://preview.example/initial', expiresAt: Date.now() + 120_000 },
+      }),
+    );
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(commands.map((c) => c.type)).toEqual(['begin']);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(start()).toBeUndefined();
+});
+
+it.each(['released', 'left project', 'progress changed'] as const)(
+  'retries an explicitly busy opening with the original ID only while still in the same project state: %s',
+  async (outcome) => {
+    vi.useFakeTimers();
+    view.state.journey = 'four-stage';
+    view.onboardingCompleted = true;
+    const fetch = globalThis.fetch;
+    const attempts: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const body = init?.body?.toString();
+      if (body && JSON.parse(body).command?.type === 'begin') {
+        attempts.push(body);
+        if (attempts.length === 1) {
+          const reason = outcome === 'progress changed' ? 'PROGRESS_CHANGED' : 'STUDY_BUSY';
+          return response({ error: { code: 'SANDBOX_CONFLICT', reason } }, 409);
+        }
+      }
+      return fetch(url, init);
+    });
+    await render(false);
+    await publish();
+    await click(start());
+    expect(attempts).toHaveLength(1);
+    expect(!!host.querySelector('[role="alert"]')).toBe(outcome === 'progress changed');
+    if (outcome === 'left project') await act(async () => root.render(null));
+    await act(async () => vi.advanceTimersByTimeAsync(1500));
+    expect(attempts).toEqual(outcome === 'released' ? [attempts[0], attempts[0]] : [attempts[0]]);
+    expect(commands.map((command) => command.type)).toEqual(
+      outcome === 'released' ? ['begin'] : [],
+    );
+    expect(!!host.querySelector('[role="alert"]')).toBe(outcome === 'progress changed');
+  },
+);
 
 it.each(['queued', 'existing', 'later'] as const)(
   'resumes %s entry without first-start gating',
@@ -472,6 +1040,10 @@ it.each([false, true])(
     view.environment = { state: 'creating', ready: false };
     await render(initial);
     expect(commands.map((command) => command.type)).toEqual(['prepare']);
+    expect(host.querySelector('header [data-action="prepare"]')?.getAttribute('aria-busy')).toBe(
+      'true',
+    );
+    expect(host.querySelector('[data-status-action="environment"]')).toBeNull();
     expect(!!loading()).toBe(initial);
     await publish();
     expect(commands).toHaveLength(1);
@@ -507,8 +1079,7 @@ it.each(['busy', 'completed', 'failed', 'retrying'] as const)(
     );
     if (state === 'failed')
       expect(
-        host.querySelector<HTMLButtonElement>('[data-testid="pbl-environment-setup"] button')!
-          .disabled,
+        host.querySelector<HTMLButtonElement>('[data-status-action="environment"]')!.disabled,
       ).toBe(false);
   },
 );
@@ -527,6 +1098,78 @@ it('keeps refresh usable during stream reconnection without holding an entry bar
   expect(mocks.reconnect).toHaveBeenCalledOnce();
   expect(commands).toEqual([]);
   expect(guide()).toBeNull();
+});
+
+it('keeps simultaneous archive and recovery notices in the toolbar with one-click guarded retry', async () => {
+  view.onboardingCompleted = true;
+  view.needsOpening = false;
+  view.lifecycleError = 'checkpoint failed';
+  view.checkpointFailure = {
+    environmentId: 'environment',
+    reason: 'storage-quota',
+    stage: 'archive',
+    retryable: true,
+    firstIdleFailureAt: null,
+    dirtyAt: null,
+  };
+  view.archiveDiscard = {
+    environmentId: 'environment',
+    reason: 'storage-quota',
+    at: '2026-01-01T10:00:00Z',
+    checkpointRevision: 0,
+    checkpointAt: null,
+  };
+  view.recovery = { progressReset: true, checkpointRevision: 0 };
+  await render(false);
+  await publish();
+  const status = host.querySelector('header [data-testid="pbl-workspace-status"]')!;
+  const retry = () => status.querySelector<HTMLButtonElement>('[data-status-action="checkpoint"]')!;
+  const disclosure = status.querySelector('details')!;
+  expect(disclosure.open).toBe(false);
+  const alert = status.querySelector('[role="alert"]')!.textContent;
+  for (const detail of [
+    'statusDetails.checkpointFailed',
+    'statusDetails.checkpointRisk',
+    'checkpointReasons.storage-quota',
+    'checkpointSkipped',
+    'noDurableCheckpoint',
+    'restoredProgress',
+  ]) {
+    expect(alert).toContain(`pblV3.${detail}`);
+    expect(disclosure.textContent).toContain(`pblV3.${detail}`);
+  }
+  expect([...host.querySelectorAll('[role="alert"]')].every((node) => status.contains(node))).toBe(
+    true,
+  );
+  await act(async () => disclosure.querySelector('summary')!.click());
+  expect(disclosure.open).toBe(true);
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+  expect(disclosure.open).toBe(false);
+  expect(document.activeElement).toBe(disclosure.querySelector('summary'));
+  expect(commands).toEqual([]);
+  view.busy = true;
+  await publish();
+  expect(retry().disabled).toBe(true);
+  view.busy = false;
+  view.evaluation = { id: 'evaluation', state: 'running', stdout: '', stderr: '' };
+  await publish();
+  expect(retry().disabled).toBe(true);
+  view.evaluation = null;
+  await publish();
+  await click(retry());
+  expect(commands.map((command) => command.type)).toEqual(['checkpoint']);
+});
+
+it('keeps the environment explanation available for read-only completed files with no restore action', async () => {
+  view.state.status = 'completed';
+  view.completedFilesAvailable = true;
+  view.environment = null;
+  await render(false);
+  await publish();
+  const status = host.querySelector('header [data-testid="pbl-workspace-status"]')!;
+  expect(status.querySelector('details')!.textContent).toContain('pblV3.environmentNotice');
+  expect(status.querySelector('[data-status-action]')).toBeNull();
+  expect(commands).toEqual([]);
 });
 
 it.each(['return', 'complete'] as const)(
@@ -668,4 +1311,158 @@ it('marks only acknowledged quiz answers submitted and enables changed answers',
   await act(async () => radios[0]!.click());
   expect(button('submitted')!.disabled).toBe(true);
   expect(commands.map((command) => command.type)).toEqual(['quiz']);
+});
+
+it('shows a four-stage overview only after preparation and the first-time guide finish', async () => {
+  view.id = 'four-stage-first-onboarding';
+  view.state.journey = 'four-stage';
+  view.environment = { state: 'creating', ready: false };
+  await render();
+  expect(start()).toBeUndefined();
+  await publish();
+  await act(async () => finishRequest!());
+  revision = view.revision;
+  await publish();
+  expect(guide()).not.toBeNull();
+  expect(start()).toBeUndefined();
+  await click(guide());
+  expect(start()?.disabled).toBe(false);
+});
+
+it.each(['preview retry', 'external recovery'])(
+  'restores a failed empty preview via %s and starts the tour only after the work appears',
+  async (source) => {
+    compactOpening('failed-preparation-preview');
+    view.environment = { state: 'creating', ready: false };
+    view.application = { title: 'Todo list', description: 'Add and delete tasks' };
+    commandFailure = 'prepare';
+    const fetch = globalThis.fetch;
+    let appRequests = 0;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (url !== '/api/pbl/v3/application') return fetch(url, init);
+      appRequests++;
+      return Promise.resolve(
+        response({
+          state: 'running',
+          preview: {
+            url: 'https://preview.example/__openmaic_preview',
+            expiresAt: Date.now() + 120_000,
+          },
+        }),
+      );
+    });
+    await render();
+    await publish();
+    const preview = host.querySelector<HTMLElement>('[data-testid="pbl-application-panel"]')!;
+    const retry = () =>
+      [...preview.querySelectorAll('button')].find(
+        (button) => button.textContent === 'pblV3.prepare',
+      );
+    expect(loading()).toBeNull();
+    expect(host.querySelector('[data-testid="pbl-application-launching"]')).toBeNull();
+    expect(preview.textContent).toContain('pblV3.statusDetails.environmentUnavailable');
+    expect(preview.textContent).toContain(sandboxErrorMessage({}));
+    expect(preview.textContent).not.toContain('pblV3.application.wait');
+    expect(preview.querySelector('.animate-spin')).toBeNull();
+    expect(tourClose()).toBeNull();
+    expect(appRequests).toBe(0);
+    commandFailure = undefined;
+    if (source === 'preview retry') {
+      await click(retry());
+      expect(commands.map(({ type }) => type)).toEqual(['prepare', 'prepare']);
+      expect(commands[1].id).toBe(commands[0].id);
+      expect(retry()).toBeUndefined();
+      await act(async () => finishRequest!());
+    } else {
+      view.environment = { state: 'running', ready: true };
+      view.revision++;
+      expect(commands.map(({ type }) => type)).toEqual(['prepare']);
+    }
+    revision = view.revision;
+    await publish();
+    expect(appRequests).toBeGreaterThan(0);
+    const frame = host.querySelector('iframe')!;
+    expect(frame).not.toBeNull();
+    expect(tourClose()).toBeNull();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: 'https://preview.example',
+          data: { type: 'openmaic-preview-ready' },
+        }),
+      );
+    });
+    expect(tourClose()).not.toBeNull();
+    expect(envelope()).toBeNull();
+  },
+);
+
+it('preserves a separate refresh error when another caller restores the environment', async () => {
+  compactOpening('external-recovery-refresh-error');
+  view.environment = { state: 'creating', ready: false };
+  commandFailure = 'prepare';
+  await render(false);
+  await publish();
+  const fetch = globalThis.fetch;
+  const refreshError = 'Could not fetch the workspace revision';
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url.startsWith('/api/pbl/v3?id=') ? Promise.reject(new Error(refreshError)) : fetch(url, init),
+  );
+  await click(host.querySelector<HTMLButtonElement>('[aria-label="pblV3.refresh"]'));
+  view.environment = { state: 'running', ready: true };
+  revision = ++view.revision;
+  await publish();
+  const status = host.querySelector('[data-testid="pbl-workspace-status"]')!;
+  expect(status.textContent).toContain(refreshError);
+  expect(status.textContent).not.toContain('pblV3.statusDetails.environmentUnavailable');
+});
+
+it('keeps environment recovery visible before showing a returning learner the four-stage overview', async () => {
+  view.id = 'four-stage-restored-onboarding';
+  view.state.journey = 'four-stage';
+  view.environment = { state: 'creating', ready: false };
+  view.onboardingCompleted = true;
+  commandFailure = 'prepare';
+  await render(false);
+  await publish();
+  expect(start()).toBeUndefined();
+  const recover = host.querySelector<HTMLButtonElement>('[data-status-action="environment"]')!;
+  expect(recover.disabled).toBe(false);
+  const status = host.querySelector('[data-testid="pbl-workspace-status"]')!;
+  const disclosure = status.querySelector('details')!;
+  expect(disclosure.textContent).toContain('pblV3.statusDetails.environmentUnavailable');
+  expect(disclosure.querySelector('.pbl-notice-summary')).toBeNull();
+  expect(disclosure.textContent).not.toContain('pblV3.statusDetails.operationFailed');
+  expect(disclosure.textContent).not.toContain('pblV3.environmentNotice');
+  expect(status.querySelector('[role="alert"]')!.textContent).toContain(sandboxErrorMessage({}));
+  commandFailure = undefined;
+  await click(recover);
+  expect(commands.map((command) => command.type)).toEqual(['prepare', 'prepare']);
+  expect(commands[1].id).toBe(commands[0].id);
+  await act(async () => finishRequest!());
+  revision = view.revision;
+  await publish();
+  expect(guide()).toBeNull();
+  expect(start()?.disabled).toBe(false);
+});
+
+it('keeps an already visible overview during environment loss and waits for explicit Start after recovery', async () => {
+  view.state.journey = 'four-stage';
+  view.onboardingCompleted = true;
+  await render();
+  await publish();
+  const card = host.querySelector('#pbl-project-overview');
+  expect(card).not.toBeNull();
+  view.environment = { state: 'destroyed', ready: false };
+  await publish();
+  expect(host.querySelector('#pbl-project-overview')).toBe(card);
+  expect(start()?.disabled).toBe(true);
+  expect(host.querySelector('#pbl-start-blocked-project')?.textContent).toBe(
+    'pblV3.overview.startBlocked.environment',
+  );
+  view.environment = { state: 'running', ready: true };
+  await publish();
+  expect(start()?.disabled).toBe(false);
+  expect(commands).toEqual([]);
 });

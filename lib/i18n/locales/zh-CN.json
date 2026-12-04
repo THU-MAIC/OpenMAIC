@@ -3052,6 +3052,34 @@
     "inputBusy": "工作区持续忙碌，本批输入尚未发送。请重新连接终端后再输入。"
   },
   "pblV3": {
+    "diagramUnavailable": "这张图暂时无法显示。",
+    "workspaceStatus": "工作台状态",
+    "statusDetails": {
+      "decisionIssue": "提交决策遇到问题",
+      "quizIssue": "提交小测遇到问题",
+      "messageIssue": "消息发送遇到问题",
+      "retrySubmission": "重试上次提交",
+      "operationFailed": "操作未完成",
+      "environmentUnavailable": "学习环境暂不可用",
+      "environmentFailedDetail": "编辑器暂时只读，草稿和学习记录都保留。若环境已过期，会尝试从最近的归档恢复。",
+      "checkpointFailed": "最新修改未归档",
+      "checkpointRisk": "环境持续空闲时可能被释放，未归档的修改可能丢失。",
+      "retryCheckpoint": "重新归档",
+      "archiveSkipped": "本次归档已跳过",
+      "workspaceRecovered": "工作区已恢复",
+      "progressRolledBack": "学习进度已回退",
+      "liveUpdates": "实时更新",
+      "retryOperation": "重试这次操作",
+      "resendMessage": "重新发送消息"
+    },
+    "attentionNeeded": "需要处理",
+    "exit": {
+      "artifactUnchanged": "这一环节要写的内容还没有完成，暂时不能继续。请让助手完成后再试。",
+      "planChanged": "PLAN.md 和你已确认的计划不一致。请先恢复已确认的内容，再进入测试。",
+      "buildRequired": "当前文件还没有成功编译。请先编译通过，再进入测试。",
+      "planEarlierChanged": "PLAN.md 里之前已确认的计划需要保持原样，本阶段的计划请写在它后面。",
+      "testsStale": "文件在上次测试之后有改动。请先对当前文件重新运行测试，再继续。"
+    },
     "connectingUpdates": "正在连接实时更新…",
     "reconnectingUpdates": "实时更新中断，正在自动重连；也可点击刷新。",
     "updatesUnavailable": "实时更新暂不可用，请刷新重连。",
@@ -3075,7 +3103,7 @@
     "submitting": "提交中…",
     "submitted": "已提交",
     "resubmit": "重新提交",
-    "quizPassed": "测验通过：答对 {{score}}/{{total}} 题，可以继续。",
+    "quizPassed": "小测通过：答对 {{score}}/{{total}} 题，可以继续。",
     "quizRetry": "答对 {{score}}/{{total}} 题，请检查答案后重新提交。",
     "quizCorrect": "上次提交：回答正确",
     "quizIncorrect": "上次提交：需要再想想",
@@ -3087,12 +3115,22 @@
     "reloadFile": "重新读取文件",
     "saveFile": "保存文件",
     "testResult": {
+      "lastRun": "上次结果 · {{result}}",
+      "changed": "已保存的代码有变化",
+      "versionUnavailable": "暂时无法核对已保存的代码",
+      "saveFirst": "请先保存或放弃文件草稿。",
+      "sameVersion": "此版本已有正式结果，保存不同的代码后可以重新测试。",
+      "retest": "重新测试",
+      "requestRepair": "请编码助手修复",
+      "retryRepair": "重试修复",
+      "repairStale": "这次修复已处理，或已保存的代码有变化。请查看当前测试状态。",
       "stale": "测试期间文件发生了变化。请对当前版本重新运行测试。",
       "idle": "可以开始测试",
       "running": "正在运行测试…",
       "collecting": "正在确认测试结果…",
       "passed": "测试通过",
       "failed": "测试未通过",
+      "repairing": "编码助手正在修复",
       "error": "评测暂时无法完成",
       "unavailable": "测试结果待确认",
       "retryCollect": "重新获取结果",
@@ -3106,13 +3144,18 @@
         "not_run": "构建未通过，该项尚未运行"
       },
       "hints": {
-        "idle": "点击状态条右侧的绿色按钮运行测试，具体结果会在这里显示。",
+        "changed": "可以重新测试这次保存的代码。",
+        "versionUnavailable": "工作区就绪后才能核对本次代码版本。",
+        "repairInterrupted": "编码助手的这次修复中断了。你可以重试修复，也可以自行修改代码。",
+        "repairNotQueued": "编码助手尚未开始本次修复。你可以请助手修复，也可以自行修改代码。",
+        "idle": "运行测试后，可以在这里查看结果。",
         "running": "测试正在执行，结束后会自动确认和保存结果，不需要发送消息。",
         "collecting": "运行已结束，正在核对文件版本并保存结果。",
-        "passed": "结果已保存。点击状态栏右侧的“{{action}}”进入下一环节。",
-        "failed": "查看未通过的检查，可以在对话中联系编码助手修复后重新测试；不会展示隐藏测试和标准答案。",
+        "passed": "结果已保存。点击“{{action}}”继续。",
+        "failed": "请查看未通过的检查。修复后，请重新运行测试。",
         "error": "尚未取得可靠的测试结论，不能据此认定代码有误。环境可用时，仍可编辑代码、联系编码助手排查或重新测试；持续失败请联系课程或平台支持。",
-        "unavailable": "结果尚未确认。请点击状态条右侧“重新获取结果”；此前的通过记录不能代替本次结果。"
+        "unavailable": "本次结果尚未确认。点击“{{retry}}”重新获取。",
+        "repairing": "编码助手正在处理这次测试失败，文件暂时只读。等助手回复后，你可以查看修改并重新运行测试。"
       },
       "compile": "代码未通过编译，测试尚未开始",
       "diagnostics": {
@@ -3142,12 +3185,14 @@
       "contextCapacity": "当前课程材料或本条消息超过所选模型的上下文容量。学习记录已保存，请联系课程维护者检查模型配置或材料后再试。",
       "contextTurnCapacity": "这轮对话累积的内容超过了模型本次能处理的范围。请发送一条简短的新消息，重新说明当前问题或需要的帮助。反复点击“重试本轮回复”不会腾出空间。学习进度和记录已保存。",
       "contextPreparation": "准备对话上下文暂时失败。学习记录已保存，可以重试本轮回复。",
-      "incomplete": "本轮回复尚未完成当前审阅的记录，请点击“重试本轮回复”继续。学习进度未被跳过。",
+      "incomplete": "这一轮没有生成回复，请重试。你的消息和学习进度都已保留。",
       "authentication": "教学模型认证失败，请检查模型配置后重试。",
       "timeout": "教学回复超时，可以重试本轮回复。",
       "unavailable": "教学回复未能完成，请稍后重试。",
       "cancelled": "本轮教学回复已取消。可以重试或发送新的消息。",
-      "missing": "教学会话已失效。发送消息可恢复当前环节，学习进度会保留，当前环节需重新审阅。"
+      "reconnectOpening": "重新连接伙伴",
+      "missingOpening": "本环节的开场尚未完成。重新连接后，伙伴会根据已保存的进度继续。",
+      "missing": "教学会话已失效。发送一条消息即可继续当前环节，学习进度会保留。"
     },
     "learningPath": "学习路径",
     "optional": "可选",
@@ -3170,14 +3215,14 @@
       "plan": "计划与审阅",
       "code": "实现与审阅",
       "tests": "测试",
-      "quiz": "测验",
+      "quiz": "小测",
       "course": "课程"
     },
     "evidenceKinds": {
       "decision_recorded": "决策记录",
       "artifact_recorded": "作品记录",
       "evaluation_recorded": "测试结果",
-      "quiz_recorded": "测验记录",
+      "quiz_recorded": "小测记录",
       "milestone_completed": "完成学习阶段",
       "recap_completed": "完成复盘",
       "teaching_completed": "完成讲解",
@@ -3187,7 +3232,7 @@
       "workspace-run": "工作区运行"
     },
     "overview": {
-      "startLearning": "开始学习",
+      "startLearning": "开始项目学习",
       "title": "项目总览",
       "expand": "展开",
       "collapse": "收起",
@@ -3200,7 +3245,7 @@
       "eachStage": "每个阶段怎么走",
       "yourRole": "你来做决策和审阅，AI 协助写计划和代码。",
       "preview": "在作品预览区使用自己的产品，检查做出的效果。",
-      "advance": "当前环节达到推进条件后，输入框上方才会出现紫色执行条；看到它时，点击即可继续。",
+      "advance": "什么时候往下走由你决定：进入下一环节的按钮出现后，点击即可继续。在计划和编码环节，点击就表示接受当前保存的版本。",
       "startBlocked": {
         "guide": "请先完成或关闭工作台指引，再开始学习。",
         "connecting": "正在连接实时更新，连接后即可开始学习…",
@@ -3238,27 +3283,37 @@
         "plan": "理解与审阅计划",
         "code": "理解与审阅实现",
         "tests": "测试与修复",
-        "quiz": "检验理解",
+        "quiz": "小测",
         "recap": "复盘本阶段",
         "explore": "自主探索",
-        "course": "课程"
+        "course": "课程",
+        "learnAndDecide": "学习与决策",
+        "planImplementation": "制定实施计划",
+        "implementAndTest": "实现与测试",
+        "recapAndQuiz": "复盘与小测"
       },
       "hints": {
         "intro": "和导师了解项目目标，准备好后再确认进入学习。",
-        "teaching": "先理解当前概念；不懂就直接提问，用自己的话解释，不必背关键词。",
+        "teaching": "听完开场后，可以随时点“{{action}}”，也可以继续提问。",
         "dialogue": "需要时先讨论不同方案，再提交下方决策并继续。",
-        "plan": "打开 PLAN.md，理解实现步骤，审查关键风险，再确认当前版本。",
-        "code": "查看实际代码，走通一条关键路径，审查一个风险，再确认当前版本。",
+        "plan": "看完当前计划，没有问题就点“{{action}}”，点击即接受这一版；想改就直接告诉助手，或自己编辑。",
+        "code": "看完当前代码，没有问题就点“{{action}}”，点击即接受这一版；想改就直接告诉助手，或自己编辑。",
         "tests": "运行并收集测试结果；失败时根据反馈修复代码，然后重新测试。",
-        "quiz": "完成下方测验，阅读反馈并修改错题，通过后继续。",
-        "recap": "结合自己的决策、实现、测试和测验，解释一次取舍或修正。",
+        "quiz": "完成下方小测，阅读反馈并修改错题，通过后继续。",
+        "recap": "听完开场后，可以随时点“{{action}}”，也可以继续提问。",
         "explore": "自行选择一个扩展。可以保存、离开再回来；探索不是必修门槛。",
-        "course": "课程学习请返回宿主课堂。"
+        "course": "课程学习请返回宿主课堂。",
+        "learnAndDecide": "可以直接填写决策，也可以随时向小问提问。提交后，再进入计划。",
+        "planImplementation": "伙伴会根据你的决策写好计划。你可以直接按计划开始实现，也可以先提问或修改计划。",
+        "implementAndTest": "查看实现，运行测试。你可以继续提问、修改代码，并重新测试当前版本。",
+        "recapAndQuiz": "回顾本阶段的选择与作品，然后完成小测。"
       },
       "outcomes": "你的学习成果",
       "noTests": "暂无保留的测试结果",
-      "noQuiz": "暂无保留的测验结果",
+      "noQuiz": "暂无保留的小测结果",
       "reflected": "已记录复盘",
+      "recapDelivered": "导师已发来复盘小结",
+      "recapDiscussed": "已参与复盘讨论",
       "notReflected": "尚未记录复盘",
       "taskDetails": "当前任务详情",
       "closeDetails": "收起任务详情",
@@ -3266,8 +3321,10 @@
       "milestoneSteps": "当前阶段的学习步骤",
       "enterStep": "进入{{step}}",
       "enterMilestone": "进入下一阶段",
-      "planArtifact": "计划保存在左侧 PLAN.md。阅读当前版本，并在对话中完成理解、审阅和确认。",
-      "codeArtifact": "在左侧查看当前项目文件。结合实际实现完成审阅，保存修改后再继续。",
+      "finishProject": "完成项目",
+      "planArtifact": "计划保存在左侧 PLAN.md。点“{{action}}”时，接受的就是这里保存的版本。",
+      "codeArtifact": "代码就是左侧的项目文件。点“{{action}}”时，接受的就是这里保存的版本。",
+      "planReference": "你接受的计划保存在左侧 PLAN.md，编码期间只读，可以随时对照。",
       "taskTitle": "当前任务",
       "confirmedDecisions": "已确认决策",
       "noDecisions": "本环节没有需要提交的决策。",
@@ -3275,10 +3332,12 @@
       "planOutput": "计划产出",
       "codeOutput": "编码进度",
       "savedVersion": "第 {{version}} 版 · 已落盘",
-      "planReview": "计划审查与批准",
-      "codeReview": "实现审查与确认",
-      "reviewApproved": "已确认",
-      "reviewPending": "等待审阅确认"
+      "advance": {
+        "plan": "生成项目计划",
+        "implementAndTest": "按计划开始实现",
+        "recapAndQuiz": "进入复盘与小测"
+      },
+      "decisionForm": "填写决策"
     },
     "activity": {
       "read": "读取项目文件",
@@ -3325,8 +3384,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "恢复的文件与草稿底稿不同。草稿仍保留；请先复制草稿，再重新加载并核对修改。",
-      "copyDraft": "复制保留的草稿",
+      "recoveryConflict": "文件已更新，草稿仍在。请先复制草稿，再重新读取文件，核对要保留的修改。",
+      "copyDraft": "复制草稿",
       "workspace": "代码工作区",
       "resize": "调整工作区与助手宽度",
       "resizeFiles": "调整文件目录宽度",
@@ -3349,12 +3408,16 @@
       "toggleAssistant": "显示或隐藏学习助手",
       "environmentDetails": "学习环境详情",
       "saving": "保存中…",
+      "fileIssue": "文件异常",
+      "readFailed": "文件读取失败",
+      "draftConflict": "草稿冲突",
       "readOnly": "只读",
       "saved": "已保存",
       "saveFailed": "保存失败 · 重试",
       "draftRetained": "修改暂存于此浏览器",
       "retryRead": "重试读取"
     },
+    "waitForReply": "等待助手回复结束",
     "inputBlocked": {
       "pending": "正在处理操作，请稍候；输入的内容会保留。",
       "busy": "助手正在回复，可停止回复后再发送。",
@@ -3363,8 +3426,12 @@
       "opening": "助手尚未完成本环节开场，请重试开场；输入的内容会保留。"
     },
     "recoverEnvironment": "恢复学习环境",
+    "resumeOpening": "继续本环节的开场讲解",
+    "guideFromBeginning": "带我从头学",
     "retryOpening": "重试本环节开场",
     "completion": {
+      "quizMilestone": "小测全部答对了（{{score}}/{{total}}）！这一阶段的任务完成了。准备好后，我们再进入下一阶段。",
+      "quizProject": "小测全部答对了（{{score}}/{{total}}）！恭喜你完成整个项目，去报告里回看自己的作品和决策吧。",
       "title": "恭喜你，完成了这个项目！",
       "description": "在学习报告里，回看你做过的决策和完成的作品。",
       "openReport": "查看学习报告",
@@ -3390,7 +3457,7 @@
       "decisions": "正式决策",
       "decisionChanges": "改过主意",
       "testRuns": "测试次数",
-      "quizAttempts": "测验作答次数",
+      "quizAttempts": "小测作答次数",
       "fileEdits": "已记录的文件修改",
       "interruptedRuns": "助手失败或中断次数",
       "completed": "项目已完成，可以打开学习报告。",
@@ -3424,13 +3491,15 @@
     },
     "draftStorageUnavailable": "浏览器暂时无法保存本地草稿。当前页面仍保留内容，请将文件保存到工作区，并在离开页面前复制未发送的文字。",
     "pendingActions": {
+      "repair": "正在请求编码助手修复…",
       "open": "正在打开项目…",
       "prepare": "正在准备环境…",
       "begin": "正在开始本环节…",
       "chat": "正在发送消息…",
       "next": "正在进入下一环节…",
+      "finish": "正在完成项目…",
       "decide": "正在提交决策…",
-      "quiz": "正在提交测验…",
+      "quiz": "正在提交小测…",
       "evaluate": "正在启动测试…",
       "collect": "正在整理结果…",
       "compile": "正在启动编译…",
@@ -3455,7 +3524,7 @@
       "agent": "助手正在处理，完成后即可编辑，避免同时修改文件。",
       "teaching": "当前是教学环节，进入计划或编码环节后才能编辑文件。",
       "discussion": "当前正在讨论决策，进入计划或编码环节后才能编辑文件。",
-      "quiz": "当前是理解检验环节，项目文件只读。",
+      "quiz": "小测期间，项目文件只读。",
       "recap": "当前是复盘环节，项目文件只读。",
       "assessment": "当前是测试环节，文件只读；记录到测试失败后会开放修复。",
       "stage": "当前环节的项目文件只读。",
@@ -3481,7 +3550,7 @@
     "recoverWorkspace": "恢复项目文件",
     "checkpointUnavailable": "最新修改未能归档，请重试保存。若持续空闲，环境可能被释放，未归档的修改可能丢失。",
     "checkpointSkipped": "归档持续失败，恢复时可能丢失已归档版本之后的修改。",
-    "lastDurableCheckpoint": "本次回收可恢复的归档时间：{{time}}。",
+    "lastDurableCheckpoint": "最近可恢复的归档：{{time}}",
     "noDurableCheckpoint": "没有可恢复的归档，项目文件将从初始版本重新开始。",
     "checkpointReasons": {
       "source-limit": "项目超过文件数量或大小限制。",
@@ -3508,12 +3577,18 @@
     "decisionRationale": "为什么这样决定？",
     "decisionRationaleInput": "理由",
     "submitDecision": "提交决策",
+    "taskStatus": {
+      "decisionsDone": "决策已提交",
+      "decisionProgress": "已提交 {{done}}/{{total}} 项决策",
+      "quizDone": "小测已完成",
+      "quizRevise": "订正小测"
+    },
     "decisionSaved": "回答已保存",
     "decisionUnsaved": "修改尚未提交",
     "decisionTooLong": "回答和理由各最多 {max} 个字符，合计还需符合编码后的大小限制。请缩短后再提交。",
     "decisionInvalidText": "回答或理由中含有无法保存的字符，请替换这些字符后再提交。",
     "application": {
-      "yourChoice": "你的选择",
+      "yourChoice": "你的方案",
       "updating": "作品更新中…",
       "open": "打开应用",
       "restart": "重启应用",
@@ -3550,7 +3625,7 @@
       "tagline": "从一个小项目开始，和 AI 一起动手编程。",
       "testsPassed": "行为测试已通过",
       "decisionsLabel": "实现选择",
-      "quizLabel": "测验",
+      "quizLabel": "小测",
       "conceptsLabel": "解锁的知识点",
       "workshop": "Vibe Coding 工作坊",
       "entryLabel": "Vibe Coding 工作坊前置课入口"
@@ -3598,6 +3673,43 @@
       "planner": "阿策",
       "coder": "码仔"
     },
+    "compactActivity": {
+      "openingFailed": "本环节开场未启动",
+      "retryingSpeech": "正在重试朗读",
+      "preparing": "准备回复",
+      "thinking": "思考中",
+      "replying": "回复中",
+      "processing": "处理任务",
+      "speaking": "讲解中",
+      "paused": "讲解已暂停",
+      "timeline": "讲解进行中",
+      "repairing": "修复中",
+      "failed": "测试未通过",
+      "interrupted": "回复中断",
+      "planReady": "计划已写好"
+    },
+    "assistant": {
+      "retryingSpeech": "正在重试朗读",
+      "openLetter": "打开来信",
+      "avatarHint": "点头像打开对话，浮窗右上角可停靠。",
+      "open": "打开{{name}}的对话",
+      "dock": "停靠到侧栏",
+      "float": "切换为浮窗",
+      "pause": "暂停讲解",
+      "resume": "继续讲解",
+      "narrationFailed": "朗读中断",
+      "retryNarration": "重试朗读",
+      "repairing": "编码助手正在修复",
+      "replying": "{{name}}正在回复",
+      "planReady": "实施计划已写好",
+      "overview": "查看项目总览",
+      "preparing": "{{name}}正在准备回复",
+      "thinking": "{{name}}正在思考",
+      "processing": "{{name}}正在处理任务",
+      "speaking": "{{name}}正在讲解",
+      "paused": "讲解已暂停",
+      "ask": "提问"
+    },
     "board": {
       "previous": "上一块板",
       "next": "下一块板",
@@ -3625,6 +3737,26 @@
     },
     "tour": {
       "done": "开始吧",
+      "compactCompanion": {
+        "title": "伙伴和当前任务",
+        "body": "头像旁的工具栏会显示伙伴状态。点头像可打开对话，再点右上角可停靠。开场回复结束后，点「填写决策」会打开「当前任务」抽屉。可以测试时，「运行测试」出现在工具栏里。可以推进时，下一步按钮出现在头像下方的提问栏。"
+      },
+      "compactProgress": {
+        "title": "外圈就是进度",
+        "body": "头像外圈的每段弧线代表一个环节。移到弧线上，可以查看环节名称。"
+      },
+      "compactControls": {
+        "title": "朗读与提问",
+        "body": "移到头像上可看到音量和语速，触屏上点声音设置即可。讲解时，点头像右下角可暂停，再点可续听。头像下方可以提问。"
+      },
+      "collapseAssistant": {
+        "title": "回到作品",
+        "body": "收起对话后，点击头像随时回来。"
+      },
+      "overviewAfterGuide": {
+        "title": "先看项目总览",
+        "body": "结束指引后，伙伴会展示项目目标和阶段大纲。准备好了，点「开始项目学习」。"
+      },
       "welcome": {
         "title": "欢迎来到你的项目工作台",
         "body": "这一课你要亲手把一个作品做出来。花半分钟认一下这里的几样东西，之后就交给你和你的伙伴了。"
@@ -3687,12 +3819,12 @@
         "line": "定好了方向，我把它拆成一步一步的计划给你过目。"
       },
       "coder": {
-        "part": "编码",
-        "line": "计划你点头了我就动手写，每一处改动都讲给你听。"
+        "part": "实现与测试",
+        "line": "我按你确定的计划写代码，再和你一起测试、修复。"
       },
       "mentor": {
-        "part": "测试与复盘",
-        "line": "最后我带你测一测、回头看，哪些是真的学会了。"
+        "part": "复盘与小测",
+        "line": "我们回顾你的作品，再用几道题检验你学会了什么。"
       }
     }
   },

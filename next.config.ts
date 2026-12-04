@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
   },
   outputFileTracingIncludes: {
     '/*': [
-      'skills/pbl/pbl-explanation/SKILL.md',
+      'skills/pbl/*/SKILL.md',
       'lib/server/agent-runtime/import-pptx-worker.mjs',
       'skills/openmaic/**',
       'skills/agent-runtime/**',

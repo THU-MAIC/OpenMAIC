@@ -2,7 +2,7 @@
 import { readPblJson } from '@/lib/pbl/v3/response';
 import type { CodePointer } from '@/lib/pbl/v3/conversation';
 import type { FileReference, FileChangeRange } from '@/lib/pbl/v3/file-reference';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import {
@@ -23,6 +23,8 @@ import {
 import { PendingAction } from './pending-action';
 import { environmentNotice, environmentNoticeKeys } from '@/lib/pbl/v3/environment-status';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
+import { DismissibleDetails } from './dismissible-details';
+import { StatusNotice } from './status-notice';
 import { FileExplorer } from './file-explorer';
 import { useProjectEditor, type FileSaveReceipt, type FileSaveRequest } from './use-project-editor';
 const CodeEditor = dynamic(() => import('./code-editor').then((m) => m.CodeEditor), { ssr: false });
@@ -82,6 +84,7 @@ export function LearningWorkbenchPanel({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
+  const fileNoticeId = useId();
   const work =
     workbench?.environmentId === view.environmentId && workbench.revision >= view.revision
       ? workbench
@@ -182,32 +185,50 @@ export function LearningWorkbenchPanel({
     !!buffer &&
     editable;
   const pendingReason =
-    pendingAction === 'evaluate' || (pendingAction === 'collect' && view.stage.kind === 'check')
+    pendingAction === 'evaluate' ||
+    (pendingAction === 'collect' && view.evaluation?.purpose !== 'compile')
       ? 'testing'
       : pendingAction === 'compile' || pendingAction === 'collect'
         ? 'building'
         : ['chat', 'begin', 'retry'].includes(pendingAction ?? '')
           ? 'agent'
           : 'request';
-  const editReason = view.completedFilesAvailable
+  const accessReason = view.completedFilesAvailable
     ? 'completed'
     : !view.environment?.ready
       ? 'environment'
-      : stale
-        ? 'stale'
-        : operation
-          ? 'operation'
-          : pending
-            ? pendingReason
-            : (access(path).reason ??
-              (editor.loading || editor.refreshing || !work ? 'loading' : null) ??
-              work?.editReason ??
-              (work?.canEdit ? (work.planning ? 'planEditable' : 'codeEditable') : 'loading'));
+      : operation
+        ? 'operation'
+        : pending
+          ? pendingReason
+          : (access(path).reason ?? (!work?.canEdit ? work?.editReason : null));
+  const editReason =
+    accessReason ??
+    (stale
+      ? 'stale'
+      : editor.loading || editor.refreshing || !work
+        ? 'loading'
+        : (work.editReason ??
+          (work.canEdit ? (work.planning ? 'planEditable' : 'codeEditable') : 'loading')));
   const editMessage =
-    editor.readError ||
-    (editReason === 'environment'
+    editReason === 'environment'
       ? t(environmentNoticeKeys[environmentNotice(view.environment, pendingAction === 'prepare')])
-      : t(`pblV3.editAccess.${editReason}`));
+      : t(`pblV3.editAccess.${editReason}`);
+  // A failed read or conflicted draft already explains its own editing lock.
+  // A separate stage or environment restriction still matters after recovery.
+  const showReadOnly =
+    !canSave && (!!accessReason || (!editor.readError && !editor.recoveryConflict));
+  const fileError = error || editor.readError;
+  const operationError = error && error !== editor.readError ? error : '';
+  const fileStatus = operationError
+    ? t('pblV3.ide.fileIssue')
+    : editor.readError
+      ? t('pblV3.ide.readFailed')
+      : editor.recoveryConflict
+        ? t('pblV3.ide.draftConflict')
+        : showReadOnly
+          ? t('pblV3.ide.readOnly')
+          : null;
   const save = () => {
     if (canSave) void editor.save();
   };
@@ -306,28 +327,14 @@ export function LearningWorkbenchPanel({
     <section
       aria-label={t('pblV3.ide.workspace')}
       data-testid="pbl-ide"
+      data-companion-pane="workspace"
       className="flex h-full min-h-0 min-w-0 flex-col bg-background"
     >
-      {(error || editor.readError) && (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-destructive/10 p-2 text-xs text-destructive"
-        >
-          <p className="min-w-0 flex-1">{error || editor.readError}</p>
-          {editor.readError && (
-            <button
-              className={button}
-              disabled={disabled || editor.loading || editor.refreshing || editor.saving}
-              onClick={() => void editor.retryRead()}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              {t('pblV3.ide.retryRead')}
-            </button>
-          )}
-        </div>
-      )}
       {manage && work?.canManageFiles && (
-        <fieldset className="flex shrink-0 flex-wrap items-center gap-1 border-b p-2">
+        <fieldset
+          data-companion-toolbar
+          className="flex shrink-0 flex-wrap items-center gap-1 border-b p-2"
+        >
           <input
             aria-label={t('pblV3.workbench.newPath')}
             placeholder="src/example.py"
@@ -377,7 +384,10 @@ export function LearningWorkbenchPanel({
             onResize={({ asPercentage }) => setFilesCollapsed(asPercentage === 0)}
             className="h-full bg-muted/20"
           >
-            <header className="pbl-pane-header flex shrink-0 items-center gap-1 border-b pbl-chrome px-2">
+            <header
+              data-companion-toolbar
+              className="pbl-pane-header flex shrink-0 items-center gap-1 border-b pbl-chrome px-2"
+            >
               <Files size={15} className="shrink-0" aria-hidden="true" />
               <span className="mr-auto min-w-0 truncate text-xs font-semibold">
                 {t('pblV3.files')}{' '}
@@ -407,7 +417,10 @@ export function LearningWorkbenchPanel({
             className="w-px bg-border hover:bg-primary"
           />
           <Panel id="editor" minSize="45%" className="flex h-full min-w-0 flex-col">
-            <div className="pbl-pane-header pbl-chrome flex shrink-0 items-center border-b">
+            <div
+              data-companion-toolbar
+              className="pbl-pane-header pbl-editor-toolbar pbl-chrome relative z-20 flex shrink-0 items-center border-b"
+            >
               {filesCollapsed && (
                 <button
                   className={button}
@@ -489,7 +502,10 @@ export function LearningWorkbenchPanel({
                         </button>
                       </>
                     ) : editor.dirty(path) && !canSave && !editor.saving ? (
-                      <span className="max-w-48 truncate whitespace-nowrap">
+                      <span
+                        className="max-w-[min(12rem,23cqw)] truncate whitespace-nowrap"
+                        title={t('pblV3.ide.draftRetained')}
+                      >
                         {t('pblV3.ide.draftRetained')}
                       </span>
                     ) : savedNotice ? (
@@ -505,6 +521,87 @@ export function LearningWorkbenchPanel({
                     ) : null}
                   </span>
                 )}
+                {fileStatus && (
+                  <DismissibleDetails className="shrink-0">
+                    <summary
+                      data-testid={!canSave ? 'pbl-editor-readonly' : undefined}
+                      aria-label={fileStatus}
+                      title={
+                        fileError ||
+                        (editor.recoveryConflict ? t('pblV3.ide.recoveryConflict') : editMessage)
+                      }
+                      className={`pbl-file-status flex h-7 cursor-pointer list-none items-center gap-1 rounded px-1.5 text-xs hover:bg-muted focus-visible:outline focus-visible:outline-primary [&::-webkit-details-marker]:hidden ${fileError ? 'text-destructive' : editor.recoveryConflict ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'}`}
+                    >
+                      {fileError || editor.recoveryConflict ? (
+                        <AlertCircle size={14} aria-hidden="true" />
+                      ) : (
+                        <LockKeyhole size={13} aria-hidden="true" />
+                      )}
+                      <span className="pbl-file-status-label truncate">{fileStatus}</span>
+                    </summary>
+                    <div className="pbl-notice-surface absolute end-1 top-full z-30 mt-1 max-h-[min(16rem,45dvh)] w-72 max-w-[calc(100%-0.5rem)] overflow-auto">
+                      {operationError && (
+                        <StatusNotice
+                          title={t('pblV3.ide.fileIssue')}
+                          icon={AlertCircle}
+                          tone="danger"
+                        >
+                          {operationError}
+                        </StatusNotice>
+                      )}
+                      {editor.readError && (
+                        <StatusNotice
+                          id={`${fileNoticeId}-read-error`}
+                          title={t('pblV3.ide.readFailed')}
+                          icon={AlertCircle}
+                          tone="danger"
+                          action={{
+                            label: t('pblV3.ide.retryRead'),
+                            disabled:
+                              disabled || editor.loading || editor.refreshing || editor.saving,
+                            onClick: () => void editor.retryRead(),
+                          }}
+                        >
+                          {editor.readError}
+                        </StatusNotice>
+                      )}
+                      {editor.recoveryConflict && (
+                        <StatusNotice
+                          id={`${fileNoticeId}-conflict`}
+                          title={t('pblV3.ide.draftConflict')}
+                          icon={AlertCircle}
+                          tone="warning"
+                          action={{
+                            label: t('pblV3.ide.copyDraft'),
+                            onClick: () =>
+                              void navigator.clipboard
+                                .writeText(buffer?.text ?? '')
+                                .catch((error) => setError((error as Error).message)),
+                          }}
+                        >
+                          {t('pblV3.ide.recoveryConflict')}
+                        </StatusNotice>
+                      )}
+                      {showReadOnly && (
+                        <StatusNotice title={t('pblV3.ide.readOnly')} icon={LockKeyhole}>
+                          {editMessage}
+                        </StatusNotice>
+                      )}
+                    </div>
+                  </DismissibleDetails>
+                )}
+                <span role="status" className="sr-only">
+                  {showReadOnly ? editMessage : ''}
+                </span>
+                <span role="alert" className="sr-only">
+                  {[
+                    operationError,
+                    editor.readError,
+                    editor.recoveryConflict && t('pblV3.ide.recoveryConflict'),
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                </span>
                 <button
                   className={button}
                   disabled={disabled || editor.saving}
@@ -528,38 +625,6 @@ export function LearningWorkbenchPanel({
                 )}
               </div>
             </div>
-            {!canSave && (
-              <div
-                role="status"
-                aria-live="polite"
-                data-testid="pbl-editor-readonly"
-                className="flex shrink-0 items-start gap-2 border-b bg-amber-500/10 px-3 py-2 text-xs text-foreground"
-              >
-                <LockKeyhole size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <p>
-                  <strong>{t('pblV3.ide.readOnly')}: </strong>
-                  {editMessage}
-                </p>
-              </div>
-            )}
-            {editor.recoveryConflict && (
-              <div
-                role="alert"
-                className="flex items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-xs"
-              >
-                <p className="flex-1">{t('pblV3.ide.recoveryConflict')}</p>
-                <button
-                  className={button}
-                  onClick={() =>
-                    void navigator.clipboard
-                      .writeText(buffer?.text ?? '')
-                      .catch((error) => setError((error as Error).message))
-                  }
-                >
-                  {t('pblV3.ide.copyDraft')}
-                </button>
-              </div>
-            )}
             <div className="relative min-h-0 flex-1">
               {buffer ? (
                 <CodeEditor
@@ -574,7 +639,7 @@ export function LearningWorkbenchPanel({
                   pointer={pointer?.path === path ? pointer : null}
                   changes={!stale && buffer.text === buffer.saved ? buffer.changes : undefined}
                   readOnly={!canSave}
-                  readOnlyReason={editMessage}
+                  readOnlyReason={editor.readError || editMessage}
                   onChange={editor.edit}
                   onSave={save}
                 />

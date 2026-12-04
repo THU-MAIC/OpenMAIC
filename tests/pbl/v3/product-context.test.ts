@@ -10,29 +10,44 @@ import {
   renderTeachingPrompt,
   teachingLiveContext,
   teachingLiveSuffix,
-  teachingSection,
 } from '@/lib/server/pbl-v3/teaching-prompt';
+import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
+import { communicationRules } from '@/lib/server/pbl-v3/communication';
 import { stageSkill } from '@/lib/server/pbl-v3/skills';
-import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
+import { markStageOpened, startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
+import type { EvaluationResult } from '@/lib/pbl/v3/domain/orchestration/types';
+import type { AgentRole } from '@/lib/pbl/v3/domain/project/project-schema';
 import { learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
 import { hasTaskDrawer, learningWorkbenchFeatures } from '@/lib/pbl/v3/presentation';
 
 const definition = installedProject({ id: 'greeting-python', version: '1.0.0' }).definition;
-function fixture(index: number) {
-  const { state } = startOrchestration(definition);
+const LEAD_OPENING = 'It appears as soon as your reply opening this step has reached the learner.';
+const RUNNING = 'The running build or test must be collected first.';
+
+/**
+ * `opened`: the host has recorded that the tutor's opening of this step reached the learner.
+ * `artifactSaved`: the host has seen the file of a plan or code step saved since it was entered.
+ */
+function fixture(
+  index: number,
+  { opened = false, artifactSaved }: { opened?: boolean; artifactSaved?: boolean } = {},
+) {
+  let { state } = startOrchestration(definition);
   state.position.stageIndex = index;
+  if (opened) state = markStageOpened(definition, state).state;
   const milestone = definition.milestones[0]!;
   const stage = milestone.stages[index]!;
-  const role = 'agent' in stage ? stage.agent : 'mentor';
+  const role: AgentRole = 'agent' in stage ? stage.agent : 'mentor';
   const workspace: TeachingWorkspaceFacts = {
     state,
     evaluation: null,
     environment: { state: 'running', ready: true },
+    ...(artifactSaved === undefined ? {} : { artifactSaved }),
     observedFiles: [],
     completeFileList: false,
     buildAvailable: true,
-    tools: stage.kind === 'produce' || stage.kind === 'mentor_say' ? ['respond_to_learner'] : [],
+    tools: stage.kind === 'produce' ? ['read_file', 'write_file'] : [],
   };
   return {
     definition,
@@ -40,7 +55,6 @@ function fixture(index: number) {
     stage,
     role,
     workspace,
-    packaged: false,
     skill: { ...stageSkill(stage), documents: [] as { path: string; text: string }[] },
     stageKey: `${milestone.id}:${index}`,
     collected: state.collected[milestone.id]!,
@@ -49,138 +63,200 @@ function fixture(index: number) {
 
 describe('authoritative product guidance', () => {
   it.each([0, 2, 3])(
-    'keeps instructions stable while preserving deferred and live review facts in stage %i',
+    'keeps the system prompt stable while live facts change in stage %i',
     (index) => {
-      const base = { ...fixture(index), welcome: 'ready' as const, automaticEntry: true };
-      const changed = {
-        ...base,
+      const entered = { ...fixture(index), automaticEntry: true };
+      const saved = { ...fixture(index, { artifactSaved: true }), automaticEntry: true };
+      const later = {
+        ...fixture(index, { opened: true }),
         automaticEntry: false,
-        activeSection: base.skill.progression[2],
-        welcomePresented: true,
-        reviewedSectionCount: 1,
-        feedbackSource: 'pending_review_reply' as const,
-        priorArtifactApproval: { studentSeq: 17, revalidateCurrentVersion: true as const },
-        pendingReview: {
-          question: 'CURRENT_REVIEW_SENTINEL',
-          approval: true,
-          studentResponses: [{ seq: 18, text: 'PRIVATE_LEARNER_REPLY' }],
-        },
+        pendingRun: 'BUILD_IN_FLIGHT',
       };
-      const before = renderTeachingPrompt(base);
-      const after = renderTeachingPrompt(changed);
-      const marker = '\nInitial teaching state: ';
-      expect(before.systemPrompt).toBe(after.systemPrompt);
-      expect(after.systemPrompt).not.toContain('CURRENT_REVIEW_SENTINEL');
-      const snapshot = JSON.parse(after.initialContext.slice(marker.length));
-      expect(snapshot).toMatchObject({
-        stageEntry: { automatic: false },
-        learningRoadmap: { completionRecorded: false },
-        teachingContext: {
-          activeSection: changed.activeSection,
-          feedbackSource: 'pending_review_reply',
+      later.workspace.revision = 3;
+      later.workspace.observedFiles = ['greeting.py'];
+      const before = renderTeachingPrompt(entered);
+      const after = renderTeachingPrompt(later);
+      expect(after.systemPrompt).toBe(before.systemPrompt);
+      expect(after.systemPrompt).not.toContain('BUILD_IN_FLIGHT');
+      // Whether the step's file is saved is a live fact too: only the tail reports it.
+      expect(renderTeachingPrompt(saved).systemPrompt).toBe(before.systemPrompt);
+      expect(before.systemPrompt).not.toContain('"appearsWithThisReply"');
+      expect(before.systemPrompt).not.toContain('"artifactSaved"');
+      expect(JSON.parse(teachingLiveContext(saved)).productContext.current.exit).toMatchObject({
+        showing: false,
+        appearsWithThisReply: true,
+      });
+      // How the run started belongs to the request tail, with the rest of the changing facts.
+      expect(before.initialContext).toContain('"startedBy":"host_step_entry"');
+      expect(after.initialContext).toContain('"startedBy":"learner_message"');
+      expect(JSON.parse(teachingLiveContext(entered)).productContext.current.exit.showing).toBe(
+        false,
+      );
+      expect(JSON.parse(teachingLiveContext(later))).toMatchObject({
+        stageKey: later.stageKey,
+        pendingRun: 'BUILD_IN_FLIGHT',
+        productContext: {
+          current: {
+            revision: 3,
+            files: { observed: ['greeting.py'], complete: false },
+            exit: { showing: true },
+          },
         },
-        currentReview: { question: 'CURRENT_REVIEW_SENTINEL', studentResponseCount: 1 },
       });
-      const live = JSON.parse(teachingLiveContext(changed));
-      expect(live).toMatchObject({
-        activeSection: changed.activeSection,
-        feedbackSource: 'pending_review_reply',
-        currentReview: { question: 'CURRENT_REVIEW_SENTINEL', studentResponseCount: 1 },
-      });
-      expect(live.activeInstruction.section).toBe(changed.activeSection);
-      expect(live.activeInstruction.instruction).toBe(base.skill.content[changed.activeSection!]);
-      if (index > 0) expect(live.priorArtifactApproval).toEqual(changed.priorArtifactApproval);
-      expect(teachingLiveContext(changed)).not.toContain('PRIVATE_LEARNER_REPLY');
-      expect(snapshot.stageEntry.automatic).toBe(false);
     },
   );
 
-  it('restores exact active-section instructions independently of old tool history', () => {
+  it('sends step guidance and reference documents once, in the system prompt only', () => {
     const input = fixture(2);
-    const section = input.skill.progression[1]!;
     input.skill.documents.push({ path: 'reference.md', text: 'Static reference document' });
-    const live = JSON.parse(teachingLiveContext({ ...input, activeSection: section }));
-    expect(live.activeInstruction.instruction).toBe(input.skill.content[section]);
-    expect(live.activeInstruction.section).toBe(section);
-    expect(live.activeInstruction).not.toHaveProperty('referenceMaterials');
-    const welcome = JSON.parse(
-      teachingLiveContext({ ...input, activeSection: section, welcome: 'pending' }),
-    );
-    expect(welcome.activeInstruction.instruction).not.toBe(input.skill.content[section]);
-    expect(welcome.activeInstruction.delivery).toContain('Welcome only');
-  });
-  it('guides recap completion with the current feedback source and no artifact approval', () => {
-    const recap = fixture(6);
-    const final = recap.skill.progression.at(-1)!;
-    const input = {
-      ...recap,
-      activeSection: final,
-      reviewedSectionCount: recap.skill.progression.length - 2,
-      feedbackSource: 'verified_feedback' as const,
-    };
     const prompt = renderTeachingPrompt(input).systemPrompt;
-    expect(prompt).not.toContain('Actual current-version plan/code approval is still required');
-    expect(prompt).toContain('artifactApprovalRequired');
-    const live = JSON.parse(teachingLiveContext(input));
-    expect(live).toMatchObject({
-      artifactApprovalRequired: false,
-      feedbackSource: 'verified_feedback',
-      activeSection: final,
-      nextSection: null,
-    });
-    expect(live).not.toHaveProperty('priorArtifactApproval');
-    expect(live.activeInstruction.delivery).toContain('complete_stage');
-    expect(teachingSection(recap, recap.skill.progression[1]!).delivery).toContain(
-      'read_next_skill',
-    );
-    expect(JSON.parse(teachingLiveContext(fixture(2))).artifactApprovalRequired).toBe(true);
-    expect(renderTeachingPrompt(fixture(2)).systemPrompt).toContain(
-      'Actual current-version plan/code approval is still required',
-    );
+    const tail = teachingLiveSuffix(teachingLiveContext(input));
+    expect(input.skill.sections.length).toBeGreaterThan(1);
+    for (const text of ['Static reference document', ...input.skill.sections.map((s) => s.text)]) {
+      expect(prompt.split(text)).toHaveLength(2);
+      expect(tail).not.toContain(text);
+    }
   });
 
-  it('requests a visible acknowledgment during guided review only', () => {
-    const feedback = 'acknowledge it once in learner-facing prose';
+  it('offers the next-step button only after the tutor has opened a tutor-led step', () => {
     for (const index of [0, 2, 3, 6]) {
-      const prompt = renderTeachingPrompt(fixture(index)).systemPrompt;
-      expect(prompt).toContain(feedback);
-      expect(prompt).toContain('before calling complete_stage in the same turn');
+      const waiting = teachingProductContext(fixture(index)).current;
+      expect(waiting.learnerActions).not.toContain('next');
+      expect(waiting.exit).toMatchObject({ showing: false, waitingFor: expect.any(String) });
+      expect(waiting.exit).not.toHaveProperty('effect');
+      const opened = teachingProductContext(fixture(index, { opened: true })).current;
+      expect(opened.learnerActions).toContain('next');
+      expect(opened.exit).toMatchObject({ showing: true, effect: expect.any(String) });
+      expect(opened.exit).not.toHaveProperty('waitingFor');
+      expect(opened.exit).not.toHaveProperty('appearsWithThisReply');
     }
-    for (const index of [1, 4, 5]) {
-      expect(renderTeachingPrompt(fixture(index)).systemPrompt).not.toContain(feedback);
+    // An opening recorded for earlier steps does not open the current one.
+    const coding = fixture(3);
+    coding.collected.openedStages = [0, 2];
+    expect(teachingProductContext(coding).current.exit).toMatchObject({ showing: false });
+  });
+
+  it.each([
+    [0, 'teaching'],
+    [6, 'recap'],
+  ])('says the exit of unopened step %i (%s) appears with the reply that opens it', (index) => {
+    expect(fixture(index).stage.kind).toBe('mentor_say');
+    // These steps have no file to save, so a saved-file fact changes nothing.
+    for (const artifactSaved of [undefined, false, true]) {
+      const { exit, learnerActions } = teachingProductContext(
+        fixture(index, { artifactSaved }),
+      ).current;
+      expect(exit).toEqual({
+        label: expect.any(String),
+        showing: false,
+        appearsWithThisReply: true,
+        waitingFor: LEAD_OPENING,
+      });
+      // The reply may name the button; the learner still cannot use it before it shows.
+      expect(learnerActions).not.toContain('next');
     }
   });
 
-  it.each([0, 2, 6])(
-    'preserves feedback coverage and pacing in guided stage %s, beyond recap alone',
-    (index) => {
-      const input = { ...fixture(index), feedbackSource: 'verified_feedback' as const };
-      const prompt = renderTeachingPrompt(input).systemPrompt;
-      expect(prompt).toContain(
-        'set reuseFeedback: true only if the previously verified same-version learner reply covers the current goal',
-      );
-      expect(prompt).toContain(
-        'The presence of verified_feedback alone does not mean a new goal is answered',
-      );
-      for (const delivery of [
-        prompt,
-        ...input.skill.progression
-          .slice(1)
-          .map((section) => teachingSection(input, section).delivery),
-      ]) {
-        expect(delivery).toContain(
-          'New unanswered goals require one request_skill_review and real new feedback',
-        );
-        expect(delivery).toContain(
-          'Do not add another example or boundary question merely to prolong review',
-        );
-        expect(delivery).toContain(
-          'Explicit confident understanding is sufficient absent unresolved errors or questions',
-        );
-        expect(delivery).toContain('it does not replace required artifact approval');
+  it.each([
+    [2, 'plan'],
+    [3, 'code'],
+  ])(
+    'says the exit of unopened step %i appears with the reply only once the %s is saved',
+    (index, name) => {
+      expect(fixture(index).stage).toMatchObject({ kind: 'produce', writes: name });
+      // Nothing saved yet, or nothing known about it: the reply must not name the button.
+      for (const artifactSaved of [undefined, false]) {
+        const { exit } = teachingProductContext(fixture(index, { artifactSaved })).current;
+        expect(exit).toEqual({
+          label: expect.any(String),
+          showing: false,
+          waitingFor: `It appears once the ${name} for this step has been saved and your reply has reached the learner.`,
+        });
       }
+      const saved = teachingProductContext(fixture(index, { artifactSaved: true })).current;
+      expect(saved.exit).toEqual({
+        label: expect.any(String),
+        showing: false,
+        appearsWithThisReply: true,
+        waitingFor: `The ${name} for this step is saved. It appears as soon as your reply has reached the learner.`,
+      });
+      // A saved file does not open the step: only the delivered reply does.
+      expect(saved.learnerActions).not.toContain('next');
     },
   );
+
+  it.each([0, 2, 3, 6])(
+    'makes no promise about the exit of step %i once it is open, while work runs or after completion',
+    (index) => {
+      const promised = fixture(index, { artifactSaved: true });
+      expect(teachingProductContext(promised).current.exit).toMatchObject({
+        showing: false,
+        appearsWithThisReply: true,
+      });
+
+      // Opened: the button is showing, so there is nothing left to promise.
+      const opened = teachingProductContext(fixture(index, { opened: true, artifactSaved: true }))
+        .current.exit;
+      expect(opened).toEqual({
+        label: expect.any(String),
+        showing: true,
+        effect: expect.any(String),
+      });
+
+      // A running build or test holds the button back, whether or not the step is opened.
+      for (const evaluation of [{ purpose: 'compile' as const }, {}])
+        for (const isOpened of [false, true]) {
+          const running = fixture(index, { opened: isOpened, artifactSaved: true });
+          running.workspace.evaluation = evaluation;
+          expect(teachingProductContext(running).current.exit).toEqual({
+            label: expect.any(String),
+            showing: false,
+            waitingFor: RUNNING,
+          });
+        }
+
+      // A completed project offers no next step.
+      const completed = fixture(index, { artifactSaved: true });
+      completed.workspace.state.status = 'completed';
+      const done = teachingProductContext(completed).current;
+      expect(done.learnerActions).toEqual([]);
+      expect(done.exit).toMatchObject({ showing: false });
+      expect(done.exit).not.toHaveProperty('appearsWithThisReply');
+      expect(done.exit).not.toHaveProperty('effect');
+    },
+  );
+
+  it.each([
+    [1, 'Every offered decision must be submitted in the form.'],
+    [4, 'A passing test run must be recorded.'],
+    [5, 'The quiz must be passed.'],
+  ])('never says the exit of step %i appears with a reply', (index, waitingFor) => {
+    expect(['dialogue', 'check']).toContain(fixture(index).stage.kind);
+    // The learner's own recorded result opens these steps; no reply and no saved file does.
+    for (const artifactSaved of [undefined, false, true]) {
+      const input = fixture(index, { artifactSaved });
+      expect(teachingProductContext(input).current.exit).toEqual({
+        label: expect.any(String),
+        showing: false,
+        waitingFor,
+      });
+      input.collected.openedStages = [index];
+      expect(teachingProductContext(input).current.exit).toEqual({
+        label: expect.any(String),
+        showing: false,
+        waitingFor,
+      });
+    }
+  });
+
+  it('tells every role when a reply may point at the next-step button', () => {
+    expect(productHelpRules).toContain(
+      'Point to that button when current.exit.showing is true. When current.exit.appearsWithThisReply is true, the button appears as this reply reaches the learner, so you may close by naming it; do not describe the wait. Otherwise say what current.exit.waitingFor describes and do not tell the learner to click it.',
+    );
+    // The role is no longer asked to judge by what it saved itself: the host reports it.
+    expect(productHelpRules).not.toContain('saved in this turn');
+    expect(productHelpRules.split('current.exit.appearsWithThisReply')).toHaveLength(2);
+  });
 
   it('names the decision action and offers the localized task link only as a fallback', () => {
     const input = fixture(1);
@@ -216,7 +292,7 @@ describe('authoritative product guidance', () => {
     const product = teachingProductContext(input);
     expect(product.features.applicationPreview).toBe(true);
     expect(product.application?.entry).toContain('Open application');
-    expect(product.application?.entry).toContain('between the IDE and learning assistant');
+    expect(product.application?.entry).toContain('collapse, restart, or open a temporary preview');
     expect(product.application?.entry).not.toContain('dialog');
     expect(product.application?.lifetime).toContain('not a published work-sharing link');
     expect(product.current.application).toMatchObject({ sourceChanged: true, httpStatus: 200 });
@@ -332,7 +408,6 @@ describe('authoritative product guidance', () => {
       ...input,
       state: input.workspace.state,
       evaluation: null,
-      completionRecorded: false,
       buildAvailable: true,
     });
     expect(context.current.learnerActions).toEqual(actions);
@@ -363,13 +438,13 @@ describe('authoritative product guidance', () => {
   });
 
   it('keeps transient build locks separate from stage permissions and final report availability', () => {
-    const input = fixture(3);
+    const input = fixture(3, { opened: true });
     let context = teachingProductContext(input);
     expect(context.current.editing.afterAssistantReply).toMatchObject({
       canEdit: true,
       mode: 'code',
     });
-    expect(context.current.continueAvailableAfterReply).toBe(false);
+    expect(context.current.exit).toMatchObject({ showing: true });
     expect(context.current.controls).toEqual({ build: true, runTests: false, submitQuiz: false });
     input.workspace.evaluation = { purpose: 'compile' };
     context = teachingProductContext(input);
@@ -377,12 +452,24 @@ describe('authoritative product guidance', () => {
       canEdit: false,
       reason: 'building',
     });
-    expect(context.current.continueAvailableAfterReply).toBe(false);
+    // A running build withholds the exit without undoing the recorded opening.
+    expect(context.current.exit).toMatchObject({
+      showing: false,
+      waitingFor: expect.stringContaining('running build or test'),
+    });
+    expect(context.current.exit).not.toHaveProperty('appearsWithThisReply');
+    expect(teachingProductContext(fixture(3)).current.exit).toMatchObject({
+      showing: false,
+      waitingFor: expect.not.stringContaining('running build or test'),
+    });
+    expect(context.current.controls.build).toBe(false);
     input.workspace.evaluation = null;
     input.workspace.state.status = 'completed';
     context = teachingProductContext(input);
-    expect(context.current.reportAvailable).toBe(true);
+    expect(context.current).not.toHaveProperty('reportAvailable');
     expect(context.current.taskDrawer).toBe(false);
+    expect(context.current.learnerActions).toEqual([]);
+    expect(context.current.exit).toMatchObject({ showing: false });
     expect(context.current.editing.afterAssistantReply).toMatchObject({
       canEdit: false,
       reason: 'completed',
@@ -391,14 +478,14 @@ describe('authoritative product guidance', () => {
 
   it('does not equate an existing assessment or historical result with continuation approval', () => {
     const input = fixture(4);
-    expect(teachingProductContext(input).current.continueAvailableAfterReply).toBe(false);
+    expect(teachingProductContext(input).current.exit).toMatchObject({ showing: false });
     expect(teachingProductContext(input).current.controls.runTests).toBe(true);
     expect(teachingProductContext(input).current.assistanceDelivery).toContain(
       'composer is hidden',
     );
-    input.collected.tests = {
+    const run: EvaluationResult = {
       id: 'evaluation',
-      status: 'passed',
+      status: 'failed',
       evaluator: 'test',
       milestoneId: input.milestone.id,
       stageIndex: 4,
@@ -408,15 +495,22 @@ describe('authoritative product guidance', () => {
       startedAt: '2026-01-01',
       completedAt: '2026-01-01',
     };
-    expect(teachingProductContext(input).current.continueAvailableAfterReply).toBe(true);
+    input.collected.tests = run;
+    expect(teachingProductContext(input).current.exit).toMatchObject({ showing: false });
+    expect(teachingProductContext(input).current.recorded?.tests?.status).toBe('failed');
+    run.status = 'passed';
+    expect(teachingProductContext(input).current.exit).toMatchObject({
+      showing: true,
+      effect: expect.any(String),
+    });
+    expect(teachingProductContext(input).current.controls.runTests).toBe(false);
     expect(teachingProductContext(input).current.recorded?.tests?.status).toBe('passed');
     input.workspace.evaluation = {};
-    expect(teachingProductContext(input).current.continueAvailableAfterReply).toBe(false);
+    expect(teachingProductContext(input).current.exit).toMatchObject({ showing: false });
+    // A plan the learner accepted earlier says nothing about the code step that follows it.
     const coding = fixture(3);
-    expect(
-      teachingProductContext({ ...coding, completionRecorded: true }).current
-        .continueAvailableAfterReply,
-    ).toBe(false);
+    coding.collected.planReviewCompleted = true;
+    expect(teachingProductContext(coding).current.exit).toMatchObject({ showing: false });
   });
 
   it('reports only observed workspace files and updates product state even in assessments', () => {
@@ -448,7 +542,6 @@ describe('authoritative product guidance', () => {
       expect(live.productContext.current.learnerActions).toEqual(
         teachingProductContext(input).current.learnerActions,
       );
-      expect(prompt).toContain('When the message also contains a substantive review answer');
       expect(prompt).toContain('File observations describe past reads, not current contents');
     },
   );
@@ -456,6 +549,8 @@ describe('authoritative product guidance', () => {
   it('retains existing plain repair chat after a test failure without enabling ordinary assessment chat', () => {
     const input = fixture(4);
     expect(teachingProductContext(input).current.chatSupported).toBe(false);
+    expect(renderTeachingPrompt(input).systemPrompt).toContain(baseSkill('pbl-check'));
+    expect(renderTeachingPrompt(input).systemPrompt).not.toContain(baseSkill('pbl-repair'));
     input.collected.remediation = {
       id: 'repair',
       kind: 'implementation_repair',
@@ -467,18 +562,16 @@ describe('authoritative product guidance', () => {
     input.role = 'coder';
     const context = teachingProductContext(input);
     expect(context.current.chatSupported).toBe(true);
-    expect(context.current.assistanceDelivery).toContain('plain prose');
+    expect(context.current.assistanceDelivery).toContain('can send messages');
+    expect(context.current.learnerActions).toEqual(expect.arrayContaining(['chat', 'evaluate']));
     expect(context.role.current).toBe('coder');
-    expect(renderTeachingPrompt(input).systemPrompt).toContain(
-      'only when productContext.current.chatSupported is true',
-    );
+    // The coder repairs under the repair Skill, with the failed run's recorded facts.
     const repairPrompt = renderTeachingPrompt(input).systemPrompt;
-    expect(repairPrompt).toContain('obtain actual learner confirmation of the revised rule');
-    expect(repairPrompt).toContain('Preserve the original decision');
+    expect(repairPrompt).toContain(baseSkill('pbl-repair'));
+    expect(repairPrompt).not.toContain(baseSkill('pbl-check'));
+    expect(repairPrompt).toContain('"remediation":{"id":"repair"');
     expect(repairPrompt).not.toContain('"correctAnswer"');
-    expect(renderTeachingPrompt(fixture(3)).systemPrompt).not.toContain(
-      'obtain actual learner confirmation of the revised rule',
-    );
+    expect(renderTeachingPrompt(fixture(3)).systemPrompt).not.toContain(baseSkill('pbl-repair'));
     expect(teachingProductContext(fixture(5)).current.chatSupported).toBe(false);
   });
 
@@ -496,51 +589,59 @@ describe('authoritative product guidance', () => {
     expect(context.current.files).toBeNull();
     expect(context.current.learnerActions).toBeNull();
     expect(context.current.chatSupported).toBeNull();
+    expect(context.current.exit).toBeNull();
+    // With no observed workbench no step is told that its button is about to appear.
+    for (const index of [0, 1, 2, 3, 4, 5, 6]) {
+      const { current } = teachingProductContext({ ...fixture(index), workspace: undefined });
+      expect(current.exit).toBeNull();
+      expect(JSON.stringify(current)).not.toContain('appearsWithThisReply');
+    }
     expect(JSON.stringify(context)).not.toMatch(/PRIVATE_KEY_SENTINEL|QUIZ_ANSWER_SENTINEL/);
     expect(context.layout.task).toContain('not a full contract or assertion editor');
     expect(context.materials.toolCards).toContain('learner-visible');
   });
 
-  it('does not give Continue directions while the welcome is waiting for a chat readiness reply', () => {
-    const prompt = renderTeachingPrompt({ ...fixture(0), welcome: 'pending' }).systemPrompt;
-    expect(prompt).toContain('Project readiness is a chat reply, not a Continue button');
-    expect(prompt).not.toContain('the learner chooses the named next-step button to enter');
-  });
-
-  it.each([1, 4, 5])(
-    'does not send guided Skill-loop instructions to control-driven step %s',
+  it.each([0, 1, 2, 3, 4, 5, 6])(
+    'tells the role whether the learner can send messages in step %s',
     (index) => {
-      const input = fixture(index);
-      expect(renderTeachingPrompt(input).systemPrompt).not.toContain('Skill 仍逐段读取');
-      const live = JSON.parse(teachingLiveContext(input));
-      expect(live).not.toHaveProperty('activeSection');
-      expect(live).not.toHaveProperty('nextSection');
-      expect(live).not.toHaveProperty('currentReview');
-      expect(live.productContext.current.assistanceDelivery).toContain(
-        index === 1 ? 'plain prose' : 'composer is hidden',
+      const { current } = JSON.parse(teachingLiveContext(fixture(index))).productContext;
+      // Tests and the quiz are driven by their controls and have no message box.
+      const chat = ![4, 5].includes(index);
+      expect(current.chatSupported).toBe(chat);
+      expect(current.assistanceDelivery).toContain(
+        chat ? 'can send messages' : 'composer is hidden',
       );
     },
   );
 });
 
-it('keeps the same response policy across welcome, decisions, artifacts, assessments, repair and recap', () => {
-  for (const index of [0, 1, 2, 3, 4, 5, 6]) {
+it('keeps the same response policy across teaching, decisions, artifacts, assessments, repair and recap', () => {
+  const repair = fixture(4);
+  repair.role = 'coder';
+  repair.collected.remediation = {
+    id: 'repair',
+    kind: 'implementation_repair',
+    target: 'coder',
+    reason: 'A public test failed.',
+    attempt: 1,
+    evaluationId: 'failed-test',
+  };
+  for (const step of [...[0, 1, 2, 3, 4, 5, 6].map((index) => fixture(index)), repair]) {
     const input = {
-      ...fixture(index),
+      ...step,
       communication: {
         uiLocale: 'en-US',
         responseLanguage: { locale: 'zh-CN', source: 'explicit' as const },
       },
     };
     const prompt = renderTeachingPrompt(input).systemPrompt;
-    expect(prompt).toContain('"responseLanguage":{"locale":"zh-CN","source":"explicit"}');
-    expect(prompt).toContain('"task":"Current task"');
+    // The language policy is platform text: the same words for every role and step.
+    expect(prompt.split(communicationRules)).toHaveLength(2);
     expect(prompt).toContain('before any real conversation, use communication.uiLocale');
     expect(prompt).toContain('An explicit preference persists');
-    expect(prompt).toContain('file hashes or build revision numbers');
-    expect(prompt).toContain('Skill/tool/thinking cards remain expandable');
-    expect(JSON.parse(teachingLiveContext(input)).communication.responseLanguage.locale).toBe(
-      'zh-CN',
-    );
+    expect(prompt).toContain('"responseLanguage":{"locale":"zh-CN","source":"explicit"}');
+    // Interface labels follow the interface language, not the language of the reply.
+    expect(prompt).toContain('"task":"Current task"');
+    expect(JSON.parse(teachingLiveContext(input)).communication).toEqual(input.communication);
   }
 });

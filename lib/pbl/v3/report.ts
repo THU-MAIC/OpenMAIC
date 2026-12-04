@@ -22,6 +22,8 @@ export interface LearningReport {
     milestoneId: string;
     tests: string | null;
     quiz: { score: number; total: number; attempt: number } | null;
+    /** Strongest retained four-stage recap receipt, independent of the quiz score. */
+    recapStatus?: 'delivered' | 'discussed' | 'completed';
     reflected: boolean;
   }[];
   counts: Record<string, number>;

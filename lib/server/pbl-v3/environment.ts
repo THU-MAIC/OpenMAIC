@@ -7,6 +7,7 @@ import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import type { Study, LearningStore } from './store';
 import { createCollectedMilestoneState } from '@/lib/pbl/v3/domain/orchestration/state';
 import type { InstalledProject } from './catalog';
+import { stageArtifactOnDisk } from './stage-artifact';
 
 /** Confirmed provider expiry still needs an honest recoverable-version/loss notice. */
 export async function recordExpiredWorkspace(
@@ -157,7 +158,12 @@ export function assertEnvironmentReady(env: SandboxEnvironment | null) {
     );
 }
 
-/** Revalidate artifact evidence and rewind across milestones if the restored checkpoint predates current work. */
+/**
+ * Revalidate artifact evidence and rewind across milestones if the restored checkpoint predates
+ * current work. `reentered` reports that the step the learner now stands at is entered again
+ * and opened again by its tutor: either progress moved back to it, or it is a plan or code step
+ * that was open and whose work is not in the restored files.
+ */
 export function recoveredProgress(
   row: Study,
   project: InstalledProject,
@@ -167,7 +173,35 @@ export function recoveredProgress(
   const state = structuredClone(row.state);
   // Completion is backed by immutable final evidence. Reopening its application
   // restores a runtime workspace, not an opportunity to reassess that submission.
-  if (state.status === 'completed') return { state, reset: false };
+  if (state.status === 'completed') return { state, reset: false, reentered: false };
+  const before = row.state.position;
+  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+  const fingerprint = hash(
+    JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))),
+  );
+  const result = (reset: boolean) => {
+    const { milestoneId, milestoneIndex, stageIndex } = state.position;
+    let reentered =
+      milestoneIndex < before.milestoneIndex ||
+      (milestoneIndex === before.milestoneIndex && stageIndex < before.stageIndex);
+    const landed = state.collected[milestoneId ?? ''];
+    if (reentered && landed)
+      landed.openedStages = (landed.openedStages ?? []).filter((index) => index < stageIndex);
+    // The learner stands where they stood, at a plan or code step that was open, but the
+    // restored files no longer hold its work: its exit would refuse them as unchanged. The
+    // step is opened again by its tutor, who owes the work again.
+    const stage = project.definition.milestones[milestoneIndex]?.stages[stageIndex];
+    if (
+      !reentered &&
+      stage?.kind === 'produce' &&
+      landed?.openedStages?.includes(stageIndex) &&
+      !stageArtifactOnDisk(project, state, stage, { files, fingerprint })
+    ) {
+      landed.openedStages = landed.openedStages.filter((index) => index !== stageIndex);
+      reentered = true;
+    }
+    return { state, reset, reentered };
+  };
   const saved = row.environment_recovery?.savedPosition;
   let crossedBoundary = false;
   let rewind = -1;
@@ -207,14 +241,9 @@ export function recoveredProgress(
   }
   const milestone = project.definition.milestones[state.position.milestoneIndex];
   const collected = milestone && state.collected[milestone.id];
-  if (!collected) return { state, reset: false };
-  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-  const fingerprint = hash(
-    JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))),
-  );
+  if (!collected) return result(false);
   const planChanged =
     !!collected.plan && collected.plan.contentHash !== hash(files['PLAN.md'] ?? '');
-  if (collected.plan && !planChanged) collected.plan.workspaceRevisionId = fingerprint;
   // A formal pass on these exact files is newer evidence than the code review
   // performed before repair. An older checkpoint still invalidates that pass.
   const matchesPassedTests =
@@ -242,9 +271,13 @@ export function recoveredProgress(
     collected.quiz = null;
     collected.recapCompleted = false;
     if (restart < 0)
-      restart = milestone.stages.findIndex((s) => s.kind === 'check' && s.checker === 'tests');
+      restart = milestone.stages.findIndex((s) =>
+        state.journey === 'four-stage'
+          ? s.kind === 'produce' && s.writes === 'code'
+          : s.kind === 'check' && s.checker === 'tests',
+      );
   }
-  if (restart < 0) return { state, reset: crossedBoundary };
+  if (restart < 0) return result(crossedBoundary);
   // Never skip unfinished teaching on the way back to the first invalidated artifact.
   restart = Math.min(restart, state.position.stageIndex);
   state.status = 'waiting_for_student';
@@ -259,5 +292,5 @@ export function recoveredProgress(
   progress.stageIndex = restart;
   progress.completedStageIndexes = progress.completedStageIndexes.filter((i) => i < restart);
   progress.evaluationIds = [];
-  return { state, reset: true };
+  return result(true);
 }

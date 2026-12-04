@@ -10,6 +10,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { BrowserSpeechPlayer, type SpeechLineSettings } from '@/lib/audio/browser-speech-player';
 
 export interface UseBrowserTTSOptions {
+  /** The speech engine started a sentence, including one resumed after a pause. */
+  onStart?: () => void;
   /** A line was spoken to the end (also when some of its sentences failed). */
   onEnd?: () => void;
   /** A sentence failed; the line continues with the next sentence. */
@@ -46,6 +48,7 @@ export function useBrowserTTS(options: UseBrowserTTSOptions = {}) {
     let player = playerRef.current;
     if (!player) {
       player = new BrowserSpeechPlayer();
+      player.onStart(() => optionsRef.current.onStart?.());
       player.onEnded(() => optionsRef.current.onEnd?.());
       player.onError((error) => optionsRef.current.onError?.(error.code));
       playerRef.current = player;

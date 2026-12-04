@@ -37,15 +37,12 @@ async function permissions(store: LearningStore, row: Study) {
   });
   const canEdit = access.canEdit;
   const planning = access.mode === 'plan';
-  const pending = (await store.roles(row.id)).some(
-    (b) => b.stage_key === stageKey(row) && b.guided?.pending,
-  );
   return {
     canEdit,
     editReason: access.reason,
     planning,
     canManageFiles: canEdit && !planning && !!project.sourceRoots?.length,
-    canRun: canEdit && !planning && !pending,
+    canRun: canEdit && !planning,
   };
 }
 export async function workbenchView(

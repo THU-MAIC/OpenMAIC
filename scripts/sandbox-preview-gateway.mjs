@@ -369,6 +369,8 @@ const server = http.createServer(async (req, res) => {
     const documentUrl = path.pathname === '/' && path.search === '?__openmaic_document=1';
     const document = documentUrl && ['GET', 'HEAD'].includes(req.method);
     const target = await resolve(ticket, host, false, document);
+    // The browser may have left before the upstream cleanup listener exists.
+    if (res.destroyed) return;
     if (target.transport === 'document') {
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',

@@ -159,6 +159,7 @@ const stagePolicySchema = z.object({
 });
 
 const mentorSayStageSchema = z.object({
+  evaluation: evaluationMetadataSchema.optional(),
   kind: z.literal('mentor_say'),
   agent: z.enum(['mentor', 'discussion']),
   say: nonEmptyString,
@@ -170,6 +171,8 @@ const mentorSayStageSchema = z.object({
 });
 
 const dialogueStageSchema = z.object({
+  say: nonEmptyString.optional(),
+  skill: stageSkillId.optional(),
   kind: z.literal('dialogue'),
   agent: z.literal('discussion'),
   reads: z.array(artifactRefSchema),
@@ -184,6 +187,7 @@ const produceStageSchema = z
     agent: z.enum(['planner', 'coder']),
     reads: z.array(artifactRefSchema),
     writes: z.enum(['plan', 'code']),
+    evaluation: evaluationMetadataSchema.optional(),
     reviewRequired: z.boolean().default(false),
     compileBeforeReview: z.boolean().optional(),
     planUpdateMode: z.literal('incremental').optional(),
@@ -251,6 +255,25 @@ const milestoneSchema = z
   })
   .passthrough();
 export type MilestoneDefinition = z.infer<typeof milestoneSchema>;
+
+/** Every stage index in a saved study belongs to the journey it was created with. */
+export function isFourStageMilestone(
+  milestone: Pick<MilestoneDefinition, 'stages'> | undefined,
+): boolean {
+  return milestone?.stages.length === 4 && milestone.stages[0]?.kind === 'dialogue';
+}
+
+function isPlan(stage: StageDefinition | undefined) {
+  return stage?.kind === 'produce' && stage.agent === 'planner' && stage.writes === 'plan';
+}
+
+function isImplementation(stage: StageDefinition | undefined) {
+  return stage?.kind === 'produce' && stage.agent === 'coder' && stage.writes === 'code';
+}
+
+function isRecap(stage: StageDefinition | undefined) {
+  return stage?.kind === 'mentor_say' && stage.agent === 'mentor' && stage.skill === 'recap';
+}
 
 export const workspaceAccessPolicySchema = z.object({
   id: nonEmptyString,
@@ -405,31 +428,28 @@ export const projectSchema = z
 
     for (const [milestoneIndex, milestone] of project.milestones.entries()) {
       const stages = milestone.stages;
-      if (
-        !(
-          stages.length === 7 &&
-          stages[0]?.kind === 'mentor_say' &&
-          stages[0].agent === 'discussion' &&
-          stages[1]?.kind === 'dialogue' &&
-          stages[2]?.kind === 'produce' &&
-          stages[2].agent === 'planner' &&
-          stages[2].writes === 'plan' &&
-          stages[3]?.kind === 'produce' &&
-          stages[3].agent === 'coder' &&
-          stages[3].writes === 'code' &&
-          stages[4]?.kind === 'check' &&
-          stages[4].checker === 'tests' &&
-          stages[5]?.kind === 'check' &&
-          stages[5].checker === 'quiz' &&
-          stages[6]?.kind === 'mentor_say' &&
-          stages[6].agent === 'mentor' &&
-          stages[6].skill === 'recap'
-        )
-      )
+      const fourStages =
+        isFourStageMilestone(milestone) &&
+        isPlan(stages[1]) &&
+        isImplementation(stages[2]) &&
+        isRecap(stages[3]);
+      const legacyStages =
+        stages.length === 7 &&
+        stages[0]?.kind === 'mentor_say' &&
+        stages[0].agent === 'discussion' &&
+        stages[1]?.kind === 'dialogue' &&
+        isPlan(stages[2]) &&
+        isImplementation(stages[3]) &&
+        stages[4]?.kind === 'check' &&
+        stages[4].checker === 'tests' &&
+        stages[5]?.kind === 'check' &&
+        stages[5].checker === 'quiz' &&
+        isRecap(stages[6]);
+      if (!fourStages && !legacyStages)
         context.addIssue({
           code: 'custom',
           message:
-            'Each milestone must use the seven teaching, decision, plan, code, test, quiz and recap steps.',
+            'Each milestone must use decision, plan, implementation with tests, and recap with quiz, or the original seven teaching steps.',
           path: ['milestones', milestoneIndex, 'stages'],
         });
 
@@ -500,3 +520,51 @@ export const projectAdmissionSchema = projectSchema.superRefine((project, contex
 });
 
 export type ProjectDefinition = z.infer<typeof projectSchema>;
+
+/**
+ * Adapt an installed definition for a new study. Stored positions, event indexes and
+ * approved artifacts of unmarked studies always refer to their original definition.
+ */
+export function fourStageProject(project: ProjectDefinition): ProjectDefinition {
+  if (project.milestones.every(isFourStageMilestone)) return project;
+  return {
+    ...project,
+    milestones: project.milestones.map((milestone) => {
+      if (isFourStageMilestone(milestone)) return milestone;
+      const [teaching, decision, plan, code, tests, quiz, recap] = milestone.stages;
+      if (
+        teaching?.kind !== 'mentor_say' ||
+        decision?.kind !== 'dialogue' ||
+        plan?.kind !== 'produce' ||
+        code?.kind !== 'produce' ||
+        tests?.kind !== 'check' ||
+        quiz?.kind !== 'check' ||
+        recap?.kind !== 'mentor_say'
+      )
+        throw new Error('Cannot adapt an unrecognized milestone to the four-stage journey.');
+      return {
+        ...milestone,
+        stages: [
+          {
+            ...decision,
+            say: teaching.say,
+            ...(teaching.skill && { skill: teaching.skill }),
+            reads: [...new Set([...teaching.reads, ...decision.reads])],
+            policy: { ...teaching.policy, ...decision.policy },
+          },
+          plan,
+          {
+            ...code,
+            ...(tests.evaluation && { evaluation: tests.evaluation }),
+            policy: { ...tests.policy, ...code.policy },
+          },
+          {
+            ...recap,
+            ...(quiz.evaluation && { evaluation: quiz.evaluation }),
+            policy: { ...quiz.policy, ...recap.policy },
+          },
+        ],
+      };
+    }),
+  };
+}

@@ -137,11 +137,14 @@ const log = createLogger('TTSProviders');
  * provider, the operator policy for an unmanaged provider's default endpoint.
  */
 function ttsFetch(
-  target: AudioEndpointTarget | undefined,
+  target: (AudioEndpointTarget & Pick<TTSModelConfig, 'retryConnectTimeout'>) | undefined,
   url: string,
   init: RequestInit,
 ): Promise<Response> {
-  return audioProviderFetch(url, init, audioEndpointPolicy(target));
+  return audioProviderFetch(url, init, {
+    ...audioEndpointPolicy(target),
+    ...(target?.retryConnectTimeout && { retryConnectTimeout: true }),
+  });
 }
 
 /**
@@ -1476,13 +1479,14 @@ async function generateDoubaoTTS(
 
   const responseText = await response.text();
   const audioChunks: Uint8Array[] = [];
+  let completed = false;
 
   // Doubao streams a run of concatenated JSON objects with no delimiter. Split
   // them string-aware (see splitConcatenatedJsonObjects) — a naive `{`/`}` depth
   // counter miscounts braces that appear inside a string value (e.g. an error
   // `message` containing `}`), which corrupts the object boundaries.
   for (const objectText of splitConcatenatedJsonObjects(responseText)) {
-    let chunk: { code: number; message?: string; data?: string };
+    let chunk: { code: number; message?: string; data?: string; usage?: { text_words?: number } };
     try {
       chunk = JSON.parse(objectText);
     } catch {
@@ -1491,7 +1495,14 @@ async function generateDoubaoTTS(
 
     if (chunk.code === 0 && chunk.data) {
       audioChunks.push(new Uint8Array(Buffer.from(chunk.data, 'base64')));
+      // The single-object HTTP response can carry the audio and final usage together.
+      // A complete first frame followed by a truncated second frame is still a stream.
+      const words = chunk.usage?.text_words;
+      if (typeof words === 'number' && Number.isSafeInteger(words) && words >= 0) {
+        completed = objectText === responseText.trim();
+      }
     } else if (chunk.code === 20000000) {
+      completed = true;
       break;
     } else if (chunk.code && chunk.code !== 0) {
       if (doubaoRefusedSpeaker(chunk.message)) throw new TTSVoiceUnavailableError();
@@ -1504,6 +1515,9 @@ async function generateDoubaoTTS(
 
   if (audioChunks.length === 0) {
     throw new Error('Doubao TTS: no audio data received');
+  }
+  if (!completed) {
+    throw new TTSInvalidResponseError('doubao-tts', 'Doubao TTS: incomplete synthesis response');
   }
 
   const totalLength = audioChunks.reduce((sum, c) => sum + c.length, 0);

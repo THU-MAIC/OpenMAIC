@@ -3052,6 +3052,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "The diagram could not be displayed.",
+    "workspaceStatus": "Workbench status",
+    "statusDetails": {
+      "decisionIssue": "Problem submitting your decision",
+      "quizIssue": "Problem submitting your quiz",
+      "messageIssue": "Problem sending your message",
+      "retrySubmission": "Retry previous submission",
+      "operationFailed": "Action incomplete",
+      "environmentUnavailable": "Learning environment unavailable",
+      "environmentFailedDetail": "The editor is read-only. Your draft and progress are kept. If the environment has expired, we’ll try to restore the latest checkpoint.",
+      "checkpointFailed": "Latest changes not archived",
+      "checkpointRisk": "An idle environment may be released. You could lose changes made since the last archive.",
+      "retryCheckpoint": "Retry archive",
+      "archiveSkipped": "Archive skipped",
+      "workspaceRecovered": "Workspace restored",
+      "progressRolledBack": "Progress rolled back",
+      "liveUpdates": "Live updates",
+      "retryOperation": "Retry action",
+      "resendMessage": "Resend message"
+    },
+    "attentionNeeded": "Needs attention",
+    "exit": {
+      "artifactUnchanged": "This step's work has not been written yet. Ask the assistant to finish it, then try again.",
+      "planChanged": "PLAN.md no longer matches the plan you accepted. Restore the accepted plan before moving on to tests.",
+      "buildRequired": "The current files have not been built successfully. Build them before moving on to tests.",
+      "planEarlierChanged": "Keep the earlier accepted plan in PLAN.md unchanged and add this milestone's section after it.",
+      "testsStale": "The files changed after the last test run. Run the tests again on the current files before moving on."
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -3087,12 +3115,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "Last run: {{result}}",
+      "changed": "Saved code has changed",
+      "versionUnavailable": "Saved code could not be verified",
+      "saveFirst": "Save or discard your file edits first.",
+      "sameVersion": "This version has a formal result. Save a code change to run the tests again.",
+      "retest": "Retest",
+      "requestRepair": "Ask the coding assistant to fix this",
+      "retryRepair": "Retry repair",
+      "repairStale": "This repair was already handled or the saved code changed. Check the current test status.",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "Coding assistant is fixing the issue",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -3106,13 +3144,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "Run the tests to check this saved version.",
+        "versionUnavailable": "The workspace must be available to check this version.",
+        "repairInterrupted": "The coding assistant stopped before finishing this repair. You can retry or edit the code yourself.",
+        "repairNotQueued": "The coding assistant has not started this repair. Ask it to fix the issue or edit the code yourself.",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "Review the checks that failed. Run the tests again after the fix.",
         "error": "No reliable verdict is available; this is not confirmed code failure. While the workspace is available, you can edit, ask the coding assistant for help or retry. Contact course or platform support if the problem persists.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "The coding assistant is working on the failed test. Files are temporarily read-only. After the assistant replies, you can review the changes and run the tests again."
       },
       "compile": "Code could not compile; tests have not started.",
       "diagnostics": {
@@ -3142,12 +3185,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "Content accumulated in this turn exceeds the space available to the model. Send a short new message restating your current question or the help you need. Retrying this same response will not free space. Your progress and records are saved.",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "This turn ended without a reply. Please retry. Your message and progress are kept.",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "Reconnect to your partner",
+      "missingOpening": "The stage introduction was interrupted. Reconnect to continue from your saved work.",
+      "missing": "The teaching session is unavailable. Send a message to continue this step; your learning progress is preserved."
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -3187,7 +3232,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
-      "startLearning": "Start learning",
+      "startLearning": "Start project learning",
       "title": "Project overview",
       "expand": "Expand",
       "collapse": "Collapse",
@@ -3200,7 +3245,7 @@
       "eachStage": "In each stage",
       "yourRole": "You make decisions and review; AI helps write the plan and code.",
       "preview": "Try your application in the preview pane and check what you built.",
-      "advance": "The purple action above the input appears only when the current step is ready to advance. Click it to continue.",
+      "advance": "You decide when to move on: once the button for the next step appears, click it to continue. In the plan and code steps, that click accepts the version currently saved.",
       "startBlocked": {
         "guide": "Finish or close the workspace guide to start learning.",
         "connecting": "Connecting live updates before learning can start…",
@@ -3238,27 +3283,37 @@
         "plan": "Understand and review the plan",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "Quiz",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "Learn and decide",
+        "planImplementation": "Plan the implementation",
+        "implementAndTest": "Implement and test",
+        "recapAndQuiz": "Reflect and quiz"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "After the opening, choose “{{action}}” whenever you like, or keep asking questions.",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "Read the current plan. If it looks right, choose “{{action}}”; that click accepts this version. To change it, tell the assistant or edit it yourself.",
+        "code": "Look over the current code. If it looks right, choose “{{action}}”; that click accepts this version. To change it, tell the assistant or edit it yourself.",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "Answer the quiz questions below. Read the feedback and retry any missed questions before continuing.",
+        "recap": "After the opening, choose “{{action}}” whenever you like, or keep asking questions.",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "Ask about any concept or fill in your decision now. Submit it when ready, then move on to the plan.",
+        "planImplementation": "Your assistant drafts a plan based on your decisions. Once it’s ready, you can start implementing it right away or ask questions and make changes first.",
+        "implementAndTest": "Explore the implementation and run its tests. Ask the coder a question, make changes and test the current version again.",
+        "recapAndQuiz": "Review what you chose and built, then take the quiz."
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
       "noQuiz": "No retained quiz result",
       "reflected": "Reflection recorded",
+      "recapDelivered": "Mentor recap delivered",
+      "recapDiscussed": "Participated in the recap discussion",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3266,8 +3321,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "Enter next milestone",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "Finish project",
+      "planArtifact": "The plan is saved in PLAN.md in the IDE. Choosing “{{action}}” accepts the version saved there at that moment.",
+      "codeArtifact": "The code is the project files in the IDE. Choosing “{{action}}” accepts the version saved there at that moment.",
+      "planReference": "The plan you accepted is saved in PLAN.md in the IDE. It is read-only during coding; refer to it any time.",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3275,10 +3332,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "Generate project plan",
+        "implementAndTest": "Implement the plan",
+        "recapAndQuiz": "Review and take the quiz"
+      },
+      "decisionForm": "Your decision"
     },
     "activity": {
       "read": "Reading project files",
@@ -3325,8 +3384,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "The recovered file differs from your draft's base. Your draft is kept; copy it before reloading to reconcile the changes.",
-      "copyDraft": "Copy retained draft",
+      "recoveryConflict": "The file changed. Your draft is still here. Copy it, then reload the file and compare your changes.",
+      "copyDraft": "Copy draft",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3349,12 +3408,16 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "Saving…",
+      "fileIssue": "File issue",
+      "readFailed": "File could not be read",
+      "draftConflict": "Draft conflict",
       "readOnly": "Read-only",
       "saved": "Saved",
       "saveFailed": "Save failed · Retry",
       "draftRetained": "Changes kept in this browser",
       "retryRead": "Retry read"
     },
+    "waitForReply": "Waiting for the reply to finish",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
@@ -3363,8 +3426,12 @@
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "Continue the stage introduction",
+    "guideFromBeginning": "Guide me from the beginning",
     "retryOpening": "Retry step opening",
     "completion": {
+      "quizMilestone": "You got every answer right ({{score}}/{{total}})! You’ve finished the work for this milestone. Start the next one when you’re ready.",
+      "quizProject": "You got every answer right ({{score}}/{{total}})! Congratulations on finishing the project. Your report brings together what you built and the decisions you made.",
       "title": "Congratulations, you finished the project!",
       "description": "Revisit your decisions and what you built in your learning report.",
       "openReport": "View learning report",
@@ -3424,11 +3491,13 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "Requesting a repair…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "Finishing the project…",
       "decide": "Submitting decision…",
       "quiz": "Submitting quiz…",
       "evaluate": "Starting tests…",
@@ -3455,7 +3524,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "Project files are read-only during the quiz.",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3481,7 +3550,7 @@
     "recoverWorkspace": "Restore project files",
     "checkpointUnavailable": "Your latest work could not be archived. Retry to save it. If left idle, this environment may be released and unarchived edits lost.",
     "checkpointSkipped": "Archiving failed persistently. Recovery may lose changes newer than the saved checkpoint.",
-    "lastDurableCheckpoint": "Recoverable checkpoint for this release: {{time}}.",
+    "lastDurableCheckpoint": "Latest restorable archive: {{time}}",
     "noDurableCheckpoint": "No checkpoint was available; project files restart from the initial version.",
     "checkpointReasons": {
       "source-limit": "The project exceeds the file or size limit.",
@@ -3508,12 +3577,18 @@
     "decisionRationale": "Why did you choose this?",
     "decisionRationaleInput": "Reason",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "Decisions submitted",
+      "decisionProgress": "{{done}}/{{total}} decisions submitted",
+      "quizDone": "Quiz complete",
+      "quizRevise": "Revise quiz answers"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "Your choice",
+      "yourChoice": "Your approach",
       "updating": "Updating preview…",
       "open": "Open application",
       "restart": "Restart application",
@@ -3598,6 +3673,43 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "compactActivity": {
+      "openingFailed": "The stage introduction hasn’t started",
+      "retryingSpeech": "Retrying narration",
+      "preparing": "Preparing reply",
+      "thinking": "Thinking",
+      "replying": "Replying",
+      "processing": "Working on task",
+      "speaking": "Reading aloud",
+      "paused": "Lesson paused",
+      "timeline": "Lesson in progress",
+      "repairing": "Repairing",
+      "failed": "Test failed",
+      "interrupted": "Reply interrupted",
+      "planReady": "Plan ready"
+    },
+    "assistant": {
+      "retryingSpeech": "Retrying narration",
+      "openLetter": "Open letter",
+      "avatarHint": "Select the avatar to open chat. Dock it from the top right.",
+      "open": "Open the conversation with {{name}}",
+      "dock": "Dock to sidebar",
+      "float": "Float window",
+      "pause": "Pause lesson playback",
+      "resume": "Resume lesson playback",
+      "narrationFailed": "Narration interrupted",
+      "retryNarration": "Retry narration",
+      "repairing": "The coding assistant is fixing the code",
+      "replying": "{{name}} is replying",
+      "planReady": "Implementation plan saved",
+      "overview": "View project overview",
+      "preparing": "{{name}} is preparing a response",
+      "thinking": "{{name}} is thinking",
+      "processing": "{{name}} is working on the task",
+      "speaking": "{{name}} is reading aloud",
+      "paused": "Narration paused",
+      "ask": "Ask"
+    },
     "board": {
       "previous": "Previous board",
       "next": "Next board",
@@ -3625,6 +3737,26 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactCompanion": {
+        "title": "Your partner and task",
+        "body": "The toolbar beside the avatar shows your partner’s status. Select the avatar to open the conversation, then dock it from the top right. After the opening reply, select the decision shortcut to open Current task. When available, Run tests appears in the toolbar. The next-step action appears below the avatar, beside the question field."
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "Each arc around the avatar represents a stage. Hover over an arc to see its name."
+      },
+      "compactControls": {
+        "title": "Listening and asking",
+        "body": "Hover over the avatar, or tap sound settings on a touchscreen, to adjust volume and speed. While your partner is speaking, use the button on the avatar to pause and resume. Type questions below the avatar."
+      },
+      "collapseAssistant": {
+        "title": "Return to your work",
+        "body": "Collapse the conversation. Select the avatar whenever you want to return."
+      },
+      "overviewAfterGuide": {
+        "title": "See your project overview",
+        "body": "After the tour, your companion will show the project goal and milestones. Start the project when you’re ready."
+      },
       "welcome": {
         "title": "Welcome to your project workbench",
         "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
@@ -3687,12 +3819,12 @@
         "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
       },
       "coder": {
-        "part": "Coding",
-        "line": "When you approve the plan I write the code, and tell you about every change."
+        "part": "Build and test",
+        "line": "I’ll implement your plan and help you test and fix the code."
       },
       "mentor": {
-        "part": "Testing and looking back",
-        "line": "At the end we test it together and look back at what you really learned."
+        "part": "Review and quiz",
+        "line": "We’ll look back at your work and check what you learned with a short quiz."
       }
     }
   },

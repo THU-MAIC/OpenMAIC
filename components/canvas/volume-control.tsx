@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
@@ -33,8 +33,10 @@ export function VolumeControl({
   onToggleMute,
   onVolumeChange,
   buttonClassName,
+  buttonLabel,
   iconClassName,
   side = 'top',
+  positionPopover,
 }: {
   readonly muted: boolean;
   readonly volume: number;
@@ -42,24 +44,43 @@ export function VolumeControl({
   readonly onToggleMute: () => void;
   readonly onVolumeChange?: (volume: number) => void;
   readonly buttonClassName?: string;
+  readonly buttonLabel?: string;
   readonly iconClassName?: string;
   /** Where the level opens: above the speaker, or beside it where something sits above. */
   readonly side?: 'top' | 'left' | 'right';
+  readonly positionPopover?: (
+    control: HTMLElement,
+    popup: HTMLElement,
+    onCrossing: (inside: boolean) => void,
+  ) => (() => void) | void;
 }) {
   const [volumeHover, setVolumeHover] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const open = volumeHover || dragging;
+  const control = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const volumeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const handleVolumeEnter = useCallback(() => {
     clearTimeout(volumeTimerRef.current);
     setVolumeHover(true);
   }, []);
   const handleVolumeLeave = useCallback(() => {
+    clearTimeout(volumeTimerRef.current);
     volumeTimerRef.current = setTimeout(() => setVolumeHover(false), 300);
   }, []);
+  useLayoutEffect(() => {
+    if (enabled && open && control.current && popup.current)
+      return positionPopover?.(control.current, popup.current, (inside) => {
+        if (inside) handleVolumeEnter();
+        else handleVolumeLeave();
+      });
+  }, [enabled, open, positionPopover, handleVolumeEnter, handleVolumeLeave]);
   useEffect(() => () => clearTimeout(volumeTimerRef.current), []);
   const { t } = useI18n();
   const effectiveVolume = muted ? 0 : volume;
   return (
     <div
+      ref={control}
       className="relative flex items-center"
       data-testid="volume-control"
       data-toolbar-control="volume"
@@ -82,23 +103,27 @@ export function VolumeControl({
               ? 'text-red-500 dark:text-red-400'
               : 'text-gray-500 dark:text-gray-400',
         )}
-        aria-label={muted ? 'Unmute' : 'Mute'}
+        aria-label={buttonLabel ?? (muted ? 'Unmute' : 'Mute')}
+        title={buttonLabel}
       >
         <VolumeIcon muted={muted} volume={volume} disabled={!enabled} className={iconClassName} />
       </button>
 
       {/* Vertical volume slider (pops up above) */}
       <div
-        inert={!volumeHover || !enabled}
+        ref={popup}
+        inert={!open || !enabled}
         className={cn(
           'absolute z-30 flex items-center',
-          side === 'top'
-            ? 'bottom-full left-1/2 -translate-x-1/2 mb-2 flex-col'
-            : side === 'left'
-              ? 'right-full top-1/2 -translate-y-1/2 mr-2 flex-row'
-              : 'left-full top-1/2 -translate-y-1/2 ml-2 flex-row-reverse',
-          'transition-all duration-200 ease-out pointer-events-none opacity-0',
-          volumeHover && enabled && 'pointer-events-auto opacity-100',
+          !positionPopover &&
+            (side === 'top'
+              ? 'bottom-full left-1/2 -translate-x-1/2 mb-2 flex-col'
+              : side === 'left'
+                ? 'right-full top-1/2 -translate-y-1/2 mr-2 flex-row'
+                : 'left-full top-1/2 -translate-y-1/2 ml-2 flex-row-reverse'),
+          positionPopover ? 'transition-opacity' : 'transition-all',
+          'duration-200 ease-out pointer-events-none opacity-0',
+          open && enabled && 'pointer-events-auto opacity-100',
         )}
       >
         <div
@@ -127,6 +152,12 @@ export function VolumeControl({
             min={0}
             max={1}
             step={0.05}
+            onPointerDown={(event) => {
+              if (!positionPopover) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              setDragging(true);
+            }}
+            onLostPointerCapture={() => setDragging(false)}
             value={effectiveVolume}
             onChange={(e) => {
               const v = parseFloat(e.target.value);

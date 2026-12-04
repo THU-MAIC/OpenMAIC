@@ -13,6 +13,8 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
   let malformedTarget = false;
   let standalone = false;
   let upstreamRequest: string;
+  let tunnelCount = 0;
+  let onResolve: ((ticket: string) => Promise<void>) | undefined;
   beforeEach(() => {
     revoked = false;
     activitySignals = 0;
@@ -21,6 +23,8 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
     malformedTarget = false;
     standalone = false;
     upstreamRequest = '';
+    tunnelCount = 0;
+    onResolve = undefined;
   });
   let backend: http.Server;
   let child: ChildProcess;
@@ -30,6 +34,7 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
   beforeAll(async () => {
     backend = http.createServer(async (req, res) => {
       if (req.url === '/api/sandbox/preview/tunnel') {
+        tunnelCount++;
         res.writeHead(200, { 'content-type': 'application/octet-stream' });
         res.write(Buffer.from([1]));
         req.on('data', (chunk) => {
@@ -44,6 +49,7 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
       }
       let text = '';
       for await (const chunk of req) text += String(chunk);
+      await onResolve?.(JSON.parse(text).ticket);
       if (disconnect) {
         req.socket.destroy();
         return;
@@ -159,6 +165,41 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
       req.once('error', reject);
       req.end(init.body);
     });
+  it('does not start an upstream or poll after the browser leaves during resolution', async () => {
+    standalone = true;
+    const ticket = 'closed-preview-grant';
+    const cookieName = protocol === 'http:' ? 'openmaic_preview' : '__Host-openmaic_preview';
+    const resolving = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let reads = 0;
+    onResolve = async (value) => {
+      if (value === ticket && ++reads === 1) {
+        resolving.resolve();
+        await release.promise;
+      }
+    };
+    const client = http.get({
+      hostname: '127.0.0.1',
+      port,
+      path: '/app',
+      headers: { host, cookie: `${cookieName}=${ticket}` },
+    });
+    client.on('error', () => {});
+    try {
+      await resolving.promise;
+      const closed = new Promise<void>((done) => client.once('close', done));
+      client.destroy();
+      await closed;
+      // Let the gateway handle a subsequent browser request before the delayed reply.
+      expect((await request('/__openmaic_preview')).status).toBe(200);
+      release.resolve();
+      await new Promise((done) => setTimeout(done, 5250));
+      expect({ tunnelCount, reads }).toEqual({ tunnelCount: 0, reads: 1 });
+    } finally {
+      client.destroy();
+      release.resolve();
+    }
+  }, 10000);
   it('sets cross-site partitioned credentials without exposing provider credentials', async () => {
     const r = await request('/__openmaic_authorize', {
       method: 'POST',

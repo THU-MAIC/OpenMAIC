@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectOverview } from '@/components/scene-renderers/pbl/v3/project-overview';
@@ -36,11 +36,24 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
 });
-async function render(milestones: Milestones, projectHero = hero) {
+async function render(milestones: Milestones, projectHero = hero, startAction?: ReactNode) {
   const view = { title: hero.title, milestones } as LearningView;
-  await act(async () => root.render(createElement(ProjectOverview, { view, hero: projectHero })));
+  await act(async () =>
+    root.render(createElement(ProjectOverview, { view, hero: projectHero, startAction })),
+  );
 }
 const occurrences = (text: string) => host.textContent!.split(text).length - 1;
+
+it('releases the overview scroll surface when the card enters the transcript', async () => {
+  await render([milestone], hero, createElement('button', null, 'Start'));
+  const body = host.querySelector<HTMLDivElement>('.pbl-overview-scroll')!;
+  expect(body.classList.contains('overflow-y-auto')).toBe(true);
+  expect(body.tabIndex).toBe(0);
+
+  await render([milestone]);
+  expect(body.classList.contains('overflow-y-auto')).toBe(false);
+  expect(body.hasAttribute('tabindex')).toBe(false);
+});
 
 it('preserves a single milestone goal and outcome that differ from the project summary', async () => {
   await render([
@@ -89,3 +102,43 @@ it('preserves each milestone summary in multi-milestone projects', async () => {
   expect(occurrences('Second goal.')).toBe(1);
   expect(occurrences('Second outcome.')).toBe(1);
 });
+
+it.each([false, true])(
+  'reveals the opened guide within a scaled card (reduced motion: %s)',
+  async (reduced) => {
+    await render([milestone], hero, createElement('button', null, 'Start'));
+    const guide = host.querySelector('details')!;
+    const body = host.querySelector<HTMLDivElement>('.pbl-overview-scroll')!;
+    const scrollBy = vi.fn();
+    Object.defineProperties(body, {
+      clientHeight: { value: 200 },
+      scrollHeight: { value: 600 },
+      scrollBy: { value: scrollBy },
+    });
+    Object.defineProperty(body.firstElementChild!, 'clientHeight', { value: 22 });
+    vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 180, 100));
+    const bounds = vi
+      .spyOn(guide, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 134, 180, 124));
+    vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+    async function toggle(open: boolean) {
+      await act(async () => {
+        const toggled = new Promise<void>((resolve) =>
+          guide.addEventListener('toggle', () => resolve(), { once: true }),
+        );
+        guide.open = open;
+        await toggled;
+      });
+    }
+    try {
+      await toggle(true);
+      expect(scrollBy).toHaveBeenCalledWith({ top: 126, behavior: reduced ? 'instant' : 'smooth' });
+      await toggle(false);
+      bounds.mockReturnValue(new DOMRect(0, 80, 180, 70));
+      await toggle(true);
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);

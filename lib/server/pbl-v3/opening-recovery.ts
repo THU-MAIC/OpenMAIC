@@ -1,0 +1,115 @@
+import type { TeachingTurnReference } from '@/lib/pbl/v3/types';
+import type { LearningStore, RoleBinding, Study } from './store';
+import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
+import type { PoolClient } from 'pg';
+import type { ProduceStage } from './stage-artifact';
+
+export function unfinishedFourStageOpening(row: Study) {
+  return (
+    row.state.journey === 'four-stage' &&
+    row.state.status !== 'completed' &&
+    !stageOpened(row.state)
+  );
+}
+
+/** Pause is scoped to this visit to the stage. Asking a question does not use it up. */
+export async function pausedOpening(store: LearningStore, sessionId: string) {
+  const { rows } = await store.pool.query<{
+    input_seq: number;
+    latest_is_opening: boolean;
+    legacy: boolean;
+  }>(
+    `SELECT i.seq AS input_seq, (i.data->>'pblOpening') IS NOT DISTINCT FROM 'true' AS latest_is_opening,
+            control.type='pbl_stage_entered' AS legacy
+       FROM agent_sessions s
+       CROSS JOIN LATERAL (SELECT seq,data FROM agent_session_events WHERE session_id=s.id AND type='user_message'
+                           ORDER BY seq DESC LIMIT 1) i
+       CROSS JOIN LATERAL (SELECT type FROM agent_session_events WHERE session_id=s.id
+                           AND type IN ('pbl_stage_entered','pbl_opening_paused','pbl_opening_resumed')
+                           ORDER BY seq DESC LIMIT 1) control
+      WHERE s.id=$1 AND s.deleted_at IS NULL AND (control.type='pbl_opening_paused'
+         OR (control.type='pbl_stage_entered' AND s.status='cancelled' AND i.data->>'pblOpening'='true'))`,
+    [sessionId],
+  );
+  return rows.at(0);
+}
+
+/** Preserve the learner's current net edits. A file restored to the stage baseline can be produced again. */
+export async function savedOpeningEdits(
+  store: LearningStore,
+  row: Study,
+  stage: ProduceStage,
+  files: Record<string, string> | null,
+  artifactSaved: boolean,
+  includePartnerEdits: boolean,
+) {
+  const milestone = row.state.position.milestoneId!;
+  const { rows } = await store.pool.query<{ path: string }>(
+    `SELECT DISTINCT unnest(ARRAY[detail->>'path',detail->>'destination']) AS path FROM pbl_v3_evidence
+     WHERE study_id=$1 AND milestone_id=$2 AND stage_index=$3 AND kind='file-edit' AND (actor='learner' OR ($4 AND actor=$5))`,
+    [row.id, milestone, row.state.position.stageIndex, includePartnerEdits, stage.agent],
+  );
+  const paths = new Set(rows.map((r) => r.path).filter(Boolean));
+  if (!paths.size || !files) return paths;
+  if (stage.writes === 'plan') return artifactSaved ? paths : new Set<string>();
+  const {
+    rows: [snapshot],
+  } = await store.pool.query<{ files: Record<string, string> }>(
+    `SELECT detail->'files' AS files FROM pbl_v3_evidence
+     WHERE study_id=$1 AND milestone_id=$2 AND kind='artifact' AND detail->>'artifactKind'='plan'
+       AND detail->>'fingerprint'=$3 ORDER BY id DESC LIMIT 1`,
+    [row.id, milestone, row.state.collected[milestone]?.plan?.workspaceRevisionId],
+  );
+  if (snapshot?.files)
+    for (const path of paths) if (snapshot.files[path] === files[path]) paths.delete(path);
+  return paths;
+}
+
+/** Stop only the observed role input under its short session-row lock, never the workspace writer lock. */
+export async function stopFourStageTurn(
+  store: LearningStore,
+  row: Study,
+  binding: RoleBinding,
+  expected: TeachingTurnReference | undefined,
+  revision: number,
+  db: PoolClient,
+) {
+  const {
+    rows: [session],
+  } = await db.query<{ status: string }>(
+    `SELECT s.status FROM agent_sessions s JOIN pbl_v3_roles r ON r.session_id=s.id
+     WHERE s.id=$1 AND r.stage_key=$2 AND s.status IN ('queued','running') AND s.cancel_requested_at IS NULL AND s.deleted_at IS NULL FOR UPDATE OF s`,
+    [binding.session_id, binding.stage_key],
+  );
+  if (!session) return;
+  const {
+    rows: [input],
+  } = await db.query<{ seq: number; token: number; opening: boolean; revision: number }>(
+    `SELECT e.seq,(e.data->>'pblOpening') IS NOT DISTINCT FROM 'true' AS opening, st.revision,
+            (SELECT max(seq) FROM agent_session_events WHERE session_id=$1 AND type IN ('user_message','pbl_turn_retried')) AS token
+       FROM pbl_v3_studies st CROSS JOIN LATERAL
+         (SELECT seq,data FROM agent_session_events WHERE session_id=$1 AND type='user_message' ORDER BY seq DESC LIMIT 1) e
+       WHERE st.id=$2 AND st.state#>>'{position,milestoneId}'=$3 AND st.state#>>'{position,stageIndex}'=$4`,
+    [
+      binding.session_id,
+      row.id,
+      row.state.position.milestoneId,
+      String(row.state.position.stageIndex),
+    ],
+  );
+  if (
+    !input ||
+    (expected
+      ? expected.sessionId !== binding.session_id || expected.inputSeq !== input.token
+      : revision !== input.revision)
+  )
+    return;
+  const agents = store.agentStore(db);
+  if (input.opening && unfinishedFourStageOpening(row))
+    await agents.appendControlEvent(binding.session_id, {
+      ts: Date.now(),
+      type: 'pbl_opening_paused',
+      data: { inputSeq: input.seq },
+    });
+  await agents.requestCancel(binding.session_id, { settle: session.status === 'queued' });
+}

@@ -1,4 +1,5 @@
 import 'server-only';
+import { fourStageAdvanceKey } from '@/lib/pbl/v3/presentation';
 import l0 from '@/lib/i18n/locales/ko-KR.json';
 import l1 from '@/lib/i18n/locales/ja-JP.json';
 import l2 from '@/lib/i18n/locales/zh-CN.json';
@@ -26,10 +27,29 @@ const locales: Record<string, typeof l0> = {
   'es-MX': l10,
   'vi-VN': l11,
 };
+/** A mentor can acknowledge a verified grade even when the environment or model is offline. */
+export function quizClosingText(
+  locale: string | undefined,
+  quiz: { score: number; total: number },
+  final: boolean,
+) {
+  const copy = (locales[locale ?? 'en-US'] ?? locales['en-US']!).pblV3.completion;
+  return (final ? copy.quizProject : copy.quizMilestone)
+    .replace('{{score}}', String(quiz.score))
+    .replace('{{total}}', String(quiz.total));
+}
+
 /** Exact localized controls, independent of the Agent response language. */
-export function visibleProductLabels(locale = 'en-US', nextStep?: string, nextMilestone = false) {
+export function visibleProductLabels(
+  locale = 'en-US',
+  nextStep?: string,
+  nextMilestone = false,
+  finishing = false,
+  fourStage = false,
+) {
   const p = (locales[locale] ?? locales['en-US']!).pblV3;
   const steps: Record<string, string> = p.journey.steps;
+  const advance = fourStage && fourStageAdvanceKey(nextStep);
   return {
     projectFiles: p.files,
     task: p.journey.taskTitle,
@@ -38,11 +58,15 @@ export function visibleProductLabels(locale = 'en-US', nextStep?: string, nextMi
     submitQuiz: p.submitQuiz,
     resubmit: p.resubmit,
     build: p.build,
-    continue: nextStep
-      ? p.journey.enterStep.replace('{{step}}', () => steps[nextStep] ?? nextStep)
-      : nextMilestone
-        ? p.journey.enterMilestone
-        : p.next,
+    continue: advance
+      ? p.journey.advance[advance]
+      : nextStep
+        ? p.journey.enterStep.replace('{{step}}', () => steps[nextStep] ?? nextStep)
+        : nextMilestone
+          ? p.journey.enterMilestone
+          : finishing
+            ? p.journey.finishProject
+            : p.next,
     report: p.report,
     refresh: p.refresh,
     restore: p.recoverWorkspace,

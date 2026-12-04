@@ -103,6 +103,80 @@ describe('V3 learning SSE projection', () => {
     expect(await frame(reader)).toContain('"epoch":7');
     expect(mocks.work).toHaveBeenCalledTimes(2);
   });
+  it('confirms an uncertain live preview with fresh health and workspace observations', async () => {
+    const { reader } = await attach();
+    await frame(reader);
+    const unknown = {
+      ...view,
+      activitySequence: 2,
+      application: { title: 'Project' },
+      environment: { state: 'unknown', ready: false },
+    };
+    mocks.view.mockResolvedValueOnce(unknown).mockResolvedValueOnce({
+      ...unknown,
+      environment: { state: 'running', ready: true },
+    });
+    mocks.work.mockResolvedValue({ ...work, epoch: 8 });
+    mocks.subscriptions.get('study')!();
+    await settle();
+    const recovered = await frame(reader);
+    expect(recovered).toContain('"ready":true');
+    expect(recovered).toContain('"epoch":8');
+    expect(mocks.view).toHaveBeenLastCalledWith(principal, 'study', {
+      passive: true,
+      checkHealth: true,
+    });
+    mocks.view.mockResolvedValue(unknown);
+    mocks.subscriptions.get('study')!();
+    await settle();
+    expect(await frame(reader)).toContain('"workbench":null');
+    expect(mocks.view).toHaveBeenCalledTimes(5);
+    expect(mocks.work).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    ['destroyed', 'env', false],
+    ['paused', 'env', false],
+    ['unknown', 'replacement', false],
+    ['unknown', 'env', true],
+  ] as const)(
+    'publishes %s in %s (releasing %s) immediately',
+    async (state, environmentId, releasing) => {
+      const { reader } = await attach();
+      await frame(reader);
+      mocks.view.mockResolvedValue({
+        ...view,
+        environmentId,
+        application: { title: 'Project' },
+        environment: { state, ready: false, releasing },
+      });
+      mocks.subscriptions.get('study')!();
+      await settle();
+      expect(await frame(reader)).toContain('"workbench":null');
+      expect(mocks.view).toHaveBeenCalledTimes(2);
+      expect(mocks.work).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('does not confirm an initially unready application or a committed release', async () => {
+    const unknown = {
+      ...view,
+      application: { title: 'Project' },
+      environment: { state: 'unknown', ready: false },
+    };
+    mocks.view.mockResolvedValueOnce(unknown);
+    const { reader } = await attach();
+    expect(await frame(reader)).toContain('"workbench":null');
+    expect(mocks.view).toHaveBeenCalledTimes(1);
+    mocks.subscriptions.get('study')!();
+    await settle();
+    expect(await frame(reader)).toContain('"ready":true');
+    mocks.get.mockResolvedValue({ ...row, archive_discard: { environmentId: 'env' } });
+    mocks.view.mockResolvedValue(unknown);
+    mocks.subscriptions.get('study')!();
+    await settle();
+    expect(await frame(reader)).toContain('"workbench":null');
+    expect(mocks.view).toHaveBeenCalledTimes(3);
+    expect(mocks.work).toHaveBeenCalledTimes(1);
+  });
   it('subscribes to a newly created role before reading its opening', async () => {
     const { reader } = await attach();
     await frame(reader);
@@ -142,6 +216,28 @@ describe('V3 learning SSE projection', () => {
     const calls = mocks.view.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(mocks.view).toHaveBeenCalledTimes(calls);
+  });
+  it('rechecks saved bytes when write confirmation arrives during a slow pre-write observation', async () => {
+    const { reader } = await attach();
+    await frame(reader);
+    let finish!: (value: typeof view) => void;
+    mocks.view.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    mocks.subscriptions.get('study')!(); // Pre-write invalidation.
+    await settle();
+    mocks.subscriptions.get('study')!(); // The same study revision confirms the saved file.
+    mocks.view.mockResolvedValue({ ...view, testedVersion: 'changed' });
+    finish({ ...view, activitySequence: 3 });
+    await settle();
+    expect(mocks.view).toHaveBeenLastCalledWith(principal, 'study', {
+      passive: true,
+      checkHealth: true,
+    });
+    expect(await frame(reader)).toContain('"testedVersion":"changed"');
   });
   it('serializes wakeups while a read is slow and releases subscriptions on abort', async () => {
     const controller = new AbortController();

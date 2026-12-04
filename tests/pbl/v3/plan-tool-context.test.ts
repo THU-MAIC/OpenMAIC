@@ -190,7 +190,10 @@ describe('exact initial plan tool context', () => {
       studentTurns: 1,
       initialPlan: plan(),
     });
-    expect(projected.systemPrompt?.endsWith(plan().literalPrompt)).toBe(true);
+    // The step's own prompt, with the complete file, leads; earlier dialogue is quoted after it.
+    expect(projected.systemPrompt?.startsWith(plan().literalPrompt + '\n')).toBe(true);
+    expect(projected.systemPrompt?.split(text)).toHaveLength(2);
+    expect(projected.messages).toEqual([{ ...user, timestamp: 4 }]);
     expect(requestStateTail(projected)).not.toContain('initialPlanSource');
   });
 

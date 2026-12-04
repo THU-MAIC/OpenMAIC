@@ -97,8 +97,10 @@ describe('planResume', () => {
   });
 
   it.each(['request_skill_review', 'complete_stage'])(
-    'settles a successful %s in a mixed batch, but continues errors and new student turns',
+    'continues past a successful %s: no teaching tool settles a run',
     (name) => {
+      // Transcripts recorded under the earlier teaching protocol end with these tools.
+      // A takeover reads their results like those of any other tool.
       const prefix = [
         user('Teach me'),
         assistantWithCalls([
@@ -109,14 +111,37 @@ describe('planResume', () => {
         toolResult('read', 'read_next_skill'),
       ];
       const transcript = [...prefix, toolResult('review', name), toolResult('tail', 'read_file')];
-      expect(planResume([...transcript, interruptedAssistant([])])).toEqual({
-        kind: 'already-complete',
-        messages: transcript,
-      });
+      const continued = { kind: 'continue', messages: transcript, repairedToolCalls: [] };
+      expect(planResume(transcript)).toEqual(continued);
+      expect(planResume([...transcript, interruptedAssistant([])])).toEqual(continued);
+      expect(planResume([...prefix, toolResult('review', name)]).kind).toBe('continue');
       expect(planResume([...prefix, failingToolResult('review', name)]).kind).toBe('continue');
       expect(planResume([...transcript, user('I checked the example')]).kind).toBe('continue');
     },
   );
+
+  it('settles a teaching turn on its reply, and continues one that stopped at a content tool', () => {
+    const worked = [
+      user('Write the plan'),
+      assistantWithCalls([{ id: 'write', name: 'write_file' }]),
+      toolResult('write', 'write_file'),
+    ];
+    // The file was saved but nothing was said yet: the turn still owes its reply.
+    expect(planResume(worked)).toEqual({
+      kind: 'continue',
+      messages: worked,
+      repairedToolCalls: [],
+    });
+    const replied = [
+      ...worked,
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'The plan is in PLAN.md.' }],
+        stopReason: 'stop',
+      } as unknown as AgentMessage,
+    ];
+    expect(planResume(replied)).toEqual({ kind: 'already-complete', messages: replied });
+  });
 
   it('settles after a durable successful create_skill instead of creating it twice on takeover', () => {
     const transcript = [
@@ -152,6 +177,155 @@ describe('planResume', () => {
     const plan = planResume(transcript);
     expect(plan.kind).toBe('continue');
     if (plan.kind === 'continue') expect(plan.repairedToolCalls).toEqual([]);
+  });
+
+  it.each(['ask_user', 'create_skill'])(
+    'settles on a successful %s even when a sibling call failed or has no result yet',
+    (name) => {
+      // One successful ask_user / create_skill in the trailing batch is terminal on its own.
+      const calls = assistantWithCalls([
+        { id: 'c1', name: 'list_scenes' },
+        { id: 'c2', name },
+        { id: 'c3', name: 'read_stage' },
+      ]);
+      const failedSibling = [
+        user('plan my week'),
+        calls,
+        failingToolResult('c1', 'list_scenes'),
+        toolResult('c2', name),
+        failingToolResult('c3', 'read_stage'),
+      ];
+      expect(planResume(failedSibling)).toEqual({
+        kind: 'already-complete',
+        messages: failedSibling,
+      });
+      const unansweredSibling = [
+        user('plan my week'),
+        calls,
+        toolResult('c1', 'list_scenes'),
+        toolResult('c2', name),
+      ];
+      expect(planResume(unansweredSibling)).toEqual({
+        kind: 'already-complete',
+        messages: unansweredSibling,
+      });
+    },
+  );
+
+  describe('offered replies (cue_user)', () => {
+    const prompt = user('Teach me about parameters');
+    const continued = (messages: AgentMessage[]) => ({
+      kind: 'continue',
+      messages,
+      repairedToolCalls: [],
+    });
+
+    it('settles already-complete on a trailing successful cue_user', () => {
+      const transcript = [
+        prompt,
+        assistantWithCalls([{ id: 'cue', name: 'cue_user' }]),
+        toolResult('cue', 'cue_user'),
+      ];
+      expect(planResume(transcript)).toEqual({ kind: 'already-complete', messages: transcript });
+      // An empty frame left while unwinding does not reopen the turn.
+      expect(planResume([...transcript, interruptedAssistant([])])).toEqual({
+        kind: 'already-complete',
+        messages: transcript,
+      });
+    });
+
+    it.each([
+      ['cue_user first', ['cue', 'write']],
+      ['cue_user last', ['write', 'cue']],
+    ] as const)(
+      'settles already-complete when cue_user and a sibling call both succeeded (%s)',
+      (_label, order) => {
+        const names = { cue: 'cue_user', write: 'write_file' };
+        const transcript = [
+          prompt,
+          assistantWithCalls(order.map((id) => ({ id, name: names[id] }))),
+          ...order.map((id) => toolResult(id, names[id])),
+        ];
+        expect(planResume(transcript)).toEqual({ kind: 'already-complete', messages: transcript });
+        // The order the results were saved in does not matter either.
+        const reversed = [
+          ...transcript.slice(0, 2),
+          ...[...order].reverse().map((id) => toolResult(id, names[id])),
+        ];
+        expect(planResume(reversed)).toEqual({ kind: 'already-complete', messages: reversed });
+      },
+    );
+
+    it.each([
+      ['before', ['write', 'cue']],
+      ['after', ['cue', 'write']],
+    ] as const)(
+      'continues when a sibling call failed %s the successful cue_user',
+      (_label, order) => {
+        // The live loop does not end a batch with a failed call: the tutor still has to recover.
+        const transcript = [
+          prompt,
+          assistantWithCalls([
+            { id: 'write', name: 'write_file' },
+            { id: 'cue', name: 'cue_user' },
+          ]),
+          ...order.map((id) =>
+            id === 'cue' ? toolResult('cue', 'cue_user') : failingToolResult('write', 'write_file'),
+          ),
+        ];
+        expect(planResume(transcript)).toEqual(continued(transcript));
+      },
+    );
+
+    it('continues when the cue_user result is an error, alone or beside a successful sibling', () => {
+      const alone = [
+        prompt,
+        assistantWithCalls([{ id: 'cue', name: 'cue_user' }]),
+        failingToolResult('cue', 'cue_user'),
+      ];
+      expect(planResume(alone)).toEqual(continued(alone));
+      const besideSuccess = [
+        prompt,
+        assistantWithCalls([
+          { id: 'write', name: 'write_file' },
+          { id: 'cue', name: 'cue_user' },
+        ]),
+        toolResult('write', 'write_file'),
+        failingToolResult('cue', 'cue_user'),
+      ];
+      expect(planResume(besideSuccess)).toEqual(continued(besideSuccess));
+    });
+
+    it.each([
+      ['issued before cue_user', ['write', 'cue']],
+      ['issued after cue_user', ['cue', 'write']],
+    ] as const)(
+      'continues when a sibling call of the same frame has no result yet (%s)',
+      (_label, order) => {
+        // The worker stopped while the sibling was still running: the batch is not finished.
+        const names = { cue: 'cue_user', write: 'write_file' };
+        const transcript = [
+          prompt,
+          assistantWithCalls(order.map((id) => ({ id, name: names[id] }))),
+          toolResult('cue', 'cue_user'),
+        ];
+        expect(planResume(transcript)).toEqual(continued(transcript));
+      },
+    );
+
+    it('continues when the successful cue_user belongs to an earlier, answered turn', () => {
+      const transcript = [
+        prompt,
+        assistantWithCalls([{ id: 'cue', name: 'cue_user' }]),
+        toolResult('cue', 'cue_user'),
+        user('The second one'),
+        assistantWithCalls([{ id: 'read', name: 'read_file' }]),
+        toolResult('read', 'read_file'),
+      ];
+      expect(planResume(transcript)).toEqual(continued(transcript));
+      // The learner's answer itself is a new input, not a finished turn.
+      expect(planResume(transcript.slice(0, 4))).toEqual(continued(transcript.slice(0, 4)));
+    });
   });
 
   it('continues when a successful ask_user is in the MIDDLE of the transcript (already answered, work followed)', () => {

@@ -9,6 +9,7 @@ vi.mock('server-only', () => ({}));
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import {
   packageBuiltin,
+  fourStageStudyProject,
   validateProjectPackage,
   indexProjectFiles,
   packagedStageSkill,
@@ -469,10 +470,71 @@ describe('self-contained PBL project packages', () => {
     const { project } = validateProjectPackage(bundle);
     const stage = project.definition.milestones[0].stages[0];
     const skill = packagedStageSkill(project, stage, 'greeting:0', 'discussion');
-    expect(skill.content['A-teach.md']).toContain('COURSE-SPECIFIC TEACHING');
+    // The step's shared Skill is kept apart from its sections, which keep their declared order.
+    expect(skill.root).toBe(bundle.files['skills/0/SKILL.md']);
+    expect(skill.root).toBeTruthy();
+    expect(skill.sections).toEqual([
+      { name: 'A-teach.md', text: 'COURSE-SPECIFIC TEACHING' },
+      { name: 'B-dialogue.md', text: bundle.files['skills/0/B-dialogue.md'] },
+    ]);
     expect(skill.documents).toEqual([{ path: 'docs/0.md', text: 'ACTIVE REFERENCE' }]);
     expect(JSON.stringify(skill)).not.toContain('FUTURE REFERENCE');
     expect(() => packagedStageSkill(project, stage, 'greeting:0', 'coder')).toThrow('unavailable');
+    // Tests and the quiz have no tutor of their own, so a package binds no guidance to them.
+    const milestone = project.definition.milestones[0];
+    for (const index of [4, 5])
+      expect(
+        packagedStageSkill(project, milestone.stages[index], `greeting:${index}`, 'mentor'),
+      ).toEqual({ root: '', sections: [], documents: [] });
+  });
+  it('selects both original discussion bindings and keeps the pinned archive and other roles separate', () => {
+    const original = validateProjectPackage(
+      revised((files) => {
+        files['docs/0.md'] = 'Guided concepts';
+        files['docs/1.md'] = 'Engineering choices';
+        files['docs/2.md'] = 'Planning reference';
+      }),
+    ).project;
+    const project = fourStageStudyProject(original);
+    expect(project.coursePackage).toBe(original.coursePackage);
+    expect(original.definition.milestones[0].stages).toHaveLength(7);
+    const stages = project.definition.milestones[0].stages;
+    expect(stages).toHaveLength(4);
+    const discussion = packagedStageSkill(project, stages[0], 'greeting:0', 'discussion');
+    expect(discussion.documents.map((doc) => doc.text)).toEqual([
+      'Guided concepts',
+      'Engineering choices',
+    ]);
+    const planner = packagedStageSkill(project, stages[1], 'greeting:1', 'planner');
+    expect(planner.documents.map((doc) => doc.text)).toEqual(['Planning reference']);
+    expect(() => packagedStageSkill(project, stages[0], 'greeting:0', 'coder')).toThrow();
+  });
+  it('round-trips a natively authored four-stage project with the complete optional learning sequence', () => {
+    const native = fourStageStudyProject(source());
+    const project = validateProjectPackage(packageBuiltin(native)).project;
+    expect(fourStageStudyProject(project)).toBe(project);
+    const milestone = project.definition.milestones[0];
+    const skill = packagedStageSkill(project, milestone.stages[0], 'greeting:0', 'discussion');
+    expect(skill.sections.map((item) => item.name)).toEqual([
+      'A-teach.md',
+      'B-dialogue.md',
+      'A-decide.md',
+    ]);
+    expect(skill.root).toContain('as they arise');
+  });
+  it('returns package sections in the order the package declares them', () => {
+    const bundle = revised((files) => {
+      const spec = JSON.parse(files['project.json']);
+      spec.teaching[0].sections.reverse();
+      files['project.json'] = JSON.stringify(spec);
+    });
+    const { project } = validateProjectPackage(bundle);
+    const stage = project.definition.milestones[0].stages[0];
+    expect(
+      packagedStageSkill(project, stage, 'greeting:0', 'discussion').sections.map(
+        (section) => section.name,
+      ),
+    ).toEqual(['B-dialogue.md', 'A-teach.md']);
   });
   it('accepts bound teaching documents beyond the former prompt budget', () => {
     expect(() =>
@@ -631,7 +693,7 @@ describe('self-contained PBL project packages', () => {
     expect(() =>
       validateProjectPackage(
         revised((files) => {
-          delete files['skills/1/A-teach.md'];
+          delete files['skills/1/A-decide.md'];
         }),
       ),
     ).toThrow('Missing');

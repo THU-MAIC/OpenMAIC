@@ -8,12 +8,11 @@ export function learnerActions(input: {
   state: PblSessionState;
   stage: StageDefinition;
   evaluation: unknown;
-  completionRecorded: boolean;
   buildAvailable: boolean;
+  decisionStageStarted?: boolean;
 }): string[] {
   const { definition, state, stage } = input;
-  const actions: string[] =
-    state.status === 'completed' ? [] : [...allowedStudentActions(definition, state)];
+  const actions: string[] = [...allowedStudentActions(definition, state, input)];
   if (
     actions.includes('edit') &&
     stage.kind === 'produce' &&
@@ -21,8 +20,6 @@ export function learnerActions(input: {
     input.buildAvailable
   )
     actions.push('compile');
-  const guided = stage.kind === 'produce' || stage.kind === 'mentor_say';
-  return input.evaluation || (guided && !input.completionRecorded)
-    ? actions.filter((action) => action !== 'next')
-    : actions;
+  // A running build or test owns the workspace until its result is collected.
+  return input.evaluation ? actions.filter((action) => action !== 'next') : actions;
 }

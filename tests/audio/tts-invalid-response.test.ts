@@ -32,10 +32,69 @@ function stringToBuffer(str: string): ArrayBuffer {
   return encoder.encode(str).buffer;
 }
 
+function fetchFailure(code: string) {
+  return new TypeError('fetch failed', { cause: Object.assign(new Error(), { code }) });
+}
+
 describe('TTS Provider Response Validation (#1395)', () => {
   beforeEach(() => {
     mockFetch.mockReset();
     mockRecordGenerationUsage.mockClear();
+  });
+
+  it.each([
+    [true, 'UND_ERR_CONNECT_TIMEOUT', 2],
+    [false, 'UND_ERR_CONNECT_TIMEOUT', 1],
+    [true, 'UND_ERR_HEADERS_TIMEOUT', 1],
+    [true, 'UND_ERR_SOCKET', 1],
+  ] as const)(
+    'bounds attempts for resumable=%s, transport=%s',
+    async (retryConnectTimeout, code, attempts) => {
+      const failure = fetchFailure(code);
+      mockFetch.mockRejectedValue(failure);
+      await expect(
+        generateTTS(
+          { providerId: 'openai-tts', apiKey: 'test', voice: 'alloy', retryConnectTimeout },
+          'One line',
+        ),
+      ).rejects.toBe(failure);
+      expect(mockFetch).toHaveBeenCalledTimes(attempts);
+    },
+  );
+
+  it('stops before reconnecting if the learner has already left the narration', async () => {
+    const controller = new AbortController();
+    mockFetch.mockImplementationOnce(async () => {
+      controller.abort();
+      throw fetchFailure('UND_ERR_CONNECT_TIMEOUT');
+    });
+    await expect(
+      generateTTS(
+        {
+          providerId: 'openai-tts',
+          apiKey: 'test',
+          voice: 'alloy',
+          retryConnectTimeout: true,
+          signal: controller.signal,
+        },
+        'One line',
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not restart a synthesis after the provider has redirected the request', async () => {
+    const failure = fetchFailure('UND_ERR_CONNECT_TIMEOUT');
+    mockFetch
+      .mockResolvedValueOnce(Response.redirect('https://1.1.1.1/clip', 307))
+      .mockRejectedValue(failure);
+    await expect(
+      generateTTS(
+        { providerId: 'openai-tts', apiKey: 'test', voice: 'alloy', retryConnectTimeout: true },
+        'One line',
+      ),
+    ).rejects.toBe(failure);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
   it('rejects 200 responses with text/html body as non-audio', async () => {
@@ -289,11 +348,12 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
     expect(mockRecordGenerationUsage).not.toHaveBeenCalled();
   });
 
-  it('records billing usage only when audio generation succeeds (200)', async () => {
+  it.each([false, true])('records usage once on success (reconnect=%s)', async (reconnect) => {
     const { NextRequest } = await import('next/server');
     const { POST } = await import('@/app/api/generate/tts/route');
 
     const audioData = wavBytes();
+    if (reconnect) mockFetch.mockRejectedValueOnce(fetchFailure('UND_ERR_CONNECT_TIMEOUT'));
     mockFetch.mockResolvedValueOnce({
       ok: true,
       status: 200,
@@ -307,6 +367,7 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
       body: JSON.stringify({
         text: 'Hello world',
         audioId: 'audio-test-456',
+        resumableNarration: reconnect,
         ttsProviderId: 'openai-tts',
         ttsModelId: 'tts-1',
         ttsVoice: 'alloy',
@@ -315,6 +376,8 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
     });
 
     const res = await POST(req);
+    expect(mockFetch).toHaveBeenCalledTimes(reconnect ? 2 : 1);
+    if (reconnect) expect(mockFetch.mock.calls[1]).toEqual(mockFetch.mock.calls[0]);
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.success).toBe(true);

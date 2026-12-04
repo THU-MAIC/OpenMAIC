@@ -188,18 +188,30 @@ function AgentTurn({
 }
 function ConversationEntry({
   entry,
+  milestones,
   files,
   onOpenReport,
   completion,
   persona,
 }: {
   entry: LearningConversationEntry;
+  milestones?: LearningView['milestones'];
   files?: readonly string[];
   completion?: ReturnType<typeof stageCompletionCopy>;
   onOpenReport?: () => void;
   persona?: boolean;
 }) {
   const { t } = useI18n();
+  const boundary = entry.boundary;
+  const milestone = boundary && milestones?.[boundary.milestoneIndex];
+  // Earlier four-stage conversations saved the same plan label as the seven-stage journey.
+  const step =
+    boundary?.step === 'plan' &&
+    milestone &&
+    milestone.id === boundary.milestoneId &&
+    milestone.stages[boundary.stageIndex] === 'planImplementation'
+      ? 'planImplementation'
+      : boundary?.step;
   return entry.boundary ? (
     <div
       key={entry.id}
@@ -210,8 +222,7 @@ function ConversationEntry({
       <Route size={13} />
       <span>
         M{entry.boundary.milestoneIndex + 1} · {entry.boundary.milestoneTitle} ·{' '}
-        {entry.boundary.stageIndex + 1}/{entry.boundary.total}{' '}
-        {t(`pblV3.journey.steps.${entry.boundary.step}`)}
+        {entry.boundary.stageIndex + 1}/{entry.boundary.total} {t(`pblV3.journey.steps.${step}`)}
       </span>
       <span className="h-px flex-1 bg-border" />
     </div>
@@ -295,10 +306,12 @@ export function LearningConversation({
   const completion = stageCompletionCopy(view, t, actionsDisabled);
   const placeholder = (requesting || view.busy) && !entries.some((e) => e.status === 'running');
   if (waitingToStart) {
-    // An ordinary reading pane: no tail observer runs before the learner starts.
+    // An ordinary reading pane: no tail observer runs before the learner starts. The card
+    // takes the pane's whole height, so its start action sits at the pane's own bottom edge
+    // instead of floating in the middle of the text.
     return (
       <div
-        className="min-h-0 flex-1 overflow-y-auto p-4"
+        className="pbl-start-pane flex min-h-0 flex-1 flex-col overflow-hidden p-4"
         data-testid="pbl-project-start"
         tabIndex={0}
       >
@@ -324,6 +337,7 @@ export function LearningConversation({
           <div onClick={(event) => openReference(event, dismiss)}>
             <ConversationEntry
               entry={entry}
+              milestones={view.milestones}
               files={view.files}
               persona={persona}
               onOpenReport={
@@ -350,6 +364,7 @@ export function LearningConversation({
         <ConversationEntry
           key={entry.id}
           entry={entry}
+          milestones={view.milestones}
           files={view.files}
           completion={entry.currentStage ? completion : undefined}
           onOpenReport={onOpenReport}

@@ -10,6 +10,21 @@ export interface QuizJudgement {
   feedback?: string;
 }
 
+/** A learner must select one available option for every question. Correctness is scored separately. */
+export function isCompleteQuizSubmission(
+  questions: readonly { options: readonly string[] }[],
+  answers: unknown,
+): answers is number[] {
+  return (
+    Array.isArray(answers) &&
+    answers.length === questions.length &&
+    questions.every(
+      (question, i) =>
+        Number.isInteger(answers[i]) && answers[i] >= 0 && answers[i] < question.options.length,
+    )
+  );
+}
+
 export function judgeQuiz(
   questions: readonly QuizQuestion[],
   answers: readonly number[],

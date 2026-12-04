@@ -24,6 +24,14 @@ import { TextBlock } from '@/components/workbench/chat/text-block';
 import { ReportShareDialog } from './report-share-dialog';
 import { readReportResponse, ReportResponseError } from '@/lib/pbl/v3/report-client';
 
+function recapLabel(outcome: NonNullable<LearningReport['outcomes']>[number]) {
+  if (outcome.recapStatus === 'discussed') return 'pblV3.journey.recapDiscussed';
+  if (outcome.recapStatus === 'delivered') return 'pblV3.journey.recapDelivered';
+  return outcome.recapStatus === 'completed' || outcome.reflected
+    ? 'pblV3.journey.reflected'
+    : 'pblV3.journey.notReflected';
+}
+
 /** Report reads never prepare an environment; the same surface opens from hero or workbench. */
 export function ProjectReport({
   studyId,
@@ -509,13 +517,7 @@ export function ProjectReport({
                             {t('pblV3.stageNames.quiz')}:{' '}
                             {o.quiz ? `${o.quiz.score}/${o.quiz.total}` : t('pblV3.journey.noQuiz')}
                           </span>
-                          <span>
-                            {t(
-                              o.reflected
-                                ? 'pblV3.journey.reflected'
-                                : 'pblV3.journey.notReflected',
-                            )}
-                          </span>
+                          <span>{t(recapLabel(o))}</span>
                         </div>
                       ))}
                   </li>

@@ -1,5 +1,6 @@
 import 'server-only';
 import { guardedServerRuntimeStore } from '@/lib/persistence/runtime-tombstone-guard';
+import { isFourStageMilestone } from '@/lib/pbl/v3/domain/project/project-schema';
 import {
   getServerPersistenceProvider,
   type ServerPersistenceProvider,
@@ -190,7 +191,7 @@ export async function studyExplainBoard(row: Study): Promise<{ explainBoard?: Ex
       const metadata = {
         milestoneIndex,
         stageIndex,
-        step: stageStep(milestone.stages[stageIndex]!),
+        step: stageStep(milestone.stages[stageIndex]!, isFourStageMilestone(milestone)),
       };
       const prefix = `${milestone.id}:${stageIndex}`;
       pages.push(

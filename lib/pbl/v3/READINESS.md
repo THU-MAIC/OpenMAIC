@@ -5,44 +5,45 @@ course content. It separates behavior already present on the integration baselin
 from the remaining changes in this PR. Passing local checks does not establish live
 model quality, provider acceptance or classroom capacity.
 
-## Teaching behavior carried forward
+## Teaching behavior by step
 
-The earlier OpenPBL pre-decision, plan-review and implementation-review Skills are
-the behavioral reference. `teaching-sections.ts` adapts their sections, while
-`skills.ts`, `teaching-prompt.ts` and the existing runner tools enforce the current
+The teaching contract is described in [Teaching harness](TEACHING-HARNESS.md): the
+host runs the flow and the model teaches. The platform's Skills (`skills/pbl/`) say
+how each step runs, `teaching-sections.ts` holds the step guidance of the built-in
+samples, and `runner-tools.ts`, `stage-exit.ts` and the state machine enforce the
 host contract. Course-specific Java names, legacy file tools, process topology and
-release operations are not copied.
+release operations are not copied from the earlier OpenPBL platform.
 
-| Step | Preserved behavior and host adaptation | Work in this PR / audit result |
+New studies combine these activities into [four stages per milestone](TEACHING-HARNESS.md#four-stages-per-milestone).
+The separate steps and exit controls in the table below apply to existing seven-step studies.
+
+| Step | What the role does | How the learner leaves, and what the host checks |
 | --- | --- | --- |
-| Teaching | Discussion A/B/C starts proactively, introduces the current milestone, discloses one section at a time and withholds formal decision answers. | Begin the project with a compact welcome inside the first step, withholding lesson materials until actual readiness; background questions do not start teaching. Keep fresh-response gates for genuinely new questions. Help-first rules also apply to a bare “I don't know”; a conflicting instruction in section B is removed. |
-| Decisions | Explain offered options and consequences; only the learner's explicit control submission records a choice. | Add explicit neutral-option rules, including no recommended/correct answer hints. A milestone with no decisions remains a normal, immediately continuable decision step. |
-| Plan | Planner A/B/C/D writes and reviews the actual PLAN, retains earlier approved content in incremental mode and binds approval to the current artifact. | A specific requested edit by the Planner counts as participation. Help comes before another question. Final approval summarizes established reasons and asks for a brief fresh confirmation, without repeating the entire review. Changed plans require new review. |
-| Code | Coder A/B/C/D implements the approved plan, reads real files, checks one key path and a consequential risk, and makes necessary repairs. Configured compile gates remain separate from tests. | Preserve the baseline non-repetitive review, read/hash/write tools and current-version final confirmation. Shared help-first and completed-follow-up rules also apply here. |
-| Tests | Assessment controls run and automatically collect actual results. Failures can be repaired and retested; infrastructure errors are not learner errors. | Expected output stays on the server; the sandbox returns actual-output digests, exit state and bounded failure reasons. Complete, current-run results are required. No extra oral gate is added. |
-| Quiz | Answers stay private before submission; failed attempts can be retried, with progress controlled by the saved result. | Preserve judging and feedback. Fix sparse answer arrays so selecting a later question cannot enable submission with earlier questions unanswered; keep unsubmitted choices on scene return/refresh. |
-| Recap | Mentor reflection uses actual decisions, artifacts and observed assessments, and accepts a substantive reflection without repeating completed topics. | Final milestone's final recap completes the project through `complete_stage`; only then is the report button available. Prompt handoff and the tool use the same boundary check. |
+| Teaching | Discussion opens the step when the learner enters, introduces the current milestone and teaches what its decisions need. It withholds formal decision answers. The project welcome is part of the first step. | The next-step button, offered once the opening has reached the learner. There is no understanding gate and no readiness question. |
+| Decisions | Explains the offered options and their consequences neutrally, with no recommended or correct answer. Only the learner's submission through the form records a choice. | Every decision of the milestone is submitted. A milestone with no decisions is immediately continuable. |
+| Plan | Planner writes the actual `PLAN.md` when the learner enters, keeps earlier accepted content in incremental mode, and edits it on request. | The click accepts the saved version. The host checks that `PLAN.md` is written for this milestone and, in incremental mode, that earlier chapters are intact; it records the version and saves a checkpoint. |
+| Code | Coder implements the accepted plan in the real files, builds where the project is configured for it, and repairs on request. Configured compile gates remain separate from tests. | The click accepts the saved code. The host checks that source exists and changed, that `PLAN.md` is still the accepted plan, and where required that the current files built successfully. |
+| Tests | Assessment controls run and automatically collect actual results. After a failed or unreliable run the Coder can be asked to repair, and the learner retests; infrastructure errors are not learner errors. Expected output stays on the server; the sandbox returns actual-output digests, exit state and bounded failure reasons. | A passing run is recorded for the files that are on disk. No oral gate is added. |
+| Quiz | Answers stay private before submission. Submission needs an answer to every question; failed attempts can be retried, and unsubmitted choices survive scene return/refresh. | The saved result is a pass. |
+| Recap | Mentor reflects on the recorded decisions, artifacts and assessments. | The next-step button, offered once the opening has reached the learner. In the last milestone it completes the project; only then is the report available. |
 
-Across all guided steps, meaningful participation is not a keyword test or fixed
-number of questions. New questions still require real new learner replies; sections already covered by
-correct same-stage, same-version answers may reuse that verified feedback without
-repeating the question. Explicit confident understanding is sufficient absent
-unresolved errors, and an existing current-version approval is not requested twice;
-automatic openings, retries and assistant text do not supply them. Follow-up chat
-does not reopen completed teaching, while changed evidence invalidates affected
-approvals. Roles know the next step without performing another role's work or
-advancing for the learner.
+No step measures participation. In a tutor-led step the only minimum is that the
+tutor's opening reached the learner; how much the learner then discusses is their
+choice. Automatic openings, retries and assistant text are never learner input. A
+file change clears the recorded results that depend on it. Roles know the next step
+without performing another role's work or advancing for the learner.
 
-Implementation and regressions: `skills.ts`, `teaching-sections.ts`,
-`teaching-prompt.ts`, `guided-review.ts`, `stage-progress.ts`, `runner-tools.ts`;
-`tests/pbl/v3/{conversation,guided-review,stage-progress,teaching-context}.test.ts`
+Implementation: `skills/pbl/`, `base-skills.ts`, `skills.ts`, `teaching-sections.ts`,
+`teaching-prompt.ts`, `runner-tools.ts`, `stage-exit.ts`, `stage-progress.ts` and
+`lib/pbl/v3/domain/orchestration/transition.ts`. Regressions:
+`tests/pbl/v3/{base-skills,teaching-prompt,teaching-turn,stage-exit,transition-exit,conversation,stage-progress,teaching-context}.test.ts`
 and the real-PG scripted-runner journeys in `runtime.pg.test.ts`.
 
 ## Complete delivery scope
 
 | Area | Existing baseline retained | Changes / regression coverage in this PR |
 | --- | --- | --- |
-| Progression and tool receipts | Seven steps, validate-before-completing, real feedback, cancellation/takeover fences, mixed-tool batches, automatic openings, ordinary follow-ups and no generic-API bypass. | Keep these gates; full scripted journeys verify them with the report boundary. Do not reimplement the runner. |
+| Progression | Seven steps, a host-recorded opening for tutor-led steps, exit validation at the learner's click, cancellation/takeover fences, automatic openings, ordinary follow-ups and no generic-API bypass. | Scripted journeys verify these together with the report boundary. Do not reimplement the runner. |
 | Private materials | Owner and role-scoped project resources and structured public assessment diagnostics. | Keep expected output out of sandbox arguments and evaluation descriptors out of test support. Keep OpenPBL thinking previews/full-text expansion and full tool payloads in live projection and replay. Report evidence strips private protocol and transport fields. |
 | Workbench layout | Left IDE/right assistant, file tree/tabs/editor, terminal/output/preview, normal and expanded scene, light/dark styles and contextual controls. | Restore debounced automatic file saving with compact status; remove the learner checkpoint button and application preview; hide shell/terminal controls behind a fixed-off activity flag while retaining build/test feedback. Fix compact solo-pane height; collapse the file tree independently from its own header while retaining the editor buffer. Preserve study-scoped files/chat/quiz drafts and pane visibility; refuse stale environment writes and preserve newer typing across late acknowledgements. |
 | Current-task controls | Actual milestone/step, no empty drawer for teaching/recap, current decisions/artifacts/tests/quiz only, green usable actions and disabled reasons. | Hide unknown 0/0 counts, preserve full tab names, fix incomplete-quiz submission, verify task drawer close/Escape/focus and composer usability in short and narrow viewports. |
@@ -57,16 +58,16 @@ and the real-PG scripted-runner journeys in `runtime.pg.test.ts`.
 | Reports | Existing state, artifacts, assessments, events and durable role history. | Save process evidence and a completion-gated report, with factual metrics, cited qualitative findings, exact learner quotations, explicit missing/truncated evidence and retryable generation. Reads do not consume a model or provision a sandbox. Return to the workbench and reopen the saved report. Friendly versions replace the internal fingerprint label. |
 | Compatibility | Ordinary classroom scenes, v2, course authoring Agent and non-PBL sandboxes continue using their existing routes. | Exercise v2 and generation/runner regressions alongside the shared sandbox suite. Draft caching is confined to v3; the host canvas and shared chat/terminal components are reused. |
 
-Every milestone uses the normal seven-step workflow and ends in reflection. There
-is no exploration path, optional-milestone completion exception or separate intro
-stage. No real learners or released v3 courses exist to migrate: obsolete local
-fixture definitions, intro states and report-cache formats are not preserved.
+New studies finish each milestone with recap and quiz. Existing studies keep the
+positions saved under their original workflow. Conversations and reports recorded under the earlier teaching protocol stay
+readable ([Teaching harness](TEACHING-HARNESS.md#history-recorded-under-the-earlier-protocol));
+obsolete local fixture definitions, intro states and report-cache formats are not preserved.
 Current study pinning, page refresh recovery, sandbox recovery and shared host
 migrations retain their normal ownership and concurrency protections.
 
-The report contract supersedes an earlier suggestion to expose reports before the
-whole project finishes. A final recap tool receipt is required; an ordinary text
-handoff, an intermediate recap or viewing a report cannot complete the project.
+The report becomes available upon project completion. For a four-stage study,
+the learner completes the project by submitting a fully correct final quiz. For an
+existing seven-step study, the learner completes it with the final recap's next-step button.
 
 ## Verification and limits
 
