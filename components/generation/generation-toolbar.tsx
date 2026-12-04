@@ -617,7 +617,10 @@ export function CourseMaterialChip({
           </p>
           {failed ? (
             <p
-              className="mt-0.5 line-clamp-2 break-words text-[10px] leading-snug text-destructive"
+              className={cn(
+                'mt-0.5 break-words text-[10px] leading-snug text-destructive',
+                material.extraction?.reasonCode !== 'pptx_no_text' && 'line-clamp-2',
+              )}
               title={failureText || undefined}
             >
               {t('toolbar.materialFailed')}
