@@ -3,7 +3,11 @@
 import { useSyncExternalStore } from 'react';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import type { AccountVoice, BuiltInTTSProviderId } from '@/lib/audio/types';
-import { voiceAccountFor } from '@/lib/audio/voice-account';
+import {
+  savedVoiceIsAvailable,
+  voiceAccountFor,
+  type AccountVoiceCatalogue,
+} from '@/lib/audio/voice-account';
 import { db } from '@/lib/device-storage/database';
 import { deviceOwnerKey } from '@/lib/device-storage/owner-key';
 import {
@@ -17,7 +21,8 @@ import { useSettingsStore } from '@/lib/store/settings';
 
 interface AccountVoiceList {
   voices: AccountVoice[];
-  /** A personal catalogue that has not yet confirmed which roster voices it contains. */
+  catalogue?: AccountVoiceCatalogue;
+  /** Roster bindings this service can try while its account catalogue is unavailable. */
   unverifiedProviderId?: string;
   canDeleteRemote: boolean;
   loading: boolean;
@@ -36,6 +41,7 @@ async function missingPreference(
   providerId: string,
   scope: string | undefined,
   voices: AccountVoice[],
+  catalogue?: AccountVoiceCatalogue,
 ) {
   const { ttsVoice, ttsVoiceAccount, ttsVoiceProviderId } = useSettingsStore.getState();
   if (
@@ -45,9 +51,14 @@ async function missingPreference(
     voices.some((voice) => voice.id === ttsVoice)
   )
     return;
-  // A clone saved on this device may still be pending its first synthesis.
+  // MiniMax publishes newly cloned voices only after their first synthesis.
   const local = await db.voiceProfiles.get(ttsVoice).catch(() => undefined);
-  if (local?.kind === 'clone' && local.providerId === providerId && local.accountScope === scope)
+  if (
+    local?.kind === 'clone' &&
+    local.providerId === providerId &&
+    local.accountScope === scope &&
+    savedVoiceIsAvailable(local, catalogue)
+  )
     return;
   return ttsVoice;
 }
@@ -84,6 +95,7 @@ function createVoiceList(view?: ModelSettingsView, target?: TargetView, canList 
     if (!view || !target || listeners.size === 0 || modelSettingsClient.getState().view !== view)
       return;
     request?.abort();
+    const requestedAt = Date.now();
     const controller = (request = new AbortController());
     const current = () =>
       !controller.signal.aborted && modelSettingsClient.getState().view === view;
@@ -99,12 +111,29 @@ function createVoiceList(view?: ModelSettingsView, target?: TargetView, canList 
       const voices: AccountVoice[] = target.voices?.length ? [] : body.voices;
       const account =
         !target.voices?.length && body.canDeleteRemote ? voiceAccountFor(view) : undefined;
+      // ElevenLabs returns all playable saved voices after its final page. MiniMax
+      // can omit a valid new clone until its first synthesis.
+      const catalogue =
+        account && target.registryId === 'elevenlabs-tts'
+          ? { providerId: target.registryId, requestedAt, ids: new Set(voices.map((v) => v.id)) }
+          : undefined;
       if (account) {
-        const missing = await missingPreference(target.registryId, account.scope, voices);
+        const missing = await missingPreference(
+          target.registryId,
+          account.scope,
+          voices,
+          catalogue,
+        );
         if (!current()) return;
         account.missingVoice = missing;
       }
-      publish({ voices, canDeleteRemote: body.canDeleteRemote, loading: false, error: null });
+      publish({
+        voices,
+        catalogue,
+        canDeleteRemote: body.canDeleteRemote,
+        loading: false,
+        error: null,
+      });
       return voices;
     } catch (error) {
       if (current()) {
@@ -173,5 +202,15 @@ export function useAccountVoices(enabled = true) {
   const view = useModelSettingsView();
   const list = enabled ? listFor(view) : inactive;
   const state = useSyncExternalStore(list.subscribe, list.getSnapshot, () => empty);
-  return { ...state, refresh: list.refresh };
+  const target = enabled && view ? findSlot(view, 'tts')?.effective : undefined;
+  // set_roster validates the saved binding. A deployment's opaque ElevenLabs
+  // IDs cannot be rediscovered from its private account or recognized by prefix.
+  const unverifiedProviderId =
+    target?.status === 'assigned' &&
+    target.providerSource === 'deployment' &&
+    target.registryId === 'elevenlabs-tts' &&
+    !target.voices?.length
+      ? target.registryId
+      : state.unverifiedProviderId;
+  return { ...state, ...(unverifiedProviderId && { unverifiedProviderId }), refresh: list.refresh };
 }

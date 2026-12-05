@@ -40,6 +40,25 @@ export interface VoiceAccount {
   missingVoice?: string;
 }
 
+/** A complete provider list can rule out only labels saved before that request. */
+export interface AccountVoiceCatalogue {
+  providerId: string;
+  requestedAt: number;
+  ids: ReadonlySet<string>;
+}
+
+export function savedVoiceIsAvailable(
+  profile: { providerId: string; id: string; createdAt: number },
+  catalogue?: AccountVoiceCatalogue,
+) {
+  return (
+    !catalogue ||
+    profile.providerId !== catalogue.providerId ||
+    profile.createdAt >= catalogue.requestedAt ||
+    catalogue.ids.has(profile.id)
+  );
+}
+
 /** The same owner/service partition as the browser's saved clones. */
 export function ownedVoiceScope(service?: string): string | undefined {
   const owner = knownDeviceOwnerKey();

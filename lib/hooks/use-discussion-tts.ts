@@ -87,7 +87,7 @@ export function useDiscussionTTS({
   // The tts slot's provider (the only one the server synthesizes with) and
   // the user's voice for it.
   const ttsSelectionValue = useTTSSelection();
-  const { unverifiedProviderId } = useAccountVoices();
+  const { unverifiedProviderId, catalogue } = useAccountVoices();
   const accountScope = ttsSelectionValue?.accountScope;
   const ttsProvidersConfig = useMemo(
     () => ttsSelectionValue?.providersConfig ?? slotTTSProvidersConfig(null),
@@ -106,7 +106,7 @@ export function useDiscussionTTS({
     'browser-native-tts') as TTSProviderId;
   const globalTtsVoice = ttsSelectionValue?.voice ?? 'default';
   const agentVoiceOverrides = useSettingsStore((s) => s.agentVoiceOverrides);
-  const { profiles: voiceProfiles } = useAllVoiceProfiles();
+  const { profiles: voiceProfiles } = useAllVoiceProfiles(catalogue);
 
   const queueRef = useRef<QueueItem[]>([]);
   const isPlayingRef = useRef(false);

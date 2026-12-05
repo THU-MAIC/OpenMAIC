@@ -12,6 +12,7 @@
 
 import { db } from '@/lib/device-storage/database';
 import { getDeterministicVoiceId, type VoiceDesign } from '@/lib/audio/voice-design';
+import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import { clearVoiceBindingUnavailable } from '@/lib/audio/unavailable-voice-bindings';
 import { effectiveTarget } from '@/lib/model-settings/capabilities';
 import { modelSettingsClient } from '@/lib/model-settings/client';
@@ -80,12 +81,21 @@ export async function registerVoiceFromReference(
       refText: params.refText,
     }),
   });
-  const data = (await res.json().catch(() => ({}))) as { voiceId?: unknown; error?: unknown };
+  const data = (await res.json().catch(() => ({}))) as {
+    voiceId?: unknown;
+    registered?: boolean;
+    requiresVerification?: boolean;
+    error?: unknown;
+  };
   if (!res.ok) {
     throw new Error(typeof data.error === 'string' ? data.error : 'Voice registration failed');
   }
   const voiceId = typeof data.voiceId === 'string' ? data.voiceId.trim() : '';
   if (!voiceId) throw new Error('Voice registration returned no voice id');
+  if (data.registered === false) {
+    if (data.requiresVerification) throw new VoiceVerificationRequiredError(voiceId);
+    throw new Error('Voice registration did not complete');
+  }
   clearVoiceBindingUnavailable({ providerId, voiceId: params.name.trim() }, params.accountScope);
   clearVoiceBindingUnavailable({ providerId, voiceId }, params.accountScope);
   return voiceId;
@@ -201,9 +211,11 @@ async function registerOnce(
 
   const data = (await res.json().catch(() => ({}))) as {
     voiceId?: string;
+    registered?: boolean;
     referenceAudioBase64?: string;
     mimeType?: string;
   };
+  if (data.registered === false) return undefined;
   if (data.referenceAudioBase64 && !cached) {
     await db.autoVoiceCache.put({
       voiceId,
