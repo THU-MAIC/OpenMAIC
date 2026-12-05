@@ -10,6 +10,7 @@
 
 import type { ImageProviderConfig, ImageProviderId } from './types';
 import { OPENROUTER_DEFAULT_BASE_URL } from './openrouter-defaults';
+import { ATLASCLOUD_MEDIA_DEFAULT_BASE_URL } from './atlascloud-defaults';
 
 export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
   seedream: {
@@ -139,6 +140,20 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
       { id: 'google/gemini-3-pro-image', name: 'Gemini 3 Pro Image' },
       { id: 'openai/gpt-image-2', name: 'GPT Image 2' },
       { id: 'bytedance-seed/seedream-5-0-pro', name: 'Seedream 5.0 Pro' },
+    ],
+    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
+  },
+  'atlascloud-image': {
+    id: 'atlascloud-image',
+    name: 'Atlas Cloud Image',
+    requiresApiKey: true,
+    defaultBaseUrl: ATLASCLOUD_MEDIA_DEFAULT_BASE_URL,
+    // Atlas Cloud lists other image models too (GET /api/v1/models, type
+    // "Image"); the custom-model field accepts those ids, provided they take
+    // a `WIDTH*HEIGHT` size as the Seedream models do.
+    models: [
+      { id: 'bytedance/seedream-v5.5/text-to-image', name: 'Seedream 5.5' },
+      { id: 'bytedance/seedream-v5.0-flash/text-to-image', name: 'Seedream 5.0 Flash' },
     ],
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },

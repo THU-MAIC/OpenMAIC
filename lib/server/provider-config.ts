@@ -140,6 +140,7 @@ const IMAGE_ENV_MAP: Record<string, string> = {
   IMAGE_GLM: 'glm-image',
   IMAGE_LEMONADE: 'lemonade',
   IMAGE_OPENROUTER: 'openrouter-image',
+  IMAGE_ATLASCLOUD: 'atlascloud-image',
 };
 
 const VIDEO_ENV_MAP: Record<string, string> = {
@@ -149,6 +150,7 @@ const VIDEO_ENV_MAP: Record<string, string> = {
   VIDEO_GROK: 'grok-video',
   VIDEO_HAPPYHORSE: 'happyhorse',
   VIDEO_OPENROUTER: 'openrouter-video',
+  VIDEO_ATLASCLOUD: 'atlascloud-video',
 };
 
 const WEB_SEARCH_ENV_MAP: Record<string, string> = {

@@ -36,8 +36,8 @@ All preset IDs:
 | Chat | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible`, and the token plans |
 | TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts` |
 | ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr` |
-| Image | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
-| Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
+| Image | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image`, `atlascloud-image` |
+| Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video`, `atlascloud-video` |
 | Web search | `tavily`, `exa`, `firecrawl`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
 | Web fetch | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `kimi`, `kimi-coding-plan` |
 | Document parsing | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind`, `minicpm-ocr`, `deepseek-ocr` |
@@ -85,6 +85,7 @@ In `openmaic.yml` a chat slot names `<provider id>:<model id>`, where the provid
 | ComfyUI Image        | `comfyui-image` | No preset model ID; discovers and selects ComfyUI workflows from `public/` at runtime. |
 | Lemonade Image       | `lemonade`      | Qwen Image GGUF (`Qwen-Image-GGUF`)<br />SD Turbo (`SD-Turbo`) |
 | OpenRouter Image | `openrouter-image` | Gemini 3 Pro Image (`google/gemini-3-pro-image`)<br />GPT Image 2 (`openai/gpt-image-2`)<br />Seedream 5.0 Pro (`bytedance-seed/seedream-5-0-pro`) |
+| Atlas Cloud Image | `atlascloud-image` | Seedream 5.5 (`bytedance/seedream-v5.5/text-to-image`)<br />Seedream 5.0 Flash (`bytedance/seedream-v5.0-flash/text-to-image`) |
 
 ## Video generation models
 
@@ -96,6 +97,7 @@ In `openmaic.yml` a chat slot names `<provider id>:<model id>`, where the provid
 | Grok Video    | `grok-video`    | Grok Imagine Video (`grok-imagine-video`)                                                                                                                                                                                                          |
 | HappyHorse    | `happyhorse`    | HappyHorse 1.0 T2V (`happyhorse-1.0-t2v`) |
 | OpenRouter Video | `openrouter-video` | Veo 3.1 (`google/veo-3.1`)<br />Seedance 2.5 (`bytedance/seedance-2.5`) |
+| Atlas Cloud Video | `atlascloud-video` | Seedance 2.5 Flash (`bytedance/seedance-2.5-flash/text-to-video`)<br />Seedance 2.0 Fast (`bytedance/seedance-2.0-fast/text-to-video`)<br />Kling 3.0 Turbo (`kwaivgi/kling-v3.0-turbo/text-to-video`) |
 
 ## TTS models and backends
 

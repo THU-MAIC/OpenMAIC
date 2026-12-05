@@ -40,6 +40,11 @@ import {
   testOpenRouterVideoConnectivity,
 } from '@/lib/media/adapters/openrouter-video-adapter';
 import { openRouterBaseUrl } from '@/lib/media/adapters/openrouter-image-adapter';
+import {
+  generateWithAtlasCloudVideo,
+  testAtlasCloudVideoConnectivity,
+} from '@/lib/media/adapters/atlascloud-video-adapter';
+import { atlasCloudBaseUrl } from '@/lib/media/adapters/atlascloud-image-adapter';
 
 /** What a video provider can execute. */
 export interface VideoProviderAdapter {
@@ -91,6 +96,13 @@ export const VIDEO_REGISTRY: Record<VideoProviderId, VideoRegistryEntry> = {
       testConnectivity: testOpenRouterVideoConnectivity,
     },
   },
+  'atlascloud-video': {
+    catalog: VIDEO_PROVIDERS['atlascloud-video'],
+    adapter: {
+      generate: generateWithAtlasCloudVideo,
+      testConnectivity: testAtlasCloudVideoConnectivity,
+    },
+  },
 };
 
 /**
@@ -127,7 +139,9 @@ export function videoTaskEndpoint(providerId: VideoProviderId, baseUrl?: string)
       ? seedanceApiRoot(baseUrl)
       : providerId === 'openrouter-video'
         ? openRouterBaseUrl(baseUrl)
-        : baseUrl || VIDEO_PROVIDERS[providerId]?.defaultBaseUrl || '';
+        : providerId === 'atlascloud-video'
+          ? atlasCloudBaseUrl(baseUrl)
+          : baseUrl || VIDEO_PROVIDERS[providerId]?.defaultBaseUrl || '';
   return root.replace(/\/+$/, '');
 }
 
