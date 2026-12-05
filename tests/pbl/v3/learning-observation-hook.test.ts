@@ -3,6 +3,7 @@ import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useLearningObservation } from '@/components/scene-renderers/pbl/v3/use-learning-observation';
+import { learningProgress } from '@/lib/pbl/v3/presentation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 
@@ -17,7 +18,7 @@ function Hook() {
   return null;
 }
 const view = (revision = 1, activitySequence = 1, state = 'running') =>
-  ({ id: 'study', revision, activitySequence, evaluation: { state } }) as LearningView;
+  ({ id: 'study', revision, activitySequence, state: {}, evaluation: { state } }) as LearningView;
 const workbench = (revision = 1, epoch = 1) =>
   ({ environmentId: 'env', revision, epoch }) as LearningWorkbench;
 beforeEach(async () => {
@@ -32,6 +33,58 @@ afterEach(async () => {
 });
 
 describe('HTTP and SSE observation ordering', () => {
+  it.each([
+    [
+      'four-stage' as const,
+      ['learnAndDecide', 'plan', 'implementAndTest', 'recapAndQuiz'],
+      1,
+      'planImplementation',
+    ],
+    [undefined, ['teaching', 'dialogue', 'plan', 'code', 'tests', 'quiz', 'recap'], 2, 'plan'],
+  ] as const)(
+    'keeps the correct planning label across old HTTP and SSE snapshots (journey=%s)',
+    async (journey, stages, planIndex, expected) => {
+      const snapshot: LearningView = {
+        ...view(),
+        id: 'reopened',
+        state: {
+          ...view().state,
+          journey,
+          position: { milestoneId: 'first', milestoneIndex: 0, stageIndex: 0 },
+          milestones: [],
+        },
+        milestones: [{ id: 'first', title: 'First', optional: false, stages: [...stages] }],
+        explainBoard: {
+          whiteboard: null,
+          lastSeq: null,
+          pages: [
+            {
+              id: 'plan-board',
+              milestoneIndex: 0,
+              stageIndex: planIndex,
+              step: 'plan',
+              whiteboard: { id: 'page', viewportSize: 1000, viewportRatio: 0.5625, elements: [] },
+            },
+          ],
+        },
+      };
+      const assertLabels = () => {
+        const accepted = current.view!;
+        expect(accepted.milestones?.[0].stages[planIndex]).toBe(expected);
+        expect(learningProgress(accepted).steps[planIndex]?.label).toBe(expected);
+        expect(accepted.explainBoard?.pages?.[0].step).toBe(expected);
+        expect(accepted.state).toBe(snapshot.state);
+      };
+      await act(async () => current.openView(snapshot));
+      assertLabels();
+      await act(async () =>
+        current.receive({ view: { ...snapshot, revision: 2 }, workbench: null }),
+      );
+      assertLabels();
+      expect(snapshot.milestones?.[0].stages[planIndex]).toBe('plan');
+    },
+  );
+
   it('fences duplicate open responses without clearing the live workspace or reopening an old study', async () => {
     await act(async () =>
       current.receive({ view: view(1, 1, 'exited'), workbench: workbench(1, 2) }),
@@ -74,6 +127,29 @@ describe('HTTP and SSE observation ordering', () => {
     await act(async () => current.receive({ view: view(1, 3), workbench: workbench(1, 9) }));
     expect(current.view?.revision).toBe(2);
     expect(current.workbench?.epoch).toBe(1);
+  });
+
+  it('accepts session loss despite its empty cursor and fences late frames until rebinding', async () => {
+    const running: LearningView = {
+      ...view(1, 8),
+      roleRun: { status: 'running', failure: null, canRetry: false },
+    };
+    const lost: LearningView = {
+      ...view(1, 0),
+      roleRun: { status: 'missing', failure: null, canRetry: false },
+    };
+    await act(async () => current.receive({ view: running, workbench: workbench() }));
+    await act(async () => current.receive({ view: lost, workbench: workbench() }));
+    expect(current.view?.roleRun?.status).toBe('missing');
+    await act(async () => current.receive({ view: running, workbench: workbench() }));
+    expect(current.view?.roleRun?.status).toBe('missing');
+    await act(async () =>
+      current.receive({
+        view: { ...running, revision: 2, activitySequence: 1 },
+        workbench: workbench(),
+      }),
+    );
+    expect(current.view?.roleRun?.status).toBe('running');
   });
 
   it('rejects older stream activity and workbench state together, but accepts same-counter observations', async () => {

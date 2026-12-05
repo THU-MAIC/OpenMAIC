@@ -3052,6 +3052,34 @@
     "inputBusy": "The workspace remained busy; this input was not sent. Reconnect the terminal before typing again."
   },
   "pblV3": {
+    "diagramUnavailable": "다이어그램을 표시할 수 없습니다.",
+    "workspaceStatus": "작업 공간 상태",
+    "statusDetails": {
+      "decisionIssue": "결정 제출 중 문제 발생",
+      "quizIssue": "퀴즈 제출 중 문제 발생",
+      "messageIssue": "메시지 전송 중 문제 발생",
+      "retrySubmission": "이전 제출 다시 시도",
+      "operationFailed": "작업을 완료하지 못함",
+      "environmentUnavailable": "학습 환경을 사용할 수 없음",
+      "environmentFailedDetail": "편집기는 읽기 전용입니다. 초안과 학습 진도는 유지됩니다. 환경이 만료된 경우 최근 저장 지점에서 복원을 시도합니다.",
+      "checkpointFailed": "최근 변경 사항이 보관되지 않음",
+      "checkpointRisk": "환경을 오래 사용하지 않으면 해제될 수 있습니다. 보관되지 않은 변경 사항은 손실될 수 있습니다.",
+      "retryCheckpoint": "보관 다시 시도",
+      "archiveSkipped": "보관을 건너뜀",
+      "workspaceRecovered": "작업 공간 복원됨",
+      "progressRolledBack": "학습 진도가 이전 단계로 돌아감",
+      "liveUpdates": "실시간 업데이트",
+      "retryOperation": "작업 다시 시도",
+      "resendMessage": "메시지 다시 보내기"
+    },
+    "attentionNeeded": "확인 필요",
+    "exit": {
+      "artifactUnchanged": "이 단계에서 작성할 내용이 아직 완성되지 않았습니다. 어시스턴트에게 마무리를 요청한 뒤 다시 시도해 주세요.",
+      "planChanged": "PLAN.md가 승인한 계획과 다릅니다. 승인한 내용으로 되돌린 뒤 테스트로 진행해 주세요.",
+      "buildRequired": "현재 파일이 아직 성공적으로 빌드되지 않았습니다. 빌드를 통과시킨 뒤 테스트로 진행해 주세요.",
+      "planEarlierChanged": "PLAN.md의 이전에 승인된 계획은 그대로 두고, 이번 마일스톤의 계획을 그 뒤에 추가해 주세요.",
+      "testsStale": "마지막 테스트 이후 파일이 변경되었습니다. 현재 파일로 테스트를 다시 실행한 뒤 진행해 주세요."
+    },
     "connectingUpdates": "Connecting live updates…",
     "reconnectingUpdates": "Live updates interrupted. Reconnecting automatically; you can also refresh.",
     "updatesUnavailable": "Live updates unavailable. Refresh to reconnect.",
@@ -3071,7 +3099,7 @@
     "thinking": "The teaching assistant is working…",
     "message": "Your message",
     "send": "Send",
-    "submitQuiz": "Submit answers",
+    "submitQuiz": "답안 제출",
     "submitting": "제출 중…",
     "submitted": "제출됨",
     "resubmit": "변경 사항 제출",
@@ -3087,12 +3115,22 @@
     "reloadFile": "Reload file",
     "saveFile": "Save file",
     "testResult": {
+      "lastRun": "지난 테스트: {{result}}",
+      "changed": "저장된 코드가 변경되었습니다",
+      "versionUnavailable": "저장된 코드를 확인할 수 없습니다",
+      "saveFirst": "파일 변경 사항을 먼저 저장하거나 취소하세요.",
+      "sameVersion": "이 버전에는 공식 테스트 결과가 있습니다. 코드를 변경하고 저장하면 다시 테스트할 수 있습니다.",
+      "retest": "다시 테스트",
+      "requestRepair": "코딩 도우미에게 수정 요청",
+      "retryRepair": "수정 다시 시도",
+      "repairStale": "이미 처리된 수정 요청이거나 저장된 코드가 변경되었습니다. 현재 테스트 상태를 확인하세요.",
       "stale": "Files changed during the test run. Run tests again for the current version.",
       "idle": "Ready to run tests",
       "running": "Running tests…",
       "collecting": "Confirming test results…",
       "passed": "Tests passed",
       "failed": "Tests did not pass",
+      "repairing": "코딩 도우미가 수정 중",
       "error": "Evaluation could not complete",
       "unavailable": "Test result needs attention",
       "retryCollect": "Retry getting results",
@@ -3106,13 +3144,18 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "idle": "Run tests using the green button on the task bar. Detailed results appear here.",
+        "changed": "저장된 버전을 다시 테스트할 수 있습니다.",
+        "versionUnavailable": "작업 공간이 준비되면 이 버전을 확인할 수 있습니다.",
+        "repairInterrupted": "코딩 도우미가 수정을 마치기 전에 중단되었습니다. 다시 시도하거나 직접 코드를 수정할 수 있습니다.",
+        "repairNotQueued": "코딩 도우미가 아직 수정을 시작하지 않았습니다. 수정을 요청하거나 직접 코드를 편집할 수 있습니다.",
+        "idle": "Run the tests to see the results here.",
         "running": "The test runner is working. Results will be saved automatically; you do not need to send a message.",
         "collecting": "Execution finished. The server is checking the file version and saving the result.",
-        "passed": "The result is saved. Choose “{{action}}” on the task bar to enter the next step.",
-        "failed": "Review the failed checks and ask the coding assistant for help, then rerun tests. Hidden tests and expected answers are not shown.",
+        "passed": "The result is saved. Choose “{{action}}” to continue.",
+        "failed": "실패한 검사 항목을 확인하세요. 수정한 뒤 테스트를 다시 실행하세요.",
         "error": "No reliable code verdict is available. Check the environment and rerun; this is not a confirmed code failure.",
-        "unavailable": "The result is not confirmed. Retry getting results on the task bar; an earlier pass cannot authorize progression."
+        "unavailable": "Choose “{{retry}}” to retrieve the result of this run.",
+        "repairing": "코딩 도우미가 테스트 실패 원인을 확인하고 있습니다. 파일은 잠시 읽기 전용입니다. 답변이 끝나면 변경 사항을 확인하고 테스트를 다시 실행할 수 있습니다."
       },
       "compile": "컴파일 실패로 테스트가 시작되지 않았습니다",
       "diagnostics": {
@@ -3142,12 +3185,14 @@
       "contextCapacity": "The current course material or message exceeds the selected model’s context capacity. Your records are saved. Ask the course maintainer to check the model configuration or material before retrying.",
       "contextTurnCapacity": "이번 대화에 쌓인 내용이 모델이 한 번에 처리할 수 있는 범위를 넘었습니다. 현재 질문이나 필요한 도움을 짧은 새 메시지로 다시 설명해 주세요. 같은 응답을 재시도해도 공간이 확보되지 않습니다. 진행 상황과 기록은 저장되어 있습니다.",
       "contextPreparation": "Conversation preparation failed temporarily. Your records are saved; you can retry this reply.",
-      "incomplete": "This reply did not finish recording the current review. Retry this reply to continue; your progress is unchanged.",
+      "incomplete": "이번 차례에는 답변이 생성되지 않았습니다. 다시 시도해 주세요. 보낸 메시지와 학습 진행 상황은 그대로 보존됩니다.",
       "authentication": "The teaching model could not authenticate. Check the model configuration before retrying.",
       "timeout": "The teaching response timed out. You can retry this turn.",
       "unavailable": "The teaching response could not finish. Please retry shortly.",
       "cancelled": "This teaching turn was cancelled. Retry it or send a new message.",
-      "missing": "The teaching session is unavailable. Send a message to restart this review step; your learning progress is preserved."
+      "reconnectOpening": "파트너와 다시 연결",
+      "missingOpening": "이 단계의 소개가 중단되었어요. 다시 연결하면 저장된 내용부터 이어갈 수 있어요.",
+      "missing": "학습 세션을 사용할 수 없습니다. 메시지를 보내면 현재 단계를 계속할 수 있으며, 학습 진행 상황은 유지됩니다."
     },
     "learningPath": "Learning path",
     "optional": "Optional",
@@ -3170,14 +3215,14 @@
       "plan": "Plan and review",
       "code": "Implementation and review",
       "tests": "Tests",
-      "quiz": "Quiz",
+      "quiz": "퀴즈",
       "course": "Course"
     },
     "evidenceKinds": {
       "decision_recorded": "Decision",
       "artifact_recorded": "Artifact",
       "evaluation_recorded": "Test result",
-      "quiz_recorded": "Quiz attempt",
+      "quiz_recorded": "퀴즈 응시 기록",
       "milestone_completed": "Milestone completed",
       "recap_completed": "Reflection completed",
       "teaching_completed": "Teaching completed",
@@ -3187,7 +3232,7 @@
       "workspace-run": "Workspace run"
     },
     "overview": {
-      "startLearning": "학습 시작",
+      "startLearning": "프로젝트 학습 시작",
       "title": "프로젝트 개요",
       "expand": "펼치기",
       "collapse": "Collapse",
@@ -3200,7 +3245,7 @@
       "eachStage": "각 단계의 진행 순서",
       "yourRole": "직접 결정하고 검토하며, AI는 계획과 코드 작성을 돕습니다.",
       "preview": "미리보기에서 앱을 사용해 구현한 기능을 확인하세요.",
-      "advance": "현재 단계를 진행할 수 있을 때만 입력창 위에 보라색 버튼이 나타납니다. 버튼이 보이면 눌러서 계속하세요.",
+      "advance": "언제 다음으로 넘어갈지는 직접 정합니다. 다음 단계로 가는 버튼이 나타나면 눌러서 계속하세요. 계획과 코딩 단계에서는 버튼을 누르면 현재 저장된 버전을 승인하게 됩니다.",
       "startBlocked": {
         "guide": "학습을 시작하려면 작업 공간 안내를 완료하거나 닫으세요.",
         "connecting": "학습을 시작할 수 있도록 실시간 업데이트에 연결하고 있습니다…",
@@ -3235,30 +3280,40 @@
         "intro": "Project introduction",
         "teaching": "Learn before deciding",
         "dialogue": "Make your decisions",
-        "plan": "Understand and review the plan",
+        "plan": "계획 이해 및 검토",
         "code": "Understand and review the implementation",
         "tests": "Test and repair",
-        "quiz": "Check your understanding",
+        "quiz": "퀴즈",
         "recap": "Reflect on your work",
         "explore": "Explore your own idea",
-        "course": "Course"
+        "course": "Course",
+        "learnAndDecide": "학습과 결정",
+        "planImplementation": "구현 계획 세우기",
+        "implementAndTest": "구현과 테스트",
+        "recapAndQuiz": "회고와 퀴즈"
       },
       "hints": {
         "intro": "Discuss the project goal with your mentor, then confirm when you are ready.",
-        "teaching": "Learn the concepts and ask for help when something is unclear. Your explanation matters more than keywords.",
+        "teaching": "도입 설명을 들은 뒤에는 언제든 ‘{{action}}’ 버튼을 눌러 넘어갈 수 있고, 계속 질문해도 됩니다.",
         "dialogue": "Discuss alternatives if needed, choose your decisions below, then continue.",
-        "plan": "Open PLAN.md, understand the proposed steps, review a meaningful risk and confirm the current version.",
-        "code": "Inspect the implementation, trace a meaningful path, review a risk and confirm the current version.",
+        "plan": "현재 계획을 읽고 문제가 없으면 ‘{{action}}’ 버튼을 누르세요. 누르는 순간의 버전을 승인하게 됩니다. 고치고 싶으면 어시스턴트에게 말하거나 직접 편집하세요.",
+        "code": "현재 코드를 살펴보고 문제가 없으면 ‘{{action}}’ 버튼을 누르세요. 누르는 순간의 버전을 승인하게 됩니다. 고치고 싶으면 어시스턴트에게 말하거나 직접 편집하세요.",
         "tests": "Run and collect the tests. If they fail, discuss the feedback, repair the code and test again.",
-        "quiz": "Answer the questions below. Read the feedback and retry any missed questions before continuing.",
-        "recap": "Explain a choice or correction using your actual implementation, test and quiz results.",
+        "quiz": "아래 퀴즈를 풀어 보세요. 피드백을 읽고 틀린 문제를 다시 푼 다음 진행하세요.",
+        "recap": "도입 설명을 들은 뒤에는 언제든 ‘{{action}}’ 버튼을 눌러 넘어갈 수 있고, 계속 질문해도 됩니다.",
         "explore": "Choose an extension. You can save, leave and return; exploration is optional.",
-        "course": "Return to the classroom for course learning."
+        "course": "Return to the classroom for course learning.",
+        "learnAndDecide": "궁금한 내용을 묻거나 결정을 입력하세요. 준비되면 제출하고 계획 단계로 이동하세요.",
+        "planImplementation": "도우미가 여러분의 선택을 바탕으로 구현 계획을 작성해요. 계획이 준비되면 바로 구현으로 넘어가거나, 먼저 질문하거나 계획을 수정할 수 있어요.",
+        "implementAndTest": "구현 내용을 확인하고 테스트하세요. 질문하거나 코드를 수정하고 현재 버전을 다시 테스트할 수 있어요.",
+        "recapAndQuiz": "선택한 내용과 만든 결과물을 돌아본 후 퀴즈를 풀어 보세요."
       },
       "outcomes": "Your learning results",
       "noTests": "No retained test result",
-      "noQuiz": "No retained quiz result",
+      "noQuiz": "저장된 퀴즈 결과가 없습니다",
       "reflected": "Reflection recorded",
+      "recapDelivered": "멘토가 회고 요약을 보냈어요",
+      "recapDiscussed": "회고 대화에 참여했어요",
       "notReflected": "Reflection not yet recorded",
       "taskDetails": "Current task details",
       "closeDetails": "Close task details",
@@ -3266,8 +3321,10 @@
       "milestoneSteps": "Milestone learning steps",
       "enterStep": "Continue to {{step}}",
       "enterMilestone": "다음 단계로 이동",
-      "planArtifact": "Open PLAN.md in the IDE to read the current plan. Discuss, review and approve it in the conversation.",
-      "codeArtifact": "Inspect the current project files in the IDE. Review the implementation and save edits before continuing.",
+      "finishProject": "프로젝트 완료",
+      "planArtifact": "계획은 IDE의 PLAN.md에 저장되어 있습니다. ‘{{action}}’ 버튼을 누르면 그 시점에 저장된 버전이 승인됩니다.",
+      "codeArtifact": "코드는 IDE의 프로젝트 파일입니다. ‘{{action}}’ 버튼을 누르면 그 시점에 저장된 버전이 승인됩니다.",
+      "planReference": "승인한 계획은 IDE의 PLAN.md에 저장되어 있습니다. 코딩 중에는 읽기 전용이며 언제든 참고할 수 있습니다.",
       "taskTitle": "Current task",
       "confirmedDecisions": "Confirmed decisions",
       "noDecisions": "No decisions required for this step.",
@@ -3275,10 +3332,12 @@
       "planOutput": "Plan output",
       "codeOutput": "Implementation progress",
       "savedVersion": "Version {{version}} · saved",
-      "planReview": "Plan review and approval",
-      "codeReview": "Implementation review and confirmation",
-      "reviewApproved": "Confirmed",
-      "reviewPending": "Awaiting review"
+      "advance": {
+        "plan": "프로젝트 계획 생성",
+        "implementAndTest": "계획에 따라 구현 시작",
+        "recapAndQuiz": "회고와 퀴즈로 이동"
+      },
+      "decisionForm": "결정 입력"
     },
     "activity": {
       "read": "Reading project files",
@@ -3325,8 +3384,8 @@
       }
     },
     "ide": {
-      "recoveryConflict": "복원된 파일이 초안의 원본과 다릅니다. 초안은 유지됩니다. 다시 불러오기 전에 초안을 복사하고 변경 사항을 확인하세요.",
-      "copyDraft": "보관된 초안 복사",
+      "recoveryConflict": "파일이 변경되었습니다. 초안은 그대로 있습니다. 초안을 복사한 뒤 파일을 다시 읽고 변경 사항을 비교하세요.",
+      "copyDraft": "초안 복사",
       "workspace": "Code workspace",
       "resize": "Resize workspace and assistant",
       "resizeFiles": "Resize file explorer",
@@ -3349,12 +3408,16 @@
       "toggleAssistant": "Toggle learning assistant",
       "environmentDetails": "Environment details",
       "saving": "저장 중…",
+      "fileIssue": "파일 오류",
+      "readFailed": "파일을 읽지 못함",
+      "draftConflict": "초안 충돌",
       "readOnly": "Read-only",
       "saved": "저장됨",
       "saveFailed": "저장 실패 · 재시도",
       "draftRetained": "변경 사항이 브라우저에 보관됨",
       "retryRead": "읽기 다시 시도"
     },
+    "waitForReply": "답변이 끝날 때까지 기다려 주세요",
     "inputBlocked": {
       "pending": "Processing your action. Your draft is kept.",
       "busy": "The assistant is replying. Stop the reply before sending another message.",
@@ -3363,8 +3426,12 @@
       "opening": "The assistant has not opened this step yet. Retry the opening; your draft is kept."
     },
     "recoverEnvironment": "Restore learning environment",
+    "resumeOpening": "이 단계의 도입 설명 이어 듣기",
+    "guideFromBeginning": "처음부터 알려 주세요",
     "retryOpening": "Retry step opening",
     "completion": {
+      "quizMilestone": "모두 맞혔어요({{score}}/{{total}})! 이번 단계의 과제를 마쳤습니다. 준비되면 다음 단계로 넘어가세요.",
+      "quizProject": "모두 맞혔어요({{score}}/{{total}})! 프로젝트를 끝까지 마친 걸 축하해요. 보고서에서 직접 만든 결과물과 결정들을 돌아보세요.",
       "title": "축하합니다! 프로젝트를 마쳤습니다.",
       "description": "학습 보고서에서 내가 내린 결정과 완성한 결과물을 돌아보세요.",
       "openReport": "학습 보고서 보기",
@@ -3390,7 +3457,7 @@
       "decisions": "Decisions made",
       "decisionChanges": "Decisions reconsidered",
       "testRuns": "Test runs",
-      "quizAttempts": "Quiz attempts",
+      "quizAttempts": "퀴즈 응시 횟수",
       "fileEdits": "Recorded file edits",
       "interruptedRuns": "Interrupted or failed assistant runs",
       "completed": "Project completed. You can open your learning report.",
@@ -3424,13 +3491,15 @@
     },
     "draftStorageUnavailable": "Browser draft storage is unavailable. This page keeps your text; save files to the workspace and copy unsent text before leaving the page.",
     "pendingActions": {
+      "repair": "코딩 도우미에게 수정 요청 중…",
       "open": "Opening project…",
       "prepare": "Preparing environment…",
       "begin": "Opening this step…",
       "chat": "Sending message…",
       "next": "Entering the next step…",
+      "finish": "프로젝트를 완료하는 중…",
       "decide": "Submitting decision…",
-      "quiz": "Submitting quiz…",
+      "quiz": "퀴즈 제출 중…",
       "evaluate": "Starting tests…",
       "collect": "Collecting results…",
       "compile": "Starting build…",
@@ -3455,7 +3524,7 @@
       "agent": "The assistant is working. Editing resumes when it finishes to avoid concurrent changes.",
       "teaching": "This is the teaching step. File editing opens during planning and coding.",
       "discussion": "This step is for discussing decisions. File editing opens during planning and coding.",
-      "quiz": "This is the understanding quiz. Project files are read-only.",
+      "quiz": "퀴즈를 푸는 동안 프로젝트 파일은 읽기 전용입니다.",
       "recap": "This is the reflection step. Project files are read-only.",
       "assessment": "This is the test step. Files are read-only until a failure opens repair.",
       "stage": "Project files are read-only in this step.",
@@ -3481,7 +3550,7 @@
     "recoverWorkspace": "프로젝트 파일 복원",
     "checkpointUnavailable": "최신 변경 사항을 보관하지 못했습니다. 저장을 다시 시도하세요. 유휴 상태가 지속되면 환경이 해제되고 보관되지 않은 변경 사항이 손실될 수 있습니다.",
     "checkpointSkipped": "보관이 계속 실패했습니다. 복원 시 저장된 버전 이후의 변경 사항이 손실될 수 있습니다.",
-    "lastDurableCheckpoint": "이번 환경 해제에서 복원할 수 있는 저장 시간: {{time}}.",
+    "lastDurableCheckpoint": "복원 가능한 최근 보관 시점: {{time}}",
     "noDurableCheckpoint": "복원할 보관본이 없어 프로젝트 파일을 초기 버전에서 다시 시작합니다.",
     "checkpointReasons": {
       "source-limit": "파일 수 또는 크기 제한을 초과했습니다.",
@@ -3508,12 +3577,18 @@
     "decisionRationale": "Why did you choose this?",
     "decisionRationaleInput": "Why did you choose this?",
     "submitDecision": "Submit decision",
+    "taskStatus": {
+      "decisionsDone": "결정 제출 완료",
+      "decisionProgress": "결정 {{done}}/{{total}}개 제출",
+      "quizDone": "퀴즈 완료",
+      "quizRevise": "퀴즈 답 수정"
+    },
     "decisionSaved": "Response saved",
     "decisionUnsaved": "Unsaved changes",
     "decisionTooLong": "Responses and reasons can contain up to {max} characters each and must fit the combined encoded size limit. Shorten the text to submit.",
     "decisionInvalidText": "The response or reason contains unsupported characters. Replace them before submitting.",
     "application": {
-      "yourChoice": "내 선택",
+      "yourChoice": "나의 방안",
       "updating": "미리보기 업데이트 중…",
       "open": "Open application",
       "restart": "Restart application",
@@ -3598,6 +3673,43 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "compactActivity": {
+      "openingFailed": "단계 소개가 아직 시작되지 않았습니다",
+      "retryingSpeech": "읽기 다시 시도 중",
+      "preparing": "답변 준비 중",
+      "thinking": "생각 중",
+      "replying": "답변 중",
+      "processing": "작업 처리 중",
+      "speaking": "읽어 주는 중",
+      "paused": "설명 일시 정지",
+      "timeline": "설명 진행 중",
+      "repairing": "수정 중",
+      "failed": "테스트 실패",
+      "interrupted": "답변 중단",
+      "planReady": "계획 준비 완료"
+    },
+    "assistant": {
+      "retryingSpeech": "읽기 다시 시도 중",
+      "openLetter": "편지 열기",
+      "avatarHint": "아바타를 누르면 대화가 열려요. 오른쪽 위 버튼으로 사이드바에 고정할 수 있어요.",
+      "open": "{{name}}와 대화 열기",
+      "dock": "사이드바에 고정",
+      "float": "플로팅 창으로 전환",
+      "pause": "설명 일시 정지",
+      "resume": "설명 계속",
+      "narrationFailed": "낭독이 중단되었습니다",
+      "retryNarration": "다시 읽기",
+      "repairing": "코딩 도우미가 코드를 수정하고 있습니다",
+      "replying": "{{name}} 답변 중",
+      "planReady": "구현 계획이 저장되었습니다",
+      "overview": "프로젝트 개요 보기",
+      "preparing": "{{name}} 답변 준비 중",
+      "thinking": "{{name}} 생각 중",
+      "processing": "{{name}} 작업 처리 중",
+      "speaking": "{{name}} 읽어 주는 중",
+      "paused": "설명 일시 정지됨",
+      "ask": "질문"
+    },
     "board": {
       "previous": "Previous board",
       "next": "Next board",
@@ -3625,6 +3737,26 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactCompanion": {
+        "title": "파트너와 현재 과제",
+        "body": "아바타를 누르면 대화가 열리고 오른쪽 위에서 고정할 수 있습니다. 옆에는 파트너 상태가 표시됩니다. 첫 답변이 끝나면 결정을 입력할 수 있고, 준비가 되면 다음 단계 버튼이 나타납니다."
+      },
+      "compactProgress": {
+        "title": "The ring is your progress",
+        "body": "아바타 둘레의 각 호는 한 단계를 나타냅니다. 호에 포인터를 올리면 단계 이름을 볼 수 있습니다."
+      },
+      "compactControls": {
+        "title": "듣기와 질문",
+        "body": "아바타에 포인터를 올려 음량과 속도를 조절하세요. 설명이 시작되면 아바타 오른쪽 아래 버튼을 눌러 잠시 멈추거나 이어 들을 수 있습니다. 질문은 아바타 아래에 입력하세요. 터치 화면에서는 소리 설정을 누르세요."
+      },
+      "collapseAssistant": {
+        "title": "작품으로 돌아가기",
+        "body": "대화를 접으세요. 언제든 아바타를 눌러 돌아올 수 있습니다."
+      },
+      "overviewAfterGuide": {
+        "title": "프로젝트 개요 살펴보기",
+        "body": "안내가 끝나면 파트너가 목표와 각 단계를 보여 줍니다. 준비가 되면 프로젝트를 시작하세요."
+      },
       "welcome": {
         "title": "Welcome to your project workbench",
         "body": "In this lesson you build something real with your own hands. Take half a minute to meet what is here, then it is you and your companion."
@@ -3683,16 +3815,16 @@
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."
       },
       "planner": {
-        "part": "Planning",
+        "part": "계획 수립",
         "line": "Once the direction is set, I turn it into a step-by-step plan for you to look over."
       },
       "coder": {
-        "part": "Coding",
-        "line": "When you approve the plan I write the code, and tell you about every change."
+        "part": "구현과 테스트",
+        "line": "확정한 계획에 따라 코드를 작성하고 테스트와 수정을 도와드릴게요."
       },
       "mentor": {
-        "part": "Testing and looking back",
-        "line": "At the end we test it together and look back at what you really learned."
+        "part": "회고와 퀴즈",
+        "line": "완성한 작품을 돌아보고 짧은 퀴즈로 배운 내용을 확인해요."
       }
     }
   },

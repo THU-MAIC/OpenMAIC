@@ -17,6 +17,7 @@ import {
 } from '@/lib/pbl/v3/domain/orchestration/decisions';
 import { projectArtifacts } from '@/lib/pbl/v3/domain/orchestration/artifacts';
 import { renderTeachingPrompt } from '@/lib/server/pbl-v3/teaching-prompt';
+import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
 
 function fixture() {
   const source = installedProject({ id: 'greeting-python', version: '1.0.0' });
@@ -209,12 +210,17 @@ describe('authored decision responses', () => {
       stage: milestone.stages[2]!,
       stageKey: `${milestone.id}:2`,
       role: 'planner',
-      packaged: true,
-      skill: { content: {}, progression: ['SKILL.md', 'A-plan.md'], documents: [] },
+      skill: { root: '', sections: [], documents: [] },
       collected: revised.state.collected[milestone.id]!,
     }).systemPrompt;
+    // The planner receives the learner's own words and reason, quoted as data, under the
+    // tutor Skill that says how recorded choices and reasons are used.
     expect(planningPrompt).toContain(JSON.stringify(projection.decisionsChosen));
-    expect(planningPrompt).toContain('Use the recorded rationale in plans and reviews');
+    expect(planningPrompt.indexOf('Quoted learner decision data')).toBeLessThan(
+      planningPrompt.indexOf(JSON.stringify(projection.decisionsChosen)),
+    );
+    expect(planningPrompt).toContain(baseSkill('pbl-tutor'));
+    expect(planningPrompt).toContain(baseSkill('pbl-plan'));
   });
 
   it('keeps stage authorization and rejects invalid submissions before producing a transition', () => {
@@ -271,12 +277,17 @@ it('carries the exact selected public technique to Planner and Coder without pri
         stage,
         stageKey: 'greeting:2',
         role,
-        packaged: false,
-        skill: { content: {}, progression: [], documents: [] },
+        skill: { root: '', sections: [], documents: [] },
         collected,
       }).systemPrompt;
-      expect(prompt).toContain(label);
-      expect(prompt).toContain('do not substitute an equivalent-output technique');
+      // The chosen option travels with its public label and summary, never its rubric.
+      expect(prompt).toContain(
+        `"selection":${JSON.stringify(projection.decisionsChosen![0]!.selection)}`,
+      );
+      expect(prompt).toContain(JSON.stringify(label));
+      expect(prompt).not.toContain('rubricAnchor');
+      expect(prompt).toContain(baseSkill('pbl-tutor'));
+      expect(prompt).toContain(baseSkill(role === 'planner' ? 'pbl-plan' : 'pbl-code'));
     }
   }
 });

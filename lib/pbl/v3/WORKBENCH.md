@@ -15,12 +15,25 @@ observation neither submit a learner turn nor renew the sandbox.
 
 ## Layout and feedback
 
-The IDE is on the left; conversation, current-step controls and composer are on the
-right. Both panels can be resized or hidden. The file tree folds independently using
+The workbench has two layouts, selected by `OPENMAIC_PBL_V3_WHITEBOARD`. With the
+whiteboard on, the work keeps the whole area and the role is a companion at a corner
+of it: its bubble carries the current reply, the current step's task, the step's
+primary action (the next-step button, or Run tests) and the reply box. The full
+conversation opens as a floating window or docks on the right. The whiteboard is a
+window over the work, out of view until the role draws on it or the learner opens it
+from the header, and away again at the start of each step. With the whiteboard off,
+the IDE is on the left; conversation, current-step controls and composer are on the
+right. Docked panels can be resized or hidden. The file tree folds independently using
 the left arrow at the right edge of its Project files header. When folded, an
 expand control appears at the start of the editor tabs; the current buffer stays mounted. The header panorama lists milestones;
 the progress control above the composer lists the current milestone's steps.
 Task details open above the composer, with bounded height and internal scrolling.
+
+The learner leaves every step with the next-step button, labelled with its
+destination. It is shown when the server lists `next` among the step's actions and,
+with the whiteboard on, once the role has finished telling its reply. What
+the server checks at the click is described in
+[Teaching harness](TEACHING-HARNESS.md#leaving-a-step).
 
 File tabs select immediately and show a reading indicator while content is fetched.
 Read-only Monaco synchronization and switching models are not learner edits. User
@@ -60,7 +73,7 @@ lock-reason footer consumes editor height. These rules follow the existing OpenP
 | --- | --- |
 | Teaching and decision discussion | Read-only; file editing opens in planning/coding |
 | Planning, assistant idle | PLAN.md only; source remains read-only |
-| Coding, assistant idle | Source files; approved PLAN.md remains read-only |
+| Coding, assistant idle | Source files; the accepted PLAN.md remains read-only |
 | Formal tests or result collection | Read-only to preserve the tested version |
 | Recorded test failure or unreliable evaluation, coder idle and workspace healthy | Source files and PLAN.md are editable in the same test step; chat/build/retest remain available |
 | Understanding quiz and reflection | Read-only |
@@ -83,12 +96,13 @@ lock too. Passing tests ends repair access; failure does not move back to a diff
 stage or skip the existing repair/retest cycle.
 Source repairs can proceed with the existing plan. If the learner amends the plan
 in the test step, the edit is recorded and the next run references the amended
-version. Incremental plans still preserve previously approved chapters.
+version. Incremental plans still preserve previously accepted chapters.
 
 Create, rename/move and delete files only inside trusted source directories. Keep
 PLAN.md; refuse stale hashes, traversal, symlinks and nonregular files. All changes
-invalidate dependent review/test evidence before I/O. Existing guided-review checks
-still apply after either a student or Agent changes an artifact.
+clear the recorded results that depend on the file before I/O. Whoever changed an
+artifact, the exit of the plan or code step reads the saved files again when the
+learner uses the next-step button.
 
 ## Persistence and execution
 
@@ -113,10 +127,11 @@ is no new deployment setting. Shared sandbox/PTY services and existing v3 admiss
 ownership and Stop fencing remain intact for future general-purpose workbench use.
 This visibility flag is not an authorization boundary.
 
-Managed writers must stop before a review snapshot, formal test or recovery snapshot.
+Managed writers must stop before an exit snapshot, formal test or recovery snapshot.
 An open shell can modify files, including PLAN.md; this is a cooperative learning
-facility, not an adversarial-code boundary. Completion refuses a changed approved
-plan and stale source evidence. Generic sandbox mutation routes cannot operate on a
+facility, not an adversarial-code boundary. Leaving the code step refuses a changed
+accepted plan, and leaving the test step refuses files that changed after the last
+test run. Generic sandbox mutation routes cannot operate on a
 learning workspace; the owner-checked v3 workbench and terminal routes own its scope.
 Generic preview tickets cannot open managed learning workspaces. Declared project
 applications use the dedicated, owner-checked study preview route and gateway.

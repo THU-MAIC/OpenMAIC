@@ -14,14 +14,19 @@ import {
   markRecoveredTeachingTools,
   type LearningConversationEntry,
 } from '@/lib/pbl/v3/conversation';
-import { narrationSteps, recoveredReviewSpeech, spokenText } from '@/lib/pbl/v3/narration';
-import { stageSkill, interactionRules } from '@/lib/server/pbl-v3/skills';
-import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import {
-  renderTeachingPrompt,
-  teachingLiveContext,
-  teachingSection,
-} from '@/lib/server/pbl-v3/teaching-prompt';
+  acknowledgeSilentCompletion,
+  completionHandoff,
+  narrationSteps,
+  pointerAt,
+  recoveredReviewSpeech,
+  spokenText,
+  suggestedReplies,
+} from '@/lib/pbl/v3/narration';
+import { reviewQuestions } from '@/lib/server/pbl-v3/review-question';
+import { stageSkill } from '@/lib/server/pbl-v3/skills';
+import { installedProject } from '@/lib/server/pbl-v3/catalog';
+import { renderTeachingPrompt } from '@/lib/server/pbl-v3/teaching-prompt';
 import { isFinalProjectRecap } from '@/lib/server/pbl-v3/stage-progress';
 import {
   startOrchestration,
@@ -488,12 +493,19 @@ describe('student conversation projection', () => {
       )[0]!.parts[0],
     ).toMatchObject({ progress: { text: 'Compiling', percent: 50, data: { files: 3 } } });
   });
-  it('distinguishes an unclosed review from model or provider failures', () => {
+  it('distinguishes a turn the learner can simply retry from model or provider failures', () => {
+    // Only a turn that showed the learner nothing is reported as having no reply.
     expect(
-      learningRunFailure(
-        'Teaching turn ended without recording a review question or stage completion. Retry to continue the current review.',
-      ),
+      learningRunFailure('Teaching turn ended without a reply for the learner. Retry to continue.'),
     ).toBe('incomplete');
+    // A reply that reached the learner but could not be recorded is on screen: the turn is
+    // unfinished, not empty.
+    expect(
+      learningRunFailure('Teaching turn ended without recording its progress. Retry to continue.'),
+    ).toBe('unavailable');
+    expect(learningRunFailure('The provider said: Teaching turn ended without a reply')).toBe(
+      'unavailable',
+    );
     expect(learningRunFailure('request timed out')).toBe('timeout');
     expect(learningRunFailure('401 unauthorized')).toBe('authentication');
     expect(learningRunFailure('PBL_CONTEXT_CAPACITY: oversized current policy')).toBe(
@@ -1032,6 +1044,8 @@ describe('student conversation projection', () => {
 });
 describe('general teaching protocols', () => {
   const definition = installedProject({ id: 'greeting-python-lab', version: '1.1.0' }).definition;
+  const REMOVED_TOOLS =
+    /read_next_skill|request_skill_review|complete_stage|request_learner_help|respond_to_learner/;
   function prompt(milestoneIndex: number, stageIndex: number) {
     const milestone = definition.milestones[milestoneIndex]!;
     const stage = milestone.stages[stageIndex]!;
@@ -1041,84 +1055,13 @@ describe('general teaching protocols', () => {
       stage,
       role: 'agent' in stage ? stage.agent : 'discussion',
       stageKey: `${milestone.id}:${stageIndex}`,
-      packaged: false,
       skill: { ...stageSkill(stage), documents: [] },
       collected: startOrchestration(definition).state.collected[milestone.id]!,
     }).systemPrompt;
   }
-  it('withholds lesson material until first-project readiness and gives a concise formatted welcome contract', () => {
-    const milestone = structuredClone(definition.milestones[0]!);
-    const stage = milestone.stages[0]!;
-    const skill = {
-      ...stageSkill(stage),
-      documents: [{ path: 'lesson', text: 'LESSON_RESOURCE_SENTINEL' }],
-    };
-    const input = {
-      definition,
-      milestone,
-      stage,
-      role: 'discussion' as const,
-      stageKey: `${milestone.id}:0`,
-      packaged: false,
-      skill,
-      collected: startOrchestration(definition).state.collected[milestone.id]!,
-      welcome: 'pending' as const,
-    };
-    const pending = renderTeachingPrompt(input).systemPrompt;
-    expect(pending).toContain('practical purpose and observable finished result');
-    expect(pending).toContain('what the learner will decide or build');
-    expect(pending).toContain('instead of repeating the tour');
-    expect(pending).toContain('constraints you must obey, not a script to recite');
-    expect(pending).toContain('Do not teach concepts');
-    expect(pending).not.toContain('LESSON_RESOURCE_SENTINEL');
-    const opening = teachingSection(input, skill.progression[1]!);
-    expect(JSON.stringify(opening)).not.toContain('LESSON_RESOURCE_SENTINEL');
-    expect(teachingLiveContext(input, true)).not.toContain('LESSON_RESOURCE_SENTINEL');
-    const ready = { ...input, welcome: 'ready' as const, activeSection: skill.progression[1]! };
-    expect(teachingLiveContext(ready, true)).toContain('LESSON_RESOURCE_SENTINEL');
-    expect(teachingLiveContext(ready)).not.toContain('LESSON_RESOURCE_SENTINEL');
-    expect(renderTeachingPrompt(ready).systemPrompt).toContain('LESSON_RESOURCE_SENTINEL');
-    expect(JSON.stringify(teachingSection(ready, ready.activeSection))).not.toContain(
-      'LESSON_RESOURCE_SENTINEL',
-    );
-    expect(renderTeachingPrompt(input).sectionBytes).toBeGreaterThan(0);
-  });
-  it.each([0, 1])(
-    'orders the formal opening and asks one question in milestone %s, including authored Skills',
-    (index) => {
-      const milestone = definition.milestones[index]!;
-      const stage = milestone.stages[0]!;
-      const skill = {
-        ...stageSkill(stage),
-        documents: [],
-      };
-      skill.content = { ...skill.content, [skill.progression[1]!]: 'Course-specific lesson.' };
-      const input = {
-        definition,
-        milestone,
-        stage,
-        role: 'discussion' as const,
-        stageKey: `${milestone.id}:0`,
-        packaged: true,
-        skill,
-        collected: startOrchestration(definition).state.collected[milestone.id]!,
-        welcome: index === 0 ? ('ready' as const) : undefined,
-      };
-      const policy = 'first state what the learner will accomplish';
-      const rendered = renderTeachingPrompt(input).systemPrompt;
-      const section = teachingSection(input, skill.progression[1]!);
-      expect(rendered).toContain(policy);
-      expect(section.delivery).toContain(policy);
-      expect(section.delivery).toContain('End with ONE focused question');
-      expect(section.instruction).toBe('Course-specific lesson.');
-      expect(renderTeachingPrompt({ ...input, welcome: 'pending' }).systemPrompt).not.toContain(
-        policy,
-      );
-      expect(
-        teachingSection({ ...input, welcome: 'pending' }, skill.progression[1]!).delivery,
-      ).not.toContain(policy);
-    },
-  );
+  // Built-in guidance is chosen by the kind of step alone; the rest of a stage is not read.
+  const guidance = (stage: object) => stageSkill(stage as StageDefinition);
+  const sections = (stage: object) => guidance(stage).sections.map((section) => section.name);
   it('gives decision discussion neutral options and keeps a decision-free milestone immediately continuable', () => {
     const noDecisions = structuredClone(definition);
     noDecisions.milestones[0]!.decisions = [];
@@ -1126,14 +1069,12 @@ describe('general teaching protocols', () => {
     state.position.stageIndex = 1;
     expect(allowedStudentActions(noDecisions, state)).toContain('next');
     const discussion = prompt(0, 1);
-    expect(discussion).toContain('trade-offs neutrally');
     expect(discussion).toContain(
-      'Only a learner submission through the project controls records a decision',
+      'discuss offered decisions neutrally; only learner control submissions record choices',
     );
-    expect(discussion).toContain('no offered decisions');
     expect(discussion).not.toMatch(/rubricPreferences|answerKeys|correctOption/);
   });
-  it('aligns the final recap handoff with the same project boundary used by complete_stage', () => {
+  it('aligns the final recap with the project boundary its exit uses', () => {
     const lastIndex = definition.milestones.length - 1;
     expect(
       isFinalProjectRecap(
@@ -1143,7 +1084,7 @@ describe('general teaching protocols', () => {
       ),
     ).toBe(false);
     expect(prompt(0, 6)).toContain(
-      'After the current completion gates succeed and productContext allows Continue, the learner chooses the named next-step button to enter the next step.',
+      '"learningRoadmap":{"currentStep":"recap","nextStep":"next_milestone"}',
     );
     expect(
       isFinalProjectRecap(
@@ -1153,40 +1094,45 @@ describe('general teaching protocols', () => {
       ),
     ).toBe(true);
     expect(prompt(lastIndex, 6)).toContain(
-      'Only a successful final recap complete_stage receipt completes the project and reveals the report',
+      '"learningRoadmap":{"currentStep":"recap","nextStep":"project_complete"}',
     );
-    expect(prompt(lastIndex, 6)).not.toContain(
-      'After the current completion gates succeed and productContext allows Continue, the learner chooses the named next-step button to enter the next step.',
-    );
+    // Neither recap is told to end anything through a tool: the learner's button does that.
+    for (const recap of [prompt(0, 6), prompt(lastIndex, 6)])
+      expect(recap).not.toMatch(REMOVED_TOOLS);
   });
   it('does not mistake a named pre-decision skill for mentor reflection', () => {
-    const skill = stageSkill({
-      kind: 'mentor_say',
-      agent: 'discussion',
-      skill: 'discussion-pre-decision',
-    } as StageDefinition);
-    expect(skill.content['A-teach.md']).toContain('projectContext');
-    expect(JSON.stringify(skill)).not.toMatch(/Future Self|Spring Boot|Java|M[0-9]/);
-    const recap = stageSkill({
-      kind: 'mentor_say',
-      agent: 'mentor',
-      skill: 'recap',
-    } as StageDefinition);
-    expect(recap.content['A-teach.md']).toContain('observed tests');
+    const teaching = { kind: 'mentor_say', agent: 'discussion', skill: 'discussion-pre-decision' };
+    expect(sections(teaching)).toEqual(['A-teach.md', 'B-dialogue.md']);
+    expect(JSON.stringify(guidance(teaching))).not.toMatch(/Future Self|Spring Boot|Java|M[0-9]/);
+    const recap = { kind: 'mentor_say', agent: 'mentor', skill: 'recap' };
+    expect(sections(recap)).toEqual(['A-evidence.md', 'B-reflect.md']);
   });
-  it('retains progressive review and current-host tool contracts', () => {
-    const plan = stageSkill({ kind: 'produce', writes: 'plan' } as StageDefinition);
-    expect(plan.progression).toEqual([
-      'SKILL.md',
-      'A-generate.md',
-      'B-understand.md',
-      'C-review.md',
-      'D-approve.md',
+  it('gives each built-in step its guidance in order, with no step of its own to register', () => {
+    const steps = [
+      { kind: 'mentor_say', agent: 'discussion' },
+      { kind: 'dialogue', agent: 'discussion' },
+      { kind: 'produce', writes: 'plan' },
+      { kind: 'produce', writes: 'code' },
+      { kind: 'mentor_say', agent: 'mentor', skill: 'recap' },
+    ];
+    expect(steps.map(sections)).toEqual([
+      ['A-teach.md', 'B-dialogue.md'],
+      ['A-decide.md'],
+      ['A-generate.md', 'B-review.md'],
+      ['A-implement.md', 'B-review.md'],
+      ['A-evidence.md', 'B-reflect.md'],
     ]);
-    expect(JSON.stringify(plan.content)).toContain('write_file');
-    expect(JSON.stringify(plan.content)).not.toContain('`write`');
-    expect(interactionRules).toContain('先在当前边界内正面解释');
-    expect(interactionRules).toContain('真实新回复');
+    // Tests and the quiz are covered by the platform Skill for a check alone.
+    for (const checker of ['tests', 'quiz'])
+      expect(guidance({ kind: 'check', checker })).toEqual({ root: '', sections: [] });
+    for (const step of steps) {
+      const skill = guidance(step);
+      // Built-in samples have no shared course Skill; every section says something.
+      expect(skill.root).toBe('');
+      for (const section of skill.sections) expect(section.text.trim()).not.toBe('');
+      // Guidance is what to teach. Nothing in it reports progress or ends the step.
+      expect(JSON.stringify(skill)).not.toMatch(REMOVED_TOOLS);
+    }
   });
 });
 
@@ -1876,4 +1822,440 @@ it('pairs an old tool-only recovery with its completed stop across pages, but ne
     );
     expect(result).toEqual([speech, interveningRead ? question : detail]);
   }
+});
+
+describe('a reply that is ordinary text', () => {
+  const text = (value: string) => ({ type: 'text', text: value });
+  const toolCall = (id: string, name: string, args: object = {}) => ({
+    type: 'toolCall',
+    id,
+    name,
+    arguments: args,
+  });
+  /** One finished model message. Its seq doubles as the anchor a history page stamps on it. */
+  const said = (id: number, content: unknown[], stopReason = 'stop', attempt = 1) =>
+    event(
+      id,
+      'message_end',
+      {
+        message: { role: 'assistant', content, stopReason, timestamp: id * 10 },
+        pblMessageId: id,
+        pblInputId: 2,
+      },
+      attempt,
+    );
+  const ran = (id: number, name: string, callId: string, args: object, result: object = {}) => [
+    event(id, 'tool_execution_start', { toolName: name, toolCallId: callId, args, pblInputId: 2 }),
+    event(id + 1, 'tool_execution_end', {
+      toolName: name,
+      toolCallId: callId,
+      result,
+      pblInputId: 2,
+    }),
+  ];
+  const boundary = {
+    milestoneId: 'greeting',
+    milestoneTitle: 'A friendly greeting',
+    milestoneIndex: 0,
+    stageIndex: 0,
+    step: 'teaching',
+    total: 7,
+  };
+  it.each([{ label: 'Greeting preview' }, { selector: '#greeting' }])(
+    'replays a successful preview pointer through speech and clears it on board close (%o)',
+    (location) => {
+      const target = { ...location, pointer: 'laser' };
+      const entries = projectConversation(
+        [
+          event(2, 'user_message', { pblOpening: true }),
+          ...ran(3, 'point_at_preview', 'point', target),
+          said(5, [text('Look at the highlighted greeting.')]),
+          ...ran(6, 'wb_close', 'close', {}),
+          event(8, 'session_end', { status: 'succeeded', pblInputId: 2 }),
+        ],
+        'discussion',
+        false,
+      );
+      const steps = narrationSteps(entries[0]!);
+      expect(steps.map((step) => step.kind)).toEqual(['point', 'say', 'board']);
+      expect(steps[0]).toMatchObject({
+        kind: 'point',
+        target,
+        tool: { display: { label: 'label' in location ? location.label : location.selector } },
+      });
+      expect(pointerAt(steps, 1)?.target).toEqual(target);
+      expect(pointerAt(steps, 2)).toBeUndefined();
+    },
+  );
+  const options = ['Formatted string', 'Concatenation'];
+  const opening = 'Start with the goal for this step.';
+  const pointing = 'Next, look at the highlighted line.';
+  const closing = 'This line adds the name to the greeting. Which approach would you like to try?';
+  // A tutor opens a step at the whiteboard: it speaks, draws, reads, points, and offers replies.
+  const turn = [
+    event(1, 'pbl_stage_entered', boundary),
+    event(2, 'user_message', { text: 'The learner entered this step.', pblOpening: true }),
+    event(3, 'session_start', { pblInputId: 2 }),
+    said(
+      4,
+      [
+        { type: 'thinking', thinking: 'Start from the goal.' },
+        text(opening),
+        toolCall('draw', 'wb_draw_text', { content: 'Goal' }),
+      ],
+      'toolUse',
+    ),
+    ...ran(
+      5,
+      'wb_draw_text',
+      'draw',
+      { content: 'Goal' },
+      {
+        details: { ok: true, lastSeq: 0, elements: [{ id: 'goal' }] },
+      },
+    ),
+    said(
+      7,
+      [text(pointing), toolCall('read', 'read_file', { path: 'src/greeting.py' })],
+      'toolUse',
+    ),
+    ...ran(8, 'read_file', 'read', { path: 'src/greeting.py' }),
+    said(
+      10,
+      [toolCall('point', 'point_at_code', { path: 'src/greeting.py', startLine: 3 })],
+      'toolUse',
+    ),
+    ...ran(11, 'point_at_code', 'point', {
+      path: 'src/greeting.py',
+      startLine: 3,
+      pointer: 'laser',
+    }),
+    said(13, [text(closing), toolCall('cue', 'cue_user', { options })], 'toolUse'),
+    ...ran(14, 'cue_user', 'cue', { options }, { content: [text(JSON.stringify({ options }))] }),
+    event(16, 'session_end', { status: 'succeeded', pblInputId: 2 }),
+  ];
+  const live = () => projectConversation(turn, 'discussion', false, 'succeeded');
+  const paged = () =>
+    mergeConversationHistory(
+      [turn.slice(0, 4), turn.slice(4, 9), turn.slice(9)].map((page) =>
+        projectConversation(page, 'discussion', false, undefined, true),
+      ),
+    ).filter((entry) => entry.parts.length || entry.boundary);
+  const instruction = 'Click Enter discussion.';
+  const afterMention = { label: 'Enter discussion', confirmation: 'This step is complete.' };
+
+  it.each([
+    ['live', live],
+    ['paged history', paged],
+  ])('projects words and content tools in the order they happened (%s)', (_view, project) => {
+    const entries = project();
+    // The host's wake-up is not something the learner said. A history page holds its own
+    // fragment of the reply, so the reply may arrive as more than one entry.
+    expect(entries.every((entry) => entry.speaker === 'discussion')).toBe(true);
+    expect(entries[0]!.boundary).toEqual(boundary);
+    expect(entries.slice(1).some((entry) => entry.boundary)).toBe(false);
+    expect(JSON.stringify(entries)).not.toContain('The learner entered this step.');
+    const parts = entries.slice(1).flatMap((entry) => entry.parts);
+    expect(parts.map((part) => (part.kind === 'tool' ? part.name : part.kind))).toEqual([
+      'thinking',
+      'text',
+      'wb_draw_text',
+      'text',
+      'read_file',
+      'point_at_code',
+      'text',
+      'cue_user',
+    ]);
+    expect(parts.flatMap((part) => (part.kind === 'text' ? [part.text] : []))).toEqual([
+      opening,
+      pointing,
+      closing,
+    ]);
+    const tools = parts.filter((part) => part.kind === 'tool');
+    expect(tools.map((tool) => [tool.action, tool.status])).toEqual([
+      ['board', 'succeeded'],
+      ['read', 'succeeded'],
+      ['board', 'succeeded'],
+      ['tool', 'succeeded'],
+    ]);
+    expect(tools[0]).toMatchObject({
+      display: { op: 'text', label: 'Goal', seq: 0, ids: ['goal'] },
+    });
+    expect(tools[2]).toMatchObject({
+      display: { op: 'point', target: { path: 'src/greeting.py', line: 3, pointer: 'laser' } },
+    });
+    expect(tools[3]).toMatchObject({ args: { options } });
+    // Every word is the model's own message: nothing is a receipt standing in for speech.
+    for (const part of parts) {
+      expect(part.id.startsWith('question-')).toBe(false);
+      if (part.kind === 'text') {
+        expect(part).not.toHaveProperty('canonical');
+        expect(part).not.toHaveProperty('reviewReceiptId');
+        expect(part).not.toHaveProperty('supplementsReview');
+      } else if (part.kind === 'tool') {
+        expect(['review', 'complete', 'skill']).not.toContain(part.action);
+        expect(part).not.toHaveProperty('readyForStudentConfirmation');
+        expect(part).not.toHaveProperty('projectCompleted');
+        expect(part).not.toHaveProperty('acknowledgeResponse');
+        expect(part.recovered).toBe(false);
+      }
+    }
+    for (const entry of entries) expect(entry.restingHandoff).toBeUndefined();
+  });
+
+  it('settles the reply as one turn owned by its input', () => {
+    const [, reply, ...rest] = live();
+    expect(rest).toEqual([]);
+    expect(reply).toMatchObject({ speaker: 'discussion', status: 'succeeded', inputId: 2 });
+    expect(reply!.failure).toBeUndefined();
+    expect(reply!.omitted).toBeUndefined();
+  });
+
+  it('updates the active teaching turn while its reply is streaming', () => {
+    const streaming = [
+      ...turn.slice(0, 4),
+      event(5, 'message_start', { message: { role: 'assistant', content: [] } }),
+      event(6, 'message_update', { message: { role: 'assistant', content: [text('Next, look')] } }),
+    ];
+    const entries = projectConversation(streaming, 'discussion', true, 'running');
+    expect(entries.at(-1)).toMatchObject({ status: 'running' });
+    expect(entries.at(-1)!.parts.at(-1)).toMatchObject({ text: 'Next, look', streaming: true });
+  });
+
+  it.each([
+    ['live', live],
+    ['paged history', paged],
+  ])('tells the reply as it was given and adds nothing at its end (%s)', (_view, project) => {
+    const replies = project().filter((entry) => !entry.boundary);
+    const steps = replies.flatMap((entry) => narrationSteps(entry, instruction, afterMention));
+    // Thinking is never told; each word and each action keeps its place.
+    expect(steps.map((step) => step.kind)).toEqual([
+      'say',
+      'board',
+      'say',
+      'tool',
+      'point',
+      'say',
+      'tool',
+    ]);
+    expect(steps.flatMap((step) => (step.kind === 'say' ? [step.text] : []))).toEqual([
+      opening,
+      pointing,
+      closing,
+    ]);
+    expect(steps[1]).toMatchObject({ kind: 'board', ids: ['goal'], show: true });
+    expect(steps[4]).toMatchObject({ kind: 'point', target: { path: 'src/greeting.py', line: 3 } });
+    // The pointer is held through the sentence that follows it.
+    if (replies.length === 1) expect(pointerAt(steps, 5)).toMatchObject({ kind: 'point' });
+    // No step tool was called, so no next-step sentence is spoken and none is acknowledged.
+    expect(steps.some((step) => step.id.endsWith(':continue'))).toBe(false);
+    expect(steps.some((step) => step.kind === 'say' && 'acknowledgement' in step)).toBe(false);
+    for (const entry of replies) {
+      expect(completionHandoff(entry, instruction, afterMention)).toBeUndefined();
+      const told = narrationSteps(entry, instruction, afterMention);
+      expect(acknowledgeSilentCompletion(told, 'Thanks, noted.')).toBe(told);
+      // The bubble rests on what was said, not on a recovered question.
+      expect(recoveredReviewSpeech(entry)).toBeUndefined();
+    }
+  });
+
+  it('adds no next-step sentence even when the tutor names the button itself', () => {
+    const named = [
+      event(1, 'user_message', { text: 'I think I get it.' }),
+      event(2, 'session_resumed', {}),
+      said(3, [text('Good. When you are ready, click **Enter discussion**.')]),
+      event(4, 'session_end', { status: 'succeeded' }),
+    ];
+    const reply = projectConversation(named, 'discussion', false).at(-1)!;
+    expect(
+      narrationSteps(reply, instruction, afterMention).map((step) =>
+        step.kind === 'say' ? step.text : step.kind,
+      ),
+    ).toEqual(['Good. When you are ready, click Enter discussion.']);
+  });
+
+  it('offers the replies the tutor ended with, until the learner answers', () => {
+    const entries = live();
+    expect(suggestedReplies(entries)).toEqual(options);
+    const answered = projectConversation(
+      [...turn, event(17, 'user_message', { text: 'Formatted string' })],
+      'discussion',
+      true,
+      'queued',
+    );
+    expect(suggestedReplies(answered)).toEqual([]);
+  });
+
+  it('keeps a plain answer to a learner message as one bubble of text', () => {
+    const answer = 'A parameter names an input to a function.';
+    const events = [
+      event(1, 'user_message', { text: 'What is a parameter?' }),
+      event(2, 'session_resumed', {}),
+      event(3, 'message_start', { message: { role: 'assistant', content: [] } }),
+      event(4, 'message_update', {
+        message: { role: 'assistant', content: [text('A parameter names')] },
+      }),
+      event(5, 'message_end', {
+        message: { role: 'assistant', content: [text(answer)], stopReason: 'stop' },
+      }),
+      event(6, 'session_end', { status: 'succeeded' }),
+    ];
+    const entries = projectConversation(events, 'discussion', false, 'succeeded');
+    expect(entries.map((entry) => entry.speaker)).toEqual(['user', 'discussion']);
+    const reply = entries[1]!;
+    expect(reply.parts).toHaveLength(1);
+    expect(reply.parts[0]).toMatchObject({ kind: 'text', id: 'text-3-0', text: answer });
+    expect(reply.parts[0]).toMatchObject({ streaming: false });
+    expect(narrationSteps(reply, instruction).map((step) => step.kind)).toEqual(['say']);
+    expect(suggestedReplies(entries)).toEqual([]);
+  });
+
+  it('shows one reply when an empty first attempt was given one more pass', () => {
+    const events = [
+      event(1, 'user_message', { text: 'Help me start.' }),
+      event(2, 'session_start', {}),
+      said(3, []),
+      event(4, 'message_start', { message: { role: 'assistant', content: [] } }),
+      said(5, [text('Start with the function signature.')]),
+      event(6, 'session_end', { status: 'succeeded' }),
+    ];
+    const entries = projectConversation(events, 'discussion', false, 'succeeded');
+    expect(entries).toHaveLength(2);
+    expect(entries[1]).toMatchObject({ status: 'succeeded', parts: [{ kind: 'text' }] });
+    expect(entries[1]!.parts).toHaveLength(1);
+    expect(entries[1]!.parts[0]).toMatchObject({ text: 'Start with the function signature.' });
+  });
+
+  it('keeps what was said before the work, and the work, when a plan step was continued', () => {
+    const events = [
+      event(1, 'user_message', { text: 'The learner entered this step.', pblOpening: true }),
+      event(2, 'session_start', {}),
+      said(3, [text('I will write three steps.')]),
+      said(4, [toolCall('write', 'write_file', { path: 'PLAN.md', text: '1. Greet.' })], 'toolUse'),
+      ...ran(5, 'write_file', 'write', { path: 'PLAN.md', text: '1. Greet.' }),
+      said(7, [text('The plan is in PLAN.md.')]),
+      event(8, 'session_end', { status: 'succeeded' }),
+    ];
+    const [reply, ...rest] = projectConversation(events, 'planner', false);
+    expect(rest).toEqual([]);
+    expect(reply!.parts.map((part) => (part.kind === 'tool' ? part.action : part.kind))).toEqual([
+      'text',
+      'write',
+      'text',
+    ]);
+    expect(
+      narrationSteps(reply!, instruction).map((step) =>
+        step.kind === 'say' ? step.text : step.kind,
+      ),
+    ).toEqual(['I will write three steps.', 'tool', 'The plan is in PLAN.md.']);
+  });
+
+  it('does not fabricate a reply for a turn that ended without one', () => {
+    const error = 'Teaching turn ended without a reply for the learner. Retry to continue.';
+    const silent = [
+      event(1, 'user_message', { text: 'Help me start.' }),
+      event(2, 'session_start', {}),
+      said(3, []),
+      said(4, []),
+      event(5, 'session_end', { status: 'failed', error }),
+    ];
+    // The failure belongs to the run banner; the conversation shows only what was said.
+    expect(
+      projectConversation(silent, 'discussion', false, 'failed').map((entry) => entry.speaker),
+    ).toEqual(['user']);
+    const thought = [
+      ...silent.slice(0, 2),
+      said(3, [{ type: 'thinking', thinking: 'What should I say?' }]),
+      event(4, 'session_end', { status: 'failed', error }),
+    ];
+    const reply = projectConversation(thought, 'discussion', false, 'failed').at(-1)!;
+    expect(reply).toMatchObject({ status: 'failed', failure: 'incomplete' });
+    expect(reply.parts.map((part) => part.kind)).toEqual(['thinking']);
+    expect(narrationSteps(reply, instruction)).toEqual([]);
+    expect(JSON.stringify(reply)).not.toContain('Retry to continue');
+  });
+});
+
+describe('reading replies recorded by the earlier protocol', () => {
+  const receipt = (value: object) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+  const handoff = (id: number, data: object, attempt = 1) => ({
+    id,
+    attempt,
+    type: 'pbl_learner_handoff',
+    data,
+  });
+  const ended = (id: number, toolName: string, data: object, attempt = 1) => ({
+    id,
+    attempt,
+    type: 'tool_execution_end',
+    data: { toolName, toolCallId: `call-${id}`, ...data },
+  });
+
+  it('reads a handoff event as the reply it published', () => {
+    const questions = reviewQuestions([
+      handoff(1, { question: 'Which file first?' }),
+      handoff(2, { question: 'Full review.', canonical: true, spokenAt: 18 }),
+    ]);
+    expect([...questions]).toEqual([
+      [1, { text: 'Which file first?', canonical: false, spokenAt: undefined }],
+      [2, { text: 'Full review.', canonical: true, spokenAt: 18 }],
+    ]);
+  });
+
+  it.each([
+    ['request_skill_review', { question: 'Why this choice?' }, 'Why this choice?'],
+    ['request_learner_help', { question: 'What should we clarify?' }, 'What should we clarify?'],
+    ['respond_to_learner', { response: 'Use Project files.' }, 'Use Project files.'],
+  ])('reads the receipt of a successful %s', (toolName, value, text) => {
+    expect([...reviewQuestions([ended(3, toolName, { result: receipt(value) })])]).toEqual([
+      [3, { text, canonical: false, spokenAt: undefined }],
+    ]);
+    expect(
+      reviewQuestions([ended(3, toolName, { result: receipt({ ...value, spokenAt: 12 }) })]).get(3),
+    ).toMatchObject({ spokenAt: 12 });
+  });
+
+  it('prefers the committed full response of a receipt over its closing question', () => {
+    const full = 'The plan follows your choice.\n\nAny changes?';
+    expect(
+      reviewQuestions([
+        ended(4, 'request_skill_review', {
+          result: receipt({ canonical: true, response: full, question: 'Any changes?' }),
+        }),
+      ]).get(4),
+    ).toEqual({ text: full, canonical: true });
+  });
+
+  it('reads nothing from a failed call, another tool, or a record without words', () => {
+    const question = { question: 'Why this choice?' };
+    expect(
+      reviewQuestions([
+        ended(1, 'request_skill_review', { isError: true, result: receipt(question) }),
+        ended(2, 'read_file', { result: receipt(question) }),
+        ended(3, 'complete_stage', { result: receipt({ readyForStudentConfirmation: true }) }),
+        ended(4, 'request_skill_review', { result: { content: [{ type: 'text', text: '{' }] } }),
+        ended(5, 'request_skill_review', { result: receipt({ waitForStudent: true }) }),
+        ended(6, 'request_skill_review', {}),
+        handoff(7, { question: '  ' }),
+        handoff(8, { kind: 'support' }),
+        { id: 9, attempt: 1, type: 'pbl_learner_handoff', data: null },
+        { id: 10, attempt: 1, type: 'message_end', data: question },
+      ]).size,
+    ).toBe(0);
+  });
+
+  it('counts a handoff and the receipt of the same call once, keeping the receipt', () => {
+    const question = 'Which build requirement should we clarify?';
+    const call = { toolCallId: 'help-1', result: receipt({ question }) };
+    const published = handoff(1, { question, toolCallId: 'help-1' });
+    expect([
+      ...reviewQuestions([published, ended(2, 'request_learner_help', call)]).keys(),
+    ]).toEqual([2]);
+    // The same call id in a later attempt is another reply.
+    expect([
+      ...reviewQuestions([published, ended(2, 'request_learner_help', call, 2)]).keys(),
+    ]).toEqual([1, 2]);
+    // A crash before the receipt arrived leaves the handoff as the only record.
+    expect([...reviewQuestions([published]).keys()]).toEqual([1]);
+  });
 });

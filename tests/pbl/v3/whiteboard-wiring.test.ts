@@ -1,21 +1,27 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserRuntimeStore } from '@openmaic/storage';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { learningView, stageKey } from '@/lib/server/pbl-v3/runtime';
-import { teachingRunnerConfig, withTeachingTurnBoundary } from '@/lib/server/pbl-v3/runner-tools';
+import { teachingRunnerConfig, withTeachingRequest } from '@/lib/server/pbl-v3/runner-tools';
+import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
+import { pblWhiteboardLayout } from '@/lib/server/pbl-v3/whiteboard-config';
 import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
+import { SandboxStore } from '@/lib/server/sandbox/store';
 import type { Study, RoleBinding } from '@/lib/server/pbl-v3/store';
+import { fourStageProject } from '@/lib/pbl/v3/domain/project/project-schema';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import type { UserMessage } from '@earendil-works/pi-ai';
+import type { AssistantMessage, Message, UserMessage } from '@earendil-works/pi-ai';
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 
 vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   provider: vi.fn(),
-  query: vi.fn(async () => ({ rows: [] })),
+  query: vi.fn(async (sql: string) => ({
+    rows: sql.includes(' AS start') ? [{ input: null, start: null }] : [],
+  })),
   get: vi.fn(),
   roles: vi.fn(),
   binding: vi.fn(),
@@ -101,6 +107,28 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
+// Tools a role has only while it teaches at the whiteboard.
+const boardTool = (name: string) => /^(wb_|point_at_)|^cue_user$/.test(name);
+function assistant(content: AssistantMessage['content']): AssistantMessage {
+  return {
+    role: 'assistant',
+    content,
+    api: 'openai-completions',
+    provider: 'test',
+    model: 'test',
+    stopReason: content.some((part) => part.type === 'toolCall') ? 'toolUse' : 'stop',
+    timestamp: 2,
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  };
+}
+
 it('disabled registration, prompt and LearningView are byte-identical to the unset flag and never open RuntimeStore', async () => {
   const baseline = await teachingRunnerConfig(request);
   const view = await learningView(principal, row.id);
@@ -123,8 +151,47 @@ it('disabled registration, prompt and LearningView are byte-identical to the uns
   expect(disabled.initialContext).toBe(baseline.initialContext);
   expect(JSON.stringify(await learningView(principal, row.id))).toBe(JSON.stringify(view));
   expect(view).not.toHaveProperty('explainBoard');
-  expect(baseline.tools.some((t) => t.name.startsWith('wb_'))).toBe(false);
+  // Disabled, nothing the model is sent mentions the board: tools, prompt, run context or tail.
+  expect(baseline.tools.filter((t) => boardTool(t.name))).toEqual([]);
+  expect(baseline.systemPrompt).not.toContain(baseSkill('pbl-explanation'));
+  expect(baseline.systemPrompt).not.toContain(pblWhiteboardLayout);
+  expect(baseline.initialContext).not.toMatch(/whiteboard|wb_/i);
+  const live = await disabled.liveContext();
+  expect(JSON.parse(live)).not.toHaveProperty('pblWhiteboardTail');
+  expect(live).not.toMatch(/whiteboard|wb_/i);
   expect(mocks.provider).not.toHaveBeenCalled();
+});
+
+it('enabling adds the explanation Skill, the layout line, the board tools and the board tail, and changes nothing else', async () => {
+  const disabled = await teachingRunnerConfig(request);
+  const off = JSON.parse(await disabled.liveContext());
+  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+  const enabled = await teachingRunnerConfig(request);
+  const board = [baseSkill('pbl-explanation'), pblWhiteboardLayout]
+    .map((part) => `\n\n${part}`)
+    .join('');
+  expect(enabled.systemPrompt.split(board)).toHaveLength(2);
+  expect(enabled.systemPrompt.replace(board, () => '')).toBe(disabled.systemPrompt);
+  expect(enabled.initialContext).toBe(disabled.initialContext);
+  // Every tool the role had stays as it was; the additions are the board's own.
+  const shape = (t: (typeof enabled.tools)[number]) => ({
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters,
+  });
+  expect(enabled.tools.filter((t) => !boardTool(t.name)).map(shape)).toEqual(
+    disabled.tools.map(shape),
+  );
+  expect(enabled.tools.filter((t) => boardTool(t.name)).length).toBeGreaterThan(0);
+  // The same holds for the request tail: the board is the one addition, and the role is
+  // told about the tools it now has.
+  const { pblWhiteboardTail, ...on } = JSON.parse(await enabled.liveContext());
+  expect(pblWhiteboardTail).toContain('"lastSeq":null');
+  expect(on.productContext.current.tools.filter((name: string) => !boardTool(name))).toEqual(
+    off.productContext.current.tools,
+  );
+  on.productContext.current.tools = off.productContext.current.tools;
+  expect(on).toEqual(off);
 });
 
 it.each(['mentor', 'discussion', 'planner', 'coder'] as const)(
@@ -141,7 +208,7 @@ it.each(['mentor', 'discussion', 'planner', 'coder'] as const)(
   },
 );
 
-it('LearningView reads the current stage on every snapshot; running tools wake it before a turn receipt', async () => {
+it('LearningView reads the current stage on every snapshot; running tools wake it before the turn has a reply', async () => {
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
   const config = await teachingRunnerConfig(request);
   expect((await learningView(principal, row.id)).explainBoard).toEqual({
@@ -159,7 +226,29 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
   );
   expect(mocks.lease).toHaveBeenCalledTimes(2);
   expect(mocks.notify).toHaveBeenCalledTimes(2);
-  expect(config.isTurnComplete()).toBe(false);
+  // Drawing is work for the learner, not a reply: the turn still owes its input some text.
+  const drawn: Message[] = [
+    { role: 'user', content: 'Please explain.', timestamp: 1 },
+    assistant([
+      { type: 'toolCall', id: 'one', name: 'wb_draw_text', arguments: {} },
+      { type: 'toolCall', id: 'two', name: 'wb_draw_text', arguments: {} },
+    ]),
+    ...['one', 'two'].map(
+      (toolCallId): Message => ({
+        role: 'toolResult',
+        toolCallId,
+        toolName: 'wb_draw_text',
+        content: [{ type: 'text', text: '{"ok":true}' }],
+        isError: false,
+        timestamp: 3,
+      }),
+    ),
+  ];
+  expect(config.replied(drawn)).toBe(false);
+  expect(await config.continuation(drawn)).toEqual(expect.any(String));
+  const spoken = [...drawn, assistant([{ type: 'text', text: 'See the whiteboard.' }])];
+  expect(config.replied(spoken)).toBe(true);
+  expect(await config.continuation(spoken)).toBeNull();
   const view = await learningView(principal, row.id);
   expect(view.explainBoard?.lastSeq).toBe(1);
   expect(view.explainBoard?.whiteboard?.elements).toHaveLength(2);
@@ -183,17 +272,122 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
   expect(mocks.notify).toHaveBeenCalledTimes(2);
 });
 
+it('draws on the combined opening and carries the board into planning without recording a decision', async () => {
+  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+  row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
+  mocks.roles.mockResolvedValue([binding]);
+  mocks.getSession.mockResolvedValue({ status: 'running' });
+  const config = await teachingRunnerConfig(request);
+  const draw = config.tools.find((t) => t.name === 'wb_draw_text')!;
+  await draw.execute('greeting-board', { x: 32, y: 32, content: 'name → Hello, name!' });
+  const opening = await learningView(principal, row.id);
+  expect(opening.explainBoard?.whiteboard?.elements).toHaveLength(1);
+  expect(opening.decisions.map((decision) => decision.id)).toContain('format');
+  expect(opening.actions).toContain('decide');
+  expect(opening.state.collected.greeting!.decisions).toEqual([]);
+  expect(opening.actions).not.toContain('next');
+  row.state.position.stageIndex = 1;
+  const plan = await learningView(principal, row.id);
+  expect(plan.explainBoard?.whiteboard).toBeNull();
+  expect(plan.explainBoard?.pages).toMatchObject([
+    { stageIndex: 0, step: 'learnAndDecide', whiteboard: opening.explainBoard!.whiteboard },
+  ]);
+  await expect(draw.execute('wrong-stage', { x: 0, y: 0, content: 'Expired' })).rejects.toThrow(
+    'stage changed',
+  );
+});
+
+describe('pointing at the application in a four-stage discussion', () => {
+  beforeEach(() => {
+    vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+    row.environment_id = 'preview-environment';
+    row.project = {
+      ...row.project!,
+      application: {
+        title: 'Greeting',
+        description: 'Enter a name and get a greeting.',
+        argv: ['python3', 'greeting.py'],
+        port: 8080,
+        healthPath: '/',
+      },
+    };
+    row.state = startOrchestration(fourStageProject(row.project.definition)).state;
+    vi.spyOn(SandboxStore, 'open').mockResolvedValue({
+      get: async () => ({ id: row.environment_id, state: 'running', workspace_ready: true }),
+    } as unknown as SandboxStore);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('requests one visible label without source access or a claim to have seen the page', async () => {
+    const config = await teachingRunnerConfig(request);
+    const names = config.tools.map(({ name }) => name);
+    expect(names).not.toContain('read_file');
+    expect(names).not.toContain('point_at_code');
+    const points = config.tools.filter(({ name }) => name === 'point_at_preview');
+    expect(points).toHaveLength(1);
+    const point = points[0]!;
+    expect(point.parameters).toMatchObject({
+      properties: { label: { type: 'string' }, pointer: expect.any(Object) },
+      required: expect.arrayContaining(['label', 'pointer']),
+    });
+    expect(point.parameters).not.toHaveProperty('properties.selector');
+    const args = { label: 'Greeting preview', pointer: 'spotlight' };
+    expect((await point.execute('first', args)).content).toEqual([
+      { type: 'text', text: JSON.stringify({ requested: true }) },
+    ]);
+    expect(mocks.lease).toHaveBeenCalledTimes(1);
+    row.state.position.stageIndex = 1;
+    await expect(point.execute('late', args)).rejects.toThrow('stage changed');
+    expect(mocks.lease).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['board disabled', 'no environment', 'no app', 'legacy discussion', 'planner'])(
+    'omits label-based pointing for %s',
+    async (scenario) => {
+      if (scenario === 'board disabled') vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'false');
+      if (scenario === 'no environment') row.environment_id = null;
+      if (scenario === 'no app') delete row.project!.application;
+      if (scenario === 'legacy discussion') {
+        row.state = startOrchestration(row.project!.definition).state;
+        row.state.position.stageIndex = 1;
+      }
+      if (scenario === 'planner') {
+        row.state.position.stageIndex = 1;
+        row.state.collected.greeting!.openedStages = [0, 1];
+        binding.role = 'planner';
+      }
+      binding.stage_key = stageKey(row);
+      const { tools } = await teachingRunnerConfig(request);
+      expect(tools.map(({ name }) => name)).not.toContain('point_at_preview');
+    },
+  );
+
+  it('keeps the original selector contract when the course already grants source access', async () => {
+    const definition = fourStageProject(row.project!.definition);
+    const discussion = definition.milestones[0]!.stages[0]!;
+    if (discussion.kind !== 'dialogue') throw new Error('Expected a discussion opening');
+    discussion.reads.push('code');
+    row.project!.definition = definition;
+    const { tools } = await teachingRunnerConfig(request);
+    expect(tools.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['read_file', 'point_at_code']),
+    );
+    const pointers = tools.filter(({ name }) => name === 'point_at_preview');
+    expect(pointers).toHaveLength(1);
+    expect(pointers[0]!.parameters).toHaveProperty('properties.selector.type', 'string');
+    expect(pointers[0]!.parameters).not.toHaveProperty('properties.label');
+    await expect(
+      pointers[0]!.execute('unread', { selector: '#unread', pointer: 'laser' }),
+    ).rejects.toThrow('not in any file read');
+  });
+});
+
 it('refreshes board state at every model request tail while preserving system prefix and durable messages', async () => {
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
   binding.feedback_seq = 1;
   const config = await teachingRunnerConfig(request);
   const streamFn = vi.fn<StreamFn>();
-  const boundary = withTeachingTurnBoundary(
-    streamFn,
-    () => false,
-    config.historyWindow,
-    config.liveContext,
-  );
+  const boundary = withTeachingRequest(streamFn, config.historyWindow, config.liveContext);
   const model = {
     id: 'test',
     api: 'openai-completions',

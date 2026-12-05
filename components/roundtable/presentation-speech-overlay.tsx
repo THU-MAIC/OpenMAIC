@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Maximize2,
+  PanelRight,
 } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
@@ -206,7 +207,9 @@ export function PresentationBubbleCard({
   onClick,
   onCollapse,
   onExpand,
+  onDock,
   footer,
+  content,
   audioIndicatorState,
   buttonState,
   isPaused,
@@ -216,8 +219,12 @@ export function PresentationBubbleCard({
   readonly onCollapse?: () => void;
   /** Open the whole conversation this bubble is one moment of. */
   readonly onExpand?: () => void;
+  /** Put the conversation into the workbench, beside the work, instead of over it. */
+  readonly onDock?: () => void;
   /** What follows the words in the same breath: on other surfaces, the tool calls made. */
   readonly footer?: React.ReactNode;
+  /** Rich, interactive transcript when the hosting workbench has delivered a complete reply. */
+  readonly content?: React.ReactNode;
   readonly audioIndicatorState?: AudioIndicatorState;
   readonly buttonState?: 'play' | 'bars' | 'restart' | 'none';
   readonly isPaused?: boolean;
@@ -303,6 +310,30 @@ export function PresentationBubbleCard({
             )}
           </div>
         </div>
+        {onDock && (
+          <div
+            role="button"
+            data-testid="bubble-dock"
+            title={t('pblV3.board.dock')}
+            aria-label={t('pblV3.board.dock')}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDock();
+            }}
+            className={cn(
+              'absolute top-2 p-1.5 rounded-full text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100/80 dark:hover:bg-gray-800/80 transition-colors duration-200 cursor-pointer z-10',
+              onCollapse
+                ? onExpand
+                  ? 'right-[4.75rem]'
+                  : 'right-9'
+                : onExpand
+                  ? 'right-9'
+                  : 'right-2',
+            )}
+          >
+            <PanelRight className="w-3.5 h-3.5" />
+          </div>
+        )}
         {onExpand && (
           <div
             role="button"
@@ -381,6 +412,8 @@ export function PresentationBubbleCard({
               />
             ))}
           </div>
+        ) : content ? (
+          content
         ) : (
           <p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words text-gray-800 dark:text-gray-100">
             {bubble.text}

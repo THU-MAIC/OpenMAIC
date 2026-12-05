@@ -95,6 +95,16 @@
   padding-block: 0;
 }
 
+.pbl-editor-toolbar {
+  container: editor-toolbar / inline-size;
+}
+
+@container editor-toolbar (max-width: 22rem) {
+  .pbl-file-status-label {
+    display: none;
+  }
+}
+
 /* Tabs scroll horizontally; the strip keeps its own scrollbar out of the chrome. */
 .pbl-tab-strip {
   scrollbar-width: none;
@@ -124,9 +134,80 @@
   font-size: var(--wb-text-base);
 }
 
-/* Reserve one gutter so the conversation does not shift as it grows. */
-.pbl-workbench .pbl-conversation-scroll {
-  scrollbar-gutter: stable;
+/*
+ * Scrolling surfaces share one quiet scrollbar: a thin inset thumb that floats inside the
+ * surface instead of a reserved gutter band with a system bar beside it. It appears only on
+ * the element that actually scrolls, so the chrome around it never moves.
+ */
+.pbl-workbench
+  :is(
+    .pbl-overview-scroll,
+    .pbl-conversation-scroll,
+    .pbl-companion-task,
+    .pbl-companion-overview,
+    .pbl-task-scroll,
+    [data-testid='pbl-workbench-split']
+  ) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 24%, transparent) transparent;
+  overscroll-behavior: contain;
+}
+.pbl-workbench
+  :is(
+    .pbl-overview-scroll,
+    .pbl-conversation-scroll,
+    .pbl-companion-task,
+    .pbl-companion-overview,
+    .pbl-task-scroll,
+    [data-testid='pbl-workbench-split']
+  )::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.pbl-workbench
+  :is(
+    .pbl-overview-scroll,
+    .pbl-conversation-scroll,
+    .pbl-companion-task,
+    .pbl-companion-overview,
+    .pbl-task-scroll,
+    [data-testid='pbl-workbench-split']
+  )::-webkit-scrollbar-track,
+.pbl-workbench
+  :is(
+    .pbl-overview-scroll,
+    .pbl-conversation-scroll,
+    .pbl-companion-task,
+    .pbl-companion-overview,
+    .pbl-task-scroll,
+    [data-testid='pbl-workbench-split']
+  )::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.pbl-workbench
+  :is(
+    .pbl-overview-scroll,
+    .pbl-conversation-scroll,
+    .pbl-companion-task,
+    .pbl-companion-overview,
+    .pbl-task-scroll,
+    [data-testid='pbl-workbench-split']
+  )::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--foreground) 26%, transparent);
+  background-clip: content-box;
+}
+.pbl-workbench
+  :is(
+    .pbl-overview-scroll,
+    .pbl-conversation-scroll,
+    .pbl-companion-task,
+    .pbl-companion-overview,
+    .pbl-task-scroll,
+    [data-testid='pbl-workbench-split']
+  )::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--foreground) 42%, transparent);
 }
 
 /* Activity cards stay compact; prose retains extra breathing room on either side. */
@@ -282,6 +363,7 @@
   --pbl-overview-accent: #7045bd;
   --pbl-overview-surface: #f3edff;
   --pbl-overview-surface-border: #cbb9e8;
+  --pbl-overview-veil: #e4d9fb;
   overflow-wrap: anywhere;
   color: var(--pbl-overview-ink);
   border-color: #a780e6;
@@ -308,8 +390,10 @@
   --pbl-overview-ink: #eee9fb;
   --pbl-overview-muted: #c7bddb;
   --pbl-overview-accent: #c6acff;
+  --pbl-start-ink: #241736;
   --pbl-overview-surface: #44385e;
   --pbl-overview-surface-border: #71608e;
+  --pbl-overview-veil: #34294f;
   border-color: #aa82eb;
   background: linear-gradient(135deg, #382853, #2e2c4f 55%, #234354);
   box-shadow:
@@ -374,6 +458,104 @@
   outline: 2px solid var(--pbl-overview-accent);
   outline-offset: 3px;
 }
+/*
+ * The overview body is the only scroller inside the card. Its edges fade only where text
+ * continues, so the cut reads as the card folding away rather than as a hard clip.
+ */
+.pbl-workbench .pbl-overview-scroll {
+  position: relative;
+  scrollbar-gutter: auto;
+}
+.pbl-workbench .pbl-overview-fade {
+  position: sticky;
+  z-index: 1;
+  display: block;
+  height: 22px;
+  opacity: 0;
+  transition: opacity 160ms ease;
+  pointer-events: none;
+}
+.pbl-workbench .pbl-overview-fade[data-show] {
+  opacity: 1;
+}
+.pbl-workbench .pbl-overview-fade-top {
+  top: 0;
+  margin-bottom: -22px;
+  background: linear-gradient(to bottom, var(--pbl-overview-veil), transparent);
+}
+.pbl-workbench .pbl-overview-fade-bottom {
+  bottom: 0;
+  margin-top: -22px;
+  background: linear-gradient(to top, var(--pbl-overview-veil), transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbl-workbench .pbl-overview-fade {
+    transition: none;
+  }
+}
+/*
+ * The start action is the card's last segment: it sits on the card's own ground, level with
+ * its rounded edges, and carries the card's accent instead of a separate filled bar.
+ */
+.pbl-workbench .pbl-overview-footer {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--pbl-overview-veil) 45%, transparent) 70%
+  );
+}
+.pbl-workbench .pbl-project-overview .pbl-start-action {
+  min-height: 2.875rem;
+  border-radius: 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--pbl-overview-accent) 45%, transparent);
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--pbl-overview-accent) 92%, #ffffff),
+    var(--pbl-overview-accent) 55%,
+    color-mix(in srgb, var(--pbl-overview-accent) 78%, #2f6bb0)
+  );
+  color: var(--pbl-start-ink, #fff);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 6px 16px color-mix(in srgb, var(--pbl-overview-accent) 38%, transparent);
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 160ms ease,
+    filter 160ms ease;
+}
+.pbl-workbench .pbl-project-overview .pbl-start-action:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.32),
+    0 10px 22px color-mix(in srgb, var(--pbl-overview-accent) 42%, transparent);
+  filter: saturate(1.06);
+}
+.pbl-workbench .pbl-project-overview .pbl-start-action:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    0 4px 10px color-mix(in srgb, var(--pbl-overview-accent) 34%, transparent);
+}
+.pbl-workbench .pbl-project-overview .pbl-start-action:disabled {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--pbl-overview-ink) 12%, transparent);
+  color: color-mix(in srgb, var(--pbl-overview-ink) 55%, transparent);
+  box-shadow: none;
+  filter: none;
+}
+.pbl-workbench .pbl-project-overview .pbl-start-action:focus-visible {
+  outline: 2px solid var(--pbl-overview-accent);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbl-workbench .pbl-project-overview .pbl-start-action {
+    transition: none;
+  }
+  .pbl-workbench .pbl-project-overview .pbl-start-action:hover:not(:disabled) {
+    transform: none;
+  }
+}
 .pbl-workbench .pbl-milestone-summary {
   border-color: color-mix(in srgb, var(--pbl-guidance) 25%, var(--border));
   background: color-mix(in srgb, var(--pbl-guidance) 6%, var(--popover));
@@ -386,11 +568,36 @@
 .pbl-workbench .pbl-milestone-label {
   color: var(--pbl-guidance);
 }
+.pbl-workbench .pbl-task-backdrop {
+  position: absolute;
+  z-index: 15;
+  inset-inline: 0;
+  bottom: 100%;
+  height: max(0px, calc(100cqh - 100%));
+  background: linear-gradient(180deg, rgb(18 32 48 / 18%), rgb(18 32 48 / 37%));
+}
+.dark .pbl-workbench .pbl-task-backdrop {
+  background: linear-gradient(180deg, rgb(2 6 14 / 34%), rgb(2 6 14 / 65%));
+}
 .pbl-workbench .pbl-task-drawer {
-  /* Keep its close control inside the chat area, even in a short scene. */
-  max-height: min(560px, max(0px, calc(100cqh - 64px)));
+  border-color: color-mix(in srgb, var(--primary) 20%, var(--border));
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow:
+    0 12px 32px rgb(5 18 30 / 24%),
+    0 2px 6px rgb(5 18 30 / 12%);
+  /* Reserve the actual task bar (including its advance action) and a visible
+     strip of conversation behind the sheet, even as the assistant resizes. */
+  max-height: min(560px, max(0px, calc(100cqh - 100% - clamp(28px, 12cqh, 72px) - 6px)));
   transform-origin: bottom center;
   animation: pbl-task-open 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pbl-workbench .pbl-task-heading {
+  background: color-mix(in srgb, var(--primary) 8%, var(--popover));
+}
+.pbl-workbench .pbl-task-drawer:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 @keyframes pbl-task-open {
   from {
@@ -413,6 +620,546 @@
     display: none;
   }
 }
+/* While the learner types into what it covers, the column steps back; the avatar stays. */
+.pbl-workbench [data-testid='pbl-companion'][data-stepped-aside] > *:not([data-avatar]) {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 140ms ease,
+    visibility 0s linear 140ms;
+  pointer-events: none;
+}
+.pbl-workbench [data-testid='pbl-companion'] > *:not([data-avatar]) {
+  transition: opacity 140ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbl-workbench [data-testid='pbl-companion'] > *:not([data-avatar]) {
+    transition: none;
+  }
+}
+
+/* The overview as the whole pane: it fills the assistant on entry, its action at the edge. */
+.pbl-workbench .pbl-start-pane > .pbl-project-overview {
+  flex: 1 1 auto;
+}
+/* Keep the overview, live form, and composer within a small workbench as well as a full screen. */
+.pbl-workbench .pbl-companion-overview {
+  display: flex;
+  flex-direction: column;
+  max-height: min(24rem, 38cqh);
+}
+/*
+ * The overview card arrives under the greeting: a short fly-in, then a slow sway until the
+ * learner first reaches for it. Catching pauses the sway where it was caught; it never resumes.
+ */
+.pbl-workbench .pbl-arrival {
+  animation: pbl-arrive 520ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+}
+.pbl-workbench .pbl-arrival-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  animation: pbl-sway 3.2s ease-in-out 560ms infinite;
+  transform-origin: 50% 0;
+}
+.pbl-workbench .pbl-arrival[data-sway-paused] .pbl-arrival-card {
+  animation-play-state: paused;
+}
+@keyframes pbl-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pbl-sway {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0deg);
+  }
+  25% {
+    transform: translateX(-3px) rotate(-0.9deg);
+  }
+  75% {
+    transform: translateX(3px) rotate(0.9deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbl-workbench .pbl-arrival,
+  .pbl-workbench .pbl-arrival-card {
+    animation: none;
+  }
+}
+.pbl-workbench [data-testid='pbl-assistant'] {
+  container: pbl-assistant / inline-size;
+}
+/* Only the conversation and face accept input. The space around the face belongs
+   to the IDE or preview underneath. Both travel in one draggable window. */
+.pbl-companion-content {
+  position: absolute;
+  inset: var(--pbl-companion-content-top, 0px) 0 0;
+  pointer-events: none;
+}
+.pbl-companion-frame {
+  pointer-events: none;
+  overflow: visible;
+}
+.pbl-companion-frame > :is(.pbl-floating-conversation, .pbl-floating-edges) {
+  position: absolute;
+  inset: auto;
+  left: var(--pbl-pane-x, 0);
+  top: var(--pbl-pane-y, 0);
+  width: var(--pbl-pane-width, 100%);
+  height: var(--pbl-pane-height, 100%);
+}
+.pbl-floating-conversation {
+  /* Keep the pane's sticky header inside its own stacking context, below the resize edges. */
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: auto;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--background);
+  box-shadow:
+    0 12px 38px -10px rgb(0 0 0 / 22%),
+    0 2px 5px rgb(0 0 0 / 6%);
+}
+.pbl-floating-face {
+  position: absolute;
+  left: var(--pbl-face-x);
+  top: var(--pbl-face-y);
+  width: var(--pbl-face-size);
+  height: var(--pbl-face-size);
+  pointer-events: auto;
+}
+/* The face owns the anchor. Hover controls and a growing draft use the room inward. */
+.pbl-face-tools {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: auto;
+}
+.pbl-compact-companion {
+  --pbl-surface-shadow: 0 4px 15px -5px rgb(12 24 39 / 20%), 0 1px 3px rgb(12 24 39 / 10%);
+}
+.pbl-companion-opening {
+  --pbl-opening-left: var(--pbl-opening-open-left);
+  --pbl-opening-width: var(--pbl-opening-open-width);
+  --pbl-opening-origin-x: calc(var(--pbl-face-size) / 2 - var(--pbl-opening-left));
+  --pbl-opening-origin-y: calc(var(--pbl-face-size) / 2 - var(--pbl-opening-edge));
+  position: absolute;
+  left: var(--pbl-opening-left);
+  top: var(--pbl-opening-edge);
+  width: var(--pbl-opening-width);
+  max-height: var(--pbl-opening-max-height);
+  pointer-events: auto;
+}
+.pbl-companion-opening:not([data-side]) {
+  visibility: hidden;
+}
+.pbl-companion-opening:has(> [data-phase='sealed']) {
+  --pbl-opening-left: var(--pbl-opening-sealed-left);
+  --pbl-opening-width: var(--pbl-opening-sealed-width);
+}
+.pbl-companion-opening[data-side='above'] {
+  --pbl-opening-origin-y: calc(100% + var(--pbl-face-size) / 2 - var(--pbl-opening-edge));
+  top: auto;
+  bottom: calc(100% - var(--pbl-opening-edge));
+}
+.pbl-compact-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.pbl-workbench .pbl-compact-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--popover-foreground);
+  box-shadow: none;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.pbl-compact-actions > button:disabled {
+  opacity: 0.65;
+}
+.pbl-workbench .pbl-compact-actions > button:is(:hover, :focus-visible):enabled {
+  background: var(--muted);
+}
+.pbl-audio-orbit {
+  position: relative;
+  display: none;
+  align-items: center;
+  flex: none;
+  gap: 1px;
+  pointer-events: auto;
+}
+.pbl-compact-companion:not([data-introducing])
+  .pbl-face-tools:is(:hover, :has(:focus-visible), :has([data-compact-volume]:not([inert])))
+  .pbl-audio-orbit,
+body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-orbit {
+  display: inline-flex;
+}
+.pbl-compact-ribbon[data-caption] .pbl-audio-orbit {
+  border-inline-end: 1px solid var(--border);
+  padding-inline-end: 5px;
+}
+[data-facing='right'] .pbl-compact-ribbon[data-caption] .pbl-audio-orbit {
+  border-inline-end: 0;
+  border-inline-start: 1px solid var(--border);
+  padding-inline: 5px 0;
+}
+.pbl-touch-audio-toggle {
+  display: none;
+}
+@media (hover: none) {
+  .pbl-compact-companion:not([data-introducing]) .pbl-audio-orbit {
+    display: inline-flex;
+  }
+  .pbl-compact-companion:not([data-introducing]) .pbl-touch-audio-toggle {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: var(--muted-foreground);
+  }
+  .pbl-compact-companion:not([data-introducing])
+    .pbl-audio-orbit:not([data-audio-open])
+    > :not(.pbl-touch-audio-toggle) {
+    display: none;
+  }
+}
+[data-facing='right'] .pbl-audio-orbit {
+  flex-direction: row-reverse;
+}
+.pbl-audio-orbit :is(.pbl-orbit-speed, .pbl-orbit-volume button) {
+  width: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  line-height: 16px;
+  border-radius: 12px;
+  color: var(--muted-foreground);
+}
+.pbl-audio-orbit .pbl-orbit-speed {
+  width: 33px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.pbl-audio-orbit button:is(:hover, :focus-visible) {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.pbl-audio-orbit [data-compact-volume] {
+  z-index: 4;
+}
+.pbl-audio-orbit [data-compact-volume] > :first-child {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--muted-foreground);
+}
+.pbl-audio-orbit [data-compact-volume] input {
+  width: 20px;
+  height: 68px;
+  background: linear-gradient(var(--border), var(--border)) center / 4px 100% no-repeat;
+}
+.pbl-audio-orbit [data-compact-volume] > :last-child {
+  display: none;
+}
+.pbl-avatar-footer {
+  --pbl-compose-gap: 8px;
+  position: absolute;
+  top: calc(100% + var(--pbl-compose-gap));
+  right: 0;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: stretch;
+  width: max-content;
+  max-width: var(--pbl-compose-width);
+  height: 32px;
+  pointer-events: auto;
+}
+[data-tools-near-top] .pbl-avatar-footer {
+  top: max(
+    calc(100% + var(--pbl-compose-gap)),
+    calc(50% + var(--pbl-ribbon-reach, 0px) + var(--pbl-compose-gap))
+  );
+}
+[data-facing='right'] .pbl-avatar-footer {
+  right: auto;
+  left: 0;
+  flex-direction: row;
+}
+.pbl-avatar-composer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: var(--pbl-face-size);
+  min-width: 0;
+  height: 32px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--background);
+  box-shadow: var(--pbl-surface-shadow);
+  transition:
+    width 180ms cubic-bezier(0.22, 0.75, 0.2, 1),
+    border-color 140ms,
+    box-shadow 140ms;
+}
+.pbl-avatar-footer[data-has-next] {
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow: var(--pbl-surface-shadow);
+}
+.pbl-avatar-footer[data-has-next] .pbl-avatar-composer {
+  height: 100%;
+  padding-inline: 6px;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  background: transparent;
+  /* The route label gives its space to the field in the same layout pass.
+     A delayed width here would move the hovered question out from under the pointer. */
+  transition: none;
+}
+.pbl-avatar-footer[data-has-next] .pbl-avatar-composer[data-expanded='true'] {
+  width: calc(var(--pbl-compose-width) - 43px);
+}
+.pbl-avatar-footer[data-has-next]:focus-within {
+  border-color: var(--ring);
+}
+.pbl-stage-shortcut {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+}
+.pbl-stage-shortcut:has(+ .pbl-avatar-composer) {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 3px;
+}
+[data-facing='right'] .pbl-stage-shortcut:has(+ .pbl-avatar-composer) {
+  border-inline: 0;
+  border-inline-end: 1px solid var(--border);
+  padding-inline: 0 3px;
+}
+.pbl-workbench .pbl-stage-shortcut > .pbl-stage-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 100%;
+  max-width: 100%;
+  min-width: 28px;
+  padding: 2px 5px 2px 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--primary);
+  box-shadow: none;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 650;
+}
+[data-facing='right'] .pbl-stage-shortcut > .pbl-stage-action {
+  flex-direction: row-reverse;
+}
+.pbl-stage-shortcut > .pbl-stage-action > svg:last-child {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.pbl-stage-full-label,
+.pbl-stage-action:focus-visible .pbl-stage-resting-label {
+  display: none;
+}
+.pbl-stage-action:focus-visible .pbl-stage-full-label {
+  display: inline;
+}
+@media (hover: hover) {
+  .pbl-stage-action:hover .pbl-stage-resting-label {
+    display: none;
+  }
+  .pbl-stage-action:hover .pbl-stage-full-label {
+    display: inline;
+  }
+}
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action > span {
+  display: none;
+}
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action {
+  width: 30px;
+  padding: 2px 5px 2px 7px;
+}
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true'])
+  .pbl-stage-action[aria-busy='true']
+  > svg:last-child {
+  display: none;
+}
+.pbl-workbench .pbl-stage-shortcut > .pbl-stage-action:is(:hover, :focus-visible):enabled {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.pbl-stage-shortcut > .pbl-stage-action:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true'])
+  .pbl-stage-action:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 5px);
+  right: calc(var(--pbl-face-size) - 2px);
+  width: max-content;
+  max-width: var(--pbl-tools-room);
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--popover);
+  color: var(--foreground);
+  pointer-events: none;
+}
+[data-facing='right']
+  .pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true'])
+  .pbl-stage-action:is(:hover, :focus-visible)::after {
+  right: auto;
+  left: calc(var(--pbl-face-size) - 2px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pbl-avatar-footer[data-has-next]
+    .pbl-avatar-composer[data-expanded='true']
+    .pbl-avatar-compose-buttons {
+    animation: pbl-compose-controls-in 120ms ease-out;
+  }
+}
+@keyframes pbl-compose-controls-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .pbl-avatar-footer[data-has-next] {
+    height: 40px;
+    padding: 1px;
+  }
+  .pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action {
+    width: 40px;
+  }
+  .pbl-avatar-footer[data-has-next] .pbl-avatar-composer[data-expanded='true'] {
+    width: calc(var(--pbl-compose-width) - 50px);
+  }
+  .pbl-avatar-footer[data-has-next] .pbl-avatar-compose-buttons button {
+    width: 32px;
+    height: 32px;
+  }
+}
+.pbl-avatar-composer[data-expanded='true'] {
+  width: var(--pbl-compose-width);
+}
+.pbl-avatar-composer:focus-within {
+  border-color: color-mix(in srgb, var(--pbl-guidance) 55%, var(--border));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--pbl-guidance) 13%, transparent),
+    var(--pbl-surface-shadow);
+}
+.pbl-avatar-compose-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  font-size: 11px;
+  font-weight: 550;
+}
+.pbl-avatar-compose-hint span {
+  max-width: 58%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pbl-avatar-composer textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  resize: none;
+  overflow: auto;
+  outline: none;
+  background: transparent;
+  padding: 3px 2px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.pbl-avatar-compose-buttons {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.pbl-avatar-compose-buttons button {
+  height: 25px;
+  width: 25px;
+  padding: 0;
+}
+.pbl-avatar-compose-buttons button svg {
+  width: 14px;
+  height: 14px;
+}
+.pbl-avatar-compose-buttons button:not([data-stop]):disabled {
+  opacity: 0.42;
+}
+.pbl-avatar-composer[data-expanded='false'] textarea {
+  opacity: 0;
+}
+.pbl-avatar-composer[data-expanded='false'] .pbl-avatar-compose-buttons,
+.pbl-avatar-composer[data-expanded='true'] .pbl-avatar-compose-hint {
+  display: none;
+}
+@media (pointer: coarse) {
+  .pbl-avatar-composer textarea {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbl-avatar-composer {
+    transition: none;
+  }
+}
+.pbl-workbench .pbl-companion-advance:not(:disabled) {
+  --primary: var(--pbl-guidance);
+  --primary-foreground: var(--pbl-guidance-foreground);
+}
+
 /* OpenPBL's filled ready action, with a neutral unavailable state. */
 .pbl-workbench .pbl-stage-action {
   cursor: pointer;
@@ -447,6 +1194,13 @@
   --pbl-advance-end: #426878;
   --pbl-advance-ink: #f5f0ff;
   --pbl-advance-edge: #b9a0eb;
+}
+.pbl-workbench [data-journey='four-stage'] .pbl-advance-bar {
+  --pbl-advance-start: #6941c6;
+  --pbl-advance-middle: #5844af;
+  --pbl-advance-end: #405c94;
+  --pbl-advance-ink: #fff;
+  --pbl-advance-edge: #7655bf;
 }
 .pbl-workbench .pbl-advance-bar::before {
   content: '';
@@ -503,23 +1257,29 @@
   transform: translateX(-150%) skewX(-18deg);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .pbl-workbench .pbl-companion-advance:not(:disabled),
   .pbl-workbench .pbl-advance-bar[data-attention='true'] {
-    animation: pbl-advance-float 2.8s ease-in-out infinite;
+    animation: pbl-advance-appear 460ms cubic-bezier(0.2, 0.8, 0.25, 1);
   }
   .pbl-workbench .pbl-advance-bar[data-attention='true']::before {
-    animation: pbl-advance-glow 2.8s ease-in-out infinite;
+    animation: pbl-advance-glow 850ms ease-out;
   }
   .pbl-workbench .pbl-advance-bar[data-attention='true'] .pbl-stage-action::after {
-    animation: pbl-advance-sheen 3.8s ease-in-out infinite;
+    animation: pbl-advance-sheen 950ms ease-out;
   }
 }
-@keyframes pbl-advance-float {
-  0%,
-  100% {
-    transform: translateY(0);
+@keyframes pbl-advance-appear {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.98);
   }
-  50% {
-    transform: translateY(-2px);
+  65% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.015);
+  }
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 @keyframes pbl-advance-glow {
@@ -546,9 +1306,153 @@
   outline-offset: 2px;
 }
 
+.pbl-workspace-status {
+  position: relative;
+  flex: 0 0 8rem;
+  min-width: 0;
+}
+.pbl-workspace-status[data-attention] {
+  color: #854d0e;
+  border-color: #e2bd76;
+  background: #fffbeb;
+}
+.dark .pbl-workspace-status[data-attention] {
+  color: #fde68a;
+  border-color: #876027;
+  background: #332815;
+}
+.pbl-status-popover {
+  inset-inline-end: 0;
+  top: calc(100% + 0.375rem);
+  width: min(23rem, calc(100cqw - 1rem));
+  max-height: min(24rem, 70cqh);
+  overflow-wrap: anywhere;
+}
+.pbl-notice-surface {
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--popover-foreground);
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow:
+    0 8px 24px rgb(15 23 42 / 12%),
+    0 2px 5px rgb(15 23 42 / 5%);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: start;
+}
+.pbl-notice-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 9px 12px;
+  font-size: 0.75rem;
+}
+.pbl-status-popover:has(> .pbl-notice-summary:only-child) {
+  width: max-content;
+  max-width: min(23rem, calc(100cqw - 1rem));
+}
+.pbl-notice-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  padding: 11px 12px;
+}
+.pbl-notice-row + .pbl-notice-row,
+.pbl-notice-summary + .pbl-notice-row {
+  border-block-start: 1px solid var(--border);
+}
+.pbl-notice-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  background: var(--muted);
+}
+.pbl-notice-row[data-tone='danger'] .pbl-notice-icon {
+  color: #af4032;
+  background: #fbefec;
+}
+.pbl-notice-row[data-tone='warning'] .pbl-notice-icon {
+  color: #92560c;
+  background: #fbf2df;
+}
+.pbl-notice-row[data-tone='info'] .pbl-notice-icon {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+.dark .pbl-notice-row[data-tone='danger'] .pbl-notice-icon {
+  color: #ffafa4;
+  background: #472a2b;
+}
+.dark .pbl-notice-row[data-tone='warning'] .pbl-notice-icon {
+  color: #f2c479;
+  background: #403321;
+}
+.pbl-notice-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: 24px;
+}
+.pbl-notice-heading p {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.pbl-notice-heading button {
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--primary);
+  background: var(--background);
+}
+.pbl-notice-heading button:hover:not(:disabled) {
+  background: var(--accent);
+}
+.pbl-notice-heading button:disabled {
+  opacity: 0.5;
+}
+.pbl-notice-description {
+  margin-block-start: 3px;
+  white-space: pre-line;
+  color: var(--muted-foreground);
+}
+.pbl-workspace-status summary::-webkit-details-marker {
+  display: none;
+}
+
 @container (max-width: 850px) {
-  .pbl-workbench .pbl-environment-label {
+  .pbl-workbench .pbl-topbar {
+    position: relative;
+  }
+  .pbl-workbench .pbl-workspace-status {
+    position: static;
+    flex-basis: 3rem;
+  }
+  .pbl-workbench .pbl-status-direct {
+    padding-inline: 0.125rem;
+  }
+  .pbl-workbench .pbl-status-label {
     display: none;
+  }
+  .pbl-workbench .pbl-status-popover {
+    inset-inline-end: 0.5rem;
+    top: 100%;
   }
 }
 

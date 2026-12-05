@@ -1,6 +1,11 @@
 vi.mock('server-only', () => ({}));
 import { expect, it, vi } from 'vitest';
-import { projectReportMilestones, projectReportSummary } from '@/lib/pbl/v3/report-summary';
+import {
+  projectReportMilestones,
+  projectReportOutcomes,
+  projectReportSummary,
+} from '@/lib/pbl/v3/report-summary';
+import { fourStageProject } from '@/lib/pbl/v3/domain/project/project-schema';
 import { reportProjectResults } from '@/lib/pbl/v3/report';
 import { recordDecision } from '@/lib/pbl/v3/domain/orchestration/decisions';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
@@ -64,6 +69,27 @@ it('counts only the review stage actually completed, without granting later revi
   expect(projectReportSummary(project, state).skills).toEqual([
     { id: 'planReview', milestoneIds: [milestone.id] },
   ]);
+});
+
+it('uses only retained recap receipts for the matching milestone, including older completion-only progress', () => {
+  const project = fourStageProject(
+    installedProject({ id: 'greeting-python-lab', version: '1.2.0' }).definition,
+  );
+  const state = startOrchestration(project).state;
+  const first = project.milestones[0]!;
+  const collected = state.collected[first.id]!;
+  collected.openedStages = [0, 1, 2];
+  collected.quiz = { id: 'attempt', passed: true, score: 1, total: 1, attempt: 1, wrong: [] };
+  expect(projectReportOutcomes(project, state).map((outcome) => outcome.recapStatus)).toEqual([
+    undefined,
+    undefined,
+  ]);
+  collected.recapCompleted = true;
+  expect(projectReportOutcomes(project, state).map((outcome) => outcome.recapStatus)).toEqual([
+    'completed',
+    undefined,
+  ]);
+  expect(projectReportSummary(project, state).skills).toEqual([]);
 });
 
 it('does not infer review from an unreviewed produce stage or milestone completion alone', () => {

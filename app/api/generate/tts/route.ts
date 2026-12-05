@@ -47,6 +47,28 @@ import {
 
 const log = createLogger('TTS API');
 
+// Undici's "fetch failed" omits the cause from its stack. Only record known
+// transport codes: a cause's message can contain endpoint or credential details.
+const transportCodes = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'CERT_HAS_EXPIRED',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+]);
+
 /** Every narration refusal is the request's to fix. */
 const REFUSAL_CODES: Record<NarrationRefusal, ApiErrorCode> = {
   'voice-missing': 'MISSING_REQUIRED_FIELD',
@@ -107,6 +129,7 @@ export async function POST(req: NextRequest) {
       if (refused) return refused;
       throw error;
     }
+    const resumable = body.resumableNarration === true;
     const narration = await synthesizeNarration(
       {
         text,
@@ -117,9 +140,10 @@ export async function POST(req: NextRequest) {
         requestedModelId: ttsModelId,
         speed: ttsSpeed,
         providerOptions: ttsProviderOptions,
+        retryConnectTimeout: resumable,
         trace,
       },
-      { log },
+      { log, signal: resumable ? req.signal : undefined },
     );
 
     // Convert to base64
@@ -136,8 +160,13 @@ export async function POST(req: NextRequest) {
     if (error instanceof StepRefusal) {
       return apiError(REFUSAL_CODES[error.reason as NarrationRefusal], 400, error.message);
     }
+    const code =
+      error instanceof TypeError
+        ? (error.cause as NodeJS.ErrnoException | undefined)?.code
+        : undefined;
+    const transport = code && transportCodes.has(code) ? `, transport=${code}` : '';
     log.error(
-      `TTS generation failed [provider=${trace.providerId ?? 'unknown'}, voice=${trace.voice ?? 'unknown'}, audioId=${audioId ?? 'unknown'}]:`,
+      `TTS generation failed [provider=${trace.providerId ?? 'unknown'}, voice=${trace.voice ?? 'unknown'}, audioId=${audioId ?? 'unknown'}${transport}]:`,
       error,
     );
     const blocked = findUnsafeNetworkTargetError(error);

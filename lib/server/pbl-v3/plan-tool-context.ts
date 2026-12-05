@@ -124,7 +124,7 @@ export function withPlanToolContext(context: Context, plan?: InitialPlanContext)
   let systemPrompt = context.systemPrompt ?? '';
   let tail = requestStateTail(context);
   if (prior) {
-    systemPrompt = systemPrompt.replace(prior.referencePrompt, prior.literalPrompt);
+    systemPrompt = systemPrompt.replace(prior.referencePrompt, () => prior.literalPrompt);
     tail = tail.replace(prior.suffix, '');
   }
   const receipt =
@@ -148,7 +148,7 @@ export function withPlanToolContext(context: Context, plan?: InitialPlanContext)
     ...withRequestStateTail(
       {
         ...base,
-        systemPrompt: systemPrompt.replace(plan.literalPrompt, plan.referencePrompt),
+        systemPrompt: systemPrompt.replace(plan.literalPrompt, () => plan.referencePrompt),
       },
       tail + suffix,
     ),

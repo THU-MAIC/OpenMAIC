@@ -62,6 +62,24 @@ it('makes recovery explicit, retains the actual failure message, and never retri
       ),
     );
     expect(host.querySelector('button')).toBeNull();
+    const onReconnect = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(TeachingRunNotice, {
+          ...props,
+          run: { status: 'missing', canRetry: false, failure: null },
+          onReconnect,
+        }),
+      ),
+    );
+    expect(host.textContent).toContain(zh.pblV3.run.missingOpening);
+    expect(host.textContent).not.toContain(zh.pblV3.run.missing);
+    const reconnect = host.querySelector('button')!;
+    expect(reconnect.textContent).toBe(zh.pblV3.run.reconnectOpening);
+    await act(async () => reconnect.click());
+    expect(onReconnect).toHaveBeenCalledOnce();
+    expect(onRetry).toHaveBeenCalledOnce();
+
     await act(async () =>
       root.render(
         createElement(TeachingRunNotice, { ...props, run: { ...props.run, status: 'succeeded' } }),

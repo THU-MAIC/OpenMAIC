@@ -217,7 +217,7 @@ function assertObservationRevision(row: Study, request: ApplicationRequest) {
   if (row.evaluation) throw sandboxConflict('Wait for the current assessment.', 'STUDY_BUSY');
 }
 
-async function observeStandaloneApplication(
+async function observeCurrentApplication(
   store: LearningStore,
   row: Study,
   service: SandboxService,
@@ -297,13 +297,16 @@ export async function applicationRequest(principal: OwnerPrincipal, input: unkno
   }
   if (request.action === 'status') {
     const row = await store.get(request.studyId, principal.ownerId);
-    if (projectFor(row).application?.frontendPath)
-      return observeStandaloneApplication(
-        store,
-        row,
-        await SandboxService.forOwner(principal),
-        request,
-      );
+    const application = projectFor(row).application;
+    if (!application) throw sandboxInvalid('This project does not declare an application.');
+    const service = await SandboxService.forOwner(principal);
+    if (!application.frontendPath) {
+      // Process-served previews also renew their lease. Neither renewal nor the remote
+      // health probe may hold up a teaching command on the study's mutation lock.
+      assertObservationRevision(row, request);
+      assertEnvironmentReady(await touchEnvironment(store, row, service));
+    }
+    return observeCurrentApplication(store, row, service, request);
   }
   // Standalone startup may wait on a slow provider lease check. Do it before
   // taking the study lock and recheck the learning binding at admission.
@@ -385,7 +388,7 @@ export async function applicationRequest(principal: OwnerPrincipal, input: unkno
           state: 'stopped',
         } satisfies ApplicationObservation;
       }
-      if (request.action !== 'status') {
+      if (opening) {
         // Learner-created/renamed source paths can outgrow the starter budget.
         // Reject before stopping an existing app, reserving a writer or dispatching.
         if (!standaloneService) {
@@ -456,12 +459,12 @@ export async function applicationRequest(principal: OwnerPrincipal, input: unkno
               await assertEnvironmentWritable(store, row.id, row.owner_id, environmentId);
               await dispatch!();
             });
-          return observeStandaloneApplication(store, row, service, request);
+          return observeCurrentApplication(store, row, service, request);
         };
       const observation = await inspectApplication(store, row, service);
       return {
         ...observation,
-        ...(request.action !== 'status' && observation.state === 'running'
+        ...(observation.state === 'running'
           ? { preview: await service.preview(environmentId, application.port, request.epoch) }
           : {}),
       };

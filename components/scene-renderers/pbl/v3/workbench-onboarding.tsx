@@ -16,7 +16,7 @@ const targets: Record<OnboardingStep, string> = {
 };
 
 // The initial overview is a plain reading pane, before the chat viewport mounts.
-const readingViewport = '.pbl-conversation-scroll, [data-testid="pbl-project-start"]';
+const readingViewport = '.pbl-conversation-scroll, .pbl-overview-scroll';
 
 type Box = { x: number; y: number; width: number; height: number };
 type Layout = {

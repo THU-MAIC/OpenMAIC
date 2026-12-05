@@ -27,6 +27,6 @@ those environments through the normal owner-scoped controls as needed.
 
 This extension does not change preview interaction, document retention, source
 fingerprinting, leases, or automatic restart rules. In particular, writing PLAN.md
-continues to preserve the application; actual source changes use the existing
-preview update checkpoint. Application model routing and credentials remain the
+continues to preserve the application; a turn that writes source keeps the preview
+paused until that turn ends. Application model routing and credentials remain the
 responsibility of the deployment/course model service, not this launcher.

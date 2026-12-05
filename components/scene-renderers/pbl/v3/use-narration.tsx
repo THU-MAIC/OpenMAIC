@@ -13,7 +13,10 @@ import {
   narrationTurn,
   pointerAt,
   recoveredReviewSpeech,
+  revealedMarkdown,
+  settledBoardCue,
   spokenText,
+  synthesisText,
   unspokenReceipt,
   type NarrationProgress,
   type NarrationTarget,
@@ -55,11 +58,13 @@ export function useNarration(
     onBoard,
     onTold,
     roleVoices,
+    resumableNarration = false,
     nextInstruction,
     nextActionLabel,
     completionConfirmation,
   }: {
     roleVoices?: LearningView['roleVoices'];
+    resumableNarration?: boolean;
     nextInstruction?: string;
     nextActionLabel?: string;
     completionConfirmation?: string;
@@ -78,6 +83,7 @@ export function useNarration(
   const { tts: target } = useModelCapabilities();
   const agents = useMemo(() => pblNarrators(roleVoices, target), [roleVoices, target]);
   const tts = useDiscussionTTS({
+    resumableNarration,
     enabled: !ttsMuted,
     agents,
     onAudioStateChange: (_agent, state) => setAudio(state),
@@ -264,7 +270,7 @@ export function useNarration(
             if (head.endsWith(':continue') && !canContinue.current && !state.voiced.has(head))
               return;
             if (!step.streaming && !state.voiced.has(head)) {
-              words = step.text;
+              words = step.markdown === undefined ? step.text : synthesisText(step.markdown);
               state.voiced.set(head, step.markdown ?? words);
             }
           }
@@ -421,16 +427,31 @@ export function useNarration(
   }, [pointKey]);
   useEffect(() => () => point.current.onPoint?.(null), []);
 
-  // The whiteboard follows the role's own calls: in view from a board call, away on wb_close.
+  // The playhead owns this reply. Earlier completed replies also have a resting
+  // board: restore it after re-entry or when a new question cuts the telling short.
+  const beforeReply = telling && !continuation ? entry?.id : undefined;
+  const settledBoard = useMemo(
+    () => settledBoardCue(conversation, beforeReply),
+    [conversation, beforeReply],
+  );
   const boarded = playing ? boardAt(steps, reach) : undefined;
-  const boardKey = boarded?.id ?? null;
-  const board = useRef({ onBoard, show: boarded?.show });
+  const boardKey = boarded ? entry!.id + '/' + boarded.id : settledBoard?.key;
+  const boardVisible = boarded?.show ?? settledBoard?.show;
+  const board = useRef(onBoard);
+  const appliedBoard = useRef<{ key: string; show: boolean } | null>(null);
   useEffect(() => {
-    board.current = { onBoard, show: boarded?.show };
+    board.current = onBoard;
   });
+  // An explicit Stop leaves the live board where the learner stopped. A plain
+  // re-render (or draining the last cue) must also respect a manual minimize.
+  const stoppedHere = !!turn && turn === stopped;
   useEffect(() => {
-    if (boardKey && board.current.show !== undefined) board.current.onBoard?.(board.current.show);
-  }, [boardKey]);
+    if (stoppedHere || failed || !boardKey || boardVisible === undefined) return;
+    if (appliedBoard.current?.key === boardKey && appliedBoard.current.show === boardVisible)
+      return;
+    appliedBoard.current = { key: boardKey, show: boardVisible };
+    board.current?.(boardVisible);
+  }, [boardKey, boardVisible, stoppedHere, failed]);
 
   // A click pauses the telling where it is, voice, bubble and board together; the reply
   // keeps arriving into the buffer meanwhile. A second click goes on from the same place.
@@ -446,6 +467,13 @@ export function useNarration(
       ttsRef.current.resume();
     }
     setStage((now) => (now ? { ...now, paused } : now));
+  };
+  const failedNarration =
+    active && tts.failedNarration?.messageId === active.id ? tts.failedNarration : null;
+  const retryNarration = () => {
+    if (!failedNarration || run.current?.id !== failedNarration.messageId) return;
+    if (active?.paused) togglePause();
+    tts.retryNarration();
   };
 
   // Reported character by character: the pane shows exactly what the bubble does, so a
@@ -486,12 +514,20 @@ export function useNarration(
   const handoff = say && say.id.endsWith(':continue');
   const restingReview = playing || handoff ? undefined : recoveredReviewSpeech(entry);
   const restingPart = !playing && say?.passage ? entry?.parts[say.part] : undefined;
-  let displayedSpeech =
+  let displayedSpeech:
+    | { id: string; text: string; markdown?: string; streaming?: boolean }
+    | undefined =
     restingReview ??
     (say && playing && steps[head]?.id === say.id
-      ? { ...say, text: active.text, streaming: true }
+      ? {
+          ...say,
+          text: active.text,
+          markdown:
+            say.markdown === undefined ? undefined : revealedMarkdown(say.markdown, revealed),
+          streaming: true,
+        }
       : say && restingPart?.kind === 'text'
-        ? { ...say, text: spokenText(restingPart.text) }
+        ? { ...say, text: spokenText(restingPart.text), markdown: restingPart.text }
         : say);
   if (!displayedSpeech && active && previous?.priorSpeech.length) {
     // A tool-only takeover can still be registering the answer. Its action card
@@ -499,6 +535,7 @@ export function useNarration(
     displayedSpeech = {
       id: previous.id + ':last-speech',
       text: spokenText(previous.priorSpeech.at(-1)!),
+      markdown: previous.priorSpeech.at(-1),
     };
   }
   if (handoff && displayedSpeech) {
@@ -512,12 +549,16 @@ export function useNarration(
       displayedSpeech = {
         ...displayedSpeech,
         text: spokenText(closing.text) + '\n\n' + displayedSpeech.text,
+        markdown: closing.text + '\n\n' + (displayedSpeech.markdown ?? displayedSpeech.text),
       };
   }
   return {
     /** A live reply is being told; otherwise the bubble rests on the last thing said. */
     playing,
     paused: playing && active.paused,
+    failedNarration,
+    retryingNarration: !!active && !active.paused && tts.retryingNarration?.messageId === active.id,
+    retryNarration,
     togglePause,
     /** Ends the telling of this reply where it is; what is left of it is not told later. */
     stop: () => {

@@ -106,6 +106,31 @@ describe('Doubao TTS dual auth', () => {
     expect(Array.from(result.audio)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('accepts a complete single-object response with final usage', async () => {
+    const frame = { code: 0, data: helloB64, message: 'OK', usage: { text_words: 2 } };
+    mockFetch.mockResolvedValueOnce(okResponse(`\n${JSON.stringify(frame)}\n`));
+    const result = await generateTTS(
+      { providerId: 'doubao-tts', apiKey: 'test', voice: 'v' },
+      '你好',
+    );
+    expect(Array.from(result.audio)).toEqual([1, 2, 3, 4]);
+  });
+
+  it.each([
+    JSON.stringify({ code: 0, data: helloB64 }),
+    JSON.stringify({ code: 0, data: helloB64 }).repeat(2),
+    JSON.stringify({ code: 0, data: helloB64, usage: { text_words: 1 } }) + '{"code":2000',
+  ])('rejects partial audio without replaying the synthesis', async (body) => {
+    mockFetch.mockResolvedValueOnce(okResponse(body));
+    await expect(
+      generateTTS(
+        { providerId: 'doubao-tts', apiKey: 'test', voice: 'v', retryConnectTimeout: true },
+        '你好',
+      ),
+    ).rejects.toMatchObject({ code: 'TTS_INVALID_RESPONSE' });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('parses concatenated JSON errors whose message contains braces', async () => {
     mockFetch.mockResolvedValueOnce(
       okResponse(

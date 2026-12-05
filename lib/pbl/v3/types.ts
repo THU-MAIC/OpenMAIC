@@ -1,5 +1,5 @@
 import type { AgentVoiceConfig } from '@openmaic/dsl';
-import type { PblSessionState } from './domain/orchestration/types';
+import type { EvaluationResult, PblSessionState } from './domain/orchestration/types';
 import type { AgentRole, StageDefinition } from './domain/project/project-schema';
 
 export { isPBLV3Reference } from '@openmaic/dsl';
@@ -21,7 +21,14 @@ export interface ArchiveDiscard {
   checkpointAt: string | null;
   reason: ArchiveFailure['reason'];
 }
+export interface TeachingTurnReference {
+  sessionId: string;
+  inputSeq: number;
+}
+
 export interface LearningView {
+  /** Exact saved PLAN presented for a learner's approval. */
+  planApprovalHash?: string;
   /** Server-owned learner-wide V3 guide receipt, including prior V3 learning progress. */
   onboardingCompleted?: boolean;
   id: string;
@@ -80,6 +87,19 @@ export interface LearningView {
   actions: string[];
   files: string[];
   busy: boolean;
+  /** Only the current learning and decision turn may run alongside a submitted decision. */
+  canSubmitDecisionDuringReply?: boolean;
+  /** The active coder turn was queued for the current saved test failure. */
+  repairingTest?: boolean;
+  /** Observation of the saved files against this milestone's last formal receipt. */
+  testedVersion?: 'current' | 'changed' | 'unavailable';
+  /** Last formal receipt for display when the current version cannot be verified. */
+  lastTestResult?: Pick<
+    EvaluationResult,
+    'id' | 'status' | 'failureKind' | 'publicFeedback' | 'publicDiagnostics'
+  >;
+  /** First dispatch or retry of the existing host input, bound to its failed evaluation. */
+  repairAction?: { type: 'repair' | 'retry'; evaluationId: string };
   conversation?: import('./conversation').LearningConversationEntry[];
   conversationHistory?: {
     sessionId: string;
@@ -91,6 +111,11 @@ export interface LearningView {
   task?: { title: string; goal: string };
   messages: { role: 'user' | 'assistant'; text: string }[];
   needsOpening?: boolean;
+  /** A learner-interrupted opening still owes its briefing. Ordinary questions are welcome meanwhile. */
+  canResumeOpening?: boolean;
+  canReconnectOpening?: boolean;
+  /** Identifies the specific input or retry that a Stop control was shown for. */
+  activeTeachingTurn?: TeachingTurnReference;
   roleRun: {
     status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'missing';
     failure: import('./conversation').LearningRunFailure | null;

@@ -49,11 +49,11 @@ export interface CodePointer {
   pointer: 'spotlight' | 'laser';
 }
 
-/** An element of the learner's running application, by CSS selector. */
-export interface PreviewPointer {
-  selector: string;
-  pointer: 'spotlight' | 'laser';
-}
+/** Code readers point by selector; a discussion tutor uses the learner-visible label. */
+export type PreviewPointer = { pointer: 'spotlight' | 'laser' } & (
+  | { selector: string; label?: never }
+  | { label: string; selector?: never }
+);
 
 /** Learner-owned conversation with OpenPBL thinking and full tool activity. */
 export interface LearningConversationEntry {
@@ -61,6 +61,8 @@ export interface LearningConversationEntry {
   at?: number;
   /** Durable learner input owning this reply, independent of worker attempts and history pages. */
   inputId?: number;
+  /** Host-graded passing submission delivered by the mentor. */
+  quizClosingId?: string;
   /** Learner send command, used to reconcile its local acknowledgement with HTTP/SSE. */
   commandId?: string;
   /** This turn belongs to the active role and step in the live study view. */

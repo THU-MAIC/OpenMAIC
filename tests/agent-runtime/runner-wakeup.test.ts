@@ -10,8 +10,18 @@
  *     (the cancel check) and the drain (`listUserMessages`) — so a user
  *     message written by the control plane is steered into the live agent in
  *     the hundreds-of-ms range instead of on the 5s fallback poll;
- *  3. the 5s message/cancel polls stay as the lossy-NOTIFY backstop.
+ *  3. the 5s message/cancel polls stay as the lossy-NOTIFY backstop;
+ *  4. a teaching run (`pbl-role-*`) answers the one input it started from: it
+ *     settles on a reply the learner can read, gets one extra pass for an empty
+ *     reply, records what the reply established before reporting success, and
+ *     leaves a message that arrives meanwhile for the next claim;
+ *  5. a reply whose record could not be made ends cancelled when the learner
+ *     cancelled, is parked for the next worker when this one is stopping, lost
+ *     its lease or runs an incompatible release, and otherwise fails as
+ *     retryable -- on the run's own path and when a takeover finds the reply
+ *     already saved.
  */
+import { AgentSessionLeaseLostError } from '@openmaic/storage';
 import type { AgentOptions } from '@earendil-works/pi-agent-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -104,9 +114,12 @@ const mocks = vi.hoisted(() => {
   return {
     store,
     bus,
-    teachingClosed: false,
-    /** The teaching turn ended without its receipt (the runner repairs it once). */
-    teachingNeedsReceipt: false,
+    teaching: {
+      /** The history window the runner hands to a continuation; fresh for every test. */
+      historyWindow: { stageKey: 'intro:0', studentTurns: 1 } as Record<string, unknown>,
+      /** The host's record of what a delivered reply established. */
+      settle: vi.fn(async (_messages: unknown[]) => undefined),
+    },
     /** Transcript the next run finds in its entry tree (a run cut off mid-turn). */
     entrySeed: [] as unknown[],
     history,
@@ -128,19 +141,30 @@ vi.mock('@/lib/server/agent-runtime/store', () => ({
   getAgentSessionStore: vi.fn(async () => mocks.store),
 }));
 
-vi.mock('@/lib/server/pbl-v3/runner-tools', () => ({
-  teachingRunnerConfig: vi.fn(async () => ({
-    systemPrompt: 'Teaching test',
-    preloadMessages: () => [],
-    tools: [],
-    allowedToolNames: new Set(),
-    thinkingConfig: { enabled: true, effort: 'low' },
-    isTurnComplete: () => mocks.teachingClosed,
-    needsTurnReceipt: () => mocks.teachingNeedsReceipt,
-  })),
-  withTeachingTurnBoundary: (stream: unknown) => stream,
-  prepareTeachingContinuation: vi.fn(() => true),
-}));
+// A teaching run with the real turn rules and no project behind it: a turn is its
+// reply, an empty reply is owed one more pass, and the host records what a reply
+// established. Only the study, its tools and its prompt are left out.
+vi.mock('@/lib/server/pbl-v3/runner-tools', async (importActual) => {
+  const actual = await importActual<typeof import('@/lib/server/pbl-v3/runner-tools')>();
+  type Messages = Parameters<typeof actual.teachingTurn>[0];
+  return {
+    ...actual,
+    teachingRunnerConfig: vi.fn(async () => ({
+      systemPrompt: 'Teaching test',
+      preloadMessages: () => [],
+      tools: [],
+      allowedToolNames: new Set(),
+      thinkingConfig: () => ({ mode: 'disabled' }),
+      historyWindow: mocks.teaching.historyWindow,
+      liveContext: () => '',
+      replied: (messages: Messages) => actual.teachingTurn(messages).spoke,
+      // Asynchronous like the real one, which reads the study before it answers.
+      continuation: async (messages: Messages) =>
+        actual.teachingTurn(messages).spoke ? null : 'Runtime continuation: reply now.',
+      settle: mocks.teaching.settle,
+    })),
+  };
+});
 
 vi.mock('@/lib/server/agent-runtime/event-notify-bus', () => ({
   subscribeAgentEventWakeup: vi.fn(
@@ -383,6 +407,7 @@ vi.mock('@earendil-works/pi-agent-core', async (importOriginal) => {
 });
 
 import { handOffRunningSessions, runSession } from '@/lib/server/agent-runtime/runner';
+import { learningRunFailure } from '@/lib/server/pbl-v3/conversation';
 
 const SESSION = {
   id: 'session-wake',
@@ -424,8 +449,10 @@ describe('runSession NOTIFY wakeup wiring', () => {
     fake.current.instance?.reset();
     fake.current.instance = undefined;
     mocks.resetWorker();
-    mocks.teachingClosed = false;
-    mocks.teachingNeedsReceipt = false;
+    mocks.teaching.historyWindow = { stageKey: 'intro:0', studentTurns: 1 };
+    mocks.teaching.settle.mockReset().mockResolvedValue(undefined);
+    mocks.entrySeed.length = 0;
+    mocks.store.getCancelRequestedAt.mockResolvedValue(null);
     mocks.bus.route = undefined;
     mocks.bus.wake = undefined;
     mocks.store.listUserMessages.mockResolvedValue([]);
@@ -539,8 +566,10 @@ describe('runSession NOTIFY wakeup wiring', () => {
   const opening = { seq: 1, ts: 1, text: 'Build a lesson', delivery: 'queued', materials: [] };
   const late = { seq: 2, ts: 2, text: 'My reply', delivery: 'steer', materials: [] };
   const teachingSession = { ...SESSION, id: 'pbl-role-wake' };
+  const NO_REPLY = 'Teaching turn ended without a reply for the learner. Retry to continue.';
+  const UNSETTLED = 'Teaching turn ended without recording its progress. Retry to continue.';
   function finishTool(name: string, isError = false) {
-    const toolCall = { type: 'toolCall' as const, id: 'handoff-tool', name, arguments: {} };
+    const toolCall = { type: 'toolCall' as const, id: 'content-tool', name, arguments: {} };
     return fake.current.instance!.afterToolCall!({
       assistantMessage: {
         role: 'assistant',
@@ -566,48 +595,409 @@ describe('runSession NOTIFY wakeup wiring', () => {
       context: { systemPrompt: 'Teaching test', messages: [], tools: [] },
     });
   }
+  /** The model's reply, as it stands in the transcript when the loop goes idle. */
+  function reply(text: string) {
+    fake.current.instance!.state.messages.push({
+      role: 'assistant',
+      content: text ? [{ type: 'text', text }] : [],
+      stopReason: 'stop',
+    });
+  }
+  async function waitForPrompt(count: number) {
+    await vi.waitFor(() => expect(fake.current.instance?.promptCalls).toBe(count));
+  }
+  /** How the run reported its end to the session store. */
+  const settlement = () =>
+    (mocks.store.finishSession.mock.calls.at(-1) as unknown[] | undefined)?.[2] as
+      | { status: string; error?: string }
+      | undefined;
 
-  it.each(['request_learner_help', 'request_skill_review', 'complete_stage'])(
-    'leaves a late learner reply undelivered after successful %s for the next claim',
-    async (name) => {
+  it('ends a teaching turn on offered replies, and on no other content tool', async () => {
+    mocks.store.listUserMessages.mockResolvedValue([opening]);
+    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+    try {
+      await waitForReady();
+      expect(await finishTool('cue_user')).toMatchObject({ terminate: true });
+      // A rejected offer is a tool error the tutor recovers from in the same turn.
+      expect(await finishTool('cue_user', true)).toMatchObject({ terminate: false });
+      for (const name of ['read_file', 'write_file', 'run_build', 'wb_draw_text', 'point_at_code'])
+        expect(await finishTool(name)).toBeUndefined();
+      // Tools of the earlier teaching protocol, as old transcripts name them, end nothing.
+      for (const name of ['request_skill_review', 'request_learner_help', 'complete_stage'])
+        expect(await finishTool(name)).toBeUndefined();
+      reply('Which of these would you try first?');
+    } finally {
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+    expect(settlement()).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('does not end an ordinary session on a tool named like a teaching one', async () => {
+    const run = runSession({ running: new Map(), shuttingDown: false }, SESSION);
+    try {
+      await waitForReady();
+      expect(await finishTool('cue_user')).toBeUndefined();
+    } finally {
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+  });
+
+  it('settles a teaching turn on its reply and records what the reply established', async () => {
+    mocks.store.listUserMessages.mockResolvedValue([opening]);
+    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+    try {
+      await waitForReady();
+      reply('A parameter names an input.');
+    } finally {
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+    // One pass: a turn with a reply is owed nothing more.
+    expect(fake.current.instance?.promptCalls).toBe(1);
+    expect(mocks.teaching.settle).toHaveBeenCalledOnce();
+    expect(mocks.teaching.settle.mock.calls[0]![0].at(-1)).toMatchObject({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'A parameter names an input.' }],
+    });
+    expect(settlement()).toMatchObject({ status: 'succeeded' });
+    expect(settlement()?.error).toBeUndefined();
+    // The host's record is made before the run reports success.
+    expect(mocks.teaching.settle.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.store.finishSession.mock.invocationCallOrder.at(-1)!,
+    );
+  });
+
+  it('gives an empty reply one more pass and settles on the reply that follows', async () => {
+    mocks.store.listUserMessages.mockResolvedValue([opening]);
+    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+    try {
+      await waitForReady();
+      reply('');
+      fake.current.instance?.releasePrompt();
+      await waitForPrompt(2);
+      // The instruction for the extra pass is request-only: it rides in the history window.
+      expect(mocks.teaching.historyWindow.continuationInstruction).toBe(
+        'Runtime continuation: reply now.',
+      );
+      expect(mocks.teaching.settle).not.toHaveBeenCalled();
+      reply('A parameter names an input.');
+    } finally {
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+    expect(fake.current.instance?.promptCalls).toBe(2);
+    expect(mocks.teaching.settle).toHaveBeenCalledOnce();
+    expect(settlement()).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('fails a teaching turn that still has no reply after its one extra pass', async () => {
+    mocks.store.listUserMessages.mockResolvedValue([opening]);
+    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+    try {
+      await waitForReady();
+      reply('');
+      fake.current.instance?.releasePrompt();
+      await waitForPrompt(2);
+      reply('');
+    } finally {
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+    // Exactly one extra pass, never a loop.
+    expect(fake.current.instance?.promptCalls).toBe(2);
+    expect(settlement()).toMatchObject({ status: 'failed', error: NO_REPLY });
+    // Nothing was delivered, so there is nothing for the host to record.
+    expect(mocks.teaching.settle).not.toHaveBeenCalled();
+    // The learner sees a turn they can retry, not a provider failure.
+    expect(learningRunFailure(settlement()?.error)).toBe('incomplete');
+  });
+
+  it('fails a replied turn as retryable when its progress could not be recorded', async () => {
+    mocks.store.listUserMessages.mockResolvedValue([opening]);
+    mocks.teaching.settle.mockRejectedValue(new Error('database unavailable'));
+    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+    try {
+      await waitForReady();
+      reply('A parameter names an input.');
+    } finally {
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+    expect(settlement()).toMatchObject({ status: 'failed', error: UNSETTLED });
+    // A reply is on screen, so the learner is not told that none was generated.
+    expect(learningRunFailure(settlement()?.error)).toBe('unavailable');
+    expect(settlement()?.error).not.toContain('database');
+  });
+
+  it('records nothing for a teaching turn the learner cancelled', async () => {
+    mocks.store.listUserMessages.mockResolvedValue([opening]);
+    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+    try {
+      await waitForReady();
+      reply('A parameter names an input.');
+      mocks.store.getCancelRequestedAt.mockResolvedValue(123 as never);
+    } finally {
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+    expect(settlement()).toMatchObject({ status: 'cancelled' });
+    expect(mocks.teaching.settle).not.toHaveBeenCalled();
+  });
+
+  type Ctx = Parameters<typeof runSession>[0];
+  /** Why the record of a reply could not be made, apart from an ordinary failure. */
+  const PARKED = ['shutdown', 'lease-lost', 'schema-refusal'] as const;
+  /** `settle` fails the way a stopping worker, a lost lease or a newer schema makes it fail. */
+  function failSettle(ctx: Ctx, reason: (typeof PARKED)[number] | 'error', meanwhile?: () => void) {
+    mocks.teaching.settle.mockImplementation(async () => {
+      meanwhile?.();
+      if (reason === 'shutdown') ctx.shuttingDown = true;
+      if (reason === 'lease-lost')
+        throw new AgentSessionLeaseLostError('pbl-role-wake', 'another-worker', 1);
+      if (reason === 'schema-refusal')
+        throw Object.assign(new Error('database is ahead of this release'), {
+          name: 'SchemaVersionAheadError',
+        });
+      throw new Error('database unavailable');
+    });
+  }
+  /** Data of the events of one type the run appended to the session log, in order. */
+  const logged = (type: string) =>
+    mocks.store.appendRunEvent.mock.calls
+      .map((call) => (call as unknown[])[2] as { type: string; data: Record<string, unknown> })
+      .filter((event) => event.type === type)
+      .map((event) => event.data);
+  /** Every way the run reported an end to the session store. */
+  const settlements = () =>
+    mocks.store.finishSession.mock.calls.map(
+      (call) => (call as unknown[])[2] as { status: string; error?: string },
+    );
+  /** A lost lease retires the claim before its last writes unwind; let them finish. */
+  const unwound = () => new Promise((resolve) => setTimeout(resolve, 30));
+  /** What parking a run looks like, by the reason it could not record its reply. */
+  function expectParked(ctx: Ctx, reason: (typeof PARKED)[number]) {
+    expect(mocks.teaching.settle).toHaveBeenCalledOnce();
+    // Not the learner's failed turn: nothing is reported to the store as an end.
+    expect(mocks.store.finishSession).not.toHaveBeenCalled();
+    expect(logged('session_end')).toEqual([]);
+    expect(mocks.store.requeueSession).not.toHaveBeenCalled();
+    expect(mocks.store.requeueForRetry).not.toHaveBeenCalled();
+    if (reason === 'lease-lost') {
+      // The lease is another worker's now: nothing of it is left to release or to log under.
+      expect(mocks.store.releaseLease).not.toHaveBeenCalled();
+      expect(logged('session_interrupted')).toEqual([]);
+    } else {
+      expect(mocks.store.releaseLease).toHaveBeenCalledOnce();
+      expect(mocks.store.releaseLease).toHaveBeenCalledWith('pbl-role-wake', expect.any(String));
+    }
+    if (reason === 'schema-refusal') {
+      // An incompatible release also takes the whole worker out of service.
+      expect(ctx.shuttingDown).toBe(true);
+      expect(ctx.onSchemaRefusal).toHaveBeenCalledOnce();
+      expect(logged('session_interrupted')).toMatchObject([
+        { reason: 'schema compatibility changed', attempt: 1 },
+      ]);
+    }
+  }
+
+  it.each(PARKED)(
+    'parks a replied turn whose progress could not be recorded because of %s',
+    async (reason) => {
       mocks.store.listUserMessages.mockResolvedValue([opening]);
-      const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+      const ctx = {
+        running: new Map(),
+        shuttingDown: false,
+        onSchemaRefusal: vi.fn(async () => {}),
+      };
+      failSettle(ctx, reason);
+      const run = runSession(ctx, teachingSession);
       try {
         await waitForReady();
-        expect(await finishTool(name)).toMatchObject({ terminate: true });
-        mocks.store.listUserMessages.mockResolvedValue([opening, late]);
-        mocks.bus.wake?.();
+        reply('A parameter names an input.');
       } finally {
         fake.current.instance?.releasePrompt();
         await run;
       }
-      expect(fake.current.instance?.steerCalls).toHaveLength(0);
-      expect(mocks.store.markUserMessageDelivered.mock.calls.some((call) => call[3] === 2)).toBe(
-        false,
-      );
-      expect(mocks.store.requeueSession).toHaveBeenCalledOnce();
+      await unwound();
+      expectParked(ctx, reason);
+      if (reason === 'shutdown')
+        expect(logged('session_interrupted')).toMatchObject([
+          { reason: 'runner shutdown', attempt: 1 },
+        ]);
+      expect(ctx.running.size).toBe(0);
     },
   );
 
-  it('rechecks a committed teaching handoff after an in-flight message read before the SDK callback', async () => {
+  it('ends a replied turn as cancelled when the cancel lands while its progress is recorded', async () => {
     mocks.store.listUserMessages.mockResolvedValue([opening]);
-    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
-    let finishRead: ((messages: (typeof opening)[]) => void) | undefined;
+    const ctx = { running: new Map(), shuttingDown: false };
+    // A cancel fences the write, which then reports a lost lease.
+    failSettle(ctx, 'lease-lost', () =>
+      mocks.store.getCancelRequestedAt.mockResolvedValue(123 as never),
+    );
+    const run = runSession(ctx, teachingSession);
     try {
       await waitForReady();
-      mocks.store.listUserMessages.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishRead = resolve;
-          }),
-      );
-      mocks.bus.wake?.();
-      await vi.waitFor(() => expect(finishRead).toBeTypeOf('function'));
-      mocks.teachingClosed = true;
-      mocks.store.listUserMessages.mockResolvedValue([opening, late]);
-      finishRead!([opening, late]);
+      reply('A parameter names an input.');
     } finally {
-      finishRead?.([opening, late]);
+      fake.current.instance?.releasePrompt();
+      await run;
+    }
+    await unwound();
+    expect(mocks.teaching.settle).toHaveBeenCalledOnce();
+    expect(settlements()).toEqual([
+      {
+        status: 'cancelled',
+        resetAttempt: true,
+        expectedAttempt: 1,
+        consumeCancelRequestedAt: 123,
+      },
+    ]);
+    expect(logged('session_end')).toMatchObject([{ status: 'cancelled' }]);
+    expect(logged('session_end')[0]).not.toHaveProperty('error');
+    expect(mocks.store.releaseLease).not.toHaveBeenCalled();
+  });
+
+  /** A turn whose reply was saved before its worker stopped: the next claim finds it complete. */
+  function seedRepliedTurn() {
+    mocks.entrySeed.push(
+      { role: 'user', content: 'Build a lesson', timestamp: 1 },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'A parameter names an input.' }],
+        stopReason: 'stop',
+        timestamp: 2,
+      },
+    );
+  }
+  const takeover = { ...teachingSession, claimReason: 'orphaned' as const };
+  /** The run's own abort signal, as it was handed to the teaching configuration. */
+  async function claimSignal(): Promise<AbortSignal> {
+    const { teachingRunnerConfig } = await import('@/lib/server/pbl-v3/runner-tools');
+    return vi.mocked(teachingRunnerConfig).mock.calls.at(-1)![0].signal;
+  }
+
+  it('records an already-saved reply on takeover without another model pass', async () => {
+    seedRepliedTurn();
+    await runSession({ running: new Map(), shuttingDown: false }, takeover);
+    // The run ends before an agent is built: the reply is not generated again.
+    expect(fake.current.instance).toBeUndefined();
+    expect(mocks.teaching.settle).toHaveBeenCalledOnce();
+    expect(
+      mocks.teaching.settle.mock.calls[0]![0].map((m) => (m as { role: string }).role),
+    ).toEqual(['user', 'assistant']);
+    expect(settlements()).toEqual([
+      { status: 'succeeded', resetAttempt: true, expectedAttempt: 1 },
+    ]);
+    expect(logged('session_end')).toMatchObject([{ status: 'succeeded' }]);
+    expect(mocks.teaching.settle.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.store.finishSession.mock.invocationCallOrder[0]!,
+    );
+    // The claim was this run's to the end.
+    expect((await claimSignal()).aborted).toBe(false);
+  });
+
+  it('fails a takeover as retryable when the already-saved reply could not be recorded', async () => {
+    seedRepliedTurn();
+    const ctx = { running: new Map(), shuttingDown: false };
+    // A message that arrives meanwhile is picked up by the next claim.
+    failSettle(ctx, 'error', () => mocks.store.listUserMessages.mockResolvedValue([late]));
+    mocks.store.requeueSession.mockResolvedValueOnce(true);
+    await runSession(ctx, takeover);
+    expect(fake.current.instance).toBeUndefined();
+    expect(mocks.teaching.settle).toHaveBeenCalledOnce();
+    // A failed attempt keeps its count: only the status, the reason and the fence are sent.
+    expect(settlements()).toEqual([{ status: 'failed', error: UNSETTLED, expectedAttempt: 1 }]);
+    expect(logged('session_end')).toMatchObject([{ status: 'failed', error: UNSETTLED }]);
+    expect(learningRunFailure(settlement()?.error)).toBe('unavailable');
+    expect(JSON.stringify(logged('session_end'))).not.toContain('database');
+    expect(mocks.store.releaseLease).not.toHaveBeenCalled();
+    expect(mocks.store.requeueSession).toHaveBeenCalledOnce();
+  });
+
+  it.each(['error', 'lease-lost', 'shutdown'] as const)(
+    'ends a takeover as cancelled, never failed or parked, when a cancel exists and settle fails with %s',
+    async (reason) => {
+      seedRepliedTurn();
+      const ctx = { running: new Map(), shuttingDown: false };
+      failSettle(ctx, reason, () => {
+        mocks.store.getCancelRequestedAt.mockResolvedValue(123 as never);
+        mocks.store.listUserMessages.mockResolvedValue([late]);
+      });
+      await runSession(ctx, takeover);
+      await unwound();
+      expect(mocks.teaching.settle).toHaveBeenCalledOnce();
+      expect(settlements()).toEqual([
+        {
+          status: 'cancelled',
+          resetAttempt: true,
+          expectedAttempt: 1,
+          consumeCancelRequestedAt: 123,
+        },
+      ]);
+      expect(logged('session_end')).toMatchObject([{ status: 'cancelled' }]);
+      expect(logged('session_end')[0]).not.toHaveProperty('error');
+      expect(logged('session_interrupted')).toEqual([]);
+      expect(mocks.store.releaseLease).not.toHaveBeenCalled();
+      // A cancelled turn is not requeued for the message that arrived meanwhile.
+      expect(mocks.store.requeueSession).not.toHaveBeenCalled();
+      expect(mocks.store.requeueForRetry).not.toHaveBeenCalled();
+      expect(fake.current.instance).toBeUndefined();
+    },
+  );
+
+  it.each(PARKED)(
+    'parks a takeover whose already-saved reply could not be recorded because of %s',
+    async (reason) => {
+      seedRepliedTurn();
+      const ctx = {
+        running: new Map(),
+        shuttingDown: false,
+        onSchemaRefusal: vi.fn(async () => {}),
+      };
+      failSettle(ctx, reason, () => mocks.store.listUserMessages.mockResolvedValue([late]));
+      await runSession(ctx, takeover);
+      await unwound();
+      expectParked(ctx, reason);
+      // The run had not announced itself yet, so a stopping worker leaves no frame behind.
+      if (reason === 'shutdown') expect(logged('session_interrupted')).toEqual([]);
+      expect(fake.current.instance).toBeUndefined();
+      expect(ctx.running.size).toBe(0);
+    },
+  );
+
+  it('treats a takeover settle the store refuses as a lost claim', async () => {
+    seedRepliedTurn();
+    mocks.teaching.settle.mockImplementation(async () => {
+      mocks.store.listUserMessages.mockResolvedValue([late]);
+      return undefined;
+    });
+    // Another worker took the claim between the record and the report.
+    mocks.store.finishSession.mockResolvedValueOnce(false);
+    await runSession({ running: new Map(), shuttingDown: false }, takeover);
+    await unwound();
+    expect(settlements()).toEqual([
+      { status: 'succeeded', resetAttempt: true, expectedAttempt: 1 },
+    ]);
+    expect((await claimSignal()).aborted).toBe(true);
+    // The new owner decides what the late message needs.
+    expect(mocks.store.requeueSession).not.toHaveBeenCalled();
+    expect(mocks.store.requeueForRetry).not.toHaveBeenCalled();
+  });
+
+  it('leaves a learner message that arrives during a teaching turn for the next claim', async () => {
+    mocks.store.listUserMessages.mockResolvedValue([opening]);
+    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
+    try {
+      await waitForReady();
+      mocks.store.listUserMessages.mockResolvedValue([opening, late]);
+      mocks.bus.wake?.();
+      // A teaching turn answers the input it started from; the wake still checks for a cancel.
+      await vi.waitFor(() => expect(mocks.store.getCancelRequestedAt).toHaveBeenCalled());
+      reply('A parameter names an input.');
+    } finally {
       fake.current.instance?.releasePrompt();
       await run;
     }
@@ -615,26 +1005,8 @@ describe('runSession NOTIFY wakeup wiring', () => {
     expect(mocks.store.markUserMessageDelivered.mock.calls.some((call) => call[3] === 2)).toBe(
       false,
     );
+    expect(settlement()).toMatchObject({ status: 'succeeded' });
     expect(mocks.store.requeueSession).toHaveBeenCalledOnce();
-  });
-
-  it('keeps live steering available after a failed learner-help tool', async () => {
-    mocks.store.listUserMessages.mockResolvedValue([opening]);
-    const run = runSession({ running: new Map(), shuttingDown: false }, teachingSession);
-    try {
-      await waitForReady();
-      expect(await finishTool('request_learner_help', true)).toMatchObject({ terminate: false });
-      mocks.store.listUserMessages.mockResolvedValue([opening, late]);
-      mocks.bus.wake?.();
-      await vi.waitFor(() => expect(fake.current.instance?.steerCalls).toHaveLength(1));
-    } finally {
-      fake.current.instance?.releasePrompt();
-      await run;
-    }
-    expect(mocks.store.markUserMessageDelivered.mock.calls.some((call) => call[3] === 2)).toBe(
-      true,
-    );
-    expect(mocks.store.requeueSession).not.toHaveBeenCalled();
   });
 
   it.each(['session-wake', 'pbl-role-wake'])(
@@ -643,6 +1015,8 @@ describe('runSession NOTIFY wakeup wiring', () => {
       const run = runSession({ running: new Map(), shuttingDown: false }, { ...SESSION, id });
       try {
         await waitForReady();
+        // A teaching turn settles on its reply; without one the run would ask for another pass.
+        if (id.startsWith('pbl-role-')) reply('A parameter names an input.');
       } finally {
         fake.current.instance?.releasePrompt();
         await run;
@@ -806,17 +1180,19 @@ describe('runSession NOTIFY wakeup wiring', () => {
     );
   });
 
-  it('still repairs a teaching turn that ended without its receipt while the runner drains', async () => {
+  it('still completes an empty teaching reply while the runner drains', async () => {
     const ctx = { running: new Map(), shuttingDown: false };
     const run = runSession(ctx, teachingSession);
     try {
       await waitForReady();
       ctx.shuttingDown = true;
-      mocks.teachingNeedsReceipt = true;
       fake.current.instance?.releasePrompt();
       // The repair continues the turn once; settling it unrepaired would fail it.
       await vi.waitFor(() => expect(fake.current.instance?.promptCalls).toBe(2));
-      mocks.teachingNeedsReceipt = false;
+      fake.current.instance!.state.messages.push({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Ready to review.' }],
+      });
     } finally {
       fake.current.instance?.releasePrompt();
       await run;

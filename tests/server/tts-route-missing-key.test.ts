@@ -158,6 +158,23 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
     );
   });
 
+  it.each([true, false])(
+    'opts into reconnecting only for resumable narration (%s)',
+    async (resumableNarration) => {
+      const { POST } = await import('@/app/api/generate/tts/route');
+      const request = ttsRequest({
+        ttsProviderId: 'openai-tts',
+        ttsVoice: 'alloy',
+        ttsApiKey: 'client-key',
+        resumableNarration,
+      });
+      expect((await POST(request)).status).toBe(200);
+      const [config] = mocks.generateTTS.mock.lastCall!;
+      expect(config.retryConnectTimeout).toBe(resumableNarration ? true : undefined);
+      expect(config.signal).toBe(resumableNarration ? request.signal : undefined);
+    },
+  );
+
   it('does not pre-empt keyless providers (e.g. voxcpm-tts) with the key guard', async () => {
     // A server-managed keyless provider owns a local base URL; the key guard
     // must not fire, and a server-configured localhost backend is allowed under
@@ -256,4 +273,26 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
     expect(res.status).toBe(500);
     expect(json).toMatchObject({ success: false, errorCode: 'GENERATION_FAILED' });
   });
+
+  it.each(['UND_ERR_CONNECT_TIMEOUT', 'private-upstream-code'])(
+    'only adds recognized transport codes to the server failure log (%s)',
+    async (code) => {
+      const logger = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const cause = Object.assign(new Error('private-upstream-detail'), { code });
+      mocks.generateTTS.mockRejectedValueOnce(new TypeError('fetch failed', { cause }));
+      const { POST } = await import('@/app/api/generate/tts/route');
+      const response = await POST(
+        ttsRequest({ ttsProviderId: 'openai-tts', ttsVoice: 'alloy', ttsApiKey: 'client-key' }),
+      );
+      const log = logger.mock.calls
+        .flat()
+        .find((line) => String(line).includes('TTS generation failed'));
+      expect(log).toBeDefined();
+      expect(String(log).includes('transport=' + code)).toBe(code === 'UND_ERR_CONNECT_TIMEOUT');
+      expect(log).not.toContain('private-upstream');
+      expect(log).not.toContain('client-key');
+      expect(response.status).toBe(500);
+      expect(await response.text()).not.toContain(code);
+    },
+  );
 });

@@ -22,6 +22,7 @@ export function DecisionResponseForm({
   draft,
   disabled,
   pendingChosen,
+  confirmChoice = false,
   onDraftChange,
   onSubmit,
 }: {
@@ -30,19 +31,20 @@ export function DecisionResponseForm({
   draft?: DecisionDraft;
   disabled: boolean;
   pendingChosen?: string;
+  confirmChoice?: boolean;
   onDraftChange: (draft: DecisionDraft) => void;
   onSubmit: (chosen: string, rationale?: string) => Promise<boolean>;
 }) {
   const { t } = useI18n();
   const textResponse = decision.responseType === 'text';
-  const hasForm = textResponse || decision.requiresRationale;
+  const hasForm = confirmChoice || textResponse || decision.requiresRationale;
   const value = draft ?? { chosen: selected?.chosen ?? '', rationale: selected?.rationale ?? '' };
   const valid = isDecisionResponseValid(decision, value);
   const unchanged =
     selected?.chosen === value.chosen && (selected.rationale ?? '') === value.rationale;
   return (
     <fieldset
-      disabled={disabled && !!hasForm}
+      disabled={disabled && !!hasForm && !confirmChoice}
       className="grid gap-3"
       data-testid="pbl-decision-response"
     >
@@ -68,8 +70,10 @@ export function DecisionResponseForm({
               key={option.id}
               type="button"
               className="rounded-md border px-2 py-1 text-xs disabled:opacity-40 hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
-              disabled={disabled && !!hasForm}
-              aria-disabled={disabled || (!hasForm && selected?.chosen === option.id)}
+              disabled={disabled && !!hasForm && !confirmChoice}
+              aria-disabled={
+                (!confirmChoice && disabled) || (!hasForm && selected?.chosen === option.id)
+              }
               aria-busy={pendingChosen === option.id}
               aria-pressed={
                 hasForm
@@ -78,7 +82,8 @@ export function DecisionResponseForm({
               }
               onClick={() => {
                 // Immediate choices stay focusable through pending and acknowledged states.
-                if (disabled || (!hasForm && selected?.chosen === option.id)) return;
+                if ((!confirmChoice && disabled) || (!hasForm && selected?.chosen === option.id))
+                  return;
                 if (hasForm) onDraftChange({ ...value, chosen: option.id });
                 else void onSubmit(option.id);
               }}

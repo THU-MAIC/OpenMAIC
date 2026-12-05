@@ -184,7 +184,7 @@ export function createPBLWhiteboardTools(opts: {
           )
           .replace(/ Copy nextMutation\.expectedLastSeq[^.]*\./g, '')
           .replace(/ For a user-visible drawing request,[\s\S]*$/, '') +
-        ' PBL board is always visible. The complete current board is supplied at the request tail; no preliminary wb_read is needed. Submit independent board calls together; the host executes them in listed order and supplies the current version.',
+        ' The complete current board is supplied at the request tail; no preliminary wb_read is needed. Submit independent board calls together; the host executes them in listed order and supplies the current version.',
       prepareArguments: (args: unknown) => args,
       execute: (callId, raw, signal) =>
         serial(key, () =>

@@ -46,6 +46,9 @@ export function resetDiscussionAudioElementForTests(): void {
  * `stopAudioElement()` in `lib/utils/audio-player.ts`.
  */
 export function releaseDiscussionAudioLine(element: HTMLAudioElement): void {
+  element.onplaying = null;
+  element.onwaiting = null;
+  element.onpause = null;
   element.onended = null;
   element.onerror = null;
   element.pause();

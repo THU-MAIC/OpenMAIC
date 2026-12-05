@@ -34,6 +34,7 @@ import { courseIdFromHref, segmentCourseMentions } from '@/lib/workbench/course-
 import { useWorkbenchCourseNavigation } from '@/lib/workbench/panel-context';
 import { remarkSelectiveSingleDollarMath } from '@/lib/workbench/markdown-math';
 import { wbStyles as styles } from './chat-styles';
+import { LessonDiagram } from './lesson-diagram';
 import { CourseLink } from './course-link';
 
 const REMARK_PLUGINS = [
@@ -48,6 +49,11 @@ const STREAMDOWN_PLUGINS = {
   // the hardened options (formula-defined macros disabled).
   math: createSafeMathPlugin({ singleDollarTextMath: false }),
 } as const;
+
+const LESSON_PLUGINS = {
+  ...STREAMDOWN_PLUGINS,
+  renderers: [{ language: 'mermaid', component: LessonDiagram }],
+};
 
 // remark-math already accepts an unterminated flow fence through EOF. Generic
 // dollar completion can instead turn a delimiter inside fenced code into math.
@@ -171,7 +177,8 @@ export function TextBlock({
           {segment.markdown ? (
             <Streamdown
               remarkPlugins={plugins}
-              plugins={STREAMDOWN_PLUGINS}
+              plugins={variant === 'lesson' ? LESSON_PLUGINS : STREAMDOWN_PLUGINS}
+              isAnimating={variant === 'lesson' && streaming && index === segments.length - 1}
               remend={REMEND}
               controls={CONTROLS}
               components={variant === 'lesson' ? LESSON_COMPONENTS : COMPONENTS}

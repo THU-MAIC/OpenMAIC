@@ -1,0 +1,60 @@
+.pbl-letter-spotlight-anchor {
+  display: contents;
+}
+.pbl-letter-spotlight-anchor[data-active] {
+  display: block;
+  width: 100%;
+  height: var(--pbl-envelope-height);
+  pointer-events: none;
+}
+.pbl-letter-spotlight {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  transform-origin: top left;
+  color: inherit;
+  background: transparent;
+  pointer-events: none;
+  transition:
+    overlay 260ms allow-discrete,
+    display 260ms allow-discrete;
+}
+.pbl-letter-spotlight::backdrop,
+.pbl-letter-curtain {
+  background: linear-gradient(135deg, rgb(20 23 39 / 65%), rgb(23 19 40 / 74%));
+}
+.dark .pbl-letter-spotlight::backdrop,
+.dark .pbl-letter-curtain {
+  background: linear-gradient(135deg, rgb(7 10 22 / 65%), rgb(15 12 31 / 73%));
+}
+.pbl-letter-spotlight::backdrop {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 260ms ease-out,
+    overlay 260ms allow-discrete,
+    display 260ms allow-discrete;
+}
+.pbl-letter-spotlight:modal::backdrop {
+  opacity: 1;
+  pointer-events: auto;
+}
+@starting-style {
+  .pbl-letter-spotlight:modal::backdrop {
+    opacity: 0;
+  }
+  [data-letter-after-guide] .pbl-letter-spotlight:modal::backdrop {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbl-letter-spotlight,
+  .pbl-letter-spotlight::backdrop {
+    transition: none;
+  }
+}

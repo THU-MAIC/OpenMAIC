@@ -39,8 +39,7 @@ async function waitForApplication(
         return await pblRequest<ApplicationObservation>('/api/pbl/v3/application', input, signal);
       } catch (error) {
         if (
-          retryStudyContention &&
-          (input.action === 'open' || input.action === 'status') &&
+          (input.action === 'status' || (retryStudyContention && input.action === 'open')) &&
           error instanceof SandboxRequestError &&
           [502, 503, 504].includes(error.status) &&
           temporaryRetries < 2
@@ -141,11 +140,11 @@ export function useApplicationPreview(
   } | null>(null);
   const applicationDeclared = !!view?.application;
   // Quiz narration is read-only. Recover the app stopped by tests while it streams.
-  const quizNarration =
+  const readOnlyNarration =
     standaloneFrontend &&
     view?.role === 'mentor' &&
-    view.stage?.kind === 'check' &&
-    view.stage.checker === 'quiz';
+    ((view.stage?.kind === 'check' && view.stage.checker === 'quiz') ||
+      (view.state.journey === 'four-stage' && view.stage?.kind === 'mentor_say'));
   const trigger = useRef<HTMLButtonElement | null>(null);
   const setTrigger = useCallback((element: HTMLButtonElement | null) => {
     trigger.current = element;
@@ -159,32 +158,18 @@ export function useApplicationPreview(
     !workbench ||
     !view.environmentId ||
     workbench.environmentId !== view.environmentId;
-  const reviewReady = view?.conversation?.some(
+  // A turn that has written source keeps the preview paused until it ends: the role may write
+  // or build again, and nothing within a turn marks the files as settled.
+  const sourceWriting = view?.conversation?.some(
     (entry) =>
       entry.status === 'running' &&
       entry.parts.some(
-        (part) => part.kind === 'tool' && part.action === 'review' && part.status === 'succeeded',
+        (part) =>
+          part.kind === 'tool' &&
+          (part.action === 'write' || part.action === 'manage') &&
+          (part.args as { path?: string } | undefined)?.path !== 'PLAN.md',
       ),
   );
-  // A successful review tool is the existing server-enforced write checkpoint.
-  // The remaining streamed reply need not hold the learner's preview hostage.
-  const sourceWriting = view?.conversation?.some((entry) => {
-    if (entry.status !== 'running') return false;
-    const lastWrite = entry.parts.findLastIndex(
-      (part) =>
-        part.kind === 'tool' &&
-        (part.action === 'write' || part.action === 'manage') &&
-        (part.args as { path?: string } | undefined)?.path !== 'PLAN.md',
-    );
-    return (
-      lastWrite >= 0 &&
-      !entry.parts
-        .slice(lastWrite + 1)
-        .some(
-          (part) => part.kind === 'tool' && part.action === 'review' && part.status === 'succeeded',
-        )
-    );
-  });
   const isolatedAssessment = view?.evaluation?.isolatedSources === true;
   const disabled =
     unavailable || dirty || (!!view?.evaluation && !isolatedAssessment) || !!sourceWriting;
@@ -650,7 +635,7 @@ export function useApplicationPreview(
       !deferAutomatic &&
       !isolatedAssessment &&
       !disabled &&
-      (!view?.busy || reviewReady || quizNarration) &&
+      (!view?.busy || readOnlyNarration) &&
       !pending &&
       !expired &&
       (!document || document.expiresAt > Date.now())
@@ -668,8 +653,7 @@ export function useApplicationPreview(
     document,
     load,
     view?.busy,
-    reviewReady,
-    quizNarration,
+    readOnlyNarration,
   ]);
   const renew = useCallback(
     (expiresAt: number) => {

@@ -1,7 +1,10 @@
-import type {
-  CourseReleaseDescriptor,
-  ProjectDefinition,
-  StudentAction,
+import {
+  isFourStageMilestone,
+  type CourseReleaseDescriptor,
+  type MilestoneDefinition,
+  type ProjectDefinition,
+  type StageDefinition,
+  type StudentAction,
 } from '../project/project-schema';
 import { recordDecision, isDecisionResponseValid } from './decisions';
 import type { EngineTransition, OrchestrationEvent } from './events';
@@ -9,6 +12,7 @@ import { createRemediationHint } from './remediation';
 import { createPblSessionState, currentMilestone, currentStage } from './state';
 import type {
   ArtifactRecord,
+  CollectedMilestoneState,
   CourseLifecycleStatus,
   EvaluationResult,
   PblSessionState,
@@ -244,6 +248,99 @@ export function activateAgent(
   };
 }
 
+/** A tutor-led step: the model teaches or produces, and the learner decides when to leave. */
+export function isTutorLedStage(
+  stage: StageDefinition | undefined,
+  milestone?: MilestoneDefinition,
+): boolean {
+  return (
+    stage?.kind === 'mentor_say' ||
+    stage?.kind === 'produce' ||
+    (stage?.kind === 'dialogue' && isFourStageMilestone(milestone))
+  );
+}
+
+export function stageOpened(state: PblSessionState): boolean {
+  return !!state.collected[state.position.milestoneId ?? '']?.openedStages?.includes(
+    state.position.stageIndex,
+  );
+}
+
+/** The current discussion session was bound by the host when the learner started this step. */
+interface DecisionStageAccess {
+  decisionStageStarted?: boolean;
+}
+
+/** Records delivery of the entry reply independently from the learner's decision. */
+export function markStageOpened(
+  project: ProjectDefinition,
+  state: PblSessionState,
+): EngineTransition {
+  const milestone = currentMilestone(project, state);
+  const collected = milestone === undefined ? undefined : state.collected[milestone.id];
+  if (!milestone || !collected || !currentStage(project, state) || state.status === 'completed')
+    throw new InvalidEngineTransitionError('there is no active stage to open');
+  if (stageOpened(state)) return { state, events: [] };
+  const event: OrchestrationEvent = {
+    type: 'stage.opened',
+    milestoneId: milestone.id,
+    stageIndex: state.position.stageIndex,
+  };
+  return {
+    state: appendSequence(
+      {
+        ...state,
+        collected: {
+          ...state.collected,
+          [milestone.id]: {
+            ...collected,
+            openedStages: [...(collected.openedStages ?? []), state.position.stageIndex],
+          },
+        },
+      },
+      [event],
+    ),
+    events: [event],
+  };
+}
+
+/** A step entered again, after a restore moved progress back, is opened again by its tutor. */
+function enterUnopened(state: PblSessionState, milestoneId: string, stageIndex: number) {
+  const collected = state.collected[milestoneId];
+  if (!collected?.openedStages?.includes(stageIndex)) return state;
+  return {
+    ...state,
+    collected: {
+      ...state.collected,
+      [milestoneId]: {
+        ...collected,
+        openedStages: collected.openedStages.filter((index) => index !== stageIndex),
+      },
+    },
+  };
+}
+
+/**
+ * The learner leaves a teaching or recap step. The host records that the step was taken and
+ * moves on in one transition; whether the learner understood is not a gate.
+ */
+export function completeTutorStage(
+  project: ProjectDefinition,
+  state: PblSessionState,
+): EngineTransition {
+  const stage = currentStage(project, state);
+  if (stage?.kind !== 'mentor_say')
+    throw new InvalidEngineTransitionError('a teaching or recap step is not active');
+  const recorded =
+    stage.agent === 'discussion'
+      ? completeTeaching(project, state)
+      : stage.skill
+        ? completeRecap(project, state)
+        : { state, events: [] };
+  const completed = completeCurrentStage(project, recorded.state);
+  return { state: completed.state, events: [...recorded.events, ...completed.events] };
+}
+
 export function completeTeaching(
   project: ProjectDefinition,
   state: PblSessionState,
@@ -345,6 +442,7 @@ export function submitDecision(
   project: ProjectDefinition,
   state: PblSessionState,
   input: { decisionId: string; chosen: string; rationale?: string; recordId: string },
+  access: DecisionStageAccess = {},
 ): EngineTransition {
   const milestone = currentMilestone(project, state);
   const stage = currentStage(project, state);
@@ -353,6 +451,8 @@ export function submitDecision(
       `decision ${input.decisionId} is not allowed in the current stage`,
     );
   }
+  if (isFourStageMilestone(milestone) && !access.decisionStageStarted && !stageOpened(state))
+    throw new InvalidEngineTransitionError('start the learning step before submitting a decision');
   const collected = state.collected[milestone.id];
   const definition = project.decisions.find((decision) => decision.id === input.decisionId);
   if (!definition || !isDecisionResponseValid(definition, input))
@@ -479,9 +579,15 @@ export function recordEvaluation(
   const stage = currentStage(project, state);
   if (
     !milestone ||
-    stage?.kind !== 'check' ||
-    stage.checker !== 'tests' ||
-    evaluation.milestoneId !== milestone.id
+    !(
+      (stage?.kind === 'check' && stage.checker === 'tests') ||
+      (isFourStageMilestone(milestone) &&
+        stage?.kind === 'produce' &&
+        stage.writes === 'code' &&
+        stageOpened(state))
+    ) ||
+    evaluation.milestoneId !== milestone.id ||
+    evaluation.stageIndex !== state.position.stageIndex
   ) {
     throw new InvalidEngineTransitionError('test evaluation is not allowed in the current stage');
   }
@@ -518,7 +624,16 @@ export function recordQuiz(
 ): EngineTransition {
   const milestone = currentMilestone(project, state);
   const stage = currentStage(project, state);
-  if (!milestone || stage?.kind !== 'check' || stage.checker !== 'quiz') {
+  if (
+    !milestone ||
+    !(
+      (stage?.kind === 'check' && stage.checker === 'quiz') ||
+      (isFourStageMilestone(milestone) &&
+        stage?.kind === 'mentor_say' &&
+        stage.agent === 'mentor' &&
+        stageOpened(state))
+    )
+  ) {
     throw new InvalidEngineTransitionError('quiz result is not allowed in the current stage');
   }
   const event: OrchestrationEvent = { type: 'quiz.recorded', milestoneId: milestone.id, quiz };
@@ -539,6 +654,8 @@ export function completeCurrentStage(
   const stage = currentStage(project, state);
   if (!milestone || !stage) throw new InvalidEngineTransitionError('there is no active stage');
   const collected = state.collected[milestone.id]!;
+  if (isTutorLedStage(stage, milestone) && !stageOpened(state))
+    throw new InvalidEngineTransitionError('the tutor must open this step before it can be left');
   if (stage.kind === 'mentor_say' && stage.agent === 'discussion' && !collected.teachingCompleted) {
     throw new InvalidEngineTransitionError(
       'discussion teaching must be completed before entering decision discussion',
@@ -577,6 +694,16 @@ export function completeCurrentStage(
     !collected.codeReviewCompleted
   ) {
     throw new InvalidEngineTransitionError('code review must be completed before testing');
+  }
+  if (isFourStageMilestone(milestone)) {
+    if (
+      stage.kind === 'produce' &&
+      stage.writes === 'code' &&
+      !passedImplementationRevision(collected)
+    )
+      throw new InvalidEngineTransitionError('tests must pass for the current implementation');
+    if (stage.kind === 'mentor_say' && milestone.quiz.length && !collected.quiz?.passed)
+      throw new InvalidEngineTransitionError('quiz must pass before completing the recap');
   }
   if (stage.kind === 'check' && stage.checker === 'tests' && collected.tests?.status !== 'passed')
     throw new InvalidEngineTransitionError('tests must pass before advancing');
@@ -629,7 +756,10 @@ export function completeCurrentStage(
       state.position.milestoneIndex,
       (progress) => ({ ...progress, stageIndex: nextStageIndex }),
     );
-    return { state: appendSequence(nextState, events), events };
+    return {
+      state: appendSequence(enterUnopened(nextState, milestone.id, nextStageIndex), events),
+      events,
+    };
   }
 
   const milestoneCompleted: OrchestrationEvent = {
@@ -693,7 +823,10 @@ export function completeCurrentStage(
     nextMilestoneIndex,
     (progress) => ({ ...progress, status: 'active', stageIndex: firstStage ? 0 : -1 }),
   );
-  return { state: appendSequence(nextState, events), events };
+  return {
+    state: appendSequence(enterUnopened(nextState, nextMilestone.id, 0), events),
+    events,
+  };
 }
 
 export function failOrchestration(state: PblSessionState, reason: string): EngineTransition {
@@ -728,13 +861,73 @@ export function releaseMilestoneAgents(
   return { state: appendSequence(nextState, [event]), events: [event] };
 }
 
+/** A reliable result names the artifact that was tested and its exact source revision. */
+function testedImplementationRevision(collected: CollectedMilestoneState): string | undefined {
+  const { code, tests } = collected;
+  if (
+    !tests ||
+    tests.status === 'error' ||
+    !code ||
+    tests.codeArtifactId !== code.id ||
+    tests.revision.id !== code.workspaceRevisionId
+  )
+    return undefined;
+  return code.workspaceRevisionId;
+}
+
+export function passedImplementationRevision(
+  collected: CollectedMilestoneState,
+): string | undefined {
+  return collected.tests?.status === 'passed' ? testedImplementationRevision(collected) : undefined;
+}
+
+/** The assessment and conversation share a stage; submitting a form does not move it. */
+function fourStageActions(
+  milestone: MilestoneDefinition,
+  stage: StageDefinition,
+  state: PblSessionState,
+  access: DecisionStageAccess,
+): StudentAction[] {
+  const collected = state.collected[milestone.id]!;
+  const opened = stageOpened(state);
+  if (stage.kind === 'dialogue') {
+    if (!opened && !access.decisionStageStarted) return [];
+    const submitted = milestone.decisions.every((id) =>
+      collected.decisions.some((d) => d.id === id),
+    );
+    return [
+      ...(opened ? ['chat' as const] : []),
+      ...(milestone.decisions.length ? ['decide' as const] : []),
+      ...(opened && submitted ? ['next' as const] : []),
+    ];
+  }
+  if (stage.kind === 'mentor_say') {
+    if (!opened) return [];
+    return milestone.quiz.length && !collected.quiz?.passed ? ['chat', 'quiz'] : ['chat', 'next'];
+  }
+  if (stage.kind !== 'produce') return [];
+  const actions: StudentAction[] = stage.studentActions.filter(
+    (a) => a !== 'next' && a !== 'evaluate' && a !== 'quiz' && a !== 'decide',
+  );
+  // The tutor itself uses the workspace edit permission to produce the initial artifact.
+  // Chat cannot open a role binding ahead of the real entry turn.
+  if (!opened) return actions.filter((action) => action !== 'chat');
+  if (!actions.includes('chat')) actions.push('chat');
+  if (stage.writes === 'code' && !testedImplementationRevision(collected)) actions.push('evaluate');
+  if (stage.writes === 'plan' || passedImplementationRevision(collected)) actions.push('next');
+  return actions;
+}
+
 export function allowedStudentActions(
   project: ProjectDefinition,
   state: PblSessionState,
+  access: DecisionStageAccess = {},
 ): readonly StudentAction[] {
   if (state.status === 'completed') return [];
   const stage = currentStage(project, state);
   if (!stage) return [];
+  const milestone = currentMilestone(project, state)!;
+  if (isFourStageMilestone(milestone)) return fourStageActions(milestone, stage, state, access);
   if (stage.kind === 'mentor_say' || stage.kind === 'dialogue' || stage.kind === 'produce') {
     const collected = state.collected[state.position.milestoneId ?? ''];
     if (
@@ -744,27 +937,13 @@ export function allowedStudentActions(
       )
     )
       return stage.studentActions.filter((action) => action !== 'next');
-    if (
-      stage.kind === 'mentor_say' &&
-      stage.agent === 'discussion' &&
-      !collected?.teachingCompleted
-    ) {
+    // A tutor-led step offers its exit once the tutor's opening has reached the learner.
+    // The host verifies the artifact itself when the learner uses that exit.
+    if (isTutorLedStage(stage) && !stageOpened(state))
       return stage.studentActions.filter((action) => action !== 'next');
-    }
-    if (
-      stage.kind === 'mentor_say' &&
-      stage.agent === 'mentor' &&
-      stage.skill &&
-      !collected?.recapCompleted
-    ) {
-      return stage.studentActions.filter((action) => action !== 'next');
-    }
-    if (stage.kind === 'produce' && stage.reviewRequired) {
-      const reviewCompleted =
-        stage.writes === 'plan' ? collected?.planReviewCompleted : collected?.codeReviewCompleted;
-      if (!reviewCompleted) return stage.studentActions.filter((action) => action !== 'next');
-    }
-    return stage.studentActions;
+    return stage.studentActions.includes('next') || !isTutorLedStage(stage)
+      ? stage.studentActions
+      : [...stage.studentActions, 'next'];
   }
   if (
     stage.kind === 'check' &&
@@ -822,6 +1001,7 @@ export function assertStudentActionAllowed(
   project: ProjectDefinition,
   state: PblSessionState,
   action: StudentAction,
+  access: DecisionStageAccess = {},
 ): void {
   const stage = currentStage(project, state);
   if (
@@ -834,7 +1014,7 @@ export function assertStudentActionAllowed(
       'COURSE_NOT_COMPLETED',
     );
   }
-  if (!allowedStudentActions(project, state).includes(action)) {
+  if (!allowedStudentActions(project, state, access).includes(action)) {
     throw new InvalidEngineTransitionError(
       `student action ${action} is not allowed in the current stage`,
     );

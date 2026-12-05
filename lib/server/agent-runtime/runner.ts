@@ -139,6 +139,10 @@ const MESSAGE_UPDATE_MIN_INTERVAL_MS = 150;
  */
 const STOP_SETTLE_MARGIN_MS = 5_000;
 
+/** A teaching turn is its reply. Both verdicts leave the learner's input in place to retry. */
+const TEACHING_NO_REPLY = 'Teaching turn ended without a reply for the learner. Retry to continue.';
+/** The reply was shown, but the step's work or the fact it establishes is not on record. */
+const TEACHING_UNSETTLED = 'Teaching turn ended without recording its progress. Retry to continue.';
 /** The runner's always-registered tool; additional tools are capability-gated. */
 export const MINIMAL_AGENT_TOOL_NAMES = new Set(['ask_user']);
 
@@ -1213,6 +1217,13 @@ async function executeSession(
   // next instance retries its turn). A cancellation the run has seen wins; the
   // settle path also reads one recorded but not yet seen before it parks.
   const abortedForShutdown = () => ctx.shuttingDown && abort.signal.aborted && !cancelled;
+  const rethrowTeachingHandoff = (error: unknown) => {
+    // The reply is durable. If its progress write failed during shutdown, park it
+    // explicitly so a replacement worker can record it without repeating the reply.
+    if (ctx.shuttingDown) abort.abort();
+    if (ctx.shuttingDown || leaseLost || isLeaseLostError(error) || isSchemaRefusal(error))
+      throw error;
+  };
   // Each run reports one outcome to the stop() summary: its first terminal
   // frame, or its silent park.
   const reportOutcome = (outcome: string): void => {
@@ -1619,26 +1630,69 @@ async function executeSession(
     );
     const idleAttach = meta.existingCourse;
 
+    // A host opening stopped before claim can be superseded by a real learner question.
+    // In a teaching session with an empty tree, deliver that authoritative first input.
+    const firstRunSeq =
+      teaching &&
+      openingMessageSeq !== undefined &&
+      recovery.firstRunSeq !== undefined &&
+      openingMessageSeq > recovery.firstRunSeq &&
+      pending[0]?.durableMessageSeq === openingMessageSeq
+        ? undefined
+        : recovery.firstRunSeq;
+
     if (
-      ((plan.kind === 'already-complete' && !teaching?.needsTurnReceipt()) ||
-        teaching?.isTurnComplete()) &&
+      plan.kind === 'already-complete' &&
       pending.length === 0 &&
-      // A clean step-boundary handoff parked mid-answer: the trailing tool
-      // result looked terminal to planResume, but the model was about to keep
-      // generating. Skip the early settle and let the run continue.
-      lastInterruptedReason !== SESSION_INTERRUPT_REASONS.cleanHandoff
+      lastInterruptedReason !== SESSION_INTERRUPT_REASONS.cleanHandoff &&
+      // A teaching turn that still owes its input a reply or an artifact goes on to the run.
+      !(await teaching?.continuation(plan.messages))
     ) {
-      emit(LIFECYCLE.sessionEnd, {
-        status: 'succeeded',
-        note: 'entry history already terminal',
-      });
+      let unsettled = false;
+      let cancelledWhileSettling = false;
+      try {
+        // The reply was durable before its worker stopped; record what it established.
+        await teaching?.settle(plan.messages);
+      } catch (cause) {
+        // A cancel fences the write, and the lease check reports it as a lost lease, so it
+        // is read first: the turn was cancelled, not left unrecorded.
+        cancelRequestedAt ??= await store.getCancelRequestedAt(id).catch(() => null);
+        cancelledWhileSettling = cancelled || cancelRequestedAt !== null;
+        // A stopping worker, a lost lease or an incompatible release parks the run for the
+        // next worker, which records the fact. None of them is the learner's failed turn.
+        if (!cancelledWhileSettling) {
+          rethrowTeachingHandoff(cause);
+          log.warn(`session ${id}: teaching progress not recorded`, cause);
+          unsettled = true;
+        }
+      }
+      emit(
+        LIFECYCLE.sessionEnd,
+        cancelledWhileSettling
+          ? { status: 'cancelled' }
+          : unsettled
+            ? { status: 'failed', error: TEACHING_UNSETTLED }
+            : { status: 'succeeded', note: 'entry history already terminal' },
+      );
       await flushAll();
-      const settled = await store.finishSession(id, WORKER_ID, {
-        status: 'succeeded',
-        resetAttempt: true,
-        expectedAttempt: attempt,
-      });
-      if (settled) await requeueIfUndelivered('early settle');
+      const settled = await store.finishSession(
+        id,
+        WORKER_ID,
+        cancelledWhileSettling
+          ? {
+              status: 'cancelled',
+              resetAttempt: true,
+              expectedAttempt: attempt,
+              ...(cancelRequestedAt !== null
+                ? { consumeCancelRequestedAt: cancelRequestedAt }
+                : {}),
+            }
+          : unsettled
+            ? { status: 'failed', error: TEACHING_UNSETTLED, expectedAttempt: attempt }
+            : { status: 'succeeded', resetAttempt: true, expectedAttempt: attempt },
+      );
+      if (!settled) markLeaseLost();
+      else if (!cancelledWhileSettling) await requeueIfUndelivered('early settle', unsettled);
       return;
     }
 
@@ -1803,7 +1857,7 @@ async function executeSession(
       pending,
       prompt: meta.prompt,
       idleAttach,
-      firstRunSeq: recovery.firstRunSeq,
+      firstRunSeq,
     });
     // Discovery, preload and both readers share the consumed turn's boundary.
     // Queuing a steer must not change what the preceding turn may read.
@@ -2197,20 +2251,22 @@ async function executeSession(
         throw error;
       }
     };
+    const teachingStream = teaching
+      ? (await import('@/lib/server/pbl-v3/runner-tools')).withTeachingRequest(
+          streamFn,
+          teaching.historyWindow,
+          teaching.liveContext,
+          teachingProjection?.prepare,
+        )
+      : null;
     const agent = buildAgent({
       // Pi snapshots the system prompt at run start. Rebuild discovery at the
       // provider boundary too, after a fresh steered user frame is consumed.
       // Teaching runs keep their own context handling and a stable prompt.
-      streamFn: teaching
-        ? (await import('@/lib/server/pbl-v3/runner-tools')).withTeachingTurnBoundary(
-            streamFn,
-            teaching.isTurnComplete,
-            teaching.historyWindow,
-            teaching.liveContext,
-            teachingProjection?.prepare,
-          )
-        : (model, context, options) =>
-            streamFn(model, { ...context, systemPrompt: execution.systemPromptForTurn() }, options),
+      streamFn:
+        teachingStream ??
+        ((model, context, options) =>
+          streamFn(model, { ...context, systemPrompt: execution.systemPromptForTurn() }, options)),
       systemPrompt: execution.systemPromptForTurn(),
       model: requestDriver.piModel,
       tools: execution.tools,
@@ -2220,16 +2276,18 @@ async function executeSession(
       ...(plan.kind === 'start' ? {} : { history: modelMessages }),
       afterToolCall: (toolContext) => {
         toolCalls += 1;
+        // Offered replies are the last thing a tutor does in a turn; the learner answers next.
+        // Pi ends a run only when every result of a batch asks for it, so each call that
+        // succeeded beside cue_user asks as well. A failed call keeps the run going so the
+        // tutor can recover from it.
         if (
           teaching &&
           !toolContext.isError &&
-          ['request_skill_review', 'request_learner_help', 'complete_stage'].includes(
-            toolContext.toolCall.name,
+          toolContext.assistantMessage.content.some(
+            (part) => part.type === 'toolCall' && part.name === 'cue_user',
           )
-        ) {
-          questionEmitted = true;
+        )
           return { terminate: true };
-        }
         if (askUserLatch.shouldTerminate(toolContext.toolCall.name, toolContext.isError)) {
           return { terminate: true };
         }
@@ -2249,7 +2307,6 @@ async function executeSession(
       if (event.type === 'agent_end' && cleanHandoffPending) return;
       emit(event.type, event);
       if (event.type === 'message_end') {
-        teaching?.observeReviewSpeech?.(event.message);
         // A tool call becomes pending as soon as its assistant frame is
         // emitted, so an abort can queue its receipt even while that frame is
         // still waiting on the ordered write chain. A result stops being
@@ -2316,8 +2373,7 @@ async function executeSession(
     // Same-run steering needs a guard because steer() accepts a message before
     // its eventual message_end has reached the durable tree.
     const acceptedMessageSeqs = new Set<number>();
-    const awaitingLearner = () =>
-      questionEmitted || askUserLatch.isCommitted() || !!teaching?.isTurnComplete();
+    const awaitingLearner = () => questionEmitted || askUserLatch.isCommitted();
     // Inject a step-boundary shutdown hook. pi calls `shouldStopAfterTurn` after
     // each complete step (one model call + its tool batch). When the runner is
     // shutting down we return true so the loop exits cleanly at a step boundary
@@ -2336,6 +2392,7 @@ async function executeSession(
           const loopConfig = origCreateLoopConfig(opts);
           loopConfig.shouldStopAfterTurn = (turn?: {
             message?: { content?: Array<{ type?: string }> };
+            toolResults?: Array<{ toolName: string; isError: boolean }>;
           }) => {
             if (!ctx.shuttingDown) return false;
             // A draining runner never steers, but a steer accepted just before
@@ -2354,7 +2411,13 @@ async function executeSession(
             const content = turn?.message?.content;
             const continues =
               Array.isArray(content) && content.some((part) => part?.type === 'toolCall');
-            if (!continues || awaitingLearner()) return false;
+            // An all-successful cue batch already ends a teaching turn. Other tool
+            // results must remain available to the worker resuming the model loop.
+            const cueEndedTurn =
+              teaching &&
+              turn?.toolResults?.some((result) => result.toolName === 'cue_user') &&
+              turn.toolResults.every((result) => !result.isError);
+            if (!continues || awaitingLearner() || cueEndedTurn) return false;
             cleanHandoffPending = true;
             return true;
           };
@@ -2372,7 +2435,7 @@ async function executeSession(
       // A draining runner never steers: a message injected now would start
       // another model turn the shutdown budget must then cut off. Undelivered
       // messages stay for the next claim's requeue instead.
-      if (awaitingLearner() || ctx.shuttingDown) return 0;
+      if (teaching || awaitingLearner() || ctx.shuttingDown) return 0;
       // These reads deliberately avoid a shared transaction: a message added
       // between them is left for the next serialized drain, while the lease
       // snapshot prevents steering after ownership has already changed.
@@ -2442,20 +2505,22 @@ async function executeSession(
     messagePoll.unref?.();
     cleanup.add(() => clearInterval(messagePoll));
 
-    let repairedTeachingStop = false;
-    const repairTeachingStop = async () => {
+    let continuedTeachingTurn = false;
+    const continueTeachingTurn = async () => {
       if (
-        repairedTeachingStop ||
-        !teaching?.needsTurnReceipt() ||
+        continuedTeachingTurn ||
+        !teaching ||
         abort.signal.aborted ||
         terminalLoopError(agent.state.messages, agent.state.errorMessage)
       )
         return false;
+      const instruction = await teaching.continuation(agent.state.messages);
+      if (!instruction || abort.signal.aborted) return false;
       const { prepareTeachingContinuation } = await import('@/lib/server/pbl-v3/runner-tools');
-      if (!prepareTeachingContinuation(agent, teaching.historyWindow)) return false;
-      // This repairs an already-ended, malformed handoff once. It does not
-      // count normal model requests/tools or limit a healthy execution loop.
-      repairedTeachingStop = true;
+      if (!prepareTeachingContinuation(agent, teaching.historyWindow, instruction)) return false;
+      // One extra pass for a reply that came back empty, or for a step whose artifact
+      // was described but not written. It does not limit a healthy tool loop.
+      continuedTeachingTurn = true;
       return true;
     };
     // A run the shutdown reaches before its first model call (still loading
@@ -2572,14 +2637,6 @@ async function executeSession(
             }),
         });
         adoptPreload(repair, false);
-        if (teaching?.observeReviewSpeech) {
-          // A resumed review can still record a question spoken before the worker stopped.
-          // Only the latest learner input owns this closing.
-          const start = agent.state.messages.findLastIndex((message) => message.role === 'user');
-          if (start >= 0)
-            for (const message of agent.state.messages.slice(start))
-              teaching.observeReviewSpeech(message);
-        }
         const filePreload =
           teaching?.preloadMessages(agent.state.messages, {
             api: driver.piModel.api,
@@ -2588,8 +2645,11 @@ async function executeSession(
           }) ?? [];
         if (repair.messages.length > 0 || filePreload.length > 0) {
           await startFirstTurn(() => agent.prompt([...repair.messages, ...filePreload]));
-        } else {
-          if (plan.kind === 'already-complete') await repairTeachingStop();
+        } else if (
+          plan.kind !== 'already-complete' ||
+          lastInterruptedReason === SESSION_INTERRUPT_REASONS.cleanHandoff ||
+          (await continueTeachingTurn())
+        ) {
           await startFirstTurn(() => agent.continue());
         }
       }
@@ -2599,15 +2659,14 @@ async function executeSession(
       // the settle check for the next claim rather than extending this run.
       for (;;) {
         await agent.waitForIdle();
-        if (abort.signal.aborted) break;
-        if (awaitingLearner()) break;
-        if (await repairTeachingStop()) {
+        if (abort.signal.aborted || cleanHandoffPending) break;
+        if (await continueTeachingTurn()) {
           await agent.continue();
           continue;
         }
         // A draining shutdown settles the finished turn as it is; it does not
         // pick up another message (the settle check requeues it).
-        if (ctx.shuttingDown) break;
+        if (ctx.shuttingDown || teaching || awaitingLearner()) break;
         const before = acceptedMessageSeqs.size;
         const delivered = await requestDrain();
         if (abort.signal.aborted) break;
@@ -2660,9 +2719,7 @@ async function executeSession(
 
       const loopError =
         terminalLoopError(agent.state.messages, agent.state.errorMessage) ||
-        (teaching?.needsTurnReceipt()
-          ? 'Teaching turn ended without recording a review question or stage completion. Retry to continue the current review.'
-          : undefined);
+        (teaching && !teaching.replied(agent.state.messages) ? TEACHING_NO_REPLY : undefined);
       let shutdown = abortedForShutdown();
       if (shutdown && !leaseLost && !tripwireViolated) {
         // A cancel already recorded wins over the handoff even if this run
@@ -2686,9 +2743,28 @@ async function executeSession(
       }
 
       cancelRequestedAt ??= await store.getCancelRequestedAt(id);
-      const settledCancelled = cancelled || cancelRequestedAt !== null;
+      let settledCancelled = cancelled || cancelRequestedAt !== null;
+      let unsettled: string | undefined;
+      if (teaching && !settledCancelled && !loopError)
+        try {
+          // The reply is durable. Record what it established before reporting success,
+          // so the learner's next step never depends on a fact that failed to save.
+          await teaching.settle(agent.state.messages);
+        } catch (cause) {
+          // A cancel that lands while the fact is being recorded fences that write:
+          // the turn was cancelled, not left unrecorded.
+          cancelRequestedAt ??= await store.getCancelRequestedAt(id).catch(() => null);
+          settledCancelled = cancelled || cancelRequestedAt !== null;
+          if (!settledCancelled) {
+            // A stopping worker, a lost lease or an incompatible release parks the run; the
+            // next worker finds the reply durable and records the fact.
+            rethrowTeachingHandoff(cause);
+            log.warn(`session ${id}: teaching progress not recorded`, cause);
+            unsettled = TEACHING_UNSETTLED;
+          }
+        }
       if (settledCancelled) abort.abort();
-      const error = !settledCancelled && loopError ? loopError : undefined;
+      const error = !settledCancelled ? (loopError ?? unsettled) : undefined;
       const status = settledCancelled ? 'cancelled' : error ? 'failed' : 'succeeded';
       // Over the context budget is deterministic for this transcript: settle
       // once, without counting an unattended attempt or retrying it.

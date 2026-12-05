@@ -4,6 +4,7 @@ import { Check, ClipboardCheck, LoaderCircle, X } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { cn } from '@/lib/utils';
+import { StageActionButton } from './stage-action-button';
 
 /**
  * The stage's quiz: its questions, what the last submission got right, and the way to submit.
@@ -15,6 +16,7 @@ export function QuizForm({
   quiz,
   canSubmit,
   disabled,
+  replyWaitReason,
   unchanged,
   submitting,
   onAnswer,
@@ -26,6 +28,7 @@ export function QuizForm({
   quiz?: { passed: boolean; score: number; total: number } | null;
   canSubmit: boolean;
   disabled: boolean;
+  replyWaitReason?: string;
   /** The answers are the ones already submitted. */
   unchanged: boolean;
   submitting: boolean;
@@ -59,7 +62,7 @@ export function QuizForm({
                     type="radio"
                     className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
                     name={`${formId}-quiz-${index}`}
-                    disabled={submitting}
+                    disabled={submitting || !canSubmit}
                     checked={selected}
                     onChange={() => onAnswer(index, i)}
                   />
@@ -149,8 +152,7 @@ export function QuizForm({
         </p>
       )}
       {canSubmit && (
-        <button
-          type="button"
+        <StageActionButton
           className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-transparent bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none disabled:cursor-default disabled:border-border disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none motion-reduce:transition-none sm:w-auto sm:justify-self-end"
           disabled={
             disabled ||
@@ -163,6 +165,16 @@ export function QuizForm({
             )
           }
           aria-busy={submitting}
+          reason={replyWaitReason}
+          label={t(
+            submitting
+              ? 'pblV3.submitting'
+              : unchanged
+                ? 'pblV3.submitted'
+                : quiz
+                  ? 'pblV3.resubmit'
+                  : 'pblV3.submitQuiz',
+          )}
           onClick={onSubmit}
         >
           {submitting ? (
@@ -172,16 +184,7 @@ export function QuizForm({
           ) : (
             <ClipboardCheck aria-hidden="true" size={16} />
           )}
-          {t(
-            submitting
-              ? 'pblV3.submitting'
-              : unchanged
-                ? 'pblV3.submitted'
-                : quiz
-                  ? 'pblV3.resubmit'
-                  : 'pblV3.submitQuiz',
-          )}
-        </button>
+        </StageActionButton>
       )}
     </>
   );

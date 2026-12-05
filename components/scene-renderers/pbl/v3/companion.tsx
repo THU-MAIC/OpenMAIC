@@ -1,19 +1,41 @@
 'use client';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowRight, LoaderCircle } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import {
+  ArrowRight,
+  ClipboardList,
+  LoaderCircle,
+  RotateCcw,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { DEFAULT_USER_AVATAR } from '@/components/roundtable/constants';
 import { SuggestedReplies } from '@/components/roundtable/speech-input';
 import { VolumeControl } from '@/components/canvas/volume-control';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
-import { learningProgress } from '@/lib/pbl/v3/presentation';
+import { learningProgress, offersGuidedStart } from '@/lib/pbl/v3/presentation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { PLAYBACK_SPEEDS, useSettingsStore } from '@/lib/store/settings';
 import { cn } from '@/lib/utils';
-import { COMPANION_RIGHT, COMPANION_SIZE, companionHomeBottom } from './companion-placement';
+import {
+  COMPANION_RIGHT,
+  COMPANION_SIZE,
+  companionHomeBottom,
+  companionRestAnchor,
+  placeOpeningLetter,
+  restoreCompactAnchor,
+} from './companion-placement';
+import { placeCompanionTooltip } from './companion-tooltip';
 import { LearnerComposer } from './learner-composer';
+import { StageActionButton } from './stage-action-button';
 
 /** Stage progress drawn as one arc segment per stage around the avatar. */
 function ProgressRing({
@@ -23,6 +45,8 @@ function ProgressRing({
   hovered,
   onHover,
   onOpen,
+  description,
+  steps,
 }: {
   total: number;
   current: number;
@@ -30,9 +54,12 @@ function ProgressRing({
   /** The segment under the pointer: it lifts off the ring while its stage is named. */
   hovered: number | null;
   onHover: (index: number | null) => void;
-  /** The ring is the way into the current task. */
-  onOpen: () => void;
+  /** The legacy companion also uses the ring to open the current task. */
+  onOpen?: () => void;
+  description?: string;
+  steps?: ReturnType<typeof learningProgress>['steps'];
 }) {
+  const reducedMotion = useReducedMotion();
   const r = 34,
     c = 2 * Math.PI * r,
     gap = total > 1 ? 5 : 0,
@@ -40,12 +67,28 @@ function ProgressRing({
   return (
     <svg
       viewBox="0 0 76 76"
-      className="absolute inset-0 -rotate-90 overflow-visible"
-      aria-hidden="true"
+      className={cn('absolute inset-0 -rotate-90 overflow-visible', !onOpen && 'pbl-readonly-ring')}
+      data-testid={!onOpen ? 'pbl-companion-progress' : undefined}
+      role={description ? 'img' : undefined}
+      aria-label={description}
+      aria-hidden={description ? undefined : true}
     >
+      {!onOpen && (
+        <circle
+          cx="38"
+          cy="38"
+          r={r}
+          fill="none"
+          stroke="transparent"
+          strokeWidth="15"
+          pointerEvents="stroke"
+        />
+      )}
       {Array.from({ length: total }, (_, index) => {
         const lifted = hovered === index;
-        const done = index < current;
+        const active = steps?.[index]?.active ?? index === current - 1;
+        const done = steps?.[index]?.complete ?? index < current;
+        const highlighted = active || done || lifted;
         const arc = {
           cx: 38,
           cy: 38,
@@ -56,37 +99,47 @@ function ProgressRing({
         };
         // A segment lifts along its own radius, like a key rising from a keyboard.
         const angle = ((index + 0.5) / total) * 2 * Math.PI;
+        const start = (index / total) * 2 * Math.PI;
+        const end = ((index + 1) / total) * 2 * Math.PI - 0.0001;
+        const point = (at: number) => `${38 + r * Math.cos(at)} ${38 + r * Math.sin(at)}`;
         return (
           <g key={index}>
             <motion.circle
               {...arc}
               strokeLinecap="round"
-              stroke={done || lifted ? color : 'currentColor'}
+              stroke={highlighted ? color : 'currentColor'}
               // On a dark workspace the track is a soft light band, not one more dark ring.
-              className={done || lifted ? undefined : 'text-border dark:text-white/25'}
+              className={highlighted ? undefined : 'text-border dark:text-white/25'}
               initial={false}
               animate={{
                 x: lifted ? Math.cos(angle) * 2.5 : 0,
                 y: lifted ? Math.sin(angle) * 2.5 : 0,
                 strokeWidth: lifted ? 6 : 4,
-                opacity: lifted || index === current - 1 ? 1 : done ? 0.55 : 1,
+                opacity: lifted || active ? 1 : done ? 0.55 : 1,
               }}
-              transition={{ type: 'spring', stiffness: 520, damping: 34, mass: 0.6 }}
+              transition={
+                reducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 520, damping: 34, mass: 0.6 }
+              }
               style={{ filter: lifted ? `drop-shadow(0 1px 3px ${color}66)` : undefined }}
             />
             {/* A wider, unseen band: the drawn arc is too thin to aim at. */}
-            <circle
-              {...arc}
+            <path
+              d={`M ${point(start)} A ${r} ${r} 0 ${end - start > Math.PI ? 1 : 0} 1 ${point(end)}`}
+              fill="none"
               strokeWidth="14"
               stroke="transparent"
               pointerEvents="stroke"
               className="cursor-pointer"
               onMouseEnter={() => onHover(index)}
               onMouseLeave={() => onHover(null)}
+              onPointerDown={(event) => {
+                if (!onOpen && event.pointerType === 'touch') onHover(index);
+              }}
               onClick={(event) => {
-                // The face opens the conversation; the ring opens the task it is tracking.
                 event.stopPropagation();
-                onOpen();
+                onOpen?.();
               }}
             />
           </g>
@@ -99,102 +152,174 @@ function ProgressRing({
 /** The avatar's outer edge lines up with what it carries: both stand this far in. */
 const INSET = 24;
 const PLACE_KEY = 'pbl-companion-place';
+/** The column never grows past this, however wide the workbench is. */
+const COLUMN_WIDTH = 400;
 /** Where the avatar rests: its distance from the right and bottom edges of the workspace. */
 type Placement = { right: number; bottom: number };
+
+/** The nearest edge a placement settles against, so a drag ends on a line rather than mid-air. */
+function snap(at: Placement): Placement {
+  const near = (value: number, edge: number) => (Math.abs(value - edge) <= 18 ? edge : value);
+  return {
+    right: near(at.right, COMPANION_RIGHT),
+    bottom: near(at.bottom, 16),
+  };
+}
 
 /**
  * The avatar can be dragged anywhere in the workspace, up to its edges, and stays where it was
  * put. What surrounds it turns to face the room: the controls orbit on the side toward the
  * middle, and the bubble opens above or below and toward the middle. A drag is not a click.
+ *
+ * The column never grows wider than the room it floats in, so on a narrow workbench it narrows
+ * with the stage instead of hanging off it.
  */
-function usePlacement() {
+function usePlacement(
+  studyId: string,
+  compact = false,
+  initialAnchor?: Placement | null,
+  hasComposer = false,
+) {
+  const key = `${PLACE_KEY}:${studyId}`;
   const [node, setRoot] = useState<HTMLDivElement | null>(null);
-  const [place, setPlace] = useState<Placement | null>(null);
+  const [place, setPlace] = useState<Placement | null>(initialAnchor ?? null);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(PLACE_KEY) ?? 'null');
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Read once, after hydration.
-      if (Number.isFinite(saved?.right) && Number.isFinite(saved?.bottom)) setPlace(saved);
+      if (initialAnchor) return;
+      const saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+      if (compact) {
+        setPlace(
+          restoreCompactAnchor(
+            saved,
+            localStorage.getItem(`pbl-assistant-window:${studyId}`) !== null,
+          ),
+        );
+      } else if (Number.isFinite(saved?.right) && Number.isFinite(saved?.bottom)) setPlace(saved);
     } catch {
       // A placement that cannot be read is simply the home corner.
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Each project reads its own place.
   }, []);
   useEffect(() => {
-    const parent = node?.offsetParent;
+    const parent = node?.offsetParent as HTMLElement | null;
     if (!parent) return;
-    const observer = new ResizeObserver(() =>
-      setArea({ width: parent.clientWidth, height: parent.clientHeight }),
-    );
+    const measure = () => {
+      setArea({ width: parent.clientWidth, height: parent.clientHeight });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(parent);
     return () => observer.disconnect();
   }, [node]);
   // Anywhere in the workspace, up to its edges: the controls open toward the middle.
+  const size = compact && area.width && area.width < 500 ? 56 : COMPANION_SIZE;
+  const margin = compact ? 6 : COMPANION_RIGHT;
   const fit = (at: Placement) => ({
-    right: Math.max(
-      COMPANION_RIGHT,
-      Math.min(at.right, area.width - COMPANION_SIZE - COMPANION_RIGHT),
+    right: Math.max(margin, Math.min(at.right, area.width - size - margin)),
+    bottom: Math.max(
+      compact ? (hasComposer ? 46 : 6) : 16,
+      Math.min(at.bottom, area.height - size - (compact ? 6 : 16)),
     ),
-    bottom: Math.max(16, Math.min(at.bottom, area.height - COMPANION_SIZE - 16)),
   });
-  const at = fit(place ?? { right: COMPANION_RIGHT, bottom: companionHomeBottom(area.height) });
+  const at = fit(
+    place ??
+      (compact
+        ? companionRestAnchor(area.width, hasComposer)
+        : { right: COMPANION_RIGHT, bottom: companionHomeBottom(area.height) }),
+  );
   const onPointerDown = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
+    const target = event.target instanceof Element ? event.target : event.currentTarget;
+    const pointer = event.pointerId;
+    target.setPointerCapture?.(pointer);
+    const parent = node?.offsetParent as HTMLElement | null;
+    const box = parent?.getBoundingClientRect();
+    const scaleX = box?.width ? parent!.clientWidth / box.width : 1;
+    const scaleY = box?.height ? parent!.clientHeight / box.height : 1;
     const start = { x: event.clientX, y: event.clientY, ...at };
     let moved = false;
     const move = (now: PointerEvent) => {
+      if (now.pointerId !== pointer) return;
       const dx = now.clientX - start.x,
         dy = now.clientY - start.y;
       if (!moved && Math.hypot(dx, dy) < 5) return;
       moved = true;
       setDragging(true);
-      setPlace(fit({ right: start.right - dx, bottom: start.bottom - dy }));
+      setPlace(fit({ right: start.right - dx * scaleX, bottom: start.bottom - dy * scaleY }));
     };
-    const up = () => {
+    const up = (end: PointerEvent) => {
+      if (end.pointerId !== pointer) return;
+      window.removeEventListener('pointercancel', up);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       setDragging(false);
       if (!moved) return;
       // The click that ends a drag is not a click on the avatar.
       const swallow = (click: MouseEvent) => click.stopPropagation();
-      window.addEventListener('click', swallow, { capture: true, once: true });
+      if (end.type === 'pointerup')
+        window.addEventListener('click', swallow, { capture: true, once: true });
       setTimeout(() => {
         // A drag released away from the avatar makes no click to swallow.
         window.removeEventListener('click', swallow, { capture: true });
         setPlace((last) => {
+          const settled = compact ? fit(last ?? at) : snap(fit(last ?? at));
           try {
-            localStorage.setItem(PLACE_KEY, JSON.stringify(last));
+            localStorage.setItem(
+              key,
+              JSON.stringify(compact ? { ...settled, version: 3 } : settled),
+            );
           } catch {
             // Without storage the placement lasts for this visit.
           }
-          return last;
+          return settled;
         });
       });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
-  const top = area.height - at.bottom - COMPANION_SIZE;
+  const top = area.height - at.bottom - size;
   // What the avatar carries opens above it, or below when the avatar is high in the workspace.
   const below = area.height > 0 && top < Math.min(360, area.height * 0.45);
-  const left = area.width - at.right - COMPANION_SIZE;
+  const left = area.width - at.right - size;
   // The avatar is in the left half: the room, and so everything it carries, is to its right.
-  const start = area.width > 0 && left + COMPANION_SIZE / 2 < area.width / 2;
+  const start = area.width > 0 && left + size / 2 < area.width / 2;
   return {
     setRoot,
     dragging,
+    atHome: place === null,
     below,
+    nearTop: top < 100,
     start,
     onPointerDown,
-    style: {
-      // The avatar and what it carries share an outer edge.
-      ...(start ? { left: left - INSET } : { right: at.right - INSET }),
-      ...(below ? { top: top - 16 } : { bottom: at.bottom }),
-      maxHeight: area.height
-        ? (below ? area.height - top : area.height - at.bottom) - 16
-        : undefined,
-    } as unknown as CSSProperties,
+    style: (compact
+      ? {
+          right: at.right,
+          bottom: at.bottom,
+          width: size,
+          height: size,
+          '--pbl-face-size': `${size}px`,
+          '--pbl-tools-room': `${Math.max(0, (start ? area.width - left - size : left) - 14)}px`,
+          '--pbl-compose-width': `${Math.min(310, Math.max(size, area.width - (start ? left : at.right) - 8))}px`,
+        }
+      : {
+          // The avatar and what it carries share an outer edge. The column never grows wider than
+          // the stage it floats over, so it cannot hang off the workbench.
+          width: area.width ? Math.min(COLUMN_WIDTH, Math.max(240, area.width - 32)) : undefined,
+          ...(start ? { left: left - INSET } : { right: at.right - INSET }),
+          ...(below ? { top: top - 16 } : { bottom: at.bottom }),
+          '--pbl-face-size': `${size}px`,
+          maxHeight: area.height
+            ? (below ? area.height - top : area.height - at.bottom) - 16
+            : undefined,
+        }) satisfies CSSProperties & {
+      '--pbl-face-size': string;
+      '--pbl-compose-width'?: string;
+      '--pbl-tools-room'?: string;
+    },
   };
 }
 
@@ -241,8 +366,11 @@ export function Companion({
   continueLabel,
   onContinue,
   continuing = false,
+  exitDisabled,
+  replyWaitReason,
   disabled = false,
   canChat,
+  stopDisabled,
   active = false,
   onStop,
   inputId,
@@ -271,8 +399,11 @@ export function Companion({
   continueLabel?: string;
   onContinue?: () => void;
   continuing?: boolean;
+  exitDisabled?: boolean;
+  replyWaitReason?: string;
   disabled?: boolean;
   canChat: boolean;
+  stopDisabled?: boolean;
   /** The role is speaking or at work: the learner can stop it to say something. */
   active?: boolean;
   onStop?: () => void;
@@ -299,7 +430,26 @@ export function Companion({
   const speed = useSettingsStore((state) => state.playbackSpeed);
   const setSpeed = useSettingsStore((state) => state.setPlaybackSpeed);
   const [hoveredStep, setHoveredStep] = useSettledHover();
-  const { setRoot: placeRoot, ...placement } = usePlacement();
+  const [steppedAside, setSteppedAside] = useState(false);
+  const { setRoot: placeRoot, ...placement } = usePlacement(view.id);
+  // A preview owns its own document: no focus event reaches us from inside it. When the learner
+  // starts typing in the preview, this document simply loses focus and the active element is
+  // that preview. What the avatar covers then steps back, and the avatar itself stays where the
+  // learner put it.
+  useEffect(() => {
+    const aside = () => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.tagName === 'IFRAME') setSteppedAside(true);
+    };
+    // Focus coming back to this document means the learner left the preview.
+    const back = () => setSteppedAside(false);
+    window.addEventListener('blur', aside);
+    window.addEventListener('focus', back);
+    return () => {
+      window.removeEventListener('blur', aside);
+      window.removeEventListener('focus', back);
+    };
+  }, []);
   // The input sits under the bubble whenever the learner can speak here. T still puts the
   // cursor in it, never while the learner is typing somewhere else.
   const answering = (canChat || (active && !!onStop)) && !historyOpen && !bubbleAway;
@@ -359,13 +509,15 @@ export function Companion({
       data-side={placement.start ? 'start' : 'end'}
       style={placement.style}
       className={cn(
-        // What the avatar carries hangs from its outer edge and reaches toward the room.
-        'pointer-events-none absolute z-[40] flex w-[400px] max-w-[calc(100%-1rem)] gap-2',
+        // What the avatar carries hangs from its outer edge and reaches toward the room. Its
+        // width gives way to the preview beside it, so the two never cover each other.
+        'pointer-events-none absolute z-[40] flex max-w-[calc(100%-1rem)] gap-2',
         placement.start
           ? 'items-start [&>*:not([data-avatar])]:me-0 [&>*:not([data-avatar])]:ms-6'
           : 'items-end',
         placement.below ? 'flex-col-reverse' : 'flex-col',
       )}
+      data-stepped-aside={steppedAside || undefined}
     >
       {notice && !historyOpen && (
         <div
@@ -392,7 +544,10 @@ export function Companion({
           data-testid="pbl-companion-task"
           // The one thing that gives way when room is short: it takes what is left and scrolls
           // within it, so nothing else is squeezed and the avatar is never pushed out.
-          className="pointer-events-auto me-6 min-h-24 w-full shrink overflow-y-auto rounded-2xl border bg-background p-4 text-sm shadow-xl"
+          className={cn(
+            'pointer-events-auto me-6 min-h-0 w-full shrink overflow-y-auto rounded-xl text-sm shadow-xl',
+            view.state.journey !== 'four-stage' && 'border bg-background p-4',
+          )}
         >
           {task}
         </div>
@@ -432,9 +587,11 @@ export function Companion({
             onTextChange={onTextChange}
             speechActive={speechActive}
             onSpeechActiveChange={onSpeechActiveChange}
-            onSend={() => onSend(text)}
+            onSend={onSend}
+            offerGuidedStart={offersGuidedStart(view)}
             // While the role has the floor the send button stops it, as in the conversation.
             busy={active}
+            stopDisabled={stopDisabled}
             onStop={onStop}
             sending={sending}
             disabled={disabled}
@@ -445,21 +602,26 @@ export function Companion({
           />
         </div>
       )}
-      {continueLabel && onContinue && !historyOpen && !bubbleAway && (
-        <button
-          type="button"
-          data-testid="pbl-companion-continue"
-          className="pbl-stage-action pointer-events-auto me-6 flex h-9 max-w-full shrink-0 items-center gap-2 rounded-full border px-4 text-xs font-semibold shadow-md transition-colors disabled:cursor-not-allowed"
-          data-state={disabled ? 'disabled' : 'ready'}
-          disabled={disabled}
-          aria-busy={continuing}
-          onClick={onContinue}
-        >
-          {continuing && <LoaderCircle size={13} className="shrink-0 animate-spin" />}
-          <span className="truncate">{continueLabel}</span>
-          <ArrowRight size={15} className="shrink-0 rtl:-scale-x-100" aria-hidden="true" />
-        </button>
-      )}
+      {continueLabel &&
+        onContinue &&
+        !historyOpen &&
+        (view.state.journey === 'four-stage' || !bubbleAway) && (
+          <StageActionButton
+            data-testid="pbl-companion-continue"
+            className="pbl-stage-action pbl-companion-advance pointer-events-auto me-6 flex min-h-9 max-w-full shrink-0 items-center gap-2 rounded-full border px-4 py-1 text-xs font-semibold shadow-md transition-colors disabled:cursor-not-allowed"
+            data-state={(exitDisabled ?? disabled) ? 'disabled' : 'ready'}
+            disabled={exitDisabled ?? disabled}
+            label={continueLabel}
+            reason={replyWaitReason}
+            trailingIcon={
+              <ArrowRight size={15} className="shrink-0 rtl:-scale-x-100" aria-hidden="true" />
+            }
+            aria-busy={continuing}
+            onClick={onContinue}
+          >
+            {continuing && <LoaderCircle size={13} className="shrink-0 animate-spin" />}
+          </StageActionButton>
+        )}
       {/* The ring around the avatar already shows progress. Its wording and the two ways to
           answer orbit the avatar, and come out when the learner reaches for it. */}
       <div
@@ -573,6 +735,8 @@ export function Companion({
           aria-pressed={historyOpen}
           title={`${t(`pblV3.personas.${role}`)} · ${t(`pblV3.roles.${role}`)}`}
           onClick={() => {
+            // Reaching the avatar is reaching the role: what stepped back comes back.
+            setSteppedAside(false);
             if (bubbleAway && !historyOpen && onShowBubble) onShowBubble();
             else onToggleHistory();
           }}
@@ -593,6 +757,275 @@ export function Companion({
           </span>
         </button>
       </div>
+    </div>
+  );
+}
+
+export function CompanionFace({
+  view,
+  expanded = false,
+  showLayoutHint = false,
+  onToggle,
+  onPointerDown,
+  children,
+  indicatorRef,
+  statusId,
+}: {
+  view: LearningView;
+  expanded?: boolean;
+  showLayoutHint?: boolean;
+  children?: ReactNode;
+  indicatorRef?: React.Ref<HTMLSpanElement>;
+  statusId?: string;
+  onToggle: () => void;
+  onPointerDown?: React.PointerEventHandler<HTMLButtonElement>;
+}) {
+  const { t } = useI18n();
+  const role = view.role ?? 'mentor';
+  const persona = ROLE_PERSONAS[role];
+  const progress = learningProgress(view);
+  const [hovered, onHover] = useSettledHover();
+  const currentStep = progress.steps[progress.current - 1];
+  const stageTip = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const tip = stageTip.current;
+    const face = tip?.parentElement?.querySelector<HTMLElement>('.pbl-avatar-face');
+    if (tip && face) placeCompanionTooltip(face, tip);
+  }, [hovered]);
+  const toggleLabel = expanded
+    ? t('pblV3.board.collapse')
+    : t('pblV3.assistant.open', { name: t(`pblV3.personas.${role}`) });
+  const ring = (
+    <ProgressRing
+      steps={progress.steps}
+      total={progress.total}
+      current={progress.current}
+      color={persona.color}
+      hovered={hovered}
+      onHover={onHover}
+      description={
+        currentStep
+          ? `${progress.current}/${progress.total} · ${t(`pblV3.journey.steps.${currentStep.label}`)}`
+          : undefined
+      }
+    />
+  );
+  return (
+    <>
+      <button
+        type="button"
+        data-testid="pbl-companion-avatar"
+        aria-label={toggleLabel}
+        aria-describedby={statusId}
+        aria-expanded={expanded}
+        title={
+          hovered === null && !expanded
+            ? showLayoutHint
+              ? t('pblV3.assistant.avatarHint')
+              : toggleLabel
+            : undefined
+        }
+        data-window-drag-avatar={expanded ? '' : undefined}
+        data-ring-hover={hovered !== null || undefined}
+        className="pbl-avatar-face block relative size-[var(--pbl-face-size,76px)] cursor-grab active:cursor-grabbing touch-none select-none rounded-full bg-background shadow-lg focus-visible:ring-2"
+        onPointerDown={onPointerDown}
+        onDragStart={(event) => event.preventDefault()}
+        onClick={onToggle}
+      >
+        <span className="absolute inset-[9px] overflow-hidden rounded-full bg-muted">
+          <AvatarDisplay src={persona.avatar} alt="" />
+        </span>
+        {children}
+      </button>
+      {ring}
+      {indicatorRef && <span ref={indicatorRef} className="pbl-floating-indicator" />}
+      {hovered !== null && progress.steps[hovered] && (
+        <span
+          role="tooltip"
+          ref={stageTip}
+          className="pbl-stage-ring-tip pointer-events-none absolute w-max rounded border bg-background px-2 py-1 text-xs"
+        >
+          {`${hovered + 1}/${progress.total} · `}
+          {t(`pblV3.journey.steps.${progress.steps[hovered].label}`)}
+        </span>
+      )}
+    </>
+  );
+}
+
+function OpeningLetterSlot({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reposition = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    const slot = ref.current;
+    const companion = slot?.parentElement;
+    const area = companion?.closest<HTMLElement>('[data-companion-content]');
+    const face = companion?.querySelector<HTMLElement>('.pbl-avatar-face');
+    const tools = companion?.querySelector<HTMLElement>('.pbl-ribbon-stack');
+    if (!slot || !area || !face) return;
+    const place = () => {
+      // Keep the flight aimed at the same point while the first turn updates the toolbar.
+      if (slot.dataset.side && slot.querySelector("[data-phase='returning']")) return;
+      const frame = area.getBoundingClientRect();
+      if (!frame.width || !frame.height || !area.clientWidth || !area.clientHeight) return;
+      const sx = area.clientWidth / frame.width;
+      const sy = area.clientHeight / frame.height;
+      const local = (element: HTMLElement) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          x: (rect.left - frame.left) * sx,
+          y: (rect.top - frame.top) * sy,
+          width: rect.width * sx,
+          height: rect.height * sy,
+        };
+      };
+      const palette = tools && local(tools);
+      const placed = placeOpeningLetter(
+        { width: area.clientWidth, height: area.clientHeight },
+        local(face),
+        palette?.width && palette.height ? palette : undefined,
+      );
+      slot.dataset.side = placed.side;
+      slot.style.setProperty('--pbl-opening-edge', `${placed.edge}px`);
+      slot.style.setProperty('--pbl-opening-max-height', `${placed.maxHeight}px`);
+      for (const phase of ['sealed', 'open'] as const) {
+        slot.style.setProperty(`--pbl-opening-${phase}-width`, `${placed[phase].width}px`);
+        slot.style.setProperty(`--pbl-opening-${phase}-left`, `${placed[phase].left}px`);
+      }
+    };
+    reposition.current = place;
+    const observer = new ResizeObserver(place);
+    for (const element of [area, face, tools]) if (element) observer.observe(element);
+    return () => {
+      reposition.current = undefined;
+      observer.disconnect();
+    };
+  }, []);
+  // A drag can move both the face and the tool palette without resizing either.
+  useLayoutEffect(() => {
+    reposition.current?.();
+  });
+  return (
+    <div ref={ref} className="pbl-companion-opening">
+      {children}
+    </div>
+  );
+}
+
+/** The face carries live status, available actions and the optional question field. */
+export function CompactCompanion({
+  view,
+  indicator,
+  statusId,
+  taskLabel,
+  recovery,
+  onOpen,
+  onOpenTask,
+  inStageAction,
+  stageAdvance,
+  audio,
+  composer,
+  standaloneOverview,
+  introducing,
+  initialAnchor,
+}: {
+  view: LearningView;
+  indicator: (audio: ReactNode, actions?: ReactNode) => ReactNode;
+  statusId?: string;
+  taskLabel?: string;
+  recovery?: { label: string; run: () => void; disabled: boolean };
+  onOpen: () => void;
+  onOpenTask: () => void;
+  inStageAction?: ReactNode;
+  stageAdvance?: ReactNode;
+  audio: (side: 'left' | 'right') => ReactNode;
+  composer?: ReactNode;
+  standaloneOverview?: ReactNode;
+  introducing: boolean;
+  initialAnchor?: Placement | null;
+}) {
+  const next = !standaloneOverview && stageAdvance;
+  const { setRoot, ...placement } = usePlacement(
+    view.id,
+    true,
+    initialAnchor,
+    !!(composer || next),
+  );
+  const { t } = useI18n();
+  const [touchAudioOpen, setTouchAudioOpen] = useState(false);
+  return (
+    <div
+      ref={setRoot}
+      style={placement.style}
+      data-testid="pbl-companion"
+      className="pbl-compact-companion pointer-events-none absolute z-40"
+      data-companion-home={placement.atHome ? '' : undefined}
+      data-tools-near-top={placement.nearTop || undefined}
+      data-facing={placement.start ? 'right' : 'left'}
+      data-introducing={introducing || undefined}
+      data-dragging={placement.dragging || undefined}
+    >
+      <div className="pbl-face-tools">
+        <CompanionFace
+          view={view}
+          statusId={statusId}
+          showLayoutHint={!!standaloneOverview}
+          onToggle={onOpen}
+          onPointerDown={placement.onPointerDown}
+        />
+        {indicator(
+          <span
+            className="pbl-audio-orbit"
+            data-pbl-tour="companion-audio"
+            data-audio-open={touchAudioOpen || undefined}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setTouchAudioOpen(false);
+            }}
+            role="group"
+            aria-label={t('mobileClassroom.soundSettings')}
+          >
+            <button
+              type="button"
+              className="pbl-touch-audio-toggle"
+              aria-label={t('mobileClassroom.soundSettings')}
+              aria-expanded={touchAudioOpen}
+              onClick={() => setTouchAudioOpen((open) => !open)}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+            </button>
+            {audio(placement.start ? 'right' : 'left')}
+          </span>,
+          (taskLabel || recovery || inStageAction) && (
+            <span className="pbl-compact-actions">
+              {recovery && (
+                <button
+                  type="button"
+                  data-testid="pbl-companion-recovery"
+                  disabled={recovery.disabled}
+                  onClick={recovery.run}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>{recovery.label}</span>
+                </button>
+              )}
+              {taskLabel && (
+                <button type="button" data-testid="pbl-companion-task" onClick={onOpenTask}>
+                  <ClipboardList size={14} aria-hidden="true" />
+                  <span>{taskLabel}</span>
+                </button>
+              )}
+              {inStageAction}
+            </span>
+          ),
+        )}
+      </div>
+      {standaloneOverview && <OpeningLetterSlot>{standaloneOverview}</OpeningLetterSlot>}
+      {(composer || next) && (
+        <div className="pbl-avatar-footer" data-has-next={next ? true : undefined}>
+          {next && <div className="pbl-stage-shortcut">{next}</div>}
+          {composer}
+        </div>
+      )}
     </div>
   );
 }

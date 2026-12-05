@@ -27,6 +27,21 @@
   opacity: 0;
   transition: opacity 200ms var(--ws-ease);
 }
+.ws-tour-leaving[data-keep-backdrop] {
+  opacity: 1;
+  animation: none;
+}
+.ws-tour-exit-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: ws-tour-in 200ms ease-out both;
+}
+.ws-tour-leaving[data-keep-backdrop] :is(.ws-tour-card, .ws-tour-hole) {
+  animation: none;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
 
 /* Another modal dialog is open (the tour sits above the app's dialogs): the
    tour steps aside, unseen and taking no pointer, until it closes. */
@@ -345,6 +360,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ws-tour,
+  .ws-tour-exit-backdrop,
   .ws-tour-card,
   .ws-tour-content,
   .ws-tour-example,
@@ -354,6 +370,7 @@
   }
 
   .ws-tour-hole,
+  .ws-tour-leaving[data-keep-backdrop] :is(.ws-tour-card, .ws-tour-hole),
   .ws-tour-card,
   .ws-tour-progress > span {
     transition: none;

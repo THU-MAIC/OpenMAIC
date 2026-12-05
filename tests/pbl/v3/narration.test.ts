@@ -8,7 +8,10 @@ import {
   narrationSteps,
   pointerAt,
   recoveredReviewSpeech,
+  settledBoardCue,
   spokenText,
+  synthesisText,
+  suggestedReplies,
   toldConversation,
   unspokenReceipt,
 } from '@/lib/pbl/v3/narration';
@@ -48,6 +51,41 @@ const entry = (parts: Part[]): LearningConversationEntry => ({
   status: 'succeeded',
   inputId: 1,
   parts,
+});
+
+it('restores the last completed board after a question or re-entry without revealing a live drawing early', () => {
+  const opening = entry([
+    text('intro', 'Start with the list.'),
+    board('table', ['list']),
+    text('explain', 'There are two possible orders.'),
+  ]);
+  const question: LearningConversationEntry = { id: 'question', speaker: 'user', parts: [] };
+  const followup = { ...entry([board('next', ['example'])]), id: 'followup', inputId: 2 };
+  expect(settledBoardCue([opening], opening.id)).toBeUndefined();
+  const previousBoard = { key: 'r/table', show: true };
+  expect(settledBoardCue([opening, question])).toEqual(previousBoard);
+  expect(settledBoardCue([opening, question, followup], followup.id)).toEqual(previousBoard);
+  expect(settledBoardCue([opening, question, followup])).toEqual({
+    key: 'followup/next',
+    show: true,
+  });
+  expect(settledBoardCue([followup], 'unloaded-attempt')).toBeUndefined();
+});
+
+it('respects a recorded close and keeps quiet about reads, pointers and failed drawings', () => {
+  const close: Part = {
+    kind: 'tool',
+    id: 'close',
+    action: 'board',
+    status: 'succeeded',
+    display: { op: 'close' },
+  };
+  const readBoard: Part = { ...close, id: 'read', display: { op: 'read' } };
+  const failedDraw: Part = { ...close, id: 'error', status: 'failed', display: { op: 'table' } };
+  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toBeUndefined();
+  expect(
+    settledBoardCue([entry([board('example', ['list']), close, readBoard, failedDraw])]),
+  ).toEqual({ key: 'r/close', show: false });
 });
 
 it('tells a reply as the conversation stream lists it', () => {
@@ -506,6 +544,18 @@ it('retains literal brackets on seal and never reopens a link inside a finished 
   }
 });
 
+it('synthesizes code literally, links by label, and diagrams by their accessible text', () => {
+  const markdown = [
+    'Call `format_greeting(names[0], n > 0)` in the **example**, or return to the [current task](#task).',
+    '3. Inspect `a | b`.\n4. Call choose_name.',
+    '```mermaid\nflowchart TD\naccDescr: Two steps.\nA --> B\n```',
+  ].join('\n\n');
+  expect(synthesisText(markdown)).toBe(
+    'Call format_greeting(names[0], n > 0) in the example, or return to the current task.\n\n' +
+      '3. Inspect a | b.\n4. Call choose_name.\n\nTwo steps.',
+  );
+});
+
 it('restores a previously spoken receipt without queuing it when the source page is absent', () => {
   const words = 'Read [the plan](#pbl-file=PLAN.md). Which branch?';
   const source = text('message-1', words, { spokenAt: 5 });
@@ -539,4 +589,166 @@ it('voices the rest of a legacy receipt after the source has played', () => {
   expect(
     unspokenReceipt('Open the shell. Run `echo "A. C"`.', ['Open the shell. Run `echo "A. B"`.']),
   ).toBe('Run `echo "A. C"`.');
+});
+
+// A reply under the host-driven protocol: the tutor's own text and the tools that do real
+// work, with no tool that registers what was said or completes the step.
+const cue = (id: string, options: unknown, status = 'succeeded') =>
+  ({ kind: 'tool', id, action: 'tool', name: 'cue_user', status, args: { options } }) as Part;
+const write = (id: string) =>
+  ({ kind: 'tool', id, action: 'write', name: 'write_file', status: 'succeeded' }) as Part;
+
+it('tells a reply of text and content tools, and adds nothing at its end', () => {
+  const instruction = 'Click Enter discussion.';
+  const afterMention = { label: 'Enter discussion', confirmation: 'This step is complete.' };
+  const reply = entry([
+    { kind: 'thinking', id: 't', text: 'Start from the goal.' } as Part,
+    text('a', 'First, look at what this step does.', { messageId: 4, spokenAt: 40 }),
+    board('b', ['goal']),
+    text('c', 'Then find the corresponding line in the code.', { messageId: 7, spokenAt: 70 }),
+    read('d'),
+    point('e'),
+    // The tutor may name the exit button; saying so completes nothing.
+    text('f', 'This line adds the name to the greeting. When ready, select **Enter discussion**.', {
+      messageId: 13,
+      spokenAt: 130,
+      reviewStop: true,
+    }),
+  ]);
+  const steps = narrationSteps(reply, instruction, afterMention);
+  expect(steps.map((step) => step.kind)).toEqual(['say', 'board', 'say', 'tool', 'point', 'say']);
+  // Thinking keeps its place among the parts and is never told.
+  expect(steps.map((step) => step.part)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(steps.at(-1)).toMatchObject({
+    kind: 'say',
+    id: 'f',
+    text: 'This line adds the name to the greeting. When ready, select Enter discussion.',
+  });
+  expect(pointerAt(steps, 5)).toMatchObject({ id: 'e' });
+  // With no completed step in the reply, the next-step sentence has nowhere to go.
+  expect(narrationSteps(reply)).toEqual(steps);
+  expect(steps.some((step) => step.id.endsWith(':continue'))).toBe(false);
+  expect(acknowledgeSilentCompletion(steps, 'Thanks, noted.')).toBe(steps);
+  // The bubble rests on the reply itself: there is no recorded question to restore.
+  expect(recoveredReviewSpeech(reply)).toBeUndefined();
+});
+
+it('leaves a reply of text and content tools as it is when history is folded', () => {
+  const learner: LearningConversationEntry = {
+    id: 'user-1',
+    speaker: 'user',
+    inputId: 1,
+    parts: [text('1', 'I am ready.')],
+  };
+  const reply = entry([
+    text('a', 'First, the goal.', { messageId: 4 }),
+    board('b', ['goal']),
+    // Saying the same sentence twice in one reply is the tutor's choice, not an echo to fold.
+    text('c', 'First, the goal.', { messageId: 7 }),
+    write('w'),
+    text('d', 'The plan is in PLAN.md.', { messageId: 9, reviewStop: true }),
+  ]);
+  const [, folded] = deduplicateHandoffs([learner, reply]);
+  expect(folded.parts.map((part) => part.id)).toEqual(['a', 'b', 'c', 'w', 'd']);
+  expect(folded.restingHandoff).toBeUndefined();
+  for (const part of folded.parts)
+    if (part.kind === 'tool') {
+      expect(part.recovered).toBe(false);
+      expect(part).not.toHaveProperty('acknowledgeResponse');
+    }
+  expect(
+    narrationSteps(folded, 'Click Enter discussion.').map((step) =>
+      step.kind === 'say' ? step.text : step.kind,
+    ),
+  ).toEqual(['First, the goal.', 'board', 'First, the goal.', 'tool', 'The plan is in PLAN.md.']);
+});
+
+it('shows offered replies as the last tool of the bubble they close', () => {
+  const steps = narrationSteps(
+    entry([
+      text('a', 'There are two ways to build the greeting.'),
+      board('b', ['options']),
+      text('c', 'Which would you try first?'),
+      cue('q', ['Formatted string', 'Concatenation']),
+    ]),
+  );
+  expect(steps.map((step) => step.kind)).toEqual(['say', 'board', 'say', 'tool']);
+  expect(
+    narrationSegments(steps).map((segment) => [
+      segment.say?.id,
+      segment.tools.map((tool) => tool.id),
+    ]),
+  ).toEqual([
+    ['a', ['b']],
+    ['c', ['q']],
+  ]);
+  // Offering replies is not a board change and holds no pointer.
+  expect(boardWrites(steps)).toEqual([{ index: 1, ids: ['options'], clear: false }]);
+  expect(pointerAt(steps, 3)).toBeUndefined();
+});
+
+it('offers the replies a reply ended with only while it is the latest thing said', () => {
+  const options = ['Formatted string', 'Concatenation'];
+  const reply = entry([text('a', 'Which would you try first?'), cue('q', options)]);
+  const learner: LearningConversationEntry = {
+    id: 'user-2',
+    speaker: 'user',
+    parts: [text('u', 'Formatted string')],
+  };
+  expect(suggestedReplies([reply])).toEqual(options);
+  expect(suggestedReplies([])).toEqual([]);
+  // Once the learner has answered, or the tutor has said more, the offer is over.
+  expect(suggestedReplies([reply, learner])).toEqual([]);
+  expect(
+    suggestedReplies([reply, { ...entry([text('b', 'One more thing.')]), id: 'later' }]),
+  ).toEqual([]);
+  // Nothing is offered from a reply that is still being produced or did not finish.
+  for (const status of ['running', 'failed', 'cancelled', 'interrupted'] as const)
+    expect(suggestedReplies([{ ...reply, status }])).toEqual([]);
+});
+
+it('reads offered replies as short labels, at most four, from the last offer that succeeded', () => {
+  const offered = (options: unknown, status?: string) =>
+    suggestedReplies([entry([text('a', 'Which one?'), cue('q', options, status)])]);
+  expect(offered([' Yes ', '', '  ', 'No', 3, null])).toEqual(['Yes', 'No']);
+  expect(offered(['1', '2', '3', '4', '5'])).toEqual(['1', '2', '3', '4']);
+  expect(offered('Yes')).toEqual([]);
+  expect(offered(undefined)).toEqual([]);
+  expect(offered(['Yes', 'No'], 'failed')).toEqual([]);
+  expect(
+    suggestedReplies([
+      entry([cue('first', ['A', 'B']), text('a', 'Or rather:'), cue('second', ['C', 'D'])]),
+    ]),
+  ).toEqual(['C', 'D']);
+  expect(
+    suggestedReplies([
+      entry([
+        cue('first', ['A', 'B']),
+        text('a', 'Or rather:'),
+        cue('second', ['C', 'D'], 'failed'),
+      ]),
+    ]),
+  ).toEqual(['A', 'B']);
+});
+
+it('reads a diagram takeaway as it arrives, without voicing its notation or a partial fence label', () => {
+  const source = [
+    'How a task is saved.',
+    '',
+    '```mermaid',
+    'flowchart TD',
+    'accDescr: The draft becomes a saved task.',
+    'A[Draft] --> B[Saved]',
+    '```',
+    '',
+    'Try it.',
+  ].join('\n');
+  let previous = '';
+  for (let i = 1; i <= source.length; i++) {
+    const next = spokenText(source.slice(0, i), i < source.length);
+    expect(next.startsWith(previous), JSON.stringify([previous, next])).toBe(true);
+    previous = next;
+  }
+  expect(previous).toBe('How a task is saved.\n\nThe draft becomes a saved task.\n\nTry it.');
+  expect(spokenText('````markdown\n```mermaid\nflowchart TD\n```\n````')).toContain('flowchart TD');
 });

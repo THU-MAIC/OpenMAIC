@@ -39,11 +39,13 @@ function reportHandoffFrames(
 
 export function ProjectCompletionDialog({
   root,
+  mentorClosing,
   getReportTarget,
   onDismiss,
   onOpenReport,
 }: {
   root: RefObject<HTMLElement | null>;
+  mentorClosing?: string;
   getReportTarget: () => HTMLButtonElement | null;
   onDismiss: () => void;
   onOpenReport: () => void;
@@ -147,10 +149,19 @@ export function ProjectCompletionDialog({
               <BookOpenCheck size={26} strokeWidth={1.6} aria-hidden="true" />
             </div>
             <Dialog.Title className="text-xl leading-snug font-semibold text-balance">
-              {t('pblV3.completion.title')}
+              {t(mentorClosing ? 'pblV3.reportCopy.completedTitle' : 'pblV3.completion.title')}
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-sm leading-relaxed text-pretty text-muted-foreground">
-              {t('pblV3.completion.description')}
+              {mentorClosing ? (
+                <>
+                  <span className="block font-medium text-foreground">
+                    {t('pblV3.personas.mentor')}
+                  </span>
+                  {mentorClosing}
+                </>
+              ) : (
+                t('pblV3.completion.description')
+              )}
             </Dialog.Description>
           </div>
           <div className="pbl-completion-actions mt-6 shrink-0">

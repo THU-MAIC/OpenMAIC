@@ -179,6 +179,8 @@ export interface TTSSpeaker {
  * TTS Model Configuration for API calls
  */
 export interface TTSModelConfig {
+  /** Recover one timed-out connection when synthesizing a resumable narration segment. */
+  retryConnectTimeout?: boolean;
   providerId: TTSProviderId;
   modelId?: string;
   apiKey?: string;

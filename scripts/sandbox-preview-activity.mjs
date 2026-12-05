@@ -54,10 +54,61 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
   const measure = controlled
     ? {
         query: Function.prototype.call.bind(Document.prototype.querySelector),
+        queryAll: Function.prototype.call.bind(Document.prototype.querySelectorAll),
+        byId: Function.prototype.call.bind(Document.prototype.getElementById),
+        matches: Function.prototype.call.bind(Element.prototype.matches),
+        attribute: Function.prototype.call.bind(Element.prototype.getAttribute),
+        closest: Function.prototype.call.bind(Element.prototype.closest),
+        innerText: Function.prototype.call.bind(
+          Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText')?.get,
+        ),
+        visible:
+          Element.prototype.checkVisibility &&
+          Function.prototype.call.bind(Element.prototype.checkVisibility),
         bounds: Function.prototype.call.bind(Element.prototype.getBoundingClientRect),
         reveal: Function.prototype.call.bind(Element.prototype.scrollIntoView),
       }
     : null;
+  // Only compare captions on controls, labels and headings. Never send their text, the DOM,
+  // or input values to the parent. An ambiguous name cannot identify a teaching target.
+  const byLabel = (app, label) => {
+    const normalize = (text) => (text || '').trim().replace(/\s+/g, ' ');
+    const wanted = normalize(label);
+    if (!wanted) return null;
+    const captions =
+      'button,a[href],label,summary,h1,h2,h3,h4,h5,h6,[role="button"],[role="heading"]';
+    const elements = measure.queryAll(
+      app,
+      `:is(${captions},input,textarea,select,[aria-label]):not(svg,svg *,math,math *)`,
+    );
+    let found = null;
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+      const caption = measure.matches(el, captions) ? normalize(measure.innerText(el)) : '';
+      // A course may prefix a caption with a decorative glyph, e.g. “＋ Add” or “↻ Refresh list”.
+      const matches =
+        caption === wanted ||
+        caption.replace(/^[\p{S}\uFE0F]+ +(?=\p{L})/u, '') === wanted ||
+        ['aria-label', 'placeholder', 'title'].some(
+          (attr) => normalize(measure.attribute(el, attr)) === wanted,
+        );
+      if (!matches || measure.closest(el, '[aria-hidden="true"],[hidden]')) continue;
+      if (
+        measure.visible &&
+        !measure.visible(el, { visibilityProperty: true, opacityProperty: true })
+      )
+        continue;
+      const box = measure.bounds(el);
+      if (!box.width || !box.height) continue;
+      // A label and its input may both have the same accessible name.
+      const id = measure.matches(el, 'label') && measure.attribute(el, 'for');
+      const control = id && measure.byId(app, id);
+      const target = control && measure.bounds(control).width > 0 ? control : el;
+      if (found && found !== target) return null;
+      found = target;
+    }
+    return found;
+  };
   const prevent = Function.prototype.call.bind(Event.prototype.preventDefault);
   const stop = Function.prototype.call.bind(Event.prototype.stopImmediatePropagation);
   let changed = false;
@@ -152,16 +203,18 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
         return;
       }
       if (data?.type === 'openmaic-preview-measure') {
-        if (
-          typeof data.selector !== 'string' ||
-          data.selector.length > 200 ||
-          typeof data.requestId !== 'number'
-        )
-          return;
+        const named =
+          typeof data.label === 'string' && data.label.length > 0 && data.label.length <= 120;
+        const selected =
+          typeof data.selector === 'string' &&
+          data.selector.length > 0 &&
+          data.selector.length <= 200;
+        if (named === selected || typeof data.requestId !== 'number') return;
         let rect = null;
         try {
           const app = message.document(frame);
-          const element = app && measure.query(app, data.selector);
+          const element =
+            app && (named ? byLabel(app, data.label) : measure.query(app, data.selector));
           if (element) {
             if (data.reveal === true)
               measure.reveal(element, { block: 'center', inline: 'nearest' });

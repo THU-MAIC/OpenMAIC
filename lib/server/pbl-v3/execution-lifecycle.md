@@ -8,7 +8,7 @@ heartbeats are not evidence of model-request progress or failure.
 | --- | --- |
 | `queued` | Accepted work awaiting a worker or recovery; protect the environment. |
 | `running` | Model/tool work, including waiting for upstream response; protect the environment. |
-| `succeeded` | This execution ended; normal learner-inactivity/archive rules apply. Stage completion is a separate teaching receipt. |
+| `succeeded` | This execution ended with a reply; normal learner-inactivity/archive rules apply. Leaving a step is a separate learner action. |
 | `failed` | Execution ended unsuccessfully; normal learner-inactivity/archive rules apply. Preserve progress and allow retry. |
 | `cancelled` | Execution ended after explicit cancellation; normal archive rules apply. |
 
@@ -41,11 +41,30 @@ stable prefix readable with `executionFailureCode` from
 
 `LearningView.roleRun.failureCode` exposes only the safe code. The learner sees
 existing timeout/authentication/unavailable feedback and can retry the same real
-input. Retry does not fabricate feedback, readiness, artifact approval, test
-results or stage completion. A queued retry/new message protects the environment
-again. Other failures, such as setup authorization or an incomplete teaching
-receipt, still use `failed`; consumers must not require one of these codes to
+input. Retry does not fabricate learner input, an accepted plan or code version,
+test results or a step transition. A queued retry/new message protects the environment
+again. Other failures, such as setup authorization or the teaching verdicts below,
+still use `failed`; consumers must not require one of these codes to
 recognize every terminal failure.
+
+## Teaching turn verdicts
+
+A teaching run is `succeeded` only when its input has a reply the learner can read
+and the host fact that reply established, if any, has been recorded (`replied` and
+`settle` in `runner-tools.ts`; see
+[Teaching harness](../../pbl/v3/TEACHING-HARNESS.md#a-turn)). Two failures are specific
+to teaching. Neither has a failure code; both appear as
+`LearningView.roleRun.failure: 'incomplete'` and leave the learner's input in place to
+retry.
+
+| `AgentSessionMeta.error` | Meaning |
+| --- | --- |
+| `Teaching turn ended without a reply for the learner. Retry to continue.` | The model stopped without reply text, and the one continuation pass did not produce any. |
+| `Teaching turn ended without recording its progress. Retry to continue.` | The reply is durable, but recording that the tutor opened the step failed. A retry records it; a turn that ended with reply text needs no further model request. |
+
+A run that ends `failed` or `cancelled`, including one ended by the watchdog below,
+does not mark a step opened, and no run ever moves the learner. Files a role saved
+before the run ended stay saved.
 
 A dead worker is handled by the existing durable lease/reclaim/attempt mechanism.
 A local heartbeat proves worker lease ownership, not provider progress. Maintenance
@@ -127,7 +146,7 @@ Once the last progress is at least 15 minutes old, the next successful scan:
    a contradictory duplicate. Explicit retry records a control-only admission
    marker, so reused attempt numbers cannot select an earlier turn's terminal.
    Owner status and any new `session_end` publish atomically through the existing
-   durable notification path; teaching completion still requires its own receipt.
+   durable notification path. The verdict does not mark a step opened.
 3. The old worker observes lease loss, aborts its request/tool scope, drops its
    timers/subscriptions and frees its local concurrency slot even when the
    underlying promise ignores abort. Late results cannot commit or erase a newer
@@ -148,7 +167,8 @@ This covers unclaimed/admission-blocked or over-attempt queues; hung setup/tools
 or settlement despite live worker heartbeats; dead workers without a replacement;
 and repeated crash/reclaim without actual execution feedback. The existing
 attempt verdict may fail repeated crashes earlier; reclaim never extends this
-progress clock. Valid learner-input waits are terminal handoffs, not expired work.
+progress clock. A turn that ended with its reply is terminal and waits for the
+learner; it is not expired work.
 
 The schedule requires a functioning application instance and database. Database
 outages/held transactions can delay a verdict; checks retry after recovery. The

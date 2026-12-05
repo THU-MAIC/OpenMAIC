@@ -92,6 +92,7 @@ class FakeAudio extends EventTarget {
   onerror: ((event?: Event) => void) | null = null;
   play = vi.fn(async () => {
     this.paused = false;
+    this.dispatchEvent(new Event('playing'));
   });
   pause = vi.fn(() => {
     this.paused = true;
@@ -159,6 +160,7 @@ const teacher = {
 let root: Root;
 let hook: ReturnType<typeof useDiscussionTTS>;
 let enabled: boolean;
+let resumableNarration: boolean;
 let agents: AgentConfig[];
 const stateChange = vi.fn();
 const requests: Array<{
@@ -168,7 +170,12 @@ const requests: Array<{
 }> = [];
 
 function Probe() {
-  const result = useDiscussionTTS({ enabled, agents, onAudioStateChange: stateChange });
+  const result = useDiscussionTTS({
+    enabled,
+    agents,
+    onAudioStateChange: stateChange,
+    resumableNarration,
+  });
   useEffect(() => {
     hook = result;
   });
@@ -195,6 +202,7 @@ async function rejectVoice(index: number) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resumableNarration = false;
   clearUnavailableVoiceBindingsForTests();
   resetDiscussionAudioElementForTests();
   mocks.voiceOptions.mockResolvedValue(undefined);
@@ -230,6 +238,210 @@ afterEach(() => {
   act(() => root.unmount());
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('resumable teaching narration', () => {
+  const sentences = ['A', 'B', 'C'].map((letter) => letter.repeat(105) + '!');
+  const ids = () => requests.map((r) => r.body.audioId);
+  beforeEach(() => {
+    resumableNarration = true;
+    act(() => root.render(createElement(Probe)));
+  });
+
+  it('holds one playhead through all chunks and retries a failed prefetch from the middle', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await act(async () =>
+      hook.handleSegmentSealed('message', 'long', sentences.join(''), 'teacher'),
+    );
+    await seal('after');
+    await respond(0);
+    expect(ids()).toEqual(['long:chunk-1', 'long:chunk-2']);
+    expect(requests.every(({ body }) => body.resumableNarration === true)).toBe(true);
+    await act(async () => requests[1].response.resolve(new Response(null, { status: 500 })));
+    expect(hook.failedNarration).toBeNull(); // The first audio is still speaking.
+    expect(hook.retryingNarration).toBeNull();
+    await act(async () => FakeAudio.instances[0].end());
+    expect(hook.failedNarration).toEqual({
+      messageId: 'message',
+      partId: 'long',
+      agentId: 'teacher',
+      chunkIndex: 1,
+      chunkCount: 3,
+    });
+    expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 0 });
+    expect(hook.shouldHold('message', 'long').holding).toBe(true);
+    expect(hook.shouldHold('message', 'unrelated').holding).toBe(false);
+    act(() => hook.pause());
+    await act(async () => hook.resume());
+    expect(requests).toHaveLength(2); // Ordinary Resume keeps the failed head.
+    await act(async () => {
+      hook.retryNarration();
+      hook.retryNarration();
+    });
+    expect(hook.failedNarration).toBeNull();
+    expect(hook.retryingNarration).toMatchObject({ partId: 'long', chunkIndex: 1 });
+    expect(ids()).toEqual(['long:chunk-1', 'long:chunk-2', 'long:chunk-2']);
+    await respond(2);
+    expect(hook.retryingNarration).toBeNull(); // Actual playback of the retried chunk started.
+    await respond(3);
+    await act(async () => FakeAudio.instances[0].end());
+    expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 0 });
+    await respond(4);
+    await act(async () => FakeAudio.instances[0].end());
+    expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 1 });
+    await act(async () => FakeAudio.instances[0].end());
+    expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 2 });
+    expect(requests.map((r) => r.body.text)).toEqual([
+      sentences[0],
+      sentences[1],
+      sentences[1],
+      sentences[2],
+      'Sentence after.',
+    ]);
+  });
+
+  it('ends the retry indication on a repeat failure or when the turn is stopped mid-retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await seal('A');
+    const fail = (index: number) =>
+      act(async () => requests[index].response.resolve(new Response(null, { status: 500 })));
+    await fail(0);
+    await act(async () => hook.retryNarration());
+    expect(hook.retryingNarration?.partId).toBe('A');
+    await fail(1);
+    expect(hook.retryingNarration).toBeNull();
+    expect(hook.failedNarration?.partId).toBe('A');
+    await act(async () => hook.retryNarration());
+    act(() => hook.cleanup());
+    await fail(2);
+    expect(hook.retryingNarration).toBeNull();
+    expect(hook.failedNarration).toBeNull();
+  });
+
+  it('replays a refused play on the same prepared element and regenerates an undecodable chunk', async () => {
+    await seal('A');
+    act(() => hook.pause());
+    await respond(0);
+    const audio = FakeAudio.instances[0];
+    audio.play.mockRejectedValueOnce(new Error('NotAllowedError'));
+    await act(async () => hook.resume());
+    expect(hook.failedNarration?.partId).toBe('A');
+    expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 0 });
+    const src = audio.src;
+    await act(async () => hook.retryNarration());
+    expect(audio.src).toBe(src);
+    expect(requests).toHaveLength(1);
+    await act(async () => audio.dispatchEvent(new Event('error')));
+    expect(hook.failedNarration?.chunkIndex).toBe(0);
+    act(() => hook.pause());
+    await act(async () => hook.retryNarration());
+    expect(requests).toHaveLength(1);
+    await act(async () => hook.resume());
+    await respond(1);
+    await act(async () => audio.end());
+    expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 1 });
+  });
+
+  it('requests fresh bytes if the browser rejects the audio format before playing', async () => {
+    await seal('A');
+    act(() => hook.pause());
+    await respond(0);
+    FakeAudio.instances[0].play.mockRejectedValueOnce(
+      new DOMException('Bad audio', 'NotSupportedError'),
+    );
+    await act(async () => hook.resume());
+    expect(hook.failedNarration?.partId).toBe('A');
+    await act(async () => hook.retryNarration());
+    expect(ids()).toEqual(['A', 'A']);
+    await respond(1);
+    await act(async () => FakeAudio.instances[0].end());
+    expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 1 });
+  });
+
+  it.each(['mute', 'stop'])(
+    'clears a failed head on %s without replaying it in a later turn',
+    async (action) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await seal('A');
+      await act(async () => requests[0].response.resolve(new Response(null, { status: 504 })));
+      expect(hook.failedNarration?.partId).toBe('A');
+      if (action === 'stop') act(() => hook.cleanup());
+      else {
+        mocks.settings.ttsMuted = true;
+        enabled = false;
+        act(() => root.render(createElement(Probe)));
+        mocks.settings.ttsMuted = false;
+        enabled = true;
+        act(() => root.render(createElement(Probe)));
+      }
+      expect(hook.failedNarration).toBeNull();
+      expect(hook.shouldHold().holding).toBe(false);
+      await act(async () => hook.retryNarration());
+      await seal('new');
+      expect(ids()).toEqual(['A', 'new']);
+    },
+  );
+
+  it('releases a failed teaching chunk at zero volume and starts only new speech when raised', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await seal('failed');
+    await act(async () => requests[0].response.resolve(new Response(null, { status: 500 })));
+    expect(hook.failedNarration?.partId).toBe('failed');
+
+    mocks.settings.ttsVolume = 0;
+    act(() => root.render(createElement(Probe)));
+    expect(hook.failedNarration).toBeNull();
+    expect(hook.shouldHold().holding).toBe(false);
+    await act(async () => hook.retryNarration());
+    await seal('silent');
+    expect(ids()).toEqual(['failed']);
+
+    mocks.settings.ttsVolume = 0.1;
+    act(() => root.render(createElement(Probe)));
+    await seal('new');
+    expect(ids()).toEqual(['failed', 'new']);
+  });
+
+  it('keeps ordinary discussion audio playing at slider volume zero', async () => {
+    resumableNarration = false;
+    mocks.settings.ttsVolume = 0;
+    act(() => root.render(createElement(Probe)));
+    await seal('ordinary');
+    await respond(0);
+    expect(FakeAudio.instances[0].play).toHaveBeenCalledOnce();
+    expect(FakeAudio.instances[0].volume).toBe(0);
+    expect(hook.shouldHold().holding).toBe(true);
+  });
+
+  it('ignores late generation and callbacks after cancelling a retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await seal('A');
+    await act(async () => requests[0].response.resolve(new Response(null, { status: 500 })));
+    await act(async () => hook.retryNarration());
+    act(() => hook.cleanup());
+    await seal('new');
+    await respond(1);
+    expect(FakeAudio.instances).toHaveLength(0);
+    expect(hook.failedNarration).toBeNull();
+    await respond(2);
+    expect(FakeAudio.instances[0].play).toHaveBeenCalledOnce();
+  });
+
+  it('holds an interrupted browser utterance until an explicit retry', async () => {
+    agents = [
+      { ...teacher, voiceConfig: { providerId: 'browser-native-tts', voiceId: 'browser-voice' } },
+    ];
+    act(() => root.render(createElement(Probe)));
+    await seal('A');
+    await act(async () => mocks.browserOptions.onError?.('stalled'));
+    expect(hook.failedNarration?.partId).toBe('A');
+    await act(async () => mocks.browserOptions.onEnd?.());
+    expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 0 });
+    await act(async () => hook.retryNarration());
+    expect(mocks.speak).toHaveBeenCalledTimes(2);
+    await act(async () => mocks.browserOptions.onEnd?.());
+    expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 1 });
+  });
 });
 
 describe('PBL tutor voices', () => {
@@ -654,6 +866,7 @@ describe('discussion TTS synthesis lookahead', () => {
     act(() => hook.pause());
     await respond(0);
     expect(FakeAudio.instances[0].play).not.toHaveBeenCalled();
+    expect(stateChange).not.toHaveBeenCalledWith('teacher', 'playing');
     expect(requests).toHaveLength(1);
 
     await act(async () => {
@@ -661,6 +874,7 @@ describe('discussion TTS synthesis lookahead', () => {
       hook.resume();
     });
     expect(FakeAudio.instances[0].play).toHaveBeenCalledOnce();
+    expect(stateChange).toHaveBeenLastCalledWith('teacher', 'playing');
     expect(requests).toHaveLength(2);
     act(() => hook.pause());
     await respond(1);
@@ -693,6 +907,31 @@ describe('discussion TTS synthesis lookahead', () => {
     expect(audio.paused).toBe(true);
     expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 0 });
     expect(FakeAudio.instances).toHaveLength(1);
+  });
+
+  it('shows speech only during media playback and retains the line across an interrupted play request', async () => {
+    await seal('A');
+    act(() => hook.pause());
+    await respond(0);
+    const audio = FakeAudio.instances[0];
+    const pending = deferred<void>();
+    audio.play.mockImplementationOnce(() => {
+      audio.paused = false;
+      return pending.promise;
+    });
+    act(() => hook.resume());
+    expect(stateChange).not.toHaveBeenCalledWith('teacher', 'playing');
+    act(() => hook.pause());
+    await act(async () => hook.resume());
+    expect(stateChange).toHaveBeenLastCalledWith('teacher', 'playing');
+    await act(async () => pending.reject(new DOMException('Paused', 'AbortError')));
+    expect(hook.shouldHold()).toEqual({ holding: true, segmentDone: 0 });
+    audio.dispatchEvent(new Event('waiting'));
+    expect(stateChange).toHaveBeenLastCalledWith('teacher', 'generating');
+    audio.dispatchEvent(new Event('playing'));
+    expect(stateChange).toHaveBeenLastCalledWith('teacher', 'playing');
+    await act(async () => audio.end());
+    expect(stateChange).toHaveBeenLastCalledWith('teacher', 'idle');
   });
 
   it('ignores a play() rejection from a line that no longer owns the element', async () => {
@@ -948,6 +1187,9 @@ describe('discussion TTS synthesis lookahead', () => {
     expect(mocks.speak).not.toHaveBeenCalled();
     await act(async () => FakeAudio.instances[0].end());
     expect(mocks.speak).toHaveBeenCalledWith('Sentence B.', 'browser-voice');
+    expect(stateChange).toHaveBeenLastCalledWith('browser-teacher', 'generating');
+    act(() => mocks.browserOptions.onStart?.());
+    expect(stateChange).toHaveBeenLastCalledWith('browser-teacher', 'playing');
     expect(requests.map((r) => r.body.audioId)).toEqual(['A', 'C']);
     act(() => hook.pause());
     expect(mocks.pause).toHaveBeenCalledOnce();

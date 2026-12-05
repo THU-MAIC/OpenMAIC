@@ -64,6 +64,8 @@ import {
 
 /** Outbound address policy for one provider request. */
 export type AudioProviderFetchPolicy = Partial<SsrfValidationPolicy> & {
+  /** Reconnect once before the first response to a replayable speech request. */
+  retryConnectTimeout?: boolean;
   /**
    * When `true`, a redirect answer is a hard failure instead of a followed hop.
    *
@@ -224,13 +226,34 @@ export async function audioProviderFetch(
   // both the direct `redirect: 'error'` request and the per-hop loop hand the
   // init to undici's fetch, whose serializer is the one that must recognize it.
   const normalizedInit = normalizeProviderBodyForUndici(init);
+  // Only a confirmed connect timeout precedes sending any of the request. A
+  // socket/body failure or a later redirect may follow an accepted synthesis.
+  let mayReconnect = policy.retryConnectTimeout && typeof normalizedInit?.body === 'string';
+  const transport: RedirectValidationFetch = mayReconnect
+    ? async (url, options) => {
+        const firstHop = mayReconnect;
+        mayReconnect = false;
+        try {
+          return await undiciTransport(url, options);
+        } catch (error) {
+          if (
+            !firstHop ||
+            !(error instanceof TypeError) ||
+            (error.cause as NodeJS.ErrnoException | undefined)?.code !== 'UND_ERR_CONNECT_TIMEOUT'
+          )
+            throw error;
+          options?.signal?.throwIfAborted();
+          return undiciTransport(url, options);
+        }
+      }
+    : undiciTransport;
   try {
     // Redirect-free mode: the caller owns the exact URL and its allowlist, so a
     // 3xx must stay a hard failure. Issue the request directly with the pinned
     // dispatcher and the caller's `redirect: 'error'`; never hand it to the
     // per-hop loop, which would follow the redirect.
     if (policy.rejectRedirects) {
-      return await undiciTransport(input, {
+      return await transport(input, {
         ...(normalizedInit ?? {}),
         redirect: 'error',
         dispatcher,
@@ -238,7 +261,7 @@ export async function audioProviderFetch(
     }
     const hopAllowLocalNetworks = policy.redirectAllowLocalNetworks ?? allowLocalNetworks;
     return await fetchWithRedirectValidation(input, normalizedInit, {
-      fetchImpl: undiciTransport,
+      fetchImpl: transport,
       dispatcher,
       allowLocalNetworks,
       ...(hopAllowLocalNetworks !== allowLocalNetworks

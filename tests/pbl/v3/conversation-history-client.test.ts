@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { LearningView } from '@/lib/pbl/v3/types';
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock('@/components/scene-renderers/pbl/v3/conversation-scroll', () => ({
+  ConversationViewport: ({ children }: { children: ReactNode }) => children,
+}));
 const mocks = vi.hoisted(() => ({ container: null as HTMLElement | null }));
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: ({
@@ -38,8 +42,76 @@ vi.mock('@/components/ui/dialog', () => ({
     createElement('p', null, children as never),
 }));
 import { ConversationHistory } from '@/components/scene-renderers/pbl/v3/conversation-history';
+import { LearningConversation } from '@/components/scene-renderers/pbl/v3/conversation';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.unstubAllGlobals());
+
+it('resolves saved plan labels by milestone in both the live transcript and its history', async () => {
+  const entry = (
+    milestoneId: string,
+    milestoneIndex: number,
+    stageIndex: number,
+    step = 'plan',
+  ) => ({
+    id: `${milestoneId}-${stageIndex}-${step}`,
+    speaker: 'planner' as const,
+    parts: [],
+    boundary: {
+      milestoneId,
+      milestoneTitle: milestoneId,
+      milestoneIndex,
+      stageIndex,
+      total: 4,
+      step,
+    },
+  });
+  const entries = [
+    entry('new', 0, 1),
+    entry('old', 1, 2),
+    entry('unknown', 0, 1),
+    entry('new', 0, 2),
+    entry('new', 0, 1, 'teaching'),
+  ];
+  const view = {
+    id: 'study',
+    state: { position: { milestoneIndex: 0, stageIndex: 1 } },
+    actions: [],
+    conversation: entries,
+    conversationHistory: [{ sessionId: 'planner', through: 5, role: 'planner' }],
+    milestones: [
+      {
+        id: 'new',
+        title: 'New',
+        stages: ['learnAndDecide', 'planImplementation', 'implementAndTest', 'recapAndQuiz'],
+      },
+      {
+        id: 'old',
+        title: 'Old',
+        stages: ['teaching', 'dialogue', 'plan', 'code', 'tests', 'quiz', 'recap'],
+      },
+    ],
+  } as unknown as LearningView;
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ through: 5, nextBefore: null, conversation: entries }),
+  );
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const steps = () =>
+    Array.from(container.querySelectorAll('[role=separator]'), (el) =>
+      el.textContent?.split('pblV3.journey.steps.').at(-1),
+    );
+  const expected = ['planImplementation', 'plan', 'plan', 'plan', 'teaching'];
+  try {
+    await act(async () =>
+      root.render(createElement(LearningConversation, { view, actionsDisabled: false, sent: 0 })),
+    );
+    expect(steps()).toEqual(expected);
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+    expect(steps()).toEqual([...expected, ...expected]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 it('loads only on demand, freezes the cursor across SSE changes and preserves earlier pages on errors', async () => {
   const requests: { url: URL; signal: AbortSignal; resolve: (response: Response) => void }[] = [];

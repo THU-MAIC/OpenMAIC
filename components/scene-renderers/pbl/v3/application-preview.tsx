@@ -2,7 +2,15 @@
 import { useEffect, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { LaserOverlay } from '@/components/slide-renderer/Editor/LaserOverlay';
 import type { PreviewPointer } from '@/lib/pbl/v3/conversation';
-import { AppWindow, ChevronRight, ExternalLink, Info, LoaderCircle, RefreshCw } from 'lucide-react';
+import {
+  AppWindow,
+  ChevronRight,
+  ExternalLink,
+  Info,
+  LoaderCircle,
+  RefreshCw,
+  TriangleAlert,
+} from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { ApplicationPreviewController } from './use-application-preview';
@@ -37,14 +45,20 @@ export function ApplicationPreviewToggle({ preview }: { preview: ApplicationPrev
   );
 }
 
+type PreparationRecovery = { message?: string; disabled: boolean; retry: () => void };
+
 export function ApplicationPreview({
   application,
   preview,
+  onFrameSettled,
+  preparationRecovery,
   inputPaused = false,
   pointer,
 }: {
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
+  onFrameSettled?: (ready: boolean) => void;
+  preparationRecovery?: PreparationRecovery;
   inputPaused?: boolean;
   /** An element of the running application the role points at while speaking. */
   pointer?: PreviewPointer | null;
@@ -54,6 +68,8 @@ export function ApplicationPreview({
       key={preview.documentScope}
       application={application}
       preview={preview}
+      onFrameSettled={onFrameSettled}
+      preparationRecovery={preparationRecovery}
       inputPaused={inputPaused}
       pointer={pointer ?? null}
     />
@@ -63,11 +79,15 @@ export function ApplicationPreview({
 function ApplicationPreviewContent({
   application,
   preview,
+  onFrameSettled,
+  preparationRecovery,
   inputPaused,
   pointer,
 }: {
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
+  onFrameSettled?: (ready: boolean) => void;
+  preparationRecovery?: PreparationRecovery;
   inputPaused: boolean;
   pointer: PreviewPointer | null;
 }) {
@@ -75,6 +95,7 @@ function ApplicationPreviewContent({
   const { pending, observation, expired, disabled } = preview;
   const standalone = preview.standaloneFrontend;
   const mounted = !!preview.document;
+  const recovery = !mounted ? preparationRecovery : undefined;
   const frame = useRef<HTMLIFrameElement | null>(null);
   const candidate = useRef<HTMLIFrameElement | null>(null);
   const panel = useRef<HTMLElement | null>(null);
@@ -89,6 +110,9 @@ function ApplicationPreviewContent({
   );
   const readinessError =
     readinessFailure?.url === url && readinessFailure?.version === preview.frameVersion;
+  useLayoutEffect(() => {
+    if (currentReady || readinessError) onFrameSettled?.(currentReady);
+  }, [currentReady, readinessError, onFrameSettled]);
   const documentError = preview.error || (readinessError ? t('pblV3.application.unavailable') : '');
   const error = documentError || (standalone && !currentReady ? preview.applicationError : '');
   const recoverApplication = standalone && currentReady && !expired && !!preview.applicationError;
@@ -114,6 +138,7 @@ function ApplicationPreviewContent({
     currentReady;
   const paused = standalone && currentReady && observation?.state === 'running' && preview.updating;
   const updating =
+    !recovery &&
     !expired &&
     !error &&
     (standalone
@@ -272,14 +297,20 @@ function ApplicationPreviewContent({
   // measures it; this page never reaches into the application's document.
   const [spot, setSpot] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const selector = pointer?.selector;
+  const label = pointer?.label;
   useEffect(() => {
-    if (!selector || !available) return;
+    if ((!selector && !label) || !available) return;
     let requestId = 0;
     const ask = (reveal: boolean) => {
       const element = frame.current;
       if (!element || new URL(element.src).pathname !== '/__openmaic_preview') return;
       element.contentWindow?.postMessage(
-        { type: 'openmaic-preview-measure', selector, requestId: ++requestId, reveal },
+        {
+          type: 'openmaic-preview-measure',
+          ...(label ? { label } : { selector }),
+          requestId: ++requestId,
+          reveal,
+        },
         new URL(element.src).origin,
       );
     };
@@ -317,7 +348,24 @@ function ApplicationPreviewContent({
       window.removeEventListener('message', receive);
       setSpot(null);
     };
-  }, [selector, available, displayed]);
+  }, [selector, label, available, displayed]);
+  const recoveryNotice = recovery && (
+    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center">
+      <TriangleAlert size={20} className="shrink-0 text-amber-600" aria-hidden="true" />
+      <p className="text-sm font-medium">{t('pblV3.statusDetails.environmentUnavailable')}</p>
+      {recovery.message && (
+        <p className="max-w-prose text-sm text-muted-foreground">{recovery.message}</p>
+      )}
+      <button
+        type="button"
+        className="rounded border px-3 py-2 text-sm hover:bg-muted disabled:opacity-40"
+        disabled={recovery.disabled}
+        onClick={recovery.retry}
+      >
+        {t('pblV3.prepare')}
+      </button>
+    </div>
+  );
   const status = !available && !updating && (!standalone || !currentReady || expired) && (
     <div
       role="status"
@@ -378,8 +426,12 @@ function ApplicationPreviewContent({
       inert={!preview.open}
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
       data-testid="pbl-application-panel"
+      data-companion-pane="application"
     >
-      <header className="pbl-pane-header relative flex shrink-0 items-center gap-2 border-b px-3 text-xs">
+      <header
+        data-companion-toolbar
+        className="pbl-pane-header relative flex shrink-0 items-center gap-2 border-b px-3 text-xs"
+      >
         <AppWindow size={15} className="shrink-0" />
         <h3 className="min-w-0 flex-1 truncate font-semibold">{application.title}</h3>
         <DismissibleDetails>
@@ -392,7 +444,22 @@ function ApplicationPreviewContent({
           </summary>
           <div className="absolute left-3 right-3 top-full z-30 space-y-2 rounded border bg-popover p-3 text-popover-foreground shadow-lg">
             <p className="whitespace-pre-line">{application.description}</p>
-            <p className="text-muted-foreground">{t('pblV3.application.notice')}</p>
+            {!!application.choices?.length && (
+              <dl className="flex items-baseline gap-2" data-testid="pbl-application-choices">
+                <dt className="shrink-0 text-muted-foreground">
+                  {t('pblV3.application.yourChoice')}
+                </dt>
+                <dd className="min-w-0 flex-1">
+                  <ul className="space-y-1 break-words font-medium">
+                    {application.choices.map((choice) => (
+                      <li key={choice.id} title={choice.label}>
+                        {choice.choice}
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
+              </dl>
+            )}
             {preview.applicationError && <p>{preview.applicationError}</p>}
             {standalone && observation?.output && (
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap">{observation.output}</pre>
@@ -444,19 +511,6 @@ function ApplicationPreviewContent({
           <ChevronRight size={15} />
         </button>
       </header>
-      {!!application.choices?.length && (
-        <div
-          className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 border-b bg-primary/5 px-3 py-2 text-xs"
-          data-testid="pbl-application-choices"
-        >
-          {application.choices.map((choice) => (
-            <p key={choice.id} title={choice.label}>
-              <span className="text-muted-foreground">{t('pblV3.application.yourChoice')}：</span>{' '}
-              <span className="font-medium">{choice.choice}</span>
-            </p>
-          ))}
-        </div>
-      )}
       {observation?.sourceChanged && (
         <p role="status" className="px-3 py-2 text-xs text-amber-600">
           {t('pblV3.application.changed')}
@@ -552,7 +606,7 @@ function ApplicationPreviewContent({
             )}
           </div>
         )}
-        {status}
+        {recoveryNotice || status}
       </div>
     </section>
   );

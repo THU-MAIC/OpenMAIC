@@ -5,15 +5,13 @@ import { BrowserRuntimeStore } from '@openmaic/storage';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import { studyWhiteboard, studyExplainBoard } from '@/lib/server/pbl-v3/whiteboard';
-import {
-  pblWhiteboardEnabled,
-  pblExplanationSkill,
-  pblWhiteboardLayout,
-} from '@/lib/server/pbl-v3/whiteboard-config';
+import { pblWhiteboardEnabled, pblWhiteboardLayout } from '@/lib/server/pbl-v3/whiteboard-config';
+import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { renderTeachingPrompt, teachingLiveSuffix } from '@/lib/server/pbl-v3/teaching-prompt';
 import { stageSkill } from '@/lib/server/pbl-v3/skills';
+import { productHelpRules } from '@/lib/server/pbl-v3/product-context';
 import type { Study } from '@/lib/server/pbl-v3/store';
 import { stageStep } from '@/lib/pbl/v3/presentation';
 import * as fold from '@/lib/whiteboard/runtime/fold';
@@ -400,7 +398,7 @@ it('tail includes code line IDs and complete table cells, edit and delete return
   });
 });
 
-it('preserves disabled prompt bytes and appends the stable skill only when enabled; board stays at tail', () => {
+it('adds only the explanation Skill and layout to the platform layer when enabled; board stays at tail', () => {
   const definition = installedProject({ id: 'greeting-python', version: '1.0.0' }).definition;
   const state = startOrchestration(definition).state;
   const milestone = definition.milestones[0],
@@ -411,19 +409,34 @@ it('preserves disabled prompt bytes and appends the stable skill only when enabl
     stage,
     role: 'mentor' as const,
     stageKey: 'intro:0',
-    packaged: false,
     skill: { ...stageSkill(stage), documents: [] },
     collected: state.collected[milestone.id]!,
   };
+  // The two parts the whiteboard adds, as they sit between the parts around them.
+  const board = [baseSkill('pbl-explanation'), pblWhiteboardLayout]
+    .map((part) => `\n\n${part}`)
+    .join('');
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', undefined);
   const baseline = renderTeachingPrompt(input);
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'false');
   expect(renderTeachingPrompt(input)).toEqual(baseline);
+  // Disabled, neither the prompt nor the run's initial context mentions the board.
+  expect(baseline.systemPrompt).not.toContain(baseSkill('pbl-explanation'));
+  expect(baseline.systemPrompt).not.toContain(pblWhiteboardLayout);
+  expect(baseline.systemPrompt + baseline.initialContext).not.toMatch(/wb_|point_at_|cue_user/);
+  expect(baseline.initialContext).not.toMatch(/whiteboard/i);
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
   const enabled = renderTeachingPrompt(input);
-  expect(enabled.systemPrompt).toBe(
-    [baseline.systemPrompt, pblExplanationSkill(), pblWhiteboardLayout].join('\n'),
-  );
+  // Enabled, the prompt is the disabled one with those two parts and nothing else.
+  expect(enabled.systemPrompt.split(board)).toHaveLength(2);
+  expect(enabled.systemPrompt.replace(board, () => '')).toBe(baseline.systemPrompt);
+  // They belong to the platform layer: after its other rules, before the course's role prompt
+  // and the Skill of the step.
+  const at = (part: string) => enabled.systemPrompt.indexOf(part);
+  expect(at(baseSkill('pbl-tutor'))).toBe(0);
+  expect(at(board)).toBeGreaterThan(at(productHelpRules.trim()));
+  expect(at(board)).toBeLessThan(at(definition.agents.mentor.systemPrompt.split('{{seed}}')[0]));
+  expect(at(board)).toBeLessThan(at(baseSkill('pbl-teach')));
   expect(enabled.initialContext).toBe(baseline.initialContext);
   expect(enabled.systemPrompt).not.toContain('at the bottom of the Learning Assistant pane');
   expect(enabled.systemPrompt).toContain('beside the tutor avatar');

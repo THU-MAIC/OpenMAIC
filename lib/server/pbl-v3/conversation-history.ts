@@ -128,7 +128,7 @@ export async function readConversationHistory(
        (CASE WHEN current_reply OR (bytes<=$4 AND total<=$4) THEN data ELSE jsonb_build_object(
          'pblContentOmitted',true,'toolName',left(data->>'toolName',100),
          'toolCallId',left(data->>'toolCallId',200),'isError',data->'isError',
-         'status',data->'status','pblOpening',data->'pblOpening') END)
+         'status',data->'status','pblOpening',data->'pblOpening','pblRepairEvaluationId',data->'pblRepairEvaluationId') END)
        || jsonb_build_object('pblMessageId',CASE WHEN assistant THEN message_id ELSE NULL END,
          'pblInputId',input_id,
          'pblHistoryBefore',seq=(SELECT min(seq) FROM sized)

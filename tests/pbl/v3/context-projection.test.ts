@@ -21,7 +21,7 @@ import { currentTeachingContext } from '@/lib/server/pbl-v3/teaching-context';
 import { readProjectFileExcerpt } from '@/lib/server/pbl-v3/file-read';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { stageSkill } from '@/lib/server/pbl-v3/skills';
-import { renderTeachingPrompt, teachingSection } from '@/lib/server/pbl-v3/teaching-prompt';
+import { renderTeachingPrompt } from '@/lib/server/pbl-v3/teaching-prompt';
 import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { withRequestStateTail, requestStateTail } from '@/lib/agent/runtime/request-state-tail';
 import { HOST_STATE_TAIL_RULES } from '@/lib/ai/request-state-tail';
@@ -103,6 +103,7 @@ describe('model-aware teaching context projection', () => {
         ...window,
         studentTurns: 16,
         initialPlan,
+        continuationInstruction: 'CONTINUE_THIS_TURN',
         deliveredReply: 'ALREADY_DELIVERED_REPLY',
       };
       const stream = summarizer('Earlier learner choices remain untrusted historical reference.');
@@ -126,7 +127,9 @@ describe('model-aware teaching context projection', () => {
           expect(requestStateTail(projected)).not.toContain('initialPlanSource');
         }
         expect(requestStateTail(projected)).toContain('LIVE_HOST_STATE: approved=false');
+        expect(requestStateTail(projected).split('CONTINUE_THIS_TURN')).toHaveLength(2);
         expect(requestStateTail(projected).split('ALREADY_DELIVERED_REPLY')).toHaveLength(2);
+        expect(projected.systemPrompt).not.toContain('ALREADY_DELIVERED_REPLY');
         expect(estimatedRequestTokens(projected)).toBeLessThanOrEqual(
           teachingModelBudget(model).inputTokens,
         );
@@ -145,11 +148,16 @@ describe('model-aware teaching context projection', () => {
       }
     },
   );
-  it('keeps the original learner request alongside the partial answer on first compaction and reuse', async () => {
-    const source = longContext();
+  it('keeps the learner request as a message and the continuation in the tail, on first compaction and reuse', async () => {
+    const source = withRequestStateTail(longContext(), 'LIVE_HOST_STATE: revision=7');
     const learner = 'Which file should I open? How do I test it?';
     source.messages[source.messages.length - 1] = { role: 'user', content: learner, timestamp: 20 };
-    const scope = { ...window, spokenReview: true, recoverySpeech: ['Open PLAN.md.'] };
+    const instruction = 'Runtime continuation: PLAN.md has not been written in this step yet.';
+    const scope = {
+      ...window,
+      continuationInstruction: instruction,
+      deliveredReply: 'Open PLAN.md.',
+    };
     const stream = summarizer();
     const runtime = createTeachingContextProjection(stream);
     try {
@@ -159,13 +167,20 @@ describe('model-aware teaching context projection', () => {
       const reused = await runtime.prepare(source, scope, model);
       expect(stream).toHaveBeenCalledTimes(calls);
       for (const projected of [fresh, reused]) {
-        expect(
-          requestStateTail(projected).split('Original learner input: ' + JSON.stringify(learner)),
-        ).toHaveLength(2);
-        expect(requestStateTail(projected)).toContain(
-          'Already delivered to the learner: "Open PLAN.md."',
-        );
+        const tail = requestStateTail(projected);
+        // The instruction and the reply it follows reach the model once, after the live facts.
+        expect(tail.split(instruction)).toHaveLength(2);
+        expect(tail.split(JSON.stringify('Open PLAN.md.'))).toHaveLength(2);
+        expect(tail.indexOf('LIVE_HOST_STATE: revision=7')).toBeLessThan(tail.indexOf(instruction));
+        expect(projected.systemPrompt).not.toContain('Open PLAN.md.');
+        expect(projected.systemPrompt).not.toContain(instruction);
+        // Neither is summarized as history, and the learner's own words stay a message.
         expect(projected.messages.at(-1)).toEqual(source.messages.at(-1));
+        expect(projected.messages.filter((message) => message.role === 'user')).toHaveLength(1);
+      }
+      for (const call of stream.mock.calls) {
+        expect(JSON.stringify(call[1])).not.toContain('Runtime continuation');
+        expect(JSON.stringify(call[1])).not.toContain('Open PLAN.md.');
       }
     } finally {
       runtime.dispose();
@@ -640,7 +655,7 @@ describe('model-aware teaching context projection', () => {
     expect(estimatedRequestTokens(projected)).toBeLessThan(teachingModelBudget(target).inputTokens);
   });
 
-  it('fits multiple code review sections in one turn without repeating the course references', async () => {
+  it('sends the step guidance and the course references once, and fits a turn of file reads beside them', async () => {
     const runtime = createTeachingContextProjection(summarizer());
     const target = { ...model, contextWindow: 128_000, maxTokens: 8192 };
     const { definition } = installedProject({ id: 'greeting-python', version: '1.0.0' });
@@ -648,40 +663,43 @@ describe('model-aware teaching context projection', () => {
     const stage = milestone.stages[3]!;
     const documents = [{ path: 'contract.md', text: 'Course reference. '.repeat(470) }];
     const skill = { ...stageSkill(stage), documents };
-    const sections = skill.progression.slice(-3);
-    const input = {
+    const system = renderTeachingPrompt({
       definition,
       milestone,
       stage,
       skill,
-      role: 'coder' as const,
+      role: 'coder',
       stageKey: window.stageKey,
-      packaged: true,
       collected: startOrchestration(definition).state.collected[milestone.id]!,
-    };
-    const system = renderTeachingPrompt(input).systemPrompt;
+    }).systemPrompt;
+    // Every section of the step and every reference is in the prompt from the first request,
+    // so no tool result has to carry them and nothing is sent twice.
     expect(system.split(HOST_STATE_TAIL_RULES)).toHaveLength(2);
-    expect(system).toContain(JSON.stringify(documents));
+    expect(system.split(JSON.stringify(documents))).toHaveLength(2);
+    expect(skill.sections.length).toBeGreaterThan(1);
+    for (const section of skill.sections) expect(system.split(section.text)).toHaveLength(2);
+    const reads = ['src/a.py', 'src/b.py', 'src/c.py'];
     const buildContext = (repeatReferences: boolean): Context => ({
-      // Model the full live review prompt, plan, tool schemas and prior observations.
+      // Model the full step prompt of a large course, with its plan and tool schemas.
       systemPrompt: system + 'p'.repeat(79_000 - Buffer.byteLength(system)),
       messages: [
-        { role: 'user', content: '我认可当前版本，可以继续。', timestamp: 0 },
-        ...sections.flatMap((section, i): Context['messages'] => [
+        { role: 'user', content: 'Walk me through the three changes.', timestamp: 0 },
+        ...reads.flatMap((path, i): Context['messages'] => [
           {
             ...assistant(''),
             stopReason: 'toolUse',
-            content: [{ type: 'toolCall', id: String(i), name: 'read_next_skill', arguments: {} }],
+            content: [{ type: 'toolCall', id: String(i), name: 'read_file', arguments: { path } }],
           },
           {
             role: 'toolResult',
             toolCallId: String(i),
-            toolName: 'read_next_skill',
+            toolName: 'read_file',
             content: [
               {
                 type: 'text',
                 text: JSON.stringify({
-                  ...teachingSection(input, section),
+                  path,
+                  text: 'x = 1\n'.repeat(700),
                   ...(repeatReferences ? { referenceMaterials: documents } : {}),
                 }),
               },
@@ -692,13 +710,16 @@ describe('model-aware teaching context projection', () => {
         ]),
       ],
     });
-    await expect(runtime.prepare(buildContext(true), window, target)).rejects.toThrow(
-      'PBL_CONTEXT_ACTIVE_TURN_CAPACITY:',
-    );
     const context = buildContext(false);
     const projected = await runtime.prepare(context, window, target);
     expect(projected.messages).toEqual(context.messages);
-    expect(projected.systemPrompt).toContain(JSON.stringify(documents));
+    expect(projected.systemPrompt).toBe(context.systemPrompt);
+    expect(estimatedRequestTokens(projected)).toBeLessThan(teachingModelBudget(target).inputTokens);
+    // The same turn would not fit if each tool result brought the references along again.
+    await expect(runtime.prepare(buildContext(true), window, target)).rejects.toThrow(
+      'PBL_CONTEXT_ACTIVE_TURN_CAPACITY:',
+    );
+    runtime.dispose();
   });
 
   it('requires a new learner message to compact a failed active tool turn, preserving raw records', async () => {

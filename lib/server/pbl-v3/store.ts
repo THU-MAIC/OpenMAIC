@@ -15,7 +15,7 @@ import type { PblSessionState } from '@/lib/pbl/v3/domain/orchestration/types';
 import type { AgentRole } from '@/lib/pbl/v3/domain/project/project-schema';
 import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import type { PBLV3Reference } from '@openmaic/dsl';
-import type { InstalledProject } from './catalog';
+import { installedProject, type InstalledProject } from './catalog';
 import { resolveStudyProject } from './project-resolver';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
@@ -83,8 +83,6 @@ export interface RoleBinding extends Record<string, unknown> {
   stage_key: string;
   feedback_seq: number;
   turn_started_at: Date;
-  guided: import('./guided-review').GuidedSkillState | null;
-  completion: { stageKey: string; feedbackSeq: number; userMessageSeq: number } | null;
 }
 
 const admitted = new WeakMap<Pool, number>();
@@ -110,6 +108,35 @@ export class LearningStore {
     const row = result.rows[0];
     if (row.project_reference?.assetId)
       row.project = await resolveStudyProject(ownerId, row.stage_id, row.project_reference, row.id);
+    // Studies created before per-step openings may contain explicit model approvals.
+    // On resume, carry only the witnessed current step into the new gate.
+    const collected = row.state.collected[row.state.position.milestoneId ?? ''];
+    if (
+      row.state.status !== 'completed' &&
+      !row.state.journey &&
+      collected &&
+      collected.openedStages === undefined &&
+      (collected.teachingCompleted ||
+        collected.recapCompleted ||
+        collected.planReviewCompleted ||
+        collected.codeReviewCompleted)
+    ) {
+      const source =
+        row.project ?? installedProject({ id: row.project_id, version: row.project_version });
+      const milestone = source.definition.milestones[row.state.position.milestoneIndex];
+      const stage = milestone?.stages[row.state.position.stageIndex];
+      const approved =
+        stage?.kind === 'mentor_say'
+          ? stage.agent === 'discussion'
+            ? collected.teachingCompleted
+            : collected.recapCompleted
+          : stage?.kind === 'produce' &&
+            (stage.writes === 'plan'
+              ? collected.plan && collected.planReviewCompleted
+              : collected.code && collected.codeReviewCompleted);
+      if (milestone?.stages.length === 7 && approved)
+        collected.openedStages = [row.state.position.stageIndex];
+    }
     return row;
   }
   async findForScene(ownerId: string, stageId: string, sceneId: string): Promise<Study | null> {
@@ -148,10 +175,10 @@ export class LearningStore {
             AND e.actor='learner' AND e.kind IN ('file-edit','workspace-run'))
           OR EXISTS (SELECT 1 FROM pbl_v3_events e WHERE e.study_id=s.id
             AND e.event->>'type' NOT IN
-              ('session.started','milestone.entered','stage.entered','agent.activated','state.persisted'))
+              ('session.started','milestone.entered','stage.entered','stage.opened','agent.activated','state.persisted'))
           OR EXISTS (SELECT 1 FROM pbl_v3_roles r JOIN agent_session_events e ON e.session_id=r.session_id
             WHERE r.study_id=s.id AND e.type='user_message'
-              AND e.data->>'pblOpening' IS DISTINCT FROM 'true')
+              AND e.data->>'pblOpening' IS DISTINCT FROM 'true' AND e.data->>'pblRepairEvaluationId' IS NULL)
         )
       ) AS seen`,
       [ownerId],
@@ -616,8 +643,13 @@ export class LearningStore {
   }
 
   /** Interactive work waits briefly for maintenance; no connection is held between attempts. */
-  async waitForExclusive<T>(id: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    const deadline = Date.now() + 5_000;
+  async waitForExclusive<T>(
+    id: string,
+    fn: () => Promise<T>,
+    signal?: AbortSignal,
+    waitMs = 5_000,
+  ): Promise<T> {
+    const deadline = Date.now() + waitMs;
     for (;;) {
       signal?.throwIfAborted();
       let entered = false;

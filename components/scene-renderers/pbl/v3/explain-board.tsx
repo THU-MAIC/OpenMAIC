@@ -8,17 +8,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCanvasStore } from '@/lib/store/canvas';
 import type { LearningView } from '@/lib/pbl/v3/types';
 
-/**
- * The stage's whiteboard: the classroom's own whiteboard window over the work area. Boards
- * the role has since wiped, and those of earlier steps, stay one page turn away.
- */
-export function ExplainBoard({
-  board,
-  hidden,
-  clears = 0,
-  kept,
-  onClose,
-}: {
+type BoardProps = {
   board: NonNullable<LearningView['explainBoard']>;
   /** Elements the role has written but not yet reached in what it is saying. */
   hidden?: ReadonlySet<string>;
@@ -27,7 +17,39 @@ export function ExplainBoard({
   /** Elements already taken off the board that the telling has not reached: still on it. */
   kept?: ReadonlySet<string>;
   onClose: () => void;
-}) {
+};
+
+type BoardElements = ReadonlyMap<string, Whiteboard['elements'][number]>;
+
+/** Observe the stage's projections even while the window is closed. A live reply can draw
+ * and remove an element on the server before the learner has finished hearing its introduction. */
+export function ExplainBoard({
+  open,
+  playing,
+  ...props
+}: BoardProps & { open: boolean; playing: boolean }) {
+  const live = props.board.whiteboard?.elements ?? [];
+  const [known, setKnown] = useState<BoardElements>(() => new Map());
+  if (
+    live.some((element) => known.get(element.id) !== element) ||
+    (!playing && known.size !== live.length)
+  ) {
+    const next = new Map(playing ? known : undefined);
+    for (const element of live) next.set(element.id, element);
+    setKnown(next);
+  }
+  return open ? <ExplainBoardWindow {...props} known={known} /> : null;
+}
+
+/** Boards the role has since wiped, and those of earlier steps, stay one page turn away. */
+function ExplainBoardWindow({
+  board,
+  hidden,
+  clears = 0,
+  kept,
+  known,
+  onClose,
+}: BoardProps & { known: BoardElements }) {
   const { t } = useI18n();
   const pages = board.pages ?? [];
   // A page is pinned only against the board version it was opened from: when the role
@@ -62,14 +84,6 @@ export function ExplainBoard({
     };
   }, [swept]);
   const shown = swept ?? before(clears);
-  // The board as the stream last had each element, so one that was taken off can stay in
-  // view until the telling gets to its removal.
-  const [known, setKnown] = useState<ReadonlyMap<string, Whiteboard['elements'][number]>>(
-    new Map(),
-  );
-  const live = board.whiteboard?.elements;
-  if (live?.some((element) => known.get(element.id) !== element))
-    setKnown(new Map([...known, ...live.map((element) => [element.id, element] as const)]));
   const restored =
     kept?.size && shown
       ? [...kept].flatMap((id) => {

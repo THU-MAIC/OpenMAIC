@@ -388,7 +388,7 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await expect(page.getByTestId('pbl-workspace-frame')).toHaveAttribute('data-expanded', 'true');
   await expect(page.getByRole('button', { name: 'Learning report', exact: true })).toHaveCount(0);
   await expect(page.getByText('1/7', { exact: true }).first()).toBeVisible();
-  const startLearning = page.getByRole('button', { name: 'Start learning', exact: true });
+  const startLearning = page.getByRole('button', { name: 'Start project learning', exact: true });
   await expect(startLearning).toBeEnabled();
   expect(calls.filter((c) => c.type === 'begin')).toHaveLength(0);
   await startLearning.click();
@@ -538,12 +538,15 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await expect(page.getByRole('button', { name: /^Continue(?: to|$)/ })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/pbl-v3-workspace.png', fullPage: true });
   view.roleRun = { status: 'failed', failure: 'authentication', canRetry: true };
-  const learningAlert = page.getByTestId('pbl-v3-workspace').getByRole('alert');
+  const learningAlert = page
+    .getByTestId('pbl-v3-workspace')
+    .getByRole('alert')
+    .filter({ hasText: 'could not authenticate' });
   await page.getByRole('button', { name: 'Refresh progress' }).click();
-  await expect(learningAlert).toContainText('could not authenticate');
+  await expect(learningAlert).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /^(?:Start Project|Continue Project)$/ }).click();
-  await expect(learningAlert).toContainText('could not authenticate');
+  await expect(learningAlert).toBeVisible();
   await page.screenshot({ path: 'test-results/pbl-v3-failure.png', fullPage: true });
   await page.getByRole('button', { name: 'Retry response' }).click();
   await expect(learningAlert).toHaveCount(0);
@@ -556,11 +559,12 @@ test('installed sample opens in the normal classroom and preserves progress afte
   const beforeRecovery = calls.filter((c) => c.type === 'prepare').length;
   // Observe expiry without trusted input: passive refreshes must not allocate compute.
   await page.getByRole('button', { name: 'Refresh progress' }).dispatchEvent('click');
-  await expect(page.getByTestId('pbl-environment-setup')).toContainText('environment is inactive');
-  await expect(page.getByTestId('pbl-environment-setup')).toContainText(
-    'Click in the workbench to restore automatically',
-  );
-  await expect(page.getByTestId('pbl-editor-readonly')).toContainText('read-only');
+  const restoreFiles = page.getByRole('button', { name: 'Restore project files', exact: true });
+  const inactiveDescription =
+    /environment is inactive.*Click in the workbench to restore automatically/;
+  await expect(restoreFiles).toBeEnabled();
+  await expect(restoreFiles).toHaveAccessibleDescription(inactiveDescription);
+  await expect(page.getByTestId('pbl-editor-readonly')).toHaveAttribute('title', /read-only/i);
   expect(calls.filter((c) => c.type === 'prepare')).toHaveLength(beforeRecovery);
   // Classroom navigation is only reachable outside the shared fullscreen overlay.
   if (
@@ -585,8 +589,10 @@ test('installed sample opens in the normal classroom and preserves progress afte
   expect(calls.filter((c) => c.type === 'prepare')).toHaveLength(beforeRecovery);
   // Exercise trusted input beyond the activity wake-up coalescing interval.
   await page.waitForTimeout(1100);
-  await page.getByRole('button', { name: 'Restore project files', exact: true }).click();
-  await expect(page.getByTestId('pbl-environment-setup')).toContainText('could not be prepared');
+  await restoreFiles.click();
+  await expect(
+    page.getByRole('button', { name: 'Retry project setup', exact: true }),
+  ).toHaveAccessibleDescription(/read-only.*draft and progress are kept/);
   const blocked = page.getByTestId('pbl-input-blocked');
   await expect(blocked).toContainText('retry above; your draft is kept.');
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
@@ -616,22 +622,25 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await expect(page.getByLabel('Your message')).toHaveValue(
     'Continue after restoring my environment.',
   );
-  await page.getByLabel('Environment details', { exact: true }).click();
-  await expect(page.getByText('The workspace was restored', { exact: false })).toBeVisible();
-  await page.getByLabel('Environment details', { exact: true }).click();
+  await page.getByLabel('Workbench status', { exact: true }).click();
+  await expect(
+    page
+      .getByTestId('pbl-workspace-status')
+      .locator('details[open]')
+      .getByText('The workspace was restored', { exact: false }),
+  ).toBeVisible();
+  await page.getByLabel('Workbench status', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   const beforeContentRestore = calls.filter((c) => c.type === 'prepare').length;
   view.environment = { state: 'destroyed', ready: false };
   await page.getByRole('button', { name: 'Refresh progress' }).dispatchEvent('click');
-  await expect(page.getByTestId('pbl-environment-setup')).toContainText('environment is inactive');
-  await expect(page.getByTestId('pbl-environment-setup')).toContainText(
-    'Click in the workbench to restore automatically',
-  );
-  await expect(page.getByTestId('pbl-editor-readonly')).toContainText('read-only');
+  await expect(restoreFiles).toBeEnabled();
+  await expect(restoreFiles).toHaveAccessibleDescription(inactiveDescription);
+  await expect(page.getByTestId('pbl-editor-readonly')).toHaveAttribute('title', /read-only/i);
   await page.waitForTimeout(1100);
   // Trusted input in the PBL content still restores automatically, without changing the draft.
   await page.getByLabel('Your message').press('ArrowLeft');
-  await expect(page.getByTestId('pbl-environment-setup')).toHaveCount(0);
+  await expect(restoreFiles).toHaveCount(0);
   expect(calls.filter((c) => c.type === 'prepare')).toHaveLength(beforeContentRestore + 1);
   // A late read from PLAN.md must not populate or become savable as greeting.py.
   view.actions = ['chat', 'edit'];
@@ -742,7 +751,10 @@ test('installed sample opens in the normal classroom and preserves progress afte
   view.actions = [];
   view.revision++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
-  await expect(page.getByTestId('pbl-editor-readonly')).toContainText('Tests are running');
+  await expect(page.getByTestId('pbl-editor-readonly')).toHaveAttribute(
+    'title',
+    /Tests are running/,
+  );
   await page.locator('.monaco-editor .view-lines .view-line').first().click();
   await page.keyboard.type('blocked');
   await expect(page.locator('.monaco-editor .view-lines')).toHaveText(
@@ -761,7 +773,10 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await expect(page.locator('.monaco-editor-overlaymessage')).toContainText(
     'The assistant is working',
   );
-  await expect(page.getByTestId('pbl-editor-readonly')).toContainText('The assistant is working');
+  await expect(page.getByTestId('pbl-editor-readonly')).toHaveAttribute(
+    'title',
+    /The assistant is working/,
+  );
   await expect(page.locator('.monaco-editor .view-lines')).toHaveText(
     'print("Saved code after retry")',
   );
@@ -916,9 +931,12 @@ test('installed sample opens in the normal classroom and preserves progress afte
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await expect(page.locator('.monaco-editor .view-lines')).toHaveText('Unsaved learner work');
   await expect(page.locator('.monaco-editor textarea').first()).not.toBeEditable();
-  await expect(page.getByRole('alert').filter({ hasText: 'recovered file differs' })).toBeVisible();
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'The file changed. Your draft is still here.' }),
+  ).toBeVisible();
+  await page.getByLabel('Draft conflict', { exact: true }).click();
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Copy retained draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Copy draft', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toBe('Unsaved learner work');
@@ -939,30 +957,28 @@ test('installed sample opens in the normal classroom and preserves progress afte
   unavailableAutosave = true;
   const restoredEditor = page.locator('.monaco-editor textarea').first();
   await expect(restoredEditor).toBeEditable();
-  // Focus Monaco through the visible editor after model reload, as a learner
-  // does, before sending its select-all shortcut to the hidden input.
-  await page.locator('.monaco-editor .view-lines .view-line').first().click();
+  // Select the recovered line through Monaco itself before replacing it. A focused
+  // hidden input alone does not establish which model range is selected.
+  await page.locator('.monaco-editor .view-lines .view-line').first().click({ clickCount: 3 });
   await expect(restoredEditor).toBeFocused();
-  await restoredEditor.press('ControlOrMeta+A');
-  await page.keyboard.insertText('print("Draft after idle")');
+  await expect(page.locator('.monaco-editor .selected-text').first()).toBeVisible();
+  const idleDraft = 'print("Draft after idle")';
+  await page.keyboard.insertText(idleDraft);
   await expect(retrySave).toBeVisible();
-  await expect(page.getByTestId('pbl-environment-setup')).toContainText('environment is inactive');
-  await expect(page.getByTestId('pbl-environment-setup')).toContainText(
-    'Click in the workbench to restore automatically',
-  );
-  await expect(page.getByTestId('pbl-editor-readonly')).toContainText('read-only');
+  await expect(restoreFiles).toBeEnabled();
+  await expect(restoreFiles).toHaveAccessibleDescription(inactiveDescription);
+  await expect(page.getByTestId('pbl-editor-readonly')).toHaveAttribute('title', /read-only/i);
   const unavailableRequest = saveAttempts.at(-1)!;
+  expect(unavailableRequest.text).toBe(idleDraft);
   const beforeDraftRestore = calls.filter((c) => c.type === 'prepare').length;
-  await page.getByRole('button', { name: 'Restore project files', exact: true }).click();
+  await restoreFiles.click();
   await expect(saved).toBeVisible();
   await expect(page.locator('.monaco-editor textarea').first()).toBeEditable();
-  await expect(page.locator('.monaco-editor .view-lines')).toHaveText('print("Draft after idle")');
+  await expect(page.locator('.monaco-editor .view-lines')).toHaveText(idleDraft);
   expect(saveAttempts.at(-1)!.id).not.toBe(unavailableRequest.id);
   expect(saveAttempts.at(-1)!.expectedHash).toBe(unavailableRequest.expectedHash);
   expect(calls.filter((c) => c.type === 'prepare')).toHaveLength(beforeDraftRestore + 1);
-  await expect(page.getByRole('button', { name: 'Copy retained draft', exact: true })).toHaveCount(
-    0,
-  );
+  await expect(page.getByLabel('Draft conflict', { exact: true })).toHaveCount(0);
   await page.getByLabel('Project-relative file path').fill('src/moved.py');
   await page.getByRole('button', { name: 'Rename / move file' }).click();
   await expect(page.getByRole('tab', { name: 'moved.py', exact: true })).toHaveAttribute(
