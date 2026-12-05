@@ -12,6 +12,7 @@ import i18next, { type i18n as I18n } from 'i18next';
 import enUS from '@/lib/i18n/locales/en-US.json';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import frFR from '@/lib/i18n/locales/fr-FR.json';
+import { formatBytes } from '@/lib/generation-run-client/api';
 
 const i18nState = vi.hoisted(() => ({ locale: 'en-US' as 'en-US' | 'zh-CN' | 'fr-FR' }));
 let i18n: I18n;
@@ -81,6 +82,19 @@ function render(registryId: string, overrides: Partial<GenerationToolbarProps> =
 }
 
 describe('the course-material dropzone hint', () => {
+  it.each(['en-US', 'zh-CN', 'fr-FR'] as const)(
+    'shows the configured count with the unchanged total in %s',
+    (locale) => {
+      i18nState.locale = locale;
+      const markup = render('unpdf', { maxMaterialCount: 12 });
+      expect(markup).toContain(
+        i18n.getFixedT(locale)('upload.courseMaterialBundleLimit', {
+          count: 12,
+          size: formatBytes(150 * 1024 * 1024, locale),
+        }),
+      );
+    },
+  );
   it.each([
     [512 * 1024, '512 kB'],
     [1024 * 1024, '1 MB'],
