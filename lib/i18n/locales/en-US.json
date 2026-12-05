@@ -2423,6 +2423,10 @@
           "label": "No text extracted",
           "description": "No usable text was extracted this time. Check the content or try another file."
         },
+        "pptx_no_text": {
+          "label": "No text found in the PPTX",
+          "description": "This presentation has no editable text or speaker notes. For image-only slides, configure a document service that supports PPTX OCR."
+        },
         "processing_interrupted": {
           "label": "Parsing did not finish",
           "description": "Parsing could not be completed. You can try again later."

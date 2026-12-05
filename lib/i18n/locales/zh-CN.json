@@ -2423,6 +2423,10 @@
           "label": "未提取到文字",
           "description": "这次解析未获得可用文字，请检查资料内容，或尝试其他文件。"
         },
+        "pptx_no_text": {
+          "label": "PPTX 中没有可提取的文字",
+          "description": "此演示文稿没有可编辑的文字或演讲者备注。如果幻灯片只有图片，请配置支持 PPTX 文字识别（OCR）的文档解析服务。"
+        },
         "processing_interrupted": {
           "label": "解析未完成",
           "description": "本次解析未能完成，可以稍后重试。"
