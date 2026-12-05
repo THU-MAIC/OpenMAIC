@@ -114,6 +114,7 @@ describe('thinking config metadata', () => {
     });
     expect(hunyuanModels).toEqual(['hy3']);
     expect(minimaxModels).toEqual([
+      'MiniMax-M4',
       'MiniMax-M3.1-Flash',
       'MiniMax-M3',
       'MiniMax-M2.7',

@@ -154,10 +154,7 @@ describe('token plan recommendation', () => {
         set: { llm: 'kimi-coding-plan:kimi-for-coding' },
       }),
     );
-    expect(recommendationIn(kimiFirst, 'minimax')).toHaveProperty(
-      'llm',
-      'minimax:MiniMax-M3.1-Flash',
-    );
+    expect(recommendationIn(kimiFirst, 'minimax')).toHaveProperty('llm', 'minimax:MiniMax-M4');
     expect(tokenPlanConflicts(kimiFirst, recommendationIn(kimiFirst, 'minimax'))).toHaveLength(1);
   });
 
