@@ -16,6 +16,7 @@ import type {
   VideoProviderId,
 } from './types';
 import { OPENROUTER_DEFAULT_BASE_URL } from './openrouter-defaults';
+import { ATLASCLOUD_MEDIA_DEFAULT_BASE_URL } from './atlascloud-defaults';
 
 /**
  * Seedance 2.0 family values, from Volcengine Ark's create-video-generation-task
@@ -155,6 +156,51 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     supportedDurations: [4, 5, 6, 8, 10],
     supportedResolutions: ['480p', '720p', '1080p'],
     maxDuration: 10,
+  },
+  'atlascloud-video': {
+    id: 'atlascloud-video',
+    name: 'Atlas Cloud Video',
+    requiresApiKey: true,
+    defaultBaseUrl: ATLASCLOUD_MEDIA_DEFAULT_BASE_URL,
+    // Values from each model's published input schema
+    // (https://static.atlascloud.ai/model/schema/<id with / as ->.json).
+    // Atlas Cloud lists other video models too (GET /api/v1/models, type
+    // "Video"); the custom-model field accepts those ids.
+    // A model id typed into the custom-model field gets the values every
+    // catalog model accepts.
+    videoCapabilities: {
+      resolutions: ['720p'],
+      aspectRatios: ['16:9', '9:16', '1:1'],
+      durations: { min: 5, max: 10 },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+    },
+    models: [
+      {
+        id: 'bytedance/seedance-2.5-flash/text-to-video',
+        name: 'Seedance 2.5 Flash',
+        videoCapabilities: {
+          resolutions: ['480p', '720p'],
+          aspectRatios: SEEDANCE_2_0_RATIOS,
+          durations: { min: 4, max: 30, extra: [-1] },
+          defaults: { resolution: '720p', aspectRatio: 'adaptive', duration: 5 },
+        },
+      },
+      {
+        id: 'bytedance/seedance-2.0-fast/text-to-video',
+        name: 'Seedance 2.0 Fast',
+        videoCapabilities: seedance20(['480p', '720p']),
+      },
+      {
+        id: 'kwaivgi/kling-v3.0-turbo/text-to-video',
+        name: 'Kling 3.0 Turbo',
+        videoCapabilities: {
+          resolutions: ['720p', '1080p'],
+          aspectRatios: ['16:9', '9:16', '1:1'],
+          durations: { min: 3, max: 15 },
+          defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+        },
+      },
+    ],
   },
 };
 

@@ -56,6 +56,10 @@ import {
   generateWithOpenRouterImage,
   testOpenRouterImageConnectivity,
 } from '@/lib/media/adapters/openrouter-image-adapter';
+import {
+  generateWithAtlasCloudImage,
+  testAtlasCloudImageConnectivity,
+} from '@/lib/media/adapters/atlascloud-image-adapter';
 
 /** What an image provider can execute. */
 export interface ImageProviderAdapter {
@@ -119,6 +123,13 @@ export const IMAGE_REGISTRY: Record<ImageProviderId, ImageRegistryEntry> = {
     adapter: {
       generate: generateWithOpenRouterImage,
       testConnectivity: testOpenRouterImageConnectivity,
+    },
+  },
+  'atlascloud-image': {
+    catalog: IMAGE_PROVIDERS['atlascloud-image'],
+    adapter: {
+      generate: generateWithAtlasCloudImage,
+      testConnectivity: testAtlasCloudImageConnectivity,
     },
   },
 };

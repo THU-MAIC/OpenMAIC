@@ -187,7 +187,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['qwen', 22],
       ['openai', 9],
       ['azure', 6],
-      ['atlascloud', 2],
+      ['atlascloud', 6],
       ['anthropic', 2],
       ['google', 4],
       // The TTS_/ASR_DEEPSEEK env maps.

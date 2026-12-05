@@ -27,6 +27,7 @@ const adapterMocks = vi.hoisted(() => {
     'comfyui-image': adapter(),
     lemonade: adapter(),
     'openrouter-image': adapter(),
+    'atlascloud-image': adapter(),
   };
 });
 
@@ -71,6 +72,11 @@ vi.mock('@/lib/media/adapters/openrouter-image-adapter', async (importOriginal) 
   ...(await importOriginal<typeof import('@/lib/media/adapters/openrouter-image-adapter')>()),
   generateWithOpenRouterImage: adapterMocks['openrouter-image'].generate,
   testOpenRouterImageConnectivity: adapterMocks['openrouter-image'].test,
+}));
+vi.mock('@/lib/media/adapters/atlascloud-image-adapter', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/media/adapters/atlascloud-image-adapter')>()),
+  generateWithAtlasCloudImage: adapterMocks['atlascloud-image'].generate,
+  testAtlasCloudImageConnectivity: adapterMocks['atlascloud-image'].test,
 }));
 
 const CATALOG_IDS = Object.keys(IMAGE_PROVIDERS) as ImageProviderId[];

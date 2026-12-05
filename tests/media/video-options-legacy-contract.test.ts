@@ -12,7 +12,7 @@ import type { VideoGenerationOptions, VideoProviderId } from '@/lib/media/types'
 import { validateVideoOptions } from '@/lib/media/video-capabilities';
 import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 
-type LegacyProviderId = Exclude<VideoProviderId, 'seedance' | 'kling'>;
+type LegacyProviderId = Exclude<VideoProviderId, 'seedance' | 'kling' | 'atlascloud-video'>;
 
 /** Inputs as a JSON body may carry them, including values outside the option types. */
 const INPUTS = {
