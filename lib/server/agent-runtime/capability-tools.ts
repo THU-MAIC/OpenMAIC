@@ -20,12 +20,19 @@ export const NO_TTS_PROMPT_BLOCK =
 export const NO_IMAGE_PROMPT_BLOCK =
   'Image-generation steps described in skills (such as page-clone) do not apply, generate_image must not be called, and the agent should continue without image generation.';
 
+export const NO_RENDER_SERVICE_PROMPT_BLOCK =
+  'Page preview (render_scene_preview) and MP4 video export are unavailable because the render service is not enabled: render_scene_preview must not be called, and the agent should continue without a rendered preview. Enable it with `docker compose --profile video-export up --build` (see the deployment guide for the low-memory profile).';
+
 export function noTtsPromptBlock(): string {
   return NO_TTS_PROMPT_BLOCK;
 }
 
 export function noImagePromptBlock(): string {
   return NO_IMAGE_PROMPT_BLOCK;
+}
+
+export function noRenderServicePromptBlock(): string {
+  return NO_RENDER_SERVICE_PROMPT_BLOCK;
 }
 
 export function buildUnavailableCapabilitiesInstruction(capabilities: {
@@ -37,6 +44,9 @@ export function buildUnavailableCapabilitiesInstruction(capabilities: {
   }
   if (!capabilities.isAvailable('tts')) {
     parts.push(NO_TTS_PROMPT_BLOCK);
+  }
+  if (!capabilities.isAvailable('render_service')) {
+    parts.push(NO_RENDER_SERVICE_PROMPT_BLOCK);
   }
   return parts.length > 0 ? parts.join(' ') : undefined;
 }
