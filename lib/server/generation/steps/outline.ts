@@ -57,6 +57,7 @@ import {
   type StepLanguageModel,
   type WorkspaceStepContext,
 } from './context';
+import { withCourseLanguageHint } from './outline-language';
 import { resolveVideoStepModel } from './video';
 
 const MAX_STREAM_RETRIES = 2;
@@ -339,6 +340,11 @@ export interface OutlineInput {
    */
   allowImageGeneration?: boolean;
   allowVideoGeneration?: boolean;
+  /**
+   * The learner's interface language, when the caller knows it. It becomes a
+   * course-language signal the prompt cannot otherwise see.
+   */
+  locale?: string;
 }
 
 /** The prompts and attachments one outline generation streams from. */
@@ -566,6 +572,9 @@ async function prepareOutline(
   if (!prompts) {
     throw new StepRefusal<OutlineRefusal>('prompt-unavailable', 'Prompt template not found');
   }
+
+  // The interface language is the one language signal a learner never types.
+  prompts = withCourseLanguageHint(prompts, input.locale);
 
   ctx.log.info(
     `Generating outlines: "${requirements.requirement.substring(0, 50)}" [model=${modelString}]`,

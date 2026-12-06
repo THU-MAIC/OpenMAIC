@@ -42,6 +42,7 @@ describe('run input', () => {
       learnerProfile: { nickname: ' Sam ', bio: '' },
       outlineReview: 'auto',
       voice: { providerId: 'openai-tts', voiceId: 'alloy', speed: 1.25 },
+      locale: 'zh-HK',
       apiKey: 'sk-ignored',
       model: 'ignored',
     });
@@ -54,6 +55,7 @@ describe('run input', () => {
         taskEngine: true,
         agents: { mode: 'preset', agentIds: ['default-1', 'default-2'] },
         learnerProfile: { nickname: 'Sam' },
+        locale: 'zh-HK',
         outlineReview: 'auto',
         voice: { providerId: 'openai-tts', voiceId: 'alloy', speed: 1.25 },
       },
@@ -96,6 +98,8 @@ describe('run input', () => {
       { requirement: 'x', voice: { providerId: 'openai-tts', voiceId: 'alloy', speed: 9 } },
       /voice/,
     ],
+    [{ requirement: 'x', locale: 'tlh' }, /locale/],
+    [{ requirement: 'x', locale: 42 }, /locale/],
   ])('refuses %j', (body, message) => {
     const parsed = parseRunInput(body);
     expect(parsed.ok).toBe(false);
