@@ -62,6 +62,14 @@ export function resolveBrowserVoice(
     const viVoice = voices.find((voice) => voice.lang?.toLowerCase().startsWith('vi'));
     if (viVoice) return { voice: viVoice, lang: viVoice.lang };
   }
+  // A Hong Kong interface means Cantonese: bind an installed Cantonese voice,
+  // since `zh-HK` alone lets some browsers speak the text with a Mandarin one.
+  if (lang.toLowerCase() === 'zh-hk') {
+    const cantonese =
+      voices.find((voice) => voice.lang?.toLowerCase() === 'zh-hk') ??
+      voices.find((voice) => /^yue(-|$)/i.test(voice.lang ?? ''));
+    if (cantonese) return { voice: cantonese, lang: cantonese.lang };
+  }
   return { voice: null, lang };
 }
 

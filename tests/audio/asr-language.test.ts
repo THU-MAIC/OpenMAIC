@@ -18,6 +18,7 @@ describe('runtime ASR language', () => {
   it('maps the locale for browser recognition, which needs an explicit language', () => {
     expect(resolveASRLanguage('browser-native', '', 'de-DE')).toBe('de-DE');
     expect(resolveASRLanguage('browser-native', '', 'zh-TW')).toBe('zh-TW');
+    expect(resolveASRLanguage('browser-native', '', 'zh-HK')).toBe('zh-HK');
     expect(resolveASRLanguage('browser-native', '', 'de-AT')).toBe('de-DE');
     expect(resolveASRLanguage('browser-native', '', 'EN_us')).toBe('en-US');
   });
