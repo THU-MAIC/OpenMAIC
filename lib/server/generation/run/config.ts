@@ -42,6 +42,12 @@ export interface GenerationRunConfig {
   finishedRetentionMs: number;
   /** How often a process sweeps finished runs. */
   compactionIntervalMs: number;
+  /**
+   * How long one scene-content attempt may run before the step fails as a
+   * timeout (per attempt; the platform's 300 s route cap still applies to
+   * the request that triggered the step).
+   */
+  sceneContentDeadlineMs: number;
 }
 
 /** Read on every call, so a test (or an operator restart) sees the environment as it is. */
@@ -57,5 +63,9 @@ export function generationRunConfig(): GenerationRunConfig {
     finishedRetentionMs:
       positiveIntegerFromEnv('OPENMAIC_GENERATION_RUN_RETENTION_HOURS', 24) * 60 * 60 * 1000,
     compactionIntervalMs: 60 * 60 * 1000,
+    sceneContentDeadlineMs: positiveIntegerFromEnv(
+      'OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS',
+      300_000,
+    ),
   };
 }
