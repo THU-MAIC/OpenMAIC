@@ -44,8 +44,8 @@ export interface GenerationRunConfig {
   compactionIntervalMs: number;
   /**
    * How long one scene-content attempt may run before the step fails as a
-   * timeout (per attempt; the platform's 300 s route cap still applies to
-   * the request that triggered the step).
+   * timeout (per attempt). Generation runs execute asynchronously once
+   * created, so no route timeout caps this step.
    */
   sceneContentDeadlineMs: number;
 }
