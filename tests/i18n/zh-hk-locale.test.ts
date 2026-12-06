@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import enUS from '@/lib/i18n/locales/en-US.json';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import zhHK from '@/lib/i18n/locales/zh-HK.json';
 import zhTW from '@/lib/i18n/locales/zh-TW.json';
 import { supportedLocales } from '@/lib/i18n/locales';
@@ -31,61 +32,20 @@ const readOverlay = (code: string) =>
 /**
  * Characters that only exist in Simplified Chinese: Traditional copy never uses
  * them, so one of them in a Traditional (Hong Kong) string is a leak from the
- * Simplified base rather than a translation choice.
+ * Simplified source rather than a translation choice. Characters shared by both
+ * scripts (`存`, `表`, `件`) are deliberately absent.
  */
-const SIMPLIFIED_ONLY = [
-  '为',
-  '这',
-  '个',
-  '设',
-  '说',
-  '时',
-  '会',
-  '学',
-  '应',
-  '该',
-  '间',
-  '门',
-  '问',
-  '题',
-  '关',
-  '开',
-  '发',
-  '现',
-  '实',
-  '际',
-  '质',
-  '变',
-  '办',
-  '务',
-  '员',
-  '单',
-  '价',
-  '车',
-  '东',
-  '书',
-  '写',
-  '听',
-  '读',
-  '选',
-  '择',
-  '确',
-  '认',
-  '让',
-  '经',
-  '过',
-  '还',
-  '进',
-  '运',
-  '动',
-  '语',
-  '对',
-];
+const SIMPLIFIED_ONLY =
+  '为这个设说时学会应该间门问题关开发现实际质变办务员单价车东书写听读选择确认让经过还进运动语对' +
+  '错误载课试图结级约组织统备资讯络软盘与从儿长义乐头们华无旧显条来极样标检楼欢电画种积稳简类线练终给' +
+  '职联脑节获营虽视览观规议记讲许论访证评译话请谁调谈谢财责败货费赔购转输边达迁远连适递邮释钟钱键闭闻' +
+  '阅队阶阳阴阵陈险随隐难';
 
 function simplifiedLeaks(value: unknown): string[] {
   const leaks: string[] = [];
   for (const [key, text] of flatten(value)) {
-    if (SIMPLIFIED_ONLY.some((char) => text.includes(char))) leaks.push(key);
+    const hit = [...new Set([...text].filter((char) => SIMPLIFIED_ONLY.includes(char)))];
+    if (hit.length) leaks.push(`${key} (${hit.join('')})`);
   }
   return leaks;
 }
@@ -137,5 +97,18 @@ describe('zh-HK locale', () => {
 
   it('keeps the workbench overlay free of Simplified characters', () => {
     expect(simplifiedLeaks(readOverlay('zh-HK'))).toEqual([]);
+  });
+
+  it('keeps the locale file free of Simplified characters', () => {
+    expect(simplifiedLeaks(zhHK)).toEqual([]);
+  });
+
+  it('never ships Simplified copy where zh-TW already has Traditional', () => {
+    const cn = flatten(zhCN);
+    const tw = flatten(zhTW);
+    const untranslated = [...flatten(zhHK)]
+      .filter(([key, value]) => tw.get(key) !== cn.get(key) && value === cn.get(key))
+      .map(([key]) => key);
+    expect(untranslated).toEqual([]);
   });
 });
