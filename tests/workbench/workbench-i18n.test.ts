@@ -15,7 +15,7 @@ const en = createWorkbenchTranslator('en-US');
 
 // Upstream adaptation: the reference's `workbench locale presentation` block
 // drove `presentTool` from `components/workbench/chat/tool-presentation` (the
-// workbench UI slice, not ported here) — dropped. The twelve-locale contract,
+// workbench UI slice, not ported here) — dropped. The thirteen-locale contract,
 // the built-in skill names and the hardcoded-copy sweep below are all kept,
 // and the two pure translator checks from that block survive in their own
 // describe below.
@@ -55,7 +55,7 @@ describe('workbench translator locales', () => {
 });
 
 /**
- * The twelve-locale contract. `workbenchEn` is the shape; every locale must
+ * The thirteen-locale contract. `workbenchEn` is the shape; every locale must
  * resolve every one of its keys to a real sentence with the same interpolation
  * variables — a missing key would render as `workbench.tool.label.x` on a card,
  * and a dropped `{{order}}` would render a page number that is not there.
@@ -63,8 +63,8 @@ describe('workbench translator locales', () => {
 describe('workbench copy covers every supported locale', () => {
   const source = flatten(workbenchEn);
 
-  it('has twelve locales to check', () => {
-    expect(supportedLocales.length).toBe(12);
+  it('has thirteen locales to check', () => {
+    expect(supportedLocales.length).toBe(13);
     expect(source.size).toBeGreaterThanOrEqual(200);
   });
 
@@ -140,7 +140,7 @@ describe('workbench copy covers every supported locale', () => {
     const overlayLocales = supportedLocales
       .map((locale) => locale.code)
       .filter((code) => code !== 'zh-CN' && code !== 'en-US');
-    expect(overlayLocales).toHaveLength(10);
+    expect(overlayLocales).toHaveLength(11);
     for (const code of overlayLocales) {
       const overlay = JSON.parse(
         fs.readFileSync(
@@ -189,7 +189,7 @@ describe('workbench copy covers every supported locale', () => {
     const overlayLocales = supportedLocales
       .map((locale) => locale.code)
       .filter((code) => code !== 'zh-CN' && code !== 'en-US');
-    expect(overlayLocales).toHaveLength(10);
+    expect(overlayLocales).toHaveLength(11);
     for (const code of overlayLocales) {
       const overlay = JSON.parse(
         fs.readFileSync(
@@ -317,7 +317,7 @@ describe('workbench hardcoded-copy contract', () => {
   });
 });
 
-it('defines all eight knowledge-base failure explanations in all twelve locale files', () => {
+it('defines all eight knowledge-base failure explanations in all thirteen locale files', () => {
   const codes = [
     'storage_full',
     'source_unavailable',
@@ -349,7 +349,7 @@ it('defines all eight knowledge-base failure explanations in all twelve locale f
   }
 });
 
-it('R6 defines parse and parse-again actions explicitly in all twelve locales', () => {
+it('R6 defines parse and parse-again actions explicitly in all thirteen locales', () => {
   for (const { code } of supportedLocales) {
     const resource = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'lib/i18n/locales', `${code}.json`), 'utf8'),
@@ -361,7 +361,7 @@ it('R6 defines parse and parse-again actions explicitly in all twelve locales', 
   }
 });
 
-it('R8.5 states the media duration limit by interpolation in all twelve locales', () => {
+it('R8.5 states the media duration limit by interpolation in all thirteen locales', () => {
   for (const { code } of supportedLocales) {
     const resource = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'lib/i18n/locales', `${code}.json`), 'utf8'),
@@ -376,7 +376,7 @@ it('R8.5 states the media duration limit by interpolation in all twelve locales'
   }
 });
 
-it('states the page counts of a too-many-pages refusal by interpolation in all twelve locales', () => {
+it('states the page counts of a too-many-pages refusal by interpolation in all thirteen locales', () => {
   for (const { code } of supportedLocales) {
     const resource = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), 'lib/i18n/locales', `${code}.json`), 'utf8'),

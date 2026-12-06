@@ -12,6 +12,7 @@ import l8 from '@/lib/i18n/locales/ru-RU.json';
 import l9 from '@/lib/i18n/locales/en-US.json';
 import l10 from '@/lib/i18n/locales/es-MX.json';
 import l11 from '@/lib/i18n/locales/vi-VN.json';
+import l12 from '@/lib/i18n/locales/zh-HK.json';
 
 const locales: Record<string, typeof l0> = {
   'ko-KR': l0,
@@ -26,6 +27,7 @@ const locales: Record<string, typeof l0> = {
   'en-US': l9,
   'es-MX': l10,
   'vi-VN': l11,
+  'zh-HK': l12,
 };
 /** A mentor can acknowledge a verified grade even when the environment or model is offline. */
 export function quizClosingText(
