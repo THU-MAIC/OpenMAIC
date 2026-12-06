@@ -160,7 +160,7 @@ Serverless deployment is supported up to OpenMAIC 1.1.x, and the [repository REA
 
 ## Optional: MP4 video export and agent page preview
 
-The “Export video” feature first generates a self-contained Hyperframes project in the browser, then sends it to a separate `render-service` that uses Chromium and FFmpeg to render an MP4. The service is optional and does not affect normal classroom generation. The same service also powers the agent's visual page preview (`render_scene_preview`): with it running, the agent can render a page to PNG and check it visually while working.
+The “Export video” feature first generates a self-contained Hyperframes project in the browser, then sends it to a separate `render-service` that uses Chromium and FFmpeg to render an MP4. The service is optional and does not affect normal classroom generation. The same service also powers the agent's visual page preview (`render_scene_preview`): with it running and a vision-capable agent model selected, the agent can render a page to PNG and check it visually while working. A model without image input gets “Image observation omitted” instead of the preview.
 
 Enable the `video-export` profile:
 
@@ -168,7 +168,7 @@ Enable the `video-export` profile:
 docker compose --profile video-export up --build
 ```
 
-Compose connects OpenMAIC to the rendering service through `RENDER_SERVICE_URL`. If the profile is disabled or the rendering service is unavailable, export falls back to downloading the project ZIP for rendering with the local CLI, and the agent has no page preview: it is told the render service is disabled and how to enable it, instead of silently having no way to inspect a page. The rendering service uses an isolated network and requires the `NET_ADMIN` capability at startup. See [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md) for more limitations and standalone deployment instructions. When upgrading, upgrade the render-service together with the app or before it.
+Compose connects OpenMAIC to the rendering service through `RENDER_SERVICE_URL`. If the profile is disabled or the rendering service is unavailable, export falls back to downloading the project ZIP for rendering with the local CLI, and the agent has no page preview: it is told the render service is not reachable and what to check, instead of silently having no way to inspect a page. The rendering service uses an isolated network and requires the `NET_ADMIN` capability at startup. See [`render-service/README.md`](https://github.com/THU-MAIC/OpenMAIC/blob/main/render-service/README.md) for more limitations and standalone deployment instructions. When upgrading, upgrade the render-service together with the app or before it.
 
 Lighter setups can lower the memory ceiling: the standard profile requires 8 GiB. With the low-memory profile the service needs only 4 GiB:
 

@@ -631,7 +631,7 @@ describe('capability-dependent tool registration (#2102)', () => {
       expect(capabilities.isAvailable('interactive_runtime_check')).toBe(false);
     });
 
-    it('tells the agent why page preview is unavailable when the render service is disabled', () => {
+    it('tells the agent why page preview is unavailable when the render service is not reachable', () => {
       const runtime = assembleCapabilityRuntime({
         capabilities: createCapabilityMap({ render_service: false, image: true, tts: true }),
         candidateTools: [baseTools, previewTools()],
@@ -647,6 +647,7 @@ describe('capability-dependent tool registration (#2102)', () => {
       expect(prompt).toContain(NO_RENDER_SERVICE_PROMPT_BLOCK);
       expect(prompt).toContain('render_scene_preview must not be called');
       expect(prompt).toContain('continue without a rendered preview');
+      expect(prompt).not.toContain('is not enabled');
       expect(prompt).toContain('docker compose --profile video-export up --build');
       expect(prompt).not.toContain(NO_IMAGE_PROMPT_BLOCK);
       expect(prompt).not.toContain(NO_TTS_PROMPT_BLOCK);
