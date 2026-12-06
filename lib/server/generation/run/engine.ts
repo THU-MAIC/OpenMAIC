@@ -124,6 +124,7 @@ import {
   type RouteRetryOptions,
 } from './retry';
 import { STEP_DEADLINES_MS, withDeadline } from './deadline';
+import { generationRunConfig } from './config';
 import { runFailureCode, type RunFailureCode } from './failure-code';
 import { reportCommittedRunEvents } from './hook-events';
 import type { RunMaterialImage, RunStepServices } from './services';
@@ -510,25 +511,29 @@ async function executeClaimedRun(
     const research = output<ResearchOutput>('research');
     return withRouteRetry(
       () =>
-        withDeadline(stepId, STEP_DEADLINES_MS.sceneContent, contentSignal, (callSignal) =>
-          services.sceneContent(
-            owner,
-            {
-              outline: outlines[sceneIndex]!,
-              ...materialImages(),
-              agents: agents().agents.agents,
-              languageDirective,
-              // The first scene is generated with the session's requirements;
-              // the classroom generates the rest with the task-engine flag only.
-              requirements:
-                sceneIndex === 0
-                  ? runRequirements(input, research?.webSearch === true)
-                  : taskEngineMode
-                    ? ({ taskEngineMode: true } as UserRequirements)
-                    : undefined,
-            },
-            { log, signal: callSignal },
-          ),
+        withDeadline(
+          stepId,
+          generationRunConfig().sceneContentDeadlineMs,
+          contentSignal,
+          (callSignal) =>
+            services.sceneContent(
+              owner,
+              {
+                outline: outlines[sceneIndex]!,
+                ...materialImages(),
+                agents: agents().agents.agents,
+                languageDirective,
+                // The first scene is generated with the session's requirements;
+                // the classroom generates the rest with the task-engine flag only.
+                requirements:
+                  sceneIndex === 0
+                    ? runRequirements(input, research?.webSearch === true)
+                    : taskEngineMode
+                      ? ({ taskEngineMode: true } as UserRequirements)
+                      : undefined,
+              },
+              { log, signal: callSignal },
+            ),
         ),
       retryOptions(stepId, sceneIndex, 500, contentSignal),
     );
