@@ -1,7 +1,7 @@
 function attrString(attribs) {
   const buff = []
   for (const key in attribs) {
-    buff.push(`${key}="${attribs[key]}"`)
+    buff.push(`${key}="${escapeXmlText(String(attribs[key])).replace(/"/g, '&quot;')}"`)
   }
   if (!buff.length) {
     return ''
