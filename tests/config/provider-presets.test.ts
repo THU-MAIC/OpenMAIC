@@ -258,6 +258,7 @@ describe('token plan regions', () => {
     const preset = getProviderPreset('minimax-intl')!;
     expect(preset.kind).toBe('token-plan');
     expect(presetModels(preset, 'chat').map((model) => model.id)).toEqual([
+      'MiniMax-M4',
       'MiniMax-M3.1-Flash',
       'MiniMax-M3',
       'MiniMax-M2.7',

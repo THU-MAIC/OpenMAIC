@@ -457,6 +457,7 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
 
   [getModelMetadataKey('minimax', 'MiniMax-M3')]: minimaxM3Thinking,
   // Flash always thinks; sending thinking: {type:'disabled'} returns 400 / 2013.
+  [getModelMetadataKey('minimax', 'MiniMax-M4')]: minimaxFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M3.1-Flash')]: minimaxFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M2.7')]: fixedThinkingCapability,
   // Same always-on record as M2.7 (requestAdapter none): no extra thinking

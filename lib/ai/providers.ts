@@ -1098,6 +1098,13 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     icon: '/logos/minimax.svg',
     models: [
       {
+        id: 'MiniMax-M4',
+        name: 'MiniMax M4',
+        contextWindow: 1000000,
+        outputWindow: 131072,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'MiniMax-M3.1-Flash',
         name: 'MiniMax M3.1 Flash',
         contextWindow: 1000000,

@@ -15,6 +15,7 @@ describe('MiniMax provider defaults', () => {
   it('matches the official Anthropic-compatible MiniMax model list', () => {
     const modelIds = getProvider('minimax')?.models.map((model) => model.id) ?? [];
     expect(modelIds).toEqual([
+      'MiniMax-M4',
       'MiniMax-M3.1-Flash',
       'MiniMax-M3',
       'MiniMax-M2.7',
