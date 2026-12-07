@@ -2649,4 +2649,3 @@ export async function uploadWorkbenchMaterial(
     ...(body.extraction?.status ? { extractionStatus: body.extraction.status } : {}),
   };
 }
-

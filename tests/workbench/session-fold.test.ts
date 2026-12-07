@@ -2680,4 +2680,3 @@ describe('detach', () => {
     useWorkbenchStore.getState().detach();
   });
 });
-
