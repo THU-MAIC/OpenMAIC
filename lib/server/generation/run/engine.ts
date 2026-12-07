@@ -40,6 +40,7 @@
  * the course ends the run in the deletion's own transaction (see the
  * owner-bound document store); a worker executing it loses its lease.
  */
+import { withUsageOwner } from '@/lib/server/usage-context';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { audioFailureKind, isVoiceUnavailableCode } from '@/lib/audio/provider-error';
 import { isAbortError } from '@openmaic/generation';
@@ -386,7 +387,7 @@ export async function executeGenerationRun(
       attributes: run.hostAttributes ?? {},
       takeover,
     },
-    () => executeClaimedRun(claim, options),
+    () => withUsageOwner(currentOwnerId, () => executeClaimedRun(claim, options)),
   );
   if (result.ran) return result.value;
   const { error } = result;

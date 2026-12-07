@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import type { ECharts } from 'echarts/core';
 import { Loader2, RefreshCw, BarChart3 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { formatUsageNumber } from '@/lib/utils/usage-number';
@@ -34,6 +35,8 @@ interface Bucket {
 }
 
 interface UsageResponse {
+  access: { admin: boolean };
+  storage: 'postgres' | 'local';
   totals: { requests: number; llmTokens: number };
   byModel: Bucket[];
   byDay: Bucket[];
@@ -64,24 +67,43 @@ export function UsageDashboard() {
   const isDark = resolvedTheme === 'dark';
   const [data, setData] = useState<UsageResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [admin, setAdmin] = useState(false);
+  const requestId = useRef(0);
+  const [scope, setScope] = useState('self');
+  const [userId, setUserId] = useState('');
+  const [nodeId, setNodeId] = useState('');
+  const [failed, setFailed] = useState(false);
   const chartRef = useRef<HTMLDivElement>(null);
   const chartInstance = useRef<ECharts | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (filters = { scope: 'self', userId: '', nodeId: '' }) => {
+    const id = ++requestId.current;
     setLoading(true);
+    setFailed(false);
     try {
-      const res = await fetch('/api/usage');
+      const query = new URLSearchParams({ scope: filters.scope });
+      if (filters.userId.trim()) query.set('userId', filters.userId.trim());
+      if (filters.nodeId.trim()) query.set('nodeId', filters.nodeId.trim());
+      const res = await fetch(`/api/usage?${query}`, { cache: 'no-store' });
       const json = await res.json();
-      if (json.success !== false) setData(json as UsageResponse);
+      if (!res.ok || json.success === false) throw new Error('Usage unavailable');
+      if (id !== requestId.current) return;
+      setAdmin(json.access.admin);
+      setData(json as UsageResponse);
     } catch {
-      // best-effort
+      if (id !== requestId.current) return;
+      setData(null);
+      setFailed(true);
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void load();
+    return () => {
+      requestId.current += 1;
+    };
   }, [load]);
 
   const byDay = useMemo(() => data?.byDay ?? [], [data]);
@@ -197,7 +219,13 @@ export function UsageDashboard() {
           <BarChart3 className="h-4 w-4 text-muted-foreground" />
           <h3 className="text-sm font-semibold">{t('settings.usage.title')}</h3>
         </div>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading} className="gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void load({ scope, userId, nodeId })}
+          disabled={loading}
+          className="gap-1.5"
+        >
           {loading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
@@ -208,6 +236,38 @@ export function UsageDashboard() {
       </div>
 
       <p className="text-xs text-muted-foreground -mt-3">{t('settings.usage.disclaimer')}</p>
+      <p className="text-xs text-muted-foreground">
+        {t(`settings.usage.${data?.storage === 'local' ? 'localScope' : 'personalScope'}`)}
+      </p>
+      {admin && (
+        <div className="flex flex-wrap gap-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={scope === 'all'}
+              onChange={(event) => setScope(event.target.checked ? 'all' : 'self')}
+            />
+            {t('settings.usage.allUsers')}
+          </label>
+          <Input
+            aria-label={t('settings.usage.userFilter')}
+            placeholder={t('settings.usage.userFilter')}
+            value={userId}
+            onChange={(event) => setUserId(event.target.value)}
+          />
+          <Input
+            aria-label={t('settings.usage.nodeFilter')}
+            placeholder={t('settings.usage.nodeFilter')}
+            value={nodeId}
+            onChange={(event) => setNodeId(event.target.value)}
+          />
+        </div>
+      )}
+      {failed && (
+        <p role="alert" className="text-sm text-destructive">
+          {t('settings.usage.loadFailed')}
+        </p>
+      )}
 
       {/* Per-modality summary chips — each with its own unit. */}
       {sections.length > 0 ? (

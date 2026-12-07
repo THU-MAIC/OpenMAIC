@@ -1886,7 +1886,13 @@
       "unitToken": "Token",
       "unitImage": "张",
       "unitSecond": "秒",
-      "unitCharacter": "字符"
+      "unitCharacter": "字符",
+      "personalScope": "預設顯示目前身分的用量；管理員可篩選全域用量。",
+      "localScope": "僅統計此應用節點的本機記錄，並非多節點彙總。",
+      "allUsers": "所有使用者",
+      "userFilter": "使用者身分 ID（選填）",
+      "nodeFilter": "節點 ID（選填）",
+      "loadFailed": "用量讀取失敗，請稍後重試。"
     },
     "tokenPlan": {
       "nav": "Token Plan",

@@ -738,6 +738,7 @@ async function runVideoGenerationJob(input: VideoJobInput): Promise<void> {
     throwIfAborted(signal);
 
     void recordGenerationUsage({
+      userId: deps.ownerId,
       kind: 'video',
       unit: 'second',
       providerId: input.providerId,

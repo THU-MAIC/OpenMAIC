@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import { usageOwner } from './usage-context';
+import type { UsageFilter } from '@/lib/persistence/usage-records';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/lib/logger';
@@ -24,6 +28,8 @@ export type UsageUnit = 'token' | 'image' | 'second' | 'character';
 
 /** Input to record one generation's usage. */
 export interface UsageRecordInput {
+  /** Server-resolved owner; never accept this from client input. */
+  userId?: string;
   /** Modality. Defaults to 'llm'. */
   kind?: UsageKind;
   source: string;
@@ -41,6 +47,9 @@ export interface UsageRecordInput {
 /** A persisted usage row — pure usage, no cost. */
 export interface UsageRecord {
   id: string;
+  /** Missing on historical/unattributed records. */
+  userId?: string;
+  nodeId?: string;
   createdAt: number;
   kind: UsageKind;
   source: string;
@@ -62,12 +71,6 @@ interface RecordOptions {
   baseDir?: string;
   /** Injected clock for deterministic tests. */
   now?: Date;
-}
-
-let counter = 0;
-function makeId(now: Date): string {
-  counter = (counter + 1) % 1_000_000;
-  return `${now.getTime()}-${counter.toString(36)}`;
 }
 
 const ZERO_USAGE: NormalizedUsage = {
@@ -111,7 +114,9 @@ export async function recordUsage(
 
     const now = opts.now ?? new Date();
     const record: UsageRecord = {
-      id: makeId(now),
+      id: randomUUID(),
+      nodeId: process.env.OPENMAIC_NODE_ID?.trim() || hostname(),
+      userId: input.userId ?? (await usageOwner()),
       createdAt: now.getTime(),
       kind,
       source: input.source,
@@ -128,8 +133,28 @@ export async function recordUsage(
     };
 
     const dir = usageDir(opts.baseDir);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.appendFile(monthlyFile(dir, now), JSON.stringify(record) + '\n', 'utf-8');
+    const writes: Promise<unknown>[] = [
+      (async () => {
+        await fs.mkdir(dir, { recursive: true });
+        await fs.appendFile(monthlyFile(dir, now), JSON.stringify(record) + '\n', 'utf-8');
+      })(),
+    ];
+    if (!opts.baseDir && process.env.DATABASE_URL?.trim()) {
+      writes.push(
+        (async () => {
+          const [{ getServerPersistenceProvider }, { insertUsageRecord }] = await Promise.all([
+            import('@/lib/persistence/server-provider'),
+            import('@/lib/persistence/usage-records'),
+          ]);
+          const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL!);
+          await insertUsageRecord(pool, record);
+        })(),
+      );
+    }
+    for (const outcome of await Promise.allSettled(writes)) {
+      if (outcome.status === 'rejected')
+        log.warn('Usage sink failed; check local logs for recovery:', outcome.reason);
+    }
   } catch (err) {
     log.warn('Failed to record usage (ignored):', err);
   }
@@ -137,6 +162,7 @@ export async function recordUsage(
 
 /** A non-LLM modality usage event (image / video / tts / asr). */
 export interface GenerationUsageInput {
+  userId?: string;
   kind: Exclude<UsageKind, 'llm'>;
   unit: UsageUnit;
   providerId: string;
@@ -155,6 +181,7 @@ export function recordGenerationUsage(input: GenerationUsageInput): Promise<void
   const modelId = input.modelId || input.providerId;
   return recordUsage({
     kind: input.kind,
+    userId: input.userId,
     unit: input.unit,
     source: input.kind,
     providerId: input.providerId,
@@ -164,7 +191,7 @@ export function recordGenerationUsage(input: GenerationUsageInput): Promise<void
   });
 }
 
-interface ReadOptions {
+interface ReadOptions extends UsageFilter {
   baseDir?: string;
   /** Limit to specific YYYY-MM month files; defaults to all files in the dir. */
   months?: string[];
@@ -176,6 +203,14 @@ interface ReadOptions {
  * 'llm'; any legacy cost fields are simply ignored.
  */
 export async function readUsageRecords(opts: ReadOptions = {}): Promise<UsageRecord[]> {
+  if (!opts.baseDir && process.env.DATABASE_URL?.trim()) {
+    const [{ getServerPersistenceProvider }, { queryUsageRecords }] = await Promise.all([
+      import('@/lib/persistence/server-provider'),
+      import('@/lib/persistence/usage-records'),
+    ]);
+    const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL!);
+    return queryUsageRecords(pool, opts);
+  }
   const dir = usageDir(opts.baseDir);
   let files: string[];
   try {
@@ -201,6 +236,8 @@ export async function readUsageRecords(opts: ReadOptions = {}): Promise<UsageRec
       try {
         const row = JSON.parse(trimmed) as UsageRecord;
         if (!row.kind) row.kind = 'llm'; // backward-compat
+        if (opts.userId !== undefined && row.userId !== opts.userId) continue;
+        if (opts.nodeId !== undefined && row.nodeId !== opts.nodeId) continue;
         records.push(row);
       } catch {
         // skip malformed line

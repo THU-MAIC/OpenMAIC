@@ -9,6 +9,7 @@
  * against the database (./schema-boot-check.ts), and what the upgrade and
  * checksum tests enumerate; a new store belongs here.
  */
+import { USAGE_RECORD_MIGRATIONS } from './usage-records';
 import { AGENT_SESSION_PG_MIGRATIONS } from '@openmaic/storage/agent-session/pg';
 import { ASSET_PG_MIGRATIONS } from '@openmaic/storage/asset/pg';
 import { DOCUMENT_PG_MIGRATIONS } from '@openmaic/storage/document/pg';
@@ -54,4 +55,5 @@ export const APP_SCHEMA_STORES: readonly SchemaMigrationSet[] = [
   PBL_MIGRATIONS,
   RENDER_JOB_MIGRATIONS,
   CHATGPT_PLAN_MIGRATIONS,
+  USAGE_RECORD_MIGRATIONS,
 ];

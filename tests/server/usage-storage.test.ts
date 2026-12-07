@@ -3,6 +3,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { recordUsage, readUsageRecords, type UsageRecordInput } from '@/lib/server/usage-storage';
+import { withUsageOwner } from '@/lib/server/usage-context';
 
 let tmpDir: string;
 
@@ -30,6 +31,23 @@ const llmInput: UsageRecordInput = {
 };
 
 describe('recordUsage — LLM', () => {
+  it('keeps node and owner attribution across interleaved tasks without including legacy rows in personal totals', async () => {
+    await Promise.all(
+      ['user-a', 'user-b'].map((owner) =>
+        withUsageOwner(owner, () => recordUsage(llmInput, { baseDir: tmpDir })),
+      ),
+    );
+    await fs.appendFile(
+      path.join(tmpDir, new Date().toISOString().slice(0, 7) + '.jsonl'),
+      JSON.stringify({ id: 'legacy', inputTokens: 999 }) + '\n',
+    );
+    const own = await readUsageRecords({ baseDir: tmpDir, userId: 'user-a' });
+    expect(own).toHaveLength(1);
+    expect(own[0].userId).toBe('user-a');
+    expect(own[0].nodeId).toBeTruthy();
+    expect(await readUsageRecords({ baseDir: tmpDir, nodeId: 'other-node' })).toEqual([]);
+    expect(await readUsageRecords({ baseDir: tmpDir })).toHaveLength(3);
+  });
   it('appends a jsonl line with token counts and no cost fields', async () => {
     await recordUsage(llmInput, { baseDir: tmpDir });
     const records = await readUsageRecords({ baseDir: tmpDir });

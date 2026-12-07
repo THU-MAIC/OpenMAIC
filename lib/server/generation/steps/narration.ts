@@ -1,3 +1,4 @@
+import { usageOwner } from '@/lib/server/usage-context';
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { configuredDefaultVoice } from '@/lib/audio/provider-default-voice';
 /**
@@ -62,6 +63,7 @@ export async function synthesizeNarration(
   input: NarrationInput,
   ctx: StepContext,
 ): Promise<NarrationResult> {
+  const userId = await usageOwner();
   const { text, audioId, connection, requestedProviderId, requestedVoice } = input;
   const ttsProviderOptions = input.providerOptions;
   const trace = input.trace ?? {};
@@ -176,6 +178,7 @@ export async function synthesizeNarration(
   const { audio, format } = await generateTTS(config, text);
 
   void recordGenerationUsage({
+    userId,
     kind: 'tts',
     unit: 'character',
     providerId: ttsProviderId,
