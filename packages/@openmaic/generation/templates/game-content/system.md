@@ -245,9 +245,13 @@ window.addEventListener('message', function(event) {
   }
 });
 
-const style = document.createElement('style');
-style.textContent = '@keyframes pulse-highlight { 0%, 100% { outline-color: rgba(139, 92, 246, 0.8); } 50% { outline-color: rgba(139, 92, 246, 0.4); } } @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }';
-document.head.appendChild(style);
+(() => {
+  if (document.getElementById('maic-widget-action-styles')) return;
+  const style = document.createElement('style');
+  style.id = 'maic-widget-action-styles';
+  style.textContent = '@keyframes pulse-highlight { 0%, 100% { outline-color: rgba(139, 92, 246, 0.8); } 50% { outline-color: rgba(139, 92, 246, 0.4); } } @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }';
+  document.head.appendChild(style);
+})();
 ```
 
 ### Element Naming Convention

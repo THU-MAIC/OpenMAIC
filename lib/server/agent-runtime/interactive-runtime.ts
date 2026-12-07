@@ -7,6 +7,7 @@ import { abortable } from './abortable';
 // Leave time for the HTTP round trip and browser cleanup.
 const CHECK_TIMEOUT_MS = 6_000;
 const MAX_REPORTED_ERRORS = 4;
+const MAX_REPORTED_REFERENCES = 5;
 const MAX_REPORTED_CHARS = 180;
 
 type InteractiveScene = Extract<Scene, { type: 'interactive' }>;
@@ -21,6 +22,38 @@ export type InteractiveRuntimeClient = (
   stage: StageContext,
   signal: AbortSignal,
 ) => Promise<RuntimeError[]>;
+
+class InteractiveRuntimeRejection extends Error {
+  constructor(
+    message: string,
+    readonly rejectedReferences: string[] = [],
+  ) {
+    super(message);
+  }
+}
+
+async function readRejection(response: Response): Promise<InteractiveRuntimeRejection> {
+  const text = await response.text().catch(() => '');
+  const fallback = 'The render service provided no rejection details.';
+  try {
+    const body = JSON.parse(text) as { error?: unknown; rejectedReferences?: unknown } | null;
+    const message = typeof body?.error === 'string' ? body.error.trim() : '';
+    const references = Array.isArray(body?.rejectedReferences)
+      ? body.rejectedReferences.filter(
+          (value): value is string => typeof value === 'string' && value.trim() !== '',
+        )
+      : [];
+    return new InteractiveRuntimeRejection(message || fallback, references);
+  } catch {
+    return new InteractiveRuntimeRejection(text.trim() || fallback);
+  }
+}
+
+function excerpt(message: string): string {
+  return message.length > MAX_REPORTED_CHARS
+    ? `${message.slice(0, MAX_REPORTED_CHARS - 3)}...`
+    : message;
+}
 
 export function createInteractiveRuntimeClient(
   ownerId: string,
@@ -41,6 +74,7 @@ export function createInteractiveRuntimeClient(
       }),
       signal,
     });
+    if (response.status === 422) throw await readRejection(response);
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error(`Runtime check returned HTTP ${response.status}`);
@@ -51,7 +85,7 @@ export function createInteractiveRuntimeClient(
   };
 }
 
-/** Return a best-effort diagnostic for the authoring tool's successful write. */
+/** Check a candidate before writing it. Persisting failures lets patch_stage repair them. */
 export async function interactiveRuntimeFeedback(
   check: InteractiveRuntimeClient | undefined,
   scene: Scene,
@@ -74,16 +108,25 @@ export async function interactiveRuntimeFeedback(
         error.phase === 'load'
           ? 'load'
           : `actions[${error.actionIndex}] (${error.actionType.slice(0, 32)})`;
-      const excerpt =
-        message.length > MAX_REPORTED_CHARS
-          ? `${message.slice(0, MAX_REPORTED_CHARS - 3)}...`
-          : message;
-      lines.push(`- ${source} ${JSON.stringify(excerpt)}`);
+      lines.push(`- ${source} ${JSON.stringify(excerpt(message))}`);
       if (lines.length >= MAX_REPORTED_ERRORS) break;
     }
     if (lines.length === 0) return '';
     return `\nInteractive page throws at runtime. Fix it with patch_stage, which checks again after the edit.\n${lines.join('\n')}`;
-  } catch {
+  } catch (error) {
+    if (error instanceof InteractiveRuntimeRejection && !checkSignal.aborted) {
+      const details = [
+        error.message,
+        ...error.rejectedReferences.slice(0, MAX_REPORTED_REFERENCES),
+      ];
+      const lines = details.map((line) => excerpt(`- ${line.replace(/\s+/g, ' ').trim()}`));
+      return [
+        '\nThe runtime check rejected this interactive page (HTTP 422).',
+        ...lines,
+        'Use patch_stage to fix the reported issue and run the check again.',
+        'For disallowed resources, remove the references or switch to hosted libraries.',
+      ].join('\n');
+    }
     return '\nInteractive page runtime was not checked.';
   }
 }
