@@ -63,7 +63,7 @@ export async function synthesizeNarration(
   input: NarrationInput,
   ctx: StepContext,
 ): Promise<NarrationResult> {
-  const userId = await usageOwner();
+  const ownerId = await usageOwner();
   const { text, audioId, connection, requestedProviderId, requestedVoice } = input;
   const ttsProviderOptions = input.providerOptions;
   const trace = input.trace ?? {};
@@ -178,7 +178,7 @@ export async function synthesizeNarration(
   const { audio, format } = await generateTTS(config, text);
 
   void recordGenerationUsage({
-    userId,
+    ownerId,
     kind: 'tts',
     unit: 'character',
     providerId: ttsProviderId,

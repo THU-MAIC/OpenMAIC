@@ -407,7 +407,7 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         });
         throwIfAborted(ioSignal);
         void recordGenerationUsage({
-          userId: deps.ownerId,
+          ownerId: deps.ownerId,
           kind: 'image',
           unit: 'image',
           providerId,

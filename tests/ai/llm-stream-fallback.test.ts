@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
 
 const usageMock = vi.hoisted(() => ({
-  recordUsage: vi.fn(async (_record: { userId?: string }) => undefined),
+  recordUsage: vi.fn(async (_record: { ownerId?: string }) => undefined),
 }));
 vi.mock('@/lib/server/usage-storage', () => usageMock);
 
@@ -63,13 +63,14 @@ describe('streamLLM slot fallback', () => {
         streamLLM({ model: textModel(owner, 'ok'), prompt: 'hi' }, 'usage-test'),
       ),
     );
-    for (const stream of streams) {
+    for (const [index, stream] of streams.entries()) {
       for await (const _part of stream.fullStream) {
         /* consume outside the owner scope */
       }
+      await vi.waitFor(() => expect(usageMock.recordUsage).toHaveBeenCalledTimes(index + 1));
     }
     await vi.waitFor(() => expect(usageMock.recordUsage).toHaveBeenCalledTimes(2));
-    expect(usageMock.recordUsage.mock.calls.map(([row]) => row.userId).sort()).toEqual([
+    expect(usageMock.recordUsage.mock.calls.map(([row]) => row.ownerId).sort()).toEqual([
       'owner-a',
       'owner-b',
     ]);

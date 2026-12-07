@@ -38,7 +38,7 @@ export async function generateImageStep(
   input: ImageInput,
   ctx: StepContext,
 ): Promise<ImageGenerationResult> {
-  const userId = await usageOwner();
+  const ownerId = await usageOwner();
   const { connection } = input;
   const { providerId, apiKey, baseUrl, managed } = connection as MediaConnection & {
     providerId: ImageProviderId;
@@ -82,7 +82,7 @@ export async function generateImageStep(
   );
 
   void recordGenerationUsage({
-    userId,
+    ownerId,
     kind: 'image',
     unit: 'image',
     providerId,

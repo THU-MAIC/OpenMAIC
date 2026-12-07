@@ -1,6 +1,4 @@
 import { NextRequest } from 'next/server';
-import { withRequestOwner } from '@/lib/server/identity/with-owner';
-import { OWNER_ROLES } from '@/lib/server/identity/types';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import {
@@ -67,82 +65,52 @@ function dayKey(createdAt: number): string {
 /**
  * GET /api/usage
  *
- * Aggregates authorized usage by model, day, and modality. Pure usage — no cost.
- * Defaults to self; administrators may request scope=all and user/node filters.
+ * Aggregates the deployment-wide usage log (data/usage/*.jsonl) by model, by
+ * day, and by modality. Pure usage — no cost. Optional `?months=YYYY-MM,...`.
  */
 export async function GET(req: NextRequest) {
-  return withRequestOwner(req, async (principal, responseHeaders) => {
-    responseHeaders.set('Cache-Control', 'private, no-store');
-    try {
-      const admin = principal.roles.has(OWNER_ROLES.admin);
-      const userId = req.nextUrl.searchParams.get('userId') ?? undefined;
-      const nodeId = req.nextUrl.searchParams.get('nodeId') ?? undefined;
-      const scope = req.nextUrl.searchParams.get('scope') ?? 'self';
-      if (!['self', 'all'].includes(scope) || userId === '' || nodeId === '') {
-        return Response.json(
-          { success: false, error: 'Invalid usage filter' },
-          { status: 400, headers: responseHeaders },
-        );
-      }
-      if (!admin && (scope === 'all' || (userId !== undefined && userId !== principal.ownerId))) {
-        return Response.json(
-          { success: false, error: 'Usage access denied' },
-          { status: 403, headers: responseHeaders },
-        );
-      }
-      const effectiveUser =
-        admin && (scope === 'all' || userId !== undefined) ? userId : principal.ownerId;
-      const monthsParam = req.nextUrl.searchParams.get('months');
-      const months = monthsParam ? monthsParam.split(',').map((s) => s.trim()) : undefined;
-      if (months?.some((month) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
-        return Response.json(
-          { success: false, error: 'Invalid month' },
-          { status: 400, headers: responseHeaders },
-        );
+  try {
+    const monthsParam = req.nextUrl.searchParams.get('months');
+    const months = monthsParam ? monthsParam.split(',').map((s) => s.trim()) : undefined;
+
+    const records = await readUsageRecords({ months });
+
+    const byModel = new Map<string, Bucket>();
+    const byDay = new Map<string, Bucket>();
+    const byKind = new Map<UsageKind, Bucket>();
+    let totalRequests = 0;
+    let totalLlmTokens = 0;
+
+    for (const r of records) {
+      totalRequests += 1;
+      if (r.kind === 'llm') {
+        totalLlmTokens += r.inputTokens + r.outputTokens;
       }
 
-      const records = await readUsageRecords({ months, userId: effectiveUser, nodeId });
+      const mk = r.modelString || r.modelId;
+      if (!byModel.has(mk)) byModel.set(mk, emptyBucket(mk, r.kind, unitOf(r)));
+      addTo(byModel.get(mk)!, r);
 
-      const byModel = new Map<string, Bucket>();
-      const byDay = new Map<string, Bucket>();
-      const byKind = new Map<UsageKind, Bucket>();
-      let totalRequests = 0;
-      let totalLlmTokens = 0;
+      const dk = dayKey(r.createdAt);
+      if (!byDay.has(dk)) byDay.set(dk, emptyBucket(dk, 'llm', 'token'));
+      addTo(byDay.get(dk)!, r);
 
-      for (const r of records) {
-        totalRequests += 1;
-        if (r.kind === 'llm') {
-          totalLlmTokens += r.inputTokens + r.outputTokens;
-        }
-
-        const mk = r.modelString || r.modelId;
-        if (!byModel.has(mk)) byModel.set(mk, emptyBucket(mk, r.kind, unitOf(r)));
-        addTo(byModel.get(mk)!, r);
-
-        const dk = dayKey(r.createdAt);
-        if (!byDay.has(dk)) byDay.set(dk, emptyBucket(dk, 'llm', 'token'));
-        addTo(byDay.get(dk)!, r);
-
-        if (!byKind.has(r.kind)) byKind.set(r.kind, emptyBucket(r.kind, r.kind, unitOf(r)));
-        addTo(byKind.get(r.kind)!, r);
-      }
-
-      const response = apiSuccess({
-        access: { admin, scope, userId: effectiveUser ?? null, nodeId: nodeId ?? null },
-        storage: process.env.DATABASE_URL?.trim() ? 'postgres' : 'local',
-        totals: { requests: totalRequests, llmTokens: totalLlmTokens },
-        byModel: [...byModel.values()].sort((a, b) => b.requests - a.requests),
-        byDay: [...byDay.values()].sort((a, b) => a.key.localeCompare(b.key)),
-        byKind: [...byKind.values()],
-      });
-      responseHeaders.forEach((value, name) => response.headers.append(name, value));
-      response.headers.set('Cache-Control', 'private, no-store');
-      return response;
-    } catch (error) {
-      log.error('Usage aggregation failed:', error);
-      const response = apiError('INTERNAL_ERROR', 500, 'Failed to read usage');
-      responseHeaders.forEach((value, name) => response.headers.append(name, value));
-      return response;
+      if (!byKind.has(r.kind)) byKind.set(r.kind, emptyBucket(r.kind, r.kind, unitOf(r)));
+      addTo(byKind.get(r.kind)!, r);
     }
-  });
+
+    return apiSuccess({
+      totals: { requests: totalRequests, llmTokens: totalLlmTokens },
+      byModel: [...byModel.values()].sort((a, b) => b.requests - a.requests),
+      byDay: [...byDay.values()].sort((a, b) => a.key.localeCompare(b.key)),
+      byKind: [...byKind.values()],
+    });
+  } catch (error) {
+    log.error('Usage aggregation failed:', error);
+    return apiError(
+      'INTERNAL_ERROR',
+      500,
+      error instanceof Error ? error.message : 'Failed to read usage',
+    );
+  }
 }

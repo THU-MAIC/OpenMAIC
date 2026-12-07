@@ -1,7 +1,9 @@
 import { Pool } from 'pg';
+import { applySchemaMigrations } from '@openmaic/storage/pg-migrations';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  USAGE_RECORD_MIGRATIONS,
   ensureUsageRecordSchema,
   insertUsageRecord,
   queryUsageRecords,
@@ -20,6 +22,10 @@ describe.skipIf(!url)('shared usage records (PostgreSQL)', () => {
     await admin.query(`CREATE SCHEMA ${schema}`);
     first = new Pool({ connectionString: url, options: `-c search_path=${schema}` });
     second = new Pool({ connectionString: url, options: `-c search_path=${schema}` });
+    await applySchemaMigrations(first, {
+      ...USAGE_RECORD_MIGRATIONS,
+      migrations: USAGE_RECORD_MIGRATIONS.migrations.slice(0, 1),
+    });
     await ensureUsageRecordSchema(first);
     await ensureUsageRecordSchema(second);
   });
@@ -33,9 +39,9 @@ describe.skipIf(!url)('shared usage records (PostgreSQL)', () => {
   });
 
   it('aggregates two writers consistently, filters identities and nodes, and deduplicates retries', async () => {
-    const record = (id: string, userId: string | undefined, nodeId: string): UsageRecord => ({
+    const record = (id: string, ownerId: string | undefined, nodeId: string): UsageRecord => ({
       id,
-      userId,
+      ownerId,
       nodeId,
       createdAt: Date.UTC(2026, 11, 1),
       kind: 'llm',
@@ -49,7 +55,7 @@ describe.skipIf(!url)('shared usage records (PostgreSQL)', () => {
       cacheCreationTokens: 0,
       reasoningTokens: 0,
     });
-    const a = record('a', 'user-a', 'node-a');
+    const a = { ...record('a', 'user-a', 'node-a'), runId: 'run-a', materialId: 'material-a' };
     await Promise.all([
       insertUsageRecord(first, a),
       insertUsageRecord(second, record('b', 'user-b', 'node-b')),
@@ -58,10 +64,15 @@ describe.skipIf(!url)('shared usage records (PostgreSQL)', () => {
     await insertUsageRecord(second, a);
     const rows = await queryUsageRecords(first, {});
     expect(rows).toHaveLength(3);
+    expect(rows.find((row) => row.id === 'a')).toMatchObject({
+      runId: 'run-a',
+      materialId: 'material-a',
+      ownerId: 'user-a',
+    });
     expect(await queryUsageRecords(second, {})).toEqual(rows);
-    expect((await queryUsageRecords(first, { userId: 'user-a' })).map((r) => r.id)).toEqual(['a']);
+    expect((await queryUsageRecords(first, { ownerId: 'user-a' })).map((r) => r.id)).toEqual(['a']);
     expect(
-      (await queryUsageRecords(first, { nodeId: 'node-b', userId: 'user-b' })).map((r) => r.id),
+      (await queryUsageRecords(first, { nodeId: 'node-b', ownerId: 'user-b' })).map((r) => r.id),
     ).toEqual(['b']);
     expect(await queryUsageRecords(first, { months: ['2026-10'] })).toEqual([]);
     expect(await queryUsageRecords(first, { months: ['2026-12'] })).toHaveLength(3);

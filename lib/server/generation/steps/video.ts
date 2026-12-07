@@ -118,7 +118,7 @@ export async function generateVideoStep(
   input: VideoInput,
   ctx: StepContext,
 ): Promise<VideoGenerationResult> {
-  const userId = await usageOwner();
+  const ownerId = await usageOwner();
   const { connection } = input;
   const providerId = connection.providerId as VideoProviderId;
   const { apiKey, baseUrl, managed } = connection;
@@ -173,7 +173,7 @@ export async function generateVideoStep(
   );
 
   void recordGenerationUsage({
-    userId,
+    ownerId,
     kind: 'video',
     unit: 'second',
     providerId,

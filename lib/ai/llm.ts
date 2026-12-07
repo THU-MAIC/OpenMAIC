@@ -317,7 +317,7 @@ function recordUsageSafe(
     providerId: string;
     modelId: string;
     modelString: string;
-    userId?: string | Promise<string | undefined>;
+    ownerId?: string | Promise<string | undefined>;
   },
 ): void {
   void (async () => {
@@ -326,7 +326,7 @@ function recordUsageSafe(
       const { recordUsage } = await import('@/lib/server/usage-storage');
       await recordUsage({
         kind: 'llm',
-        userId: await meta.userId,
+        ownerId: await meta.ownerId,
         source: meta.source,
         providerId: meta.providerId,
         modelId: meta.modelId,
@@ -358,7 +358,7 @@ export async function callLLM<T extends GenerateTextParams>(
   fallbackOptions?: { enabled?: boolean; serverManaged?: boolean; preserveAbortSignal?: boolean },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): Promise<GenerateTextResult<any, any>> {
-  const userId = await usageOwner();
+  const ownerId = await usageOwner();
   const maxAttempts = (retryOptions?.retries ?? 0) + 1;
   const validate = retryOptions?.validate ?? (maxAttempts > 1 ? DEFAULT_VALIDATE : undefined);
   const attached = attachedModelFallback(params.model);
@@ -399,7 +399,7 @@ export async function callLLM<T extends GenerateTextParams>(
       // which already prefers the aggregate.
       recordUsageSafe(result.totalUsage ?? result.usage, {
         ...buildUsageMeta(injectedParams, source),
-        userId,
+        ownerId,
       });
 
       // A content-filter finish (e.g. a Gemini SAFETY block) is a refusal, not
@@ -840,7 +840,7 @@ export function streamLLM<T extends StreamTextParams>(
 
   // Wrap onFinish to capture usage when the stream completes, preserving any
   // caller-supplied onFinish. totalUsage aggregates across steps.
-  const usageMeta = { ...buildUsageMeta(params, source), userId: usageOwner() };
+  const usageMeta = { ...buildUsageMeta(params, source), ownerId: usageOwner() };
   const callerOnFinish = (params as Record<string, unknown>).onFinish as
     | ((event: { totalUsage?: unknown; usage?: unknown }) => void | Promise<void>)
     | undefined;
@@ -881,7 +881,7 @@ export function streamLLM<T extends StreamTextParams>(
           served
             ? {
                 ...buildUsageMeta({ ...original, model: served }, source),
-                userId: usageMeta.userId,
+                ownerId: usageMeta.ownerId,
               }
             : usageMeta,
         );

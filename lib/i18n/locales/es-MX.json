@@ -1886,13 +1886,7 @@
       "unitToken": "tokens",
       "unitImage": "imágenes",
       "unitSecond": "seg",
-      "unitCharacter": "caract.",
-      "personalScope": "Shows usage for your current identity by default. Administrators can filter deployment usage.",
-      "localScope": "Local logs from this application node only; not a multi-node aggregate.",
-      "allUsers": "All users",
-      "userFilter": "User identity ID (optional)",
-      "nodeFilter": "Node ID (optional)",
-      "loadFailed": "Could not load usage. Please try again."
+      "unitCharacter": "caract."
     },
     "tokenPlan": {
       "nav": "Plan de tokens",
