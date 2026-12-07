@@ -16,12 +16,29 @@ export interface FallbackModel {
   outputWindow?: number;
 }
 
-/** Keep a caller's smaller limit; unknown model limits leave the request unchanged. */
+/**
+ * The conservative output budget reserved for a model whose output window is
+ * unknown (#2450). The agent driver already reserves this much input-side
+ * space for unknown models; the fallback path reserves the same amount on the
+ * wire, so a long tool-calling turn is not silently truncated at the unknown
+ * model's real (smaller) limit while asking for the primary's window.
+ */
+export const UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS = 8_192;
+
+/**
+ * Keep a caller's smaller limit. A fallback with a known window is capped at
+ * it; a fallback whose window is unknown reserves the conservative budget
+ * instead of inheriting the primary's limit unchanged.
+ */
 export function fallbackMaxOutputTokens(
   requested: number | undefined,
   outputWindow: number | undefined,
-): number | undefined {
-  return outputWindow === undefined ? requested : Math.min(requested ?? outputWindow, outputWindow);
+): number {
+  if (outputWindow === undefined) {
+    const reserved = UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS;
+    return Math.min(requested ?? reserved, reserved);
+  }
+  return Math.min(requested ?? outputWindow, outputWindow);
 }
 
 export type FallbackLoader = () => Promise<FallbackModel | null>;
@@ -36,3 +53,4 @@ export function attachModelFallback(model: LanguageModel, load: FallbackLoader):
 export function attachedModelFallback(model: unknown): FallbackLoader | undefined {
   return typeof model === 'object' && model !== null ? attached.get(model) : undefined;
 }
+

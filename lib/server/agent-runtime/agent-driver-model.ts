@@ -1,4 +1,5 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
+import { UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS } from '@/lib/ai/model-fallbacks';
 import { getModelInfo } from '@/lib/ai/providers';
 import type { ProviderId } from '@/lib/types/provider';
 
@@ -13,7 +14,9 @@ import type { ResolvedModel } from '@/lib/server/resolve-model';
 import { ContextBudgetError } from '@/lib/agent/runtime/context-budget-error';
 
 export const AGENT_DRIVER_STAGE = 'maic-agent-driver' as const;
-export const UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS = 8_192;
+// Shared with the fallback budget (`lib/ai/model-fallbacks.ts`); re-exported
+// so existing import sites keep working.
+export { UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS };
 // The agent slot owns the model choice. This adapter only enforces its transport
 // contract: no thinking effort of its own and an OpenAI-compatible pi api/dialect. The actual HTTP transport is selected by
 // lib/ai/providers.ts.
@@ -165,3 +168,4 @@ export async function resolveAgentDriverModel(workspaceId: string | null = null)
     teaching,
   };
 }
+
