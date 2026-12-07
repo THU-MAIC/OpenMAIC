@@ -120,11 +120,15 @@ export function useNarration(
     reading: { id: string; since: number; ms: number } | null;
   } | null>(null);
   // A reply the learner stopped is not taken up again while it is still being produced.
-  const [stopped, setStopped] = useState<string | null>(null);
+  const [interruption, setInterruption] = useState<{ turn: string; resumeAttempt?: string } | null>(
+    null,
+  );
+  const pendingRetry = useRef<{ previous?: string; observed?: string } | null>(null);
   const last = conversation.findLast((item) => !item.boundary);
   const latestReply = last?.speaker !== 'user' ? last : undefined;
   const input = latestReply && narrationTurn(latestReply);
   const turn = input && `${stageKey}:${input}`;
+  const stoppedHere = !!turn && turn === interruption?.turn && !interruption.resumeAttempt;
   const previous = run.current;
   let entry = latestReply;
   // A worker can finish its replacement attempt before the learner has even heard
@@ -142,11 +146,21 @@ export function useNarration(
   }
   const complete = !!entry && (entry.status !== 'running' || entry.id !== latestReply?.id);
   const failed = latestReply?.status === 'failed' || latestReply?.status === 'cancelled';
+  const resumedAttempt =
+    !!turn && turn === interruption?.turn && !!entry && entry.id === interruption.resumeAttempt;
+  useLayoutEffect(() => {
+    const retry = pendingRetry.current;
+    if (!stoppedHere) pendingRetry.current = null;
+    else if (retry && latestReply?.status === 'running' && latestReply.id !== retry.previous)
+      retry.observed = latestReply.id;
+  }, [stoppedHere, latestReply]);
   const live =
     turn &&
-    turn !== stopped &&
+    !stoppedHere &&
     !failed &&
-    (entry?.status === 'running' || (entry && previous?.turn === turn && previous.id !== entry.id))
+    (resumedAttempt ||
+      entry?.status === 'running' ||
+      (entry && previous?.turn === turn && previous.id !== entry.id))
       ? entry?.id
       : undefined;
   const speaker = entry?.speaker;
@@ -175,7 +189,7 @@ export function useNarration(
     previous?.drained &&
     previous.turn === turn &&
     previous.id === entry?.id &&
-    turn !== stopped &&
+    !stoppedHere &&
     !failed
       ? projected.find((step) => step.id.endsWith(':continue') && !previous.voiced.has(step.id))?.id
       : undefined;
@@ -229,6 +243,7 @@ export function useNarration(
   useEffect(() => {
     if (run.current && (run.current.turn !== turn || failed)) stopRef.current();
     if (!turn || !entry || (!lateHandoff && (!live || run.current?.id === live))) return;
+    if (resumedAttempt) setInterruption(null);
     const lastRun = run.current;
     const resumed = lateHandoff ? lastRun : null;
     const priorSpeech =
@@ -360,7 +375,7 @@ export function useNarration(
     };
     buffer.start();
     setStage({ id, head: lateHandoff ?? null, text: '', paused: false });
-  }, [live, lateHandoff, turn, failed, entry, speaker]);
+  }, [live, lateHandoff, turn, failed, entry, speaker, resumedAttempt]);
 
   // The stream fills the buffer: new steps are queued, growing text is appended in place.
   useEffect(() => {
@@ -409,6 +424,7 @@ export function useNarration(
   }, [steps, complete, entry, speaker, live, lateHandoff]);
   useLayoutEffect(
     () => () => {
+      pendingRetry.current = null;
       const previous = run.current;
       run.current = null;
       previous?.buffer.shutdown();
@@ -458,7 +474,6 @@ export function useNarration(
   });
   // An explicit Stop leaves the live board where the learner stopped. A plain
   // re-render (or draining the last cue) must also respect a manual minimize.
-  const stoppedHere = !!turn && turn === stopped;
   useEffect(() => {
     if (stoppedHere || failed || !boardKey || boardVisible === undefined) return;
     if (appliedBoard.current?.key === boardKey && appliedBoard.current.show === boardVisible)
@@ -576,9 +591,25 @@ export function useNarration(
     togglePause,
     /** Ends the telling of this reply where it is; what is left of it is not told later. */
     stop: () => {
-      if (turn) setStopped(turn);
+      pendingRetry.current = null;
+      if (turn) setInterruption({ turn });
       stop();
     },
+    // An accepted learner retry can release only the stop that preceded its request.
+    // A slow acknowledgement cannot restart active audio or undo a second interruption.
+    beginRetry: stoppedHere
+      ? () => {
+          const retry: NonNullable<typeof pendingRetry.current> = { previous: latestReply?.id };
+          pendingRetry.current = retry;
+          return () => {
+            if (pendingRetry.current !== retry) return;
+            pendingRetry.current = null;
+            // A short replacement may already have finished while its HTTP receipt was in flight.
+            // Only an attempt witnessed live after this request is eligible to be told at rest.
+            setInterruption(retry.observed ? { turn, resumeAttempt: retry.observed } : null);
+          };
+        }
+      : undefined,
     speaker,
     /**
      * The piece of text in the bubble, as far as the playhead has revealed it; none while the

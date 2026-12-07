@@ -36,20 +36,24 @@ import { OverviewArrival } from './overview-arrival';
 import { TeachingRunNotice, type OpeningFailure } from './teaching-run-notice';
 import { Narrated, type useNarration } from './use-narration';
 
+export interface NarrationCommands {
+  stop?: () => void;
+  /** Returns the acknowledgement for the learner interruption present when the request starts. */
+  beginRetry?: () => () => void;
+}
+
 /** Keep learner interruptions on the same playhead in every panel layout. */
 function NarrationInterruption({
   controlRef,
   stop,
-}: {
-  controlRef: { current: (() => void) | null };
-  stop: () => void;
-}) {
+  beginRetry,
+}: NarrationCommands & { controlRef: { current: NarrationCommands | null } }) {
   useLayoutEffect(() => {
-    controlRef.current = stop;
+    controlRef.current = { stop, beginRetry };
     return () => {
       controlRef.current = null;
     };
-  }, [controlRef, stop]);
+  }, [controlRef, stop, beginRetry]);
   return null;
 }
 
@@ -64,7 +68,6 @@ export type AssistantMode = 'closed' | 'window' | 'docked';
  */
 export function CompanionLayer({
   view,
-  acceptedRetry,
   board,
   boardOpen,
   onBoard,
@@ -104,7 +107,6 @@ export function CompanionLayer({
   command,
 }: {
   view: LearningView;
-  acceptedRetry: string;
   board: NonNullable<LearningView['explainBoard']>;
   /** The whiteboard window is in view. */
   boardOpen: boolean;
@@ -133,7 +135,7 @@ export function CompanionLayer({
   compactTestAction?: ReactNode;
   compactStageAdvance?: ReactNode;
   compactTestResult?: { label: string; detail: string; tone: 'success' | 'danger' | 'neutral' };
-  narrationCommand?: { current: (() => void) | null };
+  narrationCommand?: { current: NarrationCommands | null };
   onAssistantMode: (mode: AssistantMode) => void;
   /** The controls around the avatar are being introduced and stay out. */
   introducing: boolean;
@@ -280,8 +282,7 @@ export function CompanionLayer({
       roleVoices={view.roleVoices}
       files={view.files}
       conversation={conversation}
-      // An accepted learner retry reopens a stopped input. A background takeover does not.
-      stageKey={`${stageKey}:${acceptedRetry}`}
+      stageKey={stageKey}
       onBoard={onBoard}
       onPoint={onPoint}
       onTold={onTold}
@@ -291,8 +292,16 @@ export function CompanionLayer({
     >
       {(narration) => (
         <>
-          {fourStage && narrationCommand && narration.playing && (
-            <NarrationInterruption controlRef={narrationCommand} stop={narration.stop} />
+          {narrationCommand && (
+            <NarrationInterruption
+              controlRef={narrationCommand}
+              stop={
+                fourStage && (narration.playing || narration.beginRetry)
+                  ? narration.stop
+                  : undefined
+              }
+              beginRetry={narration.beginRetry}
+            />
           )}
           <ExplainBoard
             key={stageKey}

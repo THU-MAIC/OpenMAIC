@@ -80,7 +80,7 @@ import {
 } from '@/lib/pbl/v3/presentation';
 export { pblRequest } from './request';
 import { SandboxRequestError } from '@/components/sandbox/client';
-import { CompanionLayer, type AssistantMode } from './companion-layer';
+import { CompanionLayer, type AssistantMode, type NarrationCommands } from './companion-layer';
 import { LearnerComposer } from './learner-composer';
 import { QuizForm } from './quiz-form';
 import {
@@ -198,7 +198,7 @@ function PBLV3WorkspaceContent({
   const [historyOpen, setHistoryOpen] = useState(false);
   const workspaceRoot = useRef<HTMLElement>(null);
   const assistant = useRef<HTMLElement>(null);
-  const stopNarration = useRef<(() => void) | null>(null);
+  const narrationCommand = useRef<NarrationCommands | null>(null);
   const [indicatorSlot, setIndicatorSlot] = useState<HTMLSpanElement | null>(null);
   const [audioSlot, setAudioSlot] = useState<HTMLDivElement | null>(null);
   const focusLayout = useRef<'assistant' | 'avatar' | 'task' | null>(null);
@@ -251,7 +251,6 @@ function PBLV3WorkspaceContent({
   } = useLearnerMessage(view, storageError, savedMessage);
   const [speechActive, setSpeechActive] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
-  const [acceptedRetry, setAcceptedRetry] = useState('');
   // Explanation-board mode: the code keeps the whole work area; the board floats over it
   // like the classroom whiteboard, and the role lives at the corner as a companion whose
   // conversation opens as a window or docks into the side panel.
@@ -454,7 +453,11 @@ function PBLV3WorkspaceContent({
           chosen: String(request.payload.chosen),
         });
       if (type === 'chat' && !repeat) setSent((n) => n + 1);
-      if (request.type === 'chat' || request.type === 'cancel') stopNarration.current?.();
+      const acknowledgeRetry =
+        request.type === 'retry' || (request.type === 'begin' && request.payload.resumeOpening)
+          ? narrationCommand.current?.beginRetry?.()
+          : undefined;
+      if (request.type === 'chat' || request.type === 'cancel') narrationCommand.current?.stop?.();
       if (request.type === 'chat') beginMessage(view, request.id, String(request.payload.text));
       const baseline = latestView.current;
       const openingAttempt =
@@ -513,7 +516,7 @@ function PBLV3WorkspaceContent({
         )
           storageError();
         updateView(result.view, baseline);
-        if (request.type === 'retry') setAcceptedRetry(request.id);
+        acknowledgeRetry?.();
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
@@ -1608,7 +1611,6 @@ function PBLV3WorkspaceContent({
             overlay={
               boardMode && view.explainBoard ? (
                 <CompanionLayer
-                  acceptedRetry={acceptedRetry}
                   view={view}
                   board={view.explainBoard}
                   boardOpen={boardVisible}
@@ -1674,7 +1676,7 @@ function PBLV3WorkspaceContent({
                       />
                     ) : undefined
                   }
-                  narrationCommand={stopNarration}
+                  narrationCommand={narrationCommand}
                   faceAnchor={faceAnchor}
                   openingFailure={openingFailure}
                   compactTestResult={

@@ -3,6 +3,8 @@
 import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useNarration } from '@/components/scene-renderers/pbl/v3/use-narration';
+import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { EffectiveTarget } from '@/lib/model-settings/capabilities';
 import type { TTSSelection } from '@/lib/audio/tts-selection';
@@ -46,6 +48,9 @@ const defaultSelection = {
   providersConfig: mocks.settings.ttsProvidersConfig,
 };
 let selection: TTSSelection = defaultSelection;
+vi.mock('@/lib/model-settings/use-model-settings', () => ({
+  useModelCapabilities: () => ({ tts: null }),
+}));
 vi.mock('@/lib/audio/use-tts-selection', () => ({
   useTTSSelection: () => selection,
 }));
@@ -246,6 +251,85 @@ describe('resumable teaching narration', () => {
   beforeEach(() => {
     resumableNarration = true;
     act(() => root.render(createElement(Probe)));
+  });
+
+  it('keeps a playing lesson through same-stage updates and discards old speech on stage change', async () => {
+    vi.useFakeTimers();
+    const plan: LearningConversationEntry = {
+      id: 'plan',
+      inputId: 1,
+      speaker: 'planner',
+      status: 'running',
+      parts: [{ kind: 'text', id: 'details', text: sentences.join('') }],
+    };
+    const code: LearningConversationEntry = {
+      id: 'code',
+      inputId: 1,
+      speaker: 'coder',
+      status: 'running',
+      parts: [
+        { kind: 'text', id: 'details', text: '现在打开 `lib/curve.py`，调用 `plot_curve`。' },
+      ],
+    };
+    let narration!: ReturnType<typeof useNarration>;
+    function Lesson({ stageKey, entry }: { stageKey: string; entry: LearningConversationEntry }) {
+      const current = useNarration([entry], stageKey, {
+        resumableNarration: true,
+        files: ['lib/curve.py'],
+      });
+      useEffect(() => {
+        narration = current;
+      });
+      return null;
+    }
+    const show = (stageKey: string, entry: LearningConversationEntry) =>
+      act(async () => root.render(createElement(Lesson, { stageKey, entry })));
+    const tick = () => act(async () => vi.advanceTimersByTime(250));
+    try {
+      await show('plan-stage', plan);
+      await tick();
+      await respond(0);
+      expect(requests).toHaveLength(2); // A second plan chunk is already being synthesized.
+      const audio = FakeAudio.instances[0];
+      const oldEnd = audio.onended;
+      expect(narration.audio).toBe('playing');
+      // An unrelated view update and even model completion leave the current line intact.
+      await show('plan-stage', { ...plan, status: 'succeeded' });
+      expect(audio.paused).toBe(false);
+      expect(requests[1].signal.aborted).toBe(false);
+
+      await show('code-stage', code);
+      expect(audio.paused).toBe(true);
+      expect(audio.src).toBe('');
+      expect(requests[1].signal.aborted).toBe(true);
+      await tick();
+      expect(requests[2].body.text).toBe('现在打开 lib 目录下的 curve 点 py，调用 plot curve。');
+      await respond(2);
+      const currentSrc = audio.src;
+      await respond(1); // An old transport ignores abort after the next role starts.
+      await act(async () => oldEnd?.());
+      expect(audio.src).toBe(currentSrc);
+      expect(audio.play).toHaveBeenCalledTimes(2);
+      expect(narration.audio).toBe('playing');
+      expect(narration.speaker).toBe('coder');
+
+      await act(async () => narration.stop());
+      const acknowledgeFirstRetry = narration.beginRetry?.();
+      await act(async () => narration.stop());
+      await act(async () => acknowledgeFirstRetry?.()); // An older retry cannot undo the newer stop.
+      await show('code-stage', { ...code });
+      await tick();
+      expect(audio.paused).toBe(true);
+      expect(narration.playing).toBe(false);
+      expect(requests).toHaveLength(3);
+      // A remounted lesson opens completed history without issuing any synthesis.
+      await act(async () => root.render(null));
+      await show('code-stage', { ...code, status: 'succeeded' });
+      await tick();
+      expect(requests).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('holds one playhead through all chunks and retries a failed prefetch from the middle', async () => {

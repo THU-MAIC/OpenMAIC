@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, type ReactNode } from 'react';
+import { act, createElement, useEffect, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { NarrationProgress, NarrationTarget } from '@/lib/pbl/v3/narration';
@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
     key === 'pblV3.testResult.count' ? `${values?.passed}/${values?.total} passed` : key,
   stream: 'connected',
   renderCompanion: false,
+  useRealNarration: false,
+  voiceEnded: false,
+  speak: vi.fn(),
   narrationFailed: false,
   narrationPlaying: false,
   retryNarration: vi.fn(),
@@ -75,31 +78,43 @@ vi.mock('@/components/scene-renderers/pbl/v3/companion-layer', async (importOrig
     },
   };
 });
-vi.mock('@/components/scene-renderers/pbl/v3/use-narration', () => ({
-  Narrated: ({
-    children,
-    onBoard,
-    onPoint,
-    resumableNarration,
-  }: {
-    children: (narration: object) => ReactNode;
-    onBoard: typeof mocks.board;
-    onPoint: typeof mocks.point;
-    resumableNarration?: boolean;
-  }) => {
-    mocks.board = onBoard;
-    mocks.point = onPoint;
-    const failed = resumableNarration && mocks.narrationFailed;
-    return children({
-      playing: !!failed || mocks.narrationPlaying,
-      paused: !!failed,
-      failedNarration: failed ? { messageId: 'reply' } : null,
-      retryNarration: mocks.retryNarration,
-      togglePause: mocks.pauseNarration,
-      tools: [],
-    });
-  },
+vi.mock('@/lib/hooks/use-discussion-tts', () => ({
+  useDiscussionTTS: () => ({
+    cleanup: () => {},
+    handleSegmentSealed: mocks.speak,
+    shouldHold: () => ({ holding: !mocks.voiceEnded, segmentDone: 0 }),
+  }),
 }));
+vi.mock('@/components/scene-renderers/pbl/v3/use-narration', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('@/components/scene-renderers/pbl/v3/use-narration')>();
+  type LessonProps = Parameters<typeof original.Narrated>[0];
+  function LiveLesson({ children, conversation, stageKey, ...options }: LessonProps) {
+    const narration = original.useNarration(conversation, stageKey, options);
+    useEffect(() => {
+      mocks.narrationPlaying = narration.playing;
+    }, [narration.playing]);
+    return children(narration);
+  }
+  return {
+    Narrated: (props: LessonProps) => {
+      if (mocks.useRealNarration) return createElement(LiveLesson, props);
+      const { children, onBoard, onPoint, resumableNarration } = props;
+      mocks.board = onBoard!;
+      mocks.point = onPoint!;
+      const failed = resumableNarration && mocks.narrationFailed;
+      const render = children as (narration: object) => ReactNode;
+      return render({
+        playing: !!failed || mocks.narrationPlaying,
+        paused: !!failed,
+        failedNarration: failed ? { messageId: 'reply' } : null,
+        retryNarration: mocks.retryNarration,
+        togglePause: mocks.pauseNarration,
+        tools: [],
+      });
+    },
+  };
+});
 vi.mock('@/components/scene-renderers/pbl/v3/narration-bubble', () => ({
   NarrationBubble: () => null,
 }));
@@ -203,6 +218,9 @@ afterEach(async () => {
   mocks.renderCompanion = false;
   mocks.narrationFailed = false;
   mocks.narrationPlaying = false;
+  mocks.useRealNarration = false;
+  mocks.voiceEnded = false;
+  mocks.speak.mockClear();
   mocks.retryNarration.mockClear();
   mocks.pauseNarration.mockClear();
   vi.unstubAllGlobals();
@@ -1530,8 +1548,143 @@ it.each([
   },
 );
 
-it('runs the available formal test from the avatar, and switches to the recap action after the recorded pass', async () => {
+it.each(['retried input', 'next input', 'next stage'] as const)(
+  'keeps narrating the %s when an earlier retry acknowledgement arrives after the stream',
+  async (scope) => {
+    mocks.renderCompanion = true;
+    mocks.useRealNarration = true;
+    const view = fourStageStudy(1, {
+      explainBoard: { whiteboard: null, lastSeq: null },
+      role: 'planner',
+      roleRun: { status: 'failed', failure: null, canRetry: true },
+      conversation: [
+        {
+          id: 'failed',
+          speaker: 'planner',
+          inputId: 7,
+          status: 'failed',
+          currentStage: true,
+          parts: [],
+        },
+      ],
+    });
+    let accept!: () => void;
+    await mount(view, undefined, new Promise<void>((resolve) => (accept = resolve)), 'retry');
+    const retry = container.querySelector<HTMLButtonElement>(
+      '[data-testid="pbl-companion-recovery"]',
+    )!;
+    await act(async () => retry.click());
+    expect(commands).toMatchObject([{ type: 'retry' }]);
+    vi.useFakeTimers();
+    try {
+      await publish({
+        ...(scope === 'next stage'
+          ? fourStageStudy(2, { id: view.id, explainBoard: view.explainBoard, role: 'coder' })
+          : view),
+        revision: 2,
+        busy: true,
+        roleRun: { status: 'running', failure: null, canRetry: false },
+        conversation: [
+          {
+            id: 'new-attempt',
+            speaker: scope === 'next stage' ? 'coder' : 'planner',
+            status: 'running',
+            currentStage: true,
+            inputId: scope === 'next input' ? 8 : 7,
+            parts: [{ kind: 'text', id: 'explanation', text: 'Review the outline.' }],
+          },
+        ],
+      });
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(mocks.speak).toHaveBeenCalledTimes(1);
+      await act(async () => accept());
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(mocks.speak).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each([false, true])(
+  'voices only the continued opening after its stopped input is requeued (already finished: %s)',
+  async (finished) => {
+    mocks.renderCompanion = true;
+    mocks.useRealNarration = true;
+    const view = fourStageStudy(1, {
+      explainBoard: { whiteboard: null, lastSeq: null },
+      role: 'planner',
+      busy: true,
+      actions: ['chat'],
+      roleRun: { status: 'running', failure: null, canRetry: false },
+      activeTeachingTurn: { sessionId: 'planner-session', inputSeq: 7 },
+      conversation: [
+        {
+          id: 'opening',
+          inputId: 7,
+          currentStage: true,
+          speaker: 'planner',
+          status: 'running',
+          parts: [{ id: 'before', kind: 'text', text: 'Start here.' }],
+        },
+      ],
+    });
+    let accept!: () => void;
+    await mount(view, undefined, new Promise<void>((resolve) => (accept = resolve)), 'begin');
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-stop]')!.click());
+    await publish({
+      ...view,
+      revision: 2,
+      busy: false,
+      canResumeOpening: true,
+      roleRun: { status: 'cancelled', failure: null, canRetry: true },
+      conversation: [{ ...view.conversation![0], status: 'cancelled' }],
+    });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-recovery"]')!.click(),
+    );
+    expect(commands).toMatchObject([{ type: 'cancel' }, { type: 'begin', resumeOpening: true }]);
+    mocks.speak.mockClear();
+    vi.useFakeTimers();
+    try {
+      const continued = {
+        ...view.conversation![0],
+        id: 'continued',
+        parts: [{ id: 'after', kind: 'text' as const, text: 'Continue here.' }],
+      };
+      await publish({ ...view, revision: 3, conversation: [continued] });
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(mocks.speak).not.toHaveBeenCalled();
+      if (finished)
+        await publish({
+          ...view,
+          revision: 4,
+          busy: false,
+          conversation: [{ ...continued, status: 'succeeded' }],
+        });
+      await act(async () => accept());
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Continue here.']);
+      expect(mocks.narrationPlaying).toBe(true);
+      mocks.voiceEnded = true;
+      await publish({
+        ...view,
+        revision: 5,
+        busy: false,
+        conversation: [{ ...continued, status: 'succeeded' }],
+      });
+      await act(async () => vi.advanceTimersByTime(4000));
+      expect(mocks.narrationPlaying).toBe(false);
+      expect(mocks.speak).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('runs and retests from the avatar during narration, and offers recap after the recorded pass', async () => {
   mocks.renderCompanion = true;
+  mocks.narrationPlaying = true;
   const view = fourStageStudy(2, {
     explainBoard: { whiteboard: null, lastSeq: null },
     busy: true,
