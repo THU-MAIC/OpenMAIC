@@ -122,11 +122,6 @@ const service = {
   command: mock.command,
   observeApplication: mock.observe,
   assertApplicationObservation: mock.assertObservation,
-  startCommand: async () => ({
-    state: 'exited',
-    exitCode: 0,
-    stdout: JSON.stringify({ sourceHash: 'new-source', httpStatus: 200 }),
-  }),
   preview: mock.grant,
 };
 vi.mock('@/lib/server/sandbox/service', () => ({

@@ -14428,7 +14428,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         [environmentId, writerId, JSON.stringify({ state: 'exited' })],
       );
       await expect(fence()).resolves.toBeUndefined();
+      await pool.query(
+        "INSERT INTO sandbox_terminals(environment_id,id,state) VALUES ($1,$2,'running')",
+        [environmentId, writerId],
+      );
+      await expect(fence()).rejects.toMatchObject({ reason: 'WORKSPACE_COMMAND_ACTIVE' });
     } finally {
+      await pool.query('DELETE FROM sandbox_terminals WHERE environment_id=$1 AND id=$2', [
+        environmentId,
+        writerId,
+      ]);
       await pool.query(
         'DELETE FROM sandbox_commands WHERE environment_id=$1 AND id=ANY($2::text[])',
         [environmentId, [applicationId, writerId]],
@@ -14616,6 +14625,131 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     },
   );
 
+  it('keeps a running application interactive throughout a teaching health check', async () => {
+    const originalStudy = studyId,
+      originalApplication = project.application;
+    project.application = {
+      title: 'Sample application',
+      description: 'An interactive project.',
+      argv: ['python3', 'greeting.py'],
+      port: 8000,
+      healthPath: '/',
+    };
+    const fresh = await freshStudy();
+    studyId = fresh.id;
+    const row = await store.get(studyId, principal.ownerId);
+    const environmentId = row.environment_id!,
+      appId = randomUUID();
+    const running = {
+      id: appId,
+      state: 'running',
+      stdout: '',
+      stderr: '',
+      exitCode: null,
+      truncated: false,
+    };
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const observe = async () => {
+      entered.resolve();
+      await release.promise;
+      return JSON.stringify({ sourceHash: 'same', httpStatus: 200 });
+    };
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const probe = vi.spyOn(provider, 'observeApplication').mockImplementation(observe);
+    const start = vi
+      .spyOn(provider, 'startCommand')
+      .mockImplementation(async (id, _operation, input) => {
+        const path = join(mocked.root, id, `.command-${input.id}`);
+        await writeFile(path, JSON.stringify({ ...running, id: input.id }));
+        const stdout = await observe();
+        await writeFile(
+          path,
+          JSON.stringify({ ...running, id: input.id, state: 'exited', exitCode: 0, stdout }),
+        );
+      });
+    try {
+      await writeFile(
+        join(mocked.root, environmentId, `.command-${appId}`),
+        JSON.stringify(running),
+      );
+      await pool.query(
+        "INSERT INTO sandbox_commands(environment_id,id,request_fingerprint,purpose,result_json) VALUES ($1,$2,'fixture','application',$3)",
+        [environmentId, appId, JSON.stringify(running)],
+      );
+      await pool.query(
+        "INSERT INTO pbl_v3_commands(study_id,id,stage_key,hash,result) VALUES ($1,$2,$3,'fixture',$4)",
+        [
+          row.id,
+          `application:${appId}`,
+          stageKey(row),
+          JSON.stringify({
+            environmentId,
+            epoch: 0,
+            commandId: appId,
+            sourceHash: 'same',
+            startedAt: new Date().toISOString(),
+          }),
+        ],
+      );
+      await runTools('Please check the application.', async (config) => {
+        const checking = invoke(config, 'inspect_application');
+        try {
+          await Promise.race([entered.promise, checking]);
+          const work = await workbenchView(principal, row.id, { passive: true });
+          expect(work.applicationRuntime).toEqual({
+            runId: appId,
+            runState: 'running',
+            sourceSequence: '0',
+            launchPaused: false,
+          });
+          expect(work.commands).toEqual([]);
+        } finally {
+          release.resolve();
+          await checking.catch(() => {});
+        }
+        const result = await checking;
+        expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
+          state: 'running',
+          sourceChanged: false,
+          httpStatus: 200,
+        });
+        expect(probe).toHaveBeenCalledOnce();
+        expect(start).not.toHaveBeenCalled();
+        // Workbench Stop can revoke the epoch while a teaching tool is awaiting HTTP.
+        const sandbox = await SandboxService.forOwner(principal);
+        probe.mockImplementationOnce(async () => {
+          await sandbox.revokePreviews(environmentId);
+          return JSON.stringify({ sourceHash: 'same', httpStatus: 200 });
+        });
+        await expect(invoke(config, 'inspect_application')).rejects.toMatchObject({
+          reason: 'WORKSPACE_STOPPED',
+        });
+        await pool.query('UPDATE pbl_v3_studies SET evaluation=$2 WHERE id=$1', [
+          row.id,
+          JSON.stringify({
+            id: randomUUID(),
+            fingerprint: 'same',
+            stageKey: stageKey(row),
+            startedAt: new Date().toISOString(),
+          }),
+        ]);
+        await expect(invoke(config, 'inspect_application')).rejects.toThrow(
+          'Collect the current execution',
+        );
+        expect(probe).toHaveBeenCalledTimes(2);
+      });
+    } finally {
+      release.resolve();
+      start.mockRestore();
+      probe.mockRestore();
+      project.application = originalApplication;
+      studyId = originalStudy;
+      await pool.query('UPDATE pbl_v3_studies SET evaluation=NULL WHERE id=$1', [row.id]);
+      await pool.query('DELETE FROM sandbox_commands WHERE environment_id=$1', [environmentId]);
+      await releasePreparationFixtures([row.id]);
+    }
+  });
   it('gives each role read-only application diagnostics without shared chat or execution privileges', async () => {
     const originalStudy = studyId,
       originalApplication = project.application;

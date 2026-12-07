@@ -591,11 +591,9 @@ export class SandboxService {
     if (!this.provider.observeApplication)
       throw new SandboxError('SANDBOX_UNSUPPORTED', 422, 'Application observation is unavailable.');
     const { applicationProbeCommand } = await import('@/lib/server/pbl-v3/application-command');
-    return this.provider.observeApplication(
-      row.resource_id,
-      row.id,
-      applicationProbeCommand(paths, port, healthPath),
-      signal,
+    const command = applicationProbeCommand(paths, port, healthPath);
+    return dispatchWorkspaceMutation(this.ownerId, row.workspace_id, row.id, 'command', () =>
+      this.provider.observeApplication!(row.resource_id, row.id, command, signal),
     );
   }
 

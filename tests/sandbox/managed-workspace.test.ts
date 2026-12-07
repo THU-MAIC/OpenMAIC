@@ -99,6 +99,35 @@ describe('learning workspace service boundary', () => {
     expect(provider.startCommand).not.toHaveBeenCalled();
   });
 
+  it('fences the fixed observation at dispatch with its workspace scope, generation and teaching lease', async () => {
+    const row = await store.get('owner', id);
+    store.get.mockResolvedValue({ ...row, preview_epoch: 3 });
+    const probe = vi.fn().mockResolvedValue('observation');
+    const sandbox = service({ observeApplication: probe });
+    const inspect = (epoch = 3) => sandbox.observeApplication(id, epoch, ['app.py'], 8000, '/');
+    const dispatch = vi.fn(async () => {
+      throw new Error('lease expired');
+    });
+    const scope = {
+      ownerId: 'owner',
+      workspaceId,
+      environmentIds: () => [id],
+      operations: ['command'] as const,
+    };
+    await expect(inspect()).rejects.toMatchObject({ code: 'PBL_WORKSPACE_MANAGED' });
+    await expect(withLearningWorkspaceAccess(scope, () => inspect(2))).rejects.toMatchObject({
+      reason: 'WORKSPACE_STOPPED',
+    });
+    await expect(
+      withLearningWorkspaceAccess({ ...scope, dispatch }, () => inspect()),
+    ).rejects.toThrow('lease expired');
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(probe).not.toHaveBeenCalled();
+    await expect(withLearningWorkspaceAccess(scope, () => inspect())).resolves.toBe('observation');
+    expect(probe).toHaveBeenCalledOnce();
+    expect(store.reserveCommand).not.toHaveBeenCalled();
+  });
+
   it('quiesces registered applications before source evidence, but never treats cancellation as proof', async () => {
     const s = service();
     store.listCommands.mockResolvedValue([{ id, purpose: 'application' }]);

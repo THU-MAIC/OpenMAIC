@@ -1,6 +1,5 @@
 import 'server-only';
-import { createHash, randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { ApplicationObservation } from '@/lib/pbl/v3/application';
@@ -166,38 +165,17 @@ export async function inspectApplication(
       output: (command.stdout + '\n' + command.stderr).slice(-2000).trim(),
     };
   const paths = await projectFiles(service, environmentId, projectFor(row), signal);
-  let stdout: string;
-  if (preview) {
-    stdout = await service.observeApplication(
-      environmentId,
-      run.epoch,
-      paths,
-      application.port,
-      application.healthPath,
-      signal,
-    );
-  } else {
-    const id = randomUUID();
-    let probe = await service.startCommand(
-      environmentId,
-      {
-        requestId: id,
-        command: applicationProbeCommand(paths, application.port, application.healthPath),
-        timeoutMs: 5_000,
-      },
-      run.epoch,
-    );
-    const deadline = Date.now() + 8_000;
-    while (active(probe.state) && Date.now() < deadline) {
-      await delay(100, undefined, { signal });
-      probe = await service.command(environmentId, id, signal);
-    }
-    if (active(probe.state)) {
-      await service.cancelCommand(environmentId, id);
-      return { observedAt, state: 'unknown' };
-    }
-    stdout = probe.stdout;
-  }
+  const stdout = await service.observeApplication(
+    environmentId,
+    run.epoch,
+    paths,
+    application.port,
+    application.healthPath,
+    signal,
+  );
+  // The browser fences its observation after issuing the optional document grant.
+  // A teaching tool must also discard a result from a run stopped during the probe.
+  if (!preview) await service.assertApplicationObservation(environmentId, run.epoch, run.commandId);
   try {
     const data = z
       .object({ sourceHash: z.string(), httpStatus: z.number().int().optional() })
