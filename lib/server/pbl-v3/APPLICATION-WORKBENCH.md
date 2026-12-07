@@ -8,7 +8,7 @@ A declared application runs in the learner's sandbox. The workbench embeds the i
 
 - The server publishes `applicationRuntime` with the workbench. Its source sequence changes on committed workspace operations that can affect the application. It also reports the current supervised run, command state, launch admission and conflicting resources. Before cancelling a live process, the sandbox signals the stop on its existing lock connection. The first durable terminal command result also wakes the stream. A slower observation from before the notification cannot publish an obsolete frame. The snapshot is scoped to the study, environment and epoch. Older clients and hosts can still use the teaching revision for compatibility.
 - A source signal asks the host to compare the saved files with the running application's fingerprint. Editing an unsaved buffer, reading code, changing a teaching step and playing narration leave the healthy document alone. Opening is idempotent: it reuses a current process, or starts the saved version when necessary. The learner's Restart control explicitly requests a replacement. The study and sandbox locks fence admission, while slow provider dispatch and HTTP observation run after releasing the study lock.
-- Assessment execution follows the runner's resource contract. Snapshot tests use a fingerprint-verified copy and can run alongside an existing application. Tests that need the live workspace use exclusive access. The host retains the execution mode and version in the assessment receipt. File writes and strictly exclusive operations can still stop the program. An ordinary read-only version confirmation can keep it running. Reports read previously accepted evidence.
+- Assessment execution follows the runner's resource contract. Snapshot tests use a fingerprint-verified copy and can run alongside an existing application. Tests that need the live workspace use exclusive access. The host retains the execution mode and version in the assessment receipt. File writes and strictly exclusive operations can still stop the program. The browser and the teaching assistant use the same fixed HTTP and source-hash probe. It runs under the caller’s workspace permission and leaves command slots and input available. An ordinary read-only version confirmation can also keep the application running. Reports read previously accepted evidence.
 - The browser pauses input for an observed stop, replacement or resource conflict and waits for a verified service and its current document. A health response establishes that the endpoint responds. Correct business results are still checked by the project's tests. The workspace can keep drafts and focus on an unchanged document. A fresh document or process has its own client or server memory.
 - A process-served page receives a fresh document after a run change. A fixed HTML page can declare `<meta name="openmaic-preview-reconnect" content="refresh">` when it handles `openmaic-preview-refresh` from the gateway shell by reading state from the new service. The shell reports this capability with the document's readiness. Otherwise the workbench reloads the fixed page on a run change. Reconnection never repeats an unconfirmed form submission.
 - The panel respects explicit collapse and retries interrupted launches only under their original binding. Environment replacement discards obsolete tickets and pending responses. A visible fixed document can exchange a new owner-authorized grant without reloading or extending the provider lease. A new tab uses fixed expiry. Reopening a released environment requires an explicit restore.
@@ -42,9 +42,14 @@ uses the original ID and inputs. Any successful response to
 that exact launch acknowledges it, including a late response whose document is no
 longer accepted. A newer version discards the obsolete request and inspects current
 state instead. Document replacement intent remains independent until the current
-candidate is ready, including the initial launch. After initial authorization or
+candidate is ready, including the initial launch. When an open response disagrees
+with the observed run, the client checks status before mounting the document.
+An older host can supply a port grant without a run ID. The client identifies
+the serving process before mounting that grant. After initial authorization or
 readiness failure, explicit reopen obtains a fresh ticket instead of retaining a
-never-ready document. A successfully ready document still keeps its client state
+never-ready document. If a replacement fixed page fails to load, Reopen retries
+the document grant while the service stays running. A successfully ready
+document still keeps its client state
 when the process is unchanged. Explicit reopen rechecks pending source recovery, including
 when its preceding automatic status response crossed the grant-expiry boundary.
 

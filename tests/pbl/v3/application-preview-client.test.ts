@@ -131,6 +131,79 @@ it('waits for the first running observation before mounting, and preserves the d
     await f.cleanup();
   }
 });
+it('retries a failed replacement document without restarting its healthy service', async () => {
+  const current: LearningView = {
+    ...view,
+    application: { ...view.application!, standaloneFrontend: true },
+  };
+  let runId = 'original';
+  let grants = 0;
+  let offline = false;
+  let releaseGrant!: () => void;
+  const waitingForGrant = new Promise<void>((resolve) => {
+    releaseGrant = resolve;
+  });
+  mocks.request.mockImplementation((_url, { action }) => {
+    if (action !== 'frontend') return { ...healthyStatus, runId };
+    grants++;
+    if (offline) throw new Error('Document grant unavailable');
+    const result = {
+      ...running,
+      preview: { ...running.preview, url: 'https://isolated.example/preview#grant-' + grants },
+    };
+    return grants === 1 ? result : waitingForGrant.then(() => result);
+  });
+  const f = await fixture();
+  const render = () =>
+    act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          current,
+          automatic: true,
+          runtime: { runId, runState: 'running', sourceSequence: '10', launchPaused: false },
+        }),
+      ),
+    );
+  try {
+    await render();
+    const original = f.host.querySelector('iframe')!;
+    await act(async () => original.dispatchEvent(new Event('load')));
+    expect(original.hasAttribute('inert')).toBe(false);
+    runId = 'replacement';
+    offline = true;
+    await render();
+    expect(f.host.querySelector('[role="alert"]')?.textContent).toBe('Document grant unavailable');
+    expect(original.hasAttribute('inert')).toBe(true);
+    expect(grants).toBe(3);
+
+    offline = false;
+    const reopen = f.host.querySelector<HTMLButtonElement>(
+      'header button[aria-label="pblV3.application.reopen"]',
+    );
+    expect(reopen).not.toBeNull();
+    const before = mocks.request.mock.calls.length;
+    await act(async () => reopen!.click());
+    expect(reopen!.disabled).toBe(true);
+    await act(async () => reopen!.click());
+    await act(async () => releaseGrant());
+    expect(mocks.request.mock.calls.slice(before).map(([, request]) => request.action)).toEqual([
+      'frontend',
+    ]);
+    const replacement = f.host.querySelectorAll('iframe')[1];
+    expect(replacement.src).toContain('#grant-4');
+    expect(original.hasAttribute('inert')).toBe(true);
+    expect(replacement.hasAttribute('inert')).toBe(true);
+    await act(async () => replacement.dispatchEvent(new Event('load')));
+    expect(f.host.querySelector('iframe')).toBe(replacement);
+    expect(replacement.hasAttribute('inert')).toBe(false);
+    expect(f.host.querySelector('[role="alert"]')).toBeNull();
+    expect(f.host.querySelector('header [aria-label="pblV3.application.restart"]')).not.toBeNull();
+    expect(mocks.request.mock.calls.map(([, request]) => request.action)).not.toContain('restart');
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it('reopens a visible standalone document from application help without another Java operation', async () => {
   const current: LearningView = {
     ...view,
@@ -3289,6 +3362,386 @@ it('a genuinely newer saved version recovers a lost first launch without replayi
     expect(mocks.request.mock.calls.map((c) => c[1].action)).toEqual(['open', 'open']);
     expect(mocks.request.mock.calls[0][1].id).not.toBe(mocks.request.mock.calls[1][1].id);
     expect(f.host.querySelector('iframe')).not.toBeNull();
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it.each(['before open', 'during open'] as const)(
+  'checks the initial grant against a replacement reported %s before mounting any document',
+  async (order) => {
+    const f = await fixture();
+    let grant!: (result: ApplicationObservation) => void;
+    let probe!: (result: ApplicationObservation) => void;
+    const render = (runId: string) =>
+      f.root.render(
+        createElement(Harness, {
+          automatic: true,
+          runtime: {
+            runId,
+            runState: 'running',
+            sourceSequence: '11',
+            launchPaused: false,
+          },
+        }),
+      );
+    const fresh = {
+      ...running,
+      runId: 'second',
+      preview: { ...running.preview, url: running.preview.url + '#second' },
+    };
+    mocks.request
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            grant = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            probe = resolve;
+          }),
+      )
+      .mockResolvedValue(fresh);
+    try {
+      await act(async () => render(order === 'before open' ? 'second' : 'first'));
+      if (order === 'during open') await act(async () => render('second'));
+      await act(async () => grant({ ...running, runId: 'first' }));
+      expect(f.host.querySelector('iframe')).toBeNull();
+      expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual(['open', 'status']);
+      await act(async () => probe({ ...healthyStatus, runId: 'second' }));
+      const frame = f.host.querySelector('iframe')!;
+      expect(frame.src).toBe(fresh.preview.url);
+      expect(frame.hasAttribute('inert')).toBe(true);
+      await act(async () => frame.dispatchEvent(new Event('load')));
+      expect(frame.hasAttribute('inert')).toBe(false);
+      expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual([
+        'open',
+        'status',
+        'open',
+      ]);
+      expect(mocks.request.mock.calls[2][1].id).not.toBe(mocks.request.mock.calls[0][1].id);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('accepts the confirmed new launch when its workbench snapshot still describes the previous process', async () => {
+  const f = await fixture();
+  mocks.request.mockResolvedValueOnce(running).mockResolvedValueOnce(healthyStatus);
+  try {
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          automatic: true,
+          runtime: {
+            sourceSequence: '1',
+            runId: 'previous',
+            runState: 'running',
+            launchPaused: false,
+          },
+        }),
+      ),
+    );
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    expect(frame.hasAttribute('inert')).toBe(false);
+    expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual(['open', 'status']);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('binds a legacy process-served grant to the observed run before mounting it and retains the form on a teaching revision', async () => {
+  const f = await fixture();
+  let check!: (result: ApplicationObservation) => void;
+  const grant = {
+    state: 'running',
+    observedAt: '',
+    sourceChanged: false,
+    preview: running.preview,
+  } satisfies ApplicationObservation;
+  mocks.request
+    .mockResolvedValueOnce(grant)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          check = resolve;
+        }),
+    )
+    .mockResolvedValue(healthyStatus);
+  try {
+    await f.click();
+    expect(f.host.querySelector('iframe')).toBeNull();
+    await act(async () => check(healthyStatus));
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    await act(async () =>
+      f.root.render(createElement(Harness, { current: { ...view, revision: 1 } })),
+    );
+    expect(f.host.querySelectorAll('iframe')).toHaveLength(1);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
+    expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual([
+      'open',
+      'status',
+      'status',
+    ]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it.each(['collapsed', 'another replacement', 'stale second grant'] as const)(
+  'honors new evidence during the initial grant check (%s)',
+  async (outcome) => {
+    const f = await fixture();
+    const render = (runId: string) =>
+      f.root.render(
+        createElement(Harness, {
+          automatic: true,
+          runtime: {
+            runId,
+            runState: 'running',
+            sourceSequence: '1',
+            launchPaused: false,
+          },
+        }),
+      );
+    let check!: (observation: ApplicationObservation) => void;
+    mocks.request
+      .mockResolvedValueOnce({ ...running, runId: 'first' })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            check = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        ...running,
+        runId: outcome === 'stale second grant' ? 'first' : 'third',
+      });
+    try {
+      await act(async () => render('second'));
+      if (outcome === 'collapsed') await f.click();
+      if (outcome === 'another replacement') await act(async () => render('third'));
+      await act(async () => check({ ...healthyStatus, runId: 'second' }));
+      const frame = f.host.querySelector('iframe');
+      if (outcome === 'another replacement') {
+        expect(frame).not.toBeNull();
+        await act(async () => frame!.dispatchEvent(new Event('load')));
+        expect(frame!.hasAttribute('inert')).toBe(false);
+      } else {
+        expect(frame).toBeNull();
+        if (outcome === 'stale second grant')
+          expect(f.host.querySelector('[role="alert"]')).not.toBeNull();
+      }
+      expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual(
+        outcome === 'collapsed' ? ['open', 'status'] : ['open', 'status', 'open'],
+      );
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('replaces a legacy document after status identifies a different process with the same sources', async () => {
+  const f = await fixture();
+  const oldGrant = {
+    observedAt: '',
+    state: 'running',
+    sourceChanged: false,
+    preview: running.preview,
+  };
+  const replaced = { ...healthyStatus, runId: 'second' };
+  mocks.request
+    .mockResolvedValueOnce(oldGrant)
+    .mockResolvedValueOnce(healthyStatus)
+    .mockResolvedValueOnce(replaced)
+    .mockResolvedValueOnce({
+      ...oldGrant,
+      preview: { ...running.preview, url: running.preview.url + '#second' },
+    })
+    .mockResolvedValueOnce(replaced);
+  try {
+    await f.click();
+    const first = f.host.querySelector('iframe')!;
+    expect(first.hasAttribute('inert')).toBe(false);
+    await act(async () =>
+      f.root.render(createElement(Harness, { current: { ...view, revision: 1 } })),
+    );
+    const next = f.host.querySelectorAll('iframe')[1];
+    expect(first.hasAttribute('inert')).toBe(true);
+    expect(next.hasAttribute('inert')).toBe(true);
+    await act(async () => next.dispatchEvent(new Event('load')));
+    expect(next.hasAttribute('inert')).toBe(false);
+    expect(f.host.contains(first)).toBe(false);
+    expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual([
+      'open',
+      'status',
+      'status',
+      'open',
+      'status',
+    ]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('recovers changed sources detected while identifying the first legacy grant without another teaching revision', async () => {
+  const f = await fixture();
+  const oldGrant = {
+    state: 'running',
+    observedAt: '',
+    sourceChanged: false,
+    preview: running.preview,
+  };
+  const changed = { ...healthyStatus, sourceChanged: true };
+  let restart!: (observation: ApplicationObservation) => void;
+  mocks.request
+    .mockResolvedValueOnce(oldGrant)
+    .mockResolvedValueOnce(changed)
+    .mockResolvedValueOnce(changed)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          restart = resolve;
+        }),
+    )
+    .mockResolvedValueOnce({ ...healthyStatus, runId: 'second' });
+  try {
+    await f.click();
+    expect(f.host.querySelector('iframe')).toBeNull();
+    expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual([
+      'open',
+      'status',
+      'status',
+      'restart',
+    ]);
+    const replacement = {
+      ...oldGrant,
+      state: 'running' as const,
+      preview: { ...running.preview, url: running.preview.url + '#fresh' },
+    };
+    await act(async () => restart(replacement));
+    const frame = f.host.querySelector('iframe')!;
+    expect(frame.src).toBe(replacement.preview.url);
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    expect(frame.hasAttribute('inert')).toBe(false);
+    expect(mocks.request).toHaveBeenCalledTimes(5);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('discards the pending initial grant on a terminal status and lets the student reopen', async () => {
+  const f = await fixture();
+  let check!: (observation: ApplicationObservation) => void;
+  mocks.request
+    .mockResolvedValueOnce({ ...running, runId: 'obsolete' })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          check = resolve;
+        }),
+    )
+    .mockResolvedValue(running);
+  try {
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          automatic: true,
+          runtime: {
+            runId: running.runId,
+            runState: 'running',
+            sourceSequence: '1',
+            launchPaused: false,
+          },
+        }),
+      ),
+    );
+    await act(async () => check({ observedAt: '', state: 'failed' }));
+    expect(f.host.querySelector('iframe')).toBeNull();
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    const reopen = [...f.host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'pblV3.application.reopen',
+    )!;
+    expect(reopen.disabled).toBe(false);
+    await act(async () => reopen.click());
+    expect(f.host.querySelector('iframe')).not.toBeNull();
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('recovers a failed service when its standalone document also missed readiness', async () => {
+  vi.useFakeTimers();
+  const current: LearningView = {
+    ...view,
+    application: { ...view.application!, standaloneFrontend: true },
+  };
+  let failed = false;
+  let runId = 'original';
+  let grants = 0;
+  mocks.request.mockImplementation((_url, { action }) => {
+    if (action === 'frontend')
+      return {
+        ...running,
+        preview: {
+          url: `https://isolated.example/page#${++grants}`,
+          expiresAt: Date.now() + 300_000,
+        },
+      };
+    if (action === 'open' && failed) {
+      runId = 'recovered';
+      failed = false;
+    }
+    return failed ? { state: 'failed', observedAt: '' } : { ...healthyStatus, runId };
+  });
+  const f = await fixture();
+  const render = () =>
+    act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          current,
+          automatic: true,
+          runtime: {
+            runId,
+            runState: failed ? 'failed' : 'running',
+            sourceSequence: '1',
+            launchPaused: false,
+          },
+        }),
+      ),
+    );
+  try {
+    await render();
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(grants).toBe(2);
+    expect(f.host.querySelector('[role="alert"]')?.textContent).toContain(
+      'pblV3.application.unavailable',
+    );
+    failed = true;
+    await render();
+    expect(mocks.request.mock.lastCall?.[1].action).toBe('status');
+    const reopen = [...f.host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'pblV3.application.reopen',
+    )!;
+    expect(reopen.disabled).toBe(false);
+    const before = mocks.request.mock.calls.length;
+    await act(async () => reopen.click());
+    expect(mocks.request.mock.calls.slice(before).map(([, request]) => request.action)).toContain(
+      'open',
+    );
+    const frame = f.host.querySelector('iframe')!;
+    expect(frame.src).toContain('#3');
+    expect(frame.hasAttribute('inert')).toBe(true);
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    expect(frame.hasAttribute('inert')).toBe(false);
+    expect(f.host.querySelector('[role="alert"]')).toBeNull();
   } finally {
     await f.cleanup();
   }

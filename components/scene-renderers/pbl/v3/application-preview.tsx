@@ -91,6 +91,7 @@ function ApplicationPreviewContent({
 }) {
   const { t } = useI18n();
   const { pending, observation, expired, disabled } = preview;
+  const requestPending = pending || preview.frontendPending;
   const standalone = preview.standaloneFrontend;
   const mounted = !!preview.document;
   const recovery = !mounted ? preparationRecovery : undefined;
@@ -110,10 +111,22 @@ function ApplicationPreviewContent({
     readinessFailure?.url === url && readinessFailure?.version === preview.frameVersion;
   const documentError = preview.error || (readinessError ? t('pblV3.application.unavailable') : '');
   const error = documentError || preview.applicationError;
-  const recoverApplication = standalone && currentReady && !expired && !!preview.applicationError;
+  const recoverDocument = standalone && !!documentError;
+  const showReopen =
+    recoverDocument || (standalone && currentReady && !expired && !!preview.applicationError);
   const applicationAction = t(
-    recoverApplication ? 'pblV3.application.reopen' : 'pblV3.application.restart',
+    showReopen ? 'pblV3.application.reopen' : 'pblV3.application.restart',
   );
+  function reopen() {
+    if (
+      recoverDocument &&
+      observation?.state === 'running' &&
+      !observation.sourceChanged &&
+      !preview.applicationError
+    )
+      preview.reloadFrontend();
+    else void preview.load('open', 'explicit');
+  }
   const previous =
     displayed && current && (displayed.url !== current.url || displayed.version !== current.version)
       ? displayed
@@ -378,7 +391,7 @@ function ApplicationPreviewContent({
           : 'flex h-full min-h-0 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center text-sm text-muted-foreground'
       }
     >
-      {(pending || preview.frontendPending || preview.updating || !!previous) && (
+      {(requestPending || preview.updating || !!previous) && (
         <LoaderCircle size={16} className="shrink-0 animate-spin" />
       )}
       {!error && (
@@ -388,7 +401,7 @@ function ApplicationPreviewContent({
               ? 'pblV3.application.expired'
               : disabled || preview.launchPaused
                 ? waitMessage
-                : pending || preview.frontendPending || observation?.state === 'starting'
+                : requestPending || observation?.state === 'starting'
                   ? 'pblV3.application.starting'
                   : observation?.state === 'failed'
                     ? 'pblV3.application.failed'
@@ -403,15 +416,8 @@ function ApplicationPreviewContent({
           {observation.output}
         </pre>
       )}
-      {!pending && !preview.frontendPending && !disabled && !preview.launchPaused && (
-        <button
-          type="button"
-          className="rounded border px-3 py-2 text-foreground"
-          onClick={() => {
-            if (standalone && documentError) preview.reloadFrontend();
-            else void preview.load('open', 'explicit');
-          }}
-        >
+      {!requestPending && !disabled && !preview.launchPaused && (
+        <button type="button" className="rounded border px-3 py-2 text-foreground" onClick={reopen}>
           {t('pblV3.application.reopen')}
         </button>
       )}
@@ -477,17 +483,17 @@ function ApplicationPreviewContent({
         </DismissibleDetails>
         <button
           type="button"
-          disabled={pending || disabled || preview.launchPaused}
+          disabled={requestPending || disabled || preview.launchPaused}
           className="rounded p-1 hover:bg-muted disabled:opacity-40"
           title={applicationAction}
           aria-label={applicationAction}
-          onClick={() =>
-            recoverApplication
-              ? void preview.load('open', 'explicit')
-              : void preview.load('restart')
-          }
+          onClick={showReopen ? reopen : () => void preview.load('restart')}
         >
-          {pending ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+          {requestPending ? (
+            <LoaderCircle size={15} className="animate-spin" />
+          ) : (
+            <RefreshCw size={15} />
+          )}
         </button>
         {available && (
           <button

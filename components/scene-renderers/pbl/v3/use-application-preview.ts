@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { APPLICATION_SOURCE_HEADER, type ApplicationObservation } from '@/lib/pbl/v3/application';
@@ -328,7 +328,7 @@ export function useApplicationPreview(
       setRefreshNeeded((intent) => intent ?? 'check');
     }
   }, [disabled, unavailable]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prior = lastRecordedRun.current;
     const changedRun = recordedRun !== prior.id;
     const state = runtime?.runState;
@@ -615,19 +615,75 @@ export function useApplicationPreview(
           replacementNeeded.current = true;
           embeddedLaunch.current = serial;
         }
-        const launch = resumable ?? { binding, request: { ...request } };
-        unresolvedLaunch.current = launch;
-        const result = await waitForApplication(
-          request,
-          abort.signal,
-          assertCurrent,
-          () => {
-            // Even a late response acknowledges this exact launch, not a newer one.
-            if (unresolvedLaunch.current === launch) unresolvedLaunch.current = null;
-          },
-          recovery === 'automatic' || (standaloneFrontend && request.action === 'open'),
-          standaloneFrontend,
-        );
+        const dispatch = (launch: { binding: string; request: ApplicationLaunch }) => {
+          assertCurrent();
+          unresolvedLaunch.current = launch;
+          return waitForApplication(
+            launch.request,
+            abort.signal,
+            assertCurrent,
+            () => {
+              // Even a late response acknowledges this exact launch, not a newer one.
+              if (unresolvedLaunch.current === launch) unresolvedLaunch.current = null;
+            },
+            recovery === 'automatic' || (standaloneFrontend && launch.request.action === 'open'),
+            standaloneFrontend,
+          );
+        };
+        let result = await dispatch(resumable ?? { binding, request });
+        const recordedAtProbe = lastRecordedRun.current.id;
+        if (
+          result.state === 'running' &&
+          ((recordedAtProbe &&
+            recordedAtProbe !== observation?.runId &&
+            recordedAtProbe !== result.runId) ||
+            (!standaloneFrontend && result.preview && !result.runId))
+        ) {
+          // An open may legitimately start a run newer than the workbench snapshot.
+          // Older hosts also issue port grants without reporting the run until status.
+          // Observe the service before mounting a document in either case.
+          const status = await waitForApplication(
+            { ...request, action: 'status' },
+            abort.signal,
+            assertCurrent,
+            undefined,
+            true,
+          );
+          if (status.state !== 'running' || !status.runId)
+            throw new Error(
+              t(
+                status.state === 'failed'
+                  ? 'pblV3.application.failed'
+                  : 'pblV3.application.unavailable',
+              ),
+            );
+          const recordedAfterProbe = lastRecordedRun.current.id;
+          const currentRun =
+            recordedAfterProbe && recordedAfterProbe !== recordedAtProbe
+              ? recordedAfterProbe
+              : status.runId;
+          if (currentRun !== status.runId || (result.runId && result.runId !== currentRun)) {
+            // The first grant belongs to another process. Obtain one for the
+            // confirmed replacement without replaying a restart or the obsolete receipt.
+            result = await dispatch({
+              binding,
+              request: { ...request, id: crypto.randomUUID(), action: 'open' },
+            });
+            const latest = lastRecordedRun.current.id;
+            const expected = latest && latest !== recordedAfterProbe ? latest : currentRun;
+            if (result.state === 'running' && result.runId !== expected)
+              throw new Error(t('pblV3.application.unavailable'));
+          } else if (status.sourceChanged && !hasObservation) {
+            // The legacy grant names a port that still serves older sources.
+            // Use the ordinary source-change recovery even without another revision.
+            observedSource.current = sourceSequence;
+            setObservation({ ...status, preview: undefined });
+            setRefreshNeeded('check');
+            return;
+          } else {
+            result = { ...status, preview: result.preview };
+          }
+        }
         if (serial === attempt.current) {
           observedSource.current = sourceSequence;
           setAwaitingConfirmation(false);
