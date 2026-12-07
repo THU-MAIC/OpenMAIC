@@ -1,0 +1,171 @@
+import type { fromMarkdown } from 'mdast-util-from-markdown';
+import remarkCjkFriendly from 'remark-cjk-friendly';
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import { detectSpeechLang } from '@/lib/audio/browser-speech-text';
+import { parseFileReference, type FileReference } from './file-reference';
+import { diagramDescription } from './lesson-diagram';
+
+const speechMarkdown = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
+type Root = ReturnType<typeof fromMarkdown>;
+type SpeechNode = Root | Root['children'][number];
+
+interface SpeechContext {
+  /** Workbench paths at synthesis time, for recognizing files and checking basename ambiguity. */
+  files?: readonly string[];
+  locale?: string;
+}
+
+// Only a bare name or a simple call is a candidate. Commands, operators, literals and
+// compound expressions retain their original spelling. Keep every argument of a simple call.
+const namedCode = /^([A-Za-z_][A-Za-z0-9_]*)(\((?:[A-Za-z_]\w*(?:,\s*[A-Za-z_]\w*)*)?\))?$/u;
+const commandLeadIn =
+  /(?:命令|指令|(?:终端|終端|shell)(?:[中里裡])?\s*(?:运行|運行|执行|執行|输入|輸入))[：:\s]*$/iu;
+const literalUnderscore = /下[划劃畫]線|下划线|底線|下橫線|拼[写寫]/u;
+
+/** Literal rendered content for pacing a silent reading of the visible Markdown. */
+export function renderedNarrationText(markdown: string): string {
+  return readMarkdown(markdown);
+}
+
+/** Render one complete piece for synthesis. All abbreviation state is local to it. */
+export function synthesisText(markdown: string, context: SpeechContext = {}): string {
+  return readMarkdown(markdown, context);
+}
+
+function readMarkdown(markdown: string, context?: SpeechContext) {
+  const { files = [], locale } = context ?? {};
+  const root = speechMarkdown.parse(markdown);
+  const names = new Map<string, Set<string>>();
+  const paths = new Set(files);
+  const definitions = new Map<string, string>();
+  function inspect(node: SpeechNode): string {
+    if (node.type === 'inlineCode') {
+      const name = namedCode.exec(node.value)?.[1];
+      if (name) {
+        const key = name.replaceAll('_', '').toLowerCase();
+        const variants = names.get(key) ?? new Set();
+        variants.add(name);
+        names.set(key, variants);
+      }
+    }
+    if (node.type === 'definition' && !definitions.has(node.identifier))
+      definitions.set(node.identifier, node.url);
+    if (node.type === 'link' || node.type === 'definition') {
+      const ref = parseFileReference(node.url);
+      if (ref) paths.add(ref.path);
+    }
+    if (node.type === 'text') return node.value;
+    if (!('children' in node)) return '';
+    // Link labels can contain names to distinguish, but are not evidence of the lesson language.
+    const children = node.children.map(inspect);
+    return node.type === 'link' || node.type === 'linkReference' ? '' : children.join(' ');
+  }
+  const prose = context ? inspect(root).trim() : '';
+  // Mixed explanations often have more code than prose. Check the prose alone, and keep
+  // Japanese/Korean (including an ambiguous Kanji-only title in a Japanese UI) literal.
+  const ambiguousTitle = /^(ja|ko)(?:-|$)/iu.test(locale ?? '') && !/[。！？]/u.test(prose);
+  const chinese =
+    !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(prose) &&
+    !ambiguousTitle &&
+    detectSpeechLang(prose.replace(/[^\p{L}]/gu, '')) === 'zh-CN';
+  const spellUnderscore = literalUnderscore.test(prose);
+  const seenPaths = new Set<string>();
+
+  function location({ path, line, end }: FileReference) {
+    const basename = path.split('/').at(-1)!;
+    const unique =
+      files.includes(path) &&
+      !Array.from(paths).some((other) => other !== path && other.split('/').at(-1) === basename);
+    const name = seenPaths.has(path) && unique ? basename : path;
+    seenPaths.add(path);
+    const spoken = name.replaceAll('/', ' 目录下的 ').replaceAll('.', ' 点 ');
+    return line ? spoken + ` 第 ${line}${end && end !== line ? ' 到 ' + end : ''} 行` : spoken;
+  }
+
+  function inline(node: Extract<SpeechNode, { type: 'inlineCode' }>, inLabel: boolean) {
+    const { value } = node;
+    if (!chinese) return value;
+    const start = node.position!.start.offset!;
+    // Even an argument-free shell command can look exactly like a function name.
+    if (commandLeadIn.test(markdown.slice(Math.max(0, start - 32), start))) return value;
+    const [path, suffix] = splitLocationLabel(value);
+    if (!inLabel && files.includes(path)) {
+      const [line, end] = suffix.slice(1).split('-').map(Number);
+      if (!suffix || (line > 0 && (end === undefined || end >= line)))
+        return location({ path, line, end });
+    }
+    if (value === '_') return '下划线';
+    const name = namedCode.exec(value)?.[1];
+    if (!name || !name.includes('_')) return value;
+    const key = name.replaceAll('_', '').toLowerCase();
+    const literal = spellUnderscore || (names.get(key)?.size ?? 0) > 1 || /^_|__|_$/u.test(name);
+    const spoken = literal
+      ? name.replaceAll('_', ' 下划线 ').replaceAll('  ', ' ').trim()
+      : name.replaceAll('_', ' ');
+    return spoken + value.slice(name.length);
+  }
+
+  function read(node: SpeechNode, inLabel = false): string {
+    const link = node.type === 'link' || node.type === 'linkReference';
+    const children =
+      'children' in node ? node.children.map((child) => read(child, inLabel || link)) : [];
+    switch (node.type) {
+      case 'text':
+        return node.value;
+      case 'inlineCode':
+        return inline(node, inLabel);
+      case 'link':
+      case 'linkReference': {
+        const href = node.type === 'link' ? node.url : (definitions.get(node.identifier) ?? '');
+        const ref: FileReference | null = chinese
+          ? (parseFileReference(href) ?? (files.includes(href) ? { path: href } : null))
+          : null;
+        // A descriptive label is already a spoken direction. Only replace a location that
+        // agrees with the destination, including the range the learner actually sees.
+        if (ref) {
+          const first = node.children[0];
+          const label =
+            node.children.length === 1 && (first.type === 'text' || first.type === 'inlineCode')
+              ? first.value
+              : children.join('');
+          const [path, suffix] = splitLocationLabel(label);
+          if (
+            (path === ref.path || path === ref.path.split('/').at(-1)) &&
+            suffix === (ref.line ? `:${ref.line}${ref.end ? '-' + ref.end : ''}` : '')
+          )
+            return location(ref);
+        }
+        return children.join('');
+      }
+      case 'code':
+        return node.lang === 'mermaid' ? (diagramDescription(node.value) ?? '') : node.value;
+      case 'image':
+      case 'imageReference':
+        return node.alt ?? '';
+      case 'break':
+        return '\n';
+      case 'tableRow':
+        return children.join(', ');
+      case 'table':
+        return children.join('\n');
+      case 'list':
+        return children
+          .map((item, i) => (node.ordered ? `${(node.start ?? 1) + i}. ` : '') + item)
+          .join('\n');
+      case 'root':
+      case 'blockquote':
+      case 'listItem':
+        return children.filter(Boolean).join('\n\n');
+      default:
+        return children.join('');
+    }
+  }
+  return read(root).trim();
+}
+
+function splitLocationLabel(label: string) {
+  const match = /(:[1-9]\d{0,6}(?:[-–—][1-9]\d{0,6})?)$/u.exec(label);
+  return match ? [label.slice(0, match.index), match[0].replace(/[–—]/u, '-')] : [label, ''];
+}

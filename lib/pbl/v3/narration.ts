@@ -1,8 +1,4 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import remarkCjkFriendly from 'remark-cjk-friendly';
-import remarkGfm from 'remark-gfm';
-import remarkParse from 'remark-parse';
-import { unified } from 'unified';
 import {
   conversationScope,
   newLegacyDirections,
@@ -11,6 +7,8 @@ import {
 } from './conversation';
 import { diagramDescription } from './lesson-diagram';
 import { parseFileReference } from './file-reference';
+
+export { synthesisText } from './narration-speech';
 
 type Part = LearningConversationEntry['parts'][number];
 export type ToolPart = Extract<Part, { kind: 'tool' }>;
@@ -96,42 +94,6 @@ export function spokenText(text: string, streaming = false) {
     .replace(/[*_`#>]+/g, '')
     .replace(/[ \t]+/g, ' ')
     .trim();
-}
-
-const speechMarkdown = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
-
-/** At synthesis time the whole part is available, so read its rendered content. */
-export function synthesisText(markdown: string): string {
-  type Root = ReturnType<typeof fromMarkdown>;
-  function read(node: Root | Root['children'][number]): string {
-    switch (node.type) {
-      case 'text':
-      case 'inlineCode':
-        return node.value;
-      case 'code':
-        return node.lang === 'mermaid' ? (diagramDescription(node.value) ?? '') : node.value;
-      case 'image':
-      case 'imageReference':
-        return node.alt ?? '';
-      case 'break':
-        return '\n';
-      case 'tableRow':
-        return node.children.map(read).join(', ');
-      case 'table':
-        return node.children.map(read).join('\n');
-      case 'list':
-        return node.children
-          .map((item, i) => (node.ordered ? `${(node.start ?? 1) + i}. ` : '') + read(item))
-          .join('\n');
-      case 'root':
-      case 'blockquote':
-      case 'listItem':
-        return node.children.map(read).filter(Boolean).join('\n\n');
-      default:
-        return 'children' in node ? node.children.map(read).join('') : '';
-    }
-  }
-  return read(speechMarkdown.parse(markdown)).trim();
 }
 
 /** A legacy receipt can republish speech after it was voiced, then append a new direction. */

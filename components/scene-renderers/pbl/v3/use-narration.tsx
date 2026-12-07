@@ -22,6 +22,7 @@ import {
   type NarrationTarget,
   type NarrationStep,
 } from '@/lib/pbl/v3/narration';
+import { renderedNarrationText } from '@/lib/pbl/v3/narration-speech';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { pblNarrators } from '@/lib/pbl/v3/personas';
 import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
@@ -58,12 +59,14 @@ export function useNarration(
     onBoard,
     onTold,
     roleVoices,
+    files,
     resumableNarration = false,
     nextInstruction,
     nextActionLabel,
     completionConfirmation,
   }: {
     roleVoices?: LearningView['roleVoices'];
+    files?: LearningView['files'];
     resumableNarration?: boolean;
     nextInstruction?: string;
     nextActionLabel?: string;
@@ -76,7 +79,7 @@ export function useNarration(
     onTold?: (told: NarrationProgress | null) => void;
   },
 ) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const acknowledgement = t('pblV3.journey.acceptedResponse');
   const ttsMuted = useSettingsStore((state) => state.ttsMuted);
   const [audio, setAudio] = useState<AudioIndicatorState>('idle');
@@ -90,6 +93,7 @@ export function useNarration(
   });
   const ttsRef = useRef(tts);
   const canContinue = useRef(!!nextInstruction);
+  const speechContext = useRef({ files, locale });
   // Where the buffer's playhead is: the step being told, how much of its text is out, and
   // whether the learner has paused the telling.
   const [stage, setStage] = useState<{
@@ -208,6 +212,7 @@ export function useNarration(
   useLayoutEffect(() => {
     ttsRef.current = tts;
     canContinue.current = !!nextInstruction;
+    speechContext.current = { files, locale };
   });
 
   const stop = () => {
@@ -270,7 +275,10 @@ export function useNarration(
             if (head.endsWith(':continue') && !canContinue.current && !state.voiced.has(head))
               return;
             if (!step.streaming && !state.voiced.has(head)) {
-              words = step.markdown === undefined ? step.text : synthesisText(step.markdown);
+              words =
+                step.markdown === undefined
+                  ? step.text
+                  : synthesisText(step.markdown, speechContext.current);
               state.voiced.set(head, step.markdown ?? words);
             }
           }
@@ -280,7 +288,13 @@ export function useNarration(
             state.reading =
               !words || ttsRef.current.shouldHold().holding
                 ? null
-                : { id: step.id, since: Date.now(), ms: readingTime(words) };
+                : {
+                    id: step.id,
+                    since: Date.now(),
+                    ms: readingTime(
+                      step.markdown === undefined ? words : renderedNarrationText(step.markdown),
+                    ),
+                  };
           }
           setStage((now) =>
             now?.id === id && now.head === head && now.text === revealed

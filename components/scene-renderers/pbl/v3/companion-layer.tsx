@@ -278,6 +278,7 @@ export function CompanionLayer({
     <Narrated
       resumableNarration={fourStage}
       roleVoices={view.roleVoices}
+      files={view.files}
       conversation={conversation}
       // An accepted learner retry reopens a stopped input. A background takeover does not.
       stageKey={`${stageKey}:${acceptedRetry}`}
