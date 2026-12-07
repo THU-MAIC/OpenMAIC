@@ -3,7 +3,7 @@ import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify
 import { recordLearningEvidence } from './evidence';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
-import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
+import type { ApplicationRuntimeSnapshot, LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { allowedStudentActions } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { SandboxService } from '@/lib/server/sandbox/service';
@@ -22,6 +22,7 @@ import {
   stageFor,
   stageKey,
 } from './runtime';
+import { applicationCommand, applicationSourceSequence, lastApplicationRun } from './application';
 import { assertProjectSource, projectFiles } from './workspace-files';
 import { touchEnvironment, assertEnvironmentReady, assertEnvironmentWritable } from './environment';
 
@@ -76,10 +77,47 @@ export async function workbenchView(
   const terminals = [];
   for (const terminal of await service.listTerminals(environmentId))
     terminals.push(await service.terminal(environmentId, terminal.id));
+  const epoch = await service.workspaceEpoch(environmentId);
+  let applicationRuntime: ApplicationRuntimeSnapshot | undefined;
+  if (projectFor(row).application) {
+    const run = await lastApplicationRun(store, row);
+    const current = run?.epoch === epoch ? run : undefined;
+    // Observe only the current supervised application. Older command receipts may
+    // belong to a retired run, and the absence of a startup reservation is not liveness.
+    const stopping = current && (await service.applicationStopping(environmentId));
+    // A failed provider read is unknown. Keep the classroom stream available.
+    const process =
+      current && !stopping
+        ? await applicationCommand(store, row, current, service, AbortSignal.timeout(5_000)).catch(
+            () => null,
+          )
+        : null;
+    const assessment = row.evaluation;
+    let blockedBy: ApplicationRuntimeSnapshot['blockedBy'];
+    if (assessment && !assessment.isolatedSources)
+      blockedBy = assessment.purpose === 'compile' ? 'command' : 'assessment';
+    else if (
+      stopping ||
+      commands.some(
+        (command) =>
+          command.id !== assessment?.id &&
+          ['starting', 'running', 'unknown'].includes(command.state),
+      )
+    )
+      blockedBy = 'command';
+    else if (terminals.some((terminal) => terminal.state !== 'closed')) blockedBy = 'terminal';
+    applicationRuntime = {
+      sourceSequence: await applicationSourceSequence(store, id),
+      ...(current && { runId: current.commandId, runState: process?.state ?? 'unknown' }),
+      ...(blockedBy && { blockedBy }),
+      launchPaused: !!assessment || !!blockedBy,
+    };
+  }
   return {
     environmentId,
     revision: row.revision,
-    epoch: await service.workspaceEpoch(environmentId),
+    epoch,
+    ...(applicationRuntime && { applicationRuntime }),
     ...policy,
     ...(stoppedApplicationRunIds.length ? { stoppedApplicationRunIds } : {}),
     commands,

@@ -135,7 +135,10 @@ export async function learningEventResponse(
           work = null;
           workKey = '';
         } else if (workKey !== key || observe) {
-          work = await workbenchView(principal, id, { passive: true });
+          const observedWork = await workbenchView(principal, id, { passive: true });
+          // A stop or replacement may have been published while reading the old run.
+          if (closed || version !== observationVersion) return;
+          work = observedWork;
           workKey = key;
         }
         if (closed) return;

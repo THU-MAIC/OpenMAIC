@@ -40,6 +40,12 @@ function needsStandaloneFrontend(projects: readonly PBLProjectPackage[]) {
 export const DECISION_RESPONSE_CAPABILITY = 'pbl-v3-decision-responses@1';
 export const PRESENTATION_CAPABILITY = 'pbl-v3-presentation@1';
 export const DECISION_CONTEXT_CAPABILITY = 'pbl-v3-decision-context@1';
+export const ASSESSMENT_WORKSPACE_CAPABILITY = 'pbl-v3-assessment-workspace@1';
+function needsAssessmentWorkspace(projects: readonly PBLProjectPackage[]) {
+  return projects.some((project) =>
+    Object.hasOwn(JSON.parse(project.files['project.json']).runtime ?? {}, 'assessmentWorkspace'),
+  );
+}
 function needsDecisionContext(projects: readonly PBLProjectPackage[]) {
   return projects.some((project) => {
     const descriptor = JSON.parse(project.files['project.json']);
@@ -115,6 +121,7 @@ export function validateClassroomPackageCompatibility(manifest: ClassroomManifes
             STANDALONE_FRONTEND_CAPABILITY,
             PRESENTATION_CAPABILITY,
             DECISION_CONTEXT_CAPABILITY,
+            ASSESSMENT_WORKSPACE_CAPABILITY,
           ].includes(c),
       ))
   )
@@ -188,6 +195,8 @@ export async function attachClassroomProjects(
   if (needsPresentation(projects)) manifest.requiredCapabilities.push(PRESENTATION_CAPABILITY);
   if (needsDecisionContext(projects))
     manifest.requiredCapabilities.push(DECISION_CONTEXT_CAPABILITY);
+  if (needsAssessmentWorkspace(projects))
+    manifest.requiredCapabilities.push(ASSESSMENT_WORKSPACE_CAPABILITY);
   for (const scene of scenes) {
     const content = scene.content as { type: 'pbl'; projectV3: PBLV3Reference };
     const { entry } = byRef.get(JSON.stringify(content.projectV3))!;
@@ -304,6 +313,11 @@ export async function installClassroomProjects(zip: JSZip, manifest: ClassroomMa
     !manifest.requiredCapabilities?.includes(PRESENTATION_CAPABILITY)
   )
     throw new Error('Project presentation requires pbl-v3-presentation@1.');
+  if (
+    needsAssessmentWorkspace(projects) &&
+    !manifest.requiredCapabilities?.includes(ASSESSMENT_WORKSPACE_CAPABILITY)
+  )
+    throw new Error('An assessment workspace declaration requires pbl-v3-assessment-workspace@1.');
   if (
     needsDecisionContext(projects) &&
     !manifest.requiredCapabilities?.includes(DECISION_CONTEXT_CAPABILITY)

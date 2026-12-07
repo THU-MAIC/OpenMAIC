@@ -54,6 +54,7 @@ const descriptorSchema = z
     runtime: z
       .object({
         profile: z.enum(['python3', 'java']),
+        assessmentWorkspace: z.enum(['snapshot', 'exclusive']).optional(),
         sourceRoots: z.array(path).max(16),
         buildSources: z.array(path).min(1).max(128).optional(),
         evaluations: z.record(z.string(), path),
@@ -325,6 +326,11 @@ export function validateProjectPackage(
       'Starter files exceed the supported source paths, 256 files or 1 MiB snapshot limit.',
     );
   const application = config.runtime.application;
+  // Version-one packages predating the execution contract already use one of these
+  // two runner layouts. Preserve their filesystem and port expectations on import.
+  const assessmentWorkspace =
+    config.runtime.assessmentWorkspace ?? (application?.frontendPath ? 'snapshot' : 'exclusive');
+  const detachedAssessment = assessmentWorkspace === 'snapshot';
   const evaluations: InstalledProject['evaluations'] = {};
   for (const [milestone, name] of Object.entries(config.runtime.evaluations)) {
     if (!config.definition.milestones.some((m) => m.id === milestone))
@@ -371,7 +377,7 @@ export function validateProjectPackage(
     );
     if (Buffer.byteLength(JSON.stringify({ ...spec, resources })) > 48 * 1024)
       return invalid(`Evaluation payload exceeds 48 KiB: ${name}`);
-    // Include the same isolated source manifest used when a standalone preview is open.
+    // Size the same working copy and transport that the runner will actually use.
     if (
       Buffer.byteLength(
         evaluationCommand(
@@ -397,12 +403,12 @@ export function validateProjectPackage(
               : {}),
           },
           '00000000-0000-0000-0000-000000000000',
-          application?.frontendPath ? files : undefined,
+          detachedAssessment ? files : undefined,
         ),
-      ) > (application?.frontendPath ? MAX_ASSESSMENT_SCRIPT_BYTES : MAX_COMMAND_BYTES)
+      ) > (detachedAssessment ? MAX_ASSESSMENT_SCRIPT_BYTES : MAX_COMMAND_BYTES)
     )
       return invalid(
-        application?.frontendPath
+        detachedAssessment
           ? `Evaluation exceeds the sandbox assessment file transport budget: ${name}`
           : `Evaluation exceeds the sandbox 32 KiB command limit: ${name}`,
       );
@@ -528,6 +534,7 @@ export function validateProjectPackage(
     files,
     sourceRoots: config.runtime.sourceRoots,
     evaluations,
+    assessmentWorkspace,
     application,
     buildCommand,
     coursePackage: { bundle, descriptor: config },
@@ -589,6 +596,7 @@ export function packageBuiltin(project: InstalledProject): PBLProjectPackage {
     runtime: {
       profile,
       sourceRoots: project.sourceRoots ?? [],
+      ...(project.assessmentWorkspace ? { assessmentWorkspace: project.assessmentWorkspace } : {}),
       ...(project.buildCommand
         ? {
             buildSources: Object.keys(project.files).filter((p) =>

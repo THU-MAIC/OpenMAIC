@@ -297,7 +297,7 @@ export async function teachingRunnerConfig(input: {
                     )
                       throw staleRepair();
                     const snapshot = await fileSnapshot(await service(signal), current, signal, {
-                      allowApplications: !!project.application?.frontendPath,
+                      allowApplications: true,
                     });
                     if (testedVersion(current, result, snapshot.fingerprint) !== 'current')
                       throw staleRepair();
