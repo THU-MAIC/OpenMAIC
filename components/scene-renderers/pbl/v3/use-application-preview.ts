@@ -124,7 +124,10 @@ export function useApplicationPreview(
   } | null>(null);
   const [error, setError] = useState('');
   const [expiredAt, setExpiredAt] = useState<number | null>(null);
-  const [refreshNeeded, setRefreshNeeded] = useState<'check' | 'after-reply' | null>(null);
+  const [refreshNeeded, setRefreshNeeded] = useState<
+    'check' | 'after-reply' | 'reopen-after-reply' | null
+  >(null);
+  const reopenAfterReply = refreshNeeded === 'reopen-after-reply';
   // A revision alone can be checked in the background. Once a writer or a stop
   // is observed, keep input paused until the current process has been verified.
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(false);
@@ -439,6 +442,8 @@ export function useApplicationPreview(
   const load = useCallback(
     async (action: 'open' | 'restart', recovery?: 'automatic' | 'explicit') => {
       if (!currentBinding || disabled || isolatedAssessment || !view || !workbench) return;
+      const reopeningExpiredGrant =
+        recovery === 'explicit' && (previewDeadline.current ?? Infinity) <= Date.now();
       if (standaloneFrontend && recovery === 'explicit' && (expired || frontendState?.error))
         setFrontend(null);
       const expiredRecovery = () =>
@@ -532,8 +537,8 @@ export function useApplicationPreview(
             request.action = 'restart';
             // Status and an idempotent open are allowed during teaching. The
             // server admits a source-changing restart only once the Agent is idle.
-            if (recovery === 'automatic' && agentBusy.current) {
-              setRefreshNeeded('after-reply');
+            if (agentBusy.current) {
+              setRefreshNeeded(reopeningExpiredGrant ? 'reopen-after-reply' : 'after-reply');
               return;
             }
           }
@@ -685,19 +690,19 @@ export function useApplicationPreview(
       currentBinding &&
       open &&
       refreshNeeded &&
-      !deferAutomatic &&
+      (reopenAfterReply || !deferAutomatic) &&
       !isolatedAssessment &&
       !disabled &&
-      (refreshNeeded !== 'after-reply' || !view?.busy) &&
+      (refreshNeeded === 'check' || !view?.busy) &&
       !pending &&
-      !expired &&
-      (!document || document.expiresAt > Date.now())
+      (reopenAfterReply || (!expired && (!document || document.expiresAt > Date.now())))
     )
-      void load('open', 'automatic');
+      void load('open', reopenAfterReply ? 'explicit' : 'automatic');
   }, [
     currentBinding,
     open,
     refreshNeeded,
+    reopenAfterReply,
     deferAutomatic,
     isolatedAssessment,
     disabled,
@@ -808,11 +813,16 @@ export function useApplicationPreview(
     else if (!disabled) {
       closedStudy.current = null;
       setOpen(true);
+      const needsGrant = !document || expired || document.expiresAt <= Date.now();
+      // The open-panel effect owns the check queued for the end of the reply.
+      // Only an explicit open after expiry may renew access once the reply ends.
+      if (refreshNeeded === 'after-reply' || reopenAfterReply) {
+        if (needsGrant) setRefreshNeeded('reopen-after-reply');
+        return;
+      }
       if (
-        !document ||
+        needsGrant ||
         (standaloneFrontend && observation?.state !== 'running') ||
-        expired ||
-        document.expiresAt <= Date.now() ||
         refreshNeeded ||
         replacementNeeded.current
       ) {

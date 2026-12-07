@@ -2592,8 +2592,8 @@ it.each(['auth', 'timeout'])(
   },
 );
 
-it.each(['auth', 'timeout'])(
-  'reopens an initial document after %s readiness failure, then retains the ready document',
+it.each(['auth', 'timeout', 'reopen after a revision'])(
+  'recovers the initial document and keeps it after successful readiness (%s)',
   async (mode) => {
     vi.useFakeTimers();
     const first = {
@@ -2626,13 +2626,20 @@ it.each(['auth', 'timeout'])(
     try {
       await f.click();
       const old = f.host.querySelector('iframe')!;
-      if (mode === 'auth') await signal(old, 'openmaic-preview-error');
-      else await act(async () => vi.advanceTimersByTimeAsync(60_001));
-      await act(async () =>
-        [...f.host.querySelectorAll('button')]
-          .find((button) => button.textContent === 'pblV3.application.reopen')!
-          .click(),
-      );
+      if (mode === 'timeout') await act(async () => vi.advanceTimersByTimeAsync(60_001));
+      else await signal(old, 'openmaic-preview-error');
+      if (mode === 'reopen after a revision') {
+        await f.click();
+        await act(async () =>
+          f.root.render(createElement(Harness, { current: { ...view, revision: 1 } })),
+        );
+        await f.click();
+      } else
+        await act(async () =>
+          [...f.host.querySelectorAll('button')]
+            .find((button) => button.textContent === 'pblV3.application.reopen')!
+            .click(),
+        );
       expect(mocks.request.mock.calls.map((call) => call[1].action)).toEqual([
         'open',
         'status',
@@ -2933,39 +2940,166 @@ it.each(['operation', 'stopped-run', 'revision'])(
   },
 );
 
-it('waits for restart admission while a read-only turn continues beside changed source', async () => {
-  const changed = { ...running, preview: undefined, sourceChanged: true };
+it.each(['left open', 'reopened before idle', 'reopened after idle'])(
+  'rechecks changed source when an agent reply ends at the same revision (panel %s)',
+  async (panel) => {
+    let busy = true;
+    const changed = { ...healthyStatus, sourceChanged: true };
+    const replacement = {
+      ...running,
+      runId: 'replacement-run',
+      preview: {
+        ...running.preview,
+        url: 'https://isolated.example/__openmaic_preview#replacement',
+      },
+    };
+    mocks.request.mockImplementation(async (_url, request) => {
+      if (request.action === 'status') return changed;
+      if (request.action === 'restart') {
+        if (busy)
+          throw new SandboxRequestError('Agent is busy', 409, 'SANDBOX_CONFLICT', 'STUDY_BUSY');
+        return replacement;
+      }
+      return running;
+    });
+    const actions = () => mocks.request.mock.calls.map(([, request]) => request.action);
+    const f = await fixture();
+    const render = () =>
+      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy } }));
+    try {
+      await f.click();
+      const old = f.host.querySelector('iframe')!;
+      await act(render);
+      expect(old.hasAttribute('inert')).toBe(true);
+      if (panel !== 'left open') await f.click();
+      if (panel === 'reopened before idle') await f.click();
+      expect(actions()).toEqual(['open', 'status']);
+
+      busy = false;
+      await act(render);
+      if (panel === 'reopened after idle') {
+        expect(actions()).toEqual(['open', 'status']);
+        await f.click();
+      }
+      expect(actions()).toEqual(['open', 'status', 'status', 'restart']);
+      expect(f.host.querySelector('[role="alert"]')).toBeNull();
+
+      const candidate = f.host.querySelectorAll('iframe')[1]!;
+      expect(old.hasAttribute('inert')).toBe(true);
+      expect(candidate.hasAttribute('inert')).toBe(true);
+      await act(async () =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            source: candidate.contentWindow,
+            origin: 'https://isolated.example',
+            data: { type: 'openmaic-preview-ready' },
+          }),
+        ),
+      );
+      expect(f.host.querySelector('iframe')).toBe(candidate);
+      expect(candidate.hasAttribute('inert')).toBe(false);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('still sends a learner-requested restart while an automatic source check is waiting', async () => {
+  const busyError = new SandboxRequestError('Agent is busy', 409, 'SANDBOX_CONFLICT', 'STUDY_BUSY');
   mocks.request
     .mockResolvedValueOnce(running)
-    .mockResolvedValueOnce(changed)
-    .mockResolvedValueOnce(changed)
-    .mockResolvedValueOnce(running);
+    .mockResolvedValueOnce({ ...healthyStatus, sourceChanged: true })
+    .mockRejectedValueOnce(busyError);
   const f = await fixture();
   try {
     await f.click();
-    const frame = f.host.querySelector('iframe')!;
     await act(async () =>
       f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy: true } })),
     );
+    const restart = f.host.querySelector<HTMLButtonElement>(
+      '[aria-label="pblV3.application.restart"]',
+    )!;
+    await act(async () => restart.click());
     expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
       'open',
-      'status',
-    ]);
-    expect(frame.hasAttribute('inert')).toBe(true);
-    await act(async () =>
-      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy: false } })),
-    );
-    expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
-      'open',
-      'status',
       'status',
       'restart',
     ]);
-    expect(frame.hasAttribute('inert')).toBe(true);
+    expect(f.host.querySelector('[role="alert"]')?.textContent).toBe(busyError.message);
   } finally {
     await f.cleanup();
   }
 });
+
+it('waits for idle if a reopened panel first discovers changed source, then reuses a healthy run', async () => {
+  let finish!: (value: ApplicationObservation) => void;
+  const changed = { ...healthyStatus, sourceChanged: true };
+  mocks.request
+    .mockResolvedValueOnce(running)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(changed)
+    .mockResolvedValueOnce(healthyStatus);
+  const f = await fixture();
+  const actions = () => mocks.request.mock.calls.map(([, request]) => request.action);
+  const render = (busy: boolean) =>
+    f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy } }));
+  try {
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () => render(true));
+    await f.click();
+    await f.click();
+    await act(async () => finish(changed));
+    expect(actions()).toEqual(['open', 'status', 'status']);
+    expect(frame.hasAttribute('inert')).toBe(true);
+    await act(async () => render(false));
+    expect(actions()).toEqual(['open', 'status', 'status', 'status']);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it.each([false, true])(
+  'renews an expired deferred preview only after explicit reopen (reopened: %s)',
+  async (reopened) => {
+    vi.useFakeTimers();
+    const changed = { ...healthyStatus, sourceChanged: true };
+    let busy = true;
+    mocks.request.mockImplementation(async (_url, request) => {
+      if (request.action === 'status') return changed;
+      if (request.action === 'restart' && busy)
+        throw new SandboxRequestError('Agent is busy', 409, 'SANDBOX_CONFLICT', 'STUDY_BUSY');
+      return { ...running, preview: { ...running.preview, expiresAt: Date.now() + 1000 } };
+    });
+    const f = await fixture();
+    const actions = () => mocks.request.mock.calls.map(([, request]) => request.action);
+    const render = () =>
+      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy } }));
+    try {
+      await f.click();
+      await act(render);
+      if (reopened) await f.click();
+      await act(async () => vi.advanceTimersByTimeAsync(1001));
+      if (reopened) await f.click();
+      expect(actions()).toEqual(['open', 'status']);
+      busy = false;
+      await act(render);
+      expect(actions()).toEqual(
+        reopened ? ['open', 'status', 'status', 'restart'] : ['open', 'status'],
+      );
+      expect(f.host.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
 
 it('does not automatically replay a failed default launch', async () => {
   mocks.request.mockRejectedValue(new Error('Unknown remote outcome'));
