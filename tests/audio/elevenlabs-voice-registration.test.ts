@@ -23,7 +23,9 @@ const base = 'https://gateway.example/speech';
 const personalClone = { voice_id: 'myVoice', category: 'cloned', is_owner: true, name: 'Tutor' };
 
 describe('ElevenLabs account voice adapter', () => {
-  beforeEach(() => transport.mockReset());
+  beforeEach(() => {
+    transport.mockReset();
+  });
 
   it('shares concurrent personal IVC enrollment, posts the WAV as multipart files, and returns the vendor ID', async () => {
     transport.mockResolvedValueOnce(
@@ -112,35 +114,44 @@ describe('ElevenLabs account voice adapter', () => {
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
-  it('requires the current account to own an instant clone before sending DELETE', async () => {
-    transport
-      .mockResolvedValueOnce(Response.json(personalClone))
-      .mockResolvedValueOnce(Response.json({ status: 'ok' }));
+  it('checks ownership in the filtered account list when the v1 detail omits ownership', async () => {
+    transport.mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (init?.method === 'DELETE') return Response.json({ status: 'ok' });
+      if (url.pathname === '/speech/v1/voices/myVoice') {
+        return Response.json({ ...personalClone, is_owner: null });
+      }
+      expect(url.pathname).toBe('/speech/v2/voices');
+      expect(url.searchParams.getAll('voice_ids')).toEqual(['myVoice']);
+      expect(url.searchParams.get('voice_type')).toBe('saved');
+      expect(url.searchParams.get('region')).toBe('eu');
+      return Response.json({ voices: [personalClone], has_more: false });
+    });
+
     await adapter.deleteVoice!(account, 'myVoice', undefined, 'clone');
-    expect(transport.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
-      [base + '/v1/voices/myVoice?region=eu', 'GET'],
-      [base + '/v1/voices/myVoice?region=eu', 'DELETE'],
-    ]);
+
+    expect(transport.mock.calls.map(([, init]) => init?.method)).toEqual(['GET', 'DELETE']);
+    expect(String(transport.mock.calls[1][0])).toBe(base + '/v1/voices/myVoice?region=eu');
   });
 
   it.each([
-    { is_owner: false },
-    { is_owner: null },
-    { category: 'professional' },
-    { category: 'generated' },
-    { category: 'premade' },
-    { voice_id: 'different' },
-  ])(
-    'refuses deletion despite a forged client clone kind when metadata differs (%j)',
-    async (change) => {
-      transport.mockResolvedValueOnce(Response.json({ ...personalClone, ...change }));
-      await expect(adapter.deleteVoice!(account, 'myVoice', undefined, 'clone')).rejects.toThrow(
-        /owned/,
-      );
-      expect(transport).toHaveBeenCalledTimes(1);
-      expect(transport.mock.calls[0][1]?.method).toBe('GET');
-    },
-  );
+    { voices: [], has_more: false },
+    { voices: [{ ...personalClone, is_owner: false }], has_more: false },
+    { voices: [{ ...personalClone, is_owner: null }], has_more: false },
+    { voices: [{ ...personalClone, category: 'professional' }], has_more: false },
+    { voices: [{ ...personalClone, category: 'generated' }], has_more: false },
+    { voices: [{ ...personalClone, category: 'premade' }], has_more: false },
+    { voices: [{ ...personalClone, voice_id: 'different' }], has_more: false },
+    { voices: [personalClone, personalClone], has_more: false },
+    { voices: [personalClone], has_more: true, next_page_token: 'next' },
+  ])('refuses deletion without one unambiguous owned clone in the result (%j)', async (page) => {
+    transport.mockResolvedValueOnce(Response.json(page));
+    await expect(adapter.deleteVoice!(account, 'myVoice', undefined, 'clone')).rejects.toThrow(
+      /owned/,
+    );
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0][1]?.method).toBe('GET');
+  });
 
   it('validates the audio, personal key, and endpoint policy before sending a request', async () => {
     await expect(

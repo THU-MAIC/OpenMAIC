@@ -45,6 +45,15 @@ function endpoint(baseUrl: string, version: 'v1' | 'v2', path: string): URL {
   return url;
 }
 
+function savedVoicesUrl(baseUrl: string): URL {
+  const url = endpoint(baseUrl, 'v2', 'voices');
+  url.searchParams.set('page_size', '100');
+  url.searchParams.set('voice_type', 'saved');
+  url.searchParams.set('include_total_count', 'false');
+  url.searchParams.delete('next_page_token');
+  return url;
+}
+
 async function fetchVoiceResponse<T>(
   cfg: VoiceRegistrationConfig,
   url: URL,
@@ -124,11 +133,7 @@ export const elevenlabsVoiceRegistrationAdapter: VoiceRegistrationAdapter = {
   },
   async listVoices(cfg, signal = AbortSignal.timeout(30_000)) {
     requirePersonalAccount(cfg);
-    const url = endpoint(cfg.baseUrl, 'v2', 'voices');
-    url.searchParams.set('page_size', '100');
-    url.searchParams.set('voice_type', 'saved');
-    url.searchParams.set('include_total_count', 'false');
-    url.searchParams.delete('next_page_token');
+    const url = savedVoicesUrl(cfg.baseUrl);
     const voices = new Map<string, AccountVoice>();
     const tokens = new Set<string>();
     // A bad gateway must not turn a cursor loop into unbounded provider calls.
@@ -155,11 +160,24 @@ export const elevenlabsVoiceRegistrationAdapter: VoiceRegistrationAdapter = {
     if (kind !== 'clone' || !voiceId.trim() || voiceId === '.' || voiceId === '..') {
       throw new Error('Select an owned ElevenLabs instant voice clone to delete.');
     }
-    const url = endpoint(cfg.baseUrl, 'v1', `voices/${encodeURIComponent(voiceId)}`);
-    const voice = await fetchVoiceResponse(cfg, url, { method: 'GET', signal }, voiceSchema);
-    if (voice.voice_id !== voiceId || !canDelete(voice)) {
+    // The v1 detail can omit ownership even for the user's own instant clone.
+    const lookup = savedVoicesUrl(cfg.baseUrl);
+    lookup.searchParams.set('voice_ids', voiceId);
+    const { voices, has_more } = await fetchVoiceResponse(
+      cfg,
+      lookup,
+      { method: 'GET', signal },
+      pageSchema,
+    );
+    if (
+      has_more ||
+      voices.length !== 1 ||
+      voices[0].voice_id !== voiceId ||
+      !canDelete(voices[0])
+    ) {
       throw new Error('Only instant voice clones owned by this ElevenLabs account can be deleted.');
     }
+    const url = endpoint(cfg.baseUrl, 'v1', `voices/${encodeURIComponent(voiceId)}`);
     await fetchVoiceResponse(cfg, url, { method: 'DELETE', signal }, deletedSchema);
   },
 };
