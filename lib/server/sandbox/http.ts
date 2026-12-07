@@ -1,3 +1,4 @@
+import { ClassroomAccessDeniedError } from '@/lib/server/classroom-access';
 import 'server-only';
 import type { OwnerPrincipal } from '@/lib/server/identity';
 
@@ -73,6 +74,11 @@ export function sandboxPrincipalResponse(
     } catch (error) {
       const ownerResponse = ownerWriteErrorResponse(error, headers);
       if (ownerResponse) return ownerResponse;
+      if (error instanceof ClassroomAccessDeniedError)
+        return Response.json(
+          { error: { code: error.code, message: error.message } },
+          { status: 404, headers },
+        );
       if (error instanceof SandboxError) {
         return Response.json(
           {

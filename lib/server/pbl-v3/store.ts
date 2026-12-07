@@ -1,3 +1,8 @@
+import {
+  assertClassroomAccess,
+  classroomPrincipal,
+  hasClassroomAccessPolicy,
+} from '@/lib/server/classroom-access';
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -106,6 +111,8 @@ export class LearningStore {
     if (!result.rows[0])
       throw new SandboxError('PBL_NOT_FOUND', 404, 'Learning session is unavailable.');
     const row = result.rows[0];
+    if (hasClassroomAccessPolicy())
+      await assertClassroomAccess(row.stage_id, 'runtime', await classroomPrincipal(ownerId));
     if (row.project_reference?.assetId)
       row.project = await resolveStudyProject(ownerId, row.stage_id, row.project_reference, row.id);
     // Studies created before per-step openings may contain explicit model approvals.
@@ -140,10 +147,12 @@ export class LearningStore {
     return row;
   }
   async findForScene(ownerId: string, stageId: string, sceneId: string): Promise<Study | null> {
+    if (hasClassroomAccessPolicy())
+      await assertClassroomAccess(stageId, 'runtime', await classroomPrincipal(ownerId));
     const result = await this.pool.query<{ id: string }>(
       `SELECT s.id FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
        WHERE s.owner_id=$1 AND s.stage_id=$2 AND s.scene_id=$3 AND NOT s.is_reset
-         AND m.owner_id=$1 AND m.deleted_at IS NULL`,
+         AND ${hasClassroomAccessPolicy() ? '' : 'm.owner_id=$1 AND '}m.deleted_at IS NULL`,
       [ownerId, stageId, sceneId],
     );
     return result.rows[0] ? this.get(result.rows[0].id, ownerId) : null;
@@ -470,14 +479,21 @@ export class LearningStore {
     },
     initial: EngineTransition,
   ) {
+    if (hasClassroomAccessPolicy())
+      await assertClassroomAccess(
+        input.stageId,
+        'runtime',
+        await classroomPrincipal(input.ownerId),
+      );
     return this.transaction(async (db) => {
       const ref = input.projectRef;
+      let contentOwner = input.ownerId;
       if (ref?.assetId) {
         await fenceOwnerWrite(db, input.ownerId);
         const classroom = await db.query(
-          `SELECT d.id FROM document_stages d JOIN stage_meta m ON m.stage_id=d.id
-           WHERE d.id=$1 AND m.owner_id=$2 AND m.deleted_at IS NULL FOR UPDATE OF d`,
-          [input.stageId, input.ownerId],
+          `SELECT d.id, m.owner_id FROM document_stages d JOIN stage_meta m ON m.stage_id=d.id
+           WHERE d.id=$1 AND ${hasClassroomAccessPolicy() ? '' : 'm.owner_id=$2 AND '}m.deleted_at IS NULL FOR UPDATE OF d`,
+          hasClassroomAccessPolicy() ? [input.stageId] : [input.stageId, input.ownerId],
         );
         if (!classroom.rows.length)
           throw new SandboxError(
@@ -485,6 +501,7 @@ export class LearningStore {
             404,
             'The owning classroom is unavailable.',
           );
+        if (hasClassroomAccessPolicy()) contentOwner = classroom.rows[0].owner_id as string;
       }
       const inserted = await db.query<Study>(
         `INSERT INTO pbl_v3_studies(id,owner_id,stage_id,scene_id,project_id,project_version,state,project_reference)
@@ -527,7 +544,7 @@ export class LearningStore {
             input.stageId,
             input.sceneId,
             pinned.assetId,
-            assetPrincipalForOwner(input.ownerId).key,
+            assetPrincipalForOwner(contentOwner).key,
             pinned.checksum,
             pinned.id,
             pinned.version,
@@ -544,7 +561,7 @@ export class LearningStore {
           stageId: row.stage_id,
           referenceId: row.id,
           assetIds: [pinned.assetId!],
-          principals: [assetPrincipalForOwner(input.ownerId).key],
+          principals: [assetPrincipalForOwner(contentOwner).key],
         });
       }
       if (inserted.rows.length) await this.events(db, row.id, initial);

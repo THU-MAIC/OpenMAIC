@@ -266,7 +266,7 @@ async function createPersistenceHandler(
     configuredAssetByteEgress(process.env.ASSET_BYTE_EGRESS),
   );
   const guardedRuntimeStore = mergeThroughClaim(
-    guardedServerRuntimeStore(runtimeStore, pool),
+    guardedServerRuntimeStore(runtimeStore, pool, principal),
     principal,
   );
   return createStorageHttpHandler(guardedRuntimeStore, documentStore, {

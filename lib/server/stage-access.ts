@@ -1,3 +1,4 @@
+import { canAccessClassroom } from '@/lib/server/classroom-access';
 /**
  * Server-side document ownership, visibility, and tombstone resolution — the
  * reference's `stage-access.ts`, ported onto this branch's server provider.
@@ -130,5 +131,5 @@ export async function resolveStageAccess(
 ): Promise<StageAccess | null> {
   const access = await readStageAccessIncludingDeleted(stageId, queryable);
   if (!access || access.deletedAt !== null) return null;
-  return access;
+  return (await canAccessClassroom(stageId, 'document')) ? access : null;
 }

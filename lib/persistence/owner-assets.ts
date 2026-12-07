@@ -1,3 +1,8 @@
+import {
+  canAccessClassroom,
+  hasClassroomAccessPolicy,
+  classroomPrincipal,
+} from '@/lib/server/classroom-access';
 /**
  * Per-owner asset partitions over one server asset registry.
  *
@@ -247,11 +252,36 @@ export function createOwnerAssetStore(
     });
   }
 
+  async function policyAllows(ref: AssetRef): Promise<boolean> {
+    if (!hasClassroomAccessPolicy()) return true;
+    const result = await queryable.query(
+      `SELECT DISTINCT m.stage_id FROM document_asset_refs r
+       JOIN stage_meta m ON m.stage_id=r.stage_id
+       WHERE r.asset_id=$1 AND m.deleted_at IS NULL`,
+      [ref],
+    );
+    const stages = result.rows as { stage_id: string }[];
+    // Unassociated private assets retain their existing owner-only read rules.
+    if (!stages.length) {
+      const entry = await queryable.query('SELECT principal FROM asset_entries WHERE id=$1', [ref]);
+      return (
+        (entry.rows[0] as { principal?: string } | undefined)?.principal ===
+        assetPrincipalForOwner(ownerId).key
+      );
+    }
+    for (const stage of stages) {
+      if (await canAccessClassroom(stage.stage_id, 'media', await classroomPrincipal(ownerId), ref))
+        return true;
+    }
+    return false;
+  }
+
   async function readWithFallback<T>(
     principal: AssetPrincipal,
     ref: AssetRef,
     read: (principal: AssetPrincipal) => Promise<T | null>,
   ): Promise<T | null> {
+    if (!(await policyAllows(ref))) return null;
     const own = await read(principal);
     if (own !== null) return own;
     const foreign = await foreignReadablePrincipal(queryable, ref, principal.key);
@@ -297,6 +327,9 @@ export function createOwnerAssetStore(
       ref: AssetRef,
       request: AssetIndirectReadRequest,
     ): Promise<AssetIndirectRead | null | undefined> => {
+      if (!(await policyAllows(ref))) return null;
+      // Policy-controlled media must be proxied: a bearer URL would outlive revocation.
+      if (hasClassroomAccessPolicy()) return undefined;
       const own = await resolveIndirect(principal, ref, request);
       // `undefined` is "this byte layer cannot sign", independent of the entry.
       if (own !== null) return own;

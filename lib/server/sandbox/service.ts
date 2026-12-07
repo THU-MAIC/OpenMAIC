@@ -1,3 +1,4 @@
+import { hasClassroomAccessPolicy } from '@/lib/server/classroom-access';
 import 'server-only';
 
 import { createHash, randomUUID } from 'node:crypto';
@@ -137,6 +138,10 @@ export class SandboxService {
   private async binding(id: string): Promise<SandboxRow> {
     assertSandboxId(id);
     const row = await this.store.get(this.ownerId, id);
+    if (hasClassroomAccessPolicy() && isLearningWorkspace(row.workspace_id)) {
+      const { LearningStore } = await import('@/lib/server/pbl-v3/store');
+      await (await LearningStore.open()).get(row.workspace_id.slice(4), this.ownerId);
+    }
     if (row.connection_fingerprint !== this.config.fingerprint) {
       throw sandboxConflict(
         'This environment belongs to a different provider configuration. Restore that configuration to manage it.',

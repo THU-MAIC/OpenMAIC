@@ -1,3 +1,8 @@
+import {
+  canAccessClassroom,
+  hasClassroomAccessPolicy,
+  classroomPrincipal,
+} from '@/lib/server/classroom-access';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { DSL_VERSION_KEY, migrate, type Scene, type Stage } from '@openmaic/dsl';
@@ -309,6 +314,9 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     private readonly operations: OperationScope,
     private readonly runTransaction: WithTransaction,
     private readonly ownerId: string,
+    private readonly accessPrincipal:
+      | import('@/lib/server/identity/types').OwnerPrincipal
+      | undefined,
     /** The same store, pinned to one already-open transaction. See its use. */
     private readonly pinnedToTransaction: (queryable: Queryable) => PgDocumentStore<TScene, TStage>,
   ) {}
@@ -529,6 +537,15 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
 
   private async readGated<T>(stageId: string, body: () => Promise<T>): Promise<T | null> {
     try {
+      if (
+        hasClassroomAccessPolicy() &&
+        !(await canAccessClassroom(
+          stageId,
+          'document',
+          this.accessPrincipal ?? (await classroomPrincipal(this.ownerId)),
+        ))
+      )
+        return null;
       return await this.tagged({ stageId, mode: 'read' }, body);
     } catch (error) {
       if (error instanceof StageAccessError) return null;
@@ -758,6 +775,7 @@ export function createOwnerBoundDocumentStore<
     operations,
     withTransaction,
     options.ownerId,
+    options.principal,
     pinnedToTransaction,
   );
 }

@@ -1,3 +1,8 @@
+import {
+  withClassroomPrincipal,
+  ClassroomAccessDeniedError,
+  hasClassroomAccessPolicy,
+} from '@/lib/server/classroom-access';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
 import { LEGACY_IMPORT_HEADER } from '@/lib/persistence/legacy-import-bindings';
 
@@ -189,8 +194,19 @@ export async function withRequestOwner(
   try {
     // A response that clears the anonymous cookie (a claim, a retired owner)
     // must not also renew it, whatever order the handler merged them in.
-    return resolveResponseSetCookies(await handler(principal, responseHeaders));
+    const response = await withClassroomPrincipal(principal, () =>
+      handler(principal, responseHeaders),
+    );
+    if (hasClassroomAccessPolicy()) response.headers.set('Cache-Control', 'private, no-store');
+    return resolveResponseSetCookies(response);
   } catch (error) {
+    if (error instanceof ClassroomAccessDeniedError) {
+      responseHeaders.set('Cache-Control', 'private, no-store');
+      return Response.json(
+        { error: { code: error.code, message: error.message } },
+        { status: 404, headers: responseHeaders },
+      );
+    }
     const authorization = modelAuthorizationResponse(error);
     if (authorization) {
       responseHeaders.forEach((value, name) => authorization.headers.append(name, value));

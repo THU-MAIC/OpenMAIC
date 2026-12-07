@@ -1,3 +1,9 @@
+import { canAccessClassroom, hasClassroomAccessPolicy } from '@/lib/server/classroom-access';
+import { resolveRequestOwner } from '@/lib/server/identity/resolve';
+import {
+  attachOwnerCookies,
+  invalidOwnerCredentialResponse,
+} from '@/lib/server/identity/with-owner';
 import { promises as fs, createReadStream, type ReadStream } from 'fs';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
@@ -31,7 +37,7 @@ function toWebStream(stream: ReadStream): ReadableStream {
   });
 }
 
-export async function GET(
+async function readMedia(
   req: NextRequest,
   { params }: { params: Promise<{ classroomId: string; path: string[] }> },
 ) {
@@ -151,4 +157,24 @@ export async function GET(
       { status: 500, headers: ERROR_CACHE_HEADERS },
     );
   }
+}
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ classroomId: string; path: string[] }> },
+) {
+  if (!hasClassroomAccessPolicy()) return readMedia(req, context);
+  const outcome = await resolveRequestOwner(req);
+  if (!outcome.ok) return invalidOwnerCredentialResponse();
+  const { classroomId } = await context.params;
+  let response: Response;
+  try {
+    response = (await canAccessClassroom(classroomId, 'media', outcome.principal))
+      ? await readMedia(req, context)
+      : new Response('Not found', { status: 404 });
+  } catch {
+    response = new Response('Media unavailable', { status: 503 });
+  }
+  response.headers.set('Cache-Control', 'private, no-store');
+  return attachOwnerCookies(response, outcome.setCookies);
 }

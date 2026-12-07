@@ -1,3 +1,5 @@
+import { hasClassroomAccessPolicy } from '@/lib/server/classroom-access';
+import { withRequestOwner } from '@/lib/server/identity/with-owner';
 /**
  * GET /api/stages/[id]/status
  *
@@ -18,7 +20,7 @@ export const runtime = 'nodejs';
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(_req: NextRequest, { params }: Params) {
+async function readStatus(_req: NextRequest, { params }: Params) {
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
   const { id } = await params;
@@ -42,4 +44,13 @@ export async function GET(_req: NextRequest, { params }: Params) {
     });
     return NextResponse.json({ error: 'internal_error' }, { status: 500 });
   }
+}
+
+export async function GET(req: NextRequest, context: Params) {
+  if (!hasClassroomAccessPolicy()) return readStatus(req, context);
+  return withRequestOwner(req, async (_principal, headers) => {
+    const response = await readStatus(req, context);
+    headers.forEach((value, name) => response.headers.append(name, value));
+    return response;
+  });
 }

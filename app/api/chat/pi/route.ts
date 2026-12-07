@@ -240,7 +240,7 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
         nativeWhiteboardService = createWhiteboardRuntimeService({
           // Guarded like /api/persistence/runtime/*: a deleted course takes
           // no new runtime from the whiteboard either.
-          store: guardedServerRuntimeStore(provider.runtimeStore, provider.pool),
+          store: guardedServerRuntimeStore(provider.runtimeStore, provider.pool, principal),
           resolveLearnerKey: () => learnerKey,
         });
       } catch {
