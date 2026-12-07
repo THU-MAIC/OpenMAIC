@@ -572,6 +572,16 @@ export interface WorkbenchState extends WorkbenchSessionState {
     stageId?: string | null;
     existingCourse?: boolean;
   }) => void;
+  /**
+   * Reconcile the run status from the session meta REST read when the event
+   * stream has gone silent (#2450). Only a LIVE status may move, and only to
+   * a TERMINAL one the server already recorded: the stream stays authoritative
+   * for everything else, and a terminal status never revives. The durable
+   * failure card still comes from the `session_end` event when the stream
+   * recovers; this only stops the workbench from presenting a finished run as
+   * still queued / running.
+   */
+  reconcileSessionStatus: (input: { status: SessionStatus; error?: string | null }) => void;
 }
 
 /**
@@ -2111,6 +2121,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
       ...(input.existingCourse !== undefined ? { existingCourse: input.existingCourse } : {}),
     })),
 
+  reconcileSessionStatus: (input) =>
+    set((state) => {
+      const live =
+        state.status === 'connecting' || state.status === 'queued' || state.status === 'running';
+      const terminal =
+        input.status === 'succeeded' || input.status === 'failed' || input.status === 'cancelled';
+      // A non-terminal read changes nothing (the run is still live), and a
+      // status the fold already settled never moves again.
+      if (!live || !terminal) return state;
+      const next: WorkbenchFold = { ...state, status: input.status };
+      closeWaiting(next);
+      next.waitingArmed = false;
+      if (input.status === 'failed' && input.error) next.error = input.error;
+      return next;
+    }),
+
   applyEvent: (event) => set((state) => foldEvent(state, event)),
   applyEvents: (events) => {
     if (events.length === 0) return;
@@ -2627,3 +2653,4 @@ export async function uploadWorkbenchMaterial(
     ...(body.extraction?.status ? { extractionStatus: body.extraction.status } : {}),
   };
 }
+
