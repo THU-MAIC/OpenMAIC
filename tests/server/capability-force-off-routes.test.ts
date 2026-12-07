@@ -183,7 +183,7 @@ describe('capability force-off route guards (#665)', () => {
       expect(mocks.generateImage).not.toHaveBeenCalled();
     });
 
-    it('normalizes GPT Image 2 requests before calling the image provider', async () => {
+    it('sizes GPT Image 2 requests for the model before calling the image provider', async () => {
       await deployment({
         providers: { media: { preset: 'openai-image', apiKey: 'key' } },
         slots: { image: 'media:gpt-image-2' },
@@ -200,8 +200,32 @@ describe('capability force-off route guards (#665)', () => {
       expect(res.status).toBe(200);
       expect(mocks.generateImage).toHaveBeenCalledWith(
         expect.objectContaining({ providerId: 'openai-image', model: 'gpt-image-2' }),
-        expect.objectContaining({ width: 1536, height: 1024 }),
+        expect.objectContaining({ width: 1536, height: 864 }),
       );
+    });
+
+    it('answers 400 for a size the model does not take, without calling the provider', async () => {
+      await deployment({
+        providers: { media: { preset: 'openai-image', apiKey: 'key' } },
+        slots: { image: 'media:gpt-image-2' },
+      });
+      const { POST } = await import('@/app/api/generate/image/route');
+
+      const res = await POST(
+        jsonRequest('http://localhost/api/generate/image', {
+          prompt: 'a plant',
+          width: 1024,
+          height: 576,
+        }),
+      );
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
+      // What the model accepts, never which provider or model it is.
+      expect(json.error).toContain('Unsupported image size: size 1024x576 is not supported');
+      expect(json.error).not.toMatch(/openai|gpt/i);
+      expect(mocks.generateImage).not.toHaveBeenCalled();
     });
 
     it('POST /api/verify-image-provider returns 403 for a force-disabled provider', async () => {

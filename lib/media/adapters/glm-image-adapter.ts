@@ -36,21 +36,13 @@ function normalizeBaseUrl(baseUrl?: string): string {
   return (baseUrl || DEFAULT_GLM_IMAGE_BASE_URL).replace(/\/$/, '');
 }
 
-/** Snap requested dimensions to the CogView size with the closest aspect ratio. */
+/**
+ * CogView's `size`: the width x height the request was sized to (checked
+ * against the model's limits before the call), or the documented default
+ * 1024x1024 when it names none.
+ */
 export function resolveCogViewSize(options: ImageGenerationOptions): string {
-  const width = options.width || 1024;
-  const height = options.height || 1024;
-  const target = width / height;
-  let best = COGVIEW_SUPPORTED_SIZES[0];
-  let bestDelta = Number.POSITIVE_INFINITY;
-  for (const size of COGVIEW_SUPPORTED_SIZES) {
-    const delta = Math.abs(size.width / size.height - target);
-    if (delta < bestDelta) {
-      best = size;
-      bestDelta = delta;
-    }
-  }
-  return `${best.width}x${best.height}`;
+  return `${options.width || 1024}x${options.height || 1024}`;
 }
 
 export async function testGlmImageConnectivity(
