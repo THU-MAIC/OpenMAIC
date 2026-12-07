@@ -88,6 +88,9 @@ export async function generateWithGrokImage(
       model: requireModel(config.model, 'Grok Image'),
       prompt: options.prompt,
       n: 1,
+      // Without an aspect ratio Grok picks one (`auto`). The resolution is left
+      // to the model's default (1k).
+      ...(options.aspectRatio ? { aspect_ratio: options.aspectRatio } : {}),
       // Inline the bytes instead of asking for a URL. The URL points at a
       // relay/CDN host that may be unreachable from the server's network, which
       // fails the generation at the follow-up fetch through /api/proxy-media
