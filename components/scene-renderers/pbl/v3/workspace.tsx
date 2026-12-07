@@ -76,7 +76,6 @@ import {
   continueActionLabel,
   endsProject,
   needsInitialStart,
-  nextLearningStep,
   offersGuidedStart,
 } from '@/lib/pbl/v3/presentation';
 export { pblRequest } from './request';
@@ -147,18 +146,10 @@ function canRetryOpeningDecision(
   );
 }
 
-/** A dynamic preview holds the study lock during provider startup and its first health check. */
-async function beginAfterPreview(
-  body: unknown,
-  signal: AbortSignal,
-  previewPending: () => boolean,
-) {
+/** Retry an explicit admission conflict using the original opening receipt. */
+async function beginWhenAdmitted(body: unknown, signal: AbortSignal) {
   const deadline = Date.now() + PREVIEW_LAUNCH_WAIT_MS;
   const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 500));
-  while (previewPending() && Date.now() < deadline) {
-    await pause();
-    signal.throwIfAborted();
-  }
   for (;;) {
     signal.throwIfAborted();
     try {
@@ -251,11 +242,7 @@ function PBLV3WorkspaceContent({
     observe: observeMessage,
   } = useLearnerMessage(view, storageError, savedMessage);
   const [speechActive, setSpeechActive] = useState(false);
-  const [pendingCommand, setPendingCommand] = useState<{
-    type: string;
-    pausesApplication: boolean;
-  } | null>(null);
-  const pendingAction = pendingCommand?.type ?? null;
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [acceptedRetry, setAcceptedRetry] = useState('');
   // Explanation-board mode: the code keeps the whole work area; the board floats over it
   // like the classroom whiteboard, and the role lives at the corner as a companion whose
@@ -340,18 +327,7 @@ function PBLV3WorkspaceContent({
   const commandInFlight = useRef(false);
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
-  const [editorWriting, setEditorWriting] = useState(false);
-  const applicationPreview = useApplicationPreview(
-    view,
-    workbench,
-    dirtyFiles,
-    true,
-    // With a whiteboard the learner starts from the running application, so it launches
-    // while the role waits to be started; otherwise it waits for the opening to be delivered.
-    pending ||
-      (!!view?.needsOpening && !(view.explainBoard && needsInitialStart(view) && !pending)),
-    editorWriting || !!pendingCommand?.pausesApplication,
-  );
+  const applicationPreview = useApplicationPreview(view, workbench, dirtyFiles);
   const answerKey = `${view?.id}:${view?.state.position.milestoneId}:${view?.state.position.stageIndex}`;
   const openingKey = view ? `${answerKey}:${view.environmentId}:${view.role}` : '';
   const quiz = view?.state.collected[view.state.position.milestoneId ?? '']?.quiz;
@@ -368,8 +344,6 @@ function PBLV3WorkspaceContent({
     milestoneId: string | null;
   } | null>(null);
   const studyId = view?.id;
-  const previewLaunching = useRef(false);
-  previewLaunching.current = !applicationPreview.standaloneFrontend && applicationPreview.pending;
   const firstOpening = useRef<AbortController | null>(null);
   useEffect(() => () => firstOpening.current?.abort(), [studyId, sceneId, view?.environmentId]);
   const completedApplication = view?.state.status === 'completed' && !!view.application;
@@ -405,7 +379,7 @@ function PBLV3WorkspaceContent({
     const attempt = ++openAttempt.current;
     const baseline = latestView.current;
     setPending(true);
-    setPendingCommand({ type: 'open', pausesApplication: false });
+    setPendingAction('open');
     setError('');
     try {
       const opened = await pblRequest<LearningView>('/api/pbl/v3', {
@@ -422,7 +396,7 @@ function PBLV3WorkspaceContent({
     } finally {
       if (attempt === openAttempt.current) {
         setPending(false);
-        setPendingCommand(null);
+        setPendingAction(null);
       }
     }
   }, [stageId, sceneId, openView, latestView, observeMessage]);
@@ -453,23 +427,7 @@ function PBLV3WorkspaceContent({
               milestoneId: view.state.position.milestoneId,
             };
       retry.current = request;
-      // SSE can advance to the next stage before the command that archives
-      // the current workspace returns. Keep its original execution policy.
-      const shared = !view.application?.standaloneFrontend;
-      const pausesApplication =
-        request.type === 'checkpoint' ||
-        request.type === 'compile' ||
-        (shared &&
-          (request.type === 'evaluate' ||
-            request.type === 'repair' ||
-            (request.type === 'retry' && !!request.payload.evaluationId))) ||
-        (request.type === 'next' &&
-          !archivedRecap &&
-          (!nextLearningStep(view) ||
-            (shared &&
-              (view.stage.kind === 'produce' ||
-                (view.stage.kind === 'check' && view.stage.checker === 'tests')))));
-      setPendingCommand({ type: request.type, pausesApplication });
+      setPendingAction(request.type);
       if (request.type === 'begin' || request.type === 'next') setFailedStageCommand(null);
       if (request.type === 'decide')
         setPendingDecision({
@@ -497,7 +455,7 @@ function PBLV3WorkspaceContent({
         let result: CommandResponse;
         try {
           result = openingAttempt
-            ? await beginAfterPreview(body, openingAttempt.signal, () => previewLaunching.current)
+            ? await beginWhenAdmitted(body, openingAttempt.signal)
             : await pblRequest<CommandResponse>('/api/pbl/v3', body);
         } catch (error) {
           if (
@@ -575,7 +533,7 @@ function PBLV3WorkspaceContent({
       } finally {
         if (openingAttempt && firstOpening.current === openingAttempt) firstOpening.current = null;
         commandInFlight.current = false;
-        setPendingCommand(null);
+        setPendingAction(null);
         setPendingDecision(null);
         setPending(false);
       }
@@ -591,7 +549,6 @@ function PBLV3WorkspaceContent({
       latestView,
       storageError,
       openingKey,
-      archivedRecap,
     ],
   );
   const preparationError =
@@ -1769,7 +1726,6 @@ function PBLV3WorkspaceContent({
                 pending={pending || stream.status !== 'connected'}
                 pendingAction={pendingAction}
                 onDirtyChange={setDirtyFiles}
-                onSourceOperationChange={setEditorWriting}
                 onRefresh={refresh}
                 onSave={async (path, text, hash, request): Promise<FileSaveReceipt> => {
                   // Autosave owns its request/receipt, independently of teaching-command retries.

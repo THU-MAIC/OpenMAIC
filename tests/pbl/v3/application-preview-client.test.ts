@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
-import type { ApplicationObservation } from '@/lib/pbl/v3/application';
+import { APPLICATION_SOURCE_HEADER, type ApplicationObservation } from '@/lib/pbl/v3/application';
 import { SandboxRequestError } from '@/components/sandbox/client';
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
@@ -164,8 +164,9 @@ it('reopens a visible standalone document from application help without another 
     expect(reopen.textContent).toBe('pblV3.application.reopen');
     expect(reopen.disabled).toBe(false);
     await act(async () => reopen.click());
-    const replacement = f.host.querySelector('iframe')!;
+    const replacement = f.host.querySelectorAll('iframe')[1];
     expect(replacement.src).toContain('#grant-2');
+    expect(frame.hasAttribute('inert')).toBe(true);
     expect(replacement.hasAttribute('inert')).toBe(true);
     await act(async () => replacement.dispatchEvent(new Event('load')));
     expect(replacement.hasAttribute('inert')).toBe(false);
@@ -341,7 +342,7 @@ it('keeps a running standalone preview usable during a revision status check tha
     await f.cleanup();
   }
 });
-it('defers the first preview grant while stage entry delays the application launch', async () => {
+it('defers the first preview grant while a runtime operation holds the workspace', async () => {
   vi.useFakeTimers();
   const current: LearningView = {
     ...view,
@@ -353,12 +354,12 @@ it('defers the first preview grant while stage entry delays the application laun
   const f = await fixture();
   try {
     await act(async () =>
-      f.root.render(
-        createElement(Harness, { current, automatic: true, learningActionPending: true }),
-      ),
+      f.root.render(createElement(Harness, { current, automatic: true, blockedBy: 'command' })),
     );
     expect(f.host.querySelector('iframe')).toBeNull();
-    expect(f.host.querySelector('[role="status"]')?.textContent).toBe('pblV3.application.starting');
+    expect(f.host.querySelector('[role="status"]')?.textContent).toBe(
+      'pblV3.application.workspaceBusy',
+    );
     await act(async () => vi.advanceTimersByTimeAsync(300_000));
     expect(mocks.request).not.toHaveBeenCalled();
     await act(async () => f.root.render(createElement(Harness, { current, automatic: true })));
@@ -371,7 +372,7 @@ it('defers the first preview grant while stage entry delays the application laun
   }
 });
 
-it('recovers a stopped preview after an observation conflict without racing a learning command', async () => {
+it('recovers a stopped preview after an observation conflict after a workspace hold cancels its pending check', async () => {
   vi.useFakeTimers();
   const current: LearningView = {
     ...view,
@@ -401,14 +402,13 @@ it('recovers a stopped preview after an observation conflict without racing a le
     );
     await act(async () =>
       f.root.render(
-        createElement(Harness, { current: updated, automatic: true, learningActionPending: true }),
+        createElement(Harness, { current: updated, automatic: true, blockedBy: 'command' }),
       ),
     );
     await act(async () => vi.advanceTimersByTimeAsync(500));
     expect(mocks.request.mock.calls.map(([, input]) => input.action)).toEqual([
       'open',
       'frontend',
-      'status',
       'status',
     ]);
     await act(async () =>
@@ -417,7 +417,6 @@ it('recovers a stopped preview after an observation conflict without racing a le
     expect(mocks.request.mock.calls.map(([, input]) => input.action)).toEqual([
       'open',
       'frontend',
-      'status',
       'status',
       'status',
       'open',
@@ -467,7 +466,7 @@ it.each([false, true])(
       expect(frame.classList.contains('invisible')).toBe(false);
       expect(frame.hasAttribute('inert')).toBe(!isolated);
       expect(f.host.querySelector('[role="status"]')?.textContent).toBe(
-        isolated ? undefined : 'pblV3.application.wait',
+        isolated ? undefined : 'pblV3.application.assessing',
       );
       expect(mocks.request.mock.calls.map(([, input]) => input.action)).toEqual([
         'open',
@@ -575,45 +574,23 @@ it('keeps the first standalone preview recoverable after repeated startup timeou
   }
 });
 
-it('keeps the preview paused from a source write until the turn that made it ends', async () => {
+it('resumes after the real writer finishes while the same teaching turn is still generating', async () => {
   mocks.request.mockResolvedValue(running);
   const f = await fixture();
+  const current = { ...view, busy: true, conversation: sourceWrite };
   try {
     await f.click();
     const frame = f.host.querySelector('iframe')!;
-    const render = (
-      parts: NonNullable<LearningView['conversation']>[number]['parts'],
-      status: 'running' | 'succeeded' = 'running',
-    ) =>
-      f.root.render(
-        createElement(Harness, {
-          current: {
-            ...view,
-            busy: status === 'running',
-            conversation: [{ ...sourceWrite![0], status, parts }],
-          },
-        }),
-      );
-    await act(async () => render(sourceWrite![0].parts));
+    await act(async () => f.root.render(createElement(Harness, { current, blockedBy: 'command' })));
     expect(frame.hasAttribute('inert')).toBe(true);
-    // Finishing the file write alone does not mean the role is done with the files.
-    const written = [{ ...sourceWrite![0].parts[0], status: 'succeeded' as const }];
-    await act(async () => render(written));
-    expect(frame.hasAttribute('inert')).toBe(true);
-    // Nor does the reply that follows it: the turn can still write or build again.
-    const tail = { id: 'tail', kind: 'text' as const, text: 'Here is what changed.' };
-    await act(async () => render([...written, { ...tail, streaming: true }]));
-    expect(frame.hasAttribute('inert')).toBe(true);
-    expect(mocks.request).toHaveBeenCalledTimes(1);
-    await act(async () => render([...written, tail], 'succeeded'));
-    expect(mocks.request.mock.calls.map((call) => call[1].action)).toEqual(['open', 'status']);
+    await act(async () => f.root.render(createElement(Harness, { current })));
+    expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual(['open', 'status']);
     expect(f.host.querySelector('iframe')).toBe(frame);
     expect(frame.hasAttribute('inert')).toBe(false);
   } finally {
     await f.cleanup();
   }
 });
-
 it('leaves the preview usable beside finished turns, whatever tools their history holds', async () => {
   mocks.request.mockResolvedValue(running);
   const f = await fixture();
@@ -665,45 +642,29 @@ it('waits for slow startup with one receipt instead of abandoning the initial au
   }
 });
 
-it.each(['build', 'new-write', 'assessment'])(
-  'keeps the preview paused for the rest of a turn that wrote source (%s)',
-  async (kind) => {
-    mocks.request.mockResolvedValue(running);
-    const f = await fixture();
-    try {
-      await f.click();
-      const frame = f.host.querySelector('iframe')!;
-      const parts: NonNullable<LearningView['conversation']>[number]['parts'] = [
-        {
-          id: 'write',
-          kind: 'tool',
-          action: 'write',
-          args: { path: 'app.py' },
-          status: 'succeeded',
-        },
-        { id: 'build', kind: 'tool', action: 'build', status: 'succeeded' },
-      ];
-      if (kind === 'new-write') parts.push({ ...sourceWrite![0].parts[0], id: 'second-write' });
-      await act(async () =>
-        f.root.render(
-          createElement(Harness, {
-            current: {
-              ...view,
-              busy: true,
-              conversation: [{ ...sourceWrite![0], parts }],
-              evaluation: kind === 'assessment' ? ({} as LearningView['evaluation']) : null,
-            },
-          }),
-        ),
-      );
-      expect(frame.hasAttribute('inert')).toBe(true);
-      expect(mocks.request).toHaveBeenCalledTimes(1);
-    } finally {
-      await f.cleanup();
-    }
-  },
-);
-
+it('keeps the saved version interactive through drafts, conversation changes, and isolated tests', async () => {
+  const f = await fixture();
+  mocks.request.mockResolvedValue(running);
+  const runtime = { sourceSequence: '10', launchPaused: false };
+  try {
+    await act(async () => f.root.render(createElement(Harness, { runtime })));
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    const current = { ...view, revision: 1, busy: true, conversation: sourceWrite };
+    await act(async () => f.root.render(createElement(Harness, { current, dirty: true, runtime })));
+    expect(f.host.textContent).toContain('pblV3.application.unsaved');
+    expect(frame.hasAttribute('inert')).toBe(false);
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, { current, runtime: { ...runtime, launchPaused: true } }),
+      ),
+    );
+    expect(frame.hasAttribute('inert')).toBe(false);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+  } finally {
+    await f.cleanup();
+  }
+});
 it.each(['ENVIRONMENT_BUSY', 'network'])(
   'reconciles only explicit environment-lock refusals with the same launch receipt (%s)',
   async (reason) => {
@@ -785,8 +746,8 @@ function Harness({
   inputPaused = false,
   workbenchEnvironmentId = workbench.environmentId,
   automatic = false,
-  learningActionPending = false,
-  workspaceOperationPending = false,
+  blockedBy,
+  runtime,
   stoppedApplicationRunIds,
   onFrameSettled,
 }: {
@@ -796,18 +757,26 @@ function Harness({
   inputPaused?: boolean;
   workbenchEnvironmentId?: string;
   automatic?: boolean;
-  learningActionPending?: boolean;
-  workspaceOperationPending?: boolean;
+  blockedBy?: NonNullable<LearningWorkbench['applicationRuntime']>['blockedBy'];
+  runtime?: LearningWorkbench['applicationRuntime'];
   stoppedApplicationRunIds?: string[];
   onFrameSettled?: (ready: boolean) => void;
 }) {
   const preview = useApplicationPreview(
     current,
-    { ...workbench, environmentId: workbenchEnvironmentId, epoch, stoppedApplicationRunIds },
+    {
+      ...workbench,
+      environmentId: workbenchEnvironmentId,
+      epoch,
+      stoppedApplicationRunIds,
+      applicationRuntime:
+        runtime ??
+        (blockedBy
+          ? { sourceSequence: String(current.revision), blockedBy, launchPaused: true }
+          : undefined),
+    },
     dirty,
     automatic,
-    learningActionPending,
-    workspaceOperationPending,
   );
   return createElement(
     Fragment,
@@ -980,10 +949,10 @@ it('accepts genuine preview readiness while a modal pauses input without relaunc
     );
     expect(mocks.request).toHaveBeenCalledTimes(1);
     await act(async () =>
-      f.root.render(createElement(Harness, { inputPaused: true, dirty: true })),
+      f.root.render(createElement(Harness, { inputPaused: true, blockedBy: 'command' })),
     );
     await act(async () =>
-      f.root.render(createElement(Harness, { inputPaused: false, dirty: true })),
+      f.root.render(createElement(Harness, { inputPaused: false, blockedBy: 'command' })),
     );
     expect(frame.hasAttribute('inert')).toBe(true);
     expect(input).toHaveBeenLastCalledWith(
@@ -1075,48 +1044,22 @@ it('collapse preserves the iframe without stopping, relaunching or exposing it t
     await f.cleanup();
   }
 });
-it.each(['source', 'build', 'dirty', 'assessment'])(
-  'keeps the document visible during %s work and automatically resumes an unchanged app',
-  async (kind) => {
+it.each(['assessment', 'terminal', 'command'] as const)(
+  'keeps the document visible while the runtime reports a conflicting %s',
+  async (blockedBy) => {
     mocks.request.mockResolvedValue(running);
     const f = await fixture();
     try {
       await f.click();
       const frame = f.host.querySelector('iframe')!;
-      await act(async () =>
-        f.root.render(
-          createElement(Harness, {
-            dirty: kind === 'dirty',
-            current: {
-              ...view,
-              busy: kind === 'source' || kind === 'build',
-              conversation:
-                kind === 'build'
-                  ? [
-                      {
-                        ...sourceWrite![0],
-                        parts: [
-                          { kind: 'tool', id: 'compile', action: 'build', status: 'running' },
-                        ],
-                      },
-                    ]
-                  : kind === 'source'
-                    ? sourceWrite
-                    : undefined,
-              evaluation: kind === 'assessment' ? ({} as LearningView['evaluation']) : null,
-            },
-          }),
-        ),
-      );
-      expect(f.host.querySelector('iframe')).toBe(frame);
+      await act(async () => f.root.render(createElement(Harness, { blockedBy })));
       expect(frame.hidden).toBe(false);
       expect(frame.hasAttribute('inert')).toBe(true);
       expect(mocks.request).toHaveBeenCalledTimes(1);
       await act(async () => f.root.render(createElement(Harness)));
       expect(f.host.querySelector('iframe')).toBe(frame);
       expect(frame.hasAttribute('inert')).toBe(false);
-      expect(mocks.request).toHaveBeenCalledTimes(2);
-      expect(mocks.request.mock.calls[1][1].action).toBe('status');
+      expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual(['open', 'status']);
     } finally {
       await f.cleanup();
     }
@@ -1143,11 +1086,7 @@ it.each(['stopped', 'source-changed'])(
       await f.click();
       const oldFrame = f.host.querySelector('iframe')!;
       await act(async () => oldFrame.dispatchEvent(new Event('load')));
-      await act(async () =>
-        f.root.render(
-          createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-        ),
-      );
+      await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
       expect(f.host.querySelector('iframe')).toBe(oldFrame);
       await act(async () =>
         f.root.render(createElement(Harness, { current: { ...view, revision: 1 } })),
@@ -1179,7 +1118,7 @@ it.each([
   ['source-change', 'collapse', 'running'],
   ['stopped', 'collapse', 'running'],
   ['restart', 'expiry', 'running'],
-  ['restart', 'dirty', 'running'],
+  ['restart', 'writer', 'running'],
   ['restart', 'revision', 'running'],
   ['restart', 'error-toggle', 'running'],
   ['restart', 'error-reopen', 'running'],
@@ -1238,8 +1177,10 @@ it.each([
           expect(old.hidden).toBe(true);
         }
         await f.click();
-      } else if (interruption === 'dirty') {
-        await act(async () => f.root.render(createElement(Harness, { current, dirty: true })));
+      } else if (interruption === 'writer') {
+        await act(async () =>
+          f.root.render(createElement(Harness, { current, blockedBy: 'command' })),
+        );
         expect(signal.aborted).toBe(true);
         await act(async () => f.root.render(createElement(Harness, { current })));
       } else if (interruption === 'revision') {
@@ -1497,11 +1438,7 @@ it('moves paused preview focus out without stealing editor focus or restoring st
     await f.click();
     const frame = f.host.querySelector('iframe')!;
     frame.focus();
-    await act(async () =>
-      f.root.render(
-        createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-      ),
-    );
+    await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
     expect(document.activeElement).toBe(
       f.host.querySelector('[data-testid="pbl-application-panel"]'),
     );
@@ -1510,7 +1447,7 @@ it('moves paused preview focus out without stealing editor focus or restoring st
     const editor = document.createElement('textarea');
     f.host.append(editor);
     editor.focus();
-    await act(async () => f.root.render(createElement(Harness, { dirty: true })));
+    await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
     expect(document.activeElement).toBe(editor);
   } finally {
     await f.cleanup();
@@ -1636,7 +1573,7 @@ it.each([false, true])(
   },
 );
 
-it.each(['revision', 'stage', 'epoch', 'environment'])(
+it.each(['revision', 'epoch', 'environment'])(
   'drops an obsolete unresolved restart when %s changes instead of replaying stale input',
   async (change) => {
     mocks.request
@@ -1657,13 +1594,6 @@ it.each(['revision', 'stage', 'epoch', 'environment'])(
         ...view,
         revision: change === 'revision' ? 1 : 0,
         environmentId: change === 'environment' ? 'new-environment' : view.environmentId,
-        ...(change === 'stage'
-          ? {
-              state: {
-                position: { milestoneId: 'greeting', stageIndex: 1 },
-              } as LearningView['state'],
-            }
-          : {}),
       };
       await act(async () =>
         f.root.render(
@@ -1810,20 +1740,12 @@ it('does not launch an unopened or collapsed application when background work fi
   mocks.request.mockResolvedValue(running);
   const f = await fixture();
   try {
-    await act(async () =>
-      f.root.render(
-        createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-      ),
-    );
+    await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
     await act(async () => f.root.render(createElement(Harness)));
     expect(mocks.request).not.toHaveBeenCalled();
     await f.click();
     await f.click();
-    await act(async () =>
-      f.root.render(
-        createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-      ),
-    );
+    await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
     await act(async () => f.root.render(createElement(Harness)));
     expect(mocks.request).toHaveBeenCalledTimes(1);
     await f.click();
@@ -1846,11 +1768,7 @@ it('aborts an automatic status check on collapse and never dispatches its late r
   try {
     await f.click();
     const old = f.host.querySelector('iframe');
-    await act(async () =>
-      f.root.render(
-        createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-      ),
-    );
+    await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
     await act(async () => f.root.render(createElement(Harness)));
     expect(mocks.request).toHaveBeenCalledTimes(2);
     await f.click();
@@ -1871,11 +1789,7 @@ it('keeps the previous page after failed recovery and retries only on explicit i
   try {
     await f.click();
     const old = f.host.querySelector('iframe')!;
-    await act(async () =>
-      f.root.render(
-        createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-      ),
-    );
+    await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
     await act(async () => f.root.render(createElement(Harness)));
     expect(f.host.querySelector('iframe')).toBe(old);
     expect(old.hidden).toBe(false);
@@ -1901,11 +1815,7 @@ it.each(['epoch', 'environment', 'unavailable'])(
     const f = await fixture();
     try {
       await f.click();
-      await act(async () =>
-        f.root.render(
-          createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-        ),
-      );
+      await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
       await act(async () => f.root.render(createElement(Harness)));
       await act(async () =>
         f.root.render(
@@ -1936,11 +1846,7 @@ it.each(['study', 'environment', 'epoch'])(
     const f = await fixture();
     try {
       await f.click();
-      await act(async () =>
-        f.root.render(
-          createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-        ),
-      );
+      await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
       const replacement = {
         ...view,
         id: kind === 'study' ? 'replacement-study' : view.id,
@@ -2099,11 +2005,7 @@ it.each(['before-work', 'during-work'])(
     try {
       await f.click();
       if (timing === 'before-work') await act(async () => vi.advanceTimersByTimeAsync(1001));
-      await act(async () =>
-        f.root.render(
-          createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-        ),
-      );
+      await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
       if (timing === 'during-work') await act(async () => vi.advanceTimersByTimeAsync(1001));
       await act(async () =>
         f.root.render(createElement(Harness, { current: { ...view, revision: 1 } })),
@@ -2654,11 +2556,7 @@ it.each(['auth', 'timeout', 'reopen after a revision'])(
       // Bounded startup observation can expose explicit Reopen for a document
       // that already succeeded. Returning to running must retain that document.
       mocks.request.mockResolvedValue({ ...healthyStatus, state: 'starting' });
-      await act(async () =>
-        f.root.render(
-          createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
-        ),
-      );
+      await act(async () => f.root.render(createElement(Harness, { blockedBy: 'command' })));
       await act(async () => f.root.render(createElement(Harness)));
       await act(async () => vi.advanceTimersByTimeAsync(20_000));
       mocks.request.mockResolvedValueOnce(healthyStatus);
@@ -2680,7 +2578,7 @@ it.each(['auth', 'timeout', 'reopen after a revision'])(
   },
 );
 
-it.each(['dirty', 'source', 'assessment'])(
+it.each(['terminal', 'command', 'assessment'] as const)(
   'retains an initial candidate that becomes ready during %s pause',
   async (pause) => {
     const first = {
@@ -2706,13 +2604,7 @@ it.each(['dirty', 'source', 'assessment'])(
       await act(async () =>
         f.root.render(
           createElement(Harness, {
-            dirty: pause === 'dirty',
-            current: {
-              ...view,
-              busy: pause === 'source',
-              conversation: pause === 'source' ? sourceWrite : undefined,
-              evaluation: pause === 'assessment' ? ({} as LearningView['evaluation']) : null,
-            },
+            blockedBy: pause,
           }),
         ),
       );
@@ -2889,7 +2781,7 @@ it.each(['operation', 'stopped-run', 'revision'])(
       const current = { ...view, revision: change === 'revision' ? 1 : 0, busy: true };
       if (change === 'operation') {
         await act(async () =>
-          f.root.render(createElement(Harness, { current, workspaceOperationPending: true })),
+          f.root.render(createElement(Harness, { current, blockedBy: 'command' })),
         );
         expect(frame.hasAttribute('inert')).toBe(true);
       }
@@ -2940,53 +2832,57 @@ it.each(['operation', 'stopped-run', 'revision'])(
   },
 );
 
-it.each(['left open', 'reopened before idle', 'reopened after idle'])(
-  'rechecks changed source when an agent reply ends at the same revision (panel %s)',
+it.each(['left open', 'reopened before release', 'reopened after release'])(
+  'reconciles the saved version independently of teaching after a workspace hold (panel %s)',
   async (panel) => {
-    let busy = true;
-    const changed = { ...healthyStatus, sourceChanged: true };
+    const first = {
+      sourceSequence: '1',
+      launchPaused: false,
+      runId: running.runId,
+      runState: 'running' as const,
+    };
+    const next = { ...first, sourceSequence: '2' };
+    const current = { ...view, busy: true };
     const replacement = {
       ...running,
-      runId: 'replacement-run',
+      runId: 'replacement',
       preview: {
         ...running.preview,
         url: 'https://isolated.example/__openmaic_preview#replacement',
       },
     };
-    mocks.request.mockImplementation(async (_url, request) => {
-      if (request.action === 'status') return changed;
-      if (request.action === 'restart') {
-        if (busy)
-          throw new SandboxRequestError('Agent is busy', 409, 'SANDBOX_CONFLICT', 'STUDY_BUSY');
-        return replacement;
-      }
-      return running;
-    });
-    const actions = () => mocks.request.mock.calls.map(([, request]) => request.action);
+    mocks.request
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce({ ...healthyStatus, sourceChanged: true })
+      .mockResolvedValueOnce(replacement);
+    const actions = () => mocks.request.mock.calls.map(([, req]) => req.action);
     const f = await fixture();
-    const render = () =>
-      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy } }));
     try {
+      await act(async () => f.root.render(createElement(Harness, { current, runtime: first })));
       await f.click();
       const old = f.host.querySelector('iframe')!;
-      await act(render);
+      await act(async () =>
+        f.root.render(
+          createElement(Harness, {
+            current,
+            runtime: { ...next, blockedBy: 'command', launchPaused: true },
+          }),
+        ),
+      );
       expect(old.hasAttribute('inert')).toBe(true);
       if (panel !== 'left open') await f.click();
-      if (panel === 'reopened before idle') await f.click();
-      expect(actions()).toEqual(['open', 'status']);
-
-      busy = false;
-      await act(render);
-      if (panel === 'reopened after idle') {
-        expect(actions()).toEqual(['open', 'status']);
+      if (panel === 'reopened before release') await f.click();
+      expect(actions()).toEqual(['open']);
+      await act(async () => f.root.render(createElement(Harness, { current, runtime: next })));
+      if (panel === 'reopened after release') {
+        expect(actions()).toEqual(['open']);
         await f.click();
       }
-      expect(actions()).toEqual(['open', 'status', 'status', 'restart']);
-      expect(f.host.querySelector('[role="alert"]')).toBeNull();
-
-      const candidate = f.host.querySelectorAll('iframe')[1]!;
-      expect(old.hasAttribute('inert')).toBe(true);
+      expect(actions()).toEqual(['open', 'status', 'open']);
+      expect(mocks.request.mock.calls.at(-1)![3]).toEqual({ [APPLICATION_SOURCE_HEADER]: '2' });
+      const candidate = f.host.querySelectorAll('iframe')[1];
       expect(candidate.hasAttribute('inert')).toBe(true);
+      expect(old.hasAttribute('inert')).toBe(true);
       await act(async () =>
         window.dispatchEvent(
           new MessageEvent('message', {
@@ -3004,97 +2900,27 @@ it.each(['left open', 'reopened before idle', 'reopened after idle'])(
   },
 );
 
-it('still sends a learner-requested restart while an automatic source check is waiting', async () => {
-  const busyError = new SandboxRequestError('Agent is busy', 409, 'SANDBOX_CONFLICT', 'STUDY_BUSY');
-  mocks.request
-    .mockResolvedValueOnce(running)
-    .mockResolvedValueOnce({ ...healthyStatus, sourceChanged: true })
-    .mockRejectedValueOnce(busyError);
-  const f = await fixture();
-  try {
-    await f.click();
-    await act(async () =>
-      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy: true } })),
-    );
-    const restart = f.host.querySelector<HTMLButtonElement>(
-      '[aria-label="pblV3.application.restart"]',
-    )!;
-    await act(async () => restart.click());
-    expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
-      'open',
-      'status',
-      'restart',
-    ]);
-    expect(f.host.querySelector('[role="alert"]')?.textContent).toBe(busyError.message);
-  } finally {
-    await f.cleanup();
-  }
-});
-
-it('waits for idle if a reopened panel first discovers changed source, then reuses a healthy run', async () => {
-  let finish!: (value: ApplicationObservation) => void;
-  const changed = { ...healthyStatus, sourceChanged: true };
-  mocks.request
-    .mockResolvedValueOnce(running)
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    )
-    .mockResolvedValueOnce(changed)
-    .mockResolvedValueOnce(healthyStatus);
-  const f = await fixture();
-  const actions = () => mocks.request.mock.calls.map(([, request]) => request.action);
-  const render = (busy: boolean) =>
-    f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy } }));
-  try {
-    await f.click();
-    const frame = f.host.querySelector('iframe')!;
-    await act(async () => render(true));
-    await f.click();
-    await f.click();
-    await act(async () => finish(changed));
-    expect(actions()).toEqual(['open', 'status', 'status']);
-    expect(frame.hasAttribute('inert')).toBe(true);
-    await act(async () => render(false));
-    expect(actions()).toEqual(['open', 'status', 'status', 'status']);
-    expect(f.host.querySelector('iframe')).toBe(frame);
-    expect(frame.hasAttribute('inert')).toBe(false);
-  } finally {
-    await f.cleanup();
-  }
-});
-
 it.each([false, true])(
-  'renews an expired deferred preview only after explicit reopen (reopened: %s)',
+  'renews a grant that expired during a real hold only on explicit open (%s)',
   async (reopened) => {
     vi.useFakeTimers();
-    const changed = { ...healthyStatus, sourceChanged: true };
-    let busy = true;
-    mocks.request.mockImplementation(async (_url, request) => {
-      if (request.action === 'status') return changed;
-      if (request.action === 'restart' && busy)
-        throw new SandboxRequestError('Agent is busy', 409, 'SANDBOX_CONFLICT', 'STUDY_BUSY');
-      return { ...running, preview: { ...running.preview, expiresAt: Date.now() + 1000 } };
-    });
+    const ticket = { ...running, preview: { ...running.preview, expiresAt: Date.now() + 1000 } };
+    mocks.request
+      .mockResolvedValueOnce(ticket)
+      .mockResolvedValueOnce(healthyStatus)
+      .mockResolvedValue(running);
     const f = await fixture();
-    const actions = () => mocks.request.mock.calls.map(([, request]) => request.action);
-    const render = () =>
-      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy } }));
     try {
       await f.click();
-      await act(render);
+      await act(async () => f.root.render(createElement(Harness, { blockedBy: 'terminal' })));
       if (reopened) await f.click();
       await act(async () => vi.advanceTimersByTimeAsync(1001));
       if (reopened) await f.click();
-      expect(actions()).toEqual(['open', 'status']);
-      busy = false;
-      await act(render);
-      expect(actions()).toEqual(
-        reopened ? ['open', 'status', 'status', 'restart'] : ['open', 'status'],
+      expect(mocks.request).toHaveBeenCalledTimes(1);
+      await act(async () => f.root.render(createElement(Harness)));
+      expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual(
+        reopened ? ['open', 'status', 'open'] : ['open'],
       );
-      expect(f.host.querySelector('[role="alert"]')).toBeNull();
     } finally {
       await f.cleanup();
     }
@@ -3190,3 +3016,280 @@ it.each(['before', 'after'])(
     }
   },
 );
+
+it.each([false, true])(
+  'preserves an independently served page across backend runs only with its reconnect contract (%s)',
+  async (canReconnect) => {
+    const current: LearningView = {
+      ...view,
+      application: { ...view.application!, standaloneFrontend: true },
+    };
+    let grants = 0;
+    let runId = 'original';
+    mocks.request.mockImplementation((_url, { action }) =>
+      action === 'frontend'
+        ? {
+            ...running,
+            preview: {
+              ...running.preview,
+              url: 'https://isolated.example/__openmaic_preview#g' + ++grants,
+            },
+          }
+        : { ...healthyStatus, runId },
+    );
+    const f = await fixture();
+    const render = () =>
+      f.root.render(
+        createElement(Harness, {
+          current,
+          automatic: true,
+          runtime: { runId, runState: 'running', sourceSequence: '10', launchPaused: false },
+        }),
+      );
+    const ready = (frame: HTMLIFrameElement, capability: boolean) =>
+      act(async () =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            source: frame.contentWindow,
+            origin: 'https://isolated.example',
+            data: { type: 'openmaic-preview-ready', canReconnect: capability },
+          }),
+        ),
+      );
+    try {
+      await act(async () => render());
+      const first = f.host.querySelector('iframe')!;
+      await ready(first, canReconnect);
+      expect(first.hasAttribute('inert')).toBe(false);
+      runId = 'replacement';
+      await act(async () => render());
+      if (canReconnect) {
+        expect(f.host.querySelectorAll('iframe')).toHaveLength(1);
+        expect(f.host.querySelector('iframe')).toBe(first);
+        expect(first.hasAttribute('inert')).toBe(false);
+        expect(grants).toBe(1);
+      } else {
+        const candidate = f.host.querySelectorAll('iframe')[1];
+        expect(candidate).toBeDefined();
+        expect(first.hasAttribute('inert')).toBe(true);
+        expect(candidate.hasAttribute('inert')).toBe(true);
+        await ready(first, true);
+        expect(candidate.hasAttribute('inert')).toBe(true);
+        await ready(candidate, false);
+        expect(f.host.querySelector('iframe')).toBe(candidate);
+        expect(candidate.hasAttribute('inert')).toBe(false);
+        expect(grants).toBe(2);
+      }
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('reports a failed process without an automatic crash loop and opens again after a saved change', async () => {
+  const f = await fixture();
+  const base = { sourceSequence: '1', runId: 'current-run', launchPaused: false };
+  mocks.request
+    .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce({ ...healthyStatus, state: 'failed', output: 'Build failed' })
+    .mockResolvedValueOnce({ ...healthyStatus, state: 'failed' })
+    .mockResolvedValueOnce({ ...running, runId: 'fixed' });
+  const actions = () => mocks.request.mock.calls.map(([, req]) => req.action);
+  try {
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, { automatic: true, runtime: { ...base, runState: 'running' } }),
+      ),
+    );
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    const failed = { ...base, runState: 'failed' as const };
+    await act(async () =>
+      f.root.render(createElement(Harness, { automatic: true, runtime: failed })),
+    );
+    expect(frame.hasAttribute('inert')).toBe(true);
+    expect(f.host.textContent).toContain('Build failed');
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          current: { ...view, busy: true, revision: 2 },
+          automatic: true,
+          runtime: { ...failed },
+        }),
+      ),
+    );
+    expect(actions()).toEqual(['open', 'status']);
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, { automatic: true, runtime: { ...failed, sourceSequence: '2' } }),
+      ),
+    );
+    expect(actions()).toEqual(['open', 'status', 'status', 'open']);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('does not abort a delayed launch when only the teaching revision advances', async () => {
+  const f = await fixture();
+  let finish!: (result: ApplicationObservation) => void;
+  let launchSignal!: AbortSignal;
+  const runtime = { sourceSequence: '12', launchPaused: false };
+  mocks.request.mockImplementationOnce((_url, _body, signal) => {
+    launchSignal = signal;
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  try {
+    await act(async () => f.root.render(createElement(Harness, { automatic: true, runtime })));
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          automatic: true,
+          runtime,
+          current: { ...view, busy: true, revision: 8 },
+        }),
+      ),
+    );
+    expect(launchSignal.aborted).toBe(false);
+    await act(async () => finish(running));
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    expect(frame.hasAttribute('inert')).toBe(false);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.request.mock.calls[0][1]).not.toHaveProperty('sourceSequence');
+    expect(mocks.request.mock.calls[0][3]).toEqual({ [APPLICATION_SOURCE_HEADER]: '12' });
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('drops a late launch for a superseded saved version before displaying its page', async () => {
+  let first!: (r: ApplicationObservation) => void;
+  let second!: (r: ApplicationObservation) => void;
+  const f = await fixture();
+  const render = (sourceSequence: string) =>
+    f.root.render(
+      createElement(Harness, { automatic: true, runtime: { sourceSequence, launchPaused: false } }),
+    );
+  mocks.request
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          first = r;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          second = r;
+        }),
+    );
+  try {
+    await act(async () => render('1'));
+    await act(async () => render('2'));
+    expect(
+      mocks.request.mock.calls.map((request) => request[3][APPLICATION_SOURCE_HEADER]),
+    ).toEqual(['1', '2']);
+    await act(async () => first(running));
+    expect(f.host.querySelector('iframe')).toBeNull();
+    await act(async () => second({ ...running, runId: 'second' }));
+    expect(f.host.querySelector('iframe')).not.toBeNull();
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('an uncertain provider observation causes a read-only check; confirmed recovery keeps the same document', async () => {
+  const f = await fixture();
+  const render = (runState: 'running' | 'unknown') =>
+    f.root.render(
+      createElement(Harness, {
+        automatic: true,
+        runtime: {
+          sourceSequence: '10',
+          launchPaused: false,
+          runId: running.runId,
+          runState,
+        },
+      }),
+    );
+  mocks.request
+    .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce({ state: 'unknown', observedAt: '' })
+    .mockResolvedValueOnce(healthyStatus);
+  try {
+    await act(async () => render('running'));
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    await act(async () => render('unknown'));
+    expect(frame.hasAttribute('inert')).toBe(true);
+    expect(f.host.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => render('running'));
+    expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual([
+      'open',
+      'status',
+      'status',
+    ]);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('keeps the loaded document when open confirms the saved sources have reverted to that run', async () => {
+  const f = await fixture();
+  const render = (sourceSequence: string) =>
+    f.root.render(
+      createElement(Harness, { automatic: true, runtime: { sourceSequence, launchPaused: false } }),
+    );
+  mocks.request
+    .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce({ ...healthyStatus, sourceChanged: true })
+    .mockResolvedValueOnce({
+      ...running,
+      preview: { ...running.preview, url: 'https://isolated.example/preview#new-ticket' },
+    });
+  try {
+    await act(async () => render('1'));
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () => frame.dispatchEvent(new Event('load')));
+    await act(async () => render('2'));
+    expect(mocks.request.mock.calls.map(([, req]) => req.action)).toEqual([
+      'open',
+      'status',
+      'open',
+    ]);
+    expect(f.host.querySelectorAll('iframe')).toHaveLength(1);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('a genuinely newer saved version recovers a lost first launch without replaying its receipt', async () => {
+  const f = await fixture();
+  mocks.request.mockRejectedValueOnce(new Error('Disconnected')).mockResolvedValueOnce(running);
+  const render = (sourceSequence: string, revision: number) =>
+    f.root.render(
+      createElement(Harness, {
+        automatic: true,
+        runtime: { sourceSequence, launchPaused: false },
+        current: { ...view, revision },
+      }),
+    );
+  try {
+    await act(async () => render('1', 1));
+    await act(async () => render('1', 2));
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    await act(async () => render('2', 2));
+    expect(mocks.request.mock.calls.map((c) => c[1].action)).toEqual(['open', 'open']);
+    expect(mocks.request.mock.calls[0][1].id).not.toBe(mocks.request.mock.calls[1][1].id);
+    expect(f.host.querySelector('iframe')).not.toBeNull();
+  } finally {
+    await f.cleanup();
+  }
+});

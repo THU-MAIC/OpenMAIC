@@ -585,7 +585,7 @@ it('keeps a collapsed preview closed when narration points at the application', 
 });
 
 it.each([false, true])(
-  'suspends the preview for an implementation checkpoint only when it shares the process (standalone=%s)',
+  'keeps a healthy document interactive during a read-only transition (standalone=%s)',
   async (standalone) => {
     const view = fourStageStudy(2, {
       environmentId: 'environment',
@@ -601,7 +601,7 @@ it.each([false, true])(
     const frame = await showRunningPreview(view);
     await act(async () => exit()!.click());
     expect(commands.map(({ type }) => type)).toEqual(['next']);
-    expect(frame.hasAttribute('inert')).toBe(!standalone);
+    expect(frame.hasAttribute('inert')).toBe(false);
     await act(async () => finish());
     expect(container.querySelector('iframe')).toBe(frame);
     expect(frame.hasAttribute('inert')).toBe(false);

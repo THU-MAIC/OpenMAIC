@@ -44,7 +44,6 @@ const onSave = vi.fn<Parameters<typeof LearningWorkbenchPanel>[0]['onSave']>(asy
   hash: 'b'.repeat(64),
 }));
 const onDirtyChange = vi.fn();
-const onSourceOperationChange = vi.fn();
 let fixtureSequence = 0;
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -56,7 +55,6 @@ afterEach(async () => {
   window.sessionStorage.clear();
   onSave.mockClear();
   onDirtyChange.mockClear();
-  onSourceOperationChange.mockClear();
   failRead = false;
 });
 async function fixture({ conflict = false, discussion = false, canManageFiles = false } = {}) {
@@ -123,7 +121,6 @@ async function fixture({ conflict = false, discussion = false, canManageFiles = 
         onRefresh: async () => {},
         onSave,
         onDirtyChange,
-        onSourceOperationChange,
       }),
     ),
   );
@@ -150,7 +147,7 @@ async function blockedDraft() {
   expect(host.textContent).toContain('pblV3.ide.draftRetained');
 }
 
-it('holds preview input during a rename and retains the chosen path after a file conflict', async () => {
+it('keeps a rename pending until the result and retains the chosen path after a file conflict', async () => {
   await fixture({ canManageFiles: true });
   await act(async () => button('main.py').click());
   await act(async () =>
@@ -164,7 +161,6 @@ it('holds preview input during a rename and retains the chosen path after a file
   const pending = Promise.withResolvers<Response>();
   vi.mocked(fetch).mockReturnValueOnce(pending.promise);
   await act(async () => button('pblV3.workbench.rename').click());
-  expect(onSourceOperationChange).toHaveBeenLastCalledWith(true);
   expect(button('pblV3.workbench.rename').disabled).toBe(true);
   await act(async () =>
     pending.resolve(
@@ -176,7 +172,6 @@ it('holds preview input during a rename and retains the chosen path after a file
       ),
     ),
   );
-  expect(onSourceOperationChange).toHaveBeenLastCalledWith(false);
   expect(button('pblV3.workbench.rename').disabled).toBe(false);
   expect(name.value).toBe('new.py');
   expect(host.querySelector('textarea')?.value).toBe('Saved source');

@@ -321,7 +321,7 @@ test('reports actual nested document readiness and rejects child claims or faile
       body: `<!doctype html><script>
     window.accepted=[];window.rejected=0;addEventListener('message',event=>{
       if(event.origin!==${JSON.stringify(gateway)})return;
-      if(event.source===document.querySelector('iframe').contentWindow)window.accepted.push(event.data.type);
+      if(event.source===document.querySelector('iframe').contentWindow){window.accepted.push(event.data.type);window.canReconnect=event.data.canReconnect===true;}
       else window.rejected++;
     });</script><iframe src="${gateway}/__openmaic_preview#fixture"></iframe>`,
     }),
@@ -345,7 +345,7 @@ test('reports actual nested document readiness and rejects child claims or faile
       return route.fulfill({ status: 403, contentType: 'text/plain', body: 'Access denied' });
     return route.fulfill({
       contentType: 'text/html; charset=utf-8',
-      body: `<!doctype html><p>Application document</p><script>
+      body: `<!doctype html>${mode === 'reconnect' ? '<meta name="openmaic-preview-reconnect" content="refresh">' : ''}<p>Application document</p><script>
       parent.parent.postMessage({type:'openmaic-preview-ready'},${JSON.stringify(host)});
     </script><script src="/pending-parser.js"></script>`,
     });
@@ -365,6 +365,10 @@ test('reports actual nested document readiness and rejects child claims or faile
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { accepted: string[] }).accepted))
       .toEqual(['openmaic-preview-ready']);
+    expect(await page.evaluate(() => Reflect.get(window, 'canReconnect'))).toBe(false);
+    mode = 'reconnect';
+    await page.goto(host, { waitUntil: 'domcontentloaded' });
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'canReconnect'))).toBe(true);
     for (mode of ['auth-error', 'nested-error']) {
       await page.goto(host, { waitUntil: 'domcontentloaded' });
       await expect

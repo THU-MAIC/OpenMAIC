@@ -2,7 +2,7 @@
 import { readPblJson } from '@/lib/pbl/v3/response';
 import type { CodePointer } from '@/lib/pbl/v3/conversation';
 import type { FileReference, FileChangeRange } from '@/lib/pbl/v3/file-reference';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import {
@@ -63,7 +63,6 @@ export function LearningWorkbenchPanel({
   onRefresh,
   onSave,
   onDirtyChange,
-  onSourceOperationChange,
 }: {
   view: LearningView;
   fileTarget?: (FileReference & { requestId: number }) | null;
@@ -83,7 +82,6 @@ export function LearningWorkbenchPanel({
     request: FileSaveRequest,
   ) => Promise<FileSaveReceipt>;
   onDirtyChange: (dirty: boolean) => void;
-  onSourceOperationChange?: (pending: boolean) => void;
 }) {
   const { t } = useI18n();
   const fileNoticeId = useId();
@@ -173,12 +171,6 @@ export function LearningWorkbenchPanel({
     }
   }, [fileTarget, view.files]);
   const dirty = editor.anyDirty;
-  const writingSource =
-    editor.saving || operation === 'create' || operation === 'rename' || operation === 'delete';
-  useLayoutEffect(() => {
-    onSourceOperationChange?.(writingSource);
-    return () => onSourceOperationChange?.(false);
-  }, [writingSource, onSourceOperationChange]);
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
