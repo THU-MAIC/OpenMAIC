@@ -1422,10 +1422,28 @@ describe('generate_video parameters from the configured model', () => {
     );
   });
 
-  it.each([
-    ['openrouter-video', 'google/veo-3.1', { aspectRatio: '4:3', duration: 4 }],
-    ['grok-video', 'grok-imagine-video', { aspectRatio: '16:9', duration: 6 }],
-  ] as const)(
+  it('offers the Grok values, the added aspect ratios included, and sends them', async () => {
+    const { tool, generateConfiguredVideo } = toolFor('grok-video', 'grok-imagine-video');
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9, 1:1, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2; duration whole seconds 1–15; resolution 480p, 720p.',
+    );
+    for (const args of [
+      { resolution: '1080p' },
+      { durationSec: 16 },
+      { aspectRatio: 'adaptive' },
+    ]) {
+      expect(() => validated(tool, args)).toThrow();
+    }
+    const args = validated(tool, { aspectRatio: '5:2', resolution: '720p', durationSec: 15 });
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'grok-video', model: 'grok-imagine-video' }),
+      expect.objectContaining({ aspectRatio: '5:2', resolution: '720p', duration: 15 }),
+    );
+  });
+
+  it.each([['openrouter-video', 'google/veo-3.1', { aspectRatio: '4:3', duration: 4 }]] as const)(
     'keeps the generic schema and normalization for legacy %s',
     async (providerId, model, normalized) => {
       const { tool, generateConfiguredVideo } = toolFor(providerId, model);

@@ -82,6 +82,20 @@ const MINIMAX_H3_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] as const
 /** MiniMax documents no H3 defaults (all three fields are required); these are ours. */
 const MINIMAX_H3_DEFAULTS = { resolution: '768p', aspectRatio: '16:9', duration: 6 } as const;
 
+/**
+ * Grok Imagine Video text-to-video values, from the REST reference and the
+ * video generation guide:
+ * https://docs.grok.com/developers/rest-api-reference/inference/videos
+ * https://docs.grok.com/developers/model-capabilities/video/generation
+ * The request accepts 1080p, but grok-imagine-video renders up to 720p.
+ */
+const GROK_IMAGINE_VIDEO: VideoCapabilities = {
+  resolutions: ['480p', '720p'],
+  aspectRatios: ['16:9', '1:1', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '5:2'],
+  durations: { min: 1, max: 15 },
+  defaults: { resolution: '480p', aspectRatio: '16:9', duration: 8 },
+};
+
 export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   seedance: {
     id: 'seedance',
@@ -171,10 +185,15 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     name: 'Grok Video (xAI)',
     requiresApiKey: true,
     defaultBaseUrl: 'https://api.x.ai/v1',
-    models: [{ id: 'grok-imagine-video', name: 'Grok Imagine Video' }],
-    supportedAspectRatios: ['16:9', '1:1', '9:16'],
-    supportedDurations: [6],
-    maxDuration: 6,
+    models: [
+      {
+        id: 'grok-imagine-video',
+        name: 'Grok Imagine Video',
+        videoCapabilities: GROK_IMAGINE_VIDEO,
+      },
+    ],
+    // Any other model id: the grok-imagine-video values.
+    videoCapabilities: GROK_IMAGINE_VIDEO,
   },
   happyhorse: {
     id: 'happyhorse',
