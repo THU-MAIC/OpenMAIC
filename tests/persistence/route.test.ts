@@ -5,6 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Schema bootstrap is serialized by a PostgreSQL advisory lock on a dedicated
 // connection; the fakes here have no connections, and the lock itself is
 // exercised against a real server in schema-bootstrap-concurrency.pg.test.ts.
+// This suite uses fake pools; real usage migrations are covered by usage-records.pg.test.ts.
+vi.mock('@/lib/persistence/usage-records', () => ({
+  ensureUsageRecordSchema: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('@/lib/persistence/schema-bootstrap-lock', () => ({
   SCHEMA_BOOTSTRAP_LOCK_KEY: 0,
   withSchemaBootstrapLock: <T>(pool: unknown, body: (queryable: never) => Promise<T>) =>
