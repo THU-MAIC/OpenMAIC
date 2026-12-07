@@ -768,9 +768,14 @@ it('keeps the submitted approach inside the existing application help without ch
     await f.cleanup();
   }
 });
-const running = {
+const healthyStatus = {
   observedAt: '',
   state: 'running',
+  runId: 'current-run',
+  sourceChanged: false,
+} satisfies ApplicationObservation;
+const running = {
+  ...healthyStatus,
   preview: { url: 'https://isolated.example/preview', expiresAt: Date.now() + 60_000 },
 } satisfies ApplicationObservation;
 function Harness({
@@ -781,6 +786,9 @@ function Harness({
   workbenchEnvironmentId = workbench.environmentId,
   automatic = false,
   learningActionPending = false,
+  workspaceOperationPending = false,
+  stoppedApplicationRunIds,
+  onFrameSettled,
 }: {
   current?: LearningView;
   epoch?: number;
@@ -789,19 +797,28 @@ function Harness({
   workbenchEnvironmentId?: string;
   automatic?: boolean;
   learningActionPending?: boolean;
+  workspaceOperationPending?: boolean;
+  stoppedApplicationRunIds?: string[];
+  onFrameSettled?: (ready: boolean) => void;
 }) {
   const preview = useApplicationPreview(
     current,
-    { ...workbench, environmentId: workbenchEnvironmentId, epoch },
+    { ...workbench, environmentId: workbenchEnvironmentId, epoch, stoppedApplicationRunIds },
     dirty,
     automatic,
     learningActionPending,
+    workspaceOperationPending,
   );
   return createElement(
     Fragment,
     null,
     createElement(ApplicationPreviewToggle, { preview }),
-    createElement(ApplicationPreview, { application: current.application!, preview, inputPaused }),
+    createElement(ApplicationPreview, {
+      application: current.application!,
+      preview,
+      inputPaused,
+      onFrameSettled,
+    }),
   );
 }
 async function fixture() {
@@ -924,7 +941,10 @@ it('accepts genuine preview readiness while a modal pauses input without relaunc
     await f.click();
     const frame = f.host.querySelector('iframe')!;
     const input = vi.spyOn(frame.contentWindow!, 'postMessage');
-    await act(async () => f.root.render(createElement(Harness, { inputPaused: true })));
+    const settled = vi.fn();
+    await act(async () =>
+      f.root.render(createElement(Harness, { inputPaused: true, onFrameSettled: settled })),
+    );
     await act(async () =>
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -937,6 +957,7 @@ it('accepts genuine preview readiness while a modal pauses input without relaunc
     expect(f.host.querySelector('iframe')).toBe(frame);
     expect(frame.hasAttribute('inert')).toBe(true);
     expect(frame.className).not.toContain('invisible');
+    expect(settled).toHaveBeenCalledWith(true);
     await act(async () =>
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -969,6 +990,43 @@ it('accepts genuine preview readiness while a modal pauses input without relaunc
       { type: 'openmaic-preview-input', enabled: false },
       'https://isolated.example',
     );
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('withholds first-entry readiness for a stopped candidate even if its shell reports ready', async () => {
+  mocks.request
+    .mockResolvedValueOnce({
+      ...running,
+      runId: 'first',
+      preview: { ...running.preview, url: 'https://isolated.example/__openmaic_preview' },
+    })
+    .mockImplementationOnce(() => new Promise(() => {}));
+  const settled = vi.fn();
+  const f = await fixture();
+  try {
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () =>
+      f.root.render(
+        createElement(Harness, {
+          stoppedApplicationRunIds: ['first'],
+          onFrameSettled: settled,
+        }),
+      ),
+    );
+    await act(async () =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: 'https://isolated.example',
+          data: { type: 'openmaic-preview-ready' },
+        }),
+      ),
+    );
+    expect(frame.hasAttribute('inert')).toBe(true);
+    expect(settled).not.toHaveBeenCalledWith(true);
   } finally {
     await f.cleanup();
   }
@@ -1017,7 +1075,7 @@ it('collapse preserves the iframe without stopping, relaunching or exposing it t
     await f.cleanup();
   }
 });
-it.each(['source', 'dirty', 'assessment'])(
+it.each(['source', 'build', 'dirty', 'assessment'])(
   'keeps the document visible during %s work and automatically resumes an unchanged app',
   async (kind) => {
     mocks.request.mockResolvedValue(running);
@@ -1031,8 +1089,20 @@ it.each(['source', 'dirty', 'assessment'])(
             dirty: kind === 'dirty',
             current: {
               ...view,
-              busy: kind === 'source',
-              conversation: kind === 'source' ? sourceWrite : undefined,
+              busy: kind === 'source' || kind === 'build',
+              conversation:
+                kind === 'build'
+                  ? [
+                      {
+                        ...sourceWrite![0],
+                        parts: [
+                          { kind: 'tool', id: 'compile', action: 'build', status: 'running' },
+                        ],
+                      },
+                    ]
+                  : kind === 'source'
+                    ? sourceWrite
+                    : undefined,
               evaluation: kind === 'assessment' ? ({} as LearningView['evaluation']) : null,
             },
           }),
@@ -1235,7 +1305,12 @@ it.each(['running', 'starting', 'changed'])(
   'checks a starting process without losing continuity (%s)',
   async (outcome) => {
     vi.useFakeTimers();
-    const starting = { state: 'starting', observedAt: '', sourceChanged: outcome === 'changed' };
+    const starting = {
+      state: 'starting',
+      runId: running.runId,
+      observedAt: '',
+      sourceChanged: outcome === 'changed',
+    };
     mocks.request.mockResolvedValueOnce(running).mockResolvedValueOnce(starting);
     if (outcome === 'starting') mocks.request.mockResolvedValue(starting);
     else mocks.request.mockResolvedValue(running);
@@ -1626,7 +1701,7 @@ it('a late ACK for an old request cannot acknowledge a newer unresolved launch',
           finishOld = r;
         }),
     )
-    .mockResolvedValueOnce({ state: 'running', observedAt: '', sourceChanged: false })
+    .mockResolvedValueOnce(healthyStatus)
     .mockImplementationOnce(
       () =>
         new Promise((r) => {
@@ -1662,7 +1737,7 @@ it('does not repeat a restart already acknowledged before a cancelled readiness 
   mocks.request
     .mockResolvedValueOnce(running)
     .mockResolvedValueOnce({ state: 'starting', observedAt: '' })
-    .mockResolvedValueOnce({ state: 'running', observedAt: '', sourceChanged: false })
+    .mockResolvedValueOnce(healthyStatus)
     .mockResolvedValueOnce(running);
   const f = await fixture();
   try {
@@ -2129,7 +2204,7 @@ it('retains a late accepted renewal while automatic status inspection is pending
         }),
       ),
     );
-    await act(async () => finish({ state: 'running', observedAt: '', sourceChanged: false }));
+    await act(async () => finish(healthyStatus));
     expect(mocks.request.mock.calls.map((call) => call[1].action)).toEqual(['open', 'status']);
     expect(f.host.querySelector('iframe')).toBe(frame);
     expect(frame.hidden).toBe(false);
@@ -2206,38 +2281,49 @@ it('keeps the same iframe through a verified activity renewal and expires after 
   }
 });
 
-it('obtains a fresh new-tab ticket without replacing the live iframe or its input', async () => {
-  const replace = vi.fn(),
-    close = vi.fn();
-  const popup = {
-    location: { replace },
-    close,
-    opener: window,
-    document: document.implementation.createHTMLDocument(),
-  };
-  const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
-  mocks.request.mockResolvedValueOnce(running).mockResolvedValueOnce({
-    ...running,
-    preview: { ...running.preview, url: 'https://isolated.example/preview#fresh-ticket' },
-  });
-  const f = await fixture();
-  try {
-    await f.click();
-    const frame = f.host.querySelector('iframe');
-    await act(async () =>
-      (
-        f.host.querySelector('[aria-label="pblV3.application.newTab"]') as HTMLButtonElement
-      ).click(),
-    );
-    expect(replace).toHaveBeenCalledWith('https://isolated.example/preview#fresh-ticket');
-    expect(f.host.querySelector('iframe')).toBe(frame);
-    expect(close).not.toHaveBeenCalled();
-    expect(mocks.request.mock.calls[1][1].action).toBe('open');
-  } finally {
-    await f.cleanup();
-    open.mockRestore();
-  }
-});
+it.each([false, true])(
+  'reconciles the embedded process after a new-tab open (replaced: %s)',
+  async (replaced) => {
+    const replace = vi.fn(),
+      close = vi.fn();
+    const popup = {
+      location: { replace },
+      close,
+      opener: window,
+      document: document.implementation.createHTMLDocument(),
+    };
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    const inTab = {
+      ...running,
+      runId: replaced ? 'replacement' : running.runId,
+      preview: { ...running.preview, url: 'https://isolated.example/preview#fresh-ticket' },
+    };
+    mocks.request
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce(inTab)
+      .mockResolvedValue(inTab);
+    const f = await fixture();
+    try {
+      await f.click();
+      const frame = f.host.querySelector('iframe');
+      await act(async () =>
+        (
+          f.host.querySelector('[aria-label="pblV3.application.newTab"]') as HTMLButtonElement
+        ).click(),
+      );
+      expect(replace).toHaveBeenCalledWith('https://isolated.example/preview#fresh-ticket');
+      expect(f.host.querySelector('iframe')).toBe(frame);
+      expect(close).not.toHaveBeenCalled();
+      expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual(
+        replaced ? ['open', 'open', 'status', 'open'] : ['open', 'open'],
+      );
+      expect(frame?.hasAttribute('inert')).toBe(replaced);
+    } finally {
+      await f.cleanup();
+      open.mockRestore();
+    }
+  },
+);
 
 it('retains the unchanged embedded document after collapsing a pending new-tab open', async () => {
   const replace = vi.fn(),
@@ -2258,7 +2344,7 @@ it('retains the unchanged embedded document after collapsing a pending new-tab o
           finish = resolve;
         }),
     )
-    .mockResolvedValueOnce({ state: 'running', observedAt: '', sourceChanged: false });
+    .mockResolvedValueOnce(healthyStatus);
   const f = await fixture();
   try {
     await f.click();
@@ -2522,10 +2608,9 @@ it.each(['auth', 'timeout'])(
       ...first,
       preview: { ...first.preview, url: 'https://isolated.example/__openmaic_preview#second' },
     };
-    const status = { state: 'running', observedAt: '', sourceChanged: false };
     mocks.request
       .mockResolvedValueOnce(first)
-      .mockResolvedValueOnce(status)
+      .mockResolvedValueOnce(healthyStatus)
       .mockResolvedValueOnce(second);
     const f = await fixture();
     const signal = async (frame: HTMLIFrameElement, type: string) =>
@@ -2561,7 +2646,7 @@ it.each(['auth', 'timeout'])(
       expect(fresh.classList.contains('invisible')).toBe(false);
       // Bounded startup observation can expose explicit Reopen for a document
       // that already succeeded. Returning to running must retain that document.
-      mocks.request.mockResolvedValue({ ...status, state: 'starting' });
+      mocks.request.mockResolvedValue({ ...healthyStatus, state: 'starting' });
       await act(async () =>
         f.root.render(
           createElement(Harness, { current: { ...view, busy: true, conversation: sourceWrite } }),
@@ -2569,7 +2654,7 @@ it.each(['auth', 'timeout'])(
       );
       await act(async () => f.root.render(createElement(Harness)));
       await act(async () => vi.advanceTimersByTimeAsync(20_000));
-      mocks.request.mockResolvedValueOnce(status);
+      mocks.request.mockResolvedValueOnce(healthyStatus);
       await act(async () =>
         [...f.host.querySelectorAll('button')]
           .find((button) => button.textContent === 'pblV3.application.reopen')!
@@ -2597,7 +2682,7 @@ it.each(['dirty', 'source', 'assessment'])(
     };
     mocks.request
       .mockResolvedValueOnce(first)
-      .mockResolvedValueOnce({ state: 'running', observedAt: '', sourceChanged: false })
+      .mockResolvedValueOnce(healthyStatus)
       .mockResolvedValue({
         ...first,
         preview: { ...first.preview, url: 'https://isolated.example/__openmaic_preview#duplicate' },
@@ -2756,16 +2841,127 @@ it('keeps preview input active through a read-only reply and its background unch
       f.root.render(createElement(Harness, { current: { ...view, busy: true, revision: 1 } })),
     );
     expect(frame.hasAttribute('inert')).toBe(false);
-    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.request.mock.calls[1][1].action).toBe('status');
     await act(async () =>
       f.root.render(createElement(Harness, { current: { ...view, revision: 1 } })),
     );
     expect(mocks.request.mock.calls[1][1].action).toBe('status');
     expect(frame.hasAttribute('inert')).toBe(false);
-    await act(async () => finish({ observedAt: '', state: 'running', sourceChanged: false }));
+    await act(async () => finish(healthyStatus));
     expect(f.host.querySelector('iframe')).toBe(frame);
     expect(frame.hasAttribute('inert')).toBe(false);
     expect(mocks.request).toHaveBeenCalledTimes(2);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it.each(['operation', 'stopped-run', 'revision'])(
+  'checks a process-served document during read-only teaching after a %s change',
+  async (change) => {
+    const initial = { ...running, runId: 'first' };
+    const replacement = {
+      ...running,
+      runId: 'second',
+      preview: { ...running.preview, url: 'https://isolated.example/__openmaic_preview#second' },
+    };
+    let finish!: (value: ApplicationObservation) => void;
+    mocks.request
+      .mockResolvedValueOnce(initial)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(replacement);
+    const f = await fixture();
+    try {
+      await f.click();
+      const frame = f.host.querySelector('iframe')!;
+      const current = { ...view, revision: change === 'revision' ? 1 : 0, busy: true };
+      if (change === 'operation') {
+        await act(async () =>
+          f.root.render(createElement(Harness, { current, workspaceOperationPending: true })),
+        );
+        expect(frame.hasAttribute('inert')).toBe(true);
+      }
+      await act(async () =>
+        f.root.render(
+          createElement(Harness, {
+            current,
+            stoppedApplicationRunIds: change === 'stopped-run' ? ['first'] : [],
+          }),
+        ),
+      );
+      expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
+        'open',
+        'status',
+      ]);
+      expect(frame.hasAttribute('inert')).toBe(change !== 'revision');
+      await act(async () =>
+        finish(
+          change === 'stopped-run'
+            ? { observedAt: '', state: 'stopped' }
+            : { ...replacement, preview: undefined, sourceChanged: false },
+        ),
+      );
+      expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
+        'open',
+        'status',
+        'open',
+      ]);
+      const candidate = f.host.querySelectorAll('iframe')[1];
+      expect(frame.hasAttribute('inert')).toBe(true);
+      expect(candidate.hasAttribute('inert')).toBe(true);
+      await act(async () => frame.dispatchEvent(new Event('load')));
+      expect(frame.hasAttribute('inert')).toBe(true);
+      await act(async () =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            source: candidate.contentWindow,
+            origin: 'https://isolated.example',
+            data: { type: 'openmaic-preview-ready' },
+          }),
+        ),
+      );
+      expect(f.host.querySelectorAll('iframe')).toHaveLength(1);
+      expect(candidate.hasAttribute('inert')).toBe(false);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('waits for restart admission while a read-only turn continues beside changed source', async () => {
+  const changed = { ...running, preview: undefined, sourceChanged: true };
+  mocks.request
+    .mockResolvedValueOnce(running)
+    .mockResolvedValueOnce(changed)
+    .mockResolvedValueOnce(changed)
+    .mockResolvedValueOnce(running);
+  const f = await fixture();
+  try {
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    await act(async () =>
+      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy: true } })),
+    );
+    expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
+      'open',
+      'status',
+    ]);
+    expect(frame.hasAttribute('inert')).toBe(true);
+    await act(async () =>
+      f.root.render(createElement(Harness, { current: { ...view, revision: 1, busy: false } })),
+    );
+    expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
+      'open',
+      'status',
+      'status',
+      'restart',
+    ]);
+    expect(frame.hasAttribute('inert')).toBe(true);
   } finally {
     await f.cleanup();
   }
@@ -2800,7 +2996,8 @@ it('opens the preview independently when opening teaching has not started or fai
       ),
     );
     expect(mocks.request).toHaveBeenCalledTimes(1);
-    expect(f.host.querySelector('iframe')).not.toBeNull();
+    const firstFrame = f.host.querySelector('iframe');
+    expect(firstFrame).not.toBeNull();
     await act(async () =>
       f.root.render(
         createElement(Harness, {
@@ -2809,9 +3006,12 @@ it('opens the preview independently when opening teaching has not started or fai
         }),
       ),
     );
-    expect(mocks.request).toHaveBeenCalledTimes(1);
+    expect(mocks.request.mock.calls.map(([, request]) => request.action)).toEqual([
+      'open',
+      'status',
+    ]);
     expect(mocks.request.mock.calls[0][1].revision).toBe(0);
-    expect(f.host.querySelector('iframe')).not.toBeNull();
+    expect(f.host.querySelector('iframe')).toBe(firstFrame);
   } finally {
     await f.cleanup();
   }

@@ -631,6 +631,7 @@ it.each([false, true])(
       launch(
         response({
           state: 'running',
+          runId: 'intro-app',
           preview: {
             url: 'https://preview.example/__openmaic_preview',
             expiresAt: Date.now() + 120_000,
@@ -676,6 +677,7 @@ it('keeps return, retry and manual replay reachable if the first frame never bec
       ? Promise.resolve(
           response({
             state: 'running',
+            runId: 'intro-app',
             preview: {
               url: 'https://preview.example/__openmaic_preview',
               expiresAt: Date.now() + 120_000,
@@ -842,6 +844,7 @@ it('keeps the overview readable and starts once after a dynamic preview releases
     resolvePreview(
       response({
         state: 'running',
+        runId: 'intro-app',
         preview: { url: 'https://preview.example/initial', expiresAt: Date.now() + 120_000 },
       }),
     );
@@ -1344,6 +1347,7 @@ it.each(['preview retry', 'external recovery'])(
       return Promise.resolve(
         response({
           state: 'running',
+          runId: 'restored-app',
           preview: {
             url: 'https://preview.example/__openmaic_preview',
             expiresAt: Date.now() + 120_000,

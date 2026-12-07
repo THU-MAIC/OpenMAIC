@@ -60,8 +60,16 @@ export async function workbenchView(
   );
   const environmentId = requireEnvironment(row),
     policy = await permissions(store, row);
+  const recorded = await service.listCommands(environmentId);
+  const stoppedApplicationRunIds = recorded
+    .filter(
+      (command) =>
+        command.purpose === 'application' &&
+        ['exited', 'cancelled', 'timed_out', 'failed'].includes(command.state),
+    )
+    .map((command) => command.id);
   const commands = [];
-  for (const command of (await service.listCommands(environmentId))
+  for (const command of recorded
     .filter((command) => command.purpose !== 'application')
     .slice(0, 20))
     commands.push(await service.command(environmentId, command.id));
@@ -73,6 +81,7 @@ export async function workbenchView(
     revision: row.revision,
     epoch: await service.workspaceEpoch(environmentId),
     ...policy,
+    ...(stoppedApplicationRunIds.length ? { stoppedApplicationRunIds } : {}),
     commands,
     terminals,
   };

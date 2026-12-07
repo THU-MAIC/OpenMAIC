@@ -3,12 +3,16 @@ import { expect } from '@playwright/test';
 import { test } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
 import type { LearningView } from '@/lib/pbl/v3/types';
+import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 
-for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
-  test(`application input and client state survive native fullscreen (legacy DOM: ${legacyMove}, gateway: ${nested})`, async ({
-    page,
-    learningEvents,
-  }, testInfo) => {
+for (const { legacyMove, nested, recovery } of [
+  { legacyMove: true, nested: true, recovery: false },
+  { legacyMove: true, nested: true, recovery: true },
+]) {
+  const title = recovery
+    ? 'process-served application recovers during a read-only reply with input fenced until ready'
+    : `application input and client state survive native fullscreen (legacy DOM: ${legacyMove}, gateway: ${nested})`;
+  test(title, async ({ page, learningEvents }, testInfo) => {
     test.setTimeout(180000);
     if (!legacyMove) await page.clock.install();
     await page.addInitScript((legacy) => {
@@ -78,7 +82,7 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
       evaluation: null,
       application: { title: 'Preview form', description: 'Try this interface.' },
     } as unknown as LearningView;
-    const workbench = {
+    const workbench: LearningWorkbench = {
       environmentId: view.environmentId!,
       revision: 0,
       epoch: 0,
@@ -92,6 +96,8 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     let launches = 0,
       documents = 0;
     let stopped = false;
+    const statusChecks: number[] = [];
+    const saved: string[] = [];
     let delayedDocument: Promise<void> | undefined;
     let delayedAuthorization: Promise<void> | undefined;
     let delayedImage: Promise<void> | undefined;
@@ -133,6 +139,16 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
         contentType: 'text/html',
         body: `<!doctype html>
         <form onsubmit="event.preventDefault();document.querySelector('output').textContent=++window.count"><label>Draft <input aria-label="Draft"></label><button type="button" onclick="document.querySelector('output').textContent=++window.count">Increment</button><button type="submit">Submit</button></form><output>0</output>
+        ${
+          recovery
+            ? `<button id="save">Save</button><script>
+          document.getElementById('save').onclick = async () => {
+            const response = await fetch('/save', { method: 'POST', body: document.querySelector('input').value });
+            document.querySelector('output').textContent = await response.text();
+          };
+        </script>`
+            : ''
+        }
         <script>window.count=0;window.boot="${documents}";${nested ? 'document.querySelector("input").focus();window.initialFocusAttempt=true;' : ''}</script>
         ${nested && delayedImage ? '<img src="/pending-image">' : ''}
         ${nested && delayedParsing ? '<script src="/pending-parser-script.js"></script>' : ''}`,
@@ -163,6 +179,12 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
           });
         }
         if (path === '/__openmaic_activity') return route.fulfill({ status: 204 });
+        if (recovery && path === '/save') {
+          if (stopped) return route.fulfill({ status: 503, body: 'Offline' });
+          const draft = route.request().postData() ?? '';
+          saved.push(draft);
+          return route.fulfill({ body: 'Saved ' + draft });
+        }
         if (path === '/pending-parser-script.js') {
           parsingWaiting = true;
           await delayedParsing;
@@ -196,19 +218,23 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
           },
         });
       if (url.pathname.endsWith('/application')) {
-        if (body?.action === 'status')
+        if (body?.action === 'status') {
+          statusChecks.push(body.revision);
           return route.fulfill({
             json: {
               state: stopped ? 'stopped' : 'running',
+              ...(!stopped ? { runId: 'run-' + launches } : {}),
               observedAt: new Date().toISOString(),
               sourceChanged: false,
             },
           });
+        }
         launches++;
         stopped = false;
         return route.fulfill({
           json: {
             state: 'running',
+            runId: 'run-' + launches,
             observedAt: new Date().toISOString(),
             preview: {
               url: nested
@@ -245,6 +271,66 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     await expect(page.getByText('Try this interface.', { exact: true })).toBeHidden();
     const outerApp = page.frameLocator('iframe[title="Preview form"]');
     const app = nested ? outerApp.frameLocator('iframe[title="Application"]') : outerApp;
+    if (recovery) {
+      const field = app.getByRole('textbox', { name: 'Draft' });
+      await field.fill('Keep this draft');
+      await expect(field).toBeFocused();
+      // A new teaching revision can be entirely read-only. Its health check must
+      // preserve the live JS document, focus and an unsubmitted form field.
+      view.busy = true;
+      view.role = 'mentor';
+      view.stage = {
+        kind: 'mentor_say',
+        agent: 'mentor',
+        skill: 'recap',
+        say: 'Review your work.',
+        studentActions: ['chat'],
+      };
+      view.state.position.stageIndex = 6;
+      view.revision++;
+      workbench.revision = view.revision;
+      view.activitySequence!++;
+      await publishLearning();
+      await expect.poll(() => statusChecks).toContain(view.revision);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue('Keep this draft');
+      expect(documents).toBe(1);
+      expect(launches).toBe(1);
+
+      // Only the host's process observation changes. No finished teaching turn
+      // or follow-up learner input should be needed to recover.
+      stopped = true;
+      workbench.stoppedApplicationRunIds = ['run-1'];
+      let releaseDocument!: () => void;
+      delayedDocument = new Promise<void>((resolve) => {
+        releaseDocument = resolve;
+      });
+      view.activitySequence!++;
+      await publishLearning();
+      try {
+        await expect(panel.locator('iframe')).toHaveCount(2);
+        const old = panel.locator('iframe').first();
+        await expect(old).toHaveAttribute('inert', '');
+        await expect(app.locator('html')).toHaveJSProperty('inert', true);
+        await page.keyboard.type('blocked');
+        await expect(field).toHaveValue('Keep this draft');
+        const save = (await app.getByText('Save', { exact: true }).boundingBox())!;
+        await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+        expect(saved).toEqual([]);
+      } finally {
+        releaseDocument();
+      }
+      await expect(panel.locator('iframe')).toHaveCount(1);
+      await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
+      await field.fill('New task');
+      await app.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(app.locator('output')).toHaveText('Saved New task');
+      expect(saved).toEqual(['New task']);
+      expect(launches).toBe(2);
+      expect(documents).toBe(2);
+      expect(commands).toEqual([]);
+      return;
+    }
     if (readinessDuringPause) {
       // Hold the first real application document open, edit then undo before
       // autosave. Readiness while dirty must still establish this candidate.

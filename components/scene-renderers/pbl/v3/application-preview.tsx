@@ -110,9 +110,6 @@ function ApplicationPreviewContent({
   );
   const readinessError =
     readinessFailure?.url === url && readinessFailure?.version === preview.frameVersion;
-  useLayoutEffect(() => {
-    if (currentReady || readinessError) onFrameSettled?.(currentReady);
-  }, [currentReady, readinessError, onFrameSettled]);
   const documentError = preview.error || (readinessError ? t('pblV3.application.unavailable') : '');
   const error = documentError || (standalone && !currentReady ? preview.applicationError : '');
   const recoverApplication = standalone && currentReady && !expired && !!preview.applicationError;
@@ -136,6 +133,10 @@ function ApplicationPreviewContent({
     observation?.state === 'running' &&
     !previous &&
     currentReady;
+  useLayoutEffect(() => {
+    if (available && preview.open) onFrameSettled?.(true);
+    else if (readinessError) onFrameSettled?.(false);
+  }, [available, preview.open, readinessError, onFrameSettled]);
   const paused = standalone && currentReady && observation?.state === 'running' && preview.updating;
   const updating =
     !recovery &&

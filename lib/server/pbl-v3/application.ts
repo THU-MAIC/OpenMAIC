@@ -125,13 +125,13 @@ export async function inspectApplication(
   row: Study,
   service: SandboxService,
   signal?: AbortSignal,
-  capturedRun?: { run: ApplicationRun | null },
+  preview?: { action: 'status' | 'launch'; run: ApplicationRun | null },
 ): Promise<ApplicationObservation> {
   const application = projectFor(row).application;
   if (!application) throw sandboxInvalid('This project does not declare an application.');
   const observedAt = new Date().toISOString(),
     environmentId = requireEnvironment(row);
-  const run = capturedRun ? capturedRun.run : await lastRun(store, row);
+  const run = preview ? preview.run : await lastRun(store, row);
   if (!run || run.epoch !== (await service.workspaceEpoch(environmentId)))
     return { observedAt, state: 'stopped' };
   const command = await applicationCommand(store, row, run, service, signal);
@@ -149,7 +149,7 @@ export async function inspectApplication(
     };
   const paths = await projectFiles(service, environmentId, projectFor(row), signal);
   let stdout: string;
-  if (capturedRun) {
+  if (preview?.action === 'status') {
     stdout = await service.observeApplication(
       environmentId,
       run.epoch,
@@ -189,7 +189,7 @@ export async function inspectApplication(
       state: data.httpStatus === undefined ? 'starting' : 'running',
       httpStatus: data.httpStatus,
       sourceChanged: data.sourceHash !== run.sourceHash,
-      ...(capturedRun ? { runId: run.commandId } : {}),
+      ...(preview ? { runId: run.commandId } : {}),
     };
   } catch {
     return { observedAt, state: 'unknown' };
@@ -244,7 +244,10 @@ async function observeCurrentApplication(
   return withLearningWorkspaceAccess(scope, async () => {
     await assertCurrent();
     const run = await lastRun(store, row);
-    const observation = await inspectApplication(store, row, service, undefined, { run });
+    const observation = await inspectApplication(store, row, service, undefined, {
+      action: 'status',
+      run,
+    });
     // A source writer can stop the application before it commits a new teaching revision.
     // Recheck the process as well as the revision and launch receipt.
     if (run && (observation.state === 'running' || observation.state === 'starting')) {
@@ -461,7 +464,10 @@ export async function applicationRequest(principal: OwnerPrincipal, input: unkno
             });
           return observeCurrentApplication(store, row, service, request);
         };
-      const observation = await inspectApplication(store, row, service);
+      const observation = await inspectApplication(store, row, service, undefined, {
+        action: 'launch',
+        run: await lastRun(store, row),
+      });
       return {
         ...observation,
         ...(observation.state === 'running'

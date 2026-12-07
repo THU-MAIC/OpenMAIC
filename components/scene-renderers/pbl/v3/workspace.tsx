@@ -76,6 +76,7 @@ import {
   continueActionLabel,
   endsProject,
   needsInitialStart,
+  nextLearningStep,
   offersGuidedStart,
 } from '@/lib/pbl/v3/presentation';
 export { pblRequest } from './request';
@@ -250,7 +251,11 @@ function PBLV3WorkspaceContent({
     observe: observeMessage,
   } = useLearnerMessage(view, storageError, savedMessage);
   const [speechActive, setSpeechActive] = useState(false);
-  const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const [pendingCommand, setPendingCommand] = useState<{
+    type: string;
+    pausesApplication: boolean;
+  } | null>(null);
+  const pendingAction = pendingCommand?.type ?? null;
   const [acceptedRetry, setAcceptedRetry] = useState('');
   // Explanation-board mode: the code keeps the whole work area; the board floats over it
   // like the classroom whiteboard, and the role lives at the corner as a companion whose
@@ -335,6 +340,7 @@ function PBLV3WorkspaceContent({
   const commandInFlight = useRef(false);
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
+  const [editorWriting, setEditorWriting] = useState(false);
   const applicationPreview = useApplicationPreview(
     view,
     workbench,
@@ -344,6 +350,7 @@ function PBLV3WorkspaceContent({
     // while the role waits to be started; otherwise it waits for the opening to be delivered.
     pending ||
       (!!view?.needsOpening && !(view.explainBoard && needsInitialStart(view) && !pending)),
+    editorWriting || !!pendingCommand?.pausesApplication,
   );
   const answerKey = `${view?.id}:${view?.state.position.milestoneId}:${view?.state.position.stageIndex}`;
   const openingKey = view ? `${answerKey}:${view.environmentId}:${view.role}` : '';
@@ -398,7 +405,7 @@ function PBLV3WorkspaceContent({
     const attempt = ++openAttempt.current;
     const baseline = latestView.current;
     setPending(true);
-    setPendingAction('open');
+    setPendingCommand({ type: 'open', pausesApplication: false });
     setError('');
     try {
       const opened = await pblRequest<LearningView>('/api/pbl/v3', {
@@ -415,7 +422,7 @@ function PBLV3WorkspaceContent({
     } finally {
       if (attempt === openAttempt.current) {
         setPending(false);
-        setPendingAction(null);
+        setPendingCommand(null);
       }
     }
   }, [stageId, sceneId, openView, latestView, observeMessage]);
@@ -446,7 +453,23 @@ function PBLV3WorkspaceContent({
               milestoneId: view.state.position.milestoneId,
             };
       retry.current = request;
-      setPendingAction(request.type);
+      // SSE can advance to the next stage before the command that archives
+      // the current workspace returns. Keep its original execution policy.
+      const shared = !view.application?.standaloneFrontend;
+      const pausesApplication =
+        request.type === 'checkpoint' ||
+        request.type === 'compile' ||
+        (shared &&
+          (request.type === 'evaluate' ||
+            request.type === 'repair' ||
+            (request.type === 'retry' && !!request.payload.evaluationId))) ||
+        (request.type === 'next' &&
+          !archivedRecap &&
+          (!nextLearningStep(view) ||
+            (shared &&
+              (view.stage.kind === 'produce' ||
+                (view.stage.kind === 'check' && view.stage.checker === 'tests')))));
+      setPendingCommand({ type: request.type, pausesApplication });
       if (request.type === 'begin' || request.type === 'next') setFailedStageCommand(null);
       if (request.type === 'decide')
         setPendingDecision({
@@ -552,7 +575,7 @@ function PBLV3WorkspaceContent({
       } finally {
         if (openingAttempt && firstOpening.current === openingAttempt) firstOpening.current = null;
         commandInFlight.current = false;
-        setPendingAction(null);
+        setPendingCommand(null);
         setPendingDecision(null);
         setPending(false);
       }
@@ -568,6 +591,7 @@ function PBLV3WorkspaceContent({
       latestView,
       storageError,
       openingKey,
+      archivedRecap,
     ],
   );
   const preparationError =
@@ -657,7 +681,8 @@ function PBLV3WorkspaceContent({
   const initialStart = !!view && needsInitialStart(view);
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
-  const boardVisible = !waitingToStart && !boardOff && boardShown && !pointer;
+  const visiblePointer = pointer && ('path' in pointer || applicationPreview.open) ? pointer : null;
+  const boardVisible = !waitingToStart && !boardOff && boardShown && !visiblePointer;
   const paneOpen = assistantMode !== 'closed';
   const letterPhase = view && letter?.studyId === view.id ? letter.phase : undefined;
   const returningLetter = !paneOpen && letterPhase === 'returning';
@@ -1010,8 +1035,7 @@ function PBLV3WorkspaceContent({
   };
   const button =
     'rounded-md border px-2 py-1.5 text-xs disabled:opacity-40 hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground';
-  // The role points at lines of a file or at something in the running application: whichever
-  // it is comes into view, and the whiteboard steps aside for it.
+  // Preview cues annotate the learner's chosen layout. File cues select their source.
   const openFile = (reference: FileReference) => {
     if (!view) return;
     setShowWorkspace(true);
@@ -1022,7 +1046,6 @@ function PBLV3WorkspaceContent({
     if (point && !('path' in point)) {
       if (!view.application) return setPointer(null);
       setPointer(point);
-      if (!applicationPreview.open) applicationPreview.toggle();
       return;
     }
     const known = !!point && view.files.includes(point.path);
@@ -1586,8 +1609,8 @@ function PBLV3WorkspaceContent({
                       : undefined
                   }
                   onFrameSettled={settleFirstFrame}
-                  inputPaused={modalActive}
-                  pointer={pointer && !('path' in pointer) ? pointer : null}
+                  inputPaused={modalActive || reportOpen}
+                  pointer={visiblePointer && !('path' in visiblePointer) ? visiblePointer : null}
                 />
               ) : undefined
             }
@@ -1746,6 +1769,7 @@ function PBLV3WorkspaceContent({
                 pending={pending || stream.status !== 'connected'}
                 pendingAction={pendingAction}
                 onDirtyChange={setDirtyFiles}
+                onSourceOperationChange={setEditorWriting}
                 onRefresh={refresh}
                 onSave={async (path, text, hash, request): Promise<FileSaveReceipt> => {
                   // Autosave owns its request/receipt, independently of teaching-command retries.

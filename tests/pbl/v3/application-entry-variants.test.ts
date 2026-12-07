@@ -39,6 +39,7 @@ beforeEach(() => {
   root = createRoot(host);
   mocks.request.mockResolvedValue({
     state: 'running',
+    runId: 'current-app',
     observedAt: '',
     sourceChanged: false,
     preview: {

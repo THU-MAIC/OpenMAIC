@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { InstalledProject } from '@/lib/server/pbl-v3/catalog';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { LearningStore } from '@/lib/server/pbl-v3/store';
+import { SandboxService } from '@/lib/server/sandbox/service';
 interface StudyFixture {
   id: string;
   owner_id: string;
@@ -146,6 +148,7 @@ import {
   applicationFingerprint,
   applicationProbeCommand,
   assertLearningPreview,
+  inspectApplication,
   recordLearningPreviewActivity,
 } from '@/lib/server/pbl-v3/application';
 
@@ -490,10 +493,28 @@ describe('declared project applications', () => {
     expect(mock.starts).toHaveLength(count);
     expect(mock.activity).toHaveBeenCalledTimes(1);
   });
-  it('does not resurrect an older receipt after a newer explicit restart', async () => {
-    await applicationRequest(owner, request());
-    await applicationRequest(owner, request('restart', study));
-    await applicationRequest(owner, request());
+  it('binds document grants and status to the actual run across reopens and a same-source restart', async () => {
+    const first = request();
+    const running = { state: 'running', runId: first.id };
+    await expect(applicationRequest(owner, first)).resolves.toMatchObject(running);
+    await expect(applicationRequest(owner, request('open', env))).resolves.toMatchObject(running);
+    await expect(applicationRequest(owner, request('status'))).resolves.toMatchObject(running);
+    const store = await LearningStore.open();
+    const diagnostics = await inspectApplication(
+      store,
+      await store.get(study, owner.ownerId),
+      await SandboxService.forOwner(owner),
+    );
+    expect(diagnostics.state).toBe('running');
+    expect(diagnostics).not.toHaveProperty('runId');
+    expect(mock.starts).toEqual([first.id]);
+    const replacement = { state: 'running', runId: study };
+    await expect(applicationRequest(owner, request('restart', study))).resolves.toMatchObject(
+      replacement,
+    );
+    // An old receipt can only describe the currently running replacement.
+    await expect(applicationRequest(owner, first)).resolves.toMatchObject(replacement);
+    await expect(applicationRequest(owner, request('status'))).resolves.toMatchObject(replacement);
     expect(mock.starts).toEqual([request().id, study]);
   });
   it.each([0, -60_000])(

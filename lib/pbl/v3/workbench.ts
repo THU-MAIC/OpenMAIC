@@ -9,6 +9,8 @@ export interface LearningWorkbench {
   canManageFiles: boolean;
   canRun: boolean;
   planning: boolean;
+  /** Terminal application commands already observed in this environment. Absence does not prove liveness. */
+  stoppedApplicationRunIds?: string[];
   commands: SandboxCommandResult[];
   terminals: SandboxTerminal[];
 }

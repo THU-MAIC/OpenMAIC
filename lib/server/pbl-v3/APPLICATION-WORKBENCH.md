@@ -14,6 +14,18 @@ The optional application panel sits between the IDE and learning assistant. Narr
 - Periodic dirty-file backup runs alongside a running application and never stops it. The copy is a recovery fallback, not evidence: restored sources are fingerprinted again, and application-owned data may be from mid-run. Explicit evidence, file writes, stage checkpoints and idle release still quiesce applications. The application process uses the existing one-hour supervisor envelope independently of the renewable environment lease; ordinary command timeout limits are unchanged.
 - Completed applications retain explicit environment restoration and read-only source. Reading source/reports or folding the panel does not allocate an environment or advance teaching.
 
+Application open and status responses identify the supervised command with `runId`.
+The workbench snapshot can also list terminal application commands already recorded for
+the environment in `stoppedApplicationRunIds`. A match invalidates that run even when
+the teaching revision is unchanged. An empty or missing list cannot establish health.
+An open panel rechecks after a workspace operation, including a failed operation that
+left the teaching revision unchanged. Read-only teaching can continue during the check.
+For a process-served page, a different run in the same environment and epoch requires
+a new document even when the source fingerprint matches. A standalone frontend can
+keep its document and reconnect to the verified run. The first-entry readiness callback
+requires both the running application and its current loaded document. A guide or report
+can temporarily pause input without changing that readiness or reloading the page.
+
 Pausing evacuates focus only when it belongs to the embedded preview, including
 its nested application frame. It never restores stale focus or moves focus away
 from an editor/chat control. Production iframe URLs opt into owned-shell input

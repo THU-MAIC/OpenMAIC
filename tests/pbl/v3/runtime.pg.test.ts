@@ -13773,6 +13773,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await maintainStudy(store, fresh.id, principal.ownerId);
     const allocations = mocked.creates.length;
     expect((await learningView(principal, fresh.id)).reportAvailable).toBe(true);
+    expect((await learningReport(principal, fresh.id)).studyId).toBe(fresh.id);
     expect(mocked.creates).toHaveLength(allocations);
     await fresh.send('prepare');
     const restored = await store.get(fresh.id, principal.ownerId);
@@ -14148,6 +14149,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         };
         expect(await applicationRequest(principal, initial)).toMatchObject({
           state: 'running',
+          runId: initial.id,
           preview: expect.any(Object),
         });
         const sandbox = await SandboxService.forOwner(principal);
@@ -14171,6 +14173,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             ),
         );
         expect(cancel).not.toHaveBeenCalled();
+        expect(await workbenchView(principal, row.id, { passive: true })).not.toHaveProperty(
+          'stoppedApplicationRunIds',
+        );
         expect(await applicationRequest(principal, { ...initial, action: 'status' })).toMatchObject(
           { state: 'running', sourceChanged: false },
         );
@@ -14178,6 +14183,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         const captured = await readFiles(sandbox, row, project);
         expect(captured['PLAN.md']).toContain('# revised plan');
         expect(cancel).toHaveBeenCalledOnce();
+        expect(await workbenchView(principal, row.id, { passive: true })).toMatchObject({
+          revision: row.revision,
+          stoppedApplicationRunIds: [initial.id],
+        });
         // Reproduce a previous host being ahead of the next host by 60 seconds.
         // Legacy imports/upgrades have no sequence and must not outrank a new launch.
         await pool.query(
@@ -14190,6 +14199,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         const restart = { ...initial, id: randomUUID(), action: 'restart' };
         expect(await applicationRequest(principal, restart)).toMatchObject({
           state: 'running',
+          runId: restart.id,
           preview: expect.any(Object),
         });
         expect(await applicationRequest(principal, initial)).toMatchObject({ state: 'running' });
