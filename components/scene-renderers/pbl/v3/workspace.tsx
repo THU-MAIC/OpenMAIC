@@ -358,6 +358,7 @@ function PBLV3WorkspaceContent({
     revision: number;
     uiLocale: string;
     milestoneId: string | null;
+    settleNarrationRetry?: (accepted: boolean) => void;
   } | null>(null);
   const studyId = view?.id;
   const previewLaunching = useRef(false);
@@ -427,24 +428,32 @@ function PBLV3WorkspaceContent({
       commandInFlight.current = true;
       setPending(true);
       setError('');
-      const request =
-        repeat && retry.current
-          ? retry.current
-          : {
-              type,
-              payload: {
-                ...payload,
-                ...(type === 'next' &&
-                  view.planApprovalHash && { expectedHash: view.planApprovalHash }),
-                ...(type === 'cancel' &&
-                  view.activeTeachingTurn && { expectedTurn: view.activeTeachingTurn }),
-              },
-              id: crypto.randomUUID(),
-              revision: view.revision,
-              uiLocale: locale,
-              milestoneId: view.state.position.milestoneId,
-            };
-      retry.current = request;
+      let request = repeat ? retry.current : null;
+      if (!request) {
+        retry.current?.settleNarrationRetry?.(false);
+        const id = crypto.randomUUID();
+        request = {
+          type,
+          payload: {
+            ...payload,
+            ...(type === 'next' &&
+              view.planApprovalHash && { expectedHash: view.planApprovalHash }),
+            ...(type === 'cancel' &&
+              view.activeTeachingTurn && { expectedTurn: view.activeTeachingTurn }),
+          },
+          id,
+          revision: view.revision,
+          uiLocale: locale,
+          milestoneId: view.state.position.milestoneId,
+          // Remember which reply preceded this command. By the time we resend it after
+          // a lost receipt, the stream may already contain its completed replacement.
+          settleNarrationRetry:
+            type === 'retry' || (type === 'begin' && payload.resumeOpening)
+              ? narrationCommand.current?.beginRetry?.(id)
+              : undefined,
+        };
+        retry.current = request;
+      }
       setPendingAction(request.type);
       if (request.type === 'begin' || request.type === 'next') setFailedStageCommand(null);
       if (request.type === 'decide')
@@ -453,10 +462,6 @@ function PBLV3WorkspaceContent({
           chosen: String(request.payload.chosen),
         });
       if (type === 'chat' && !repeat) setSent((n) => n + 1);
-      const settleNarrationRetry =
-        request.type === 'retry' || (request.type === 'begin' && request.payload.resumeOpening)
-          ? narrationCommand.current?.beginRetry?.(request.id)
-          : undefined;
       if (request.type === 'chat' || request.type === 'cancel') narrationCommand.current?.stop?.();
       if (request.type === 'chat') beginMessage(view, request.id, String(request.payload.text));
       const baseline = latestView.current;
@@ -516,22 +521,26 @@ function PBLV3WorkspaceContent({
         )
           storageError();
         updateView(result.view, baseline);
-        settleNarrationRetry?.(!result.result?.alreadyStarted);
+        request.settleNarrationRetry?.(!result.result?.alreadyStarted);
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
         return true;
       } catch (e) {
-        settleNarrationRetry?.(false);
-        if (openingAttempt?.signal.aborted) return false;
+        if (openingAttempt?.signal.aborted) {
+          request.settleNarrationRetry?.(false);
+          return false;
+        }
         if (
           e instanceof SandboxRequestError &&
           e.status === 409 &&
           ['PROGRESS_CHANGED', 'PBL_TEST_ALREADY_RECORDED', 'PBL_REPAIR_STALE'].includes(
             e.reason ?? '',
           )
-        )
+        ) {
+          request.settleNarrationRetry?.(false);
           retry.current = null;
+        }
         if (
           view.state.journey === 'four-stage' &&
           (request.type === 'next' ||

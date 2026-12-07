@@ -1610,58 +1610,228 @@ it.each(['retried input', 'next input', 'next stage'] as const)(
   },
 );
 
-it.each(['before', 'after'] as const)(
-  'voices a short retry of an empty failure completed %s the HTTP receipt',
+// Start at an empty failed opening. Drive the HTTP receipt independently from the stream.
+async function requestTeachingRetry(firstResponse: 'received' | 'lost' | 'refused') {
+  mocks.renderCompanion = true;
+  mocks.useRealNarration = true;
+  const view = fourStageStudy(1, {
+    role: 'planner',
+    explainBoard: { whiteboard: null, lastSeq: null },
+    roleRun: { status: 'failed', failure: null, canRetry: true },
+  });
+  await mount(view);
+  let snapshot = view;
+  const first = Promise.withResolvers<void>();
+  const repeated = Promise.withResolvers<void>();
+  vi.mocked(fetch).mockImplementation(async (_url, init) => {
+    if (!init?.body) return Response.json(snapshot);
+    const body = JSON.parse(String(init.body));
+    if (body.action === 'open') return Response.json(snapshot);
+    commands.push(body.command);
+    if (commands.length === 1) {
+      await first.promise;
+      if (firstResponse === 'lost') throw new TypeError('Connection lost after commit');
+      if (firstResponse === 'refused')
+        return Response.json(
+          { error: { code: 'SANDBOX_CONFLICT', reason: 'PROGRESS_CHANGED' } },
+          { status: 409 },
+        );
+    } else if (body.command.id === commands[0].id) {
+      await repeated.promise;
+    }
+    return Response.json({ view: snapshot });
+  });
+  const commandButton = () =>
+    container.querySelector<HTMLButtonElement>('[data-status-action="command"]');
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-recovery"]')!.click(),
+  );
+  expect(commands).toMatchObject([{ type: 'retry' }]);
+  const reply = {
+    id: 'pbl-role-planning:turn-25',
+    speaker: 'planner' as const,
+    inputId: 7,
+    currentStage: true as const,
+    status: 'succeeded' as const,
+    retryCommandId: commands[0].id,
+    parts: [{ kind: 'text' as const, id: 'outline', text: 'Review the outline.' }],
+  };
+  const completed: LearningView = {
+    ...view,
+    revision: 2,
+    roleRun: { status: 'succeeded', failure: null, canRetry: false },
+    conversation: [reply],
+  };
+  const running: LearningView = {
+    ...completed,
+    busy: true,
+    roleRun: { status: 'running', failure: null, canRetry: false },
+    activeTeachingTurn: { sessionId: 'pbl-role-planning', inputSeq: 24 },
+    conversation: [{ ...reply, status: 'running' }],
+  };
+  const show = (next: LearningView) => {
+    snapshot = next;
+    return publish(next);
+  };
+  return {
+    completed,
+    running,
+    show,
+    commandButton,
+    release: () => act(async () => first.resolve()),
+    recoverReceipt: () => act(async () => repeated.resolve()),
+  };
+}
+
+it.each([
+  'confirmed before completion',
+  'confirmed after completion',
+  'lost after live speech',
+  'lost after completion',
+] as const)(
+  'voices the retried reply exactly once through the workspace command receipt (%s)',
   async (order) => {
-    mocks.renderCompanion = true;
-    mocks.useRealNarration = true;
-    // A system opening has no visible learner message, and a failure before text has no reply.
-    const view = fourStageStudy(1, {
-      explainBoard: { whiteboard: null, lastSeq: null },
-      role: 'planner',
-      roleRun: { status: 'failed', failure: null, canRetry: true },
-      conversation: [],
-    });
-    let accept!: () => void;
-    await mount(view, undefined, new Promise<void>((resolve) => (accept = resolve)), 'retry');
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-recovery"]')!.click(),
-    );
-    const acceptedId = commands.at(-1)!.id;
+    const lost = order.startsWith('lost');
+    const trial = await requestTeachingRetry(lost ? 'lost' : 'received');
     vi.useFakeTimers();
+    const advance = () => act(async () => vi.advanceTimersByTime(350));
     try {
-      const completed: LearningView = {
-        ...view,
-        revision: 2,
-        roleRun: { status: 'succeeded', failure: null, canRetry: false },
-        conversation: [
-          {
-            id: 'pbl-role-planning:turn-29',
-            speaker: 'planner',
-            inputId: 8,
-            currentStage: true,
-            status: 'succeeded',
-            retryCommandId: acceptedId,
-            parts: [{ kind: 'text', id: 'new', text: 'Use the new outline.' }],
-          },
-        ],
-      };
-      if (order === 'after') await act(async () => accept());
-      await publish(completed);
-      if (order === 'before') {
-        await act(async () => vi.advanceTimersByTime(250));
-        expect(mocks.speak).not.toHaveBeenCalled();
-        await act(async () => accept());
+      const heardLive = order === 'lost after live speech';
+      if (heardLive) {
+        await trial.show(trial.running);
+        await advance();
+        expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
       }
-      await act(async () => vi.advanceTimersByTime(250));
-      await publish({ ...completed, revision: 3 });
-      await act(async () => vi.advanceTimersByTime(250));
-      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Use the new outline.']);
+      if (order === 'confirmed before completion') await trial.release();
+      await trial.show(trial.completed);
+      await advance();
+      if (order !== 'confirmed before completion') {
+        expect(mocks.speak).toHaveBeenCalledTimes(heardLive ? 1 : 0);
+        await trial.release();
+        await advance();
+      }
+      if (lost) {
+        expect(mocks.speak).toHaveBeenCalledTimes(heardLive ? 1 : 0);
+        expect(trial.commandButton()?.disabled).toBe(false);
+        await act(async () => trial.commandButton()!.click());
+        expect(commands).toEqual([commands[0], commands[0]]);
+        await advance();
+        expect(mocks.speak).toHaveBeenCalledTimes(heardLive ? 1 : 0);
+        await trial.recoverReceipt();
+        await advance();
+      }
+      expect(trial.commandButton()).toBeNull();
+      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
+      await trial.show({ ...trial.completed, revision: 3 });
+      await advance();
+      expect(mocks.speak).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
   },
 );
+
+it.each(['another input', 'next stage', 'reload'] as const)(
+  'keeps an unheard reply at rest after a lost receipt and %s',
+  async (change) => {
+    const trial = await requestTeachingRetry('lost');
+    vi.useFakeTimers();
+    try {
+      await trial.show(trial.completed);
+      await trial.release();
+      expect(trial.commandButton()?.disabled).toBe(false);
+      if (change === 'reload') {
+        await act(async () => root!.render(null));
+        await act(async () => root!.render(createElement(PBLV3Workspace, { sceneId: 'scene' })));
+        expect(trial.commandButton()).toBeNull();
+        expect(commands).toHaveLength(1);
+      } else {
+        const next: LearningView =
+          change === 'another input'
+            ? {
+                ...trial.completed,
+                revision: 3,
+                conversation: [
+                  ...trial.completed.conversation!,
+                  {
+                    id: 'pbl-role-planning:user-32',
+                    inputId: 32,
+                    speaker: 'user',
+                    currentStage: true,
+                    parts: [{ kind: 'text', id: 'question', text: 'What comes next?' }],
+                  },
+                ],
+              }
+            : fourStageStudy(2, {
+                id: trial.completed.id,
+                revision: 3,
+                role: 'coder',
+                explainBoard: trial.completed.explainBoard,
+                conversation: [],
+              });
+        await trial.show(next);
+        const retained = trial.commandButton();
+        if (retained && !retained.disabled) {
+          await act(async () => retained.click());
+          expect(commands).toEqual([commands[0], commands[0]]);
+          await trial.recoverReceipt();
+        }
+        // Even if the old transcript becomes current again, its recovered receipt has expired.
+        await trial.show({ ...trial.completed, revision: 4 });
+      }
+      await act(async () => vi.advanceTimersByTime(750));
+      expect(mocks.speak).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('stops the live reply after a lost receipt and clears the old command retry', async () => {
+  const trial = await requestTeachingRetry('lost');
+  vi.useFakeTimers();
+  try {
+    await trial.show(trial.running);
+    await act(async () => vi.advanceTimersByTime(350));
+    await trial.release();
+    expect(mocks.speak).toHaveBeenCalledOnce();
+    const stop = container.querySelector<HTMLButtonElement>('[data-stop]')!;
+    expect(stop.disabled).toBe(false);
+    await act(async () => stop.click());
+    expect(commands).toMatchObject([
+      { type: 'retry' },
+      { type: 'cancel', expectedTurn: trial.running.activeTeachingTurn },
+    ]);
+    expect(trial.commandButton()).toBeNull();
+    await trial.show({ ...trial.completed, revision: 3 });
+    await act(async () => vi.advanceTimersByTime(750));
+    expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('discards the refused command at a progress conflict and offers a fresh teaching retry', async () => {
+  const trial = await requestTeachingRetry('refused');
+  await trial.release();
+  expect(trial.commandButton()).toBeNull();
+  const fresh = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-companion-recovery"]',
+  )!;
+  expect(fresh.disabled).toBe(false);
+  await act(async () => fresh.click());
+  expect(commands.map(({ type }) => type)).toEqual(['retry', 'retry']);
+  expect(commands[1].id).not.toBe(commands[0].id);
+  vi.useFakeTimers();
+  try {
+    // The new request must not authorize a snapshot tagged with the refused request.
+    await trial.show(trial.completed);
+    await act(async () => vi.advanceTimersByTime(750));
+    expect(mocks.speak).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 const openingRetrySnapshots = [
   'running',
