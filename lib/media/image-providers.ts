@@ -272,7 +272,6 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
       pixels: { edge: { max: 1920 } },
     },
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
-    maxResolution: { width: 1920, height: 1920 },
   },
   lemonade: {
     id: 'lemonade',
@@ -296,7 +295,6 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
       pixels: {},
     },
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
-    maxResolution: { width: 1024, height: 1024 },
   },
   'openrouter-image': {
     id: 'openrouter-image',

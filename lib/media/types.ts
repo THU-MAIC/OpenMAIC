@@ -54,7 +54,7 @@
  *      icon: '/openai.svg',
  *      supportedAspectRatios: ['1:1', '16:9', '9:16'],
  *      supportedStyles: ['natural', 'vivid'],
- *      maxResolution: { width: 1024, height: 1024 }
+ *      imageSize: { ratioSizes: { … }, pixels: { … } },
  *    }
  * 3. In lib/server/media/image-registry.ts:
  *    'dall-e': {
@@ -167,11 +167,6 @@ export interface ImageProviderConfig {
   supportedAspectRatios: Array<'16:9' | '4:3' | '1:1' | '9:16' | '3:4'>;
   /** Optional artistic styles supported by this provider */
   supportedStyles?: string[];
-  /** Maximum supported output resolution */
-  maxResolution?: {
-    width: number;
-    height: number;
-  };
 }
 
 /**
@@ -216,7 +211,10 @@ export interface ImageGenerationOptions {
   width?: number;
   /** Desired output height in pixels */
   height?: number;
-  /** Desired aspect ratio (provider will calculate dimensions if width/height not set) */
+  /**
+   * Desired aspect ratio. Without width/height, the request is sent at the
+   * model's documented size for it (`validateImageSize`).
+   */
   aspectRatio?: ImageAspectRatio;
   /** Optional artistic style (must be supported by the chosen provider) */
   style?: string;

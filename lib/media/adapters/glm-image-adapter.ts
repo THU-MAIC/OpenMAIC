@@ -21,17 +21,6 @@ import { requireModel } from '../require-model';
 export const DEFAULT_GLM_IMAGE_MODEL = 'cogview-3-flash';
 export const DEFAULT_GLM_IMAGE_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
 
-/** CogView-supported resolutions (width x height), per BigModel docs. */
-export const COGVIEW_SUPPORTED_SIZES: ReadonlyArray<{ width: number; height: number }> = [
-  { width: 1024, height: 1024 },
-  { width: 768, height: 1344 },
-  { width: 864, height: 1152 },
-  { width: 1344, height: 768 },
-  { width: 1152, height: 864 },
-  { width: 1440, height: 720 },
-  { width: 720, height: 1440 },
-];
-
 function normalizeBaseUrl(baseUrl?: string): string {
   return (baseUrl || DEFAULT_GLM_IMAGE_BASE_URL).replace(/\/$/, '');
 }
