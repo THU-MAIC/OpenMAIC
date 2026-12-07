@@ -541,6 +541,36 @@ describe('polled video adapter compatibility', () => {
     );
   });
 
+  it('keeps polling a resumed HappyHorse task whatever options it was submitted with', async () => {
+    // The task reports no usage; the stored options were never validated.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        output: {
+          task_id: 'horse-old',
+          task_status: 'SUCCEEDED',
+          video_url: 'https://cdn.example.com/old.mp4',
+        },
+      }),
+    );
+    const promise = generateWithHappyHorse(
+      { providerId: 'happyhorse', apiKey: 'horse-key', model: 'happyhorse-1.0-t2v' },
+      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '4k' },
+      { resumeTaskId: 'horse-old' },
+    );
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/old.mp4',
+      duration: 5,
+      width: 1080,
+      height: 1920,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://dashscope.aliyuncs.com/api/v1/tasks/horse-old',
+    );
+  });
+
   it('preserves the HappyHorse timeout message and exact poll count', async () => {
     fetchMock
       .mockResolvedValueOnce(

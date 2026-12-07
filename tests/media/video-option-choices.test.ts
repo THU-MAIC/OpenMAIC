@@ -134,12 +134,12 @@ const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
     'happyhorse',
     'happyhorse-1.0-t2v',
     {
-      source: 'legacy',
-      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-      resolutions: ['720p', '1080p'],
-      durations: { values: [5, 10, 15] },
-      defaults: { aspectRatio: '16:9', resolution: '720p', duration: 5 },
-    },
+      source: 'model',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '4:5', '5:4', '9:21', '21:9'],
+      resolutions: ['480p', '720p', '1080p'],
+      durations: { min: 3, max: 15 },
+      defaults: { resolution: '1080p', aspectRatio: '16:9', duration: 5 },
+    } as VideoOptionChoices,
   ],
   [
     'openrouter-video',

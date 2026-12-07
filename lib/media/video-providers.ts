@@ -96,6 +96,19 @@ const GROK_IMAGINE_VIDEO: VideoCapabilities = {
   defaults: { resolution: '480p', aspectRatio: '16:9', duration: 8 },
 };
 
+/**
+ * HappyHorse text-to-video values, from Model Studio's API reference:
+ * https://www.alibabacloud.com/help/en/model-studio/happyhorse-text-to-video-api-reference
+ * The reference lists 480P with no model restriction; the 1.0 price page
+ * names only 720P and 1080P.
+ */
+const HAPPYHORSE_1_0: VideoCapabilities = {
+  resolutions: ['480p', '720p', '1080p'],
+  aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '4:5', '5:4', '9:21', '21:9'],
+  durations: { min: 3, max: 15 },
+  defaults: { resolution: '1080p', aspectRatio: '16:9', duration: 5 },
+};
+
 export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   seedance: {
     id: 'seedance',
@@ -200,11 +213,15 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     name: 'HappyHorse',
     requiresApiKey: true,
     defaultBaseUrl: 'https://dashscope.aliyuncs.com',
-    models: [{ id: 'happyhorse-1.0-t2v', name: 'HappyHorse 1.0 T2V' }],
-    supportedAspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-    supportedDurations: [5, 10, 15],
-    supportedResolutions: ['720p', '1080p'],
-    maxDuration: 15,
+    models: [
+      {
+        id: 'happyhorse-1.0-t2v',
+        name: 'HappyHorse 1.0 T2V',
+        videoCapabilities: HAPPYHORSE_1_0,
+      },
+    ],
+    // Any other model id: the 1.0 values.
+    videoCapabilities: HAPPYHORSE_1_0,
   },
   'openrouter-video': {
     id: 'openrouter-video',

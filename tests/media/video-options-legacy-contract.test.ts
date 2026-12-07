@@ -13,7 +13,7 @@ import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-provid
 
 type LegacyProviderId = Exclude<
   VideoProviderId,
-  'seedance' | 'kling' | 'minimax-video' | 'grok-video'
+  'seedance' | 'kling' | 'minimax-video' | 'grok-video' | 'happyhorse'
 >;
 
 /** Inputs as a JSON body may carry them, including values outside the option types. */
@@ -28,19 +28,10 @@ const INPUTS = {
 type InputName = keyof typeof INPUTS | 'valid';
 
 const VALID: Record<LegacyProviderId, Record<string, unknown>> = {
-  happyhorse: { prompt: 'p', duration: 15, aspectRatio: '3:4', resolution: '1080p' },
   'openrouter-video': { prompt: 'p', duration: 8, aspectRatio: '21:9', resolution: '720p' },
 };
 
 const EXPECTED: Record<LegacyProviderId, Record<InputName, Record<string, unknown>>> = {
-  happyhorse: {
-    unset: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: '720p' },
-    null: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: '720p' },
-    invalid: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: '720p' },
-    newValues: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: '720p' },
-    zero: { prompt: 'p', duration: 5, aspectRatio: '16:9', resolution: '720p' },
-    valid: VALID.happyhorse,
-  },
   'openrouter-video': {
     unset: { prompt: 'p', duration: 4, aspectRatio: '16:9', resolution: '480p' },
     null: { prompt: 'p', duration: 4, aspectRatio: '16:9', resolution: '480p' },
@@ -64,15 +55,12 @@ const CASES = PROVIDERS.flatMap((provider) => INPUT_NAMES.map((name) => [provide
 // `768p` and `2k` joined the resolution values for MiniMax; the legacy
 // providers treat them as any other value outside their lists.
 const ADDED_RESOLUTIONS: Array<[LegacyProviderId, string, string]> = [
-  ['happyhorse', '768p', '720p'],
-  ['happyhorse', '2k', '720p'],
   ['openrouter-video', '768p', '480p'],
   ['openrouter-video', '2k', '480p'],
 ];
 
-// Six aspect ratios joined the values for Grok and HappyHorse; until each is
-// migrated, the legacy providers replace them like any other value outside
-// their lists.
+// Six aspect ratios joined the values for Grok and HappyHorse; the legacy
+// providers replace them like any other value outside their lists.
 const ADDED_RATIOS = ['3:2', '2:3', '5:2', '4:5', '5:4', '9:21'].flatMap((ratio) =>
   PROVIDERS.map((provider) => [provider, ratio, '16:9'] as [LegacyProviderId, string, string]),
 );
