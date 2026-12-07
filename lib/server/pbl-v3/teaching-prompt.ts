@@ -26,6 +26,7 @@ import {
   type TeachingWorkspaceFacts,
 } from './product-context';
 import { baseSkill, stepSkill } from './base-skills';
+import { mentorDisplayName } from './ui-labels';
 import { isFourStageMilestone } from '@/lib/pbl/v3/domain/project/project-schema';
 
 /** What a course package says about one step: its shared Skill once, then its sections in order. */
@@ -126,6 +127,8 @@ function buildTeachingPrompt(input: TeachingPromptInput) {
   const projectMilestones = four ? definition.milestones.map(milestoneOverview) : [];
   const recapping =
     stage.kind === 'mentor_say' && stage.agent === 'mentor' && stage.skill === 'recap';
+  const returningMentor =
+    input.workspace?.state.journey === 'four-stage' && (discussion || recapping);
   const seed = projectArtifacts({
     reads: teachingReads(stage, milestone, repair),
     milestone,
@@ -269,6 +272,16 @@ function buildTeachingPrompt(input: TeachingPromptInput) {
     baseSkill(stepSkill(stage, repair)),
     ...(four && stage.kind === 'dialogue' ? [baseSkill('pbl-project-opening')] : []),
     ...(four && repair ? [baseSkill('pbl-repair')] : []),
+    ...(returningMentor
+      ? [
+          `Your name in the learner’s interface is ${mentorDisplayName(communication.uiLocale)}. You are the same mentor who opens the milestone, discusses its decisions, and returns for the recap. The planner and coder are your two partners. Use this identity even if the course names a separate discussion tutor.`,
+        ]
+      : []),
+    ...(returningMentor && recapping
+      ? [
+          'Ground an ordinary recap in the recorded decisions, saved work and formal results. When referring to what someone said during the opening, check the original words with read_opening_discussion. Attribute each excerpt to its speaker and this milestone only. An earlier suggestion or habit can differ from the submitted decision and the tested implementation. Another milestone’s recap, a summary or your own suggestion cannot establish that the learner said or mastered something. If the words cannot be found, say so.',
+        ]
+      : []),
     ...(guidance.length
       ? [
           'Course guidance for this step follows. Use its sequence for a learner who wants guided instruction. Answer a specific question where it arises, including later topics; there are no prerequisite replies. Use the platform rules for controls, assessments and when a step ends.',

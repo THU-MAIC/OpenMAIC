@@ -42,6 +42,7 @@ it('reads authorized project metadata without creating a study or touching a san
   expect(await response.json()).toMatchObject({
     hero: { title: project.definition.title, milestoneCount: 2 },
     started: false,
+    journey: 'four-stage',
   });
   expect(mocks.find).toHaveBeenCalledWith('owner-a', 'course', 'scene');
   expect(mocks.scene).toHaveBeenCalledWith('course', 'scene');
@@ -50,7 +51,9 @@ it('reads authorized project metadata without creating a study or touching a san
 });
 it('uses the retained study project after scene edits and never renews its environment', async () => {
   mocks.find.mockResolvedValue({ project, id: 'completed-study', state: { status: 'completed' } });
-  expect(await (await GET(request())).json()).toMatchObject({
+  const entrance = await (await GET(request())).json();
+  expect(entrance).not.toHaveProperty('journey');
+  expect(entrance).toMatchObject({
     started: true,
     studyId: 'completed-study',
     reportAvailable: true,
@@ -58,6 +61,17 @@ it('uses the retained study project after scene edits and never renews its envir
   expect(mocks.scene).not.toHaveBeenCalled();
   expect(mocks.resolve).not.toHaveBeenCalled();
   expect(mocks.sandbox).not.toHaveBeenCalled();
+});
+it('keeps the four-stage cast when returning to an existing marked study', async () => {
+  mocks.find.mockResolvedValue({
+    project,
+    id: 'study',
+    state: { status: 'running', journey: 'four-stage' },
+  });
+  expect(await (await GET(request())).json()).toMatchObject({
+    started: true,
+    journey: 'four-stage',
+  });
 });
 it('rejects a missing or inaccessible project instead of showing a fake entrance', async () => {
   mocks.scene.mockResolvedValue(null);

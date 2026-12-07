@@ -6,6 +6,7 @@ import { ArrowRight, Check, FileText, LoaderCircle } from 'lucide-react';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
+import type { LearningView } from '@/lib/pbl/v3/types';
 import type { AgentRole } from '@/lib/pbl/v3/domain/project/project-schema';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { trimmedPBLText } from '@/lib/pbl/v2/readers';
@@ -13,20 +14,22 @@ import { cn } from '@/lib/utils';
 import { computeFitScale } from '../v2/fit-scale';
 
 /** The order the learner meets them in: understand and decide, plan, build, look back. */
-const CAST: readonly AgentRole[] = ['discussion', 'planner', 'coder', 'mentor'];
+const FOUR_STAGE_CAST: readonly AgentRole[] = ['mentor', 'planner', 'coder'];
+const LEGACY_CAST: readonly AgentRole[] = ['discussion', 'planner', 'coder', 'mentor'];
 const EASE = [0.16, 1, 0.3, 1] as const;
 /** A beat of typing before each line, long enough to be read as someone about to speak. */
 const TYPING_MS = 620;
 const READ_MS = 760;
 
 /**
- * The way into a project, with its company already at the table. The four companions are
+ * The way into a project, with its company already at the table. The companions are
  * mid-conversation about what they will do with the learner: each line arrives after a beat
  * of typing, in the order the project runs, so the page explains the journey by letting the
  * people on it speak. Then they wait, and the way in is the only thing left to do.
  */
 export function ProjectCast({
   details,
+  journey,
   started,
   completed = false,
   launching = false,
@@ -35,6 +38,7 @@ export function ProjectCast({
   onReport,
 }: {
   details: ProjectHeroDetails;
+  journey?: LearningView['state']['journey'];
   started: boolean;
   completed?: boolean;
   launching?: boolean;
@@ -44,13 +48,14 @@ export function ProjectCast({
 }) {
   const { t } = useI18n();
   const still = useReducedMotion();
+  const cast = journey === 'four-stage' ? FOUR_STAGE_CAST : LEGACY_CAST;
   const gains = (details.gains ?? []).map(trimmedPBLText).filter(Boolean).slice(0, 3);
 
   // How far the conversation has come: lines said, and whether the next speaker is typing.
   const [said, setSaid] = useState(0);
   const [typing, setTyping] = useState(false);
   useEffect(() => {
-    if (still || said >= CAST.length) return;
+    if (still || said >= cast.length) return;
     const start = setTimeout(() => setTyping(true), said === 0 ? 420 : READ_MS);
     const land = setTimeout(
       () => {
@@ -63,9 +68,9 @@ export function ProjectCast({
       clearTimeout(start);
       clearTimeout(land);
     };
-  }, [said, still]);
-  const lines = still ? CAST.length : said;
-  const settled = lines >= CAST.length;
+  }, [said, still, cast]);
+  const lines = still ? cast.length : said;
+  const settled = lines >= cast.length;
 
   // Measure the grid at its design width so a narrow stage scales both columns together.
   const box = useRef<HTMLDivElement>(null);
@@ -199,7 +204,9 @@ export function ProjectCast({
           >
             {/* Every line has its place from the start, so nothing moves when one arrives:
                 the speaker fades in typing, and the words take the dots' place where they are. */}
-            {CAST.map((role, index) => {
+            {cast.map((role, index) => {
+              const introduction =
+                journey === 'four-stage' && role === 'mentor' ? 'returningMentor' : role;
               const here = index < lines;
               const writing = typing && index === lines;
               return (
@@ -223,7 +230,7 @@ export function ProjectCast({
                         className="text-[12px] font-medium"
                         style={{ color: ROLE_PERSONAS[role].color }}
                       >
-                        {t(`pblV3.cast.${role}.part`)}
+                        {t(`pblV3.cast.${introduction}.part`)}
                       </span>
                     </div>
                     <div className="relative">
@@ -240,7 +247,7 @@ export function ProjectCast({
                           backgroundColor: `color-mix(in srgb, ${ROLE_PERSONAS[role].color} 10%, var(--background))`,
                         }}
                       >
-                        {t(`pblV3.cast.${role}.line`)}
+                        {t(`pblV3.cast.${introduction}.line`)}
                       </motion.p>
                       <motion.span
                         aria-hidden="true"
@@ -281,13 +288,13 @@ export function ProjectCast({
               className="flex items-center gap-2.5 pl-1 pt-1 text-[13px] text-foreground/60"
             >
               <span className="flex -space-x-1.5">
-                {CAST.map((role) => (
+                {cast.map((role) => (
                   <span key={role} className="rounded-full ring-2 ring-background">
                     {speaker(role, 20)}
                   </span>
                 ))}
               </span>
-              {t('pblV3.cast.hint')}
+              {t(journey === 'four-stage' ? 'pblV3.cast.returningMentor.hint' : 'pblV3.cast.hint')}
             </motion.p>
           </div>
         </div>

@@ -3539,6 +3539,7 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "readOpening": "Consultar a conversa inicial",
       "input": "Input",
       "progress": "Progress",
       "output": "Output",
@@ -3810,6 +3811,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "Discussão e reflexão",
+        "line": "Primeiro vamos conversar sobre o problema e suas opções. Quando o projeto estiver pronto, vamos rever suas escolhas e os resultados.",
+        "hint": "Nós três esperamos por você na área de trabalho."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

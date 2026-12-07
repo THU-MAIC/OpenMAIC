@@ -20,6 +20,7 @@ import { SuggestedReplies } from '@/components/roundtable/speech-input';
 import { VolumeControl } from '@/components/canvas/volume-control';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { learningProgress, offersGuidedStart } from '@/lib/pbl/v3/presentation';
 import type { LearningView } from '@/lib/pbl/v3/types';
@@ -781,7 +782,7 @@ export function CompanionFace({
   onPointerDown?: React.PointerEventHandler<HTMLButtonElement>;
 }) {
   const { t } = useI18n();
-  const role = view.role ?? 'mentor';
+  const role = learnerFacingRole(view.role ?? 'mentor', view.state.journey);
   const persona = ROLE_PERSONAS[role];
   const progress = learningProgress(view);
   const [hovered, onHover] = useSettledHover();

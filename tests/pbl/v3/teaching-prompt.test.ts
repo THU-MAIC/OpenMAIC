@@ -355,6 +355,27 @@ it.each(STEPS)(
 describe('four-stage teaching requests', () => {
   const four = course;
 
+  it('uses the same visible mentor at both ends and limits opening recall to the four-stage recap', () => {
+    const turns = (project: InstalledProject) =>
+      project.definition.milestones[0]!.stages.map((_, index) =>
+        prompt(turn(project, { ...step('teaching'), index }, { uiLocale: 'zh-CN' })),
+      );
+    const prompts = turns(four);
+    expect(
+      prompts.map((p) => p.includes('Your name in the learner’s interface is 莫老师.')),
+    ).toEqual([true, false, false, true]);
+    expect(prompts.map((p) => p.includes('read_opening_discussion'))).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(prompts[3]).toContain('Attribute each excerpt to its speaker and this milestone only');
+    expect(turns(sevenStageExample).join('\n')).not.toMatch(
+      /read_opening_discussion|same mentor who opens/,
+    );
+  });
+
   function opening(project: InstalledProject, milestoneIndex = 0) {
     const input = turn(project, step('teaching'), { milestoneIndex });
     const text = prompt({ ...input, automaticEntry: true });

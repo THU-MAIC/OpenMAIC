@@ -4,6 +4,7 @@ import type { EffectiveTarget } from '@/lib/model-settings/capabilities';
 import type { LearningView } from './types';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { AgentRole } from './domain/project/project-schema';
+import { learnerFacingRole } from './mentor-identity';
 
 /** Who the learner sees speaking in each role: a face and a name key under `pblV3.personas`. */
 export const ROLE_PERSONAS: Record<AgentRole, { avatar: string; color: string }> = {
@@ -18,9 +19,14 @@ const EPOCH = new Date(0);
 export function pblNarrators(
   roleVoices: LearningView['roleVoices'],
   target: EffectiveTarget | null,
+  journey?: LearningView['state']['journey'],
 ): AgentConfig[] {
   return (Object.keys(ROLE_PERSONAS) as AgentRole[]).map((role, index) => {
-    const voice = roleVoices?.[role];
+    const speaker = learnerFacingRole(role, journey);
+    // Either execution role can speak as the mentor. Older packages may bind only discussion.
+    const voice =
+      roleVoices?.[speaker] ??
+      (journey === 'four-stage' && speaker === 'mentor' ? roleVoices?.discussion : undefined);
     const voiceConfig =
       voice &&
       target &&
@@ -32,10 +38,10 @@ export function pblNarrators(
         : undefined;
     return {
       id: role,
-      name: role,
+      name: speaker,
       role: 'teacher',
       persona: '',
-      ...ROLE_PERSONAS[role],
+      ...ROLE_PERSONAS[speaker],
       voiceConfig,
       allowedActions: [],
       priority: 10 - index,
