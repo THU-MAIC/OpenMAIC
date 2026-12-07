@@ -53,4 +53,3 @@ export function attachModelFallback(model: LanguageModel, load: FallbackLoader):
 export function attachedModelFallback(model: unknown): FallbackLoader | undefined {
   return typeof model === 'object' && model !== null ? attached.get(model) : undefined;
 }
-
