@@ -21,7 +21,7 @@ interface SpeechContext {
 // compound expressions retain their original spelling. Keep every argument of a simple call.
 const namedCode = /^([A-Za-z_][A-Za-z0-9_]*)(\((?:[A-Za-z_]\w*(?:,\s*[A-Za-z_]\w*)*)?\))?$/u;
 const commandLeadIn =
-  /(?:命令|指令|(?:终端|終端|shell)(?:[中里裡])?\s*(?:运行|運行|执行|執行|输入|輸入))[：:\s]*$/iu;
+  /(?:命令|指令|(?:终端|終端|shell)\s*(?:[中里裡]\s*)?(?:运行|運行|执行|執行|输入|輸入))[：:\s]*$/iu;
 const literalUnderscore = /下[划劃畫]線|下划线|底線|下橫線|拼[写寫]/u;
 
 /** Literal rendered content for pacing a silent reading of the visible Markdown. */
@@ -40,8 +40,15 @@ function readMarkdown(markdown: string, context?: SpeechContext) {
   const names = new Map<string, Set<string>>();
   const paths = new Set(files);
   const definitions = new Map<string, string>();
+  const commands = new Set<SpeechNode>();
+  let precedingText = '';
   function inspect(node: SpeechNode): string {
+    // Only adjacent prose within a phrasing block introduces a command. Formatting
+    // and link destinations never become part of the words preceding a code span.
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'tableCell')
+      precedingText = '';
     if (node.type === 'inlineCode') {
+      if (commandLeadIn.test(precedingText)) commands.add(node);
       const name = namedCode.exec(node.value)?.[1];
       if (name) {
         const key = name.replaceAll('_', '').toLowerCase();
@@ -56,8 +63,14 @@ function readMarkdown(markdown: string, context?: SpeechContext) {
       const ref = parseFileReference(node.url);
       if (ref) paths.add(ref.path);
     }
-    if (node.type === 'text') return node.value;
-    if (!('children' in node)) return '';
+    if (node.type === 'text') {
+      precedingText += node.value;
+      return node.value;
+    }
+    if (!('children' in node)) {
+      precedingText = '';
+      return '';
+    }
     // Link labels can contain names to distinguish, but are not evidence of the lesson language.
     const children = node.children.map(inspect);
     return node.type === 'link' || node.type === 'linkReference' ? '' : children.join(' ');
@@ -86,10 +99,7 @@ function readMarkdown(markdown: string, context?: SpeechContext) {
 
   function inline(node: Extract<SpeechNode, { type: 'inlineCode' }>, inLabel: boolean) {
     const { value } = node;
-    if (!chinese) return value;
-    const start = node.position!.start.offset!;
-    // Even an argument-free shell command can look exactly like a function name.
-    if (commandLeadIn.test(markdown.slice(Math.max(0, start - 32), start))) return value;
+    if (!chinese || commands.has(node)) return value;
     const [path, suffix] = splitLocationLabel(value);
     if (!inLabel && files.includes(path)) {
       const [line, end] = suffix.slice(1).split('-').map(Number);

@@ -136,3 +136,39 @@ it('paces silent reading from the original rendered locations, identifiers, tabl
     '看 引导 和 lib/guide.md:5–7。\n\n列, 名称\n1, read_value\n\n展开。',
   );
 });
+
+it('recognizes command introductions in the visible words across inline Markdown formatting', () => {
+  for (const code of ['`sync_db`', '**`sync_db`**']) {
+    expect(synthesisText(`在终端运行 ${code}。`)).toBe('在终端运行 sync_db。');
+    expect(synthesisText(`再看函数 ${code}。`)).toBe('再看函数 sync db。');
+  }
+  const source = [
+    '在**终端运行** `check_row`，再看 **`count_rows`**。',
+    '请在 **终端** 中*运行* ***`check_all`***。',
+    '参考[命令](#shell)：**`check_one`**。',
+  ].join('\n\n');
+  expect(synthesisText(source)).toBe(
+    '在终端运行 check_row，再看 count rows。\n\n请在 终端 中运行 check_all。\n\n参考命令：check_one。',
+  );
+  expect(renderedNarrationText(source)).toContain('再看 count_rows');
+  expect(
+    narrationSteps({
+      id: 'intro',
+      speaker: 'planner',
+      parts: [{ kind: 'text', id: 'words', text: source }],
+    })[0],
+  ).toMatchObject({ markdown: source });
+});
+
+it('keeps a command introduction local to its sentence and Markdown block', () => {
+  const source = [
+    '上面是命令。',
+    '`group_rows` 负责合并，`count_rows` 负责计数。',
+    '命令\n\n`read_rows` 用于读取。',
+    '输入命令：`check_row`。**`write_row`** 返回结果。',
+    '| 命令 | 函数 |\n| --- | --- |\n| 命令 | `test_row` |',
+  ].join('\n\n');
+  expect(synthesisText(source)).toBe(
+    '上面是命令。\n\ngroup rows 负责合并，count rows 负责计数。\n\n命令\n\nread rows 用于读取。\n\n输入命令：check_row。write row 返回结果。\n\n命令, 函数\n命令, test row',
+  );
+});
