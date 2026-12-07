@@ -360,12 +360,15 @@ describe('read_stage', () => {
 });
 
 describe('patch_stage', () => {
-  it('rechecks saved HTML and action edits, keeping a timed-out check advisory', async () => {
+  it('checks candidate HTML and action edits, keeping a timed-out check advisory', async () => {
     const current = state();
+    const original = current.get().scenes.find(({ id }) => id === 'scene_widget');
+    const html = '<!doctype html><script>missing()</script>';
     const checkInteractiveRuntime = vi
       .fn()
       .mockImplementationOnce(async (scene: Scene) => {
-        expect(current.get().scenes.find(({ id }) => id === scene.id)).toEqual(scene);
+        expect(current.get().scenes.find(({ id }) => id === scene.id)).toBe(original);
+        expect(scene.content).toMatchObject({ html });
         return [{ phase: 'load', message: 'ReferenceError: missing is not defined' }];
       })
       .mockRejectedValueOnce(new DOMException('Deadline expired', 'TimeoutError'));
@@ -379,7 +382,6 @@ describe('patch_stage', () => {
       'patch_stage',
     );
     const target = '/scenes/scene_widget';
-    const html = '<!doctype html><script>missing()</script>';
     const htmlEdit = await patch.execute('html', {
       target,
       intent: 'Edit widget HTML',

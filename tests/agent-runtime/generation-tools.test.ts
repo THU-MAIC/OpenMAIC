@@ -11,7 +11,11 @@ import {
   filterKnownActions,
 } from '@/lib/server/agent-runtime/generation-tools';
 import { generateImagePromptBlock } from '@/lib/server/agent-runtime/generate-image';
-import type { InteractiveRuntimeClient } from '@/lib/server/agent-runtime/interactive-runtime';
+import {
+  createInteractiveRuntimeClient,
+  type InteractiveRuntimeClient,
+} from '@/lib/server/agent-runtime/interactive-runtime';
+import * as proxy from '@/lib/server/proxy-fetch';
 import type { Scene } from '@/lib/types/stage';
 
 function slide(id: string, order: number, title = id): Scene {
@@ -102,13 +106,11 @@ function deps(store: CourseStore, extra: Record<string, unknown> = {}) {
 }
 
 describe('generation and deck tools', () => {
-  it('checks the saved interactive page and feeds bounded errors back to the author', async () => {
+  it('checks the candidate interactive page and feeds bounded errors back to the author', async () => {
     const current = state(document([]));
     const html = '<!doctype html><html><body><script>missing()</script></body></html>';
     const actions = [{ id: 'reveal', type: 'widget_reveal', target: '#part' }];
-    let persistedDuringCheck: Scene | undefined;
     const checkInteractiveRuntime = vi.fn<InteractiveRuntimeClient>(async () => {
-      persistedDuringCheck = current.get()?.scenes[0];
       return [
         { phase: 'load', message: 'ReferenceError: missing is not defined' },
         { phase: 'load', message: 'ReferenceError: missing is not defined' },
@@ -137,12 +139,13 @@ describe('generation and deck tools', () => {
     } as never);
 
     expect(checkInteractiveRuntime).toHaveBeenCalledOnce();
-    expect(persistedDuringCheck).toMatchObject({
+    const persisted = current.get()?.scenes[0];
+    expect(persisted).toMatchObject({
       content: { html: expect.stringContaining('<script>missing()</script>') },
       actions,
     });
     expect(checkInteractiveRuntime).toHaveBeenCalledWith(
-      persistedDuringCheck,
+      persisted,
       expect.objectContaining({ id: 'stage-test' }),
       expect.any(AbortSignal),
     );
@@ -156,6 +159,95 @@ describe('generation and deck tools', () => {
     expect(text).toContain(`actions[0] (REVEAL_ELEMENT) "${'x'.repeat(177)}..."`);
     expect(text).not.toContain('Fifth failure');
   });
+
+  it.each([
+    { outcome: 'pass', reply: () => Response.json({ errors: [] }), feedback: '' },
+    {
+      outcome: 'runtime error',
+      reply: () =>
+        Response.json({ errors: [{ phase: 'load', message: 'ReferenceError: missing' }] }),
+      feedback: 'ReferenceError: missing',
+    },
+    {
+      outcome: 'HTTP 422',
+      reply: () =>
+        Response.json({ error: 'Interactive HTML exceeds the DOM limit' }, { status: 422 }),
+      feedback: 'Interactive HTML exceeds the DOM limit',
+    },
+    { outcome: 'timeout', feedback: 'Interactive page runtime was not checked.' },
+  ])(
+    'waits for the interactive check before writing and checkpointing on $outcome',
+    async ({ reply, feedback }) => {
+      vi.stubEnv('RENDER_SERVICE_URL', 'https://render.example');
+      const fetch = vi.spyOn(proxy, 'proxyFetch');
+      try {
+        const current = state(document([]));
+        const putScene = vi.mocked(current.store.putScene);
+        const onCheckpoint = vi.fn();
+        const tools = buildDslCourseToolset(
+          deps(current.store, {
+            aiCall: async () => '<!doctype html><html><body>Initial widget</body></html>',
+            generateActions: async () => [],
+            checkInteractiveRuntime: createInteractiveRuntimeClient('owner'),
+            onCheckpoint,
+          }),
+        );
+        const generate = find(tools, 'generate_scene');
+        const patch = find(tools, 'patch_stage');
+
+        async function verifyWrite(startTool: () => ReturnType<typeof generate.execute>) {
+          const started = Promise.withResolvers<void>();
+          const check = Promise.withResolvers<Response>();
+          fetch.mockImplementationOnce(() => {
+            started.resolve();
+            return check.promise;
+          });
+          putScene.mockClear();
+          onCheckpoint.mockClear();
+          const pending = startTool();
+          await started.promise;
+          expect(putScene).not.toHaveBeenCalled();
+          expect(onCheckpoint).not.toHaveBeenCalled();
+
+          if (reply) check.resolve(reply());
+          else check.reject(new DOMException('Deadline expired', 'TimeoutError'));
+          const output = await pending;
+          expect(output).not.toHaveProperty('isError');
+          expect(putScene).toHaveBeenCalledOnce();
+          expect(onCheckpoint).toHaveBeenCalledOnce();
+          expect(onCheckpoint).toHaveBeenCalledAfter(putScene);
+          const text = (output.content[0] as { text: string }).text;
+          if (feedback) expect(text).toContain(feedback);
+          else expect(text).not.toMatch(/runtime|patch_stage/);
+        }
+
+        await verifyWrite(() =>
+          generate.execute('generate', {
+            stageId: 'stage-test',
+            order: 1,
+            title: 'Widget',
+            type: 'interactive',
+            brief: 'Explore a widget',
+          } as never),
+        );
+
+        const scene = current.get()!.scenes[0]!;
+        const editedHtml = '<!doctype html><html><body>Edited widget</body></html>';
+        await verifyWrite(() =>
+          patch.execute('patch', {
+            stageId: 'stage-test',
+            target: `/scenes/${scene.id}`,
+            intent: 'Edit the widget',
+            ops: [{ op: 'set', path: '/content/html', value: editedHtml }],
+          } as never),
+        );
+        expect(current.get()?.scenes[0]?.content).toMatchObject({ html: editedHtml });
+      } finally {
+        fetch.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('reports active-skill diagnostics against the persisted stage after generation', async () => {
     const current = state(document([]));

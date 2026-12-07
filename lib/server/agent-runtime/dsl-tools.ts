@@ -1205,6 +1205,14 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         previous.type === 'interactive' &&
         (next.content.html !== previous.content.html ||
           !isDeepStrictEqual(next.actions, previous.actions));
+      const runtimeFeedback = checkRuntime
+        ? await interactiveRuntimeFeedback(
+            deps.checkInteractiveRuntime,
+            next,
+            loaded.doc.stage,
+            signal ?? deps.abortSignal,
+          )
+        : '';
       try {
         await runStageMutation(signal, () =>
           putSceneBringingCurrent(deps.store, loaded.stageId, next),
@@ -1229,14 +1237,6 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         (detail.notes ?? []).map((note) => `op ${index + 1}: ${note}`),
       );
       const summary = `Updated scene "${next.title}": ${params.intent}`;
-      const runtimeFeedback = checkRuntime
-        ? await interactiveRuntimeFeedback(
-            deps.checkInteractiveRuntime,
-            next,
-            loaded.doc.stage,
-            signal ?? deps.abortSignal,
-          )
-        : '';
       return toolResult(
         `${summary}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}${runtimeFeedback}`,
         {
