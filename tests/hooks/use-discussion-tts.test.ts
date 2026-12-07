@@ -314,9 +314,9 @@ describe('resumable teaching narration', () => {
       expect(narration.speaker).toBe('coder');
 
       await act(async () => narration.stop());
-      const acknowledgeFirstRetry = narration.beginRetry?.();
+      const acknowledgeFirstRetry = narration.beginRetry('retry-once');
       await act(async () => narration.stop());
-      await act(async () => acknowledgeFirstRetry?.()); // An older retry cannot undo the newer stop.
+      await act(async () => acknowledgeFirstRetry(true)); // An older retry cannot undo the newer stop.
       await show('code-stage', { ...code });
       await tick();
       expect(audio.paused).toBe(true);
@@ -331,6 +331,101 @@ describe('resumable teaching narration', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([
+    'accepted',
+    'rejected',
+    'stopped again',
+    'stopped before first frame',
+    'next input',
+    'other retry',
+    'other retry after live speech',
+    'next stage',
+    'remounted',
+  ] as const)(
+    'synthesizes a first-seen finished reply only for its local teaching retry (%s)',
+    async (outcome) => {
+      vi.useFakeTimers();
+      let narration!: ReturnType<typeof useNarration>;
+      function Lesson({ stage, entries }: { stage: string; entries: LearningConversationEntry[] }) {
+        const value = useNarration(entries, stage, { resumableNarration: true });
+        useEffect(() => {
+          narration = value;
+        });
+        return null;
+      }
+      const show = (stage: string, entries: LearningConversationEntry[]) =>
+        act(async () => root.render(createElement(Lesson, { stage, entries })));
+      const finished: LearningConversationEntry = {
+        id: 'pbl-role-mentor:turn-16',
+        speaker: 'mentor',
+        inputId: 7,
+        status: 'succeeded',
+        retryCommandId: 'request-one',
+        parts: [{ id: 'summary', kind: 'text', text: 'Use the new outline.' }],
+      };
+      try {
+        await show('recap', []);
+        let acknowledge!: (accepted: boolean) => void;
+        await act(async () => {
+          acknowledge = narration.beginRetry('request-one');
+        });
+        if (outcome === 'other retry after live speech') {
+          await show('recap', [{ ...finished, status: 'running' }]);
+          await act(async () => vi.advanceTimersByTime(250));
+          await respond(0);
+          await show('recap', [
+            {
+              ...finished,
+              id: 'pbl-role-mentor:turn-25',
+              retryCommandId: 'request-two',
+              parts: [{ kind: 'text', id: 'other', text: 'Another retry already ended.' }],
+            },
+          ]);
+          await act(async () => FakeAudio.instances[0].end());
+          await act(async () => acknowledge(true));
+          await act(async () => vi.advanceTimersByTime(5000));
+          await act(async () => vi.advanceTimersByTime(350));
+          expect(requests.map(({ body }) => body.text)).toEqual(['Use the new outline.']);
+          return;
+        }
+        if (outcome === 'stopped before first frame') {
+          await act(async () => acknowledge(true));
+          await act(async () => narration.stop());
+          await show('recap', [{ ...finished, status: 'running' }]);
+          await act(async () => vi.advanceTimersByTime(350));
+        }
+        await show('recap', [finished]);
+        if (outcome === 'stopped again') await act(async () => narration.stop());
+        if (outcome === 'next input')
+          await show('recap', [
+            { id: 'pbl-role-mentor:user-19', inputId: 19, speaker: 'user', parts: [] },
+          ]);
+        if (outcome === 'other retry')
+          await show('recap', [
+            { ...finished, id: 'pbl-role-mentor:turn-25', retryCommandId: 'request-two' },
+          ]);
+        if (outcome === 'next stage') await show('review', []);
+        if (outcome === 'remounted') await act(async () => root.render(null));
+        await act(async () => acknowledge(outcome !== 'rejected'));
+        await show('recap', [finished]);
+        await act(async () => vi.advanceTimersByTime(350));
+        if (outcome === 'accepted') {
+          expect(requests.map(({ body }) => body.text)).toEqual(['Use the new outline.']);
+          await respond(0);
+          expect(FakeAudio.instances[0].play).toHaveBeenCalledOnce();
+          await act(async () => FakeAudio.instances[0].end());
+          await act(async () => vi.advanceTimersByTime(5000));
+          await show('recap', [{ ...finished }]);
+          await act(async () => vi.advanceTimersByTime(350));
+          expect(requests).toHaveLength(1);
+          expect(narration.playing).toBe(false);
+        } else expect(requests).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('holds one playhead through all chunks and retries a failed prefetch from the middle', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});

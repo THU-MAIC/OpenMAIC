@@ -1681,13 +1681,17 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(paused.state.collected.greeting?.openedStages ?? []).not.toContain(0);
       expect(paused.messages.filter((m) => m.role === 'user')).toHaveLength(2);
       await expect(study.send('next')).rejects.toThrow('not available');
-      const resume = (await study.send('begin', { resumeOpening: true })) as { sessionId: string };
+      const resumeId = randomUUID();
+      const resume = (await study.send('begin', { resumeOpening: true, id: resumeId })) as {
+        sessionId: string;
+      };
       expect((await view()).actions).not.toContain('next');
       const result = await runTurn(resume.sessionId, [
         textResponse('Here is the rest of the introduction.'),
       ]);
       expect(result.session.status, result.session.error).toBe('succeeded');
       const ready = await view();
+      expect(ready.conversation?.at(-1)?.retryCommandId).toBe(resumeId);
       expect(ready.actions).toContain('next');
       expect(ready.state.collected.greeting?.decisions).toEqual(
         paused.state.collected.greeting?.decisions,
@@ -1740,7 +1744,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         [queued.sessionId],
       );
       expect((await view()).canResumeOpening).toBe(true);
-      await study.send('begin', { resumeOpening: true });
+      const resumeId = randomUUID();
+      await study.send('begin', { id: resumeId, resumeOpening: true });
       const retried = (await view()).activeTeachingTurn!;
       expect(retried.inputSeq).toBeGreaterThan(stale.expectedTurn!.inputSeq);
       await commandStudy(principal, study.id, stale);
@@ -1749,6 +1754,21 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         textResponse('Choose your greeting format.'),
       ]);
       expect(delivered.session.status, delivered.session.error).toBe('succeeded');
+      const { readConversationHistory } = await import('@/lib/server/pbl-v3/conversation-history');
+      const { projectConversation } = await import('@/lib/server/pbl-v3/conversation');
+      const limited = await readConversationHistory(
+        pool,
+        queued.sessionId,
+        await agents.lastEventSeq(queued.sessionId),
+        1,
+      );
+      const reply = projectConversation(limited, 'discussion', false).at(-1);
+      expect(reply).toMatchObject({
+        retryCommandId: resumeId,
+        status: 'succeeded',
+        parts: [expect.objectContaining({ text: 'Choose your greeting format.' })],
+      });
+      expect((await view()).conversation?.at(-1)?.id).toBe(`${queued.sessionId}:${reply!.id}`);
       await study.send('decide', {
         decisionId: 'format',
         chosen: (await view()).decisions[0]!.options[0]!.id,
@@ -2215,6 +2235,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         textResponse('I saved a change. Run the tests to check it.'),
       ]);
       expect(firstRepair.session.status, firstRepair.session.error).toBe('succeeded');
+      expect((await view()).conversation?.at(-1)?.retryCommandId).toBe(redispatch.id);
       expect((await view()).evaluation).toBeNull();
       expect((await view()).testedVersion).toBe('changed');
       // Restore the exact tested bytes after the successful repair. A failure of a later
@@ -8299,15 +8320,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const messages = await agents.listUserMessages(queued.sessionId);
     const binding = await store.binding(queued.sessionId);
     const state = (await store.get(study.id, principal.ownerId)).state;
-    await study.send('retry');
+    const retryId = randomUUID();
+    await study.send('retry', { id: retryId });
     expect(await agents.listUserMessages(queued.sessionId)).toEqual(messages);
     expect((await store.binding(queued.sessionId))?.feedback_seq).toBe(binding?.feedback_seq);
     expect((await store.get(study.id, principal.ownerId)).state).toEqual(state);
-    expect(
-      (await agents.readEventsAfter(queued.sessionId, 0, 1000)).filter(
-        (event) => event.type === 'pbl_turn_retried',
-      ),
-    ).toHaveLength(1);
+    const retries = (await agents.readEventsAfter(queued.sessionId, 0, 1000)).filter(
+      (event) => event.type === 'pbl_turn_retried',
+    );
+    expect(retries).toMatchObject([{ data: { pblRetryCommandId: retryId } }]);
     const retried = await agents.claimNextSession('failure-worker', process.pid, {
       sessionId: queued.sessionId,
       leaseTtlMs: 10000,

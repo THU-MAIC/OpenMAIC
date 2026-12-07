@@ -2,6 +2,7 @@ import 'server-only';
 import type { Queryable } from '@openmaic/storage/agent-session/pg';
 import type { PersistedAgentSessionEvent } from '@openmaic/storage';
 import type { LearningView } from '@/lib/pbl/v3/types';
+import { SESSION_INTERRUPT_REASONS, SESSION_RESUME_REASONS } from '@/lib/agent-runtime/lifecycle';
 
 export const CONVERSATION_BYTES = 512 * 1024;
 
@@ -82,13 +83,34 @@ const historyWindow = (live = false) => `WITH boundary AS (
     AND (f.type NOT IN ('message_start','message_update','message_end')
       OR f.seq IN (SELECT seq FROM snapshots))
   ORDER BY f.seq DESC LIMIT $3
-), sized AS (
+)${
+  live
+    ? `, retry_anchor AS (
+  -- Both a fresh host input and a requeue of the same input can carry the command receipt.
+  -- A subsequent ordinary input, or a legacy retry without a receipt, ends its scope.
+  SELECT latest.seq FROM (SELECT max(seq) AS seq FROM raw
+    WHERE type IN ('user_message','pbl_turn_retried')) latest
+  JOIN agent_session_events e ON e.session_id=$1 AND e.seq=latest.seq
+  WHERE $6::boolean AND jsonb_typeof(e.data->'pblRetryCommandId')='string' AND e.data->>'pblRetryCommandId'<>''
+), retry_frames AS (
+  -- The preceding worker boundary, the reply's actual start, and its possible end.
+  -- A clean step handoff continues the same reply and cannot evict its start.
+  SELECT r.seq FROM retry_anchor a JOIN raw r ON r.seq>a.seq
+  JOIN agent_session_events e ON e.session_id=$1 AND e.seq=r.seq
+  WHERE r.type IN ('session_start','session_resumed','session_interrupted','session_end')
+    AND (r.type<>'session_resumed' OR e.data->>'reason' IS DISTINCT FROM '${SESSION_RESUME_REASONS.cleanHandoff}')
+    AND (r.type<>'session_interrupted' OR e.data->>'reason' IS DISTINCT FROM '${SESSION_INTERRUPT_REASONS.cleanHandoff}')
+  ORDER BY r.seq DESC LIMIT 3
+)`
+    : ''
+}, sized AS (
   SELECT r.*,e.ts,e.data,octet_length(e.data::text) AS bytes,
     (e.data->'message'->>'role'='assistant' AND ${visibleContent('e')}) AS assistant
   FROM ${
     live
       ? `(SELECT * FROM recent UNION SELECT * FROM framed
     WHERE seq=(SELECT max(seq) FROM framed WHERE type='user_message')
+    OR seq IN (SELECT seq FROM retry_anchor UNION ALL SELECT seq FROM retry_frames)
     OR ($6::boolean AND seq=(SELECT e.seq FROM agent_session_events e
       WHERE e.session_id=$1 AND e.seq<=$2
         AND e.type IN ('message_start','message_update','message_end')
@@ -128,7 +150,10 @@ export async function readConversationHistory(
        (CASE WHEN current_reply OR (bytes<=$4 AND total<=$4) THEN data ELSE jsonb_build_object(
          'pblContentOmitted',true,'toolName',left(data->>'toolName',100),
          'toolCallId',left(data->>'toolCallId',200),'isError',data->'isError',
-         'status',data->'status','pblOpening',data->'pblOpening','pblRepairEvaluationId',data->'pblRepairEvaluationId') END)
+         'status',data->'status','pblOpening',data->'pblOpening','pblRepairEvaluationId',data->'pblRepairEvaluationId',
+         'pblRetryCommandId',data->'pblRetryCommandId','previousStatus',data->'previousStatus',
+         'reason',CASE WHEN type='session_interrupted' AND data->>'reason'='${SESSION_INTERRUPT_REASONS.cleanHandoff}'
+           THEN data->'reason' END) END)
        || jsonb_build_object('pblMessageId',CASE WHEN assistant THEN message_id ELSE NULL END,
          'pblInputId',input_id,
          'pblHistoryBefore',seq=(SELECT min(seq) FROM sized)

@@ -137,7 +137,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | undefined;
 let container: HTMLDivElement;
 let sequence = 0;
-let commands: { type: string; evaluationId?: string }[];
+let commands: { id: string; type: string; evaluationId?: string }[];
 function study(extra: Partial<LearningView> = {}) {
   return {
     id: `exit-${sequence++}`,
@@ -174,6 +174,7 @@ async function mount(
   refuse?: string,
   hold?: Promise<void>,
   commandType = 'next',
+  commandResult?: { alreadyStarted: true },
 ) {
   commands = [];
   const response = (value: unknown, status = 200) =>
@@ -191,7 +192,10 @@ async function mount(
           { error: { code: 'SANDBOX_CONFLICT', reason: refuse, message: 'Refused.' } },
           409,
         );
-      return response({ view });
+      return response({
+        view,
+        result: body.command.type === commandType ? commandResult : undefined,
+      });
     }),
   );
   container = document.createElement('div');
@@ -1606,9 +1610,69 @@ it.each(['retried input', 'next input', 'next stage'] as const)(
   },
 );
 
-it.each([false, true])(
-  'voices only the continued opening after its stopped input is requeued (already finished: %s)',
-  async (finished) => {
+it.each(['before', 'after'] as const)(
+  'voices a short retry of an empty failure completed %s the HTTP receipt',
+  async (order) => {
+    mocks.renderCompanion = true;
+    mocks.useRealNarration = true;
+    // A system opening has no visible learner message, and a failure before text has no reply.
+    const view = fourStageStudy(1, {
+      explainBoard: { whiteboard: null, lastSeq: null },
+      role: 'planner',
+      roleRun: { status: 'failed', failure: null, canRetry: true },
+      conversation: [],
+    });
+    let accept!: () => void;
+    await mount(view, undefined, new Promise<void>((resolve) => (accept = resolve)), 'retry');
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-recovery"]')!.click(),
+    );
+    const acceptedId = commands.at(-1)!.id;
+    vi.useFakeTimers();
+    try {
+      const completed: LearningView = {
+        ...view,
+        revision: 2,
+        roleRun: { status: 'succeeded', failure: null, canRetry: false },
+        conversation: [
+          {
+            id: 'pbl-role-planning:turn-29',
+            speaker: 'planner',
+            inputId: 8,
+            currentStage: true,
+            status: 'succeeded',
+            retryCommandId: acceptedId,
+            parts: [{ kind: 'text', id: 'new', text: 'Use the new outline.' }],
+          },
+        ],
+      };
+      if (order === 'after') await act(async () => accept());
+      await publish(completed);
+      if (order === 'before') {
+        await act(async () => vi.advanceTimersByTime(250));
+        expect(mocks.speak).not.toHaveBeenCalled();
+        await act(async () => accept());
+      }
+      await act(async () => vi.advanceTimersByTime(250));
+      await publish({ ...completed, revision: 3 });
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Use the new outline.']);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+const openingRetrySnapshots = [
+  'running',
+  'running then done',
+  'finished before ACK',
+  'finished after ACK',
+  'already started',
+] as const;
+it.each(openingRetrySnapshots)(
+  'respects the result of continuing a stopped opening (%s)',
+  async (arrival) => {
     mocks.renderCompanion = true;
     mocks.useRealNarration = true;
     const view = fourStageStudy(1, {
@@ -1630,7 +1694,13 @@ it.each([false, true])(
       ],
     });
     let accept!: () => void;
-    await mount(view, undefined, new Promise<void>((resolve) => (accept = resolve)), 'begin');
+    await mount(
+      view,
+      undefined,
+      new Promise<void>((resolve) => (accept = resolve)),
+      'begin',
+      arrival === 'already started' ? { alreadyStarted: true } : undefined,
+    );
     await act(async () => container.querySelector<HTMLButtonElement>('[data-stop]')!.click());
     await publish({
       ...view,
@@ -1650,19 +1720,32 @@ it.each([false, true])(
       const continued = {
         ...view.conversation![0],
         id: 'continued',
+        retryCommandId: commands.at(-1)!.id,
         parts: [{ id: 'after', kind: 'text' as const, text: 'Continue here.' }],
       };
-      await publish({ ...view, revision: 3, conversation: [continued] });
-      await act(async () => vi.advanceTimersByTime(250));
-      expect(mocks.speak).not.toHaveBeenCalled();
-      if (finished)
+      const completed = { ...continued, status: 'succeeded' as const };
+      if (arrival === 'already started') {
+        // The host did not enqueue this command. Its receipt cannot release a different reply.
         await publish({
           ...view,
-          revision: 4,
-          busy: false,
-          conversation: [{ ...continued, status: 'succeeded' }],
+          revision: 3,
+          conversation: [{ ...continued, retryCommandId: undefined }],
         });
-      await act(async () => accept());
+        await act(async () => accept());
+        await act(async () => vi.advanceTimersByTime(250));
+        expect(mocks.speak).not.toHaveBeenCalled();
+        return;
+      }
+      if (arrival === 'finished after ACK') await act(async () => accept());
+      if (arrival === 'running' || arrival === 'running then done')
+        await publish({ ...view, revision: 3, conversation: [continued] });
+      if (arrival !== 'running')
+        await publish({ ...view, revision: 4, busy: false, conversation: [completed] });
+      if (arrival !== 'finished after ACK') {
+        await act(async () => vi.advanceTimersByTime(250));
+        expect(mocks.speak).not.toHaveBeenCalled();
+        await act(async () => accept());
+      }
       await act(async () => vi.advanceTimersByTime(250));
       expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Continue here.']);
       expect(mocks.narrationPlaying).toBe(true);

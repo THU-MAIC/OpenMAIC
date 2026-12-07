@@ -182,6 +182,7 @@ export function projectConversation(
   let attempt: number | undefined;
   let messageId: number | undefined;
   let inputId: number | undefined;
+  let retryCommandId: string | undefined;
   const blocks = new Map<number, Extract<Part, { kind: 'text' | 'thinking' }>>();
   const tools = new Map<string, ToolPart>();
   const questions = reviewQuestions(events);
@@ -210,6 +211,7 @@ export function projectConversation(
         id: `turn-${event.id}`,
         at: event.ts,
         inputId,
+        ...(retryCommandId && { retryCommandId }),
         speaker: role,
         status: 'running',
         parts: [],
@@ -248,7 +250,6 @@ export function projectConversation(
       data.pblInputId > 0
     )
       inputId = data.pblInputId;
-    if (data.pblContentOmitted) getAssistant(event).omitted = true;
     if (
       event.type === 'pbl_quiz_passed' &&
       typeof data.text === 'string' &&
@@ -262,6 +263,7 @@ export function projectConversation(
       assistant = undefined;
       attempt = undefined;
       inputId = undefined;
+      retryCommandId = undefined;
       entries.push({
         id: `stage-${event.id}`,
         at: event.ts,
@@ -271,8 +273,23 @@ export function projectConversation(
       });
       continue;
     }
+    if (event.type === 'pbl_turn_retried') {
+      retryCommandId =
+        typeof data.pblRetryCommandId === 'string' ? data.pblRetryCommandId : undefined;
+      if (!retryCommandId) continue;
+      // Requeue can reset the worker's attempt counter. The durable control event
+      // separates the replies even if the prior worker left no session_end frame.
+      settle(event.ts);
+      if (assistant?.status === 'running')
+        assistant.status = data.previousStatus === 'cancelled' ? 'cancelled' : 'failed';
+      assistant = undefined;
+      attempt = undefined;
+      continue;
+    }
     if (event.type === 'user_message') {
       inputId = event.id;
+      retryCommandId =
+        typeof data.pblRetryCommandId === 'string' ? data.pblRetryCommandId : undefined;
       settle(event.ts);
       if (assistant?.status === 'running') assistant.status = 'succeeded';
       assistant = undefined;
@@ -286,7 +303,8 @@ export function projectConversation(
           speaker: 'user',
           parts: [{ kind: 'text', id: `${event.id}`, text: data.text }],
         });
-      getAssistant(event);
+      const reply = getAssistant(event);
+      if (data.pblContentOmitted) reply.omitted = true;
       continue;
     }
     // Control-plane messages have attempt 0 (or the previous generation for
@@ -299,6 +317,7 @@ export function projectConversation(
       assistant = undefined;
     }
     attempt = event.attempt;
+    if (data.pblContentOmitted) getAssistant(event).omitted = true;
     if (event.type === LEARNER_HANDOFF_EVENT) {
       appendQuestion(event);
       continue;

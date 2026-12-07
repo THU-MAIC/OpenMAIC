@@ -48,8 +48,8 @@ const wait = (ms: number, signal: AbortSignal) =>
  * does: text is revealed character by character and read aloud, the playhead holds until
  * the voice has finished it, and only then are the calls that follow made, one at a time.
  * The bubble, the tool line under it, the whiteboard and the pointer all follow that one
- * playhead. Only a reply seen while it was being produced is told; history rests on its
- * last word.
+ * playhead. History rests on its last word. A reply seen live, or one attributed by the
+ * host to a retry accepted in this mounted lesson, can start playback.
  */
 export function useNarration(
   conversation: LearningConversationEntry[],
@@ -120,15 +120,39 @@ export function useNarration(
     reading: { id: string; since: number; ms: number } | null;
   } | null>(null);
   // A reply the learner stopped is not taken up again while it is still being produced.
-  const [interruption, setInterruption] = useState<{ turn: string; resumeAttempt?: string } | null>(
-    null,
-  );
-  const pendingRetry = useRef<{ previous?: string; observed?: string } | null>(null);
+  const [interruption, setInterruption] = useState<{ turn?: string; commandId?: string }>();
+  const [retry, setRetry] = useState<{
+    commandId: string;
+    stageKey: string;
+    previous?: string;
+    input?: string;
+    accepted: boolean;
+  } | null>(null);
   const last = conversation.findLast((item) => !item.boundary);
   const latestReply = last?.speaker !== 'user' ? last : undefined;
   const input = latestReply && narrationTurn(latestReply);
-  const turn = input && `${stageKey}:${input}`;
-  const stoppedHere = !!turn && turn === interruption?.turn && !interruption.resumeAttempt;
+  const inputTurn = input && `${stageKey}:${input}`;
+  // Worker takeovers share a playhead. A separate learner retry owns its own reply.
+  const retryCommandId = latestReply?.retryCommandId;
+  const turn = retryCommandId && inputTurn ? `${inputTurn}:retry:${retryCommandId}` : inputTurn;
+  const stoppedHere =
+    (!!inputTurn && inputTurn === interruption?.turn) ||
+    (!!latestReply?.retryCommandId && latestReply.retryCommandId === interruption?.commandId);
+  const currentInput = last && narrationTurn(last);
+  // An empty queued placeholder can precede the worker's first attributed entry.
+  // A different real input/command retires this local request even if old history returns.
+  const superseded =
+    !!retry &&
+    (retry.stageKey !== stageKey ||
+      (!!last &&
+        last.id !== retry.previous &&
+        (last.retryCommandId
+          ? last.retryCommandId !== retry.commandId
+          : currentInput !== retry.input &&
+            !(last.status === 'running' && !last.parts.length && last.speaker !== 'user'))));
+  useLayoutEffect(() => {
+    if (superseded) setRetry(null);
+  }, [superseded]);
   const previous = run.current;
   let entry = latestReply;
   // A worker can finish its replacement attempt before the learner has even heard
@@ -141,24 +165,33 @@ export function useNarration(
         conversation
           .slice(index + 1)
           .find(
-            (item) => item.speaker !== 'user' && !item.boundary && narrationTurn(item) === input,
+            (item) =>
+              item.speaker !== 'user' &&
+              !item.boundary &&
+              narrationTurn(item) === input &&
+              item.retryCommandId === retryCommandId,
           ) ?? latestReply;
   }
   const complete = !!entry && (entry.status !== 'running' || entry.id !== latestReply?.id);
   const failed = latestReply?.status === 'failed' || latestReply?.status === 'cancelled';
   const resumedAttempt =
-    !!turn && turn === interruption?.turn && !!entry && entry.id === interruption.resumeAttempt;
-  useLayoutEffect(() => {
-    const retry = pendingRetry.current;
-    if (!stoppedHere) pendingRetry.current = null;
-    else if (retry && latestReply?.status === 'running' && latestReply.id !== retry.previous)
-      retry.observed = latestReply.id;
-  }, [stoppedHere, latestReply]);
+    !!retry?.accepted &&
+    !superseded &&
+    !!entry &&
+    entry === latestReply &&
+    entry.id !== retry.previous &&
+    (entry.status === 'running' || entry.status === 'succeeded') &&
+    (entry.retryCommandId === retry.commandId ||
+      // Older servers did not attribute replies. Only release their currently running replacement.
+      (stoppedHere &&
+        !entry.retryCommandId &&
+        currentInput === retry.input &&
+        entry.status === 'running'));
   const live =
     turn &&
-    !stoppedHere &&
+    (!stoppedHere || resumedAttempt) &&
     !failed &&
-    (resumedAttempt ||
+    ((resumedAttempt && previous?.id !== entry?.id) ||
       entry?.status === 'running' ||
       (entry && previous?.turn === turn && previous.id !== entry.id))
       ? entry?.id
@@ -242,8 +275,12 @@ export function useNarration(
 
   useEffect(() => {
     if (run.current && (run.current.turn !== turn || failed)) stopRef.current();
+    if (resumedAttempt) {
+      // The stream may have started this very attempt before the acknowledgement arrived.
+      setRetry(null);
+      if (stoppedHere) setInterruption(undefined);
+    }
     if (!turn || !entry || (!lateHandoff && (!live || run.current?.id === live))) return;
-    if (resumedAttempt) setInterruption(null);
     const lastRun = run.current;
     const resumed = lateHandoff ? lastRun : null;
     const priorSpeech =
@@ -375,7 +412,7 @@ export function useNarration(
     };
     buffer.start();
     setStage({ id, head: lateHandoff ?? null, text: '', paused: false });
-  }, [live, lateHandoff, turn, failed, entry, speaker, resumedAttempt]);
+  }, [live, lateHandoff, turn, failed, entry, speaker, resumedAttempt, stoppedHere]);
 
   // The stream fills the buffer: new steps are queued, growing text is appended in place.
   useEffect(() => {
@@ -424,7 +461,6 @@ export function useNarration(
   }, [steps, complete, entry, speaker, live, lateHandoff]);
   useLayoutEffect(
     () => () => {
-      pendingRetry.current = null;
       const previous = run.current;
       run.current = null;
       previous?.buffer.shutdown();
@@ -591,25 +627,29 @@ export function useNarration(
     togglePause,
     /** Ends the telling of this reply where it is; what is left of it is not told later. */
     stop: () => {
-      pendingRetry.current = null;
-      if (turn) setInterruption({ turn });
+      if (!telling && !stoppedHere && !retry) return;
+      setRetry(null);
+      // An accepted retry can still be awaiting its first entry when the learner presses Stop.
+      setInterruption({ turn: inputTurn, commandId: retry?.commandId ?? retryCommandId });
       stop();
     },
-    // An accepted learner retry can release only the stop that preceded its request.
-    // A slow acknowledgement cannot restart active audio or undo a second interruption.
-    beginRetry: stoppedHere
-      ? () => {
-          const retry: NonNullable<typeof pendingRetry.current> = { previous: latestReply?.id };
-          pendingRetry.current = retry;
-          return () => {
-            if (pendingRetry.current !== retry) return;
-            pendingRetry.current = null;
-            // A short replacement may already have finished while its HTTP receipt was in flight.
-            // Only an attempt witnessed live after this request is eligible to be told at rest.
-            setInterruption(retry.observed ? { turn, resumeAttempt: retry.observed } : null);
-          };
-        }
-      : undefined,
+    // The host attributes a response to the learner's command. Only the tab that issued it
+    // may catch up if the first snapshot already shows it completed.
+    // The callback expires on Stop, scope change, rejection, a newer retry, or unmount.
+    beginRetry: (commandId: string) => {
+      const request = {
+        commandId,
+        stageKey,
+        previous: last?.id,
+        input: currentInput,
+        accepted: false,
+      };
+      setRetry(request);
+      return (accepted: boolean) =>
+        setRetry((current) =>
+          current !== request ? current : accepted ? { ...request, accepted } : null,
+        );
+    },
     speaker,
     /**
      * The piece of text in the bubble, as far as the playhead has revealed it; none while the

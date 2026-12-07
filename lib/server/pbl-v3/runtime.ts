@@ -533,6 +533,7 @@ export async function queueRole(
         ...(hostTurn === true
           ? { pblOpening: true }
           : { pblRepairEvaluationId: hostTurn.repairEvaluationId }),
+        ...(commandId ? { pblRetryCommandId: commandId } : {}),
         ...(uiLocale ? { pblUiLocale: uiLocale } : {}),
       },
     });
@@ -1036,7 +1037,7 @@ export async function commandStudy(
           {
             repairEvaluationId: command.evaluationId!,
           },
-          undefined,
+          redispatchRepair ? command.id : undefined,
           command.uiLocale,
         );
         result = { sessionId };
@@ -1102,7 +1103,11 @@ export async function commandStudy(
           await sessionStore.appendControlEvent(binding.session_id, {
             ts: Date.now(),
             type: 'pbl_turn_retried',
-            data: { pblUiLocale: command.uiLocale },
+            data: {
+              pblRetryCommandId: command.id,
+              previousStatus: meta.status,
+              pblUiLocale: command.uiLocale,
+            },
           });
           // Reuse the actual student turn: retrying is not new feedback or approval.
           result = { sessionId: binding.session_id };
@@ -1117,7 +1122,7 @@ export async function commandStudy(
                 ? 'System stage entry: the learner has just entered this step. Open it as the step guidance describes. This is a host event, not a learner message.'
                 : command.text!,
             command.type === 'begin',
-            command.id,
+            command.type === 'chat' || command.resumeOpening ? command.id : undefined,
             command.uiLocale,
           );
           result = { sessionId };

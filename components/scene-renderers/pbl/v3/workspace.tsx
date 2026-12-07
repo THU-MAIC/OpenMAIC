@@ -106,7 +106,7 @@ interface WorkspaceProps {
 }
 
 const PREVIEW_LAUNCH_WAIT_MS = 90_000;
-type CommandResponse = { view: LearningView; result?: { stale?: boolean } };
+type CommandResponse = { view: LearningView; result?: { stale?: boolean; alreadyStarted?: true } };
 
 /** Opening delivery can advance the revision while a learner is submitting a first-stage decision. */
 function canRetryOpeningDecision(
@@ -453,9 +453,9 @@ function PBLV3WorkspaceContent({
           chosen: String(request.payload.chosen),
         });
       if (type === 'chat' && !repeat) setSent((n) => n + 1);
-      const acknowledgeRetry =
+      const settleNarrationRetry =
         request.type === 'retry' || (request.type === 'begin' && request.payload.resumeOpening)
-          ? narrationCommand.current?.beginRetry?.()
+          ? narrationCommand.current?.beginRetry?.(request.id)
           : undefined;
       if (request.type === 'chat' || request.type === 'cancel') narrationCommand.current?.stop?.();
       if (request.type === 'chat') beginMessage(view, request.id, String(request.payload.text));
@@ -516,12 +516,13 @@ function PBLV3WorkspaceContent({
         )
           storageError();
         updateView(result.view, baseline);
-        acknowledgeRetry?.();
+        settleNarrationRetry?.(!result.result?.alreadyStarted);
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
         return true;
       } catch (e) {
+        settleNarrationRetry?.(false);
         if (openingAttempt?.signal.aborted) return false;
         if (
           e instanceof SandboxRequestError &&

@@ -589,6 +589,89 @@ describe('student conversation projection', () => {
     const retrying = projectConversation(history, 'discussion', true, 'queued');
     expect(retrying.at(-1)).toMatchObject({ status: 'running', parts: [] });
   });
+  it('binds each explicit retry to its own reply even when successive workers reuse an attempt number', () => {
+    const events = [
+      event(1, 'user_message', { text: 'Start', pblOpening: true }),
+      event(2, 'session_start', {}),
+      // The first worker failed before emitting a terminal frame or learner-visible text.
+      event(3, 'pbl_turn_retried', { pblRetryCommandId: 'first', previousStatus: 'failed' }, 0),
+      event(4, 'session_start', {}),
+      event(5, 'message_end', message('Partial reply.')),
+      event(6, 'pbl_turn_retried', { pblRetryCommandId: 'second', previousStatus: 'cancelled' }, 0),
+      event(7, 'session_resumed', {}),
+      event(8, 'message_end', message('Finished reply.')),
+      event(9, 'session_end', { status: 'succeeded' }),
+      event(10, 'user_message', { text: 'Another question', pblCommandId: 'send' }),
+      event(11, 'message_end', message('New answer.')),
+    ];
+    const replies = projectConversation(events, 'discussion', false);
+    expect(replies.map((entry) => [entry.id, entry.inputId, entry.retryCommandId])).toEqual([
+      ['turn-4', 1, 'first'],
+      ['turn-7', 1, 'second'],
+      ['user-10', 10, undefined],
+      ['turn-10', 10, undefined],
+    ]);
+    expect(replies[0]).toMatchObject({ status: 'cancelled', parts: [{ text: 'Partial reply.' }] });
+    expect(replies[1]).toMatchObject({ status: 'succeeded', parts: [{ text: 'Finished reply.' }] });
+  });
+  it('preserves the real worker reply across a bounded retry window and clean handoffs', () => {
+    const input = event(1, 'user_message', { pblOpening: true });
+    const retry = event(
+      3,
+      'pbl_turn_retried',
+      { pblRetryCommandId: 'resume', previousStatus: 'cancelled' },
+      0,
+    );
+    const priorStart = event(4, 'session_start', {});
+    const priorMessage = event(5, 'message_end', message('Before interruption.'));
+    const interrupted = event(6, 'session_interrupted', { reason: 'runner shutdown' });
+    const start = event(7, 'session_resumed', { reason: 'crash' });
+    const text = event(8, 'message_end', message('Continue the explanation.'));
+    const end = event(11, 'session_end', { status: 'succeeded' });
+    // A worker which releases its lease during shutdown can resume at the same attempt number.
+    const full = projectConversation(
+      [
+        input,
+        retry,
+        priorStart,
+        priorMessage,
+        interrupted,
+        start,
+        text,
+        event(9, 'session_interrupted', { reason: 'clean handoff' }),
+        event(10, 'session_resumed', { reason: 'clean_handoff' }),
+        end,
+      ],
+      'planner',
+      false,
+    );
+    const limited = projectConversation(
+      [input, retry, interrupted, start, text, end],
+      'planner',
+      false,
+    );
+    expect(full.at(-1)).toMatchObject({ id: 'turn-7', retryCommandId: 'resume' });
+    expect(limited.at(-1)).toEqual(full.at(-1));
+    expect(full.find((entry) => entry.id === 'turn-4')).toMatchObject({ status: 'interrupted' });
+  });
+
+  it('attaches a byte-omitted worker start only after selecting its attempt', () => {
+    const rows = [
+      event(1, 'user_message', { pblOpening: true }),
+      event(2, 'pbl_turn_retried', { pblRetryCommandId: 'retry', previousStatus: 'failed' }, 0),
+      event(3, 'session_start', {}),
+      event(4, 'session_end', { status: 'failed' }),
+      event(5, 'session_resumed', { pblContentOmitted: true }, 2),
+      event(6, 'message_end', message('Recovered.'), 2),
+    ];
+    const output = projectConversation(rows, 'planner', false);
+    expect(output.filter((entry) => entry.id === 'turn-5')).toHaveLength(1);
+    expect(output.at(-1)).toMatchObject({
+      id: 'turn-5',
+      omitted: true,
+      parts: [{ text: 'Recovered.' }],
+    });
+  });
   it('exposes the next-action receipt only after a successful completion call', () => {
     const result = {
       content: [

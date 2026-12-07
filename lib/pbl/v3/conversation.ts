@@ -65,6 +65,8 @@ export interface LearningConversationEntry {
   quizClosingId?: string;
   /** Learner send command, used to reconcile its local acknowledgement with HTTP/SSE. */
   commandId?: string;
+  /** Explicit teaching retry that produced this reply. Playback requires a matching local request. */
+  retryCommandId?: string;
   /** This turn belongs to the active role and step in the live study view. */
   currentStage?: true;
   status?: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';

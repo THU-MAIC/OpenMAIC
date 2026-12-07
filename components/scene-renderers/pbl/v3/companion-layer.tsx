@@ -38,8 +38,8 @@ import { Narrated, type useNarration } from './use-narration';
 
 export interface NarrationCommands {
   stop?: () => void;
-  /** Returns the acknowledgement for the learner interruption present when the request starts. */
-  beginRetry?: () => () => void;
+  /** Capture the local command before sending it and settle it with the HTTP outcome. */
+  beginRetry?: (commandId: string) => (accepted: boolean) => void;
 }
 
 /** Keep learner interruptions on the same playhead in every panel layout. */
@@ -282,7 +282,7 @@ export function CompanionLayer({
       roleVoices={view.roleVoices}
       files={view.files}
       conversation={conversation}
-      stageKey={stageKey}
+      stageKey={`${stageKey}:${view.role ?? ''}`}
       onBoard={onBoard}
       onPoint={onPoint}
       onTold={onTold}
@@ -295,11 +295,7 @@ export function CompanionLayer({
           {narrationCommand && (
             <NarrationInterruption
               controlRef={narrationCommand}
-              stop={
-                fourStage && (narration.playing || narration.beginRetry)
-                  ? narration.stop
-                  : undefined
-              }
+              stop={fourStage ? narration.stop : undefined}
               beginRetry={narration.beginRetry}
             />
           )}
