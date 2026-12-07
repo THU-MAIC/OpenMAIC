@@ -375,18 +375,24 @@ export function useWorkbenchStream(sessionId: string | null): void {
       if (!isCurrent()) return;
       // The stream woke while the read was out: its frames own the status now.
       if (lastActivityAt !== readActivityAt) return;
+      // Hoist the wire values first: narrowing `meta?.status` inline
+      // collapses `meta` to `never` in the ternary's true branch (tsc
+      // narrows the parent through the optional chain), so the same
+      // comparisons run against plain locals instead.
+      const rawStatus: unknown = meta?.status;
+      const rawError: unknown = meta?.error;
       const status =
-        meta?.status === 'queued' ||
-        meta?.status === 'running' ||
-        meta?.status === 'succeeded' ||
-        meta?.status === 'failed' ||
-        meta?.status === 'cancelled'
-          ? meta.status
+        rawStatus === 'queued' ||
+        rawStatus === 'running' ||
+        rawStatus === 'succeeded' ||
+        rawStatus === 'failed' ||
+        rawStatus === 'cancelled'
+          ? rawStatus
           : undefined;
       if (!status) return;
       reconcileSessionStatus({
         status,
-        ...(typeof meta?.error === 'string' && meta.error ? { error: meta.error } : {}),
+        ...(typeof rawError === 'string' && rawError ? { error: rawError } : {}),
       });
     };
     const silenceCheck = window.setInterval(() => {
@@ -417,7 +423,15 @@ export function useWorkbenchStream(sessionId: string | null): void {
       useCourseTimeline.getState().endAgentRun(Date.now());
       if (useWorkbenchStore.getState().sessionId === sessionId) setAttached(false);
     };
-  }, [sessionId, applyEvent, applyEvents, setAttached, finishReplayState, setError, reconcileSessionStatus]);
+  }, [
+    sessionId,
+    applyEvent,
+    applyEvents,
+    setAttached,
+    finishReplayState,
+    setError,
+    reconcileSessionStatus,
+  ]);
 }
 
 /**
@@ -1033,4 +1047,3 @@ export function useStageFreshnessSync(
     };
   }, [stageId]);
 }
-
