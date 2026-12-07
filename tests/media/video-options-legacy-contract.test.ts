@@ -79,7 +79,19 @@ const ADDED_RESOLUTIONS: Array<[LegacyProviderId, string, string]> = [
   ['openrouter-video', '2k', '480p'],
 ];
 
+// Six aspect ratios joined the values for Grok and HappyHorse; until each is
+// migrated, the legacy providers replace them like any other value outside
+// their lists.
+const ADDED_RATIOS = ['3:2', '2:3', '5:2', '4:5', '5:4', '9:21'].flatMap((ratio) =>
+  PROVIDERS.map((provider) => [provider, ratio, '16:9'] as [LegacyProviderId, string, string]),
+);
+
 describe('legacy video option normalization', () => {
+  it.each(ADDED_RATIOS)('normalizes %s aspect ratio %s to %s', (provider, input, expected) => {
+    const options = { prompt: 'p', aspectRatio: input } as unknown as VideoGenerationOptions;
+    expect(normalizeVideoOptions(provider, options).aspectRatio).toBe(expected);
+  });
+
   it.each(ADDED_RESOLUTIONS)('normalizes %s resolution %s to %s', (provider, input, expected) => {
     const options = { prompt: 'p', resolution: input } as unknown as VideoGenerationOptions;
     expect(normalizeVideoOptions(provider, options).resolution).toBe(expected);

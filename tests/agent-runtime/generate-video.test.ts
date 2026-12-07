@@ -121,6 +121,11 @@ describe('generate_video tool', () => {
         Check(GenerateVideoParams, { stageId: 'stage-owner', prompt: 'motion', resolution }),
       ).toBe(false);
     }
+    for (const aspectRatio of ['3:2', '2:3', '5:2', '4:5', '5:4', '9:21']) {
+      expect(
+        Check(GenerateVideoParams, { stageId: 'stage-owner', prompt: 'motion', aspectRatio }),
+      ).toBe(false);
+    }
   });
 
   it('is absent from registration and the allowlist when no provider is configured', () => {
