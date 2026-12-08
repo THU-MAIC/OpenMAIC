@@ -163,7 +163,7 @@ function VisibleBoardWindow({
   return (
     <WhiteboardWindow
       testId="pbl-explain-board"
-      className="z-[30]"
+      className="pbl-explain-board z-[30]"
       // A 16:9 sheet under a 56px title bar, clear of the companion at the end edge.
       initial={({ width, height }) => {
         const w = Math.min(Math.max(width - 480, 520), 1000, width - 32);

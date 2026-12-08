@@ -8,6 +8,7 @@ import type { FileReference, FileChangeRange } from '@/lib/pbl/v3/file-reference
 import Editor, { loader } from '@monaco-editor/react';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { observeCodeLine } from './code-line-visibility';
 
 loader.config({ paths: { vs: '/code-editor/vs' } });
 
@@ -113,7 +114,11 @@ export function CodeEditor({
     const start = pointer.line;
     const end = Math.min(Math.max(pointer.end ?? start, start), model.getLineCount());
     const measure = () => {
-      const line = editor.getScrolledVisiblePosition({ lineNumber: start, column: 1 });
+      // Monaco maps a folded model line to its fold header's pixel position.
+      const position = { lineNumber: start, column: 1 };
+      if (!editor.getVisibleRanges().some((range) => range.containsPosition(position)))
+        return setSpot(null);
+      const line = editor.getScrolledVisiblePosition(position);
       if (!line) return setSpot(null);
       const layout = editor.getLayoutInfo();
       const top = editor.getTopForLineNumber(start) - editor.getScrollTop();
@@ -129,7 +134,11 @@ export function CodeEditor({
     };
     editor.revealLinesInCenterIfOutsideViewport(start, end);
     measure();
-    const subscriptions = [editor.onDidScrollChange(measure), editor.onDidLayoutChange(measure)];
+    const subscriptions = [
+      editor.onDidScrollChange(measure),
+      editor.onDidLayoutChange(measure),
+      editor.onDidChangeHiddenAreas(measure),
+    ];
     return () => {
       subscriptions.forEach((subscription) => subscription.dispose());
       setSpot(null);
@@ -137,23 +146,11 @@ export function CodeEditor({
   }, [pointer, mounted, value]);
   useEffect(() => {
     if (!lineAnchor || !pointer || !onPointerVisibility) return;
-    // Monaco reveals inside its own scroller. The stacked workbench and the
-    // browser viewport can still clip the line while the learner uses the preview.
-    let active = true;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries.at(-1);
-        if (active && entry)
-          onPointerVisibility(pointer, entry.isIntersecting && entry.intersectionRatio === 1);
-      },
-      { threshold: 1 },
-    );
-    observer.observe(lineAnchor);
-    return () => {
-      active = false;
-      observer.disconnect();
-      onPointerVisibility(pointer, false);
-    };
+    const editor = instance.current?.getDomNode();
+    if (editor)
+      return observeCodeLine(lineAnchor, editor, (visible) =>
+        onPointerVisibility(pointer, visible),
+      );
   }, [lineAnchor, pointer, onPointerVisibility]);
   const change = useRef({ readOnly, onChange });
   // Update before Monaco synchronizes controlled values in passive effects.
