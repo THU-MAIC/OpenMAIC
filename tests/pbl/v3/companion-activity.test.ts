@@ -17,7 +17,7 @@ const text = {
   streaming: true,
   text: 'Here',
 } as const;
-const thought = { ...text, kind: 'thinking', text: '' } as const;
+const thought = { ...text, kind: 'thinking' } as const;
 const tool = { kind: 'tool', id: 'call', action: 'read', status: 'running' } as const;
 const reply: LearningConversationEntry = {
   id: `${sessionId}:turn-10`,

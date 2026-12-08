@@ -643,7 +643,7 @@ it('keeps the same response policy across teaching, decisions, artifacts, assess
     expect(prompt.split(communicationRules)).toHaveLength(2);
     expect(prompt).toContain('before any real conversation, use communication.uiLocale');
     expect(prompt).toContain('An explicit preference persists');
-    expect(prompt).toContain('same response language for any learner-visible progress summary');
+    expect(prompt).toContain('response language for explanations you author in tool cards');
     expect(prompt).toContain('"responseLanguage":{"locale":"zh-CN","source":"explicit"}');
     // Interface labels follow the interface language, not the language of the reply.
     expect(prompt).toContain('"task":"Current task"');

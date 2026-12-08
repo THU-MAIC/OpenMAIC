@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "Nachdenken um {{time}} begonnen",
-      "next": "Nächste Aktivität: {{activity}}",
-      "reply": "Anschließend hat der Assistent geantwortet."
-    },
     "compactActivity": {
       "openingFailed": "Einführung noch nicht gestartet",
       "retryingSpeech": "Vorlesen wird erneut versucht",

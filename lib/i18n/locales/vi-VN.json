@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "Bắt đầu suy nghĩ lúc {{time}}",
-      "next": "Hoạt động tiếp theo: {{activity}}",
-      "reply": "Sau đó trợ lý đã trả lời."
-    },
     "compactActivity": {
       "openingFailed": "Phần giới thiệu chưa bắt đầu",
       "retryingSpeech": "Đang thử đọc lại",

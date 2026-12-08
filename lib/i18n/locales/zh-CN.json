@@ -3679,11 +3679,6 @@
       "planner": "阿策",
       "coder": "码仔"
     },
-    "thoughtActivity": {
-      "started": "{{time}} 开始思考",
-      "next": "随后：{{activity}}",
-      "reply": "随后给出了回复。"
-    },
     "compactActivity": {
       "openingFailed": "本环节开场未启动",
       "retryingSpeech": "正在重试朗读",

@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "{{time}}에 생각하기 시작함",
-      "next": "다음 활동: {{activity}}",
-      "reply": "이어서 어시스턴트가 답변했습니다."
-    },
     "compactActivity": {
       "openingFailed": "단계 소개가 아직 시작되지 않았습니다",
       "retryingSpeech": "읽기 다시 시도 중",

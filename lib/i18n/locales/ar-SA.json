@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "بدأ التفكير في {{time}}",
-      "next": "النشاط التالي: {{activity}}",
-      "reply": "ثم أجاب المساعد."
-    },
     "compactActivity": {
       "openingFailed": "لم تبدأ مقدمة المرحلة بعد",
       "retryingSpeech": "جارٍ إعادة محاولة القراءة",

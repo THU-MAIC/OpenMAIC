@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "Início da reflexão às {{time}}",
-      "next": "Atividade seguinte: {{activity}}",
-      "reply": "Em seguida, o assistente respondeu."
-    },
     "compactActivity": {
       "openingFailed": "A introdução ainda não começou",
       "retryingSpeech": "Tentando narrar novamente",

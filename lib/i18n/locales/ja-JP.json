@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "{{time}} に思考を開始",
-      "next": "次の操作：{{activity}}",
-      "reply": "続いてアシスタントが返信しました。"
-    },
     "compactActivity": {
       "openingFailed": "この段階の導入はまだ始まっていません",
       "retryingSpeech": "読み上げを再試行中",

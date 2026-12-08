@@ -5,10 +5,11 @@ import { completionHandoff } from '@/lib/pbl/v3/narration';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Route, Code2, GraduationCap, ListChecks, MessageSquareText } from 'lucide-react';
 import { TextBlock } from '@/components/workbench/chat/text-block';
+import { ThinkingBlock } from '@/components/workbench/chat/thinking-block';
 import { ReplySuggestions } from './reply-suggestions';
 import { ReplyCopyButton } from './reply-copy-button';
 import { WaitingBar } from '@/components/workbench/chat/waiting-bar';
-import { ThinkingActivity, ToolActivity } from './tool-activity';
+import { ToolActivity } from './tool-activity';
 import { ConversationHistory } from './conversation-history';
 import { ConversationViewport } from './conversation-scroll';
 import { UserBubble } from '@/components/workbench/chat/user-bubble';
@@ -39,7 +40,7 @@ function groupParts(parts: Part[]) {
   for (const part of parts) {
     // Streaming can reserve an empty prose slot between cards. It has no
     // visible content and must not introduce an extra pair of flex gaps.
-    if (part.kind === 'text' && !part.text.trim()) continue;
+    if (part.kind !== 'tool' && !part.text.trim()) continue;
     const previous = groups.at(-1);
     if (part.kind === 'tool') {
       if (Array.isArray(previous)) previous.push(part);
@@ -66,7 +67,7 @@ function AgentTurn({
   persona?: boolean;
   journey?: LearningView['state']['journey'];
 }) {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const role = learnerFacingRole(entry.speaker === 'user' ? 'mentor' : entry.speaker, journey);
   const Icon = icons[role];
   // Keep the turn visibly alive between text blocks and after completed tools.
@@ -118,7 +119,7 @@ function AgentTurn({
       <div
         className={`pbl-assistant-bubble flex min-w-0 flex-col gap-[5px] rounded-xl rounded-tl-md border-l-2 px-3 py-2.5 ${accents[role]}`}
       >
-        {groupParts(parts).map((part, index, groups) =>
+        {groupParts(parts).map((part) =>
           Array.isArray(part) ? (
             <div key={part[0].id} className="flex flex-col gap-3">
               {/* Whiteboard and pointer calls are tool calls like any other in the stream. */}
@@ -157,11 +158,12 @@ function AgentTurn({
                 )}
             </div>
           ) : part.kind === 'thinking' ? (
-            <ThinkingActivity
+            <ThinkingBlock
               key={part.id}
-              part={part}
-              next={groups[index + 1]}
-              locale={locale}
+              text={part.text}
+              streaming={part.streaming}
+              startedAt={part.startedAt}
+              endedAt={part.endedAt}
               t={t}
             />
           ) : part.kind === 'text' ? (

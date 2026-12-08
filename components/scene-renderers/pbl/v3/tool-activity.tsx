@@ -8,7 +8,6 @@ import type { LearningBoardDisplay, LearningConversationEntry } from '@/lib/pbl/
 import type { useI18n } from '@/lib/hooks/use-i18n';
 import { wbStyles as styles } from '@/components/workbench/chat/chat-styles';
 import { StatusDot } from '@/components/workbench/chat/status-dot';
-import { ThinkingBlock } from '@/components/workbench/chat/thinking-block';
 import { formatDurationBetween } from '@/components/workbench/chat/format';
 import { formatToolPayload, presentTool } from '@/components/workbench/chat/tool-presentation';
 
@@ -47,48 +46,6 @@ function presentLearningTool(part: ToolPart, t: Translator) {
   if (board?.op && board.op !== 'open' && board.op !== 'close' && board.op !== 'point')
     return { ...tool, label: `${t('whiteboard.title')} · ${t(`pblV3.board.ops.${board.op}`)}` };
   return tool;
-}
-
-type Part = LearningConversationEntry['parts'][number];
-
-/** The provider's thinking field has no public, language-tagged summary. Only describe observed events. */
-export function ThinkingActivity({
-  part,
-  next,
-  locale,
-  t,
-}: {
-  part: Extract<Part, { kind: 'thinking' }>;
-  next?: Part | ToolPart[];
-  locale: string;
-  t: Translator;
-}) {
-  const lines: string[] = [];
-  if (part.startedAt !== undefined) {
-    const time = new Date(part.startedAt).toLocaleTimeString(locale);
-    lines.push(t('pblV3.thoughtActivity.started', { time }));
-  }
-  const following = Array.isArray(next) ? next[0] : next;
-  if (following?.kind === 'tool') {
-    const { label } = presentLearningTool(following, t);
-    if (label !== (following.name ?? names[following.action])) {
-      lines.push(t('pblV3.thoughtActivity.next', { activity: label }));
-    }
-  } else if (following?.kind === 'text') {
-    lines.push(t('pblV3.thoughtActivity.reply'));
-  }
-  return (
-    <ThinkingBlock
-      text={
-        lines.join('\n') ||
-        t(part.streaming ? 'workbench.thinking.active' : 'workbench.thinking.done')
-      }
-      streaming={part.streaming}
-      startedAt={part.startedAt}
-      endedAt={part.endedAt}
-      t={t}
-    />
-  );
 }
 
 /** Same salient-field order and 80-character collapsed preview as OpenPBL. */

@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "{{time}} 開始思考",
-      "next": "接著：{{activity}}",
-      "reply": "接著給出了回覆。"
-    },
     "compactActivity": {
       "openingFailed": "本環節開場尚未啟動",
       "retryingSpeech": "正在重試朗讀",

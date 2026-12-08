@@ -47,11 +47,7 @@ vi.mock('@/components/ui/dialog', () => ({
 }));
 import { ConversationHistory } from '@/components/scene-renderers/pbl/v3/conversation-history';
 import { LearningConversation } from '@/components/scene-renderers/pbl/v3/conversation';
-import {
-  BubbleTools,
-  ThinkingActivity,
-  ToolActivity,
-} from '@/components/scene-renderers/pbl/v3/tool-activity';
+import { BubbleTools, ToolActivity } from '@/components/scene-renderers/pbl/v3/tool-activity';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -118,74 +114,6 @@ it.each([
       await act(async () => heads[1]!.click());
       expect(container.textContent).toContain(inputLabel);
       expect(container.textContent).toContain('Connection refused (ECONNREFUSED)');
-    } finally {
-      await act(async () => root.unmount());
-    }
-  },
-);
-
-it.each(['zh-CN', 'en-US'])(
-  'localizes live, expanded and replayed thinking activity in %s',
-  async (locale) => {
-    const i18n = createInstance();
-    await i18n.init({
-      lng: locale,
-      resources: { [locale]: { translation: await loadLocaleResource(locale) } },
-    });
-    const t = (key: string, options?: Record<string, unknown>) => i18n.t(key, options);
-    const started = t('pblV3.thoughtActivity.started', {
-      time: new Date(1000).toLocaleTimeString(locale),
-    });
-    const next = t('pblV3.thoughtActivity.next', { activity: t('workbench.tool.label.openBoard') });
-    const reply = t('pblV3.thoughtActivity.reply');
-    const part = {
-      id: 'a',
-      kind: 'thinking' as const,
-      startedAt: 1000,
-      text: 'provider-only-note',
-    };
-    const container = document.createElement('div');
-    const root = createRoot(container);
-    try {
-      await act(async () =>
-        root.render(
-          createElement(ThinkingActivity, {
-            part: { ...part, streaming: true },
-            locale,
-            t,
-          }),
-        ),
-      );
-      expect(container.textContent).toContain(started);
-      expect(container.textContent).not.toContain(part.text);
-      await act(async () => container.querySelector('button')!.click());
-      await act(async () =>
-        root.render(
-          createElement(ThinkingActivity, {
-            part: { ...part, endedAt: 2600 },
-            locale,
-            t,
-            next: [
-              { kind: 'tool', id: 'b', action: 'board', name: 'wb_open', status: 'succeeded' },
-            ],
-          }),
-        ),
-      );
-      expect(container.querySelector('pre')!.textContent).toContain(started);
-      expect(container.querySelector('pre')!.textContent).toContain(next);
-      expect(container.textContent).toContain('1.6');
-      expect(container.textContent).not.toContain(part.text);
-      await act(async () =>
-        root.render(
-          createElement(ThinkingActivity, {
-            part: { ...part, text: '', endedAt: 2600 },
-            locale,
-            t,
-            next: { kind: 'text', id: 'reply', text: 'student-facing answer' },
-          }),
-        ),
-      );
-      expect(container.querySelector('pre')!.textContent).toContain(reply);
     } finally {
       await act(async () => root.unmount());
     }

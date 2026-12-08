@@ -3679,11 +3679,6 @@
       "planner": "Ray",
       "coder": "Cody"
     },
-    "thoughtActivity": {
-      "started": "Начало обдумывания в {{time}}",
-      "next": "Следующее действие: {{activity}}",
-      "reply": "Затем помощник ответил."
-    },
     "compactActivity": {
       "openingFailed": "Вступление к этапу ещё не началось",
       "retryingSpeech": "Повторная попытка озвучивания",
