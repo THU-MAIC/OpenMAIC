@@ -1748,7 +1748,7 @@ function PBLV3WorkspaceContent({
                   }
                   onFrameSettled={settleFirstFrame}
                   inputPaused={modalActive || reportOpen}
-                  pointer={visiblePointer && !('path' in visiblePointer) ? visiblePointer : null}
+                  pointer={previewPointer}
                 />
               ) : undefined
             }
