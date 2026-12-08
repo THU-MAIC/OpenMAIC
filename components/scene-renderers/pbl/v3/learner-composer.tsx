@@ -12,8 +12,8 @@ function fitMessageField(field: HTMLTextAreaElement) {
 }
 
 /**
- * Where the learner writes to the role: the same box in the conversation and under the
- * companion's bubble. While the role has the floor its send button stops the reply instead.
+ * Shared by the conversation and the companion. Four-stage lessons pause and
+ * resume the local presentation. Other lessons can cancel an active host reply.
  */
 export function LearnerComposer({
   id,
@@ -46,12 +46,12 @@ export function LearnerComposer({
   onSpeechActiveChange: (active: boolean) => void;
   onSend: (message: string) => void | Promise<boolean>;
   offerGuidedStart?: boolean;
-  /** The role is replying: the send button becomes the way to stop it. */
+  /** The current reply offers a pause or cancel action in place of Send. */
   busy?: boolean;
   onStop?: () => void;
   localPause?: boolean;
   resumeDisabled?: boolean;
-  /** Resume the learner-stopped turn while the message field is empty. */
+  /** Continue the current reply while the message field is empty. */
   onResume?: () => void;
   stopDisabled?: boolean;
   /** The learner's message is on its way. */
