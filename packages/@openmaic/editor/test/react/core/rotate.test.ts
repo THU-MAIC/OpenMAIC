@@ -50,8 +50,9 @@ describe('computeRotate', () => {
   it('snaps near the ±180 seam', () => {
     const rad = (177 * Math.PI) / 180;
     expect(rotate(200 + 100 * Math.sin(rad), 140 - 100 * Math.cos(rad))).toBe(180);
+    // A snap to -180 is stored in the canonical form shared with automated editors.
     const negRad = (-176 * Math.PI) / 180;
-    expect(rotate(200 + 100 * Math.sin(negRad), 140 - 100 * Math.cos(negRad))).toBe(-180);
+    expect(rotate(200 + 100 * Math.sin(negRad), 140 - 100 * Math.cos(negRad))).toBe(180);
   });
 });
 

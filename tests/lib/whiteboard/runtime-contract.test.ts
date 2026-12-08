@@ -548,6 +548,72 @@ describe('whiteboard RuntimeStore payload contract', () => {
     });
   });
 
+  describe('value rules: new writes versus stored records', () => {
+    const line = (width: number, start: number[] = [0, 0]): PPTElement =>
+      ({
+        id: 'line-1',
+        type: 'line',
+        left: 0,
+        top: 0,
+        width,
+        start,
+        end: [100, 0],
+        style: 'solid',
+        color: '#333333',
+        points: ['', ''],
+      }) as never;
+    const fadedText = (): PPTElement => ({ ...textElement('text-faded'), opacity: 1.5 }) as never;
+
+    it('applies the schema value rules to new writes', () => {
+      expect(validateWhiteboardRuntimePayload(elementPayload('element-add:line', line(2)))).toEqual(
+        { valid: true },
+      );
+      expect(
+        validateWhiteboardRuntimePayload(elementPayload('element-add:line', line(0))).valid,
+      ).toBe(false);
+      expect(
+        validateWhiteboardRuntimePayload(elementPayload('element-add:faded', fadedText())).valid,
+      ).toBe(false);
+    });
+
+    it('replays stored records written before the value rules', async () => {
+      const result = await foldWhiteboardRuntimeRecords('session-1', [
+        record(0),
+        record(1, elementPayload('element-add:line', line(0))),
+        record(2, elementPayload('element-add:faded', fadedText())),
+      ]);
+      expect(result.lastSeq).toBe(2);
+      expect(result.whiteboard?.elements.map((element) => element.id)).toEqual(
+        expect.arrayContaining(['line-1', 'text-faded']),
+      );
+    });
+
+    it('imports legacy boards under the stored rules', () => {
+      expect(
+        normalizeAndValidateLegacyWhiteboard(board({ elements: [line(0), fadedText()] })).elements,
+      ).toHaveLength(2);
+      const imported = payload();
+      imported.operation.whiteboard = board({ elements: [line(0)] });
+      expect(validateWhiteboardRuntimePayload(imported)).toEqual({ valid: true });
+    });
+
+    it('still checks structure and fixed-length tuples for stored records', async () => {
+      expect(
+        validateWhiteboardRuntimePayload(elementPayload('element-add:line', line(0, [0])), 'stored')
+          .valid,
+      ).toBe(false);
+      expect(() =>
+        normalizeAndValidateLegacyWhiteboard(board({ elements: [line(2, [0])] })),
+      ).toThrow();
+      await expect(
+        foldWhiteboardRuntimeRecords('session-1', [
+          record(0),
+          record(1, elementPayload('element-add:line', line(0, [0]))),
+        ]),
+      ).rejects.toThrow();
+    });
+  });
+
   it('rejects non-JSON containers, sparse arrays, cycles, undefined, and unsafe strings', () => {
     const dateValue = payload();
     dateValue.operation.whiteboard.background = new Date() as never;
