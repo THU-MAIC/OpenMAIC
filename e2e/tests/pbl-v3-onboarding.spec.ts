@@ -335,6 +335,122 @@ async function useAssistantMode(page: Page, mode: (typeof assistantModes)[number
   if (mode === 'docked') await page.getByTestId('pbl-assistant-dock').click();
 }
 
+test('keeps compact reply choices inside the work area when the avatar changes corners', async ({
+  page,
+  learningEvents,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1200, height: 730 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { view, publish } = await project(page, learningEvents, {
+    started: true,
+    fourStage: true,
+    explanationBoard: true,
+    application: false,
+  });
+  view.actions = ['chat', 'decide'];
+  view.decisions = [{ id: 'format', prompt: 'Choose a format', options: [] }];
+  view.roleRun = { status: 'succeeded', failure: null, canRetry: false };
+  view.suggestionTurn = { kind: 'follow-up', inputId: 5 };
+  view.conversation = [
+    {
+      id: 'choice',
+      inputId: 5,
+      currentStage: true,
+      speaker: 'discussion',
+      status: 'succeeded',
+      parts: [
+        { kind: 'text', id: 'answer', text: 'Choose how to explore the example.' },
+        {
+          kind: 'tool',
+          id: 'paths',
+          name: 'cue_user',
+          action: 'tool',
+          status: 'succeeded',
+          args: {
+            options: [
+              'Trace a complete example step by step',
+              'Compare two ways to return the greeting',
+              'Sketch the input and the returned result',
+              'Let me explain my understanding first',
+            ],
+          },
+        },
+      ],
+    },
+  ];
+  view.revision++;
+  await publish();
+  const avatar = page.getByTestId('pbl-companion-avatar');
+  const choices = page.getByTestId('pbl-companion-reply-suggestions');
+  const buttons = choices.getByRole('button');
+  await expect(buttons).toHaveCount(4);
+
+  const host = page.locator('[data-companion-content]').filter({ has: avatar });
+  for (const width of [1200, COMPACT_WORKBENCH_WIDTH, 300]) {
+    await page.setViewportSize({ width: Math.max(width, COMPACT_WORKBENCH_WIDTH), height: 730 });
+    if (width === 300) {
+      // An embedded work area can be smaller than a supported classroom viewport.
+      await host.evaluate((el) => Object.assign(el.style, { width: '300px', height: '300px' }));
+      await expect.poll(() => host.evaluate((el) => el.clientWidth)).toBe(300);
+    }
+    await avatar.click({ trial: true });
+    for (const [right, bottom] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ]) {
+      const area = (await host.boundingBox())!;
+      const face = (await avatar.boundingBox())!;
+      await page.mouse.move(face.x + face.width / 2, face.y + face.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(
+        area.x + (right ? area.width - face.width / 2 - 8 : face.width / 2 + 8),
+        area.y + (bottom ? area.height - face.height / 2 - 48 : face.height / 2 + 8),
+        { steps: 5 },
+      );
+      await page.mouse.up();
+      if (bottom) await expect(choices).not.toHaveAttribute('data-below', 'true');
+      else await expect(choices).toHaveAttribute('data-below', 'true');
+      await expect(page.getByTestId('pbl-companion')).toHaveAttribute(
+        'data-facing',
+        right ? 'left' : 'right',
+      );
+      const group = (await choices.boundingBox())!;
+      const bounds = (await host.boundingBox())!;
+      expect(group.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(group.x + group.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+      expect(group.y).toBeGreaterThanOrEqual(bounds.y);
+      expect(group.y + group.height).toBeLessThanOrEqual(bounds.y + bounds.height + 1);
+      const obstacles = await page
+        .locator('.pbl-face-tools, .pbl-ribbon-stack, .pbl-avatar-footer')
+        .evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().toJSON()),
+        );
+      for (const obstacle of obstacles) {
+        if (!obstacle.width || !obstacle.height) continue;
+        if (bottom) expect(group.y + group.height).toBeLessThanOrEqual(obstacle.y);
+        else expect(group.y).toBeGreaterThanOrEqual(obstacle.bottom);
+      }
+      const allLabelsFit = await buttons.evaluateAll((items) =>
+        items.every((button) => {
+          const text = document.createRange();
+          text.selectNodeContents(button);
+          const label = text.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return label.top >= box.top && label.bottom <= box.bottom + 1;
+        }),
+      );
+      expect(allLabelsFit).toBe(true);
+      await buttons.first().click({ trial: true });
+      await buttons.last().click({ trial: true });
+      if (right && bottom) {
+        await page.screenshot({ path: testInfo.outputPath(`compact-choices-${width}.png`) });
+      }
+    }
+  }
+});
+
 for (const layout of [...assistantModes, 'scrolled dock', 'open history', 'embedded'] as const) {
   test(`project completion hands focus to the available report in the ${layout} layout`, async ({
     page,
@@ -3508,6 +3624,24 @@ test('four-stage reply suggestions follow the active conversation across layouts
     application: false,
   });
   const options = ['Walk through an example', 'Explain one step at a time', 'Show a comparison'];
+  const chats: string[] = [];
+  await page.route('**/api/pbl/v3', async (route) => {
+    const request = route.request();
+    const command = request.method() === 'POST' ? request.postDataJSON()?.command : undefined;
+    if (command?.type === 'chat') {
+      chats.push(command.text);
+      delete view.suggestionTurn;
+      view.conversation?.push({
+        id: command.id,
+        commandId: command.id,
+        speaker: 'user',
+        currentStage: true,
+        parts: [{ kind: 'text', id: command.id, text: command.text }],
+      });
+      view.revision++;
+    }
+    await route.fallback();
+  });
   view.suggestionTurn = { kind: 'guided-start', inputId: 87 };
   view.roleRun = { status: 'succeeded', failure: null, canRetry: false };
   view.conversation = [
@@ -3533,48 +3667,81 @@ test('four-stage reply suggestions follow the active conversation across layouts
   }));
   expect(Math.abs(widths.chip - widths.group)).toBeLessThanOrEqual(1);
   expect(widths.group).toBeLessThan(widths.turn);
+  const composer = page.locator('[data-pbl-tour="composer"]').getByRole('textbox');
+  const sameDraft = await guidedStart.innerText();
+  await composer.fill(sameDraft);
+  await expect(guidedStart).toBeVisible();
+  await guidedStart.click();
+  await expect(suggestions).toHaveCount(0);
+  await expect(composer).toHaveValue(sameDraft);
+  await expect.poll(() => chats).toEqual([sameDraft]);
+  await composer.fill('');
+
+  const showPaths = async (inputId: number, labels: string[]) => {
+    view.suggestionTurn = { kind: 'follow-up', inputId };
+    view.conversation = [
+      {
+        id: 'learner',
+        inputId,
+        currentStage: true,
+        speaker: 'user',
+        parts: [
+          { kind: 'text', id: 'question', text: 'Can you help me understand how a list changes?' },
+        ],
+      },
+      {
+        id: 'reply',
+        inputId,
+        currentStage: true,
+        speaker: 'discussion',
+        status: 'succeeded',
+        parts: [
+          {
+            kind: 'text',
+            id: 'explain',
+            text: 'We can look at a small list together. What would help you understand the change?',
+          },
+          {
+            kind: 'tool',
+            id: 'paths',
+            name: 'cue_user',
+            action: 'tool',
+            status: 'succeeded',
+            args: { options: labels },
+          },
+        ],
+      },
+    ];
+    view.revision++;
+    await publish();
+  };
+  const pair = ['Trace it', 'Compare'];
+  await showPaths(88, pair);
+  await expect(suggestions.getByRole('button')).toHaveCount(2);
+  const pairWidth = await suggestions.evaluate((node) => node.getBoundingClientRect().width);
   await page.getByTestId('pbl-assistant-close').click();
-  view.suggestionTurn = { kind: 'follow-up', inputId: 88 };
-  view.conversation = [
-    {
-      id: 'learner',
-      inputId: 88,
-      currentStage: true,
-      speaker: 'user',
-      parts: [
-        { kind: 'text', id: 'question', text: 'Can you help me understand how a list changes?' },
-      ],
-    },
-    {
-      id: 'reply',
-      inputId: 88,
-      currentStage: true,
-      speaker: 'discussion',
-      status: 'succeeded',
-      parts: [
-        {
-          kind: 'text',
-          id: 'explain',
-          text: 'We can look at a small list together. What would help you understand the change?',
-        },
-        {
-          kind: 'tool',
-          id: 'paths',
-          name: 'cue_user',
-          action: 'tool',
-          status: 'succeeded',
-          args: { options },
-        },
-      ],
-    },
-  ];
-  view.revision++;
-  await publish();
-  const first = page.getByRole('button', { name: options[0], exact: true });
-  await expect(first).toHaveCount(0);
+  await suggestions.getByRole('button', { name: pair[0], exact: true }).click();
+  await expect(suggestions).toHaveCount(0);
+  await expect(page.getByTestId('pbl-assistant')).toBeHidden();
+  await expect.poll(() => chats).toEqual([sameDraft, pair[0]]);
+  await showPaths(89, options);
+  const first = suggestions.getByRole('button', { name: options[0], exact: true });
+  await expect(first).toBeVisible();
+  const draft = 'My own question';
+  await page.getByTestId('pbl-avatar-composer').getByRole('textbox').fill(draft);
+  await first.click({ trial: true });
+  const capture = async (name: string) => {
+    const path = testInfo.outputPath(`${name}.png`);
+    await page.screenshot({ path, animations: 'disabled' });
+    await testInfo.attach(name, { path, contentType: 'image/png' });
+  };
+  await capture('avatar-suggestions');
   await useAssistantMode(page, 'window');
+  await expect(composer).toHaveValue(draft);
   await expect(first).toBeVisible();
   await expect(suggestions.getByRole('button')).toHaveCount(3);
+  const groupWidth = await suggestions.evaluate((node) => node.getBoundingClientRect().width);
+  expect(Math.abs(pairWidth - groupWidth)).toBeLessThanOrEqual(1);
   const boxes = await suggestions.getByRole('button').evaluateAll((buttons) =>
     buttons.map((button) => {
       const { width, x, y } = button.getBoundingClientRect();
@@ -3585,21 +3752,21 @@ test('four-stage reply suggestions follow the active conversation across layouts
   expect(boxes[1]!.y).toBe(boxes[0]!.y);
   expect(boxes[2]!.x).toBe(boxes[0]!.x);
   expect(boxes[2]!.y).toBeGreaterThan(boxes[0]!.y);
-  await testInfo.attach('floating-suggestions', {
-    body: await page.screenshot(),
-    contentType: 'image/png',
-  });
-  const composer = page.locator('[data-pbl-tour="composer"]').getByRole('textbox');
-  await composer.fill('My own question');
-  await expect(suggestions).toHaveCount(0);
-  await page.getByTestId('pbl-assistant-dock').click();
-  await expect(composer).toHaveValue('My own question');
-  await composer.fill('');
+  await capture('floating-suggestions');
   await expect(first).toBeVisible();
-  await testInfo.attach('docked-suggestions', {
-    body: await page.screenshot(),
-    contentType: 'image/png',
-  });
+  await page.getByTestId('pbl-assistant-dock').click();
+  await expect(composer).toHaveValue(draft);
+  await expect(first).toBeVisible();
+  await capture('docked-suggestions');
   await first.click();
-  await expect.poll(() => commands.filter((command) => command === 'chat').length).toBe(1);
+  await expect(suggestions).toHaveCount(0);
+  await expect(composer).toHaveValue(draft);
+  await expect.poll(() => chats).toEqual([sameDraft, pair[0], options[0]]);
+  await page
+    .getByTestId('pbl-learner-composer')
+    .getByRole('button', { name: 'Send', exact: true })
+    .click();
+  await expect(composer).toHaveValue('');
+  await expect.poll(() => chats).toEqual([sameDraft, pair[0], options[0], draft]);
+  expect(commands.filter((command) => command === 'chat')).toHaveLength(chats.length);
 });

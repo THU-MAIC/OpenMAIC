@@ -27,6 +27,7 @@ import { useLearningObservation } from './use-learning-observation';
 import { useLearnerMessage } from './use-learner-message';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { acknowledgeDecisionDraft, hasEditorDraft, useStudyDraft } from './use-project-drafts';
+import { ReplySuggestions } from './reply-suggestions';
 import { CompanionFace } from './companion';
 import { readCompanionAnchor, type CompanionAnchor } from './companion-placement';
 import { WorkbenchSplit } from './workbench-split';
@@ -341,6 +342,7 @@ function PBLV3WorkspaceContent({
     revision: number;
     uiLocale: string;
     milestoneId: string | null;
+    fromSuggestion?: boolean;
   } | null>(null);
   const studyId = view?.id;
   const firstOpening = useRef<AbortController | null>(null);
@@ -403,7 +405,11 @@ function PBLV3WorkspaceContent({
     void open();
   }, [open]);
   const command = useCallback(
-    async (type: string, payload: Record<string, unknown> = {}, repeat = false) => {
+    async (
+      type: string,
+      payload: Record<string, unknown> = {},
+      { repeat, fromSuggestion }: { repeat?: boolean; fromSuggestion?: boolean } = {},
+    ) => {
       if (!view || commandInFlight.current) return false;
       commandInFlight.current = true;
       setPending(true);
@@ -413,6 +419,7 @@ function PBLV3WorkspaceContent({
           ? retry.current
           : {
               type,
+              fromSuggestion,
               payload: {
                 ...payload,
                 ...(type === 'next' &&
@@ -435,7 +442,8 @@ function PBLV3WorkspaceContent({
         });
       if (type === 'chat' && !repeat) setSent((n) => n + 1);
       if (request.type === 'chat' || request.type === 'cancel') stopNarration.current?.();
-      if (request.type === 'chat') beginMessage(view, request.id, String(request.payload.text));
+      if (request.type === 'chat')
+        beginMessage(view, request.id, String(request.payload.text), request.fromSuggestion);
       const baseline = latestView.current;
       const openingAttempt =
         request.type === 'begin' && needsInitialStart(view) ? new AbortController() : null;
@@ -571,7 +579,7 @@ function PBLV3WorkspaceContent({
     async (repeat = false) => {
       if (commandInFlight.current) return;
       setPreparationFailure(null);
-      await command('prepare', {}, repeat);
+      await command('prepare', {}, { repeat });
     },
     [command],
   );
@@ -787,8 +795,11 @@ function PBLV3WorkspaceContent({
             void command(
               'begin',
               {},
-              retry.current?.id === stageFailure.requestId &&
-                retry.current.revision === view.revision,
+              {
+                repeat:
+                  retry.current?.id === stageFailure.requestId &&
+                  retry.current.revision === view.revision,
+              },
             ),
         }
       : undefined;
@@ -821,10 +832,11 @@ function PBLV3WorkspaceContent({
     !disabled &&
     !pendingMessage &&
     !speechActive &&
-    !text &&
     !editingQuiz
       ? conversationSuggestions(view, t('pblV3.guideFromBeginning'))
       : null;
+  const pickReplySuggestion = (text: string) =>
+    void command('chat', { text }, { fromSuggestion: true });
   const canSend = !disabled && !speechActive && !!text.trim();
   const boardMode = !!view?.explainBoard;
   const introducingApplication = fourStage && waitingToStart && boardMode && !!view?.application;
@@ -1405,7 +1417,7 @@ function PBLV3WorkspaceContent({
                       !!retryWaitReason ||
                       (retry.current.type === 'chat' && speechActive),
                     disabledReason: retryWaitReason,
-                    onClick: () => void command('', {}, true),
+                    onClick: () => void command('', {}, { repeat: true }),
                   }
                 : undefined
           }
@@ -1673,6 +1685,14 @@ function PBLV3WorkspaceContent({
                       tone: verdict.tone,
                     }
                   }
+                  compactReplySuggestions={
+                    replySuggestions && (
+                      <ReplySuggestions
+                        labels={replySuggestions.labels}
+                        onPick={pickReplySuggestion}
+                      />
+                    )
+                  }
                   compactStageAdvance={compactStageAdvance}
                   compactTestAction={
                     codeWithTests &&
@@ -1925,7 +1945,7 @@ function PBLV3WorkspaceContent({
                           : undefined
                       }
                       suggestions={replySuggestions}
-                      onPickSuggestion={(message) => void command('chat', { text: message })}
+                      onPickSuggestion={pickReplySuggestion}
                       onHistoryOpenChange={setHistoryOpen}
                       onOpenTask={() => taskDock.current?.open()}
                       sent={sent}

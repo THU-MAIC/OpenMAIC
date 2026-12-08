@@ -753,6 +753,44 @@
 .pbl-compact-companion {
   --pbl-surface-shadow: 0 4px 15px -5px rgb(12 24 39 / 20%), 0 1px 3px rgb(12 24 39 / 10%);
 }
+.pbl-compact-replies {
+  --reply-width: min(24rem, var(--pbl-replies-area));
+  --reply-gap: 8px;
+  --ribbon-overhang: max(0px, calc(var(--pbl-ribbon-reach, 0px) - var(--pbl-face-size) / 2));
+  position: absolute;
+  right: min(0px, calc(var(--pbl-replies-inward) - var(--reply-width)));
+  bottom: calc(100% + var(--ribbon-overhang) + var(--reply-gap));
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  width: var(--reply-width);
+  max-height: max(0px, calc(var(--pbl-replies-height) - var(--ribbon-overhang) - var(--reply-gap)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.pbl-compact-replies:has(.pbl-reply-suggestions > :only-child) {
+  --reply-width: min(12rem, var(--pbl-replies-area));
+}
+[data-facing='right'] > .pbl-compact-replies {
+  right: auto;
+  left: min(0px, calc(var(--pbl-replies-inward) - var(--reply-width)));
+  justify-content: flex-start;
+}
+.pbl-compact-replies[data-below] {
+  top: calc(100% + var(--ribbon-overhang) + var(--reply-gap) + var(--footer-space, 0px));
+  bottom: auto;
+}
+.pbl-compact-replies[data-below][data-footer] {
+  --footer-space: 40px;
+}
+.pbl-compact-replies > .pbl-reply-suggestions {
+  /* Keep visible focus rings inside the scrollport and let empty space pass clicks to the work. */
+  padding: 4px;
+  pointer-events: auto;
+}
 .pbl-companion-opening {
   --pbl-opening-left: var(--pbl-opening-open-left);
   --pbl-opening-width: var(--pbl-opening-open-width);

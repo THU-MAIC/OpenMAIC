@@ -31,6 +31,7 @@ import {
   COMPANION_SIZE,
   companionHomeBottom,
   companionRestAnchor,
+  compactReplyRoom,
   placeOpeningLetter,
   restoreCompactAnchor,
 } from './companion-placement';
@@ -290,6 +291,9 @@ function usePlacement(
   const start = area.width > 0 && left + size / 2 < area.width / 2;
   return {
     setRoot,
+    replyRoom: compact
+      ? compactReplyRoom(area, { x: left, y: top, width: size, height: size }, hasComposer)
+      : undefined,
     dragging,
     atHome: place === null,
     below,
@@ -925,6 +929,7 @@ export function CompactCompanion({
   stageAdvance,
   audio,
   composer,
+  replySuggestions,
   standaloneOverview,
   introducing,
   initialAnchor,
@@ -940,6 +945,7 @@ export function CompactCompanion({
   stageAdvance?: ReactNode;
   audio: (side: 'left' | 'right') => ReactNode;
   composer?: ReactNode;
+  replySuggestions?: ReactNode;
   standaloneOverview?: ReactNode;
   introducing: boolean;
   initialAnchor?: Placement | null;
@@ -1020,6 +1026,23 @@ export function CompactCompanion({
         )}
       </div>
       {standaloneOverview && <OpeningLetterSlot>{standaloneOverview}</OpeningLetterSlot>}
+      {replySuggestions && !standaloneOverview && placement.replyRoom && (
+        <div
+          className="pbl-compact-replies"
+          data-testid="pbl-companion-reply-suggestions"
+          data-below={placement.replyRoom.below || undefined}
+          data-footer={!!(composer || next) || undefined}
+          style={
+            {
+              '--pbl-replies-area': `${placement.replyRoom.width}px`,
+              '--pbl-replies-inward': `${placement.replyRoom.inward}px`,
+              '--pbl-replies-height': `${placement.replyRoom.height}px`,
+            } as CSSProperties
+          }
+        >
+          {replySuggestions}
+        </div>
+      )}
       {(composer || next) && (
         <div className="pbl-avatar-footer" data-has-next={next ? true : undefined}>
           {next && <div className="pbl-stage-shortcut">{next}</div>}

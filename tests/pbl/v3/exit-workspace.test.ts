@@ -708,7 +708,7 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     expect(guide()).toBeNull();
     await publish({ ...delivered, revision: 2 });
     if (layout === 'avatar') {
-      expect(guide()).toBeNull();
+      expect(guide()).not.toBeNull();
       await act(async () =>
         container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-task"]')!.click(),
       );
@@ -749,8 +749,7 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     expect(guide()!.textContent).toBe('pblV3.guideFromBeginning');
     await act(async () => input.focus());
     await setDraft(draft);
-    expect(guide()).toBeNull();
-    await setDraft('');
+    expect(guide()).not.toBeNull();
     expect(document.activeElement).toBe(input);
     const reply = guide()!;
     await act(async () => {
@@ -759,7 +758,7 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     });
     expect(commands).toMatchObject([{ type: 'chat', text: 'pblV3.guideFromBeginning' }]);
     expect(guide()).toBeNull();
-    await setDraft(draft);
+    expect(input.value).toBe(draft);
     await act(async () => accepted());
     await publish({
       ...delivered,
@@ -828,7 +827,6 @@ it('keeps a declined suggestion as an editable chat draft without submitting a q
   await act(async () => reply.click());
   expect(commands).toMatchObject([{ type: 'chat', text: 'Give me a hint' }]);
   expect(container.querySelector('textarea')!.value).toBe('Give me a hint');
-  expect(container.querySelector('[data-testid="pbl-reply-suggestions"]')).toBeNull();
 });
 
 it('keeps the recap suggestions out of the conversation while a quiz answer is in progress', async () => {
