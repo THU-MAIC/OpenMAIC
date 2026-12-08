@@ -67,6 +67,7 @@ import {
 } from '@/lib/workbench/question-auto-confirm';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 
 /** The keyboard legend, decoration only — the keys work whether or not it is read. */
 export const QUESTION_FORM_KEY_HINT = defaultWorkbenchTranslator('workbench.question.keyHint');
@@ -82,7 +83,7 @@ export function QuestionForm({
 }: {
   readonly node: ChatNode;
   /** Same contract as the card's: false means the send failed and the form revives. */
-  readonly onAnswer?: (text: string) => Promise<boolean>;
+  readonly onAnswer?: QuestionAnswerHandler;
   /** Give the composer back. The question stays open; only the form steps aside. */
   readonly onDismiss: () => void;
   /**
@@ -111,7 +112,7 @@ export function QuestionForm({
       const key = sessionScopedKey(sessionId, node.key);
       const marks = useQuestionAutoConfirm.getState();
       marks.markAutoConfirmed(key);
-      void form.answerWithOption(option.id).then((ok) => {
+      void form.answerWithOption(option.id, 'auto_confirm').then((ok) => {
         if (!ok) useQuestionAutoConfirm.getState().unmarkAutoConfirmed(key);
       });
     },

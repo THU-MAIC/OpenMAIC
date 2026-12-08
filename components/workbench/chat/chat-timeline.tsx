@@ -36,6 +36,7 @@ import { isSameNotice, presentSystemNotice, repeatLabel, repeatTitle } from './s
 import { TextBlock } from './text-block';
 import { UserBubble } from './user-bubble';
 import { isHiddenWorkbenchTool } from './tool-presentation';
+import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 
 interface ChatRow {
   key: string;
@@ -136,7 +137,7 @@ export function rowsForRender(chat: ChatNode[]): ChatRow[] {
 }
 
 /** Send an answer to an `ask_user` question as a user message. */
-export type ChatAnswerHandler = (text: string) => Promise<boolean>;
+export type ChatAnswerHandler = QuestionAnswerHandler;
 
 /**
  * The cancel caption. Centered and faint — the run stopped because the user

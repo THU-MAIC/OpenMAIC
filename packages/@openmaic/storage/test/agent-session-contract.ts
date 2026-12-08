@@ -95,6 +95,47 @@ export function runAgentSessionStoreContract(
       expect(plain.locale).toBeUndefined();
     });
 
+    test('keeps how a message answered an ask_user question, absent when not given', async () => {
+      const store = makeStore();
+      await store.createSession(makeAgentSessionInput());
+      await store.postUserMessage('session-1', {
+        text: 'Go ahead',
+        questionAnswer: { questionSeq: 7, source: 'auto_confirm', optionIds: ['go'] },
+      });
+      await store.postUserMessage('session-1', {
+        text: 'Shorter, please',
+        questionAnswer: { questionSeq: 9, source: 'free_text' },
+      });
+      await store.postUserMessage('session-1', { text: 'plain' });
+      await store.appendUserMessage('session-1', {
+        text: 'Change it',
+        delivery: 'queued',
+        questionAnswer: { questionSeq: 11, source: 'option', optionIds: ['change'] },
+      });
+      // Only the known fields are stored, and a malformed value is not.
+      await store.postUserMessage('session-1', {
+        text: 'stray',
+        questionAnswer: { questionSeq: 0, source: 'guess' } as never,
+      });
+
+      const messages = await store.listUserMessages('session-1');
+      expect(messages.map((message) => message.questionAnswer)).toEqual([
+        { questionSeq: 7, source: 'auto_confirm', optionIds: ['go'] },
+        { questionSeq: 9, source: 'free_text' },
+        undefined,
+        { questionSeq: 11, source: 'option', optionIds: ['change'] },
+        undefined,
+      ]);
+      expect(messages[2]).not.toHaveProperty('questionAnswer');
+      expect(messages.map((message) => message.text)).toEqual([
+        'Go ahead',
+        'Shorter, please',
+        'plain',
+        'Change it',
+        'stray',
+      ]);
+    });
+
     test('tombstones only through the owner and hides all public child reads', async () => {
       const store = makeStore();
       await store.createSession(makeAgentSessionInput());

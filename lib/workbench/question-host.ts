@@ -15,8 +15,9 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 
-export type QuestionAnswerer = (text: string) => Promise<boolean>;
+export type QuestionAnswerer = QuestionAnswerHandler;
 
 interface QuestionHostState {
   /** The conversation's answer path, while a conversation is mounted. */
