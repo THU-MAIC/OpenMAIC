@@ -1,5 +1,5 @@
 'use client';
-import { ArrowUp, LoaderCircle, Pause, PencilLine, Play, Square } from 'lucide-react';
+import { ArrowUp, LoaderCircle, PencilLine, Play, Square } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
 import { SpeechButton } from '@/components/audio/speech-button';
@@ -26,7 +26,6 @@ export function LearnerComposer({
   busy = false,
   onStop,
   onResume,
-  playback,
   stopDisabled = false,
   sending = false,
   disabled = false,
@@ -50,8 +49,6 @@ export function LearnerComposer({
   onStop?: () => void;
   /** Resume the learner-stopped turn while the message field is empty. */
   onResume?: () => void;
-  /** A completed host reply can still be arriving on this tab's playhead. */
-  playback?: { paused: boolean; toggle: () => void };
   stopDisabled?: boolean;
   /** The learner's message is on its way. */
   sending?: boolean;
@@ -99,18 +96,8 @@ export function LearnerComposer({
   const [focus, setFocus] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const resume = !busy && !text.trim() && !speechActive ? onResume : undefined;
-  const delivery =
-    !busy && !resume && !speechActive && (!text.trim() || disabled) ? playback : undefined;
-  const pauseDelivery = delivery && !delivery.paused;
-  const transportLabel = t(
-    delivery
-      ? pauseDelivery
-        ? 'pblV3.assistant.pause'
-        : 'pblV3.assistant.resume'
-      : 'pblV3.resumeReply',
-  );
   const expanded = !!text || speechActive || (!submitted && (hover || focus));
-  const restingAction = !expanded && ((busy && !!onStop) || !!resume || !!delivery);
+  const restingAction = !expanded && ((busy && !!onStop) || !!resume);
   const revealQuestion = () => {
     hoverTimer.current = undefined;
     setHover(true);
@@ -166,26 +153,21 @@ export function LearnerComposer({
       >
         <Square size={classic ? 15 : 12} className={classic ? undefined : 'fill-current'} />
       </button>
-    ) : resume || delivery ? (
+    ) : resume ? (
       <button
         type="button"
-        data-resume-reply={resume ? true : undefined}
-        data-narration-toggle={delivery ? true : undefined}
+        data-resume-reply
         className={cn(
           'rounded-full bg-primary text-primary-foreground disabled:opacity-40',
           classic ? 'p-2' : 'flex size-8 shrink-0 items-center justify-center',
         )}
-        aria-label={transportLabel}
-        disabled={!!resume && (disabled || sending)}
-        title={resume && blockedTitle ? blockedTitle : transportLabel}
-        aria-describedby={delivery ? undefined : describedBy}
-        onClick={resume ?? delivery?.toggle}
+        aria-label={t('pblV3.resumeReply')}
+        disabled={disabled || sending}
+        title={blockedTitle ?? t('pblV3.resumeReply')}
+        aria-describedby={describedBy}
+        onClick={resume}
       >
-        {pauseDelivery ? (
-          <Pause size={14} aria-hidden="true" />
-        ) : (
-          <Play size={14} aria-hidden="true" className="fill-current" />
-        )}
+        <Play size={14} aria-hidden="true" className="fill-current" />
       </button>
     ) : (
       <button
@@ -234,8 +216,7 @@ export function LearnerComposer({
           setHover(false);
         }}
         onFocus={(event) => {
-          if (event.target.closest('[data-stop], [data-resume-reply], [data-narration-toggle]'))
-            return;
+          if (event.target.closest('[data-stop], [data-resume-reply]')) return;
           setFocus(true);
           setSubmitted(false);
         }}

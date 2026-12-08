@@ -148,7 +148,7 @@ export function TextBlock({
   streaming?: boolean;
   variant?: 'default' | 'lesson';
   lessonFiles?: readonly string[];
-  /** The lesson playhead already paces this text; commit its Markdown in the same render. */
+  /** Commit each supplied lesson text update in the same render. */
   paced?: boolean;
   /**
    * Courses that get no card under this text: carded earlier in the same

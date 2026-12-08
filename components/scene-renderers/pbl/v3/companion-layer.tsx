@@ -39,7 +39,6 @@ import { Narrated, type useNarration } from './use-narration';
 
 export interface NarrationCommands {
   stop?: () => void;
-  togglePause?: () => void;
   /** Capture the local command before sending it and settle it with the HTTP outcome. */
   beginRetry?: (commandId: string) => (accepted: boolean) => void;
 }
@@ -49,24 +48,15 @@ function NarrationInterruption({
   controlRef,
   stop,
   beginRetry,
-  togglePause,
-  playbackPaused,
-  onPlaybackChange,
 }: NarrationCommands & {
   controlRef: { current: NarrationCommands | null };
-  playbackPaused: boolean | null;
-  onPlaybackChange?: (paused: boolean | null) => void;
 }) {
   useLayoutEffect(() => {
-    controlRef.current = { stop, beginRetry, togglePause };
+    controlRef.current = { stop, beginRetry };
     return () => {
       controlRef.current = null;
     };
-  }, [controlRef, stop, beginRetry, togglePause]);
-  useLayoutEffect(() => {
-    onPlaybackChange?.(playbackPaused);
-    return () => onPlaybackChange?.(null);
-  }, [onPlaybackChange, playbackPaused]);
+  }, [controlRef, stop, beginRetry]);
   return null;
 }
 
@@ -76,8 +66,7 @@ export type AssistantMode = 'closed' | 'window' | 'docked';
 /**
  * The conversation as the role tells it, over the work area: the whiteboard window, and the
  * role as a companion at the corner with what it is saying, what the stage asks of the learner,
- * and the learner's way to answer. It is the same conversation stream the docked pane lists,
- * told through one playhead; `onTold` reports how far that has got, so the pane shows the same.
+ * and the learner's way to answer. The seven-step layout also follows this playhead in its transcript.
  */
 export function CompanionLayer({
   view,
@@ -105,7 +94,6 @@ export function CompanionLayer({
   compactStageAdvance,
   compactTestResult,
   narrationCommand,
-  onPlaybackChange,
   onAssistantMode,
   introducing,
   pendingAction,
@@ -127,7 +115,7 @@ export function CompanionLayer({
   /** The role, or the learner, brings the whiteboard into view or puts it away. */
   onBoard: (show: boolean) => void;
   onPoint: (point: NarrationTarget | null) => void;
-  onTold: (told: NarrationProgress | null) => void;
+  onTold?: (told: NarrationProgress | null) => void;
   /** Nothing has started yet: the role greets the learner and offers the way to begin. */
   waitingToStart: boolean;
   /** The full overview with its explicit start action, shared with both panel layouts. */
@@ -150,8 +138,6 @@ export function CompanionLayer({
   compactStageAdvance?: ReactNode;
   compactTestResult?: { label: string; detail: string; tone: 'success' | 'danger' | 'neutral' };
   narrationCommand?: { current: NarrationCommands | null };
-  /** null when this tab has no delivery to pause or resume. */
-  onPlaybackChange?: (paused: boolean | null) => void;
   onAssistantMode: (mode: AssistantMode) => void;
   /** The controls around the avatar are being introduced and stay out. */
   introducing: boolean;
@@ -231,17 +217,19 @@ export function CompanionLayer({
       : view.planApprovalHash && blockedReason !== 'unsaved'
         ? { kind: 'planReady', label: t('pblV3.assistant.planReady') }
         : undefined;
+  const activityFor = (narration: ReturnType<typeof useNarration>) =>
+    companionActivity(
+      view,
+      { ...narration, playing: narration.playing && !narration.failedNarration, audible },
+      pendingAction,
+    );
   const renderIndicator = (
     narration: ReturnType<typeof useNarration>,
     compact = false,
     audio?: ReactNode,
     actions?: ReactNode,
   ) => {
-    const activity = companionActivity(
-      view,
-      { ...narration, playing: narration.playing && !narration.failedNarration, audible },
-      pendingAction,
-    );
+    const activity = activityFor(narration);
     if (compact) {
       const interrupted = view.roleRun?.status === 'failed' || view.roleRun?.status === 'missing';
       return (
@@ -271,6 +259,10 @@ export function CompanionLayer({
         fallback={fallback}
       />
     );
+  };
+  const canTogglePlayback = (narration: ReturnType<typeof useNarration>) => {
+    const voice = activityFor(narration).narration;
+    return voice === 'speaking' || voice === 'paused';
   };
   const lessonText = (markdown: string, streaming: boolean) => (
     <div
@@ -317,13 +309,6 @@ export function CompanionLayer({
               controlRef={narrationCommand}
               stop={fourStage ? narration.stop : undefined}
               beginRetry={narration.beginRetry}
-              togglePause={narration.togglePause}
-              playbackPaused={
-                fourStage && narration.playing && !narration.failedNarration
-                  ? narration.paused
-                  : null
-              }
-              onPlaybackChange={onPlaybackChange}
             />
           )}
           <ExplainBoard
@@ -342,7 +327,7 @@ export function CompanionLayer({
             createPortal(
               <AssistantAudioControls
                 retrying={narration.retryingNarration}
-                playing={narration.playing}
+                playing={canTogglePlayback(narration)}
                 paused={narration.paused}
                 onPause={narration.togglePause}
                 onRetry={narration.failedNarration ? narration.retryNarration : undefined}

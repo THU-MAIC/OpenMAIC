@@ -6,6 +6,8 @@ import type { NarrationProgress, NarrationTarget } from '@/lib/pbl/v3/narration'
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
+import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
+import { useSettingsStore } from '@/lib/store/settings';
 
 const mocks = vi.hoisted(() => ({
   t: (key: string, values?: Record<string, unknown>) =>
@@ -15,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   renderTranscript: false,
   useRealNarration: false,
   voiceEnded: false,
+  audio: (_agent: string | null, _state: AudioIndicatorState) => {},
   speak: vi.fn(),
   narrationFailed: false,
   narrationPlaying: false,
@@ -74,19 +77,22 @@ vi.mock('@/components/scene-renderers/pbl/v3/companion-layer', async (importOrig
     await importOriginal<typeof import('@/components/scene-renderers/pbl/v3/companion-layer')>();
   return {
     CompanionLayer: (props: Parameters<typeof CompanionLayer>[0]) => {
-      mocks.told = props.onTold;
+      mocks.told = props.onTold ?? (() => {});
       return mocks.renderCompanion ? createElement(CompanionLayer, props) : null;
     },
   };
 });
 vi.mock('@/lib/hooks/use-discussion-tts', () => ({
-  useDiscussionTTS: () => ({
-    cleanup: () => {},
-    pause: () => {},
-    resume: () => {},
-    handleSegmentSealed: mocks.speak,
-    shouldHold: () => ({ holding: !mocks.voiceEnded, segmentDone: 0 }),
-  }),
+  useDiscussionTTS: ({ onAudioStateChange }: { onAudioStateChange: typeof mocks.audio }) => {
+    mocks.audio = onAudioStateChange;
+    return {
+      cleanup: () => {},
+      pause: () => mocks.audio(null, 'idle'),
+      resume: () => mocks.audio(null, 'playing'),
+      handleSegmentSealed: mocks.speak,
+      shouldHold: () => ({ holding: !mocks.voiceEnded, segmentDone: 0 }),
+    };
+  },
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/use-narration', async (importOriginal) => {
   const original =
@@ -505,7 +511,7 @@ it('offers one local narration retry in the avatar, window and dock without inte
   mocks.narrationFailed = false;
   await publish({ ...view, revision: 3 });
   expect(controls()).toHaveLength(0);
-  expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeTruthy();
+  expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeNull();
 });
 
 it('lets the learner reopen the whiteboard during a code or preview pointer', async () => {
@@ -2347,7 +2353,7 @@ it('freezes the displayed Markdown on each stop and keeps the same bubble while 
     speaker: 'planner' as const,
     currentStage: true as const,
     status: 'running' as const,
-    parts: [{ kind: 'text' as const, id: 'body', text: prefix + more }],
+    parts: [{ kind: 'text' as const, id: 'body', text: prefix }],
   };
   const view = fourStageStudy(1, {
     role: 'planner',
@@ -2364,16 +2370,18 @@ it('freezes the displayed Markdown on each stop and keeps the same bubble while 
   await act(async () => button('[data-testid="pbl-companion-avatar"]').click());
   const row = container.querySelector(`[data-turn-id="${id}"]`)!;
   const prose = () => row.querySelector('.pbl-teaching-prose')?.textContent;
-  await act(async () => mocks.told({ id, part: 0, said: 0, cursor }));
+  await act(async () => mocks.told({ id, part: 0, said: 0, cursor: { ...cursor, offset: 3 } }));
   expect(prose()).toBe(prefix);
   await act(async () => button('[data-stop]').click());
   await act(async () => mocks.told(null));
+  const buffered = { ...entry, parts: [{ ...entry.parts[0], text: prefix + more }] };
+  await publish({ ...view, revision: 2, conversation: [buffered] });
   expect(prose()).toBe(prefix);
   expect(commands[0]).toMatchObject({ type: 'cancel', expectedTurn: turn, displayCursor: cursor });
 
   const paused: LearningView = {
     ...view,
-    revision: 2,
+    revision: 3,
     busy: false,
     activeTeachingTurn: undefined,
     roleRun: {
@@ -2383,7 +2391,9 @@ it('freezes the displayed Markdown on each stop and keeps the same bubble while 
       pausedByLearner: true,
       pausedTurn: turn,
     },
-    conversation: [{ ...entry, status: 'cancelled', pausedByLearner: true, displayCursor: cursor }],
+    conversation: [
+      { ...buffered, status: 'cancelled', pausedByLearner: true, displayCursor: cursor },
+    ],
   };
   await publish(paused);
   await act(async () => heldCancel.resolve());
@@ -2401,23 +2411,24 @@ it('freezes the displayed Markdown on each stop and keeps the same bubble while 
   expect(container.querySelectorAll('[data-testid="pbl-agent-turn"]')).toHaveLength(1);
   expect(container.querySelector(`[data-turn-id="${id}"]`)).toBe(row);
   const retryCommandId = commands[1].id;
-  const resumed = { ...entry, displayCursor: cursor, retryCommandId, continuationStart: 1 };
+  const resumed = { ...buffered, displayCursor: cursor, retryCommandId, continuationStart: 1 };
   const nextTurn = { ...turn, inputSeq: 15 };
-  snapshot = { ...view, revision: 3, conversation: [resumed], activeTeachingTurn: nextTurn };
+  snapshot = { ...view, revision: 4, conversation: [resumed], activeTeachingTurn: nextTurn };
   await publish(snapshot);
   await act(async () => heldRetry.resolve());
-  expect(prose()).toBe(prefix);
-  // A late frame from before Stop cannot move the screen or the next stop backwards.
+  expect(container.querySelector(`[data-turn-id="${id}"]`)).toBe(row);
+  expect(prose()).toBe(prefix + more);
+  // Neither the previous attempt's playhead nor the resumed voice can rewind the transcript.
   await act(async () => mocks.told({ id, part: 0, said: 0, cursor: { ...cursor, offset: 0 } }));
-  expect(prose()).toBe(prefix);
+  expect(prose()).toBe(prefix + more);
   const advanced = { ...cursor, offset: prefix.length + 4 };
   await act(async () => mocks.told({ id, part: 0, said: 0, cursor: advanced, retryCommandId }));
-  expect(prose()).toBe(prefix + ' Try');
+  expect(prose()).toBe(prefix + more);
   await act(async () => button('[data-stop]').click());
   expect(commands[2]).toMatchObject({
     type: 'cancel',
     expectedTurn: nextTurn,
-    displayCursor: advanced,
+    displayCursor: { ...cursor, offset: (prefix + more).length },
   });
 });
 
@@ -2468,12 +2479,12 @@ it.each([true, false])(
       continuationStart: 1,
     };
     await publish({ ...view, revision: 2, conversation: [completed], roleRun: null });
+    expect(text()).toBe('Ready to review.');
     if (board) {
-      expect(text()).toBe('Ready');
       await act(async () =>
         mocks.told({ id, retryCommandId, part: 0, said: 0, cursor: { ...cursor, offset: 8 } }),
       );
-      expect(text()).toBe('Ready to');
+      expect(text()).toBe('Ready to review.');
       await act(async () => mocks.told(null));
     }
     expect(text()).toBe('Ready to review.');
@@ -2487,13 +2498,14 @@ it.each(['network loss', 'turn conflict'])(
     mocks.renderTranscript = true;
     const turn = { sessionId: 'pbl-role-coder', inputSeq: 4 };
     const id = turn.sessionId + ':turn-5';
+    const prefix = 'Known.';
     const entry = {
       id,
       speaker: 'coder' as const,
       inputId: 4,
       currentStage: true as const,
       status: 'running' as const,
-      parts: [{ kind: 'text' as const, id: 'body', text: 'Known. Still buffered.' }],
+      parts: [{ kind: 'text' as const, id: 'body', text: prefix }],
     };
     const view = fourStageStudy(2, {
       busy: true,
@@ -2506,7 +2518,7 @@ it.each(['network loss', 'turn conflict'])(
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!.click(),
     );
-    const cursor = { replyId: id, partId: 'body', offset: 6 };
+    const cursor = { replyId: id, partId: 'body', offset: 3 };
     await act(async () => mocks.told({ id, cursor, part: 0, said: 0 }));
     vi.mocked(fetch).mockImplementation(async (_url, init) => {
       if (outcome === 'network loss') throw new TypeError('Connection lost');
@@ -2518,11 +2530,14 @@ it.each(['network loss', 'turn conflict'])(
     });
     await act(async () => container.querySelector<HTMLButtonElement>('[data-stop]')!.click());
     await act(async () => mocks.told(null));
+    const buffered = { ...entry, parts: [{ ...entry.parts[0], text: prefix + ' Arrived later.' }] };
+    const later = { ...view, revision: 2, conversation: [buffered] };
+    await publish(later);
     const prose = () => container.querySelector('.pbl-teaching-prose')?.textContent;
-    expect(prose()).toBe(outcome === 'network loss' ? 'Known.' : entry.parts[0].text);
+    expect(prose()).toBe(outcome === 'network loss' ? prefix : buffered.parts[0].text);
     // A subsequent attempt can answer the same input in the same bubble.
-    await publish({ ...view, revision: 2, activeTeachingTurn: { ...turn, inputSeq: 12 } });
-    expect(prose()).toBe(entry.parts[0].text);
+    await publish({ ...later, revision: 3, activeTeachingTurn: { ...turn, inputSeq: 12 } });
+    expect(prose()).toBe(buffered.parts[0].text);
   },
 );
 
@@ -2629,7 +2644,7 @@ it.each(['muted text', 'thinking only'])(
   },
 );
 
-it('stops before the first word of a replacement worker still waiting behind its predecessor', async () => {
+it('stops at the displayed replacement reply while the previous worker is still audible', async () => {
   mocks.renderCompanion = true;
   mocks.renderTranscript = true;
   const sessionId = 'pbl-role-plan';
@@ -2645,7 +2660,7 @@ it('stops before the first word of a replacement worker still waiting behind its
     ...first,
     id: sessionId + ':turn-11',
     status: 'running' as const,
-    parts: [{ kind: 'text' as const, id: 'next', text: 'Not yet on screen.' }],
+    parts: [{ kind: 'text' as const, id: 'next', text: 'Already on screen.' }],
   };
   const turn = { sessionId, inputSeq: 4 };
   const view = fourStageStudy(1, {
@@ -2660,12 +2675,16 @@ it('stops before the first word of a replacement worker still waiting behind its
     container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!.click(),
   );
   await act(async () => mocks.told({ id: first.id, part: 0, said: 0.5 }));
-  expect(container.textContent).not.toContain(next.parts[0].text);
+  expect(container.textContent).toContain(next.parts[0].text);
   await act(async () => container.querySelector<HTMLButtonElement>('[data-stop]')!.click());
   expect(commands[0]).toMatchObject({
     type: 'cancel',
     expectedTurn: turn,
-    displayCursor: { replyId: next.id, partId: null },
+    displayCursor: {
+      replyId: next.id,
+      partId: next.parts[0].id,
+      offset: next.parts[0].text.length,
+    },
   });
 });
 
@@ -2730,17 +2749,12 @@ it.each([0, 1, 2, 3])('discards a pending continuation when leaving stage %i', a
   expect(container.querySelector('.pbl-teaching-prose')?.textContent).toBe(part.text);
 });
 
-async function finishReplyWithTextStillRevealing(chat: boolean) {
+async function streamContinuedReply(chat: boolean, withVoice: boolean) {
   mocks.renderCompanion = true;
   mocks.renderTranscript = true;
   mocks.useRealNarration = true;
-  mocks.voiceEnded = true;
   const lead = { kind: 'text' as const, id: 'lead', text: 'First compare.' };
-  const ending = {
-    kind: 'text' as const,
-    id: 'ending',
-    text: 'Then look at how the two results differ before choosing a next step.',
-  };
+  const ending = { kind: 'text' as const, id: 'ending', text: 'Now look' };
   const id = 'planner:turn-8';
   const entry = {
     id,
@@ -2766,75 +2780,90 @@ async function finishReplyWithTextStillRevealing(chat: boolean) {
   const clickLayout = (testId: string) =>
     act(async () => button(`[data-testid="${testId}"]`)!.click());
   await clickLayout('pbl-companion-avatar');
-  expect(button('[data-stop]')?.disabled).toBe(false);
-  await publish({
-    ...busy,
-    revision: 2,
-    busy: false,
-    activeTeachingTurn: undefined,
-    roleRun: null,
-    actions: chat ? ['chat'] : [],
-    conversation: [{ ...entry, status: 'succeeded' }],
-  });
-  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
-  await tick(350);
   const prose = () =>
     [...container.querySelectorAll(`[data-turn-id="${id}"] .pbl-teaching-prose`)]
       .map((node) => node.textContent)
       .join('');
-  expect(prose().length).toBeGreaterThan(lead.text.length);
-  expect(prose().length).toBeLessThan(lead.text.length + ending.text.length);
-  return { button, clickLayout, tick, prose, lead, ending };
+  expect(button('[data-stop]')?.disabled).toBe(false);
+  expect(prose()).toBe(lead.text + ending.text);
+  if (withVoice) {
+    await act(async () => mocks.audio('planner', 'playing'));
+    await act(async () => button('.pbl-orbit-play[aria-label="pblV3.assistant.pause"]')!.click());
+    expect(button('[data-stop]')?.disabled).toBe(false);
+  }
+  const stillRunning = { ...ending, text: ending.text + ' at both results.' };
+  await publish({
+    ...busy,
+    revision: 2,
+    conversation: [{ ...entry, status: 'running', parts: [lead, stillRunning] }],
+  });
+  expect(prose()).toBe(lead.text + stillRunning.text);
+  if (withVoice)
+    await act(async () => button('.pbl-orbit-play[aria-label="pblV3.assistant.resume"]')!.click());
+  const finished = { ...ending, text: stillRunning.text + ' Choose the next step.' };
+  const completed: LearningView = {
+    ...busy,
+    revision: 3,
+    busy: false,
+    activeTeachingTurn: undefined,
+    roleRun: null,
+    actions: chat ? ['chat'] : [],
+    conversation: [{ ...entry, status: 'succeeded', parts: [lead, finished] }],
+  };
+  await publish(completed);
+  const fullText = lead.text + finished.text;
+  expect(prose()).toBe(fullText);
+  await publish({ ...completed, revision: 4, files: ['example.txt'] });
+  expect(prose()).toBe(fullText);
+  return { button, clickLayout, prose, fullText };
 }
 
-it('pauses a completed reply still revealing text and resumes the same position across layouts', async () => {
+it('shows each snapshot immediately and returns to Send on silent completion', async () => {
   vi.useFakeTimers();
+  const muted = useSettingsStore.getState().ttsMuted;
   try {
-    const { button, clickLayout, tick, prose, lead, ending } =
-      await finishReplyWithTextStillRevealing(true);
-    const toggle = () => button('[data-narration-toggle]');
-    expect(toggle()?.getAttribute('aria-label')).toBe('pblV3.assistant.pause');
-    const boundary = prose();
-    await act(async () => toggle()!.click());
-    await tick(800);
-    expect(prose()).toBe(boundary);
-    await clickLayout('pbl-assistant-close');
-    expect(toggle()?.closest('[data-resting-action]')?.getAttribute('data-expanded')).toBe('false');
-    expect(toggle()?.getAttribute('aria-label')).toBe('pblV3.assistant.resume');
-    await act(async () => toggle()!.click());
-    expect(toggle()?.getAttribute('aria-label')).toBe('pblV3.assistant.pause');
-    await tick(150);
-    await act(async () => toggle()!.click());
-    await clickLayout('pbl-companion-avatar');
-    await clickLayout('pbl-assistant-dock');
-    const nextBoundary = prose();
-    expect(nextBoundary.startsWith(boundary)).toBe(true);
-    expect(nextBoundary.length).toBeGreaterThan(boundary.length);
-    await tick(800);
-    expect(prose()).toBe(nextBoundary);
-    await act(async () => toggle()!.click());
-    await tick(250);
-    expect(prose().startsWith(nextBoundary)).toBe(true);
-    expect(prose().length).toBeGreaterThan(nextBoundary.length);
-    await tick(15000);
-    expect(prose()).toBe(lead.text + ending.text);
-    expect(toggle()).toBeNull();
+    useSettingsStore.getState().setTTSMuted(true);
+    mocks.voiceEnded = true;
+    const { button, prose, fullText } = await streamContinuedReply(true, false);
+    expect(button('[data-stop], [data-resume-reply], .pbl-orbit-play')).toBeNull();
     expect(button('[aria-label="pblV3.send"]')?.disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(800));
+    expect(prose()).toBe(fullText);
+    expect(button('.pbl-orbit-play')).toBeNull();
     expect(commands).toEqual([]);
   } finally {
+    await act(async () => useSettingsStore.getState().setTTSMuted(muted));
     vi.useRealTimers();
   }
 });
 
 it.each([true, false])(
-  'honors host chat permission (%s) while local playback is paused',
+  'keeps the whole reply readable while pausing audio across layouts with chat allowed=%s',
   async (chat) => {
     vi.useFakeTimers();
     try {
-      const { button } = await finishReplyWithTextStillRevealing(chat);
-      const toggle = button('[data-narration-toggle]');
-      expect(toggle?.disabled).toBe(false);
-      await act(async () => toggle!.click());
+      const { button, clickLayout, prose, fullText } = await streamContinuedReply(chat, true);
+      const sendButton = () => button('[aria-label="pblV3.send"]');
+      const header = () => button('.pbl-orbit-play');
+      const compact = () => button('[data-testid="pbl-companion-playback"]');
+      expect(sendButton()?.disabled).toBe(chat ? true : undefined);
+      expect(header()?.getAttribute('aria-label')).toBe('pblV3.assistant.pause');
+      await act(async () => header()!.click());
+      await act(async () => vi.advanceTimersByTimeAsync(800));
+      expect(prose()).toBe(fullText);
+      expect(sendButton()?.disabled).toBe(chat ? true : undefined);
+      await clickLayout('pbl-assistant-close');
+      expect(compact()?.getAttribute('aria-label')).toBe('pblV3.assistant.resume');
+      expect(compact()?.closest('[inert]')).toBeNull();
+      expect(sendButton()?.disabled).toBe(chat ? true : undefined);
+      await act(async () => compact()!.click());
+      await clickLayout('pbl-companion-avatar');
+      await clickLayout('pbl-assistant-dock');
+      expect(prose()).toBe(fullText);
+      expect(header()?.getAttribute('aria-label')).toBe('pblV3.assistant.pause');
+      await act(async () => header()!.click());
+      expect(commands).toEqual([]);
+
       const field = container.querySelector<HTMLTextAreaElement>(
         '[data-testid="pbl-learner-composer"] textarea',
       );

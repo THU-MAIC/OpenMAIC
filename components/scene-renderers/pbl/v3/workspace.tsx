@@ -208,7 +208,6 @@ function PBLV3WorkspaceContent({
   const workspaceRoot = useRef<HTMLElement>(null);
   const assistant = useRef<HTMLElement>(null);
   const narrationCommand = useRef<NarrationCommands | null>(null);
-  const [playbackPaused, setPlaybackPaused] = useState<boolean | null>(null);
   const [indicatorSlot, setIndicatorSlot] = useState<HTMLSpanElement | null>(null);
   const [audioSlot, setAudioSlot] = useState<HTMLDivElement | null>(null);
   const focusLayout = useRef<'assistant' | 'avatar' | 'task' | null>(null);
@@ -373,57 +372,8 @@ function PBLV3WorkspaceContent({
     continuingReplyId?: string;
   } | null>(null);
   const [told, setTold] = useState<NarrationProgress | null>(null);
-  const [awaitingPlayhead, setAwaitingPlayhead] = useState<{
-    id: string;
-    commandId: string;
-  } | null>(null);
-  const reportTold = useCallback(
-    (progress: NarrationProgress | null) => {
-      const current = latestView.current;
-      if (
-        progress &&
-        current?.state.journey === 'four-stage' &&
-        !current.conversation?.some(
-          (entry) =>
-            entry.currentStage &&
-            !entry.pausedByLearner &&
-            entry.id === progress.id &&
-            entry.retryCommandId === progress.retryCommandId,
-        )
-      )
-        return;
-      setTold(progress);
-      if (progress?.retryCommandId)
-        setAwaitingPlayhead((waiting) =>
-          waiting?.id === progress.id && waiting.commandId === progress.retryCommandId
-            ? null
-            : waiting,
-        );
-    },
-    [latestView],
-  );
   const lastEntry = view?.conversation?.findLast((entry) => entry.currentStage && !entry.boundary);
   const reply = lastEntry?.speaker !== 'user' ? lastEntry : undefined;
-  useEffect(() => {
-    if (awaitingPlayhead && (!view?.explainBoard || reply?.id !== awaitingPlayhead.id))
-      setAwaitingPlayhead(null);
-  }, [awaitingPlayhead, view?.explainBoard, reply?.id]);
-  const toldEntry = view?.conversation?.find((entry) => entry.id === told?.id);
-  const currentPlayhead =
-    told &&
-    toldEntry &&
-    !toldEntry.pausedByLearner &&
-    toldEntry.retryCommandId === told.retryCommandId &&
-    (!fourStage ||
-      (toldEntry.currentStage && (view?.busy || toldEntry.continuationStart !== undefined)))
-      ? told
-      : null;
-  // A continuation can finish before this browser receives its first playable frame.
-  const waitingForReply =
-    !!reply &&
-    awaitingPlayhead?.id === reply.id &&
-    reply.retryCommandId === awaitingPlayhead.commandId &&
-    (reply.status === 'running' || reply.status === 'succeeded');
   // A transport failure leaves the same cancel available for retry. Keep its visible
   // boundary while this exact attempt is still live, even after the HTTP request ends.
   const stopRequest = retry.current?.type === 'cancel' ? retry.current.payload : undefined;
@@ -435,27 +385,20 @@ function PBLV3WorkspaceContent({
     stopRequest.displayCursor?.replyId === reply?.id
       ? stopRequest.displayCursor
       : undefined;
-  const waitingAt =
-    view?.explainBoard &&
-    reply?.displayCursor &&
-    currentPlayhead?.id !== reply.id &&
-    (waitingForReply || (reply.status === 'running' && reply.continuationStart !== undefined))
-      ? reply.displayCursor
-      : undefined;
-  const frozenAt = stoppingAt ?? waitingAt;
-  const toldView = useMemo(() => {
-    if (!view?.conversation || (!currentPlayhead && !frozenAt)) return view;
-    const source = view.conversation;
-    const entries = toldConversation(source, currentPlayhead);
-    return {
-      ...view,
-      conversation: frozenAt
-        ? entries.map((entry, index) =>
-            entry.id === frozenAt.replyId ? visibleThroughCursor(source[index], frozenAt) : entry,
-          )
-        : [...entries],
-    };
-  }, [view, currentPlayhead, frozenAt]);
+  const transcriptView = useMemo(() => {
+    if (!view?.conversation) return view;
+    if (stoppingAt)
+      return {
+        ...view,
+        conversation: view.conversation.map((entry) => visibleThroughCursor(entry, stoppingAt)),
+      };
+    // Four-stage chat shows each host snapshot as it arrives, including during narration.
+    if (fourStage || !told) return view;
+    const entry = view.conversation.find((item) => item.id === told.id);
+    if (!entry || entry.pausedByLearner || entry.retryCommandId !== told.retryCommandId)
+      return view;
+    return { ...view, conversation: [...toldConversation(view.conversation, told)] };
+  }, [view, stoppingAt, fourStage, told]);
   const studyId = view?.id;
   const previewLaunching = useRef(false);
   previewLaunching.current = !applicationPreview.standaloneFrontend && applicationPreview.pending;
@@ -563,12 +506,6 @@ function PBLV3WorkspaceContent({
               ? narrationCommand.current?.beginRetry?.(id)
               : undefined,
         };
-        if (['retry', 'chat', 'begin', 'cancel', 'next'].includes(type))
-          setAwaitingPlayhead(
-            continuingReplyId && reply?.displayCursor && request.settleNarrationRetry
-              ? { id: continuingReplyId, commandId: id }
-              : null,
-          );
         retry.current = request;
       }
       setPendingAction(request.type);
@@ -639,7 +576,6 @@ function PBLV3WorkspaceContent({
           storageError();
         updateView(result.view, baseline);
         request.settleNarrationRetry?.(!result.result?.alreadyStarted);
-        if (result.result?.alreadyStarted) setAwaitingPlayhead(null);
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
@@ -659,7 +595,6 @@ function PBLV3WorkspaceContent({
             ))
         ) {
           request.settleNarrationRetry?.(false);
-          setAwaitingPlayhead(null);
           retry.current = null;
         }
         if (
@@ -822,10 +757,9 @@ function PBLV3WorkspaceContent({
     fourStage && view?.roleRun?.pausedByLearner && view.roleRun.canRetry
       ? view.roleRun.pausedTurn
       : undefined;
-  const canCompose =
-    !!view?.actions.includes('chat') || (fourStage && roleReplying) || !!pausedTurn;
-  const localPlayback = fourStage && !!view?.explainBoard && !view.busy ? playbackPaused : null;
-  const showPaneComposer = !waitingToStart && (canCompose || localPlayback !== null);
+  const showPaneComposer =
+    !waitingToStart &&
+    (!!view?.actions.includes('chat') || (fourStage && roleReplying) || !!pausedTurn);
   const tourSteps = useMemo(
     () => projectTourSteps({ paneOpen, waitingToStart, showPaneComposer, fourStage }),
     [paneOpen, waitingToStart, showPaneComposer, fourStage],
@@ -967,8 +901,7 @@ function PBLV3WorkspaceContent({
     retry.current && ['next', 'evaluate', 'quiz'].includes(retry.current.type)
       ? replyWaitReason
       : undefined;
-  const composerDisabled = disabled || !canCompose;
-  const canSend = !composerDisabled && !speechActive && !!text.trim();
+  const canSend = !disabled && !speechActive && !!text.trim();
   const boardMode = !!view?.explainBoard;
   const introducingApplication = fourStage && waitingToStart && boardMode && !!view?.application;
   // During a project introduction, wait for the work itself to appear. On later entries,
@@ -1135,28 +1068,17 @@ function PBLV3WorkspaceContent({
     onSend: (message: string) => command('chat', { text: message }),
     busy: !!view?.busy,
     onStop: () => {
-      // Capture the Markdown on screen before cancelling releases this tab's playhead.
-      const shownReply =
+      // Stop at the last snapshot rendered before this click. Later deltas can still arrive.
+      const displayCursor =
         fourStage && view?.activeTeachingTurn && reply?.status === 'running'
-          ? toldView?.conversation?.find((entry) => entry.id === reply.id)
+          ? (stoppingAt ?? replyDisplayCursor(reply, null))
           : undefined;
-      const displayCursor = shownReply
-        ? (frozenAt ??
-          replyDisplayCursor(
-            currentPlayhead?.id === reply?.id && reply ? reply : shownReply,
-            currentPlayhead,
-          ))
-        : undefined;
       void command('cancel', displayCursor ? { displayCursor } : {});
     },
     onResume: pausedTurn ? () => void command('retry', { expectedTurn: pausedTurn }) : undefined,
-    playback:
-      localPlayback !== null
-        ? { paused: localPlayback, toggle: () => narrationCommand.current?.togglePause?.() }
-        : undefined,
     stopDisabled: pending,
     sending: pendingAction === 'chat',
-    disabled: composerDisabled,
+    disabled,
     blockedTitle: blockedReason ? t(`pblV3.inputBlocked.${blockedReason}`) : undefined,
     speechActive,
     onSpeechActiveChange: setSpeechActive,
@@ -1766,7 +1688,7 @@ function PBLV3WorkspaceContent({
                   boardOpen={boardVisible}
                   onBoard={setBoardShown}
                   onPoint={pointAt}
-                  onTold={reportTold}
+                  onTold={fourStage ? undefined : setTold}
                   waitingToStart={waitingToStart}
                   startAction={overview}
                   standaloneOverview={
@@ -1827,7 +1749,6 @@ function PBLV3WorkspaceContent({
                     ) : undefined
                   }
                   narrationCommand={narrationCommand}
-                  onPlaybackChange={setPlaybackPaused}
                   faceAnchor={faceAnchor}
                   openingFailure={openingFailure}
                   compactTestResult={
@@ -2077,7 +1998,7 @@ function PBLV3WorkspaceContent({
                         compactOpening && (waitingToStart || returningLetter) ? null : overview
                       }
                       modalActive={modalActive}
-                      view={toldView ?? view}
+                      view={transcriptView ?? view}
                       onOpenFile={openFile}
                       onOpenReport={
                         view.reportAvailable && !view.busy

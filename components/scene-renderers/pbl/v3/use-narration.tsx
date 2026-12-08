@@ -563,8 +563,7 @@ export function useNarration(
     tts.retryNarration();
   };
 
-  // Reported character by character: the pane shows exactly what the bubble does, so a
-  // sentence never rests a few characters short while it is being read out.
+  // The legacy transcript follows the narration. Four-stage chat renders host snapshots.
   const step = steps[head];
   const source = step && projected.find((part) => part.id === step.id);
   const preceding =
@@ -594,7 +593,7 @@ export function useNarration(
         ? (source.text.length - step.text.length + active!.text.length) / source.text.length
         : revealed;
   const cursor =
-    playing && !continuation && entry
+    onTold && playing && !continuation && entry
       ? (startingCursor ?? replyDisplayCursor(entry, { id: entry.id, part: toldPart, said }))
       : undefined;
   const told = useRef(onTold);
