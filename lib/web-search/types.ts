@@ -40,6 +40,8 @@ export interface WebSearchProviderConfig {
   sharedChatProviderId?: string;
   /** Explicit legacy opt-in before shared chat credentials activate search. */
   enableEnvVar?: string;
+  /** Credential and force-off environment prefix, before _API_KEY or _ENABLED. */
+  envPrefix?: string;
   /** Official account bases accepted by search settings and client requests. */
   officialBaseUrls?: readonly string[];
   /** Self-hosted instances need an explicit base URL (no public default). */

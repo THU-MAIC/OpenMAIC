@@ -2,7 +2,6 @@ import { searchWithBaidu } from './baidu';
 import { searchWithBocha } from './bocha';
 import { searchWithBrave } from './brave';
 import { searchWithClaude } from './claude';
-import { searchWithContextDev } from './contextdev';
 import { searchWithDeepSeek } from './deepseek';
 import { searchWithDoubao } from './doubao';
 import { searchWithExa } from './exa';
@@ -13,6 +12,10 @@ import { searchWithSearxng } from './searxng';
 import { searchWithTavily } from './tavily';
 import type { WebSearchResult } from '@/lib/types/web-search';
 import type { BaiduSubSources, WebSearchProviderId } from './types';
+import {
+  isRegisteredWebSearchProvider,
+  REGISTERED_WEB_SEARCH_ADAPTERS,
+} from './providers/registry';
 
 export { formatSearchResultsAsContext } from './format';
 
@@ -38,6 +41,16 @@ export async function searchWeb(params: {
   } = params;
 
   const abortOptions = signal ? { signal } : {};
+
+  if (isRegisteredWebSearchProvider(providerId)) {
+    return REGISTERED_WEB_SEARCH_ADAPTERS[providerId]({
+      query,
+      apiKey,
+      maxResults,
+      baseUrl,
+      ...abortOptions,
+    });
+  }
 
   switch (providerId) {
     case 'baidu':
@@ -68,8 +81,6 @@ export async function searchWeb(params: {
         maxResults,
         ...abortOptions,
       });
-    case 'contextdev':
-      return searchWithContextDev({ query, apiKey, maxResults, baseUrl, ...abortOptions });
     case 'deepseek':
       return searchWithDeepSeek({ query, apiKey, maxResults, baseUrl, ...abortOptions });
     case 'doubao':

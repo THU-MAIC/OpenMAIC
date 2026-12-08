@@ -64,6 +64,7 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
   contextdev: {
     id: 'contextdev',
     name: 'Context.dev',
+    envPrefix: 'CONTEXT_DEV',
     officialBaseUrls: [
       'https://api.context.dev',
       'https://api.context.dev/v1',

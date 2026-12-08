@@ -155,7 +155,6 @@ const WEB_SEARCH_ENV_MAP: Record<string, string> = {
   TAVILY: 'tavily',
   EXA: 'exa',
   FIRECRAWL: 'firecrawl',
-  CONTEXT_DEV: 'contextdev',
   BOCHA: 'bocha',
   BRAVE: 'brave',
   BAIDU: 'baidu',
@@ -165,6 +164,11 @@ const WEB_SEARCH_ENV_MAP: Record<string, string> = {
   // Dedicated prefix avoids colliding with the Doubao LLM provider vars.
   WEB_SEARCH_DOUBAO: 'doubao',
   SEARXNG: 'searxng',
+  ...Object.fromEntries(
+    Object.values(WEB_SEARCH_PROVIDERS).flatMap(({ envPrefix, id }) =>
+      envPrefix ? [[envPrefix, id]] : [],
+    ),
+  ),
 };
 
 // ---------------------------------------------------------------------------
