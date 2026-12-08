@@ -324,6 +324,42 @@ describe('four-stage reading and audio delivery', () => {
     },
   );
 
+  it.each([true, false])(
+    'retains a pre-frame pause on failure only when there is saved text (partial=%s)',
+    async (partial) => {
+      await show([], host);
+      await act(async () => reader.togglePause());
+      await show([{ ...answer, status: 'failed', parts: partial ? answer.parts : [] }]);
+      await tick(3000);
+      expect(reader.paused).toBe(partial);
+      expect(requests).toHaveLength(0);
+      if (partial) {
+        expect(progress()?.cursor).toMatchObject({ replyId: answer.id, partId: null });
+        await act(async () => reader.togglePause());
+        await tick(3000);
+        expect(requests.map(({ body }) => body.text)).toEqual(['Look at the first part.']);
+        expect(reader.playing).toBe(false);
+      }
+    },
+  );
+
+  it('retires ordinary unpaused failures and leaves their saved history quiet', async () => {
+    await show([answer], host);
+    await tick(120);
+    expect(requests).toHaveLength(1);
+    const failed = { ...answer, status: 'failed' as const };
+    await show([failed]);
+    await tick(3000);
+    expect(reader.playing).toBe(false);
+    expect(reader.canPause).toBe(false);
+    expect(requests[0].signal.aborted).toBe(true);
+    await show([]);
+    await show([failed]);
+    await tick(3000);
+    expect(progress()).toBeNull();
+    expect(requests).toHaveLength(1);
+  });
+
   it('holds a completed retry at its saved cursor while its HTTP receipt is pending', async () => {
     const failed = { ...answer, status: 'failed' as const };
     await show([failed]);

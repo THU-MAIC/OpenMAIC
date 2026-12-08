@@ -135,6 +135,7 @@ function useReading(
     entry: LearningConversationEntry;
     drained: boolean;
     continuation?: string;
+    retryCursor?: NarrationProgress['cursor'];
     buffer: StreamBuffer;
     /** A legacy receipt can replace earlier prose, moving following tools to a new index. */
     queued: Map<string, NarrationStep>;
@@ -153,6 +154,8 @@ function useReading(
     stageKey: string;
     previous?: string;
     previousCommand?: string;
+    previousHost?: string;
+    cursor?: NarrationProgress['cursor'];
     input?: string;
     accepted: boolean;
   } | null>(null);
@@ -212,10 +215,16 @@ function useReading(
   // A retry reuses its original inputId, while the active host token identifies
   // the retry event. Its command ID bridges those frames when the run finishes first.
   const observedRetry =
-    localRetry && !!watched && latestReply?.id.startsWith(watched.sessionId + ':');
+    localRetry &&
+    !!watched &&
+    hostKey !== retry.previousHost &&
+    latestReply?.id.startsWith(watched.sessionId + ':');
   const previous = run.current;
+  // A retry reuses its source input. Only a newly observed host turn can lend it
+  // a pause taken before the first frame; the failed attempt's pause stays behind.
+  const observedOwner = (observedInput && !retryCommandId) || observedRetry;
   const owner =
-    (turnRef || observedInput || observedRetry ? hostKey : null) ??
+    (turnRef || observedOwner ? hostKey : null) ??
     (previous?.turn === turn ? previous?.owner : undefined) ??
     turn;
   const paused = !!owner && pause?.owner === owner;
@@ -223,8 +232,8 @@ function useReading(
 
   useLayoutEffect(() => {
     if (turnRef && !hostFinished) observed.current = { stageKey, host: turnRef };
-    else if (!observedInput && !observedRetry) observed.current = null;
-  }, [turnRef, stageKey, observedInput, observedRetry, hostFinished]);
+    else if (!observedOwner) observed.current = null;
+  }, [turnRef, stageKey, observedOwner, hostFinished]);
 
   // An empty queued placeholder can precede the worker's first attributed entry.
   // A different real input/command retires this local request even if old history returns.
@@ -260,12 +269,28 @@ function useReading(
   }
   const complete = !!entry && (entry.status !== 'running' || entry.id !== latestReply?.id);
   const failed = latestReply?.status === 'failed' || latestReply?.status === 'cancelled';
+  // A provider failure closes the source. This page may still have a buffer of
+  // durable words, including one the learner paused before its first character.
+  const readableFailure =
+    readingPaced &&
+    latestReply?.status === 'failed' &&
+    (paused || (previous?.turn === turn && previous?.entry.status === 'failed')) &&
+    latestReply.parts.some((part) => part.kind === 'text' && part.text.trim()) &&
+    (previous?.turn === turn || observedInput || observedRetry || answeredQuestion);
+  const discardOnFailure = failed && !readableFailure;
+  const retryCursor = localRetry
+    ? retry.cursor
+    : previous?.turn === turn
+      ? previous?.retryCursor
+      : undefined;
+  const saved =
+    entry?.continuationStart !== undefined ? (retryCursor ?? entry.displayCursor) : undefined;
   useLayoutEffect(() => {
     // An old failed entry can still be the last frame while a new question is queued.
-    const ended = failed && (!turnRef || observedInput);
+    const ended = discardOnFailure && (!turnRef || observedInput);
     if (pause && (!paused || ended)) setPause(null);
     if (audioPauseOwner && (audioPauseOwner !== owner || ended)) setAudioPauseOwner(null);
-  }, [pause, paused, audioPauseOwner, owner, failed, turnRef, observedInput]);
+  }, [pause, paused, audioPauseOwner, owner, discardOnFailure, turnRef, observedInput]);
   const resumedAttempt =
     !!retry?.accepted &&
     !superseded &&
@@ -283,18 +308,18 @@ function useReading(
   const live =
     turn &&
     (!stoppedHere || resumedAttempt) &&
-    !failed &&
+    !discardOnFailure &&
     ((resumedAttempt && (previous?.id !== entry?.id || previous?.turn !== turn)) ||
       entry?.status === 'running' ||
       ((answeredQuestion || (observedInput && !retryCommandId)) &&
-        entry?.status === 'succeeded' &&
+        (entry?.status === 'succeeded' || readableFailure) &&
         previous?.turn !== turn) ||
       (entry && previous?.turn === turn && previous.id !== entry.id))
       ? entry?.id
       : undefined;
   const speaker = entry?.speaker;
   const active =
-    stage && entry?.id === stage.id && previous?.turn === turn && !failed ? stage : null;
+    stage && entry?.id === stage.id && previous?.turn === turn && !discardOnFailure ? stage : null;
   const waitingForRetry =
     readingPaced &&
     localRetry &&
@@ -349,7 +374,9 @@ function useReading(
           : [...previous.priorSpeech, ...previous.voiced.values()]
         : [];
     const ordered = new Map(queued);
-    for (const step of entry ? continuationSteps(entry, projected, { files, locale }) : projected) {
+    for (const step of entry
+      ? continuationSteps(entry, projected, { files, locale }, saved)
+      : projected) {
       if (step.kind === 'say' && step.id.startsWith('question-')) {
         if (ordered.has(step.id)) continue;
         const before = [...ordered.values()].flatMap((item) =>
@@ -361,7 +388,7 @@ function useReading(
       } else ordered.set(step.id, step);
     }
     return [...ordered.values()];
-  }, [projected, queued, telling, previous, turn, entry, continuation, files, locale]);
+  }, [projected, queued, telling, previous, turn, entry, continuation, files, locale, saved]);
   const segments = useMemo(() => narrationSegments(steps), [steps]);
   const writes = useMemo(() => boardWrites(steps), [steps]);
   useLayoutEffect(() => {
@@ -385,7 +412,7 @@ function useReading(
   });
 
   useLayoutEffect(() => {
-    if (run.current && (run.current.turn !== turn || failed)) stopRef.current();
+    if (run.current && (run.current.turn !== turn || discardOnFailure)) stopRef.current();
     if (answeredQuestion) setQuestion(null);
     if (resumedAttempt) {
       // The stream may have started this very attempt before the acknowledgement arrived.
@@ -538,6 +565,7 @@ function useReading(
       entry,
       drained: false,
       continuation: lateHandoff,
+      retryCursor,
       queued: new Map(),
       openText: null,
       done: false,
@@ -555,7 +583,8 @@ function useReading(
     live,
     lateHandoff,
     turn,
-    failed,
+    discardOnFailure,
+    retryCursor,
     entry,
     speaker,
     resumedAttempt,
@@ -626,7 +655,7 @@ function useReading(
     [stageKey],
   );
 
-  const playing = !!active && !failed;
+  const playing = !!active;
   const head = playing ? steps.findIndex((step) => step.id === active.head) : -1;
   // At rest the bubble holds the last thing the role said, not the tool calls that closed
   // the reply after it: those have no words, and a bubble without words reads as waiting.
@@ -685,7 +714,7 @@ function useReading(
     board.current?.(boardVisible);
   }, [boardKey, boardVisible, boarded, stageKey, stoppedHere, failed]);
 
-  const soundBelongsHere = !!previous && previous.turn === turn && !failed;
+  const soundBelongsHere = !!previous && previous.turn === turn && !discardOnFailure;
   const failedNarration = soundBelongsHere ? (tts?.failedNarration ?? null) : null;
   const hasAudio = soundBelongsHere && !!tts?.shouldHold().holding;
   const canPauseReading = !!(owner && ((turnRef && !hostFinished) || playing || live));
@@ -727,7 +756,6 @@ function useReading(
     !source && playing && head > 0
       ? steps.slice(0, head).findLast((item) => projected.some((part) => part.id === item.id))
       : undefined;
-  const saved = entry?.continuationStart !== undefined ? entry.displayCursor : undefined;
   const presenting = playing || !!live || waitingForRetry;
   const startingCursor = presenting && head < 0 && saved?.replyId === entry?.id ? saved : undefined;
   const toldPart = presenting
@@ -870,6 +898,10 @@ function useReading(
         stageKey,
         previous: last?.id,
         previousCommand: last?.retryCommandId,
+        previousHost: hostKey ?? undefined,
+        // The host resumes with the full saved answer. This reader begins at
+        // the last source character it displayed before requesting recovery.
+        cursor: last?.status === 'failed' ? progress?.cursor : undefined,
         input: currentInput,
         accepted: false,
       };

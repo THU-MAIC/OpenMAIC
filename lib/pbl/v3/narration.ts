@@ -299,10 +299,10 @@ export function continuationSteps(
   entry: LearningConversationEntry,
   steps: NarrationStep[],
   context?: Parameters<typeof synthesisText>[1],
+  cursor = entry.displayCursor,
 ) {
   const start = entry.continuationStart;
   if (start === undefined) return steps;
-  const cursor = entry.displayCursor;
   if (!cursor || cursor.replyId !== entry.id) return steps.filter((step) => step.part >= start);
   const at = entry.parts.findIndex((part) => part.id === cursor.partId);
   if (cursor.partId !== null && at === -1) return steps.filter((step) => step.part >= start);

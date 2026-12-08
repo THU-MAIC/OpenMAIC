@@ -2602,6 +2602,108 @@ it.each(['avatar', 'window', 'docked', 'without board'])(
   },
 );
 
+it.each(['resume', 'retry', 'ask', 'recover the required opening'] as const)(
+  'keeps a paused partial answer when the host fails, then lets the learner %s',
+  async (choice) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry, turn } = liveReadingView();
+      if (choice === 'recover the required opening') {
+        view.state.collected.first.openedStages = [];
+        view.actions = [];
+      }
+      const held = Promise.withResolvers<void>();
+      await mount(view, undefined, held.promise, choice === 'ask' ? 'chat' : 'retry');
+      await clickPlayback('[data-testid="pbl-companion-avatar"]');
+      await readFor(240);
+      await clickPlayback('[data-stop]');
+      const row = container.querySelector('[data-turn-id="planner:turn-8"]')!;
+      const visible = () =>
+        Array.from(row.querySelectorAll('.pbl-teaching-prose'), (p) => p.textContent).join(' ');
+      const prefix = visible();
+      expect(prefix.length).toBeGreaterThan(0);
+      expect(prefix.length).toBeLessThan(entry.parts[0].text.length);
+      const final = 'The unfinished drawing is still saved.';
+      const partial = {
+        ...entry,
+        status: 'failed' as const,
+        parts: [...entry.parts, { kind: 'text' as const, id: 'saved', text: final }],
+      };
+      const failed = {
+        ...view,
+        revision: 2,
+        busy: false,
+        activeTeachingTurn: undefined,
+        roleRun: { status: 'failed' as const, failure: 'timeout' as const, canRetry: true, turn },
+        conversation: [partial],
+      };
+      await publish(failed);
+      await readFor(6500);
+      expect(visible()).toBe(prefix);
+      expect(container.querySelector('.pbl-recovery-notice button')).not.toBeNull();
+      expect(commands).toEqual([]);
+      if (choice === 'recover the required opening') {
+        await typeQuestion('Can I skip ahead?');
+        expect(playbackButton('[aria-label="pblV3.send"]')?.disabled).toBe(true);
+        expect(commands).toEqual([]);
+      } else if (choice === 'resume') {
+        await clickPlayback('[data-resume-reply]');
+        await readFor(7500);
+        expect(visible()).toContain(final);
+        expect(container.querySelector('.pbl-recovery-notice button')).not.toBeNull();
+        expect(commands).toEqual([]);
+      } else if (choice === 'ask') {
+        await typeQuestion('How do I change the drawing?');
+        await clickPlayback('[aria-label="pblV3.send"]');
+        expect(commands).toMatchObject([
+          {
+            type: 'chat',
+            expectedTurn: turn,
+            displayCursor: { replyId: entry.id, partId: 'sentence' },
+          },
+        ]);
+      } else {
+        await clickPlayback('.pbl-recovery-notice button');
+        expect(commands).toMatchObject([{ type: 'retry' }]);
+        const retryCommandId = commands[0].id;
+        const extra = { kind: 'text' as const, id: 'more', text: 'Use the circle next.' };
+        const finished = {
+          ...failed,
+          revision: 3,
+          roleRun: {
+            status: 'succeeded' as const,
+            failure: null,
+            canRetry: false,
+            turn: { ...turn, inputSeq: 13 },
+          },
+          conversation: [
+            {
+              ...partial,
+              status: 'succeeded' as const,
+              continuationStart: partial.parts.length,
+              retryCommandId,
+              parts: [...partial.parts, extra],
+            },
+          ],
+        };
+        await publish(finished);
+        expect(visible()).toBe(prefix);
+        await act(async () => held.resolve());
+        await readFor(90);
+        expect(visible().length).toBeGreaterThan(prefix.length);
+        expect(visible().length).toBeLessThan(entry.parts[0].text.length);
+        await readFor(14000);
+        expect(visible()).toContain(extra.text);
+        expect(container.querySelector('[data-turn-id="planner:turn-8"]')).toBe(row);
+        expect(commands).toHaveLength(1);
+      }
+      await act(async () => held.resolve());
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 it.each(['running', 'finished', 'rejected'])(
   'submits a new question at the paused cursor when the old request is %s',
   async (outcome) => {

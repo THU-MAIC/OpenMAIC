@@ -1091,7 +1091,10 @@ function PBLV3WorkspaceContent({
     !view?.evaluation &&
     !view?.repairingTest &&
     !!view &&
-    (view.actions.includes('chat') || !stageOpened(view.state));
+    (view.actions.includes('chat') ||
+      (!stageOpened(view.state) &&
+        !!view.roleRun &&
+        ['queued', 'running', 'succeeded'].includes(view.roleRun.status)));
   const chatBlocked =
     canInterrupt && (blockedReason === 'busy' || prerequisite === 'opening') ? null : blockedReason;
   const chatAllowed = !!view?.actions.includes('chat') || !!pausedTurn || canInterrupt;
