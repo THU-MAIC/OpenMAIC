@@ -182,7 +182,7 @@ function useReading(
     latestReply.inputId === host.inputSeq;
   const observedInput =
     hostReply && watched?.sessionId === host.sessionId && watched.inputSeq === host.inputSeq;
-  const hostFinished = hostReply && latestReply.status !== 'running';
+  const hostFinished = hostReply && latestReply?.status !== 'running';
   // A persisted user message proves that this page's command was accepted even
   // when its HTTP acknowledgement was lost or the first reply frame was final.
   const learner = conversation.findLast((item) => item.speaker === 'user');
