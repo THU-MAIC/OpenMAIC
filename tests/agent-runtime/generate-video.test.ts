@@ -115,6 +115,12 @@ describe('generate_video tool', () => {
         resolution: '4k',
       }),
     ).toBe(false);
+    // Values only per-model schemas offer stay out of the generic one.
+    for (const resolution of ['768p', '2k']) {
+      expect(
+        Check(GenerateVideoParams, { stageId: 'stage-owner', prompt: 'motion', resolution }),
+      ).toBe(false);
+    }
   });
 
   it('is absent from registration and the allowlist when no provider is configured', () => {
@@ -1252,7 +1258,7 @@ describe('generate_video parameters from the configured model', () => {
   });
 
   function toolFor(
-    providerId: 'seedance' | 'kling' | 'grok-video' | 'openrouter-video',
+    providerId: 'seedance' | 'kling' | 'minimax-video' | 'grok-video' | 'openrouter-video',
     model: string,
   ) {
     const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
@@ -1366,6 +1372,48 @@ describe('generate_video parameters from the configured model', () => {
     expect(generateConfiguredVideo).toHaveBeenCalledWith(
       expect.objectContaining({ providerId: 'kling', model: 'kling-v2-6' }),
       expect.objectContaining({ aspectRatio: '9:16', resolution: '1080p', duration: 10 }),
+    );
+  });
+
+  it("offers Hailuo's values and refuses 1080p at 10 s before any provider call", async () => {
+    const { tool, generateConfiguredVideo } = toolFor('minimax-video', 'MiniMax-Hailuo-2.3');
+    for (const resolution of ['768p', '1080p']) {
+      expect(validated(tool, { resolution }).resolution).toBe(resolution);
+    }
+    for (const durationSec of [6, 10]) {
+      expect(validated(tool, { durationSec }).durationSec).toBe(durationSec);
+    }
+    expect(() => validated(tool, { resolution: '720p' })).toThrow();
+    expect(() => validated(tool, { aspectRatio: '4:3' })).toThrow();
+    for (const durationSec of [7, 7.5]) {
+      expect(() => validated(tool, { durationSec })).toThrow();
+    }
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9; duration 6, 10 s; resolution 768p, 1080p.',
+    );
+
+    // Each value is listed on its own, so the schema takes the pair; the
+    // combination is refused when the tool runs, naming the limiting value.
+    const args = validated(tool, { resolution: '1080p', durationSec: 10 });
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe(
+      'Unsupported video options: duration 10 is not supported with resolution 1080p (supported: 6 s).',
+    );
+    expect(JSON.stringify(result)).not.toMatch(/minimax|hailuo/i);
+    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+  });
+
+  it('builds a schema from one-value lists (T2V-01) and sends them', async () => {
+    const { tool, generateConfiguredVideo } = toolFor('minimax-video', 'T2V-01');
+    const args = validated(tool, { resolution: '720p', aspectRatio: '16:9', durationSec: 6 });
+    expect(() => validated(tool, { resolution: '1080p' })).toThrow();
+    expect(() => validated(tool, { durationSec: 10 })).toThrow();
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'minimax-video', model: 'T2V-01' }),
+      expect.objectContaining({ aspectRatio: '16:9', resolution: '720p', duration: 6 }),
     );
   });
 

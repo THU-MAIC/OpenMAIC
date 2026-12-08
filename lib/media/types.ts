@@ -236,7 +236,7 @@ export type VideoProviderId =
  * Used to populate UI controls and validate generation requests.
  */
 /** Output resolutions a video model may accept. */
-export type VideoResolution = '480p' | '720p' | '1080p' | '4k';
+export type VideoResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
 
 /** Aspect ratios a video model may accept; `adaptive` lets the model choose. */
 export type VideoAspectRatio = '16:9' | '4:3' | '1:1' | '9:16' | '3:4' | '21:9' | 'adaptive';
@@ -257,6 +257,25 @@ export interface VideoCapabilities {
   durations: { min: number; max: number; extra?: readonly number[] };
   /** The value an unset field gets. Each one is in its own list above. */
   defaults: { resolution: VideoResolution; aspectRatio: VideoAspectRatio; duration: number };
+  /** Limits on how the values combine; most models have none. */
+  rules?: readonly VideoOptionRule[];
+}
+
+/** One value per video option field. */
+export interface VideoOptionValues {
+  resolution: VideoResolution;
+  aspectRatio: VideoAspectRatio;
+  duration: number;
+}
+
+/**
+ * A limit on how option values combine: when the options, with defaults filled
+ * in, have every value in `when`, each field in `allow` must take one of its
+ * values (e.g. `{ when: { resolution: '1080p' }, allow: { duration: [6] } }`).
+ */
+export interface VideoOptionRule {
+  when: Partial<VideoOptionValues>;
+  allow: { [F in keyof VideoOptionValues]?: readonly VideoOptionValues[F][] };
 }
 
 /** Model metadata for a video generation model */

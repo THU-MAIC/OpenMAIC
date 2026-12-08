@@ -79,6 +79,8 @@ describe('Seedance 2.0 family option values', () => {
 
   it.each([
     [STANDARD, { resolution: '2k' }],
+    [STANDARD, { resolution: '768p' }],
+    [FAST, { resolution: '768p' }],
     [FAST, { resolution: '1080p' }],
     [FAST, { resolution: '4k' }],
     [MINI, { resolution: '1080p' }],
