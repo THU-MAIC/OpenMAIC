@@ -6,7 +6,10 @@ import {
   type SlideData,
   type SlideNode,
 } from '../../../packages/@openmaic/importer/src/model/Slide';
-import type { TextBody } from '../../../packages/@openmaic/importer/src/model/nodes/ShapeNode';
+import type {
+  TextBody,
+  TextParagraph,
+} from '../../../packages/@openmaic/importer/src/model/nodes/ShapeNode';
 import type { SafeXmlNode } from '../../../packages/@openmaic/importer/src/parser/XmlParser';
 import { parseZip } from '../../../packages/@openmaic/importer/src/parser/ZipParser';
 import { formatExcelSerialDate } from '../../../packages/@openmaic/importer/src/utils/excelDate';
@@ -140,17 +143,41 @@ export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
       return latex ? `${delimiter}${latex}${delimiter}` : '[Equation could not be extracted]';
     }
 
-    function bodyText(body: TextBody | undefined): string[] {
-      return (body?.paragraphs ?? [])
-        .map((paragraph) =>
-          paragraph.runs
-            .map((run) =>
-              run.ommlXml ? mathText(run.ommlXml, '$') : mapRunSymbols(run.text, run.properties),
-            )
-            .join('')
-            .trim(),
+    function paragraphText({ runs, properties }: TextParagraph): string {
+      const defaultBaseline = properties?.child('defRPr').numAttr('baseline') ?? 0;
+      const segments: { marker: string; text: string }[] = [];
+      for (const run of runs) {
+        const text = run.ommlXml
+          ? mathText(run.ommlXml, '$')
+          : mapRunSymbols(run.text, run.properties);
+        if (!text) continue;
+
+        const baseline = run.properties?.numAttr('baseline') ?? defaultBaseline;
+        let marker = '';
+        if (!run.ommlXml && text !== '\n' && Number.isFinite(baseline)) {
+          marker = baseline > 0 ? '^' : baseline < 0 ? '_' : '';
+        }
+        // A script can span several runs when its font or emphasis changes.
+        const previous = segments.at(-1);
+        if (previous?.marker === marker) previous.text += text;
+        else segments.push({ marker, text });
+      }
+
+      return segments
+        .map(({ marker, text }) =>
+          marker
+            ? text.replace(
+                /\S(?:[\s\S]*\S)?/,
+                (script) => marker + '{' + script.replace(/[\\{}]/g, '\\$&') + '}',
+              )
+            : text,
         )
-        .filter(Boolean);
+        .join('')
+        .trim();
+    }
+
+    function bodyText(body: TextBody | undefined): string[] {
+      return (body?.paragraphs ?? []).map(paragraphText).filter(Boolean);
     }
 
     function nodeText(node: SlideNode, slide: SlideData): string[] {

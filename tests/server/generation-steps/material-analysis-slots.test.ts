@@ -262,6 +262,32 @@ describe('material analysis from the slots', () => {
     expect(result.text).toContain('Compare: x≤5');
   });
 
+  it('preserves ordinary PPTX superscripts and subscripts when joining text runs', async () => {
+    await deploymentSlots({});
+    const deck = new PptxGenJS();
+    deck
+      .addSlide()
+      .addText([
+        { text: '10' },
+        { text: '3', options: { superscript: true } },
+        { text: ', H' },
+        { text: '2', options: { subscript: true } },
+        { text: 'O, x' },
+        { text: '1', options: { superscript: true } },
+        { text: '2', options: { superscript: true, bold: true } },
+        { text: ' + 5' },
+      ]);
+    const buffer = Buffer.from((await deck.write({ outputType: 'nodebuffer' })) as Uint8Array);
+
+    const result = await analyze({
+      buffer,
+      fileName: 'text-scripts.pptx',
+      fileSize: buffer.length,
+      mimeType: PPTX,
+    });
+    expect(result.text).toBe('## Slide 1\n\n10^{3}, H_{2}O, x^{12} + 5');
+  });
+
   it('offers OCR guidance for image-only PPTX even when it has image alt text', async () => {
     await deploymentSlots({ slots: { document: null } });
     const deck = await presentation(true);
