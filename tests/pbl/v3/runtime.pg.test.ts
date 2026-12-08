@@ -2100,6 +2100,157 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       });
     });
 
+    it('supersedes the named live teaching turn once and fences its worker before the new question', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const currentView = () => learningView(principal, study.id);
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const before = await currentView();
+      const workerId = 'interrupted-teaching-worker';
+      const claim = await agents.claimNextSession(workerId, process.pid, {
+        sessionId,
+        leaseTtlMs: 30000,
+        maxAttempts: 5,
+      });
+      expect(claim).toBeTruthy();
+      const expectedTurn = before.roleRun!.turn!;
+      expect(expectedTurn).toEqual(before.activeTeachingTurn);
+      const frame = (type: string, data: Record<string, unknown>) =>
+        agents.appendRunEvent(sessionId, workerId, {
+          ts: Date.now(),
+          attempt: claim!.attempt,
+          type,
+          data,
+        });
+      const prose = (text: string) => ({
+        message: { role: 'assistant', content: [{ type: 'text', text }] },
+      });
+      await frame('session_start', {});
+      await frame('message_start', prose(''));
+      await frame('message_update', prose('Visible. Unread ending.'));
+      const shown = (await currentView()).conversation!.at(-1)!;
+      await frame('session_interrupted', { reason: 'runner shutdown' });
+      await frame('session_resumed', { reason: 'crash' });
+      await frame('message_start', prose(''));
+      await frame('message_update', prose('Second worker, still unread.'));
+      expect((await currentView()).conversation!.at(-1)!.id).not.toBe(shown.id);
+      const ask = {
+        id: randomUUID(),
+        revision: before.revision,
+        text: 'What does the function return?',
+        expectedTurn,
+        displayCursor: {
+          replyId: shown.id,
+          partId: shown.parts.find((p) => p.kind === 'text')!.id,
+          offset: 'Visible.'.length,
+        },
+      };
+      await expect(study.send('chat', { ...ask, text: ' ' })).rejects.toThrow();
+      await expect(
+        study.send('chat', { ...ask, displayCursor: { replyId: 'other-turn', partId: null } }),
+      ).rejects.toThrow();
+      await expect(study.send('chat', { ...ask, displayCursor: {} })).rejects.toThrow();
+      await expect(
+        study.send('chat', {
+          ...ask,
+          expectedTurn: { sessionId, inputSeq: expectedTurn.inputSeq + 1 },
+        }),
+      ).rejects.toThrow();
+      await agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool);
+
+      expect(await study.send('chat', ask)).toEqual({ sessionId });
+      expect(await study.send('chat', ask)).toEqual({ sessionId });
+      await expect(
+        agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool),
+      ).rejects.toThrow();
+      expect(
+        (await agents.listUserMessages(sessionId)).map((m) => m.text).filter((t) => t === ask.text),
+      ).toHaveLength(1);
+      await expect(study.send('chat', { ...ask, id: randomUUID() })).rejects.toThrow();
+      const queued = await currentView();
+      expect(queued.roleRun?.turn?.inputSeq).toBeGreaterThan(expectedTurn.inputSeq);
+      expect(
+        queued.conversation?.find((entry) => entry.id === ask.displayCursor.replyId),
+      ).toMatchObject({
+        pausedByLearner: true,
+        displayCursor: ask.displayCursor,
+      });
+
+      expect(
+        queued.conversation
+          ?.flatMap((entry) => entry.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text),
+      ).toEqual(['Visible.', ask.text]);
+      const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+      const page = await conversationPage(
+        principal,
+        new URLSearchParams({
+          id: study.id,
+          sessionId,
+          through: String(await agents.lastEventSeq(sessionId)),
+        }),
+      );
+      expect(
+        page.conversation
+          .flatMap((entry) => entry.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text),
+      ).toEqual(['Visible.', ask.text]);
+
+      const answer = await runTurn(
+        sessionId,
+        [textResponse('It returns greeting text.')],
+        async () => {
+          await expect(
+            agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool),
+          ).rejects.toThrow();
+        },
+      );
+      expect(answer.session.status, answer.session.error).toBe('succeeded');
+      expect((await currentView()).canResumeOpening).toBe(true);
+    });
+
+    it('accepts a question from a finished display without cancelling the finished worker or reusing a stale turn', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const before = await learningView(principal, study.id);
+      await runTurn(sessionId, [textResponse('First part. Second part.')]);
+      const finished = await learningView(principal, study.id);
+      expect(finished.activeTeachingTurn).toBeUndefined();
+      expect(finished.roleRun?.turn).toEqual(before.roleRun?.turn);
+      const reply = finished.conversation!.at(-1)!;
+      const cursor = {
+        replyId: reply.id,
+        partId: reply.parts.find((p) => p.kind === 'text')!.id,
+        offset: 'First part.'.length,
+      };
+      const ask = {
+        id: randomUUID(),
+        revision: before.revision,
+        expectedTurn: before.roleRun!.turn,
+        text: 'What is the first part?',
+        displayCursor: cursor,
+      };
+      await study.send('chat', ask);
+      await study.send('chat', ask);
+      const following = await learningView(principal, study.id);
+      expect(following.conversation?.find((entry) => entry.id === reply.id)).toMatchObject({
+        status: 'succeeded',
+        pausedByLearner: true,
+        displayCursor: cursor,
+      });
+      expect(
+        (await agents.listUserMessages(sessionId)).filter((m) => m.text === ask.text),
+      ).toHaveLength(1);
+      expect(
+        (await agents.readEventsAfter(sessionId, 0))
+          .filter((e) => e.type === 'session_end')
+          .map((e) => e.data),
+      ).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+    });
+
     it('retains an empty stopped reply and drops an invalid second cursor without losing the stop', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));
@@ -2592,6 +2743,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       await expect(study.send('next')).rejects.toThrow('not available');
       // Interrupted assessment is not a code diagnosis. Retest without asking Coder to edit.
       await study.send('evaluate');
+      await expect(
+        study.send('chat', {
+          text: 'A question from the paused explanation.',
+          expectedTurn: (await view()).roleRun!.turn,
+        }),
+      ).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
       const interrupted = await store.get(study.id, principal.ownerId);
       await pool.query(
         'UPDATE sandbox_commands SET result_json=$3 WHERE environment_id=$1 AND id=$2',
@@ -2647,7 +2804,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         commandStudy(principal, study.id, request),
         commandStudy(principal, study.id, request),
       ]);
-      expect((await view()).repairingTest).toBe(true);
+      const repairing = await view();
+      expect(repairing.repairingTest).toBe(true);
+      await expect(
+        study.send('chat', {
+          text: 'A question while the repair is running.',
+          expectedTurn: repairing.roleRun!.turn,
+        }),
+      ).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
+      expect((await view()).activeTeachingTurn).toEqual(repairing.activeTeachingTurn);
       const broken = await runTurn(coder.sessionId, [
         [{ type: 'error', error: new Error('provider unavailable') }],
       ]);

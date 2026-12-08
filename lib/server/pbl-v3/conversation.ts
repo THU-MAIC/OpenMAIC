@@ -11,6 +11,7 @@ import {
   continuationOffset,
   deduplicateHandoffs,
   joinConversationFragments,
+  visibleThroughCursor,
 } from '@/lib/pbl/v3/conversation';
 import {
   LEARNER_HANDOFF_EVENT,
@@ -202,6 +203,7 @@ export function projectConversation(
   let turnSeq: number | undefined;
   const blocks = new Map<number, Extract<Part, { kind: 'text' | 'thinking' }>>();
   const tools = new Map<string, ToolPart>();
+  const supersededCursors = new Map<number, ReplyDisplayCursor>();
   const questions = reviewQuestions(events);
   const settleThinking = (ts: number) => {
     for (const part of blocks.values())
@@ -270,6 +272,15 @@ export function projectConversation(
       data.pblInputId > 0
     )
       inputId = data.pblInputId;
+    if (inputId !== undefined && data.pblSupersededCursor) {
+      supersededCursors.set(inputId, data.pblSupersededCursor as ReplyDisplayCursor);
+      if (
+        typeof data.pblHiddenFrom === 'number' &&
+        event.id >= data.pblHiddenFrom &&
+        runEvents.has(event.type)
+      )
+        continue;
+    }
     // History pages can start on either side of the control event. The query supplies
     // only the surrounding retry from this input; earlier worker attempts keep their IDs.
     sourceReply = sourceReplyId(data.pblSourceReply, inputId, event.id);
@@ -585,6 +596,16 @@ export function projectConversation(
   const joined = entries.some((entry) => entry.continuationStart !== undefined)
     ? joinConversationFragments(entries)
     : entries;
+  for (const entry of joined) {
+    const cutoff = entry.inputId !== undefined && supersededCursors.get(entry.inputId);
+    if (cutoff && cutoff.replyId.endsWith(`:${entry.id}`)) {
+      entry.pausedByLearner = true;
+      entry.displayCursor = cutoff;
+      // History pages have session-local reply IDs; live views add the session prefix later.
+      entry.parts = visibleThroughCursor(entry, { ...cutoff, replyId: entry.id }).parts;
+      entry.restingHandoff = undefined;
+    }
+  }
   const visible = (history ? joined : deduplicateHandoffs(joined)).filter(
     (e) =>
       e.boundary ||

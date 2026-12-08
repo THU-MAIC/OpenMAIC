@@ -124,6 +124,9 @@ export interface LearningView {
     /** A cancelled current input with a matching, host-accepted learner stop. */
     pausedByLearner?: true;
     pausedTurn?: TeachingTurnReference;
+    /** Current stage input/attempt at this snapshot, including after generation finishes.
+     * A follow-up from its paused display may supersede only this exact turn. */
+    turn?: TeachingTurnReference;
   } | null;
   decisions: {
     id: string;

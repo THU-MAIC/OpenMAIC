@@ -156,6 +156,25 @@ export interface LearningConversationEntry {
   )[];
 }
 
+export function visibleThroughCursor(
+  entry: LearningConversationEntry,
+  cursor: ReplyDisplayCursor,
+  streaming = false,
+): LearningConversationEntry {
+  if (entry.id !== cursor.replyId) return entry;
+  const at = entry.parts.findIndex((part) => part.id === cursor.partId);
+  const parts = entry.parts.slice(0, at + 1);
+  const last = parts.at(-1);
+  if (last && last.kind !== 'tool' && cursor.offset !== undefined)
+    parts[at] = {
+      ...last,
+      text: last.text.slice(0, cursor.offset),
+      // Keep the same incomplete Markdown formatting at the click boundary.
+      streaming: streaming || (last.kind === 'text' && cursor.offset < last.text.length),
+    };
+  return { ...entry, parts, restingHandoff: undefined };
+}
+
 /** Keep the continuation offset relative to the parts that survived filtering or a byte limit. */
 export function continuationOffset(
   entry: LearningConversationEntry,

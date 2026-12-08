@@ -121,8 +121,14 @@ const historyWindow = (live = false) => `WITH boundary AS (
   ORDER BY r.seq DESC LIMIT 3
 )`
     : ''
-}, sized AS (
-  SELECT r.*,e.ts,e.data,
+}, superseded AS (
+  -- One accepted replacement per old input. Expose its verified display cutoff even
+  -- when a historical page starts or ends on the other side of the handoff.
+  SELECT f.input_id,e.data->'displayCursor' AS cursor,e.data->'hiddenFrom' AS hidden_from
+  FROM framed f JOIN agent_session_events e ON e.session_id=$1 AND e.seq=f.seq
+  WHERE f.type='pbl_turn_paused' AND e.data ? 'supersededBy' AND e.data ? 'displayCursor'
+), sized AS (
+  SELECT r.*,e.ts,e.data,s.cursor AS superseded_cursor,s.hidden_from,
     CASE WHEN c.data->'pblContinueInputId'=to_jsonb(r.input_id)
       THEN jsonb_build_object('replyId',c.data->'pblContinueReplyId','commandId',c.data->'pblRetryCommandId',
         'displayCursor',c.data->'displayCursor')
@@ -145,6 +151,7 @@ const historyWindow = (live = false) => `WITH boundary AS (
         ORDER BY e.seq DESC LIMIT 1)))`
       : 'recent'
   } r JOIN agent_session_events e ON e.session_id=$1 AND e.seq=r.seq
+  LEFT JOIN superseded s ON s.input_id=r.input_id
   -- Only the bounded output rows need control data. The window keys keep a page boundary
   -- or an omitted message body from changing the owner of a continuation or learner stop.
   LEFT JOIN agent_session_events c ON c.session_id=$1 AND c.seq=r.turn_seq AND c.type='pbl_turn_retried'
@@ -190,7 +197,7 @@ export async function readConversationHistory(
          'reason',CASE WHEN type='session_interrupted' AND data->>'reason'='${SESSION_INTERRUPT_REASONS.cleanHandoff}'
            THEN data->'reason' END) END)
        || jsonb_build_object('pblMessageId',CASE WHEN assistant THEN message_id ELSE NULL END,
-         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor,
+         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor,'pblSupersededCursor',superseded_cursor,'pblHiddenFrom',hidden_from,
          'pblHistoryBefore',seq=(SELECT min(seq) FROM sized)
            AND EXISTS(SELECT 1 FROM agent_session_events
              WHERE session_id=$1 AND seq<(SELECT min(seq) FROM recent))) AS data
@@ -216,7 +223,7 @@ export async function readConversationPage(
        SELECT * FROM budgeted WHERE n<=$6 AND (n=1 OR total<=$4)
      ) SELECT seq AS id,ts,attempt,type,
        data || jsonb_build_object('pblMessageId',CASE WHEN assistant THEN message_id ELSE NULL END,
-         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor) AS data,
+         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor,'pblSupersededCursor',superseded_cursor,'pblHiddenFrom',hidden_from) AS data,
        CASE WHEN EXISTS(SELECT 1 FROM budgeted WHERE seq<(SELECT min(seq) FROM selected))
          THEN (SELECT min(seq) FROM selected) ELSE NULL END AS next_before
      FROM selected ORDER BY seq`,

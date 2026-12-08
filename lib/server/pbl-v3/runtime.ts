@@ -592,7 +592,11 @@ function validateCommand(command: LearningCommand) {
     command.revision < 0
   )
     throw sandboxInvalid('A request ID and progress revision are required.');
-  if (command.displayCursor !== undefined && command.type !== 'cancel')
+  if (
+    command.displayCursor !== undefined &&
+    command.type !== 'cancel' &&
+    !(command.type === 'chat' && command.expectedTurn)
+  )
     throw sandboxInvalid('A display position belongs to a teaching stop.');
   if (
     command.text !== undefined &&
@@ -601,7 +605,7 @@ function validateCommand(command: LearningCommand) {
     throw sandboxInvalid('Text is limited to 64000 characters.');
   if (
     command.expectedTurn !== undefined &&
-    (!['cancel', 'retry'].includes(command.type) ||
+    (!['cancel', 'retry', 'chat'].includes(command.type) ||
       !command.expectedTurn ||
       typeof command.expectedTurn.sessionId !== 'string' ||
       !Number.isSafeInteger(command.expectedTurn.inputSeq) ||
@@ -739,17 +743,7 @@ export async function commandStudy(
         (role) => role.stage_key === stageKey(row) && role.role === roleFor(row),
       );
       if (current)
-        await store.transaction((db) =>
-          stopFourStageTurn(
-            store,
-            row,
-            current,
-            command.expectedTurn,
-            command.revision,
-            db,
-            command.displayCursor,
-          ),
-        );
+        await store.transaction((db) => stopFourStageTurn(store, row, current, command, db));
     } else {
       const agents = await getAgentSessionStore();
       for (const role of roles) await agents.requestCancel(role.session_id);
@@ -773,6 +767,7 @@ export async function commandStudy(
     const agents = await getAgentSessionStore();
     let alreadyStarted = false;
     let stageStarted = false;
+    let mayReplaceOpening = false;
     let reconnectOpening = false;
     let boundSessionId: string | undefined;
     let paused: Awaited<ReturnType<typeof pausedOpening>> = undefined;
@@ -791,6 +786,13 @@ export async function commandStudy(
       stageStarted = !!bound;
       const session = bound && (await agents.getSession(bound.session_id));
       boundSessionId = session ? bound?.session_id : undefined;
+      mayReplaceOpening = !!(
+        command.type === 'chat' &&
+        command.expectedTurn &&
+        session &&
+        ['queued', 'running', 'succeeded'].includes(session.status) &&
+        unfinishedFourStageOpening(row)
+      );
       if (
         session &&
         unfinishedFourStageOpening(row) &&
@@ -809,6 +811,8 @@ export async function commandStudy(
     }
     // Refreshes and multiple tabs may observe the same terminal run. Its durable
     // result is the idempotence receipt; never collect a newer run by accident.
+    const replacement = command.type === 'chat' ? command.expectedTurn : undefined;
+    if (replacement && row.state.journey !== 'four-stage') throw teachingBusy();
     const collecting = command.type === 'collect' && !!command.evaluationId;
     if (collecting) {
       const saved = row.state.collected[row.state.position.milestoneId ?? '']?.tests;
@@ -852,7 +856,7 @@ export async function commandStudy(
         throw sandboxConflict('This unfinished request belongs to an earlier learning stage.');
       // Remote operation retries below reuse the original environment / command ID.
     } else {
-      if (row.revision !== command.revision && !alreadyStarted && !collecting)
+      if (row.revision !== command.revision && !alreadyStarted && !collecting && !replacement)
         throw sandboxConflict('Progress changed. Refresh before submitting.', 'PROGRESS_CHANGED');
     }
     if (row.state.status === 'completed' && !['prepare', 'checkpoint'].includes(command.type))
@@ -861,7 +865,19 @@ export async function commandStudy(
     if (command.resumeOpening && !paused)
       throw sandboxConflict('There is no paused opening to resume.');
     const activity = await teachingActivity(store, row);
-    if (activity.busy && !(command.type === 'decide' && activity.canSubmitDecisionDuringReply))
+    const replaces = (turn: TeachingTurnReference | null) =>
+      !!(
+        replacement &&
+        turn &&
+        turn.sessionId === replacement.sessionId &&
+        turn.inputSeq === replacement.inputSeq
+      );
+    if (replacement && (row.evaluation || activity.repairingTest)) throw teachingBusy();
+    if (
+      activity.busy &&
+      !replaces(activity.activeTurn) &&
+      !(command.type === 'decide' && activity.canSubmitDecisionDuringReply)
+    )
       throw teachingBusy();
     // Browsers collect finished runs automatically; a manual collect click is already reported
     // as frame input. Completion is not learner activity, as with background collection.
@@ -1071,7 +1087,7 @@ export async function commandStudy(
           503,
           'Enable the existing Agent runtime to use project teaching.',
         );
-      if (command.type === 'chat' && !paused) check('chat');
+      if (command.type === 'chat' && !paused && !mayReplaceOpening) check('chat');
       requireEnvironment(row);
       if (command.type === 'chat' && !command.text?.trim())
         throw sandboxInvalid('A learning message is required.');
@@ -1082,6 +1098,24 @@ export async function commandStudy(
           'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4) ON CONFLICT DO NOTHING',
           [id, command.id, hash, stageKey(row)],
         );
+        if (replacement) {
+          // Admission, lease retirement, the new input and its receipt are atomic.
+          // A late click must never interrupt a newer input, role or retry.
+          const locked = await teachingActivity(store, row, db);
+          const binding = (await store.roles(id, db)).find(
+            (role) => role.role === roleFor(row) && role.stage_key === stageKey(row),
+          );
+          if (
+            locked.repairingTest ||
+            (locked.busy && !replaces(locked.activeTurn)) ||
+            !binding ||
+            !(await stopFourStageTurn(store, row, binding, command, db))
+          )
+            throw sandboxConflict(
+              'The teaching reply changed. Refresh before sending.',
+              'PROGRESS_CHANGED',
+            );
+        }
         let resumedSessionId = boundSessionId;
         const resumed =
           reconnectOpening ||
@@ -1640,11 +1674,13 @@ export async function learningView(
       error: string | null;
       last: number;
       input: number | null;
+      turn: number | null;
       start: number | null;
     }>(
       `SELECT s.status,s.error,
          (SELECT COALESCE(max(seq),0) FROM agent_session_events WHERE session_id=$1) AS last,
          (SELECT max(seq) FROM agent_session_events WHERE session_id=$1 AND type='user_message') AS input,
+         (SELECT max(seq) FROM agent_session_events WHERE session_id=$1 AND type IN ('user_message','pbl_turn_retried')) AS turn,
          (SELECT CASE WHEN data->>'milestoneId'=$3 AND data->>'stageIndex'=$4 THEN seq END
           FROM agent_session_events WHERE session_id=$1 AND type='pbl_stage_entered'
           ORDER BY seq DESC LIMIT 1) AS start
@@ -1658,6 +1694,12 @@ export async function learningView(
     );
     roleRun = {
       status: meta?.status ?? 'missing',
+      ...(row.state.journey === 'four-stage' &&
+        meta?.start != null &&
+        meta.turn != null &&
+        meta.turn > meta.start && {
+          turn: { sessionId: binding.session_id, inputSeq: meta.turn },
+        }),
       canRetry: !!meta && ['failed', 'cancelled'].includes(meta.status),
       failureCode: meta?.status === 'failed' ? executionFailureCode(meta.error) : null,
       // Never expose raw provider errors, URLs, or credentials to the browser.

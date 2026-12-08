@@ -1,6 +1,7 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import {
   conversationScope,
+  visibleThroughCursor,
   newLegacyDirections,
   type LearningBoardDisplay,
   type LearningConversationEntry,
@@ -10,6 +11,7 @@ import { diagramDescription } from './lesson-diagram';
 import { parseFileReference } from './file-reference';
 import { synthesisText } from './narration-speech';
 
+export { visibleThroughCursor } from './conversation';
 export { synthesisText } from './narration-speech';
 
 type Part = LearningConversationEntry['parts'][number];
@@ -539,25 +541,6 @@ export function replyDisplayCursor(
           : part.text.length,
     }),
   };
-}
-
-export function visibleThroughCursor(
-  entry: LearningConversationEntry,
-  cursor: ReplyDisplayCursor,
-  streaming = false,
-): LearningConversationEntry {
-  if (entry.id !== cursor.replyId) return entry;
-  const at = entry.parts.findIndex((part) => part.id === cursor.partId);
-  const parts = entry.parts.slice(0, at + 1);
-  const last = parts.at(-1);
-  if (last && last.kind !== 'tool' && cursor.offset !== undefined)
-    parts[at] = {
-      ...last,
-      text: last.text.slice(0, cursor.offset),
-      // Keep the same incomplete Markdown formatting at the click boundary.
-      streaming: streaming || (last.kind === 'text' && cursor.offset < last.text.length),
-    };
-  return { ...entry, parts, restingHandoff: undefined };
 }
 
 /**
