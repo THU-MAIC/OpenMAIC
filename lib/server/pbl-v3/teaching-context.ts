@@ -10,6 +10,8 @@ export interface TeachingHistoryWindow {
   studentTurns: number;
   /** The latest user frame is a host opening, not a real learner message. */
   automaticEntry?: boolean;
+  /** The durable wakeup and effective teaching language for this host-started run. */
+  openingInput?: { text: string; responseLocale: string };
   /** What this run already showed the learner before a continuation. Request-only. */
   deliveredReply?: string;
   /** Fixed pre-retry evidence for the original input. This is never a learner message. */

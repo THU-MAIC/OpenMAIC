@@ -978,11 +978,16 @@ export async function teachingRunnerConfig(input: {
   });
   const initialPrompt = currentPromptInput();
   const { systemPrompt, initialContext } = renderTeachingPrompt(initialPrompt);
+  const four = row.state.journey === 'four-stage';
   const historyWindow: TeachingHistoryWindow = {
     stageKey: bound.stage_key,
     initialContext,
     studentTurns: bound.feedback_seq,
     automaticEntry: openingTurn,
+    ...(four &&
+      openingTurn && {
+        openingInput: { text: latest.text, responseLocale: language?.locale ?? uiLocale },
+      }),
     ...(interrupted &&
     (interrupted.text.length || interrupted.tools.length) &&
     interrupted.inputId === latest?.seq &&
@@ -1003,7 +1008,6 @@ export async function teachingRunnerConfig(input: {
       : {}),
   };
   const tutorLed = transitions.isTutorLedStage(stage, milestone);
-  const four = row.state.journey === 'four-stage';
   const owesSummary = (messages: readonly AgentMessage[]) =>
     four && (openingTurn || !!repairEvaluationId) && !!produces && needsArtifactSummary(messages);
   // A continuation takes the reply it follows out of the request view. That reply was shown
@@ -1179,6 +1183,28 @@ export function withTeachingRequest(
           !message.content.some((part) => part.type === 'toolCall')
         ),
     );
+    // Storage keeps the original opener for recovery. Present it to the model as
+    // a host event so the transport's language cannot stand in for the learner's.
+    const opening = historyWindow.openingInput;
+    if (opening) {
+      const index = messages.findLastIndex((message) => message.role === 'user');
+      const input = messages[index];
+      if (input?.role === 'user') {
+        const body = input.content;
+        const matches =
+          typeof body === 'string'
+            ? body === opening.text
+            : body.length === 1 && body[0]?.type === 'text' && body[0].text === opening.text;
+        if (matches)
+          messages[index] = {
+            ...input,
+            content: JSON.stringify({
+              hostEvent: 'host_step_entry',
+              responseLocale: opening.responseLocale,
+            }),
+          };
+      }
+    }
     // A continuation instruction is sent until this pass has done what it asks. Repeating it
     // afterwards would have the tutor say the same thing again. The instruction that asks for
     // a step's work is withdrawn where that work is seen to be saved, not here: an earlier
@@ -1192,7 +1218,11 @@ export function withTeachingRequest(
     const currentContext = (state: string) =>
       withRequestStateTail(
         { ...context, messages },
-        (historyWindow.initialContext ?? '') + teachingLiveSuffix(state),
+        (historyWindow.initialContext ?? '') +
+          teachingLiveSuffix(state) +
+          (opening
+            ? `\nUse ${opening.responseLocale} for every learner-facing sentence, including text alongside tools. Follow the step guidance on when to speak.`
+            : ''),
       );
     const current = currentContext(live);
     let projected = projectContext

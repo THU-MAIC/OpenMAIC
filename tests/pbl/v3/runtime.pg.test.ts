@@ -1042,6 +1042,19 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         );
         expect(config.systemPrompt).not.toContain('请用中文讲解这个项目。');
       });
+      await passStep(study.id);
+      const { sessionId } = (await study.send('begin', { uiLocale: 'zh-CN' })) as {
+        sessionId: string;
+      };
+      const planner = await runTurn(sessionId, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      expect(planner.session.status, planner.session.error).toBe('succeeded');
+      const [legacyOpening] = await agents.listUserMessages(sessionId);
+      expect(legacyOpening!.text).toContain('System stage entry:');
+      const entry = retainedRequestMessages(planner.requests[0]!).at(-1);
+      expect(entry).toEqual({ role: 'user', content: legacyOpening!.text });
     } finally {
       studyId = original;
     }
@@ -1554,6 +1567,106 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   // Placed after the learner-wide onboarding cases above, which need this learner to have made
   // no progress yet.
   describe('four-stage learner journey', () => {
+    it('opens the next role in the requested response language when the interface uses another locale', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose a greeting format.')]);
+      const preference = await chatTurn(study.id, 'Please reply in English.', [
+        toolResponse([
+          { name: 'set_response_language', input: { locale: 'en-US', source: 'explicit' } },
+        ]),
+        textResponse('I will use English.'),
+      ]);
+      expect(preference.session.status, preference.session.error).toBe('succeeded');
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      const { sessionId } = (await study.send('begin', { uiLocale: 'zh-CN' })) as {
+        sessionId: string;
+      };
+      const planner = await runTurn(sessionId, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      expect(planner.session.status, planner.session.error).toBe('succeeded');
+      const entry = retainedRequestMessages(planner.requests[0]!).at(-1);
+      expect(entry?.role).toBe('user');
+      expect(JSON.parse(String(entry?.content))).toMatchObject({
+        hostEvent: 'host_step_entry',
+        responseLocale: 'en-US',
+      });
+    });
+
+    it('projects the coder opening and its retry in the response locale while preserving an identical learner message', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose a greeting format.')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      await study.send('next', { expectedHash: digest(GREETING_PLAN) });
+
+      const { sessionId } = (await study.send('begin', { uiLocale: 'zh-CN' })) as {
+        sessionId: string;
+      };
+      const inputs = await agents.listUserMessages(sessionId);
+      expect(inputs).toHaveLength(1);
+      const wakeup = inputs[0]!.text;
+      expect(wakeup).toContain('System stage entry:');
+      const first = await runTurn(sessionId, [
+        [{ type: 'error', error: new Error('Unavailable') }],
+      ]);
+      expect(first.session.status).toBe('failed');
+      await study.send('retry', { uiLocale: 'ja-JP' });
+      const retried = await runTurn(sessionId, [
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('The greeting is ready.'),
+      ]);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect(await agents.listUserMessages(sessionId)).toEqual(inputs);
+      for (const [turn, locale] of [
+        [first, 'zh-CN'],
+        [retried, 'ja-JP'],
+      ] as const) {
+        expect(turn.requests.length).toBeGreaterThan(0);
+        for (const request of turn.requests) {
+          expect(requestHostState(request)).toContain(
+            `Use ${locale} for every learner-facing sentence`,
+          );
+          const user = retainedRequestMessages(request).findLast(
+            (message) => message.role === 'user',
+          );
+          expect(typeof user?.content).toBe('string');
+          expect(JSON.parse(String(user!.content))).toMatchObject({
+            hostEvent: 'host_step_entry',
+            responseLocale: locale,
+          });
+        }
+      }
+
+      const followup = await chatTurn(study.id, wakeup, [
+        textResponse('That is the step introduction.'),
+      ]);
+      expect(followup.session.status, followup.session.error).toBe('succeeded');
+      expect(requestHostState(followup.requests[0]!)).not.toContain(
+        'for every learner-facing sentence',
+      );
+      expect(retainedRequestMessages(followup.requests[0]!).at(-1)).toEqual({
+        role: 'user',
+        content: wakeup,
+      });
+    });
+
     it('recalls an opening remark on demand alongside the submitted choice and tested source', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));
