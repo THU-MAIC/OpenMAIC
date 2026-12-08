@@ -399,7 +399,7 @@ export function LearningConversation({
                 <button
                   key={label}
                   type="button"
-                  className="min-h-9 cursor-pointer rounded-full border border-primary/25 bg-background px-3.5 py-1.5 text-center text-sm leading-snug text-primary [overflow-wrap:anywhere] transition-colors hover:border-primary/60 hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-accent pointer-coarse:min-h-11"
+                  className="min-h-9 cursor-pointer rounded-full border border-primary/25 bg-background px-3.5 py-1.5 text-center text-sm leading-snug text-balance text-primary [overflow-wrap:anywhere] transition-colors hover:border-primary/60 hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-accent pointer-coarse:min-h-11"
                   onClick={() => onPickSuggestion(label)}
                 >
                   {label}
