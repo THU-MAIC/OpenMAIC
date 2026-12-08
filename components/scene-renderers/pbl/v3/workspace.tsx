@@ -46,7 +46,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import { useStageStore } from '@/lib/store/stage';
 import type { LearningView, TeachingTurnReference } from '@/lib/pbl/v3/types';
-import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
+import type { CodePointer, ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
 import { LearningWorkbenchPanel } from './workbench-panel';
@@ -212,7 +212,8 @@ function PBLV3WorkspaceContent({
   >(null);
   const fileTargetSequence = useRef(0);
   // Lines the role points at while speaking; the whiteboard steps aside so they can be seen.
-  const [pointer, setPointer] = useState<NarrationTarget | null>(null);
+  const [pointer, setPointer] = useState<(NarrationTarget & { cue?: string }) | null>(null);
+  const [visibleCode, setVisibleCode] = useState<CodePointer | null>(null);
   const taskDock = useRef<{ open: () => void }>(null);
   const [failedStageCommand, setFailedStageCommand] = useState<{
     type: 'begin' | 'next';
@@ -267,6 +268,7 @@ function PBLV3WorkspaceContent({
   if (boardFor !== boardStage) {
     setBoardFor(boardStage);
     setBoardShown(false);
+    setPointer(null);
   }
   const [assistantMode, setAssistantMode] = useState<AssistantMode>('closed');
   const [letter, setLetter] = useState<{
@@ -335,12 +337,25 @@ function PBLV3WorkspaceContent({
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
   const applicationPreview = useApplicationPreview(view, workbench, dirtyFiles);
+  const codePointer =
+    pointer && 'path' in pointer && view?.files.includes(pointer.path) ? pointer : null;
+  useEffect(() => {
+    if (!codePointer) return;
+    setFileTarget(null);
+    setShowWorkspace(true);
+  }, [codePointer, setShowWorkspace]);
+  const observeCodeLine = useCallback((point: CodePointer, visible: boolean) => {
+    setVisibleCode((previous) => (visible ? point : previous === point ? null : previous));
+  }, []);
   const canPointAt = useCallback(
-    (target: NarrationTarget) =>
-      'path' in target
-        ? !!view?.files.includes(target.path)
-        : !!view?.application && applicationPreview.open,
-    [view?.files, view?.application, applicationPreview.open],
+    (target: NarrationTarget, liveCue?: string) => {
+      if (!('path' in target)) return !!view?.application && applicationPreview.open;
+      // Restore a settled board without replaying its pointer. A live handoff
+      // requires the editor to have displayed this particular cue's target line.
+      if (!liveCue) return !!view?.files.includes(target.path);
+      return codePointer?.cue === liveCue && visibleCode === codePointer;
+    },
+    [view?.files, view?.application, applicationPreview.open, codePointer, visibleCode],
   );
   const answerKey = `${view?.id}:${view?.state.position.milestoneId}:${view?.state.position.stageIndex}`;
   const openingKey = view ? `${answerKey}:${view.environmentId}:${view.role}` : '';
@@ -734,11 +749,12 @@ function PBLV3WorkspaceContent({
   const initialStart = !!view && needsInitialStart(view);
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
-  const visiblePointer = pointer && ('path' in pointer || applicationPreview.open) ? pointer : null;
+  const previewPointer =
+    pointer && !('path' in pointer) && applicationPreview.open ? pointer : null;
   useEffect(() => {
-    if (visiblePointer) setBoardShown(false);
-  }, [visiblePointer]);
-  const boardVisible = !waitingToStart && !boardOff && boardShown && !visiblePointer;
+    if (previewPointer) setBoardShown(false);
+  }, [previewPointer]);
+  const boardVisible = !waitingToStart && !boardOff && boardShown && !previewPointer;
   const paneOpen = assistantMode !== 'closed';
   const letterPhase = view && letter?.studyId === view.id ? letter.phase : undefined;
   const returningLetter = !paneOpen && letterPhase === 'returning';
@@ -1173,18 +1189,8 @@ function PBLV3WorkspaceContent({
     setShowWorkspace(true);
     setFileTarget({ ...reference, studyId: view.id, requestId: ++fileTargetSequence.current });
   };
-  const pointAt = (point: NarrationTarget | null) => {
-    if (!view) return;
-    if (point && !('path' in point)) {
-      if (!view.application) return setPointer(null);
-      setPointer(point);
-      return;
-    }
-    const known = !!point && view.files.includes(point.path);
-    setPointer(known ? point : null);
-    if (!point || !known) return;
-    setFileTarget(null);
-    setShowWorkspace(true);
+  const pointAt = (point: NarrationTarget | null, cue?: string) => {
+    setPointer(point && ('path' in point || view?.application) ? { ...point, cue } : null);
   };
   // What the stage asks of the learner, as the card by the avatar shows it: a decision, the
   // quiz, or the tests and what they found. The task drawer holds the same forms.
@@ -1905,7 +1911,8 @@ function PBLV3WorkspaceContent({
                 key={view.id}
                 view={view}
                 fileTarget={fileTarget?.studyId === view.id ? fileTarget : null}
-                pointer={pointer && 'path' in pointer ? pointer : null}
+                pointer={codePointer}
+                onPointerVisibility={observeCodeLine}
                 onCloseLastFile={boardMode ? () => setShowWorkspace(false) : undefined}
                 onFileTargetConsumed={(requestId) =>
                   setFileTarget((current) =>

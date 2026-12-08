@@ -436,10 +436,10 @@ it.each(['draw', 'point'] as const)(
       expect(board.narration().boardCursor?.seq).toBe(kind === 'draw' ? 1 : 0);
       expect(board.onBoard.mock.calls).toEqual([[true], [kind === 'draw']]);
       if (kind === 'point')
-        expect(board.onPoint).toHaveBeenCalledWith({
-          pointer: 'spotlight',
-          label: 'Preview action',
-        });
+        expect(board.onPoint).toHaveBeenCalledWith(
+          { pointer: 'spotlight', label: 'Preview action' },
+          'answer/pending',
+        );
     } finally {
       await board.unmount();
       vi.useRealTimers();

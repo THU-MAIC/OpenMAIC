@@ -56,6 +56,7 @@ export function LearningWorkbenchPanel({
   workbench,
   fileTarget,
   pointer,
+  onPointerVisibility,
   onCloseLastFile,
   onFileTargetConsumed,
   pending,
@@ -68,6 +69,7 @@ export function LearningWorkbenchPanel({
   fileTarget?: (FileReference & { requestId: number }) | null;
   /** Lines the role points at while speaking. */
   pointer?: CodePointer | null;
+  onPointerVisibility?: (pointer: CodePointer, visible: boolean) => void;
   /** Closing the only open file puts the code area away. */
   onCloseLastFile?: () => void;
   onFileTargetConsumed: (requestId: number) => void;
@@ -636,7 +638,12 @@ export function LearningWorkbenchPanel({
                   target={
                     !editor.loading && !stale && fileTarget?.path === path ? fileTarget : null
                   }
-                  pointer={pointer?.path === path ? pointer : null}
+                  pointer={
+                    !editor.loading && !stale && !editor.readError && pointer?.path === path
+                      ? pointer
+                      : null
+                  }
+                  onPointerVisibility={onPointerVisibility}
                   changes={!stale && buffer.text === buffer.saved ? buffer.changes : undefined}
                   readOnly={!canSave}
                   readOnlyReason={editor.readError || editMessage}

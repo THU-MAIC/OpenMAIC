@@ -18,6 +18,7 @@ export function CodeEditor({
   target,
   changes,
   pointer,
+  onPointerVisibility,
   readOnly,
   readOnlyReason,
   onChange,
@@ -30,7 +31,9 @@ export function CodeEditor({
   target?: (FileReference & { requestId: number }) | null;
   changes?: FileChangeRange[];
   /** Lines the role is pointing at while it speaks; drawn over the editor, never selected. */
-  pointer?: Omit<CodePointer, 'path'> | null;
+  pointer?: CodePointer | null;
+  /** Report a fully visible first line for this live cue, including outer scroll clipping. */
+  onPointerVisibility?: (pointer: CodePointer, visible: boolean) => void;
   readOnly: boolean;
   readOnlyReason: string;
   onChange: (text: string) => void;
@@ -92,25 +95,37 @@ export function CodeEditor({
   }, [target, changes, present]);
   // Where the pointed lines sit inside the editor box, kept true through scroll and resize.
   const [mounted, setMounted] = useState(0);
-  const [spot, setSpot] = useState<{
+  const [measured, setSpot] = useState<{
+    pointer: CodePointer;
+    line: { left: number; top: number; height: number };
     top: number;
     height: number;
     box: number;
     width: number;
   } | null>(null);
-  const pointerLine = pointer?.line,
-    pointerEnd = pointer?.end;
+  const spot = measured?.pointer === pointer ? measured : null;
+  const [lineAnchor, setLineAnchor] = useState<HTMLSpanElement | null>(null);
   useEffect(() => {
     const editor = instance.current,
       model = editor?.getModel();
-    if (!editor || !model || pointerLine === undefined) return;
-    const start = Math.min(pointerLine, model.getLineCount());
-    const end = Math.min(Math.max(pointerEnd ?? start, start), model.getLineCount());
+    if (!editor || !model || !pointer || pointer.line < 1 || pointer.line > model.getLineCount())
+      return;
+    const start = pointer.line;
+    const end = Math.min(Math.max(pointer.end ?? start, start), model.getLineCount());
     const measure = () => {
+      const line = editor.getScrolledVisiblePosition({ lineNumber: start, column: 1 });
+      if (!line) return setSpot(null);
       const layout = editor.getLayoutInfo();
       const top = editor.getTopForLineNumber(start) - editor.getScrollTop();
       const bottom = editor.getBottomForLineNumber(end) - editor.getScrollTop();
-      setSpot({ top, height: bottom - top, box: layout.height, width: layout.width });
+      setSpot({
+        pointer,
+        line,
+        top,
+        height: bottom - top,
+        box: layout.height,
+        width: layout.width,
+      });
     };
     editor.revealLinesInCenterIfOutsideViewport(start, end);
     measure();
@@ -119,7 +134,27 @@ export function CodeEditor({
       subscriptions.forEach((subscription) => subscription.dispose());
       setSpot(null);
     };
-  }, [pointerLine, pointerEnd, mounted, value]);
+  }, [pointer, mounted, value]);
+  useEffect(() => {
+    if (!lineAnchor || !pointer || !onPointerVisibility) return;
+    // Monaco reveals inside its own scroller. The stacked workbench and the
+    // browser viewport can still clip the line while the learner uses the preview.
+    let active = true;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1);
+        if (active && entry)
+          onPointerVisibility(pointer, entry.isIntersecting && entry.intersectionRatio === 1);
+      },
+      { threshold: 1 },
+    );
+    observer.observe(lineAnchor);
+    return () => {
+      active = false;
+      observer.disconnect();
+      onPointerVisibility(pointer, false);
+    };
+  }, [lineAnchor, pointer, onPointerVisibility]);
   const change = useRef({ readOnly, onChange });
   // Update before Monaco synchronizes controlled values in passive effects.
   useLayoutEffect(() => {
@@ -210,6 +245,14 @@ export function CodeEditor({
           accessibilitySupport: 'on',
         }}
       />
+      {spot && (
+        <span
+          ref={setLineAnchor}
+          aria-hidden
+          className="pointer-events-none absolute w-px"
+          style={{ left: spot.line.left, top: spot.line.top, height: spot.line.height }}
+        />
+      )}
       <AnimatePresence>
         {pointer && spot && pointer.pointer === 'spotlight' && (
           <motion.div

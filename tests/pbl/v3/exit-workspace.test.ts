@@ -26,7 +26,9 @@ const mocks = vi.hoisted(() => ({
   dirty: (_dirty: boolean) => {},
   receive: (_snapshot: LearningSnapshot) => {},
   board: (_show: boolean) => {},
-  point: (_target: NarrationTarget | null) => {},
+  point: (_target: NarrationTarget | null, _cue?: string) => {},
+  canPointAt: (_target: NarrationTarget, _cue: string): boolean => false,
+  showCodeLine: (_visible: boolean) => {},
   // The companion reports how far the telling of the live reply has got.
   told: (_told: NarrationProgress | null) => {},
 }));
@@ -108,6 +110,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/use-narration', async (importOrigin
       const { children, onBoard, onPoint, journey } = props;
       mocks.board = onBoard!;
       mocks.point = onPoint!;
+      mocks.canPointAt = props.canPointAt!;
       const failed = journey === 'four-stage' && mocks.narrationFailed;
       const render = children as (narration: object) => ReactNode;
       return render({
@@ -132,8 +135,17 @@ vi.mock('@/components/scene-renderers/pbl/v3/narration-bubble', () => ({
 }));
 vi.mock('@/components/whiteboard/whiteboard-canvas', () => ({ WhiteboardCanvas: () => null }));
 vi.mock('@/components/scene-renderers/pbl/v3/workbench-panel', () => ({
-  LearningWorkbenchPanel: ({ onDirtyChange }: { onDirtyChange: typeof mocks.dirty }) => {
+  LearningWorkbenchPanel: ({
+    onDirtyChange,
+    pointer,
+    onPointerVisibility,
+  }: Parameters<
+    typeof import('@/components/scene-renderers/pbl/v3/workbench-panel').LearningWorkbenchPanel
+  >[0]) => {
     mocks.dirty = onDirtyChange;
+    mocks.showCodeLine = (visible) => {
+      if (pointer) onPointerVisibility?.(pointer, visible);
+    };
     return null;
   },
 }));
@@ -582,7 +594,20 @@ it('lets the learner reopen the whiteboard during a code or preview pointer', as
   await act(async () => mocks.board(true));
   expectBoard(true);
 
-  await act(async () => mocks.point({ path: 'src/app.ts', line: 1, pointer: 'laser' }));
+  const target = { path: 'src/app.ts', line: 1, pointer: 'laser' } as const;
+  await act(async () => mocks.point(target, 'reply/first'));
+  expectBoard(true);
+  expect(mocks.canPointAt(target, 'reply/first')).toBe(false);
+  const firstLine = mocks.showCodeLine;
+  await act(async () => mocks.point(target, 'reply/second'));
+  await act(async () => firstLine(true));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await act(async () => mocks.showCodeLine(true));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
+  await act(async () => mocks.showCodeLine(false));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await act(async () => mocks.showCodeLine(true));
+  await act(async () => mocks.board(false));
   expectBoard(false);
   await act(async () => toggle.click());
   expectBoard(true);
@@ -2581,6 +2606,56 @@ function liveReadingView(board = true) {
   });
   return { turn, entry, view };
 }
+
+it('waits for the current code line after a late file listing and a reading pause', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry } = liveReadingView();
+    const target = { path: 'example.ts', line: 2, pointer: 'spotlight' } as const;
+    view.files = ['PLAN.md'];
+    view.conversation = [
+      {
+        ...entry,
+        parts: [
+          {
+            kind: 'tool',
+            id: 'open',
+            name: 'wb_open',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'open' },
+          },
+          {
+            kind: 'tool',
+            id: 'point',
+            name: 'point_at_code',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'point', target },
+          },
+          { kind: 'text', id: 'explain', text: 'Follow the next line. '.repeat(10) },
+        ],
+      },
+    ];
+    await mount(view);
+    const board = () => container.querySelector('[data-testid="pbl-explain-board"]');
+    await readFor(1700);
+    expect(board()).not.toBeNull();
+    await publish({ ...view, revision: 2, files: [...view.files, target.path] });
+    expect(board()).not.toBeNull();
+    await clickPlayback('[data-stop]');
+    await act(async () => mocks.showCodeLine(true));
+    expect(board()).not.toBeNull();
+    // The learner scrolls back to the preview while reading is paused.
+    await act(async () => mocks.showCodeLine(false));
+    await clickPlayback('[data-resume-reply]');
+    expect(board()).not.toBeNull();
+    await act(async () => mocks.showCodeLine(true));
+    expect(board()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it('offers a reading pause only after a queued reply has an owner', async () => {
   const { view, turn } = liveReadingView();

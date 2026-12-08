@@ -412,11 +412,11 @@ export function learnerTurn(
 export function boardAt(
   steps: readonly NarrationStep[],
   index: number,
-  canPointAt?: (target: NarrationTarget) => boolean,
+  canPointAt?: (target: NarrationTarget, id: string) => boolean,
 ) {
   for (let at = Math.min(index, steps.length - 1); at >= 0; at--) {
     const step = steps[at];
-    if (step.kind === 'point' && (canPointAt?.(step.target) ?? true))
+    if (step.kind === 'point' && (canPointAt?.(step.target, step.id) ?? true))
       return { id: step.id, show: false };
     if (step.kind === 'board' && step.show !== undefined && step.tool.status === 'succeeded')
       return step;

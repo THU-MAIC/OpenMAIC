@@ -84,8 +84,8 @@ export function CompanionLayer({
   boardOpen: boolean;
   /** The role, or the learner, brings the whiteboard into view or puts it away. */
   onBoard: (show: boolean) => void;
-  onPoint: (point: NarrationTarget | null) => void;
-  canPointAt?: (target: NarrationTarget) => boolean;
+  onPoint: (point: NarrationTarget | null, liveCue?: string) => void;
+  canPointAt?: (target: NarrationTarget, liveCue?: string) => boolean;
   onTold?: (told: NarrationProgress | null) => void;
   /** Nothing has started yet: the role greets the learner and offers the way to begin. */
   waitingToStart: boolean;

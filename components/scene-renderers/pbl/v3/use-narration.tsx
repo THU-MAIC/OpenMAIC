@@ -53,14 +53,14 @@ interface NarrationOptions {
   journey?: LearningView['state']['journey'];
   /** The host can reconstruct the board at a committed write. */
   versionedBoard?: boolean;
-  canPointAt?: (target: NarrationTarget) => boolean;
+  canPointAt?: (target: NarrationTarget, liveCue?: string) => boolean;
   /** The host's active input, including the time before the first assistant frame. */
   turnRef?: TeachingTurnReference;
   nextInstruction?: string;
   nextActionLabel?: string;
   completionConfirmation?: string;
   /** The role points at code or at the running application, or stops pointing. */
-  onPoint?: (point: NarrationTarget | null) => void;
+  onPoint?: (point: NarrationTarget | null, liveCue?: string) => void;
   /** The role brings the whiteboard into view, or puts it away. */
   onBoard?: (show: boolean) => void;
   /** How far the telling has got, for whatever else shows the same conversation. */
@@ -698,13 +698,13 @@ function useReading(
   });
 
   const pointed = playing ? pointerAt(shownSteps, shownHead) : undefined;
-  const pointKey = pointed?.id ?? null;
+  const pointKey = entry && pointed ? entry.id + '/' + pointed.id : undefined;
   const point = useRef({ onPoint, target: pointed?.target });
   useEffect(() => {
     point.current = { onPoint, target: pointed?.target };
   });
   useEffect(() => {
-    point.current.onPoint?.(pointKey ? (point.current.target ?? null) : null);
+    point.current.onPoint?.(point.current.target ?? null, pointKey);
   }, [pointKey]);
   useEffect(() => () => point.current.onPoint?.(null), []);
 
@@ -729,7 +729,11 @@ function useReading(
     if (paused && prior?.stage === stageKey) return prior;
     const resolve = (reachable?: typeof canPointAt) => {
       if (playing && entry) {
-        const live = boardAt(shownSteps, shownHead, reachable);
+        const live = boardAt(
+          shownSteps,
+          shownHead,
+          reachable && ((target, id) => reachable(target, entry.id + '/' + id)),
+        );
         if (live) return { live: true, cue: { key: entry.id + '/' + live.id, show: live.show } };
       }
       return {
