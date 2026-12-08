@@ -1,4 +1,7 @@
 import type { TeachingTurnReference } from '@/lib/pbl/v3/types';
+import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
+import { projectConversation } from './conversation';
+import { readConversationHistory } from './conversation-history';
 import type { LearningStore, RoleBinding, Study } from './store';
 import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import type { PoolClient } from 'pg';
@@ -73,6 +76,7 @@ export async function stopFourStageTurn(
   expected: TeachingTurnReference | undefined,
   revision: number,
   db: PoolClient,
+  suppliedCursor?: ReplyDisplayCursor,
 ) {
   const {
     rows: [session],
@@ -105,10 +109,41 @@ export async function stopFourStageTurn(
   )
     return;
   const agents = store.agentStore(db);
+  let cursor: ReplyDisplayCursor | undefined;
+  if (expected && suppliedCursor && typeof suppliedCursor.replyId === 'string') {
+    const through = await agents.lastEventSeq(binding.session_id);
+    const events = await readConversationHistory(db, binding.session_id, through, 1000);
+    const reply = projectConversation(
+      events,
+      binding.role,
+      true,
+      session.status === 'queued' ? 'queued' : 'running',
+    ).at(-1);
+    if (
+      reply?.inputId === input.seq &&
+      reply.speaker === binding.role &&
+      suppliedCursor.replyId === `${binding.session_id}:${reply.id}`
+    ) {
+      const { replyId, partId, offset } = suppliedCursor;
+      const part = reply.parts.find((item) => item.id === partId);
+      if ((partId === null || part?.kind === 'tool') && offset === undefined)
+        cursor = { replyId, partId };
+      else if (
+        part &&
+        part.kind !== 'tool' &&
+        typeof offset === 'number' &&
+        Number.isSafeInteger(offset) &&
+        offset >= 0 &&
+        offset <= part.text.length &&
+        partId !== null
+      )
+        cursor = { replyId, partId, offset };
+    }
+  }
   await agents.appendControlEvent(binding.session_id, {
     ts: Date.now(),
     type: 'pbl_turn_paused',
-    data: { inputSeq: input.seq, turnSeq: input.token },
+    data: { inputSeq: input.seq, turnSeq: input.token, ...(cursor && { displayCursor: cursor }) },
   });
   if (input.opening && unfinishedFourStageOpening(row))
     await agents.appendControlEvent(binding.session_id, {

@@ -183,7 +183,8 @@ it('preserves the text of a learner-stopped reply without presenting it as a fai
       {
         id: 'stopped',
         speaker: 'planner',
-        status: 'cancelled',
+        // The accepted Stop can reach the screen before the worker has drained.
+        status: 'running',
         pausedByLearner: true,
         parts: text,
       },
@@ -442,3 +443,71 @@ it.each([
     }
   },
 );
+
+it('copies only the stopped Markdown in a paged session and reads a completed continuation in full', async () => {
+  const body = 'Read this. The next sentence was still buffered.';
+  const shown = 'Read this.';
+  const parts = [{ kind: 'text' as const, id: 'body', text: body }];
+  const cursor = { replyId: 'first:turn-3', partId: 'body', offset: shown.length };
+  const paused = {
+    id: 'turn-3',
+    speaker: 'planner' as const,
+    status: 'cancelled' as const,
+    pausedByLearner: true as const,
+    displayCursor: cursor,
+    parts,
+  };
+  const completed = {
+    ...paused,
+    pausedByLearner: undefined,
+    status: 'succeeded' as const,
+    displayCursor: { ...cursor, replyId: 'second:turn-3' },
+    continuationStart: 1,
+  };
+  const view = {
+    id: 'study',
+    state: { journey: 'four-stage', position: { milestoneIndex: 0, stageIndex: 1 } },
+    actions: [],
+    conversation: [{ ...paused, id: cursor.replyId }],
+    conversationHistory: ['first', 'second'].map((sessionId) => ({
+      sessionId,
+      through: 10,
+      role: 'planner',
+    })),
+  } as unknown as LearningView;
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  vi.stubGlobal('fetch', async (url: string) =>
+    Response.json({
+      through: 10,
+      nextBefore: null,
+      conversation: [url.includes('sessionId=first') ? paused : completed],
+    }),
+  );
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(createElement(LearningConversation, { view, sent: 0, actionsDisabled: false })),
+    );
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+    const rows = container.querySelectorAll('[data-turn-id="first:turn-3"]');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.querySelector('.pbl-teaching-prose')?.textContent).toBe(shown);
+      await act(async () => row.querySelector<HTMLButtonElement>('button')!.click());
+    }
+    expect(writeText.mock.calls).toEqual([[shown], [shown]]);
+    await act(async () =>
+      container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[1].click(),
+    );
+    expect(
+      container.querySelector('[data-turn-id="second:turn-3"] .pbl-teaching-prose')?.textContent,
+    ).toBe(body);
+    expect(
+      container.querySelector('[data-turn-id="first:turn-3"] .pbl-teaching-prose')?.textContent,
+    ).toBe(shown);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

@@ -1,7 +1,7 @@
 'use client';
 import { parseFileReference, type FileReference } from '@/lib/pbl/v3/file-reference';
 import { hasTaskDrawer, stageCompletionCopy, TASK_DRAWER_LINK } from '@/lib/pbl/v3/presentation';
-import { completionHandoff } from '@/lib/pbl/v3/narration';
+import { completionHandoff, visibleThroughCursor } from '@/lib/pbl/v3/narration';
 import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Route, Code2, GraduationCap, ListChecks, MessageSquareText } from 'lucide-react';
 import { TextBlock } from '@/components/workbench/chat/text-block';
@@ -169,13 +169,16 @@ function AgentTurn({
               <TextBlock
                 text={part.text}
                 streaming={part.streaming}
+                paced={journey === 'four-stage' && !!entry.currentStage}
                 variant="lesson"
                 lessonFiles={files}
               />
             </div>
           ) : null,
         )}
-        {entry.status === 'running' && !hasActiveIndicator && <WaitingBar t={t} />}
+        {entry.status === 'running' && !entry.pausedByLearner && !hasActiveIndicator && (
+          <WaitingBar t={t} />
+        )}
         {!entry.pausedByLearner &&
           (entry.status === 'failed' ||
             entry.status === 'cancelled' ||
@@ -242,7 +245,11 @@ function ConversationEntry({
   ) : (
     <AgentTurn
       key={entry.id}
-      entry={entry}
+      entry={
+        entry.pausedByLearner && entry.displayCursor
+          ? visibleThroughCursor(entry, entry.displayCursor)
+          : entry
+      }
       files={files}
       onOpenReport={onOpenReport}
       persona={persona}
@@ -256,6 +263,7 @@ export function LearningConversation({
   actionsDisabled,
   sent,
   requesting = false,
+  continuingReplyId,
   modalActive = false,
   pendingMessage = null,
   waitingToStart = false,
@@ -274,6 +282,7 @@ export function LearningConversation({
   overview?: ReactNode;
   sent: number;
   requesting?: boolean;
+  continuingReplyId?: string;
   modalActive?: boolean;
   pendingMessage?: LearningConversationEntry | null;
   waitingToStart?: boolean;
@@ -312,7 +321,10 @@ export function LearningConversation({
   // Where the role is a companion it is shown as one here too: the same face and name.
   const persona = !!view.explainBoard;
   const completion = stageCompletionCopy(view, t, actionsDisabled);
-  const placeholder = (requesting || view.busy) && !entries.some((e) => e.status === 'running');
+  // A continued reply already owns the pending bubble while the host requeues it.
+  const continuingLast = !!continuingReplyId && entries.at(-1)?.id === continuingReplyId;
+  const placeholder =
+    !continuingLast && (requesting || view.busy) && !entries.some((e) => e.status === 'running');
   if (waitingToStart) {
     // An ordinary reading pane: no tail observer runs before the learner starts. The card
     // takes the pane's whole height, so its start action sits at the pane's own bottom edge

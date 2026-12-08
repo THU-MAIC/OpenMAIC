@@ -197,14 +197,15 @@ export function ConversationHistory({
                 {t('pblV3.history.failed')}
               </p>
             )}
-            {mergeConversationHistory(pages.map((page) => page.conversation)).map((entry) => (
-              <div key={entry.id}>
-                {renderEntry(entry, () => {
-                  navigating.current = true;
-                  select(null);
-                })}
-              </div>
-            ))}
+            {source &&
+              mergeConversationHistory(pages.map((page) => page.conversation)).map((entry) => (
+                <div key={entry.id}>
+                  {renderEntry({ ...entry, id: `${source.sessionId}:${entry.id}` }, () => {
+                    navigating.current = true;
+                    select(null);
+                  })}
+                </div>
+              ))}
             {!pending &&
               !failed &&
               pages.length > 0 &&

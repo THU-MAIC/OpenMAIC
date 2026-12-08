@@ -44,7 +44,8 @@ import {
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import { useStageStore } from '@/lib/store/stage';
-import type { LearningView } from '@/lib/pbl/v3/types';
+import type { LearningView, TeachingTurnReference } from '@/lib/pbl/v3/types';
+import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
 import { LearningWorkbenchPanel } from './workbench-panel';
@@ -85,13 +86,20 @@ import { CompanionLayer, type AssistantMode, type NarrationCommands } from './co
 import { LearnerComposer } from './learner-composer';
 import { QuizForm } from './quiz-form';
 import {
+  replyDisplayCursor,
   toldConversation,
+  visibleThroughCursor,
   suggestedReplies,
   type NarrationProgress,
   type NarrationTarget,
 } from '@/lib/pbl/v3/narration';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
+
+type CommandPayload = Record<string, unknown> & {
+  expectedTurn?: TeachingTurnReference;
+  displayCursor?: ReplyDisplayCursor;
+};
 
 interface WorkspaceProps {
   sceneId: string;
@@ -252,6 +260,7 @@ function PBLV3WorkspaceContent({
   } = useLearnerMessage(view, storageError, savedMessage);
   const [speechActive, setSpeechActive] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
+  const fourStage = view?.state.journey === 'four-stage';
   // Explanation-board mode: the code keeps the whole work area; the board floats over it
   // like the classroom whiteboard, and the role lives at the corner as a companion whose
   // conversation opens as a window or docks into the side panel.
@@ -354,13 +363,98 @@ function PBLV3WorkspaceContent({
     canSubmitQuiz && quizAnswers.key === answerKey ? quizAnswers.values : (recordedAnswers ?? []);
   const retry = useRef<{
     type: string;
-    payload: Record<string, unknown>;
+    payload: CommandPayload;
     id: string;
     revision: number;
     uiLocale: string;
     milestoneId: string | null;
     settleNarrationRetry?: (accepted: boolean) => void;
+    continuingReplyId?: string;
   } | null>(null);
+  const [told, setTold] = useState<NarrationProgress | null>(null);
+  const [awaitingPlayhead, setAwaitingPlayhead] = useState<{
+    id: string;
+    commandId: string;
+  } | null>(null);
+  const reportTold = useCallback(
+    (progress: NarrationProgress | null) => {
+      const current = latestView.current;
+      if (
+        progress &&
+        current?.state.journey === 'four-stage' &&
+        !current.conversation?.some(
+          (entry) =>
+            entry.currentStage &&
+            !entry.pausedByLearner &&
+            entry.id === progress.id &&
+            entry.retryCommandId === progress.retryCommandId,
+        )
+      )
+        return;
+      setTold(progress);
+      if (progress?.retryCommandId)
+        setAwaitingPlayhead((waiting) =>
+          waiting?.id === progress.id && waiting.commandId === progress.retryCommandId
+            ? null
+            : waiting,
+        );
+    },
+    [latestView],
+  );
+  const lastEntry = view?.conversation?.findLast((entry) => entry.currentStage && !entry.boundary);
+  const reply = lastEntry?.speaker !== 'user' ? lastEntry : undefined;
+  useEffect(() => {
+    if (awaitingPlayhead && (!view?.explainBoard || reply?.id !== awaitingPlayhead.id))
+      setAwaitingPlayhead(null);
+  }, [awaitingPlayhead, view?.explainBoard, reply?.id]);
+  const toldEntry = view?.conversation?.find((entry) => entry.id === told?.id);
+  const currentPlayhead =
+    told &&
+    toldEntry &&
+    !toldEntry.pausedByLearner &&
+    toldEntry.retryCommandId === told.retryCommandId &&
+    (!fourStage ||
+      (toldEntry.currentStage && (view?.busy || toldEntry.continuationStart !== undefined)))
+      ? told
+      : null;
+  // A continuation can finish before this browser receives its first playable frame.
+  const waitingForReply =
+    !!reply &&
+    awaitingPlayhead?.id === reply.id &&
+    reply.retryCommandId === awaitingPlayhead.commandId &&
+    (reply.status === 'running' || reply.status === 'succeeded');
+  // A transport failure leaves the same cancel available for retry. Keep its visible
+  // boundary while this exact attempt is still live, even after the HTTP request ends.
+  const stopRequest = retry.current?.type === 'cancel' ? retry.current.payload : undefined;
+  const activeTurn = view?.activeTeachingTurn;
+  const stoppingAt =
+    activeTurn &&
+    stopRequest?.expectedTurn?.sessionId === activeTurn.sessionId &&
+    stopRequest.expectedTurn.inputSeq === activeTurn.inputSeq &&
+    stopRequest.displayCursor?.replyId === reply?.id
+      ? stopRequest.displayCursor
+      : undefined;
+  const waitingAt =
+    view?.explainBoard &&
+    reply?.displayCursor &&
+    currentPlayhead?.id !== reply.id &&
+    (waitingForReply || (reply.status === 'running' && reply.continuationStart !== undefined))
+      ? reply.displayCursor
+      : undefined;
+  const frozenAt = stoppingAt ?? waitingAt;
+  const toldView = useMemo(() => {
+    if (!view?.conversation || (!currentPlayhead && !frozenAt)) return view;
+    const source = view.conversation;
+    const entries = toldConversation(source, currentPlayhead);
+    return {
+      ...view,
+      conversation: frozenAt
+        ? entries.map((entry, index) =>
+            entry.id === frozenAt.replyId ? visibleThroughCursor(source[index], frozenAt) : entry,
+          )
+        : [...entries],
+    };
+  }, [view, currentPlayhead, frozenAt]);
   const studyId = view?.id;
   const previewLaunching = useRef(false);
   previewLaunching.current = !applicationPreview.standaloneFrontend && applicationPreview.pending;
@@ -424,7 +518,7 @@ function PBLV3WorkspaceContent({
     void open();
   }, [open]);
   const command = useCallback(
-    async (type: string, payload: Record<string, unknown> = {}, repeat = false) => {
+    async (type: string, payload: CommandPayload = {}, repeat = false) => {
       if (!view || commandInFlight.current) return false;
       commandInFlight.current = true;
       setPending(true);
@@ -433,7 +527,22 @@ function PBLV3WorkspaceContent({
       if (!request) {
         retry.current?.settleNarrationRetry?.(false);
         const id = crypto.randomUUID();
+        // A failed worker can also have a partial answer the host will continue in place.
+        const continuingReplyId =
+          fourStage &&
+          type === 'retry' &&
+          reply?.inputId !== undefined &&
+          (payload.expectedTurn ||
+            ((reply.status === 'failed' || reply.status === 'cancelled') &&
+              reply.parts.some((part) =>
+                part.kind === 'text'
+                  ? !!part.text.trim()
+                  : part.kind === 'tool' && part.status === 'succeeded' && !!part.name,
+              )))
+            ? reply.id
+            : undefined;
         request = {
+          continuingReplyId,
           type,
           payload: {
             ...payload,
@@ -453,6 +562,12 @@ function PBLV3WorkspaceContent({
               ? narrationCommand.current?.beginRetry?.(id)
               : undefined,
         };
+        if (['retry', 'chat', 'begin', 'cancel', 'next'].includes(type))
+          setAwaitingPlayhead(
+            continuingReplyId && reply?.displayCursor && request.settleNarrationRetry
+              ? { id: continuingReplyId, commandId: id }
+              : null,
+          );
         retry.current = request;
       }
       setPendingAction(request.type);
@@ -523,6 +638,7 @@ function PBLV3WorkspaceContent({
           storageError();
         updateView(result.view, baseline);
         request.settleNarrationRetry?.(!result.result?.alreadyStarted);
+        if (result.result?.alreadyStarted) setAwaitingPlayhead(null);
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
@@ -535,11 +651,14 @@ function PBLV3WorkspaceContent({
         if (
           e instanceof SandboxRequestError &&
           e.status === 409 &&
-          ['PROGRESS_CHANGED', 'PBL_TEST_ALREADY_RECORDED', 'PBL_REPAIR_STALE'].includes(
-            e.reason ?? '',
-          )
+          (request.type === 'cancel' ||
+            !!request.payload.expectedTurn ||
+            ['PROGRESS_CHANGED', 'PBL_TEST_ALREADY_RECORDED', 'PBL_REPAIR_STALE'].includes(
+              e.reason ?? '',
+            ))
         ) {
           request.settleNarrationRetry?.(false);
+          setAwaitingPlayhead(null);
           retry.current = null;
         }
         if (
@@ -582,6 +701,8 @@ function PBLV3WorkspaceContent({
       latestView,
       storageError,
       openingKey,
+      fourStage,
+      reply,
     ],
   );
   const preparationError =
@@ -635,7 +756,6 @@ function PBLV3WorkspaceContent({
   // collection offers a manual retry instead of an unbounded request loop.
   const collectionAttempt = useRef('');
   const [collectionFailed, setCollectionFailed] = useState('');
-  const fourStage = view?.state.journey === 'four-stage';
   const displayRole = learnerFacingRole(view?.role ?? 'mentor', view?.state.journey);
   const codeWithTests = fourStage && view.stage.kind === 'produce' && view.stage.writes === 'code';
   const testStage =
@@ -707,15 +827,6 @@ function PBLV3WorkspaceContent({
   const tourSteps = useMemo(
     () => projectTourSteps({ paneOpen, waitingToStart, showPaneComposer, fourStage }),
     [paneOpen, waitingToStart, showPaneComposer, fourStage],
-  );
-  // One playhead for both presentations: where the telling has got to in the live reply.
-  const [told, setTold] = useState<NarrationProgress | null>(null);
-  const toldView = useMemo(
-    () =>
-      view?.conversation && told && (!fourStage || view.busy)
-        ? { ...view, conversation: [...toldConversation(view.conversation, told)] }
-        : null,
-    [view, told, fourStage],
   );
   // The stage's decisions, answered in the task drawer of the conversation or, with the
   // conversation put away, in a card by the avatar: the same form on the same draft.
@@ -1020,7 +1131,21 @@ function PBLV3WorkspaceContent({
     onTextChange: setText,
     onSend: (message: string) => command('chat', { text: message }),
     busy: !!view?.busy,
-    onStop: () => void command('cancel'),
+    onStop: () => {
+      // Capture the Markdown on screen before cancelling releases this tab's playhead.
+      const shownReply =
+        fourStage && view?.activeTeachingTurn && reply?.status === 'running'
+          ? toldView?.conversation?.find((entry) => entry.id === reply.id)
+          : undefined;
+      const displayCursor = shownReply
+        ? (frozenAt ??
+          replyDisplayCursor(
+            currentPlayhead?.id === reply?.id && reply ? reply : shownReply,
+            currentPlayhead,
+          ))
+        : undefined;
+      void command('cancel', displayCursor ? { displayCursor } : {});
+    },
     onResume: pausedTurn ? () => void command('retry', { expectedTurn: pausedTurn }) : undefined,
     stopDisabled: pending,
     sending: pendingAction === 'chat',
@@ -1634,7 +1759,7 @@ function PBLV3WorkspaceContent({
                   boardOpen={boardVisible}
                   onBoard={setBoardShown}
                   onPoint={pointAt}
-                  onTold={setTold}
+                  onTold={reportTold}
                   waitingToStart={waitingToStart}
                   startAction={overview}
                   standaloneOverview={
@@ -1944,7 +2069,6 @@ function PBLV3WorkspaceContent({
                         compactOpening && (waitingToStart || returningLetter) ? null : overview
                       }
                       modalActive={modalActive}
-                      // Once delivered, a four-stage opening can be read at the learner’s own pace.
                       view={toldView ?? view}
                       onOpenFile={openFile}
                       onOpenReport={
@@ -1957,6 +2081,9 @@ function PBLV3WorkspaceContent({
                       sent={sent}
                       pendingMessage={pendingMessage}
                       requesting={['chat', 'begin', 'retry'].includes(pendingAction ?? '')}
+                      continuingReplyId={
+                        pendingAction === 'retry' ? retry.current?.continuingReplyId : undefined
+                      }
                     />
                     {fourStage && !waitingToStart && view.canResumeOpening && !pausedTurn && (
                       <button

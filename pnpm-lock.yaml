@@ -383,6 +383,9 @@ importers:
       remark-parse:
         specifier: 11.0.0
         version: 11.0.0
+      remend:
+        specifier: 1.3.0
+        version: 1.3.0
       sanitize-html:
         specifier: 2.17.0
         version: 2.17.0

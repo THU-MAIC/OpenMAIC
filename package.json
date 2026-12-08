@@ -154,6 +154,7 @@
     "react-i18next": "^17.0.1",
     "remark-gfm": "^4.0.1",
     "remark-parse": "11.0.0",
+    "remend": "1.3.0",
     "sanitize-html": "2.17.0",
     "server-only": "0.0.1",
     "shadcn": "^3.6.3",

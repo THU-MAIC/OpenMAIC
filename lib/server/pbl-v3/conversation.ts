@@ -5,6 +5,7 @@ import type {
   LearningConversationEntry,
   LearningRunFailure,
   LearningBoardDisplay,
+  ReplyDisplayCursor,
 } from '@/lib/pbl/v3/conversation';
 import {
   continuationOffset,
@@ -194,8 +195,10 @@ export function projectConversation(
   let inputId: number | undefined;
   let retryCommandId: string | undefined;
   let continuation: string | undefined;
+  let awaitingContinuation = false;
   let sourceReply: string | undefined;
   let pausedByLearner = false;
+  let displayCursor: ReplyDisplayCursor | undefined;
   let turnSeq: number | undefined;
   const blocks = new Map<number, Extract<Part, { kind: 'text' | 'thinking' }>>();
   const tools = new Map<string, ToolPart>();
@@ -228,6 +231,7 @@ export function projectConversation(
         ...(retryCommandId && { retryCommandId }),
         ...(continuation && { continuationStart: 0 }),
         ...(pausedByLearner && { pausedByLearner: true }),
+        ...(displayCursor && { displayCursor }),
         speaker: role,
         status: 'running',
         parts: [],
@@ -274,8 +278,12 @@ export function projectConversation(
     if (resumed && typeof receipt.commandId === 'string' && receipt.commandId) {
       continuation = resumed;
       retryCommandId = receipt.commandId;
+      displayCursor = (receipt.displayCursor as ReplyDisplayCursor | null) ?? undefined;
     }
-    if (typeof data.pblPausedTurn === 'number') pausedByLearner = true;
+    if (typeof data.pblPausedTurn === 'number') {
+      pausedByLearner = true;
+      displayCursor = (data.pblDisplayCursor as ReplyDisplayCursor | null) ?? undefined;
+    }
     if (
       event.type === 'pbl_quiz_passed' &&
       typeof data.text === 'string' &&
@@ -291,7 +299,9 @@ export function projectConversation(
       inputId = undefined;
       retryCommandId = undefined;
       continuation = undefined;
+      awaitingContinuation = false;
       pausedByLearner = false;
+      displayCursor = undefined;
       turnSeq = undefined;
       entries.push({
         id: `stage-${event.id}`,
@@ -308,12 +318,18 @@ export function projectConversation(
         typeof data.pblPausedTurn === 'number'
       ) {
         pausedByLearner = true;
+        displayCursor = (data.pblDisplayCursor ?? data.displayCursor ?? undefined) as
+          | ReplyDisplayCursor
+          | undefined;
         const stopped =
           assistant ??
           entries.findLast(
             (entry) => entry.speaker === role && entry.inputId === inputId && !entry.boundary,
           );
-        if (stopped) stopped.pausedByLearner = true;
+        if (stopped) {
+          stopped.pausedByLearner = true;
+          stopped.displayCursor = displayCursor;
+        }
       }
       continue;
     }
@@ -325,7 +341,13 @@ export function projectConversation(
         retryCommandId && data.pblContinueInputId === inputId
           ? sourceReplyId(data.pblContinueReplyId, inputId, event.id)
           : undefined;
+      awaitingContinuation = !!continuation;
       pausedByLearner = false;
+      displayCursor = continuation
+        ? ((data.displayCursor ?? receipt.displayCursor ?? undefined) as
+            | ReplyDisplayCursor
+            | undefined)
+        : undefined;
       if (!retryCommandId) continue;
       // Requeue can reset the worker's attempt counter. The durable control event
       // separates the replies even if the prior worker left no session_end frame.
@@ -340,7 +362,9 @@ export function projectConversation(
       inputId = event.id;
       turnSeq = event.id;
       continuation = undefined;
+      awaitingContinuation = false;
       pausedByLearner = false;
+      displayCursor = undefined;
       retryCommandId =
         typeof data.pblRetryCommandId === 'string' ? data.pblRetryCommandId : undefined;
       settle(event.ts);
@@ -364,6 +388,7 @@ export function projectConversation(
     // automatic openings). Their waiting turn belongs to the NEXT worker run.
     // Only run events can establish or interrupt an execution attempt.
     if (!runEvents.has(event.type)) continue;
+    awaitingContinuation = false;
     if (attempt !== undefined && event.attempt !== attempt) {
       settle(event.ts);
       if (assistant?.status === 'running') assistant.status = 'interrupted';
@@ -546,8 +571,12 @@ export function projectConversation(
         terminalStatus === 'failed' || terminalStatus === 'cancelled'
           ? terminalStatus
           : 'succeeded';
-  } else if (!assistant && (terminalStatus === 'queued' || !entries.length)) {
-    // A queued retry may not have appended its start frame yet. Never animate its old reply.
+  } else if (
+    !assistant &&
+    (awaitingContinuation || terminalStatus === 'queued' || !entries.length)
+  ) {
+    // A worker can claim a continuation before its first frame is visible at this read cursor.
+    // Its waiting state belongs to the same reply, including during that running snapshot.
     const last = events.at(-1);
     getAssistant({ id: (last?.id ?? 0) + 1, ts: (last?.ts ?? 0) + 1 });
   }

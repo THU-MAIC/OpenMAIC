@@ -543,7 +543,11 @@ function toolResponse(calls: { name: string; input: Record<string, unknown> }[])
  * Runs the queued teaching turn of one role session through the real runner. The scripted
  * frames stand in for the provider; the claim, tools, reply and settlement are the product path.
  */
-async function runTurn(sessionId: string, responses: ModelFrames[]) {
+async function runTurn(
+  sessionId: string,
+  responses: ModelFrames[],
+  afterClaim?: () => Promise<void>,
+) {
   const meta = await agents.claimNextSession(`turn-${randomUUID().slice(0, 8)}`, process.pid, {
     sessionId,
     leaseTtlMs: 30000,
@@ -555,6 +559,7 @@ async function runTurn(sessionId: string, responses: ModelFrames[]) {
   mocked.responses = [...responses];
   let unused: number;
   try {
+    await afterClaim?.();
     await runSession({ running: new Map(), shuttingDown: false }, meta!);
   } finally {
     unused = mocked.responses.length;
@@ -1890,6 +1895,155 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         expect(requestHostState(fresh.requests[0]!)).not.toContain(
           'Continue the same interrupted answer',
         );
+      },
+    );
+    it('keeps the verified display position and the generated tail through queue, claim and continuation', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => {
+        mocked.beforeModelFrames = undefined;
+        return releasePreparationFixtures([study.id]);
+      });
+      const view = () => learningView(principal, study.id);
+      await enterStep(study.id, [textResponse('Choose your greeting format.')]);
+      const { sessionId } = (await study.send('chat', {
+        text: 'Explain the return value in English.',
+      })) as { sessionId: string };
+      const turn = (await view()).activeTeachingTurn!;
+      const shown = 'The caller';
+      const saved = shown + ' receives the greeting.';
+      const late = ' It can then store';
+      let cursor!: import('@/lib/pbl/v3/conversation').ReplyDisplayCursor;
+      mocked.beforeModelFrames = async () => {
+        mocked.beforeModelFrames = async () => {
+          mocked.beforeModelFrames = undefined;
+          const reply = await vi.waitFor(async () => {
+            const entry = (await view()).conversation!.at(-1)!;
+            expect(entry.parts.some((part) => part.kind === 'text' && part.text === saved)).toBe(
+              true,
+            );
+            return entry;
+          });
+          cursor = {
+            replyId: reply.id,
+            partId: reply.parts.find((part) => part.kind === 'text')!.id,
+            offset: shown.length,
+          };
+          await study.send('cancel', { expectedTurn: turn, displayCursor: cursor });
+          expect((await view()).conversation!.at(-1)).toMatchObject({
+            id: reply.id,
+            displayCursor: cursor,
+            pausedByLearner: true,
+          });
+        };
+      };
+      const stopped = await runTurn(sessionId, [
+        [
+          { type: 'text-delta', text: saved },
+          ...toolResponse([
+            { name: 'set_response_language', input: { locale: 'en-US', source: 'explicit' } },
+          ]),
+        ],
+        [
+          { type: 'text-delta', text: late },
+          { type: 'error', error: new Error('interrupted') },
+        ],
+      ]);
+      expect(stopped.session.status).toBe('cancelled');
+      const last = (await view()).conversation!.at(-1)!;
+      expect(last.displayCursor).toEqual(cursor);
+      expect(last.parts.filter((p) => p.kind === 'text').map((p) => p.text)).toEqual([saved, late]);
+      await study.send('retry', { expectedTurn: turn });
+      const sameReply = async () => {
+        const entries = (await view()).conversation!.filter(
+          (entry) => entry.inputId === last.inputId && entry.speaker !== 'user',
+        );
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({
+          id: last.id,
+          status: 'running',
+          displayCursor: cursor,
+          continuationStart: last.parts.length,
+        });
+      };
+      await sameReply();
+      const resumed = await runTurn(sessionId, [textResponse(' it.')], sameReply);
+      expect(resumed.session.status, resumed.session.error).toBe('succeeded');
+      const wire = resumed.requests[0]!;
+      expect(requestHostState(wire)).toContain('"displayedEndingAtStop":"The caller"');
+      expect(requestHostState(wire)).toContain(late);
+      expect(JSON.stringify(retainedRequestMessages(wire))).toContain(saved);
+      expect(await evidenceOf(study.id, 'response-language')).toHaveLength(1);
+      expect((await view()).conversation!.at(-1)).toMatchObject({
+        id: last.id,
+        status: 'succeeded',
+        displayCursor: cursor,
+      });
+    });
+
+    it('retains an empty stopped reply and drops an invalid second cursor without losing the stop', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const view = () => learningView(principal, study.id);
+      const queued = await view();
+      const reply = queued.conversation!.at(-1)!;
+      const cursor = { replyId: reply.id, partId: null };
+      await study.send('cancel', {
+        expectedTurn: queued.activeTeachingTurn,
+        displayCursor: cursor,
+      });
+      expect((await view()).conversation!.at(-1)?.displayCursor).toEqual(cursor);
+      await study.send('retry', { expectedTurn: queued.activeTeachingTurn });
+      const second = await view();
+      expect(second.conversation!.at(-1)).toMatchObject({ id: reply.id, displayCursor: cursor });
+      await study.send('cancel', {
+        expectedTurn: second.activeTeachingTurn,
+        displayCursor: { ...cursor, partId: 'missing-text', offset: 1 },
+      });
+      const stopped = await view();
+      expect(stopped.conversation!.at(-1)).toMatchObject({ id: reply.id, pausedByLearner: true });
+      expect(stopped.conversation!.at(-1)?.displayCursor).toBeUndefined();
+      await study.send('retry', { expectedTurn: second.activeTeachingTurn });
+      const resumed = await runTurn(sessionId, [textResponse('Choose a format.')]);
+      expect(resumed.session.status).toBe('succeeded');
+      expect(requestHostState(resumed.requests[0]!)).not.toContain(
+        'Continue the same interrupted answer',
+      );
+      expect((await view()).conversation!.at(-1)?.displayCursor).toBeUndefined();
+    });
+    it.each([4, 8, 9])(
+      'validates the displayed thinking offset %i against the saved frame',
+      async (offset) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        const { sessionId } = (await study.send('begin')) as { sessionId: string };
+        const worker = 'thinking-stop-worker';
+        const claim = await agents.claimNextSession(worker, process.pid, {
+          sessionId,
+          maxAttempts: 5,
+          leaseTtlMs: 30_000,
+        });
+        expect(claim).toBeTruthy();
+        await agents.appendControlEvent(sessionId, {
+          ts: Date.now(),
+          type: 'message_start',
+          data: {
+            message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'checking' }] },
+          },
+        });
+        const view = await learningView(principal, study.id);
+        const reply = view.conversation!.at(-1)!;
+        const displayCursor = { replyId: reply.id, partId: reply.parts.at(-1)!.id, offset };
+        await study.send('cancel', { expectedTurn: view.activeTeachingTurn, displayCursor });
+        const stopped = (await learningView(principal, study.id)).conversation!.at(-1)!;
+        expect(stopped.pausedByLearner).toBe(true);
+        expect(stopped.displayCursor).toEqual(
+          offset <= 'checking'.length ? displayCursor : undefined,
+        );
+        await agents.finishSession(sessionId, worker, {
+          status: 'cancelled',
+          expectedAttempt: claim!.attempt,
+        });
       },
     );
     it('retries an empty failed question as the original input without quoting an older reply', async () => {
@@ -6334,19 +6488,25 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const append = (type: string, data: Record<string, unknown>) =>
         stream.appendControlEvent(sessionId, { ts: Date.now(), type, data });
       const input = await append('user_message', { text: 'What changed?' });
-      await append('message_start', words(''));
+      const start = await append('message_start', words(''));
       await append('message_update', words('Visible before the interruption.'));
       await append('message_end', {
         message: { role: 'assistant', content: [], stopReason: 'aborted' },
       });
       await append('tool_execution_end', { toolName: 'read_file', toolCallId: 'file', result: {} });
-      await append('pbl_turn_paused', { inputSeq: input, turnSeq: input });
+      const displayCursor = {
+        replyId: `${sessionId}:turn-${input}`,
+        partId: `text-${start}-0`,
+        offset: 7,
+      };
+      await append('pbl_turn_paused', { inputSeq: input, turnSeq: input, displayCursor });
       await append('session_end', { status: 'cancelled' });
       await append('pbl_turn_retried', {
         pblContinueInputId: input,
         pblContinueReplyId: `turn-${input}`,
         pblRetryCommandId: retryId,
         previousStatus: 'cancelled',
+        displayCursor,
       });
       await append('session_start', {});
       for (let index = 0; index < 85; index++) await append('thinking_end', {});
@@ -6379,6 +6539,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         retryCommandId: retryId,
         continuationStart: 2,
         status: 'succeeded',
+        displayCursor: expect.objectContaining({
+          replyId: `${sessionId}:turn-${input}`,
+          offset: 7,
+        }),
       });
       expect(
         replies[0]!.parts.map((part) => (part.kind === 'text' ? part.text : part.kind)),
@@ -6393,6 +6557,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       id: `turn-${input}`,
       retryCommandId: retryId,
       continuationStart: 0,
+      displayCursor: expect.objectContaining({ replyId: `${sessionId}:turn-${input}`, offset: 7 }),
     });
   });
 

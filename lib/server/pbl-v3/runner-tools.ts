@@ -983,7 +983,10 @@ export async function teachingRunnerConfig(input: {
     initialContext,
     studentTurns: bound.feedback_seq,
     automaticEntry: openingTurn,
-    ...(interrupted && interrupted.inputId === latest?.seq && interrupted.replyId === retry?.replyId
+    ...(interrupted &&
+    (interrupted.text.length || interrupted.tools.length) &&
+    interrupted.inputId === latest?.seq &&
+    interrupted.replyId === retry?.replyId
       ? { interruptedReply: interrupted }
       : {}),
     ...(stage.kind === 'produce' && stage.writes === 'plan' && planText !== undefined

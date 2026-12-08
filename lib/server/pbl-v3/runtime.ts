@@ -25,6 +25,7 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
 import { learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { handoffEchoes, deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
+import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { reviewQuestions } from './review-question';
 import { createHash, randomUUID } from 'node:crypto';
 import { checkpointIO, checkpointStep } from '@/lib/server/sandbox/checkpoint-errors';
@@ -578,6 +579,7 @@ export interface LearningCommand {
   evaluationId?: string;
   resumeOpening?: true;
   expectedTurn?: TeachingTurnReference;
+  displayCursor?: ReplyDisplayCursor;
   uiLocale?: string;
 }
 function validateCommand(command: LearningCommand) {
@@ -590,6 +592,8 @@ function validateCommand(command: LearningCommand) {
     command.revision < 0
   )
     throw sandboxInvalid('A request ID and progress revision are required.');
+  if (command.displayCursor !== undefined && command.type !== 'cancel')
+    throw sandboxInvalid('A display position belongs to a teaching stop.');
   if (
     command.text !== undefined &&
     (typeof command.text !== 'string' || command.text.length > 64_000)
@@ -736,7 +740,15 @@ export async function commandStudy(
       );
       if (current)
         await store.transaction((db) =>
-          stopFourStageTurn(store, row, current, command.expectedTurn, command.revision, db),
+          stopFourStageTurn(
+            store,
+            row,
+            current,
+            command.expectedTurn,
+            command.revision,
+            db,
+            command.displayCursor,
+          ),
         );
     } else {
       const agents = await getAgentSessionStore();
@@ -1140,6 +1152,7 @@ export async function commandStudy(
               ...(interrupted && {
                 pblContinueInputId: interrupted.inputId,
                 pblContinueReplyId: interrupted.replyId,
+                ...(interrupted.displayCursor && { displayCursor: interrupted.displayCursor }),
               }),
               previousStatus: meta.status,
               pblUiLocale: command.uiLocale,
@@ -1618,21 +1631,27 @@ export async function learningView(
   let activitySequence = 0;
   let roleRun: LearningView['roleRun'] = null;
   if (binding) {
-    const agents = await getAgentSessionStore();
-    const meta = await agents.getSession(binding.session_id);
-    // The delimiter may be older than the bounded transcript. Resolve it in this
-    // role session before combining the transcript with other roles' history.
+    // A requeue publishes its command marker and status together. Read that status and
+    // the event ceiling together, so a new claim never paints an earlier turn as queued.
     const {
-      rows: [anchors],
-    } = await store.pool.query<{ input: number | null; start: number | null }>(
-      `SELECT
+      rows: [meta],
+    } = await store.pool.query<{
+      status: NonNullable<LearningView['roleRun']>['status'];
+      error: string | null;
+      last: number;
+      input: number | null;
+      start: number | null;
+    }>(
+      `SELECT s.status,s.error,
+         (SELECT COALESCE(max(seq),0) FROM agent_session_events WHERE session_id=$1) AS last,
          (SELECT max(seq) FROM agent_session_events WHERE session_id=$1 AND type='user_message') AS input,
          (SELECT CASE WHEN data->>'milestoneId'=$3 AND data->>'stageIndex'=$4 THEN seq END
-          FROM agent_session_events WHERE session_id=$1 AND type='pbl_stage_entered' AND seq<=$2
-          ORDER BY seq DESC LIMIT 1) AS start`,
+          FROM agent_session_events WHERE session_id=$1 AND type='pbl_stage_entered'
+          ORDER BY seq DESC LIMIT 1) AS start
+       FROM agent_sessions s WHERE s.id=$1 AND s.owner_id=$2 AND s.deleted_at IS NULL`,
       [
         binding.session_id,
-        historyThrough.get(binding.session_id) ?? 0,
+        row.owner_id,
         row.state.position.milestoneId,
         String(row.state.position.stageIndex),
       ],
@@ -1645,7 +1664,11 @@ export async function learningView(
       failure: meta?.status === 'failed' ? learningRunFailure(meta.error) : null,
     };
     // Bounded transcript projection; durable role history remains in the runner's entry tree.
-    const last = historyThrough.get(binding.session_id) ?? 0;
+    const last = meta?.last ?? 0;
+    const currentSource = conversationHistory.find(
+      (source) => source.sessionId === binding.session_id,
+    );
+    if (currentSource) currentSource.through = last;
     activitySequence = last;
     const events = await readConversationHistory(store.pool, binding.session_id, last, 1000);
     const lastInput = events.at(-1)?.data as
@@ -1653,10 +1676,10 @@ export async function learningView(
       | undefined;
     if (
       roleRun.status === 'cancelled' &&
-      anchors.start != null &&
-      anchors.input != null &&
-      lastInput?.pblInputId === anchors.input &&
-      anchors.input > anchors.start &&
+      meta?.start != null &&
+      meta.input != null &&
+      lastInput?.pblInputId === meta.input &&
+      meta.input > meta.start &&
       typeof lastInput.pblPausedTurn === 'number'
     ) {
       roleRun.pausedByLearner = true;
@@ -1668,7 +1691,7 @@ export async function learningView(
       meta?.status === 'running' || meta?.status === 'queued',
       roleRun.status,
     ).map((entry) =>
-      anchors.start != null && entry.inputId != null && entry.inputId > anchors.start
+      meta?.start != null && entry.inputId != null && entry.inputId > meta.start
         ? { ...entry, currentStage: true as const }
         : entry,
     );

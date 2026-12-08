@@ -55,6 +55,13 @@ export type PreviewPointer = { pointer: 'spotlight' | 'laser' } & (
   | { label: string; selector?: never }
 );
 
+/** Where this learner stopped the display. Offsets count UTF-16 units of the source text. */
+export interface ReplyDisplayCursor {
+  replyId: string;
+  partId: string | null;
+  offset?: number;
+}
+
 /** Learner-owned conversation with OpenPBL thinking and full tool activity. */
 export interface LearningConversationEntry {
   id: string;
@@ -71,6 +78,8 @@ export interface LearningConversationEntry {
   continuationStart?: number;
   /** Only an accepted learner stop for this input and attempt can set this. */
   pausedByLearner?: true;
+  /** Last verified learner stop on this reply, retained through that stop's continuation. */
+  displayCursor?: ReplyDisplayCursor;
   /** This turn belongs to the active role and step in the live study view. */
   currentStage?: true;
   status?: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
@@ -194,6 +203,7 @@ export function joinConversationFragments(entries: readonly LearningConversation
       merged.status = entry.status;
       merged.failure = entry.failure;
       merged.pausedByLearner = entry.pausedByLearner;
+      merged.displayCursor = entry.displayCursor;
       if (entry.retryCommandId) merged.retryCommandId = entry.retryCommandId;
       if (entry.omitted) merged.omitted = true;
     } else {

@@ -8,11 +8,13 @@ import {
   acknowledgeSilentCompletion,
   boardAt,
   boardWrites,
+  continuationSteps,
   narrationSegments,
   narrationSteps,
   narrationTurn,
   pointerAt,
   recoveredReviewSpeech,
+  replyDisplayCursor,
   revealedMarkdown,
   settledBoardCue,
   spokenText,
@@ -253,10 +255,7 @@ export function useNarration(
           : [...previous.priorSpeech, ...previous.voiced.values()]
         : [];
     const ordered = new Map(queued);
-    for (const step of projected) {
-      // A resumed generation appends to the same transcript bubble. Its saved speech,
-      // board actions and pointers are already on screen.
-      if (step.part < (entry?.continuationStart ?? 0)) continue;
+    for (const step of entry ? continuationSteps(entry, projected, { files, locale }) : projected) {
       if (step.kind === 'say' && step.id.startsWith('question-')) {
         if (ordered.has(step.id)) continue;
         const before = [...ordered.values()].flatMap((item) =>
@@ -268,16 +267,7 @@ export function useNarration(
       } else ordered.set(step.id, step);
     }
     return [...ordered.values()];
-  }, [
-    projected,
-    queued,
-    telling,
-    previous,
-    turn,
-    entry?.id,
-    entry?.continuationStart,
-    continuation,
-  ]);
+  }, [projected, queued, telling, previous, turn, entry, continuation, files, locale]);
   const segments = useMemo(() => narrationSegments(steps), [steps]);
   const writes = useMemo(() => boardWrites(steps), [steps]);
   useLayoutEffect(() => {
@@ -581,10 +571,14 @@ export function useNarration(
     !source && playing && head > 0
       ? steps.slice(0, head).findLast((item) => projected.some((part) => part.id === item.id))
       : undefined;
+  const saved = entry?.continuationStart !== undefined ? entry.displayCursor : undefined;
+  const startingCursor = playing && head < 0 && saved?.replyId === entry?.id ? saved : undefined;
   const toldPart = playing
     ? (source?.part ??
       projected.find((item) => item.id === preceding?.id)?.part ??
-      (entry?.continuationStart ?? 0) - 1)
+      (startingCursor
+        ? entry!.parts.findIndex((part) => part.id === startingCursor.partId)
+        : (entry?.continuationStart ?? 0) - 1))
     : -1;
   // A canonical legacy receipt may remove the source part before it has finished
   // playing. Show that actual text wherever the learner has the conversation open.
@@ -599,15 +593,32 @@ export function useNarration(
       : step?.kind === 'say' && source.kind === 'say' && source.text.length > step.text.length
         ? (source.text.length - step.text.length + active!.text.length) / source.text.length
         : revealed;
-  const told = useRef({ onTold, id: entry?.id });
-  useEffect(() => {
-    told.current = { onTold, id: entry?.id };
+  const cursor =
+    playing && !continuation && entry
+      ? (startingCursor ?? replyDisplayCursor(entry, { id: entry.id, part: toldPart, said }))
+      : undefined;
+  const told = useRef(onTold);
+  useLayoutEffect(() => {
+    told.current = onTold;
   });
-  useEffect(() => {
-    const { onTold, id } = told.current;
-    onTold?.(playing && !continuation && id ? { id, part: toldPart, said, displaced } : null);
-  }, [playing, entry?.id, toldPart, said, displaced, continuation]);
-  useEffect(() => () => told.current.onTold?.(null), []);
+  const progressId = cursor?.replyId;
+  const cursorPart = cursor?.partId;
+  const cursorOffset = cursor?.offset;
+  useLayoutEffect(() => {
+    told.current?.(
+      progressId && cursorPart !== undefined
+        ? {
+            id: progressId,
+            part: toldPart,
+            said,
+            displaced,
+            retryCommandId,
+            cursor: { replyId: progressId, partId: cursorPart, offset: cursorOffset },
+          }
+        : null,
+    );
+  }, [progressId, toldPart, said, displaced, retryCommandId, cursorPart, cursorOffset]);
+  useEffect(() => () => told.current?.(null), []);
 
   const say = segment?.say;
   const handoff = say && say.id.endsWith(':continue');

@@ -30,11 +30,11 @@ export function renderedNarrationText(markdown: string): string {
 }
 
 /** Render one complete piece for synthesis. All abbreviation state is local to it. */
-export function synthesisText(markdown: string, context: SpeechContext = {}): string {
-  return readMarkdown(markdown, context);
+export function synthesisText(markdown: string, context: SpeechContext = {}, from = 0): string {
+  return readMarkdown(markdown, context, from);
 }
 
-function readMarkdown(markdown: string, context?: SpeechContext) {
+function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
   const { files = [], locale } = context ?? {};
   const root = speechMarkdown.parse(markdown);
   const names = new Map<string, Set<string>>();
@@ -118,16 +118,22 @@ function readMarkdown(markdown: string, context?: SpeechContext) {
   }
 
   function read(node: SpeechNode, inLabel = false): string {
+    // Parse the complete source even when resuming inside a link or code span.
+    // Its destination and markup must not become ordinary spoken text.
+    if (from && node.position && node.position.end.offset! <= from) return '';
     const link = node.type === 'link' || node.type === 'linkReference';
     const children =
       'children' in node ? node.children.map((child) => read(child, inLabel || link)) : [];
     switch (node.type) {
       case 'text':
-        return node.value;
+        return from && node.position
+          ? node.value.slice(Math.max(0, from - node.position.start.offset!))
+          : node.value;
       case 'inlineCode':
         return inline(node, inLabel);
       case 'link':
       case 'linkReference': {
+        if (from && !children.some(Boolean)) return '';
         const href = node.type === 'link' ? node.url : (definitions.get(node.identifier) ?? '');
         const ref: FileReference | null = chinese
           ? (parseFileReference(href) ?? (files.includes(href) ? { path: href } : null))
@@ -149,20 +155,30 @@ function readMarkdown(markdown: string, context?: SpeechContext) {
         }
         return children.join('');
       }
-      case 'code':
-        return node.lang === 'mermaid' ? (diagramDescription(node.value) ?? '') : node.value;
+      case 'code': {
+        if (node.lang === 'mermaid') return diagramDescription(node.value) ?? '';
+        if (from && node.position) {
+          const start = node.position.start.offset!;
+          const within = markdown.slice(start, node.position.end.offset).indexOf(node.value);
+          if (within >= 0) return node.value.slice(Math.max(0, from - start - within));
+        }
+        return node.value;
+      }
       case 'image':
       case 'imageReference':
         return node.alt ?? '';
       case 'break':
         return '\n';
       case 'tableRow':
-        return children.join(', ');
+        return (from ? children.filter(Boolean) : children).join(', ');
       case 'table':
         return children.join('\n');
       case 'list':
         return children
-          .map((item, i) => (node.ordered ? `${(node.start ?? 1) + i}. ` : '') + item)
+          .map(
+            (item, i) =>
+              (node.ordered && (!from || item) ? `${(node.start ?? 1) + i}. ` : '') + item,
+          )
           .join('\n');
       case 'root':
       case 'blockquote':

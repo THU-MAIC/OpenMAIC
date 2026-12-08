@@ -498,6 +498,77 @@ describe('resumable teaching narration', () => {
     },
   );
 
+  it('continues with the unseen end of the saved paragraph before the new generation', async () => {
+    vi.useFakeTimers();
+    let narration!: ReturnType<typeof useNarration>;
+    const onTold = vi.fn();
+    const onBoard = vi.fn();
+    function Lesson({ entry }: { entry: LearningConversationEntry }) {
+      const current = useNarration([entry], 'discussion', { onTold, onBoard });
+      useEffect(() => {
+        narration = current;
+      });
+      return null;
+    }
+    const show = (entry: LearningConversationEntry) =>
+      act(async () => root.render(createElement(Lesson, { entry })));
+    const saved: LearningConversationEntry = {
+      id: 'discussion:turn-7',
+      inputId: 6,
+      speaker: 'discussion',
+      status: 'cancelled',
+      pausedByLearner: true,
+      displayCursor: { replyId: 'discussion:turn-7', partId: 'paragraph', offset: 8 },
+      parts: [
+        { kind: 'text', id: 'paragraph', text: 'Visible. The saved ending.' },
+        {
+          kind: 'tool',
+          action: 'board',
+          id: 'old-board',
+          status: 'succeeded',
+          display: { op: 'open' },
+        },
+      ],
+    };
+    try {
+      await show(saved);
+      let accepted!: (ok: boolean) => void;
+      await act(async () => {
+        accepted = narration.beginRetry('more');
+      });
+      const resumed: LearningConversationEntry = {
+        ...saved,
+        status: 'running',
+        pausedByLearner: undefined,
+        retryCommandId: 'more',
+        continuationStart: 2,
+      };
+      await act(async () => accepted(true));
+      await show(resumed);
+      expect(onTold.mock.calls.filter(([progress]) => progress).at(-1)?.[0]).toMatchObject({
+        part: 0,
+        cursor: saved.displayCursor,
+      });
+      await show({
+        ...resumed,
+        status: 'succeeded',
+        parts: [...resumed.parts, { kind: 'text', id: 'more', text: 'New explanation.' }],
+      });
+      await act(async () => vi.advanceTimersByTime(400));
+      expect(requests.map(({ body }) => body.text)).toEqual(['The saved ending.']);
+      await respond(0);
+      await act(async () => FakeAudio.instances[0].end());
+      await act(async () => vi.advanceTimersByTime(8000));
+      expect(requests.map(({ body }) => body.text)).toEqual([
+        'The saved ending.',
+        'New explanation.',
+      ]);
+      expect(onBoard).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('holds one playhead through all chunks and retries a failed prefetch from the middle', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await act(async () =>
