@@ -125,6 +125,7 @@ export function useNarration(
     commandId: string;
     stageKey: string;
     previous?: string;
+    previousCommand?: string;
     input?: string;
     accepted: boolean;
   } | null>(null);
@@ -145,7 +146,7 @@ export function useNarration(
     !!retry &&
     (retry.stageKey !== stageKey ||
       (!!last &&
-        last.id !== retry.previous &&
+        (last.id !== retry.previous || last.retryCommandId !== retry.previousCommand) &&
         (last.retryCommandId
           ? last.retryCommandId !== retry.commandId
           : currentInput !== retry.input &&
@@ -179,7 +180,8 @@ export function useNarration(
     !superseded &&
     !!entry &&
     entry === latestReply &&
-    entry.id !== retry.previous &&
+    (entry.id !== retry.previous ||
+      (entry.continuationStart !== undefined && entry.retryCommandId !== retry.previousCommand)) &&
     (entry.status === 'running' || entry.status === 'succeeded') &&
     (entry.retryCommandId === retry.commandId ||
       // Older servers did not attribute replies. Only release their currently running replacement.
@@ -191,7 +193,7 @@ export function useNarration(
     turn &&
     (!stoppedHere || resumedAttempt) &&
     !failed &&
-    ((resumedAttempt && previous?.id !== entry?.id) ||
+    ((resumedAttempt && (previous?.id !== entry?.id || previous?.turn !== turn)) ||
       entry?.status === 'running' ||
       (entry && previous?.turn === turn && previous.id !== entry.id))
       ? entry?.id
@@ -224,7 +226,12 @@ export function useNarration(
     previous.id === entry?.id &&
     !stoppedHere &&
     !failed
-      ? projected.find((step) => step.id.endsWith(':continue') && !previous.voiced.has(step.id))?.id
+      ? projected.find(
+          (step) =>
+            step.part >= (entry?.continuationStart ?? 0) &&
+            step.id.endsWith(':continue') &&
+            !previous.voiced.has(step.id),
+        )?.id
       : undefined;
   const continuation = lateHandoff || (active ? previous?.continuation : undefined);
   // A legacy receipt can replace the text in the transcript while its audio is playing.
@@ -242,6 +249,9 @@ export function useNarration(
         : [];
     const ordered = new Map(queued);
     for (const step of projected) {
+      // A resumed generation appends to the same transcript bubble. Its saved speech,
+      // board actions and pointers are already on screen.
+      if (step.part < (entry?.continuationStart ?? 0)) continue;
       if (step.kind === 'say' && step.id.startsWith('question-')) {
         if (ordered.has(step.id)) continue;
         const before = [...ordered.values()].flatMap((item) =>
@@ -253,7 +263,16 @@ export function useNarration(
       } else ordered.set(step.id, step);
     }
     return [...ordered.values()];
-  }, [projected, queued, telling, previous, turn, entry?.id, continuation]);
+  }, [
+    projected,
+    queued,
+    telling,
+    previous,
+    turn,
+    entry?.id,
+    entry?.continuationStart,
+    continuation,
+  ]);
   const segments = useMemo(() => narrationSegments(steps), [steps]);
   const writes = useMemo(() => boardWrites(steps), [steps]);
   useLayoutEffect(() => {
@@ -289,7 +308,7 @@ export function useNarration(
     run.current?.buffer.shutdown();
     ttsRef.current.cleanup();
     const id = entry.id;
-    const mine = () => (run.current?.id === id ? run.current : null);
+    const mine = () => (run.current?.id === id && run.current.turn === turn ? run.current : null);
     // Resolve a silent completion once when its clip starts. Its button can change
     // availability while the buffer is still revealing that same clip.
     let completionClip: { head: string; words: string; prefix: string } | undefined;
@@ -358,6 +377,7 @@ export function useNarration(
           // The call is shown being made, and the playhead stays on it until it is done:
           // only then is what it drew on the board, and it is given its beat to be seen.
           const head = action.actionId;
+          if (!mine() || signal.aborted) return;
           setStage((now) => ({ id, head, text: '', paused: now?.paused ?? false }));
           for (;;) {
             const state = mine();
@@ -496,9 +516,16 @@ export function useNarration(
   // The playhead owns this reply. Earlier completed replies also have a resting
   // board: restore it after re-entry or when a new question cuts the telling short.
   const beforeReply = telling && !continuation ? entry?.id : undefined;
+  // A local continuation already has a board. Restoring history while its first
+  // frame waits for the command receipt would reopen a board the learner closed.
+  const keepBoard =
+    entry?.continuationStart !== undefined &&
+    (telling ||
+      (!!retry && retry.commandId === entry.retryCommandId) ||
+      (!!previous && previous.turn === turn));
   const settledBoard = useMemo(
-    () => settledBoardCue(conversation, beforeReply),
-    [conversation, beforeReply],
+    () => (keepBoard ? undefined : settledBoardCue(conversation, beforeReply)),
+    [conversation, beforeReply, keepBoard],
   );
   const boarded = playing ? boardAt(steps, reach) : undefined;
   const boardKey = boarded ? entry!.id + '/' + boarded.id : settledBoard?.key;
@@ -550,7 +577,9 @@ export function useNarration(
       ? steps.slice(0, head).findLast((item) => projected.some((part) => part.id === item.id))
       : undefined;
   const toldPart = playing
-    ? (source?.part ?? projected.find((item) => item.id === preceding?.id)?.part ?? -1)
+    ? (source?.part ??
+      projected.find((item) => item.id === preceding?.id)?.part ??
+      (entry?.continuationStart ?? 0) - 1)
     : -1;
   // A canonical legacy receipt may remove the source part before it has finished
   // playing. Show that actual text wherever the learner has the conversation open.
@@ -641,6 +670,7 @@ export function useNarration(
         commandId,
         stageKey,
         previous: last?.id,
+        previousCommand: last?.retryCommandId,
         input: currentInput,
         accepted: false,
       };

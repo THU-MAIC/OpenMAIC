@@ -695,8 +695,13 @@ function PBLV3WorkspaceContent({
         : [],
     [fourStage, view, pending, pendingMessage],
   );
+  const pausedTurn =
+    fourStage && view?.roleRun?.pausedByLearner && view.roleRun.canRetry
+      ? view.roleRun.pausedTurn
+      : undefined;
   const showPaneComposer =
-    !waitingToStart && (!!view?.actions.includes('chat') || (fourStage && roleReplying));
+    !waitingToStart &&
+    (!!view?.actions.includes('chat') || (fourStage && roleReplying) || !!pausedTurn);
   const tourSteps = useMemo(
     () => projectTourSteps({ paneOpen, waitingToStart, showPaneComposer, fourStage }),
     [paneOpen, waitingToStart, showPaneComposer, fourStage],
@@ -1014,6 +1019,7 @@ function PBLV3WorkspaceContent({
     onSend: (message: string) => command('chat', { text: message }),
     busy: !!view?.busy,
     onStop: () => void command('cancel'),
+    onResume: pausedTurn ? () => void command('retry', { expectedTurn: pausedTurn }) : undefined,
     stopDisabled: pending,
     sending: pendingAction === 'chat',
     disabled,
@@ -1948,7 +1954,7 @@ function PBLV3WorkspaceContent({
                       pendingMessage={pendingMessage}
                       requesting={['chat', 'begin', 'retry'].includes(pendingAction ?? '')}
                     />
-                    {fourStage && !waitingToStart && view.canResumeOpening && (
+                    {fourStage && !waitingToStart && view.canResumeOpening && !pausedTurn && (
                       <button
                         type="button"
                         className={`${button} mx-2 mb-1 shrink-0 self-start`}

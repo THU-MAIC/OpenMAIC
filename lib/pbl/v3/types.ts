@@ -121,6 +121,9 @@ export interface LearningView {
     failure: import('./conversation').LearningRunFailure | null;
     failureCode?: import('@/lib/agent/runtime/request-failure').ExecutionFailureCode | null;
     canRetry: boolean;
+    /** A cancelled current input with a matching, host-accepted learner stop. */
+    pausedByLearner?: true;
+    pausedTurn?: TeachingTurnReference;
   } | null;
   decisions: {
     id: string;

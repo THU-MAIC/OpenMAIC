@@ -75,7 +75,8 @@ function AgentTurn({
   const confirmed = handoff && entry.parts[handoff.part];
   if (
     !parts.length &&
-    !['running', 'failed', 'cancelled', 'interrupted'].includes(entry.status ?? '')
+    (entry.pausedByLearner ||
+      !['running', 'failed', 'cancelled', 'interrupted'].includes(entry.status ?? ''))
   )
     return null;
   return (
@@ -172,15 +173,16 @@ function AgentTurn({
           ) : null,
         )}
         {entry.status === 'running' && !hasActiveIndicator && <WaitingBar t={t} />}
-        {(entry.status === 'failed' ||
-          entry.status === 'cancelled' ||
-          entry.status === 'interrupted') && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {t(
-              `pblV3.run.${entry.status === 'cancelled' ? 'cancelled' : (entry.failure ?? 'unavailable')}`,
-            )}
-          </p>
-        )}
+        {!entry.pausedByLearner &&
+          (entry.status === 'failed' ||
+            entry.status === 'cancelled' ||
+            entry.status === 'interrupted') && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t(
+                `pblV3.run.${entry.status === 'cancelled' ? 'cancelled' : (entry.failure ?? 'unavailable')}`,
+              )}
+            </p>
+          )}
       </div>
       {copyText && <ReplyCopyButton text={copyText} />}
     </article>

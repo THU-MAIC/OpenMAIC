@@ -721,6 +721,131 @@ it('shares the avatar draft with the pane and submits it in place, including dur
   ).toBe('false');
 });
 
+it.each(['avatar', 'window', 'docked'] as const)(
+  'stops the observed reply and resumes it from the same composer in %s mode',
+  async (mode) => {
+    mocks.renderCompanion = true;
+    const turn = { sessionId: 'planner', inputSeq: 11 };
+    const view = fourStageStudy(1, {
+      role: 'planner',
+      busy: true,
+      activeTeachingTurn: turn,
+      actions: ['chat'],
+      roleRun: { status: 'running', failure: null, canRetry: false },
+      explainBoard: { whiteboard: null, lastSeq: null },
+    });
+    await mount(view);
+    const button = (selector: string) => container.querySelector<HTMLButtonElement>(selector);
+    if (mode !== 'avatar') {
+      await act(async () => button('[data-testid="pbl-companion-avatar"]')!.click());
+      if (mode === 'docked')
+        await act(async () => button('[data-testid="pbl-assistant-dock"]')!.click());
+    }
+    const stop = button('[data-stop]')!;
+    expect(stop.closest('[inert]')).toBeNull();
+    if (mode === 'avatar')
+      expect(stop.closest('[data-resting-action]')?.getAttribute('data-expanded')).toBe('false');
+    expect(stop.disabled).toBe(false);
+    await act(async () => stop.click());
+    expect(commands).toMatchObject([{ type: 'cancel', expectedTurn: turn }]);
+    const paused: LearningView = {
+      ...view,
+      revision: 2,
+      busy: false,
+      activeTeachingTurn: undefined,
+      roleRun: {
+        status: 'cancelled',
+        failure: null,
+        canRetry: true,
+        pausedByLearner: true,
+        pausedTurn: turn,
+      },
+    };
+    await publish(paused);
+    const resume = button('[data-resume-reply]')!;
+    expect(resume.getAttribute('aria-label')).toBe('pblV3.resumeReply');
+    expect(resume.closest('[inert]')).toBeNull();
+    expect(
+      container.querySelector('.pbl-recovery-notice, [data-testid="pbl-companion-recovery"]'),
+    ).toBeNull();
+    await act(async () => resume.click());
+    expect(commands).toMatchObject([{ type: 'cancel' }, { type: 'retry', expectedTurn: turn }]);
+    await publish({ ...view, revision: 3, activeTeachingTurn: { ...turn, inputSeq: 14 } });
+    expect(button('[data-resume-reply]')).toBeNull();
+    await act(async () => button('[data-stop]')!.click());
+    expect(commands.at(-1)).toMatchObject({
+      type: 'cancel',
+      expectedTurn: { ...turn, inputSeq: 14 },
+    });
+  },
+);
+
+it('continues the latest stopped question even with an earlier paused opening, or sends a new draft', async () => {
+  mocks.renderCompanion = true;
+  const turn = { sessionId: 'discussion', inputSeq: 7 };
+  const view = fourStageStudy(0, {
+    role: 'discussion',
+    actions: ['chat'],
+    canResumeOpening: true,
+    roleRun: {
+      status: 'cancelled',
+      failure: null,
+      canRetry: true,
+      pausedByLearner: true,
+      pausedTurn: turn,
+    },
+    explainBoard: { whiteboard: null, lastSeq: null },
+  });
+  await mount(view);
+  const avatar = container.querySelector<HTMLElement>('[data-testid="pbl-avatar-composer"]')!;
+  expect(container.querySelector('[data-testid="pbl-companion-recovery"]')).toBeNull();
+  await act(async () => avatar.querySelector<HTMLButtonElement>('[data-resume-reply]')!.click());
+  expect(commands[0]).toMatchObject({ type: 'retry', expectedTurn: turn });
+  expect(commands[0]).not.toHaveProperty('resumeOpening');
+  const field = avatar.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      field,
+      'Can we use another example?',
+    );
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(avatar.querySelector('[data-resume-reply]')).toBeNull();
+  await act(async () =>
+    avatar.querySelector<HTMLButtonElement>('[aria-label="pblV3.send"]')!.click(),
+  );
+  expect(commands[1]).toMatchObject({ type: 'chat', text: 'Can we use another example?' });
+  expect(commands[1]).not.toHaveProperty('expectedTurn');
+});
+
+it('continues the stopped learner question without retrying an earlier repair', async () => {
+  mocks.renderCompanion = true;
+  const turn = { sessionId: 'coder', inputSeq: 31 };
+  const view = fourStageStudy(2, {
+    actions: ['chat', 'evaluate'],
+    repairAction: { type: 'retry', evaluationId: 'earlier-test' },
+    roleRun: {
+      status: 'cancelled',
+      failure: null,
+      canRetry: true,
+      pausedByLearner: true,
+      pausedTurn: turn,
+    },
+    explainBoard: { whiteboard: null, lastSeq: null },
+  });
+  await mount(view);
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-resume-reply]')!.click());
+  expect(commands).toMatchObject([{ type: 'retry', expectedTurn: turn }]);
+  expect(commands[0]).not.toHaveProperty('evaluationId');
+  const repair = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-companion-recovery"]',
+  )!;
+  expect(repair.textContent).toBe('pblV3.testResult.retryRepair');
+  await act(async () => repair.click());
+  expect(commands[1]).toMatchObject({ type: 'retry', evaluationId: 'earlier-test' });
+  expect(commands[1]).not.toHaveProperty('expectedTurn');
+});
+
 it('reveals the shared question field on pointer rest while leaving a crossed stage action in place', async () => {
   mocks.renderCompanion = true;
   await mount(

@@ -6,7 +6,11 @@ import type {
   LearningRunFailure,
   LearningBoardDisplay,
 } from '@/lib/pbl/v3/conversation';
-import { deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
+import {
+  continuationOffset,
+  deduplicateHandoffs,
+  joinConversationFragments,
+} from '@/lib/pbl/v3/conversation';
 import {
   LEARNER_HANDOFF_EVENT,
   RETAINED_REVIEW,
@@ -153,6 +157,12 @@ function record(value: unknown): Record<string, unknown> {
     ? (value as Record<string, unknown>)
     : {};
 }
+function sourceReplyId(value: unknown, inputId: number | undefined, through: number) {
+  if (typeof value !== 'string' || !/^turn-[1-9]\d*$/.test(value) || inputId === undefined) return;
+  const seq = Number(value.slice(5));
+  if (seq >= inputId && seq <= through) return value;
+}
+
 export function mentorQuizClosing(
   quizId: string,
   at: number,
@@ -183,6 +193,10 @@ export function projectConversation(
   let messageId: number | undefined;
   let inputId: number | undefined;
   let retryCommandId: string | undefined;
+  let continuation: string | undefined;
+  let sourceReply: string | undefined;
+  let pausedByLearner = false;
+  let turnSeq: number | undefined;
   const blocks = new Map<number, Extract<Part, { kind: 'text' | 'thinking' }>>();
   const tools = new Map<string, ToolPart>();
   const questions = reviewQuestions(events);
@@ -208,10 +222,12 @@ export function projectConversation(
   const getAssistant = (event: Pick<PersistedAgentSessionEvent, 'id' | 'ts'>) => {
     if (!assistant) {
       assistant = {
-        id: `turn-${event.id}`,
+        id: continuation ?? sourceReply ?? `turn-${event.id}`,
         at: event.ts,
         inputId,
         ...(retryCommandId && { retryCommandId }),
+        ...(continuation && { continuationStart: 0 }),
+        ...(pausedByLearner && { pausedByLearner: true }),
         speaker: role,
         status: 'running',
         parts: [],
@@ -250,6 +266,16 @@ export function projectConversation(
       data.pblInputId > 0
     )
       inputId = data.pblInputId;
+    // History pages can start on either side of the control event. The query supplies
+    // only the surrounding retry from this input; earlier worker attempts keep their IDs.
+    sourceReply = sourceReplyId(data.pblSourceReply, inputId, event.id);
+    const receipt = record(data.pblContinuation);
+    const resumed = sourceReplyId(receipt.replyId, inputId, event.id);
+    if (resumed && typeof receipt.commandId === 'string' && receipt.commandId) {
+      continuation = resumed;
+      retryCommandId = receipt.commandId;
+    }
+    if (typeof data.pblPausedTurn === 'number') pausedByLearner = true;
     if (
       event.type === 'pbl_quiz_passed' &&
       typeof data.text === 'string' &&
@@ -264,6 +290,9 @@ export function projectConversation(
       attempt = undefined;
       inputId = undefined;
       retryCommandId = undefined;
+      continuation = undefined;
+      pausedByLearner = false;
+      turnSeq = undefined;
       entries.push({
         id: `stage-${event.id}`,
         at: event.ts,
@@ -273,9 +302,30 @@ export function projectConversation(
       });
       continue;
     }
+    if (event.type === 'pbl_turn_paused') {
+      if (
+        (data.inputSeq === inputId && data.turnSeq === turnSeq && inputId !== undefined) ||
+        typeof data.pblPausedTurn === 'number'
+      ) {
+        pausedByLearner = true;
+        const stopped =
+          assistant ??
+          entries.findLast(
+            (entry) => entry.speaker === role && entry.inputId === inputId && !entry.boundary,
+          );
+        if (stopped) stopped.pausedByLearner = true;
+      }
+      continue;
+    }
     if (event.type === 'pbl_turn_retried') {
+      turnSeq = event.id;
       retryCommandId =
         typeof data.pblRetryCommandId === 'string' ? data.pblRetryCommandId : undefined;
+      continuation =
+        retryCommandId && data.pblContinueInputId === inputId
+          ? sourceReplyId(data.pblContinueReplyId, inputId, event.id)
+          : undefined;
+      pausedByLearner = false;
       if (!retryCommandId) continue;
       // Requeue can reset the worker's attempt counter. The durable control event
       // separates the replies even if the prior worker left no session_end frame.
@@ -288,6 +338,9 @@ export function projectConversation(
     }
     if (event.type === 'user_message') {
       inputId = event.id;
+      turnSeq = event.id;
+      continuation = undefined;
+      pausedByLearner = false;
       retryCommandId =
         typeof data.pblRetryCommandId === 'string' ? data.pblRetryCommandId : undefined;
       settle(event.ts);
@@ -343,6 +396,8 @@ export function projectConversation(
           : data.status === 'failed' || data.status === 'cancelled'
             ? data.status
             : 'succeeded';
+      if (data.status === 'cancelled' && pausedByLearner)
+        getAssistant(event).pausedByLearner = true;
       if (data.status === 'failed') getAssistant(event).failure = learningRunFailure(data.error);
       assistant = undefined;
       continue;
@@ -498,7 +553,10 @@ export function projectConversation(
   }
   // History pages are cached independently. Keep canonical receipts until the
   // client merges pages, or an exact echo on this page can resurrect older drafts.
-  const visible = (history ? entries : deduplicateHandoffs(entries)).filter(
+  const joined = entries.some((entry) => entry.continuationStart !== undefined)
+    ? joinConversationFragments(entries)
+    : entries;
+  const visible = (history ? joined : deduplicateHandoffs(joined)).filter(
     (e) =>
       e.boundary ||
       e.omitted ||
@@ -587,7 +645,9 @@ export function boundConversation(
         }
       }
     }
-    entry.parts = kept.reverse();
+    kept.reverse();
+    Object.assign(entry, continuationOffset(entry, kept));
+    entry.parts = kept;
   }
   return entries;
 }

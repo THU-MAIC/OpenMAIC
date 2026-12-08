@@ -62,6 +62,7 @@ import { currentTeachingContext, type TeachingHistoryWindow } from './teaching-c
 import { PLAN_TOOL_REFERENCE, preloadInitialPlan } from './plan-tool-context';
 import { stageArtifactOnDisk } from './stage-artifact';
 import { savedOpeningEdits } from './opening-recovery';
+import { readInterruptedReply } from './interrupted-reply';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import { abortable } from '@/lib/server/agent-runtime/abortable';
 import { createLogger } from '@/lib/logger';
@@ -146,6 +147,16 @@ export async function teachingRunnerConfig(input: {
   const agents = await getAgentSessionStore();
   const userMessages = await listAgentUserMessages(agents, input.sessionId);
   const latest = userMessages.at(-1);
+  const retry = latest?.pblContinuation;
+  const interrupted =
+    retry &&
+    (await readInterruptedReply(
+      store.pool,
+      input.sessionId,
+      bound.role,
+      retry.through,
+      retry.previousStatus,
+    ));
   // The host wakes the role when a step is entered; that frame is not a learner message.
   const openingTurn = latest?.pblOpening === true;
   const repairEvaluationId = latest?.pblRepairEvaluationId;
@@ -939,6 +950,9 @@ export async function teachingRunnerConfig(input: {
     initialContext,
     studentTurns: bound.feedback_seq,
     automaticEntry: openingTurn,
+    ...(interrupted && interrupted.inputId === latest?.seq && interrupted.replyId === retry?.replyId
+      ? { interruptedReply: interrupted }
+      : {}),
     ...(stage.kind === 'produce' && stage.writes === 'plan' && planText !== undefined
       ? {
           initialPlan: {

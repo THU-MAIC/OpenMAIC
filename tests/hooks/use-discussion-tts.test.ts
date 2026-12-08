@@ -427,6 +427,77 @@ describe('resumable teaching narration', () => {
     },
   );
 
+  it.each(['running', 'succeeded'] as const)(
+    'keeps the saved part of a reply visible and voices only its %s continuation',
+    async (status) => {
+      vi.useFakeTimers();
+      const onTold = vi.fn();
+      const onPoint = vi.fn();
+      const onBoard = vi.fn();
+      let narration!: ReturnType<typeof useNarration>;
+      function Lesson({ entry }: { entry: LearningConversationEntry }) {
+        const current = useNarration([entry], 'plan', { onPoint, onTold, onBoard });
+        useEffect(() => {
+          narration = current;
+        });
+        return null;
+      }
+      const show = (entry: LearningConversationEntry) =>
+        act(async () => root.render(createElement(Lesson, { entry })));
+      const tick = () => act(async () => vi.advanceTimersByTime(300));
+      const original: LearningConversationEntry = {
+        id: 'planner:turn-5',
+        inputId: 5,
+        speaker: 'planner',
+        status: 'cancelled',
+        parts: [
+          { kind: 'text', id: 'first', text: 'Here is the saved explanation.' },
+          {
+            kind: 'tool',
+            id: 'board-open',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'open' },
+          },
+          {
+            kind: 'tool',
+            id: 'point',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'point', target: { path: 'main.py', line: 1, pointer: 'laser' } },
+          },
+        ],
+      };
+      try {
+        await show(original);
+        let acknowledge!: (accepted: boolean) => void;
+        await act(async () => {
+          acknowledge = narration.beginRetry('continue');
+        });
+        const answer: LearningConversationEntry = {
+          ...original,
+          status,
+          retryCommandId: 'continue',
+          continuationStart: original.parts.length,
+          parts: [...original.parts, { kind: 'text', id: 'next', text: 'Here is the next step.' }],
+        };
+        await show(answer);
+        await tick();
+        if (status === 'succeeded') expect(requests).toHaveLength(0);
+        await act(async () => acknowledge(true));
+        await tick();
+        await show({ ...answer, status: 'succeeded' });
+        await tick();
+        expect(requests.map(({ body }) => body.text)).toEqual(['Here is the next step.']);
+        expect(onPoint.mock.calls.every(([target]) => target === null)).toBe(true);
+        expect(onBoard).not.toHaveBeenCalled();
+        expect(onTold.mock.calls.every(([progress]) => !progress || progress.part >= 1)).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('holds one playhead through all chunks and retries a failed prefetch from the middle', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await act(async () =>

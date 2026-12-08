@@ -187,7 +187,7 @@ export function CompanionLayer({
         run: openingFailure.onRetry,
         disabled: openingFailure.disabled,
       };
-    if (view.canResumeOpening)
+    if (view.canResumeOpening && !view.roleRun?.pausedByLearner)
       return {
         label: t('pblV3.resumeOpening'),
         run: () => void command('begin', { resumeOpening: true }),
@@ -202,7 +202,10 @@ export function CompanionLayer({
         run: () => void command(repair.type, { evaluationId: repair.evaluationId }),
         disabled: disabled || !!view.evaluation,
       };
-    if (needsOpeningRetry || (view.roleRun?.status === 'failed' && view.roleRun.canRetry))
+    if (
+      !view.roleRun?.pausedByLearner &&
+      (needsOpeningRetry || (view.roleRun?.status === 'failed' && view.roleRun.canRetry))
+    )
       return { label: t('pblV3.retryResponse'), run: () => void command('retry'), disabled };
   }
   const fallback: ComponentProps<typeof CompanionIndicator>['fallback'] = view.repairingTest

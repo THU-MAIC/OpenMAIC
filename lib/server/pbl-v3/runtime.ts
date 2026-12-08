@@ -1,4 +1,5 @@
 import { studyExplainBoard } from './whiteboard';
+import { readInterruptedReply } from './interrupted-reply';
 import { pausedOpening, stopFourStageTurn, unfinishedFourStageOpening } from './opening-recovery';
 import { applicationChoices } from '@/lib/pbl/v3/application-choices';
 import { completedProjectFiles } from './completed-files';
@@ -596,7 +597,7 @@ function validateCommand(command: LearningCommand) {
     throw sandboxInvalid('Text is limited to 64000 characters.');
   if (
     command.expectedTurn !== undefined &&
-    (command.type !== 'cancel' ||
+    (!['cancel', 'retry'].includes(command.type) ||
       !command.expectedTurn ||
       typeof command.expectedTurn.sessionId !== 'string' ||
       !Number.isSafeInteger(command.expectedTurn.inputSeq) ||
@@ -1019,6 +1020,8 @@ export async function commandStudy(
     } else if (command.type === 'repair' || (command.type === 'retry' && command.evaluationId)) {
       throw staleRepair();
     }
+    if (command.expectedTurn && redispatchRepair)
+      throw sandboxConflict('The paused teaching turn changed. Refresh before continuing.');
     if (command.type === 'repair' || redispatchRepair) {
       if (!isAgentRuntimeConfigured())
         throw new SandboxError(
@@ -1096,6 +1099,35 @@ export async function commandStudy(
           );
           if (!(await sessionStore.requeueSession(binding.session_id)))
             throw sandboxConflict('The teaching turn changed. Refresh before retrying.');
+          // The requeue owns the session row until commit. A delayed resume must not wake
+          // a newer stop, even on another attempt answering the very same learner input.
+          if (command.expectedTurn) {
+            const latest = (
+              await db.query<{ type: string; turn: string }>(
+                `SELECT type,data->>'turnSeq' AS turn FROM agent_session_events WHERE session_id=$1
+               AND type IN ('pbl_turn_paused','pbl_turn_retried','user_message','pbl_stage_entered')
+               ORDER BY seq DESC LIMIT 1`,
+                [binding.session_id],
+              )
+            ).rows[0];
+            if (
+              meta.status !== 'cancelled' ||
+              binding.session_id !== command.expectedTurn.sessionId ||
+              latest?.type !== 'pbl_turn_paused' ||
+              latest.turn !== String(command.expectedTurn.inputSeq)
+            )
+              throw sandboxConflict('The paused teaching turn changed. Refresh before continuing.');
+          }
+          const interrupted =
+            row.state.journey === 'four-stage'
+              ? await readInterruptedReply(
+                  db,
+                  binding.session_id,
+                  binding.role,
+                  await sessionStore.lastEventSeq(binding.session_id),
+                  meta.status === 'cancelled' ? 'cancelled' : 'failed',
+                )
+              : undefined;
           await db.query(
             'UPDATE pbl_v3_roles SET turn_started_at=clock_timestamp(),execution_progress_at=clock_timestamp() WHERE session_id=$1',
             [binding.session_id],
@@ -1105,6 +1137,10 @@ export async function commandStudy(
             type: 'pbl_turn_retried',
             data: {
               pblRetryCommandId: command.id,
+              ...(interrupted && {
+                pblContinueInputId: interrupted.inputId,
+                pblContinueReplyId: interrupted.replyId,
+              }),
               previousStatus: meta.status,
               pblUiLocale: command.uiLocale,
             },
@@ -1612,6 +1648,20 @@ export async function learningView(
     const last = historyThrough.get(binding.session_id) ?? 0;
     activitySequence = last;
     const events = await readConversationHistory(store.pool, binding.session_id, last, 1000);
+    const lastInput = events.at(-1)?.data as
+      | { pblInputId?: number; pblPausedTurn?: number }
+      | undefined;
+    if (
+      roleRun.status === 'cancelled' &&
+      anchors.start != null &&
+      anchors.input != null &&
+      lastInput?.pblInputId === anchors.input &&
+      anchors.input > anchors.start &&
+      typeof lastInput.pblPausedTurn === 'number'
+    ) {
+      roleRun.pausedByLearner = true;
+      roleRun.pausedTurn = { sessionId: binding.session_id, inputSeq: lastInput.pblPausedTurn };
+    }
     conversation = projectConversation(
       events,
       binding.role,

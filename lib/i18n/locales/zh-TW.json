@@ -3177,6 +3177,7 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "resumeReply": "繼續回答",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "這輪回覆暫未完成",

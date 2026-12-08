@@ -105,6 +105,11 @@ export async function stopFourStageTurn(
   )
     return;
   const agents = store.agentStore(db);
+  await agents.appendControlEvent(binding.session_id, {
+    ts: Date.now(),
+    type: 'pbl_turn_paused',
+    data: { inputSeq: input.seq, turnSeq: input.token },
+  });
   if (input.opening && unfinishedFourStageOpening(row))
     await agents.appendControlEvent(binding.session_id, {
       ts: Date.now(),
