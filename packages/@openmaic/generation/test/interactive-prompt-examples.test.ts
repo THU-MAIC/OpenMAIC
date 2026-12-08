@@ -7,6 +7,36 @@ function javascriptExamples(path: string): string[] {
   return [...markdown.matchAll(/```javascript\n([\s\S]*?)```/g)].map((match) => match[1]!);
 }
 
+it.each(['code', 'diagram', 'game', 'simulation'])(
+  'installs the %s animation styles once alongside a page-level style binding',
+  (widget) => {
+    const listener = javascriptExamples(`../templates/${widget}-content/system.md`).find((source) =>
+      source.includes("addEventListener('message'"),
+    );
+    expect(listener).toBeDefined();
+
+    const styles: Array<{ tag: string; id: string; textContent: string }> = [];
+    const context = createContext({
+      window: { addEventListener: vi.fn() },
+      document: {
+        getElementById: (id: string) => styles.find((element) => element.id === id) ?? null,
+        createElement: (tag: string) => ({ tag }),
+        head: { appendChild: (element: (typeof styles)[number]) => styles.push(element) },
+      },
+    });
+    runInContext(`const style = 'page style';\n${listener}\n${listener}`, context);
+
+    expect(runInContext('style', context)).toBe('page style');
+    expect(styles).toEqual([
+      {
+        tag: 'style',
+        id: 'maic-widget-action-styles',
+        textContent: expect.stringContaining('@keyframes pulse-highlight'),
+      },
+    ]);
+  },
+);
+
 it('shares diagram step state across classic scripts for narration and controls', () => {
   const listener = javascriptExamples('../templates/diagram-content/system.md').find((source) =>
     source.includes("case 'REVEAL_ELEMENT'"),
@@ -16,6 +46,7 @@ it('shares diagram step state across classic scripts for narration and controls'
   const context = createContext({
     document: {
       createElement: () => ({}),
+      getElementById: () => null,
       head: { appendChild: () => {} },
       querySelector: () => null,
     },

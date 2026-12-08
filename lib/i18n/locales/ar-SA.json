@@ -3540,6 +3540,7 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "readOpening": "مراجعة النقاش الافتتاحي",
       "input": "Input",
       "progress": "Progress",
       "output": "Output",
@@ -3811,6 +3812,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "النقاش والمراجعة",
+        "line": "سنناقش أولًا المشكلة والخيارات المتاحة لك. وعندما يكتمل مشروعك، سنراجع معًا ما اخترته والنتائج التي توصلت إليها.",
+        "hint": "نحن الثلاثة بانتظارك في مساحة العمل."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { VIDEO_PROVIDERS, normalizeVideoOptions } from '@/lib/media/video-providers';
+import type { VideoGenerationOptions, VideoResolution } from '@/lib/media/types';
+import { validateVideoOptions } from '@/lib/media/video-capabilities';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import { generateWithMiniMaxVideo } from '@/lib/media/adapters/minimax-video-adapter';
 
 describe('MiniMax video provider', () => {
@@ -25,14 +27,7 @@ describe('MiniMax video resolution mapping', () => {
     vi.useRealTimers();
   });
 
-  // The normalized default ('720p', the first supportedResolutions entry) must
-  // submit MiniMax's real mid tier 768P — Hailuo 2.3 rejects 720P with
-  // "2013 ... does not support resolution 720P". Regression for that bug.
-  it.each([
-    ['720p', '768P'],
-    ['1080p', '1080P'],
-    [undefined, '768P'],
-  ])('maps OpenMAIC %s to MiniMax %s in the submit body', async (input, expected) => {
+  function mockOneGeneration() {
     vi.stubGlobal('fetch', fetchMock);
     // Submit returns a task_id; the first poll reports Success with a file, and
     // the file-retrieve returns a url — a clean single-pass generation so we can
@@ -64,20 +59,54 @@ describe('MiniMax video resolution mapping', () => {
           { status: 200 },
         ),
       );
+  }
 
+  async function submitBodyFor(model: string, options: VideoGenerationOptions) {
+    mockOneGeneration();
     const promise = generateWithMiniMaxVideo(
-      { providerId: 'minimax-video', apiKey: 'k', model: 'MiniMax-Hailuo-2.3' },
-      normalizeVideoOptions('minimax-video', {
-        prompt: 'hi',
-        ...(input ? { resolution: input as '720p' | '1080p' } : {}),
-      }),
+      { providerId: 'minimax-video', apiKey: 'k', model },
+      options,
     );
     // Drain the single inter-poll setTimeout so the loop reaches the response.
     await vi.advanceTimersByTimeAsync(5000);
     const result = await promise;
     expect(result.url).toBe('https://cdn.example.com/v.mp4');
+    return JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+  }
 
-    const submitBody = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
-    expect(submitBody.resolution).toBe(expected);
+  // Hailuo's mid tier is 768P (it rejects 720P with "2013 ... does not support
+  // resolution 720P"); T2V-01's documented one is 720P.
+  it.each([
+    ['MiniMax-Hailuo-2.3', undefined, '768P'],
+    ['MiniMax-Hailuo-2.3', '768p', '768P'],
+    ['MiniMax-Hailuo-2.3', '1080p', '1080P'],
+    ['T2V-01', undefined, '720P'],
+    ['T2V-01-Director', '720p', '720P'],
+  ])('sends %s resolution %s as %s', async (model, resolution, expected) => {
+    const { options } = validateVideoOptions('minimax-video', model, {
+      prompt: 'hi',
+      ...(resolution ? { resolution: resolution as VideoResolution } : {}),
+    });
+    const body = await submitBodyFor(model, options);
+    expect(body.resolution).toBe(expected);
+    expect(body).not.toHaveProperty('aspect_ratio');
+    expect(body).not.toHaveProperty('ratio');
+  });
+
+  it('leaves an unset resolution to MiniMax for a direct caller', async () => {
+    const body = await submitBodyFor('T2V-01', { prompt: 'hi' });
+    expect(body).not.toHaveProperty('resolution');
+    expect(body.duration).toBe(6);
+  });
+
+  it('submits nothing for a resolution MiniMax does not render', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      generateWithMiniMaxVideo(
+        { providerId: 'minimax-video', apiKey: 'k', model: 'MiniMax-Hailuo-2.3' },
+        { prompt: 'hi', resolution: '4k' },
+      ),
+    ).rejects.toThrow('MiniMax Video does not support resolution 4k');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -3540,6 +3540,7 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "readOpening": "첫 대화 다시 보기",
       "input": "Input",
       "progress": "Progress",
       "output": "Output",
@@ -3811,6 +3812,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "토론과 돌아보기",
+        "line": "먼저 문제와 가능한 선택지를 함께 살펴봐요. 프로젝트가 완성되면 어떤 선택을 했고 결과는 어땠는지 돌아봐요.",
+        "hint": "저희 셋이 작업 공간에서 기다릴게요."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

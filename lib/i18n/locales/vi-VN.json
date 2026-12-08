@@ -3540,6 +3540,7 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "readOpening": "Xem lại cuộc thảo luận mở đầu",
       "input": "Input",
       "progress": "Progress",
       "output": "Output",
@@ -3811,6 +3812,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "Thảo luận và nhìn lại",
+        "line": "Đầu tiên, chúng ta sẽ trao đổi về vấn đề và các phương án. Khi dự án hoàn thành, chúng ta sẽ cùng nhìn lại lựa chọn của bạn và kết quả.",
+        "hint": "Cả ba chúng tôi đang chờ bạn ở khu vực làm việc."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

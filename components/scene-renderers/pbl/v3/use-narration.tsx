@@ -60,6 +60,7 @@ export function useNarration(
     onTold,
     roleVoices,
     files,
+    journey,
     resumableNarration = false,
     nextInstruction,
     nextActionLabel,
@@ -67,6 +68,7 @@ export function useNarration(
   }: {
     roleVoices?: LearningView['roleVoices'];
     files?: LearningView['files'];
+    journey?: LearningView['state']['journey'];
     resumableNarration?: boolean;
     nextInstruction?: string;
     nextActionLabel?: string;
@@ -84,7 +86,10 @@ export function useNarration(
   const ttsMuted = useSettingsStore((state) => state.ttsMuted);
   const [audio, setAudio] = useState<AudioIndicatorState>('idle');
   const { tts: target } = useModelCapabilities();
-  const agents = useMemo(() => pblNarrators(roleVoices, target), [roleVoices, target]);
+  const agents = useMemo(
+    () => pblNarrators(roleVoices, target, journey),
+    [roleVoices, target, journey],
+  );
   const tts = useDiscussionTTS({
     resumableNarration,
     enabled: !ttsMuted,

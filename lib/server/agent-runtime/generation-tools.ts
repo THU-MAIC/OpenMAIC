@@ -527,6 +527,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       });
       if (!built) return result('Page assembly failed; nothing was written.', {}, true);
       const scene = built as Scene;
+      const runtimeFeedback = await interactiveRuntimeFeedback(
+        deps.checkInteractiveRuntime,
+        scene,
+        doc.stage,
+        signal ?? deps.abortSignal,
+      );
       await runStageMutation(signal, () =>
         putSceneBringingCurrent(deps.store, params.stageId, scene),
       );
@@ -547,12 +553,6 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         ...(skillViolations.length ? { skillViolations } : {}),
         detail: `page ${scene.order} persisted`,
       });
-      const runtimeFeedback = await interactiveRuntimeFeedback(
-        deps.checkInteractiveRuntime,
-        persisted,
-        doc.stage,
-        signal ?? deps.abortSignal,
-      );
       return result(
         `Page ${scene.order} "${scene.title}" persisted.${
           skillViolations.length

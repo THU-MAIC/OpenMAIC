@@ -487,6 +487,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
   ).rows[0]!;
   return {
     formatVersion: REPORT_FORMAT_VERSION,
+    journey: row.state.journey,
     responseLocale: (await responseLanguage(db, id))?.locale,
     summary: projectReportSummary(project.definition, row.state),
     facts: {
@@ -568,6 +569,7 @@ async function readReportSnapshot(
     return {
       report: {
         ...saved.document,
+        journey: row.state.journey,
         summary: projectReportSummary(project, row.state),
         milestones: projectReportMilestones(project, row.state),
         outcomes: projectReportOutcomes(project, row.state),

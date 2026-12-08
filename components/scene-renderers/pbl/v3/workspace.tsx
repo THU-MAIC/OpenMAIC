@@ -42,6 +42,7 @@ import {
   useMemo,
 } from 'react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import { useStageStore } from '@/lib/store/stage';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
@@ -635,6 +636,7 @@ function PBLV3WorkspaceContent({
   const collectionAttempt = useRef('');
   const [collectionFailed, setCollectionFailed] = useState('');
   const fourStage = view?.state.journey === 'four-stage';
+  const displayRole = learnerFacingRole(view?.role ?? 'mentor', view?.state.journey);
   const codeWithTests = fourStage && view.stage.kind === 'produce' && view.stage.writes === 'code';
   const testStage =
     codeWithTests || (view?.stage.kind === 'check' && view.stage.checker === 'tests');
@@ -1655,7 +1657,7 @@ function PBLV3WorkspaceContent({
                               : 'sealed'
                         }
                         projectTitle={projectHero?.title || view.title}
-                        roleName={t(`pblV3.personas.${view.role ?? 'mentor'}`)}
+                        roleName={t(`pblV3.personas.${displayRole}`)}
                         overview={overview}
                         onReceive={() => setLetter({ studyId: view.id, phase: 'open' })}
                         onReturned={finishLetterReturn}
@@ -1842,10 +1844,12 @@ function PBLV3WorkspaceContent({
                               fourStage ? 'size-6 ring-1' : 'size-8 ring-2',
                             )}
                             style={
-                              { '--tw-ring-color': ROLE_PERSONAS[view.role].color } as CSSProperties
+                              {
+                                '--tw-ring-color': ROLE_PERSONAS[displayRole].color,
+                              } as CSSProperties
                             }
                           >
-                            <AvatarDisplay src={ROLE_PERSONAS[view.role].avatar} alt="" />
+                            <AvatarDisplay src={ROLE_PERSONAS[displayRole].avatar} alt="" />
                           </span>
                         )}
                         <h3
@@ -1855,10 +1859,10 @@ function PBLV3WorkspaceContent({
                           )}
                         >
                           <span className="block truncate text-sm font-semibold">
-                            {t(`pblV3.personas.${view.role}`)}
+                            {t(`pblV3.personas.${displayRole}`)}
                           </span>
                           <span className="block truncate text-[11px] text-muted-foreground">
-                            {t(`pblV3.roles.${view.role}`)}
+                            {t(`pblV3.roles.${displayRole}`)}
                           </span>
                         </h3>
                         <span className="ml-auto" />
@@ -1868,7 +1872,7 @@ function PBLV3WorkspaceContent({
                         <MessageSquareText size={15} className="shrink-0" />
                         <h3 className="min-w-0 truncate font-semibold">{t('pblV3.learning')}</h3>
                         <span className="ml-auto truncate text-muted-foreground">
-                          {view.role ? t(`pblV3.roles.${view.role}`) : t('pblV3.checks')}
+                          {view.role ? t(`pblV3.roles.${displayRole}`) : t('pblV3.checks')}
                         </span>
                       </>
                     )}
