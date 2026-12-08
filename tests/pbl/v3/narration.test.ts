@@ -239,6 +239,28 @@ it('keeps Markdown meaning when a saved reply resumes inside a link or before a 
   expect(cut(markdown.indexOf('**'))[0]).toMatchObject({ text: 'sync_db。' });
 });
 
+it.each([
+  ['A &amp; B, then read the ending.', 'then', 'then read the ending.'],
+  [String.raw`A \*literal\*; continue.`, 'continue', 'continue.'],
+  ['A &#38; B &#x1F642; C &NotEqualTilde; finish.', 'C', 'C ≂̸ finish.'],
+  ['A &amp; B, continue.', 'amp;', '& B, continue.'],
+  ['A &notAnEntity; B.', 'Entity;', 'Entity; B.'],
+  [String.raw`A \*literal\*; continue.`, '*literal', '*literal*; continue.'],
+  ['> A &amp; B\n> &gt; 3 表示大于三。', '&gt;', '> 3 表示大于三。'],
+  ['> A &amp; B\n> \\> 3 表示大于三。', '\\>', '> 3 表示大于三。'],
+  ['| 含义 |\n| --- |\n| A \\| B &amp; C |', 'B &amp;', 'B & C'],
+  ['**A &amp; B**. Plain 🙂 ending.', 'Plain', 'Plain 🙂 ending.'],
+  ['Plain 🙂 ending.', 'ending', 'ending.'],
+  ['🙂 ends.', '\uDE42', '🙂 ends.'],
+])('resumes the rendered text at the saved Markdown offset in %s', (markdown, marker, expected) => {
+  const reply = {
+    ...entry([text('first', markdown)]),
+    continuationStart: 1,
+    displayCursor: { replyId: 'r', partId: 'first', offset: markdown.indexOf(marker) },
+  };
+  expect(continuationSteps(reply, narrationSteps(reply))[0]).toMatchObject({ text: expected });
+});
+
 it('keeps what the role said between board calls beside the recorded closing', () => {
   const [kept] = deduplicateHandoffs([
     entry([

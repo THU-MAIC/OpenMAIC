@@ -1,4 +1,6 @@
 import type { fromMarkdown } from 'mdast-util-from-markdown';
+import { parse, postprocess, preprocess } from 'micromark';
+import { decodeString } from 'micromark-util-decode-string';
 import remarkCjkFriendly from 'remark-cjk-friendly';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -126,9 +128,14 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
       'children' in node ? node.children.map((child) => read(child, inLabel || link)) : [];
     switch (node.type) {
       case 'text':
-        return from && node.position
-          ? node.value.slice(Math.max(0, from - node.position.start.offset!))
-          : node.value;
+        if (!node.position || from <= node.position.start.offset!) return node.value;
+        return unreadText(
+          markdown,
+          node.value,
+          node.position.start.offset!,
+          node.position.end.offset!,
+          from,
+        );
       case 'inlineCode':
         return inline(node, inLabel);
       case 'link':
@@ -189,6 +196,30 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
     }
   }
   return read(root).trim();
+}
+
+/** Map the saved UTF-16 source offset into the parser's already-decoded text leaf. */
+function unreadText(markdown: string, value: string, start: number, end: number, from: number) {
+  if (/[\uDC00-\uDFFF]/u.test(markdown[from]) && /[\uD800-\uDBFF]/u.test(markdown[from - 1]))
+    from--;
+  if (markdown.slice(start, end) === value) return value.slice(from - start);
+
+  // Tokenize the same whole document only for a nonliteral leaf cut by a resume.
+  // A block quote prefix and a visible ">" can be identical characters on the same line.
+  const parser = parse({ extensions: speechMarkdown.data('micromarkExtensions') });
+  const events = postprocess(parser.document().write(preprocess()(markdown, undefined, true)));
+  let consumed = 0;
+  for (const [event, token, context] of events) {
+    if (event !== 'exit' || token.start.offset < start || token.end.offset > end) continue;
+    if (token.start.offset >= from) continue;
+    if (token.type === 'characterReference' || token.type === 'characterEscape') {
+      // A partial spelling leaves the entire decoded character for the resumed voice.
+      if (token.end.offset <= from) consumed += decodeString(context.sliceSerialize(token)).length;
+    } else if (token.type === 'data' || token.type === 'lineEnding') {
+      consumed += Math.min(from, token.end.offset) - token.start.offset;
+    }
+  }
+  return value.slice(consumed);
 }
 
 function splitLocationLabel(label: string) {
