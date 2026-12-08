@@ -4,8 +4,8 @@
  * Zhipu exposes an OpenAI-compatible Images API:
  * Endpoint: https://open.bigmodel.cn/api/paas/v4/images/generations
  *
- * CogView models accept a fixed set of `size` values; requested dimensions are
- * snapped to the closest supported resolution before sending.
+ * The `size` is sent as given. Each model's size rules in the image catalog
+ * check it before this adapter is called.
  */
 
 import type {
