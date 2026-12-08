@@ -525,20 +525,17 @@ export interface NarrationProgress {
 /** Freeze the screen's Markdown offset, never a percentage of an as-yet growing reply. */
 export function replyDisplayCursor(
   entry: LearningConversationEntry,
-  progress: NarrationProgress | null,
+  progress: Pick<NarrationProgress, 'part' | 'said' | 'cursor'>,
 ): ReplyDisplayCursor {
-  const told = progress?.id === entry.id ? progress : null;
-  if (told?.cursor?.replyId === entry.id) return told.cursor;
-  const part = told ? entry.parts[told.part] : entry.parts.at(-1);
+  if (progress.cursor?.replyId === entry.id) return progress.cursor;
+  const part = entry.parts[progress.part];
   if (!part) return { replyId: entry.id, partId: null };
   return {
     replyId: entry.id,
     partId: part.id,
     ...(part.kind !== 'tool' && {
       offset:
-        told && part.kind === 'text'
-          ? revealedMarkdown(part.text, told.said).length
-          : part.text.length,
+        part.kind === 'text' ? revealedMarkdown(part.text, progress.said).length : part.text.length,
     }),
   };
 }

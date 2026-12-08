@@ -788,9 +788,7 @@ function useReading(
       : undefined;
   const cursor =
     onTold && presenting && !continuation && entry
-      ? (startingCursor ??
-        revealedSource ??
-        replyDisplayCursor(entry, { id: entry.id, part: toldPart, said }))
+      ? (startingCursor ?? revealedSource ?? replyDisplayCursor(entry, { part: toldPart, said }))
       : undefined;
   const told = useRef(onTold);
   useLayoutEffect(() => {

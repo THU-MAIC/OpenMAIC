@@ -2265,10 +2265,11 @@ it('retries a failed collection only once per click and still collects the next 
 });
 
 it.each([true, false])(
-  'keeps a completed continuation readable with a narration board=%s',
+  'reads an already completed continuation forward from a saved learner stop (board=%s)',
   async (board) => {
     mocks.renderCompanion = board;
     mocks.renderTranscript = true;
+    mocks.useRealNarration = true;
     const turn = { sessionId: 'pbl-role-mentor', inputSeq: 2 };
     const id = turn.sessionId + ':turn-3';
     const cursor = { replyId: id, partId: 'body', offset: 5 };
@@ -2298,28 +2299,33 @@ it.each([true, false])(
       await act(async () =>
         container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!.click(),
       );
-    const text = () => container.querySelector('.pbl-teaching-prose')?.textContent;
+    const bubble = () => container.querySelector(`[data-turn-id="${id}"]`);
+    const original = bubble()!;
+    const text = () => original.querySelector('.pbl-teaching-prose')?.textContent;
     expect(text()).toBe('Ready');
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-resume-reply]')!.click(),
-    );
-    const retryCommandId = commands[0].id;
-    const completed = {
-      ...entry,
-      status: 'succeeded' as const,
-      retryCommandId,
-      continuationStart: 1,
-    };
-    await publish({ ...view, revision: 2, conversation: [completed], roleRun: null });
-    expect(text()).toBe('Ready to review.');
-    if (board) {
-      await act(async () =>
-        mocks.told({ id, retryCommandId, part: 0, said: 0, cursor: { ...cursor, offset: 8 } }),
-      );
-      expect(text()).toBe('Ready to');
-      await act(async () => mocks.told(null));
+    vi.useFakeTimers();
+    try {
+      await clickPlayback('[data-resume-reply]');
+      expect(commands).toMatchObject([{ type: 'retry', expectedTurn: turn }]);
+      const completed = {
+        ...entry,
+        status: 'succeeded' as const,
+        retryCommandId: commands[0].id,
+        continuationStart: 1,
+      };
+      await publish({ ...view, revision: 2, conversation: [completed], roleRun: null });
+      expect(text()).toBe('Ready');
+      await readFor(180);
+      const middle = text()!;
+      expect(entry.parts[0].text.startsWith(middle)).toBe(true);
+      expect(middle.length).toBeGreaterThan(cursor.offset);
+      expect(middle.length).toBeLessThan(entry.parts[0].text.length);
+      await readFor(4000);
+      expect(text()).toBe(entry.parts[0].text);
+      expect(bubble()).toBe(original);
+    } finally {
+      vi.useRealTimers();
     }
-    expect(text()).toBe('Ready to review.');
   },
 );
 
