@@ -2602,7 +2602,7 @@ it.each(['avatar', 'window', 'docked', 'without board'])(
   },
 );
 
-it.each(['resume', 'retry', 'ask', 'recover the required opening'] as const)(
+it.each(['resume', 'retry', 'retry while reading', 'ask', 'recover the required opening'] as const)(
   'keeps a paused partial answer when the host fails, then lets the learner %s',
   async (choice) => {
     vi.useFakeTimers();
@@ -2663,7 +2663,15 @@ it.each(['resume', 'retry', 'ask', 'recover the required opening'] as const)(
           },
         ]);
       } else {
+        if (choice === 'retry while reading') {
+          await clickPlayback('[data-resume-reply]');
+          await readFor(120);
+        }
         await clickPlayback('.pbl-recovery-notice button');
+        await readFor(240);
+        const atReplacement = visible();
+        if (choice === 'retry while reading')
+          expect(atReplacement.length).toBeGreaterThan(prefix.length);
         expect(commands).toMatchObject([{ type: 'retry' }]);
         const retryCommandId = commands[0].id;
         const extra = { kind: 'text' as const, id: 'more', text: 'Use the circle next.' };
@@ -2687,10 +2695,10 @@ it.each(['resume', 'retry', 'ask', 'recover the required opening'] as const)(
           ],
         };
         await publish(finished);
-        expect(visible()).toBe(prefix);
+        expect(visible()).toBe(atReplacement);
         await act(async () => held.resolve());
         await readFor(90);
-        expect(visible().length).toBeGreaterThan(prefix.length);
+        expect(visible().length).toBeGreaterThan(atReplacement.length);
         expect(visible().length).toBeLessThan(entry.parts[0].text.length);
         await readFor(14000);
         expect(visible()).toContain(extra.text);

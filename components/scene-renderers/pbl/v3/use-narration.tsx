@@ -44,6 +44,8 @@ const wait = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
   });
 
+type ReadingPosition = { cursor?: NarrationProgress['cursor'] };
+
 interface NarrationOptions {
   roleVoices?: LearningView['roleVoices'];
   files?: LearningView['files'];
@@ -136,6 +138,7 @@ function useReading(
     drained: boolean;
     continuation?: string;
     retryCursor?: NarrationProgress['cursor'];
+    position: ReadingPosition;
     buffer: StreamBuffer;
     /** A legacy receipt can replace earlier prose, moving following tools to a new index. */
     queued: Map<string, NarrationStep>;
@@ -155,7 +158,7 @@ function useReading(
     previous?: string;
     previousCommand?: string;
     previousHost?: string;
-    cursor?: NarrationProgress['cursor'];
+    priorPosition?: ReadingPosition;
     input?: string;
     accepted: boolean;
   } | null>(null);
@@ -279,7 +282,7 @@ function useReading(
     (previous?.turn === turn || observedInput || observedRetry || answeredQuestion);
   const discardOnFailure = failed && !readableFailure;
   const retryCursor = localRetry
-    ? retry.cursor
+    ? retry.priorPosition?.cursor
     : previous?.turn === turn
       ? previous?.retryCursor
       : undefined;
@@ -566,6 +569,7 @@ function useReading(
       drained: false,
       continuation: lateHandoff,
       retryCursor,
+      position: {},
       queued: new Map(),
       openText: null,
       done: false,
@@ -813,8 +817,10 @@ function useReading(
   // paused the screen keeps the exact committed source position of the click.
   const progress = paused && pause.progress?.id === entry?.id ? pause.progress : currentProgress;
   useLayoutEffect(() => {
+    const current = run.current;
+    if (current && current.turn === turn) current.position.cursor = progress?.cursor;
     told.current?.(progress ?? null);
-  }, [progress]);
+  }, [progress, turn]);
   useEffect(() => () => told.current?.(null), []);
 
   const say = segment?.say;
@@ -899,9 +905,9 @@ function useReading(
         previous: last?.id,
         previousCommand: last?.retryCommandId,
         previousHost: hostKey ?? undefined,
-        // The host resumes with the full saved answer. This reader begins at
-        // the last source character it displayed before requesting recovery.
-        cursor: last?.status === 'failed' ? progress?.cursor : undefined,
+        // The old reader can keep revealing saved words until its replacement
+        // arrives. Take its last displayed position when the new attempt takes over.
+        priorPosition: last?.status === 'failed' ? run.current?.position : undefined,
         input: currentInput,
         accepted: false,
       };
