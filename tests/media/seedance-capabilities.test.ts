@@ -96,6 +96,13 @@ describe('Seedance 2.0 family option values', () => {
     rejects(model, fields);
   });
 
+  it.each(['3:2', '2:3', '5:2', '4:5', '5:4', '9:21'])(
+    'rejects aspect ratio %s, added for Grok and HappyHorse',
+    (aspectRatio) => {
+      for (const model of [STANDARD, FAST, MINI]) rejects(model, { aspectRatio });
+    },
+  );
+
   it('returns no model', () => {
     const result = validateVideoOptions('seedance', PLAN_ALIAS, options({}));
     expect(result.options).not.toHaveProperty('model');

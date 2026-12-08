@@ -123,22 +123,23 @@ const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
     'grok-video',
     'grok-imagine-video',
     {
-      source: 'legacy',
-      aspectRatios: ['16:9', '1:1', '9:16'],
-      durations: { values: [6] },
-      defaults: { aspectRatio: '16:9', duration: 6 },
-    },
+      source: 'model',
+      aspectRatios: ['16:9', '1:1', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '5:2'],
+      resolutions: ['480p', '720p'],
+      durations: { min: 1, max: 15 },
+      defaults: { resolution: '480p', aspectRatio: '16:9', duration: 6 },
+    } as VideoOptionChoices,
   ],
   [
     'happyhorse',
     'happyhorse-1.0-t2v',
     {
-      source: 'legacy',
-      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-      resolutions: ['720p', '1080p'],
-      durations: { values: [5, 10, 15] },
-      defaults: { aspectRatio: '16:9', resolution: '720p', duration: 5 },
-    },
+      source: 'model',
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '4:5', '5:4', '9:21', '21:9'],
+      resolutions: ['480p', '720p', '1080p'],
+      durations: { min: 3, max: 15 },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+    } as VideoOptionChoices,
   ],
   [
     'openrouter-video',
@@ -216,7 +217,7 @@ describe('videoOptionChoices', () => {
 
 describe('describeVideoOptionChoice', () => {
   const seedance = videoOptionChoices('seedance', 'doubao-seedance-2-0-fast-260128');
-  const grok = videoOptionChoices('grok-video', 'grok-imagine-video');
+  const openrouter = videoOptionChoices('openrouter-video', 'google/veo-3.1');
 
   it('describes per-model values, with the meaning of adaptive and -1', () => {
     expect(describeVideoOptionChoice('aspectRatio', seedance)).toBe(
@@ -245,9 +246,20 @@ describe('describeVideoOptionChoice', () => {
   });
 
   it('describes legacy lists, and nothing for a field without one', () => {
-    expect(describeVideoOptionChoice('aspectRatio', grok)).toBe('16:9, 1:1, 9:16');
-    expect(describeVideoOptionChoice('duration', grok)).toBe('6 s');
-    expect(describeVideoOptionChoice('resolution', grok)).toBeUndefined();
+    expect(describeVideoOptionChoice('aspectRatio', openrouter)).toBe(
+      '16:9, 9:16, 1:1, 4:3, 3:4, 21:9',
+    );
+    expect(describeVideoOptionChoice('duration', openrouter)).toBe('4, 5, 6, 8, 10 s');
+    expect(describeVideoOptionChoice('resolution', openrouter)).toBe('480p, 720p, 1080p');
+    // No catalog provider lacks a list any more; a legacy one without a
+    // resolution list describes no resolution.
+    const noResolutions: VideoOptionChoices = {
+      source: 'legacy',
+      aspectRatios: ['16:9'],
+      durations: { values: [6] },
+      defaults: { aspectRatio: '16:9', duration: 6 },
+    };
+    expect(describeVideoOptionChoice('resolution', noResolutions)).toBeUndefined();
   });
 
   it('never names the provider or model', () => {

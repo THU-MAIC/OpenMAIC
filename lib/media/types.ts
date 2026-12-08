@@ -239,7 +239,20 @@ export type VideoProviderId =
 export type VideoResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
 
 /** Aspect ratios a video model may accept; `adaptive` lets the model choose. */
-export type VideoAspectRatio = '16:9' | '4:3' | '1:1' | '9:16' | '3:4' | '21:9' | 'adaptive';
+export type VideoAspectRatio =
+  | '16:9'
+  | '4:3'
+  | '1:1'
+  | '9:16'
+  | '3:4'
+  | '21:9'
+  | '3:2'
+  | '2:3'
+  | '5:2'
+  | '4:5'
+  | '5:4'
+  | '9:21'
+  | 'adaptive';
 
 /**
  * The option values one video model accepts, checked before any provider call
