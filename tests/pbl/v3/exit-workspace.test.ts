@@ -2678,6 +2678,39 @@ it.each(['running', 'finished', 'rejected'])(
   },
 );
 
+it('keeps a question drafted on an older busy host and sends ordinary chat once it finishes', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry } = liveReadingView();
+    view.roleRun = { status: 'running', canRetry: false, failure: null };
+    await mount(view);
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await readFor(240);
+    await clickPlayback('[data-stop]');
+    const field = await typeQuestion('Show me another example.');
+    const send = playbackButton('[aria-label="pblV3.send"]')!;
+    expect(send.disabled).toBe(true);
+    await act(async () => send.click());
+    expect(commands).toEqual([]);
+
+    await publish({
+      ...view,
+      revision: 2,
+      busy: false,
+      activeTeachingTurn: undefined,
+      roleRun: { status: 'succeeded', canRetry: false, failure: null },
+      conversation: [{ ...entry, status: 'succeeded' }],
+    });
+    expect(field.value).toBe('Show me another example.');
+    await clickPlayback('[aria-label="pblV3.send"]');
+    expect(commands).toMatchObject([{ type: 'chat', text: 'Show me another example.' }]);
+    expect(commands[0]).not.toHaveProperty('expectedTurn');
+    expect(commands[0]).not.toHaveProperty('displayCursor');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('reuses the first question and its reading cutoff when the receipt is lost', async () => {
   vi.useFakeTimers();
   try {

@@ -1073,7 +1073,9 @@ function PBLV3WorkspaceContent({
     : null;
   const blockedId = `pbl-input-blocked-${sceneId}`;
   const readerPaused = fourStage && reading === 'paused';
-  const hostTurn = view?.activeTeachingTurn ?? view?.roleRun?.turn;
+  // Only hosts that expose a durable turn accept a guarded chat handoff.
+  // Older hosts already expose activeTeachingTurn for playback while running.
+  const hostTurn = view?.roleRun?.turn;
   const observedTurn =
     readerPaused && pausedInput.current?.stage === openingKey ? pausedInput.current.turn : hostTurn;
   // A paused, already-started opening may take a question before its normal chat
