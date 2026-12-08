@@ -1118,9 +1118,7 @@ function PBLV3WorkspaceContent({
     });
   };
   const composerBusy = fourStage
-    ? !readerPaused &&
-      (reading === 'reading' || !!roleReplying) &&
-      (!text.trim() || !!view?.busy || !chatAllowed)
+    ? reading === 'reading' && (!text.trim() || !!view?.busy || !chatAllowed)
     : !!view?.busy;
   const canSend = !chatBlocked && chatAllowed && !composerBusy && !speechActive && !!text.trim();
   const composerProps = {

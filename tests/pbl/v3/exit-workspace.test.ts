@@ -111,6 +111,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/use-narration', async (importOrigin
         beginRetry: () => () => {},
         beginQuestion: () => () => {},
         canPause: mocks.narrationPlaying,
+        canPauseReading: mocks.narrationPlaying,
         audioPaused: !!failed,
         toggleAudioPause: mocks.pauseNarration,
         playing: !!failed || mocks.narrationPlaying,
@@ -2535,6 +2536,24 @@ function liveReadingView(board = true) {
   });
   return { turn, entry, view };
 }
+
+it('offers a reading pause only after a queued reply has an owner', async () => {
+  const { view, turn } = liveReadingView();
+  view.conversation = [];
+  view.activeTeachingTurn = undefined;
+  view.roleRun = { status: 'queued', canRetry: false, failure: null };
+  await mount(view);
+  expect(playbackButton('[data-stop]')).toBeNull();
+  await publish({
+    ...view,
+    revision: 2,
+    activeTeachingTurn: turn,
+    roleRun: { ...view.roleRun, turn },
+  });
+  await clickPlayback('[data-stop]');
+  await clickPlayback('[data-resume-reply]');
+  expect(commands).toEqual([]);
+});
 
 it.each(['avatar', 'window', 'docked', 'without board'])(
   'holds the actual reading position through host completion and resumes in the same reply (%s)',

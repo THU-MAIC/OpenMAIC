@@ -688,7 +688,8 @@ function useReading(
   const soundBelongsHere = !!previous && previous.turn === turn && !failed;
   const failedNarration = soundBelongsHere ? (tts?.failedNarration ?? null) : null;
   const hasAudio = soundBelongsHere && !!tts?.shouldHold().holding;
-  const canPause = !!((turnRef && !hostFinished) || playing || live || hasAudio || paused);
+  const canPauseReading = !!(owner && ((turnRef && !hostFinished) || playing || live));
+  const canPause = canPauseReading || !!(owner && (hasAudio || paused));
   const togglePause = () => {
     if (!canPause || !owner) return;
     if (paused) {
@@ -835,6 +836,7 @@ function useReading(
     playing,
     paused,
     canPause,
+    canPauseReading,
     audioPaused: voicePaused,
     toggleAudioPause,
     failedNarration,

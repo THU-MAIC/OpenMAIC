@@ -21,7 +21,7 @@ function ReadingControls({
   onReading,
   delivery,
 }: Controls & { delivery: Delivery }) {
-  const { togglePause, beginRetry, beginQuestion, playing, paused } = delivery;
+  const { togglePause, beginRetry, beginQuestion, canPauseReading, paused } = delivery;
   useLayoutEffect(() => {
     if (!commandRef) return;
     commandRef.current = { togglePause, beginRetry, beginQuestion };
@@ -30,9 +30,9 @@ function ReadingControls({
     };
   }, [commandRef, togglePause, beginRetry, beginQuestion]);
   useLayoutEffect(() => {
-    onReading?.(paused ? 'paused' : playing ? 'reading' : 'idle');
+    onReading?.(paused ? 'paused' : canPauseReading ? 'reading' : 'idle');
     return () => onReading?.('idle');
-  }, [onReading, playing, paused]);
+  }, [onReading, canPauseReading, paused]);
   return null;
 }
 
