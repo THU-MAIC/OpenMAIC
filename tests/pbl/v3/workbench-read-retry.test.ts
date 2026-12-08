@@ -57,7 +57,7 @@ afterEach(async () => {
   onDirtyChange.mockClear();
   failRead = false;
 });
-async function fixture({ conflict = false, discussion = false } = {}) {
+async function fixture({ conflict = false, discussion = false, canManageFiles = false } = {}) {
   vi.useFakeTimers();
   vi.stubGlobal(
     'ResizeObserver',
@@ -105,7 +105,7 @@ async function fixture({ conflict = false, discussion = false } = {}) {
     environmentId: 'environment',
     revision: 1,
     canEdit: true,
-    canManageFiles: false,
+    canManageFiles,
   } as LearningWorkbench;
   host = document.createElement('div');
   document.body.append(host);
@@ -146,6 +146,37 @@ async function blockedDraft() {
   );
   expect(host.textContent).toContain('pblV3.ide.draftRetained');
 }
+
+it('keeps a rename pending until the result and retains the chosen path after a file conflict', async () => {
+  await fixture({ canManageFiles: true });
+  await act(async () => button('main.py').click());
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="pblV3.workbench.manageFiles"]')!.click(),
+  );
+  const name = host.querySelector<HTMLInputElement>('[aria-label="pblV3.workbench.newPath"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'new.py');
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const pending = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockReturnValueOnce(pending.promise);
+  await act(async () => button('pblV3.workbench.rename').click());
+  expect(button('pblV3.workbench.rename').disabled).toBe(true);
+  await act(async () =>
+    pending.resolve(
+      Response.json(
+        {
+          error: { code: 'SANDBOX_CONFLICT', reason: 'WORKSPACE_FILE_CONFLICT' },
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  expect(button('pblV3.workbench.rename').disabled).toBe(false);
+  expect(name.value).toBe('new.py');
+  expect(host.querySelector('textarea')?.value).toBe('Saved source');
+  expect(onSave).not.toHaveBeenCalled();
+});
 it('offers a draft-preserving read retry without a discard confirmation or an automatic write while blocked', async () => {
   await blockedDraft();
   const notice = button('pblV3.ide.retryRead').closest('details')!;

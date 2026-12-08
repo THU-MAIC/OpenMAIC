@@ -21,9 +21,9 @@ export async function executionCommand(store: LearningStore, row: Study, service
 
 export async function executionSnapshot(service: SandboxService, row: Study) {
   try {
-    return await fileSnapshot(service, row, undefined, {
-      allowApplications: row.evaluation?.isolatedSources === true,
-    });
+    // The command has settled. Compare the saved version without disturbing a
+    // healthy application; the execution's write fence belonged to dispatch.
+    return await fileSnapshot(service, row, undefined, { allowApplications: true });
   } catch (error) {
     if (checkpointFailure(error).reason === 'source-limit') return null;
     throw error;

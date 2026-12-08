@@ -11261,7 +11261,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         });
       onTestFinished(() => cancel.mockRestore());
       const state = async () => JSON.parse(await readFile(file, 'utf8')).state as string;
-      return { cancel, state };
+      return { id, cancel, state };
     }
     async function backupDue(id: string) {
       await pool.query(
@@ -11525,6 +11525,45 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       });
     });
 
+    it.each(['app-data', 'app-source', 'storage'] as const)(
+      'falls back to a strict teaching archive only for a conflicting live capture (%s)',
+      async (change) => {
+        const fresh = await freshStudy();
+        const row = await store.get(fresh.id, principal.ownerId);
+        const environmentId = row.environment_id!;
+        const sandbox = await SandboxService.forOwner(principal);
+        const app = await runApplication(environmentId);
+        const before = await headRevision(environmentId);
+        const archive = vi.spyOn(E2BCompatibleSandboxProvider.prototype, 'exportWorkspace');
+        onTestFinished(() => archive.mockRestore());
+        archive.mockImplementationOnce(async function* () {
+          if (change === 'storage')
+            throw new SandboxError('SANDBOX_STORAGE_LIMIT', 507, 'Unavailable capacity.');
+          await writeFile(
+            join(mocked.root, environmentId, change === 'app-source' ? 'greeting.py' : 'app-data'),
+            'changed',
+          );
+          throw new SandboxError('CHECKPOINT_CHANGED', 409, 'Workspace export changed.');
+        });
+        const saving = store.exclusive(fresh.id, () =>
+          withLearningWorkspaceAccess(
+            {
+              ownerId: principal.ownerId,
+              workspaceId: learningWorkspaceId(row.id),
+              environmentIds: () => [environmentId],
+              operations: ['checkpoint'],
+            },
+            () => saveStudyCheckpoint(sandbox, row, undefined, true),
+          ),
+        );
+        if (change === 'app-data') await saving;
+        else await expect(saving).rejects.toThrow();
+        expect(await headRevision(environmentId)).toBe(before + (change === 'app-data' ? 1 : 0));
+        expect(archive).toHaveBeenCalledTimes(change === 'app-data' ? 2 : 1);
+        expect(await app.state()).toBe(change === 'storage' ? 'running' : 'cancelled');
+      },
+    );
+
     it('keeps stage checkpoints, idle release and recorded idle checks strict', async () => {
       const fresh = await freshStudy();
       const environmentId = (await store.get(fresh.id, principal.ownerId)).environment_id!;
@@ -11555,6 +11594,73 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(await idle.state()).toBe('cancelled');
       expect(await sandbox.get(environmentId)).toMatchObject({ state: 'destroyed' });
     });
+
+    it.each(['evaluate', 'checkpoint'] as const)(
+      'publishes the stopped preview before slow source capture finishes for %s',
+      async (operation) => {
+        const { AGENT_EVENT_NOTIFY_CHANNEL } =
+          await import('@/lib/server/agent-runtime/event-notify-bus');
+        const study = await freshStudy();
+        let row = await store.get(study.id, principal.ownerId);
+        row.state.position.stageIndex = 4;
+        row.state.milestones[0]!.stageIndex = 4;
+        row = await store.transaction((db) =>
+          store.commit(db, row, { state: row.state, events: [] }),
+        );
+        const app = await runApplication(row.environment_id!);
+        if (operation === 'checkpoint') {
+          // The process can also exit independently. Observing that terminal result
+          // must wake the preview even when no cancellation was requested.
+          const path = join(mocked.root, row.environment_id!, `.command-${app.id}`);
+          const receipt = JSON.parse(await readFile(path, 'utf8'));
+          await writeFile(path, JSON.stringify({ ...receipt, state: 'exited', exitCode: 0 }));
+        }
+        const listener = await pool.connect();
+        const notifications: string[] = [];
+        const onNotify = (n: { payload?: string }) => {
+          if (n.payload) notifications.push(n.payload);
+        };
+        listener.on('notification', onNotify);
+        await listener.query(`LISTEN ${AGENT_EVENT_NOTIFY_CHANNEL}`);
+        const captured = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const readTexts = SandboxService.prototype.readTexts;
+        const reading = vi
+          .spyOn(SandboxService.prototype, 'readTexts')
+          .mockImplementationOnce(async function (this: SandboxService, ...args) {
+            captured.resolve();
+            await release.promise;
+            return readTexts.apply(this, args);
+          });
+        mocked.liveNotifications = true;
+        const command = study.send(operation);
+        try {
+          await Promise.race([captured.promise, command]);
+          expect(reading).toHaveBeenCalledOnce();
+          await vi.waitFor(() =>
+            expect(notifications).toContain(JSON.stringify({ kind: 'session', sessionId: row.id })),
+          );
+          expect(await workbenchView(principal, row.id, { passive: true })).toMatchObject({
+            revision: row.revision,
+            stoppedApplicationRunIds: [app.id],
+          });
+          expect((await store.get(row.id, principal.ownerId)).evaluation).toBeNull();
+          expect(app.cancel).toHaveBeenCalledTimes(operation === 'evaluate' ? 1 : 0);
+        } finally {
+          release.resolve();
+          reading.mockRestore();
+          mocked.liveNotifications = false;
+          listener.off('notification', onNotify);
+          await listener.query(`UNLISTEN ${AGENT_EVENT_NOTIFY_CHANNEL}`);
+          listener.release();
+          try {
+            await command;
+          } finally {
+            await releasePreparationFixtures([row.id]);
+          }
+        }
+      },
+    );
 
     it('does not let relaunches postpone a backup, and a clean launch waits its turn', async () => {
       const fresh = await freshStudy();
@@ -13858,6 +13964,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     await maintainStudy(store, fresh.id, principal.ownerId);
     const allocations = mocked.creates.length;
     expect((await learningView(principal, fresh.id)).reportAvailable).toBe(true);
+    expect((await learningReport(principal, fresh.id)).studyId).toBe(fresh.id);
     expect(mocked.creates).toHaveLength(allocations);
     await fresh.send('prepare');
     const restored = await store.get(fresh.id, principal.ownerId);
@@ -14233,6 +14340,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         };
         expect(await applicationRequest(principal, initial)).toMatchObject({
           state: 'running',
+          runId: initial.id,
           preview: expect.any(Object),
         });
         const sandbox = await SandboxService.forOwner(principal);
@@ -14256,13 +14364,46 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             ),
         );
         expect(cancel).not.toHaveBeenCalled();
+        const healthy = await workbenchView(principal, row.id, { passive: true });
+        expect(healthy).not.toHaveProperty('stoppedApplicationRunIds');
+        expect(healthy.applicationRuntime).toMatchObject({
+          runId: initial.id,
+          runState: 'running',
+          launchPaused: false,
+          sourceSequence: '0',
+        });
         expect(await applicationRequest(principal, { ...initial, action: 'status' })).toMatchObject(
           { state: 'running', sourceChanged: false },
         );
-        // Formal evidence still stops the application and captures the current plan.
-        const captured = await readFiles(sandbox, row, project);
+        // An exclusive snapshot must pause input while the provider is still stopping
+        // the application, before the command result or teaching revision changes.
+        const cancelling = Promise.withResolvers<void>(),
+          resumeCancel = Promise.withResolvers<void>();
+        const finishCancel = cancel.getMockImplementation()!;
+        cancel.mockImplementationOnce(async (...args) => {
+          cancelling.resolve();
+          await resumeCancel.promise;
+          return finishCancel(...args);
+        });
+        const capture = readFiles(sandbox, row, project);
+        try {
+          await Promise.race([cancelling.promise, capture]);
+          expect(await workbenchView(principal, row.id, { passive: true })).toMatchObject({
+            revision: row.revision,
+            applicationRuntime: { runId: initial.id, blockedBy: 'command', launchPaused: true },
+          });
+        } finally {
+          resumeCancel.resolve();
+          await capture.catch(() => {});
+        }
+        const captured = await capture;
         expect(captured['PLAN.md']).toContain('# revised plan');
         expect(cancel).toHaveBeenCalledOnce();
+        expect(await workbenchView(principal, row.id, { passive: true })).toMatchObject({
+          revision: row.revision,
+          stoppedApplicationRunIds: [initial.id],
+          applicationRuntime: { runId: initial.id, runState: 'cancelled', launchPaused: false },
+        });
         // Reproduce a previous host being ahead of the next host by 60 seconds.
         // Legacy imports/upgrades have no sequence and must not outrank a new launch.
         await pool.query(
@@ -14275,6 +14416,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         const restart = { ...initial, id: randomUUID(), action: 'restart' };
         expect(await applicationRequest(principal, restart)).toMatchObject({
           state: 'running',
+          runId: restart.id,
           preview: expect.any(Object),
         });
         expect(await applicationRequest(principal, initial)).toMatchObject({ state: 'running' });
@@ -14371,7 +14513,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         [environmentId, writerId, JSON.stringify({ state: 'exited' })],
       );
       await expect(fence()).resolves.toBeUndefined();
+      await pool.query(
+        "INSERT INTO sandbox_terminals(environment_id,id,state) VALUES ($1,$2,'running')",
+        [environmentId, writerId],
+      );
+      await expect(fence()).rejects.toMatchObject({ reason: 'WORKSPACE_COMMAND_ACTIVE' });
     } finally {
+      await pool.query('DELETE FROM sandbox_terminals WHERE environment_id=$1 AND id=$2', [
+        environmentId,
+        writerId,
+      ]);
       await pool.query(
         'DELETE FROM sandbox_commands WHERE environment_id=$1 AND id=ANY($2::text[])',
         [environmentId, [applicationId, writerId]],
@@ -14421,107 +14572,269 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     }
   }, 15000);
 
-  it('keeps a standalone application running through a real assessment and quiz entry', async () => {
-    const originalApplication = project.application;
-    const originalEvaluation = project.evaluations.greeting!;
+  it.each([
+    { standalone: true, workspace: 'snapshot' },
+    { standalone: false, workspace: 'snapshot' },
+    { standalone: true, workspace: 'exclusive' },
+  ] as const)(
+    'uses the assessment resources through a real evaluation and quiz entry: $workspace, static page: $standalone',
+    async ({ standalone, workspace }) => {
+      const originalWorkspace = project.assessmentWorkspace;
+      project.assessmentWorkspace = workspace;
+      const originalApplication = project.application;
+      const originalEvaluation = project.evaluations.greeting!;
+      project.application = {
+        title: 'Learner application',
+        description: 'An interactive project.',
+        argv: ['python3', 'greeting.py'],
+        ...(standalone ? { frontendPath: 'index.html' } : {}),
+        port: 8000,
+        healthPath: '/',
+      };
+      project.evaluations.greeting = {
+        cases: [
+          {
+            id: 'source-check',
+            argv: [
+              'python3',
+              '-c',
+              workspace === 'snapshot'
+                ? "from pathlib import Path; p=Path('greeting.py'); assert p.read_bytes(); p.write_text('private test change'); print('ok')"
+                : "from pathlib import Path; assert Path('exclusive-state').read_text() == 'fixture'; print('ok')",
+            ],
+            stdout: 'ok\n',
+          },
+        ],
+      };
+      const fresh = await freshStudy();
+      const row = await store.get(fresh.id, principal.ownerId);
+      const environmentId = row.environment_id!;
+      const applicationId = randomUUID();
+      const app = {
+        id: applicationId,
+        state: 'running',
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        truncated: false,
+      };
+      const applicationIds: string[] = [];
+      const recordRun = async (id: string) => {
+        const running = JSON.stringify({ ...app, id });
+        await writeFile(join(mocked.root, environmentId, `.command-${id}`), running);
+        await pool.query(
+          "INSERT INTO sandbox_commands(environment_id,id,request_fingerprint,purpose,result_json) VALUES ($1,$2,'fixture','application',$3)",
+          [environmentId, id, running],
+        );
+        applicationIds.push(id);
+        return id;
+      };
+      const service = await SandboxService.forOwner(principal);
+      const initialSource = await service.readText(environmentId, 'greeting.py');
+      const cancel = vi
+        .spyOn(E2BCompatibleSandboxProvider.prototype, 'cancelCommand')
+        .mockImplementation(async (id, _operation, commandId) => {
+          const path = join(mocked.root, id, `.command-${commandId}`);
+          await writeFile(
+            path,
+            JSON.stringify({
+              ...JSON.parse(await readFile(path, 'utf8')),
+              state: 'cancelled',
+              exitCode: -15,
+            }),
+          );
+        });
+      try {
+        await writeFile(join(mocked.root, environmentId, 'exclusive-state'), 'fixture');
+        row.state.position.stageIndex = 4;
+        row.state.milestones[0]!.stageIndex = 4;
+        await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
+        await recordRun(applicationId);
+        const before = await service.checkpoint(environmentId);
+        await store.exclusive(row.id, () =>
+          withLearningWorkspaceAccess(
+            {
+              ownerId: row.owner_id,
+              workspaceId: learningWorkspaceId(row.id),
+              environmentIds: () => [environmentId],
+              operations: ['checkpoint'],
+            },
+            () => saveStudyCheckpoint(service, row, undefined, true),
+          ),
+        );
+        expect((await service.checkpoint(environmentId))?.revision).toBe(
+          (before?.revision ?? 0) + 1,
+        );
+        expect(await service.command(environmentId, applicationId)).toEqual(app);
+        await fresh.send('evaluate');
+        const pending = (await learningView(principal, fresh.id)).evaluation;
+        expect(pending?.isolatedSources === true).toBe(workspace === 'snapshot');
+        expect(cancel).toHaveBeenCalledTimes(workspace === 'snapshot' ? 0 : 1);
+        // Even an exclusive assessment can release its process before the learner
+        // leaves this step. Subsequent version checks must preserve the new run.
+        await fresh.send('collect');
+        const liveId = workspace === 'exclusive' ? await recordRun(randomUUID()) : applicationId;
+        expect(
+          (await store.get(fresh.id, principal.ownerId)).state.collected.greeting!.tests?.status,
+        ).toBe('passed');
+        const sourcePath = join(mocked.root, environmentId, 'greeting.py');
+        await writeFile(sourcePath, initialSource + '\n# changed after the assessment\n');
+        await expect(fresh.send('next')).rejects.toMatchObject({
+          message: 'Files changed after testing. Test the current files first.',
+          status: 409,
+          reason: 'PBL_EXIT_TESTS_STALE',
+        });
+        await writeFile(sourcePath, initialSource);
+        await fresh.send('next');
+        expect((await store.get(fresh.id, principal.ownerId)).state.position.stageIndex).toBe(5);
+        await commandStudy(principal, fresh.id, {
+          id: randomUUID(),
+          revision: (await store.get(fresh.id, principal.ownerId)).revision,
+          type: 'quiz',
+          answers: project.definition.milestones[0]!.quiz.map((question) => question.answer),
+        });
+        expect((await service.command(environmentId, liveId)).state).toBe('running');
+        expect(cancel).toHaveBeenCalledTimes(workspace === 'snapshot' ? 0 : 1);
+        expect(await service.readText(environmentId, 'greeting.py')).toBe(initialSource);
+      } finally {
+        cancel.mockRestore();
+        project.assessmentWorkspace = originalWorkspace;
+        project.application = originalApplication;
+        project.evaluations.greeting = originalEvaluation;
+        await pool.query('DELETE FROM sandbox_commands WHERE environment_id=$1 AND id=ANY($2)', [
+          environmentId,
+          applicationIds,
+        ]);
+        await releasePreparationFixtures([fresh.id]);
+      }
+    },
+  );
+
+  it('keeps a running application interactive throughout a teaching health check', async () => {
+    const originalStudy = studyId,
+      originalApplication = project.application;
     project.application = {
-      title: 'Learner application',
-      description: 'A pinned frontend.',
+      title: 'Sample application',
+      description: 'An interactive project.',
       argv: ['python3', 'greeting.py'],
-      frontendPath: 'greeting.py',
       port: 8000,
       healthPath: '/',
     };
-    project.evaluations.greeting = {
-      cases: [
-        {
-          id: 'source-check',
-          argv: [
-            'python3',
-            '-c',
-            "from pathlib import Path; p=Path('greeting.py'); assert p.read_bytes(); p.write_text('private test change'); print('ok')",
-          ],
-          stdout: 'ok\n',
-        },
-      ],
-    };
     const fresh = await freshStudy();
-    const row = await store.get(fresh.id, principal.ownerId);
-    const environmentId = row.environment_id!;
-    const applicationId = randomUUID();
-    const app = {
-      id: applicationId,
+    studyId = fresh.id;
+    const row = await store.get(studyId, principal.ownerId);
+    const environmentId = row.environment_id!,
+      appId = randomUUID();
+    const running = {
+      id: appId,
       state: 'running',
       stdout: '',
       stderr: '',
       exitCode: null,
       truncated: false,
     };
-    const service = await SandboxService.forOwner(principal);
-    const initialSource = await service.readText(environmentId, 'greeting.py');
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const observe = async () => {
+      entered.resolve();
+      await release.promise;
+      return JSON.stringify({ sourceHash: 'same', httpStatus: 200 });
+    };
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const probe = vi.spyOn(provider, 'observeApplication').mockImplementation(observe);
+    const start = vi
+      .spyOn(provider, 'startCommand')
+      .mockImplementation(async (id, _operation, input) => {
+        const path = join(mocked.root, id, `.command-${input.id}`);
+        await writeFile(path, JSON.stringify({ ...running, id: input.id }));
+        const stdout = await observe();
+        await writeFile(
+          path,
+          JSON.stringify({ ...running, id: input.id, state: 'exited', exitCode: 0, stdout }),
+        );
+      });
     try {
-      row.state.position.stageIndex = 4;
-      row.state.milestones[0]!.stageIndex = 4;
-      await store.transaction((db) => store.commit(db, row, { state: row.state, events: [] }));
       await writeFile(
-        join(mocked.root, environmentId, `.command-${applicationId}`),
-        JSON.stringify(app),
+        join(mocked.root, environmentId, `.command-${appId}`),
+        JSON.stringify(running),
       );
       await pool.query(
         "INSERT INTO sandbox_commands(environment_id,id,request_fingerprint,purpose,result_json) VALUES ($1,$2,'fixture','application',$3)",
-        [environmentId, applicationId, JSON.stringify(app)],
+        [environmentId, appId, JSON.stringify(running)],
       );
-      const before = await service.checkpoint(environmentId);
-      await store.exclusive(row.id, () =>
-        withLearningWorkspaceAccess(
-          {
-            ownerId: row.owner_id,
-            workspaceId: learningWorkspaceId(row.id),
-            environmentIds: () => [environmentId],
-            operations: ['checkpoint'],
-          },
-          () => saveStudyCheckpoint(service, row, undefined, true),
-        ),
+      await pool.query(
+        "INSERT INTO pbl_v3_commands(study_id,id,stage_key,hash,result) VALUES ($1,$2,$3,'fixture',$4)",
+        [
+          row.id,
+          `application:${appId}`,
+          stageKey(row),
+          JSON.stringify({
+            environmentId,
+            epoch: 0,
+            commandId: appId,
+            sourceHash: 'same',
+            startedAt: new Date().toISOString(),
+          }),
+        ],
       );
-      expect((await service.checkpoint(environmentId))?.revision).toBe((before?.revision ?? 0) + 1);
-      expect(await service.command(environmentId, applicationId)).toEqual(app);
-      await fresh.send('evaluate');
-      expect((await learningView(principal, fresh.id)).evaluation).toMatchObject({
-        isolatedSources: true,
+      await runTools('Please check the application.', async (config) => {
+        const checking = invoke(config, 'inspect_application');
+        try {
+          await Promise.race([entered.promise, checking]);
+          const work = await workbenchView(principal, row.id, { passive: true });
+          expect(work.applicationRuntime).toEqual({
+            runId: appId,
+            runState: 'running',
+            sourceSequence: '0',
+            launchPaused: false,
+          });
+          expect(work.commands).toEqual([]);
+        } finally {
+          release.resolve();
+          await checking.catch(() => {});
+        }
+        const result = await checking;
+        expect(JSON.parse((result.content[0] as { text: string }).text)).toMatchObject({
+          state: 'running',
+          sourceChanged: false,
+          httpStatus: 200,
+        });
+        expect(probe).toHaveBeenCalledOnce();
+        expect(start).not.toHaveBeenCalled();
+        // Workbench Stop can revoke the epoch while a teaching tool is awaiting HTTP.
+        const sandbox = await SandboxService.forOwner(principal);
+        probe.mockImplementationOnce(async () => {
+          await sandbox.revokePreviews(environmentId);
+          return JSON.stringify({ sourceHash: 'same', httpStatus: 200 });
+        });
+        await expect(invoke(config, 'inspect_application')).rejects.toMatchObject({
+          reason: 'WORKSPACE_STOPPED',
+        });
+        await pool.query('UPDATE pbl_v3_studies SET evaluation=$2 WHERE id=$1', [
+          row.id,
+          JSON.stringify({
+            id: randomUUID(),
+            fingerprint: 'same',
+            stageKey: stageKey(row),
+            startedAt: new Date().toISOString(),
+          }),
+        ]);
+        await expect(invoke(config, 'inspect_application')).rejects.toThrow(
+          'Collect the current execution',
+        );
+        expect(probe).toHaveBeenCalledTimes(2);
       });
-      await fresh.send('collect');
-      expect(
-        (await store.get(fresh.id, principal.ownerId)).state.collected.greeting!.tests?.status,
-      ).toBe('passed');
-      const sourcePath = join(mocked.root, environmentId, 'greeting.py');
-      await writeFile(sourcePath, initialSource + '\n# changed after the assessment\n');
-      await expect(fresh.send('next')).rejects.toMatchObject({
-        message: 'Files changed after testing. Test the current files first.',
-        status: 409,
-        reason: 'PBL_EXIT_TESTS_STALE',
-      });
-      await writeFile(sourcePath, initialSource);
-      await fresh.send('next');
-      expect((await store.get(fresh.id, principal.ownerId)).state.position.stageIndex).toBe(5);
-      await commandStudy(principal, fresh.id, {
-        id: randomUUID(),
-        revision: (await store.get(fresh.id, principal.ownerId)).revision,
-        type: 'quiz',
-        answers: project.definition.milestones[0]!.quiz.map((question) => question.answer),
-      });
-      expect(await service.command(environmentId, applicationId)).toEqual(app);
-      expect(await service.readText(environmentId, 'greeting.py')).toBe(initialSource);
     } finally {
+      release.resolve();
+      start.mockRestore();
+      probe.mockRestore();
       project.application = originalApplication;
-      project.evaluations.greeting = originalEvaluation;
-      await pool.query('DELETE FROM sandbox_commands WHERE environment_id=$1 AND id=$2', [
-        environmentId,
-        applicationId,
-      ]);
-      await releasePreparationFixtures([fresh.id]);
+      studyId = originalStudy;
+      await pool.query('UPDATE pbl_v3_studies SET evaluation=NULL WHERE id=$1', [row.id]);
+      await pool.query('DELETE FROM sandbox_commands WHERE environment_id=$1', [environmentId]);
+      await releasePreparationFixtures([row.id]);
     }
   });
-
   it('gives each role read-only application diagnostics without shared chat or execution privileges', async () => {
     const originalStudy = studyId,
       originalApplication = project.application;

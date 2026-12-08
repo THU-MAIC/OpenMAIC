@@ -147,18 +147,10 @@ function canRetryOpeningDecision(
   );
 }
 
-/** A dynamic preview holds the study lock during provider startup and its first health check. */
-async function beginAfterPreview(
-  body: unknown,
-  signal: AbortSignal,
-  previewPending: () => boolean,
-) {
+/** Retry an explicit admission conflict using the original opening receipt. */
+async function beginWhenAdmitted(body: unknown, signal: AbortSignal) {
   const deadline = Date.now() + PREVIEW_LAUNCH_WAIT_MS;
   const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 500));
-  while (previewPending() && Date.now() < deadline) {
-    await pause();
-    signal.throwIfAborted();
-  }
   for (;;) {
     signal.throwIfAborted();
     try {
@@ -336,16 +328,7 @@ function PBLV3WorkspaceContent({
   const commandInFlight = useRef(false);
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
-  const applicationPreview = useApplicationPreview(
-    view,
-    workbench,
-    dirtyFiles,
-    true,
-    // With a whiteboard the learner starts from the running application, so it launches
-    // while the role waits to be started; otherwise it waits for the opening to be delivered.
-    pending ||
-      (!!view?.needsOpening && !(view.explainBoard && needsInitialStart(view) && !pending)),
-  );
+  const applicationPreview = useApplicationPreview(view, workbench, dirtyFiles);
   const answerKey = `${view?.id}:${view?.state.position.milestoneId}:${view?.state.position.stageIndex}`;
   const openingKey = view ? `${answerKey}:${view.environmentId}:${view.role}` : '';
   const quiz = view?.state.collected[view.state.position.milestoneId ?? '']?.quiz;
@@ -362,8 +345,6 @@ function PBLV3WorkspaceContent({
     milestoneId: string | null;
   } | null>(null);
   const studyId = view?.id;
-  const previewLaunching = useRef(false);
-  previewLaunching.current = !applicationPreview.standaloneFrontend && applicationPreview.pending;
   const firstOpening = useRef<AbortController | null>(null);
   useEffect(() => () => firstOpening.current?.abort(), [studyId, sceneId, view?.environmentId]);
   const completedApplication = view?.state.status === 'completed' && !!view.application;
@@ -475,7 +456,7 @@ function PBLV3WorkspaceContent({
         let result: CommandResponse;
         try {
           result = openingAttempt
-            ? await beginAfterPreview(body, openingAttempt.signal, () => previewLaunching.current)
+            ? await beginWhenAdmitted(body, openingAttempt.signal)
             : await pblRequest<CommandResponse>('/api/pbl/v3', body);
         } catch (error) {
           if (
@@ -659,7 +640,8 @@ function PBLV3WorkspaceContent({
   const initialStart = !!view && needsInitialStart(view);
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
-  const boardVisible = !waitingToStart && !boardOff && boardShown && !pointer;
+  const visiblePointer = pointer && ('path' in pointer || applicationPreview.open) ? pointer : null;
+  const boardVisible = !waitingToStart && !boardOff && boardShown && !visiblePointer;
   const paneOpen = assistantMode !== 'closed';
   const letterPhase = view && letter?.studyId === view.id ? letter.phase : undefined;
   const returningLetter = !paneOpen && letterPhase === 'returning';
@@ -1012,8 +994,7 @@ function PBLV3WorkspaceContent({
   };
   const button =
     'rounded-md border px-2 py-1.5 text-xs disabled:opacity-40 hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground';
-  // The role points at lines of a file or at something in the running application: whichever
-  // it is comes into view, and the whiteboard steps aside for it.
+  // Preview cues annotate the learner's chosen layout. File cues select their source.
   const openFile = (reference: FileReference) => {
     if (!view) return;
     setShowWorkspace(true);
@@ -1024,7 +1005,6 @@ function PBLV3WorkspaceContent({
     if (point && !('path' in point)) {
       if (!view.application) return setPointer(null);
       setPointer(point);
-      if (!applicationPreview.open) applicationPreview.toggle();
       return;
     }
     const known = !!point && view.files.includes(point.path);
@@ -1588,8 +1568,8 @@ function PBLV3WorkspaceContent({
                       : undefined
                   }
                   onFrameSettled={settleFirstFrame}
-                  inputPaused={modalActive}
-                  pointer={pointer && !('path' in pointer) ? pointer : null}
+                  inputPaused={modalActive || reportOpen}
+                  pointer={visiblePointer && !('path' in visiblePointer) ? visiblePointer : null}
                 />
               ) : undefined
             }

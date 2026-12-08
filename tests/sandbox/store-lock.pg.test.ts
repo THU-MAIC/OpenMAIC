@@ -3,9 +3,31 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
-import { SandboxStore } from '@/lib/server/sandbox/store';
+import { type SandboxRow, SandboxStore } from '@/lib/server/sandbox/store';
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('sandbox lock admission', () => {
+  it('exposes only the actual application stop across connections and releases it on failure', async () => {
+    const pool = new Pool({ connectionString: process.env.PG_CONTRACT_URL, max: 2 });
+    const store = Reflect.construct(SandboxStore, [{ pool }]) as SandboxStore;
+    const id = randomUUID(),
+      workspaceId = `pbl-${randomUUID()}`;
+    const row = { id } as SandboxRow;
+    try {
+      await expect(
+        store.exclusive(id, async (pause) => {
+          expect(await store.applicationStopping(row)).toBe(false);
+          await pause(workspaceId);
+          await pause(workspaceId);
+          expect(await store.applicationStopping(row)).toBe(true);
+          expect(await store.applicationStopping({ id: randomUUID() } as SandboxRow)).toBe(false);
+          throw new Error('provider failed');
+        }),
+      ).rejects.toThrow('provider failed');
+      expect(await store.applicationStopping(row)).toBe(false);
+    } finally {
+      await pool.end();
+    }
+  });
   it('leaves a SQL connection available and releases admission after failure', async () => {
     const pool = new Pool({
       connectionString: process.env.PG_CONTRACT_URL,

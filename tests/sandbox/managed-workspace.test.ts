@@ -30,8 +30,8 @@ const store = {
   reserveCommand: vi.fn(),
   saveCommand: vi.fn(),
 };
-const service = () =>
-  Reflect.construct(SandboxService, ['owner', config, store, provider]) as SandboxService;
+const service = (testProvider: object = provider) =>
+  Reflect.construct(SandboxService, ['owner', config, store, testProvider]) as SandboxService;
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const access = <T>(run: () => Promise<T>) =>
   withLearningWorkspaceAccess(
@@ -59,7 +59,7 @@ beforeEach(() => {
       workspace_ready: true,
     };
   });
-  store.exclusive.mockImplementation(async (_id, run) => run());
+  store.exclusive.mockImplementation(async (_id, run) => run(vi.fn()));
   store.listCommands.mockResolvedValue([]);
   store.listTerminals.mockResolvedValue([]);
   provider.readText.mockImplementation(async () => content);
@@ -99,6 +99,35 @@ describe('learning workspace service boundary', () => {
     expect(provider.startCommand).not.toHaveBeenCalled();
   });
 
+  it('fences the fixed observation at dispatch with its workspace scope, generation and teaching lease', async () => {
+    const row = await store.get('owner', id);
+    store.get.mockResolvedValue({ ...row, preview_epoch: 3 });
+    const probe = vi.fn().mockResolvedValue('observation');
+    const sandbox = service({ observeApplication: probe });
+    const inspect = (epoch = 3) => sandbox.observeApplication(id, epoch, ['app.py'], 8000, '/');
+    const dispatch = vi.fn(async () => {
+      throw new Error('lease expired');
+    });
+    const scope = {
+      ownerId: 'owner',
+      workspaceId,
+      environmentIds: () => [id],
+      operations: ['command'] as const,
+    };
+    await expect(inspect()).rejects.toMatchObject({ code: 'PBL_WORKSPACE_MANAGED' });
+    await expect(withLearningWorkspaceAccess(scope, () => inspect(2))).rejects.toMatchObject({
+      reason: 'WORKSPACE_STOPPED',
+    });
+    await expect(
+      withLearningWorkspaceAccess({ ...scope, dispatch }, () => inspect()),
+    ).rejects.toThrow('lease expired');
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(probe).not.toHaveBeenCalled();
+    await expect(withLearningWorkspaceAccess(scope, () => inspect())).resolves.toBe('observation');
+    expect(probe).toHaveBeenCalledOnce();
+    expect(store.reserveCommand).not.toHaveBeenCalled();
+  });
+
   it('quiesces registered applications before source evidence, but never treats cancellation as proof', async () => {
     const s = service();
     store.listCommands.mockResolvedValue([{ id, purpose: 'application' }]);
@@ -127,7 +156,7 @@ describe('learning workspace service boundary', () => {
     expect(cancel).toHaveBeenCalledWith(id, id);
     expect(command.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
-  it('checks optimistic hashes after application shutdown, including identical saves', async () => {
+  it('leaves identical saves running and checks real updates against application shutdown writes', async () => {
     const s = service();
     store.listCommands.mockResolvedValue([{ id, purpose: 'application' }]);
     let stopped = false;
@@ -146,8 +175,12 @@ describe('learning workspace service boundary', () => {
     });
     const invalidate = vi.fn();
     await access(async () => {
+      expect(
+        await s.compareAndWriteText(id, 'PLAN.md', 'reviewed', hash('reviewed'), invalidate),
+      ).toBe(false);
+      expect(stopped).toBe(false);
       await expect(
-        s.compareAndWriteText(id, 'PLAN.md', 'reviewed', hash('reviewed'), invalidate),
+        s.compareAndWriteText(id, 'PLAN.md', 'changed', hash('reviewed'), invalidate),
       ).rejects.toMatchObject({ reason: 'WORKSPACE_FILE_CONFLICT' });
       expect(content).toBe('application shutdown saved this');
       expect(invalidate).not.toHaveBeenCalled();
@@ -274,6 +307,75 @@ describe('learning workspace service boundary', () => {
     expect(events).toEqual(['invalidate', 'write']);
     expect(provider.writeText).toHaveBeenCalledTimes(1);
   });
+  it('keeps the application running when a file-tree edit is already known to be invalid', async () => {
+    const mutateFile = vi.fn();
+    const files = {
+      ...provider,
+      mutateFile,
+      listWorkspace: async () => [{ path: 'main.py' }, { path: 'taken.py' }],
+    };
+    const current = service(files);
+    store.listCommands.mockResolvedValue([{ id, purpose: 'application' }]);
+    const observed = vi.spyOn(current, 'command');
+    const cancel = vi.spyOn(current, 'cancelCommand');
+    const invalidate = vi.fn();
+    await access(async () => {
+      for (const edit of [
+        { action: 'create', path: 'main.py' },
+        { action: 'delete', path: 'main.py', expectedHash: hash('stale') },
+        { action: 'rename', path: 'main.py', expectedHash: hash(content), destination: 'taken.py' },
+      ] as const)
+        await expect(current.mutateFile(id, edit, invalidate)).rejects.toMatchObject({
+          reason: 'WORKSPACE_FILE_CONFLICT',
+        });
+      const unavailable = service({});
+      await expect(
+        unavailable.mutateFile(id, { action: 'create', path: 'new.py' }, invalidate),
+      ).rejects.toMatchObject({
+        code: 'SANDBOX_UNSUPPORTED',
+      });
+    });
+    expect(observed).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(mutateFile).not.toHaveBeenCalled();
+  });
+  it.each([true, false])(
+    'rechecks a file-tree edit after application shutdown (source changed: %s)',
+    async (changed) => {
+      const mutateFile = vi.fn();
+      const files = { ...provider, mutateFile, listWorkspace: async () => [{ path: 'main.py' }] };
+      const current = service(files);
+      store.listCommands.mockResolvedValue([{ id, purpose: 'application' }]);
+      let stopped = false;
+      vi.spyOn(current, 'command').mockImplementation(async () => ({
+        id,
+        state: stopped ? 'cancelled' : 'running',
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        truncated: false,
+      }));
+      const cancel = vi.spyOn(current, 'cancelCommand').mockImplementation(async () => {
+        stopped = true;
+        if (changed) content += '\n# changed on shutdown';
+        return { id, cancellationRequested: true };
+      });
+      const invalidate = vi.fn();
+      const edit = access(() =>
+        current.mutateFile(
+          id,
+          { action: 'delete', path: 'main.py', expectedHash: hash(content) },
+          invalidate,
+        ),
+      );
+      if (changed) await expect(edit).rejects.toMatchObject({ reason: 'WORKSPACE_FILE_CONFLICT' });
+      else await expect(edit).resolves.toEqual({ changed: true });
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(invalidate).toHaveBeenCalledTimes(changed ? 0 : 1);
+      expect(mutateFile).toHaveBeenCalledTimes(changed ? 0 : 1);
+    },
+  );
   it.each(['starting', 'running', 'unknown'])(
     'refuses evidence while a legacy command is %s',
     async (state) => {
@@ -415,6 +517,13 @@ it('preserves applications only for an explicitly scoped planning write', async 
     },
   );
   expect(content).toBe('new plan');
+  expect(cancel).not.toHaveBeenCalled();
+  await access(() => s.compareAndWriteText(id, 'app.py', content, hash(content)));
+  await expect(
+    access(() => s.compareAndWriteText(id, 'app.py', 'new source', hash('older'))),
+  ).rejects.toMatchObject({
+    reason: 'WORKSPACE_FILE_CONFLICT',
+  });
   expect(cancel).not.toHaveBeenCalled();
   await access(() => s.compareAndWriteText(id, 'app.py', 'new source', hash(content)));
   expect(cancel).toHaveBeenCalledOnce();

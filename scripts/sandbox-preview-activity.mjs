@@ -270,6 +270,7 @@ export function installPreviewReadiness(frame, appOrigin, prepareDocument) {
   const contentDocument = getter(HTMLIFrameElement.prototype, 'contentDocument');
   const readyState = getter(Document.prototype, 'readyState');
   const contentType = getter(Document.prototype, 'contentType');
+  const query = Function.prototype.call.bind(Document.prototype.querySelector);
   const documentURL = getter(Document.prototype, 'URL');
   const listen = Function.prototype.call.bind(EventTarget.prototype.addEventListener);
   const cancel = clearInterval;
@@ -289,7 +290,15 @@ export function installPreviewReadiness(frame, appOrigin, prepareDocument) {
         if (html) frame.style.visibility = '';
         done = true;
         cancel(timer);
-        notify({ type: html ? 'openmaic-preview-ready' : 'openmaic-preview-error' }, appOrigin);
+        const canReconnect =
+          html && !!query(doc, 'meta[name="openmaic-preview-reconnect"][content="refresh"]');
+        notify(
+          {
+            type: html ? 'openmaic-preview-ready' : 'openmaic-preview-error',
+            ...(canReconnect && { canReconnect: true }),
+          },
+          appOrigin,
+        );
       } else if (loaded && !doc) throw new Error('Preview left its isolated origin');
     } catch {
       if (!loaded) return;

@@ -631,6 +631,7 @@ it.each([false, true])(
       launch(
         response({
           state: 'running',
+          runId: 'intro-app',
           preview: {
             url: 'https://preview.example/__openmaic_preview',
             expiresAt: Date.now() + 120_000,
@@ -676,6 +677,7 @@ it('keeps return, retry and manual replay reachable if the first frame never bec
       ? Promise.resolve(
           response({
             state: 'running',
+            runId: 'intro-app',
             preview: {
               url: 'https://preview.example/__openmaic_preview',
               expiresAt: Date.now() + 120_000,
@@ -814,7 +816,7 @@ it('returns the overview on activation and restores the opened card if Start sub
   expect(commands.map(({ type }) => type)).toEqual(['begin', 'begin']);
 });
 
-it('keeps the overview readable and starts once after a dynamic preview releases the study', async () => {
+it('starts the requested opening while a process-served preview is still starting', async () => {
   vi.useFakeTimers();
   view.state.journey = 'four-stage';
   view.onboardingCompleted = true;
@@ -832,16 +834,13 @@ it('keeps the overview readable and starts once after a dynamic preview releases
   await publish();
   expect(resolvePreview).toBeTypeOf('function');
   await click(start());
-  expect(host.querySelector('#pbl-project-overview')).not.toBeNull();
-  const starting = host.querySelector<HTMLButtonElement>('[data-pbl-tour="start"]')!;
-  expect(starting.disabled).toBe(true);
-  expect(starting.textContent).toContain('pblV3.pendingActions.begin');
-  await act(async () => vi.advanceTimersByTimeAsync(6500));
-  expect(commands).toEqual([]);
+  expect(commands.map((command) => command.type)).toEqual(['begin']);
+  expect(start()).toBeUndefined();
   await act(async () => {
     resolvePreview(
       response({
         state: 'running',
+        runId: 'intro-app',
         preview: { url: 'https://preview.example/initial', expiresAt: Date.now() + 120_000 },
       }),
     );
@@ -1344,6 +1343,7 @@ it.each(['preview retry', 'external recovery'])(
       return Promise.resolve(
         response({
           state: 'running',
+          runId: 'restored-app',
           preview: {
             url: 'https://preview.example/__openmaic_preview',
             expiresAt: Date.now() + 120_000,

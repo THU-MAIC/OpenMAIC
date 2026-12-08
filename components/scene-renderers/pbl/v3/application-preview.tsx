@@ -18,24 +18,22 @@ import { DismissibleDetails } from './dismissible-details';
 
 export function ApplicationPreviewToggle({ preview }: { preview: ApplicationPreviewController }) {
   const { t } = useI18n();
-  const { setTrigger, disabled, open, dirty, toggle, panelId } = preview;
+  const { setTrigger, unavailable, open, toggle, panelId } = preview;
   return (
     <button
       ref={setTrigger}
       type="button"
       data-testid="pbl-application-open"
-      disabled={disabled && !open}
+      disabled={unavailable && !open}
       onClick={toggle}
       aria-expanded={open}
       aria-controls={panelId}
       title={t(
         open
           ? 'pblV3.application.collapse'
-          : dirty
-            ? 'pblV3.application.saveFirst'
-            : disabled
-              ? 'pblV3.application.wait'
-              : 'pblV3.application.open',
+          : unavailable
+            ? 'pblV3.application.wait'
+            : 'pblV3.application.open',
       )}
       className="inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-1.5 text-xs aria-expanded:bg-primary aria-expanded:text-primary-foreground disabled:opacity-40"
     >
@@ -93,6 +91,7 @@ function ApplicationPreviewContent({
 }) {
   const { t } = useI18n();
   const { pending, observation, expired, disabled } = preview;
+  const requestPending = pending || preview.frontendPending;
   const standalone = preview.standaloneFrontend;
   const mounted = !!preview.document;
   const recovery = !mounted ? preparationRecovery : undefined;
@@ -110,20 +109,26 @@ function ApplicationPreviewContent({
   );
   const readinessError =
     readinessFailure?.url === url && readinessFailure?.version === preview.frameVersion;
-  useLayoutEffect(() => {
-    if (currentReady || readinessError) onFrameSettled?.(currentReady);
-  }, [currentReady, readinessError, onFrameSettled]);
   const documentError = preview.error || (readinessError ? t('pblV3.application.unavailable') : '');
-  const error = documentError || (standalone && !currentReady ? preview.applicationError : '');
-  const recoverApplication = standalone && currentReady && !expired && !!preview.applicationError;
+  const error = documentError || preview.applicationError;
+  const recoverDocument = standalone && !!documentError;
+  const showReopen =
+    recoverDocument || (standalone && currentReady && !expired && !!preview.applicationError);
   const applicationAction = t(
-    recoverApplication ? 'pblV3.application.reopen' : 'pblV3.application.restart',
+    showReopen ? 'pblV3.application.reopen' : 'pblV3.application.restart',
   );
+  function reopen() {
+    if (
+      recoverDocument &&
+      observation?.state === 'running' &&
+      !observation.sourceChanged &&
+      !preview.applicationError
+    )
+      preview.reloadFrontend();
+    else void preview.load('open', 'explicit');
+  }
   const previous =
-    !preview.standaloneFrontend &&
-    displayed &&
-    current &&
-    (displayed.url !== current.url || displayed.version !== current.version)
+    displayed && current && (displayed.url !== current.url || displayed.version !== current.version)
       ? displayed
       : null;
   const available =
@@ -133,10 +138,21 @@ function ApplicationPreviewContent({
     !preview.updating &&
     !error &&
     !preview.applicationError &&
+    !observation?.sourceChanged &&
     observation?.state === 'running' &&
     !previous &&
     currentReady;
+  useLayoutEffect(() => {
+    if (available && preview.open) onFrameSettled?.(true);
+    else if (readinessError) onFrameSettled?.(false);
+  }, [available, preview.open, readinessError, onFrameSettled]);
   const paused = standalone && currentReady && observation?.state === 'running' && preview.updating;
+  const waitMessage =
+    preview.blockedBy === 'assessment' || (preview.launchPaused && !preview.blockedBy)
+      ? 'pblV3.application.assessing'
+      : preview.blockedBy
+        ? 'pblV3.application.workspaceBusy'
+        : 'pblV3.application.wait';
   const updating =
     !recovery &&
     !expired &&
@@ -268,7 +284,7 @@ function ApplicationPreviewContent({
         if (event.data?.type === 'openmaic-preview-ready') {
           setReadinessFailure(null);
           setDisplayed({ url, version: preview.frameVersion });
-          documentReady(preview.frameVersion);
+          documentReady(preview.frameVersion, event.data.canReconnect === true);
         } else if (event.data?.type === 'openmaic-preview-error') {
           if (!standalone || !retryFrontendOnce())
             setReadinessFailure({ url, version: preview.frameVersion });
@@ -375,7 +391,7 @@ function ApplicationPreviewContent({
           : 'flex h-full min-h-0 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center text-sm text-muted-foreground'
       }
     >
-      {(pending || preview.frontendPending || preview.updating || !!previous) && (
+      {(requestPending || preview.updating || !!previous) && (
         <LoaderCircle size={16} className="shrink-0 animate-spin" />
       )}
       {!error && (
@@ -383,11 +399,9 @@ function ApplicationPreviewContent({
           {t(
             expired
               ? 'pblV3.application.expired'
-              : disabled
-                ? preview.dirty
-                  ? 'pblV3.application.saveFirst'
-                  : 'pblV3.application.wait'
-                : pending || preview.frontendPending || observation?.state === 'starting'
+              : disabled || preview.launchPaused
+                ? waitMessage
+                : requestPending || observation?.state === 'starting'
                   ? 'pblV3.application.starting'
                   : observation?.state === 'failed'
                     ? 'pblV3.application.failed'
@@ -402,15 +416,8 @@ function ApplicationPreviewContent({
           {observation.output}
         </pre>
       )}
-      {!pending && !preview.frontendPending && !disabled && (
-        <button
-          type="button"
-          className="rounded border px-3 py-2 text-foreground"
-          onClick={() => {
-            if (standalone && documentError) preview.reloadFrontend();
-            else void preview.load('open', 'explicit');
-          }}
-        >
+      {!requestPending && !disabled && !preview.launchPaused && (
+        <button type="button" className="rounded border px-3 py-2 text-foreground" onClick={reopen}>
           {t('pblV3.application.reopen')}
         </button>
       )}
@@ -460,7 +467,6 @@ function ApplicationPreviewContent({
                 </dd>
               </dl>
             )}
-            {preview.applicationError && <p>{preview.applicationError}</p>}
             {standalone && observation?.output && (
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap">{observation.output}</pre>
             )}
@@ -477,22 +483,22 @@ function ApplicationPreviewContent({
         </DismissibleDetails>
         <button
           type="button"
-          disabled={pending || disabled || preview.launchPaused}
+          disabled={requestPending || disabled || preview.launchPaused}
           className="rounded p-1 hover:bg-muted disabled:opacity-40"
           title={applicationAction}
           aria-label={applicationAction}
-          onClick={() =>
-            recoverApplication
-              ? void preview.load('open', 'explicit')
-              : void preview.load('restart')
-          }
+          onClick={showReopen ? reopen : () => void preview.load('restart')}
         >
-          {pending ? <LoaderCircle size={15} className="animate-spin" /> : <RefreshCw size={15} />}
+          {requestPending ? (
+            <LoaderCircle size={15} className="animate-spin" />
+          ) : (
+            <RefreshCw size={15} />
+          )}
         </button>
         {available && (
           <button
             type="button"
-            disabled={pending}
+            disabled={pending || (!standalone && preview.launchPaused)}
             title={t('pblV3.application.newTab')}
             aria-label={t('pblV3.application.newTab')}
             className="rounded p-1 hover:bg-muted disabled:opacity-40"
@@ -511,6 +517,11 @@ function ApplicationPreviewContent({
           <ChevronRight size={15} />
         </button>
       </header>
+      {available && preview.dirty && (
+        <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
+          {t('pblV3.application.unsaved')}
+        </p>
+      )}
       {observation?.sourceChanged && (
         <p role="status" className="px-3 py-2 text-xs text-amber-600">
           {t('pblV3.application.changed')}
@@ -528,15 +539,13 @@ function ApplicationPreviewContent({
         >
           <LoaderCircle size={14} className="shrink-0 animate-spin" />
           {t(
-            standalone && !currentReady
-              ? observation?.state === 'running'
-                ? 'common.loading'
-                : 'pblV3.application.starting'
-              : preview.dirty
-                ? 'pblV3.application.saveFirst'
-                : paused && disabled
-                  ? 'pblV3.application.wait'
-                  : 'pblV3.application.updating',
+            disabled || preview.launchPaused
+              ? waitMessage
+              : standalone && !currentReady
+                ? observation?.state === 'running'
+                  ? 'common.loading'
+                  : 'pblV3.application.starting'
+                : 'pblV3.application.updating',
           )}
         </p>
       )}

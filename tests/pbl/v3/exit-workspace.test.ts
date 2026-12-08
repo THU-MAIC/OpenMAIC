@@ -44,6 +44,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workbench-split', () => ({
     assistant,
     showAssistant,
     workspace,
+    application,
     assistantWindow,
     floatingFace,
     hasFaceFooter,
@@ -55,6 +56,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workbench-split', () => ({
     assistant: ReactNode;
     showAssistant: boolean;
     workspace: ReactNode;
+    application?: ReactNode;
   }) =>
     createElement(
       'div',
@@ -63,6 +65,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workbench-split', () => ({
       assistantWindow && floatingFace,
       (!mocks.renderCompanion || showAssistant) && assistant,
       workspace,
+      application,
     ),
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/companion-layer', async (importOriginal) => {
@@ -165,9 +168,30 @@ async function mount(
     new Response(JSON.stringify(value), { status });
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_url: string, init?: RequestInit) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/pbl/v3/report?'))
+        return response({
+          studyId: view.id,
+          project: { title: 'Project' },
+          milestones: [],
+          evidence: [],
+          conversations: [],
+        });
       if (!init?.body) return response(view);
       const body = JSON.parse(String(init.body));
+      if (url === '/api/pbl/v3/application') {
+        const observedAt = new Date().toISOString();
+        const preview = { url: 'https://preview.example/work', expiresAt: Date.now() + 300_000 };
+        if (body.action === 'frontend') return response({ state: 'stopped', observedAt, preview });
+        return response({
+          state: 'running',
+          runId: 'd80a1cf5-b40c-4e9c-a0e2-fbd65630b2cc',
+          observedAt,
+          httpStatus: 200,
+          sourceChanged: false,
+          ...(body.action !== 'status' && !view.application?.standaloneFrontend && { preview }),
+        });
+      }
       if (body.action === 'open') return response(view);
       commands.push(body.command);
       if (body.command.type === commandType) await hold;
@@ -195,6 +219,30 @@ async function openTaskDrawer() {
 const bar = () => container.querySelector('[data-testid="pbl-advance-bar"]');
 const exit = () => bar()?.querySelector('button') ?? null;
 const publish = (view: LearningView) => act(async () => mocks.receive({ view, workbench: null }));
+async function showRunningPreview(view: LearningView) {
+  await act(async () =>
+    mocks.receive({
+      view,
+      workbench: {
+        environmentId: view.environmentId!,
+        epoch: 0,
+        revision: view.revision,
+        canEdit: false,
+        canManageFiles: false,
+        canRun: false,
+        planning: false,
+        commands: [],
+        terminals: [],
+      },
+    }),
+  );
+  const frame = container.querySelector<HTMLIFrameElement>(
+    '[data-testid="pbl-application-panel"] iframe',
+  )!;
+  await act(async () => frame.dispatchEvent(new Event('load')));
+  expect(frame.hasAttribute('inert')).toBe(false);
+  return frame;
+}
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
@@ -511,6 +559,76 @@ it('lets the learner reopen the whiteboard during a code or preview pointer', as
   expectBoard(false);
   await act(async () => mocks.board(true));
   expectBoard(true);
+});
+
+it('keeps a collapsed preview closed when narration points at the application', async () => {
+  mocks.renderCompanion = true;
+  const view = fourStageStudy(2, {
+    environmentId: 'environment',
+    application: { title: 'Preview', description: 'Running application' },
+    explainBoard: { whiteboard: null, lastSeq: null },
+  });
+  await mount(view);
+  const frame = await showRunningPreview(view);
+  const toggle = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-application-open"]',
+  )!;
+  await act(async () => toggle.click());
+  await act(async () => mocks.board(true));
+  await act(async () => mocks.point({ selector: '#demo', pointer: 'spotlight' }));
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeNull();
+  expect(container.querySelector('iframe')).toBe(frame);
+});
+
+it.each([false, true])(
+  'keeps a healthy document interactive during a read-only transition (standalone=%s)',
+  async (standalone) => {
+    const view = fourStageStudy(2, {
+      environmentId: 'environment',
+      testedVersion: 'current',
+      application: {
+        title: 'Preview',
+        description: 'Running application',
+        ...(standalone ? { standaloneFrontend: true } : {}),
+      },
+    });
+    let finish!: () => void;
+    await mount(view, undefined, new Promise<void>((resolve) => (finish = resolve)));
+    const frame = await showRunningPreview(view);
+    await act(async () => exit()!.click());
+    expect(commands.map(({ type }) => type)).toEqual(['next']);
+    expect(frame.hasAttribute('inert')).toBe(false);
+    await act(async () => finish());
+    expect(container.querySelector('iframe')).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
+  },
+);
+
+it('returns from a report to the same application document', async () => {
+  const view = study({
+    environmentId: 'environment',
+    reportAvailable: true,
+    application: { title: 'Preview', description: 'Running application' },
+  });
+  view.state.status = 'completed';
+  await mount(view);
+  const frame = await showRunningPreview(view);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-pbl-tour="report"]')!.click(),
+  );
+  expect(frame.hasAttribute('inert')).toBe(true);
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="pblV3.reportCopy.viewWorkbench"]')!
+      .click(),
+  );
+  expect(container.querySelector('iframe')).toBe(frame);
+  expect(frame.hasAttribute('inert')).toBe(false);
+  expect(commands).toEqual([]);
 });
 
 it('keeps the whiteboard unavailable until the first opening begins', async () => {

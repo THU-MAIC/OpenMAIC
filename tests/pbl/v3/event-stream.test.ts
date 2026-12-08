@@ -103,6 +103,19 @@ describe('V3 learning SSE projection', () => {
     expect(await frame(reader)).toContain('"epoch":7');
     expect(mocks.work).toHaveBeenCalledTimes(2);
   });
+  it('discards a slow workbench observation superseded by a stop at the same revision', async () => {
+    const { reader } = await attach();
+    await frame(reader);
+    const slow = Promise.withResolvers<typeof work>();
+    mocks.work.mockReturnValueOnce(slow.promise);
+    mocks.subscriptions.get('study')!();
+    await settle();
+    mocks.work.mockResolvedValue({ ...work, applicationRuntime: { blockedBy: 'command' } });
+    mocks.subscriptions.get('study')!();
+    slow.resolve({ ...work, canEdit: true });
+    await settle();
+    expect(await frame(reader)).toContain('"blockedBy":"command"');
+  });
   it('confirms an uncertain live preview with fresh health and workspace observations', async () => {
     const { reader } = await attach();
     await frame(reader);

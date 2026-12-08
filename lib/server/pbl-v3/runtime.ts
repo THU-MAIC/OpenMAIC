@@ -26,7 +26,11 @@ import { learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { handoffEchoes, deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
 import { reviewQuestions } from './review-question';
 import { createHash, randomUUID } from 'node:crypto';
-import { checkpointIO, checkpointStep } from '@/lib/server/sandbox/checkpoint-errors';
+import {
+  checkpointFailure,
+  checkpointIO,
+  checkpointStep,
+} from '@/lib/server/sandbox/checkpoint-errors';
 import { CHECKPOINT_TIMEOUT_MS } from '@/lib/server/sandbox/checkpoint-policy';
 import type { PoolClient } from 'pg';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
@@ -280,12 +284,24 @@ export async function saveStudyCheckpoint(
     return snapshotForTransition ?? fileSnapshot(service, row, signal, { allowApplications });
   });
   const previous = await service.checkpoint(requireEnvironment(row));
-  const prepared = await checkpointStep('archive', () =>
-    service.prepareWorkspaceCheckpoint(requireEnvironment(row), previous?.revision ?? 0, signal, {
-      renew: false,
-      allowApplications,
-    }),
-  );
+  const prepare = (live: boolean) =>
+    checkpointStep('archive', () =>
+      service.prepareWorkspaceCheckpoint(requireEnvironment(row), previous?.revision ?? 0, signal, {
+        renew: false,
+        allowApplications: live,
+      }),
+    );
+  let prepared: Awaited<ReturnType<typeof prepare>>;
+  try {
+    prepared = await prepare(allowApplications);
+  } catch (error) {
+    if (!allowApplications || checkpointFailure(error).reason !== 'workspace-changed') throw error;
+    // A live app can write its own data during an archive. Quiesce it only
+    // after that conflict, and never publish a different version of the source.
+    const settled = await fileSnapshot(service, row, signal);
+    if (settled.fingerprint !== snapshot.fingerprint) throw error;
+    prepared = await prepare(false);
+  }
   try {
     if (allowApplications) {
       // The study lock excludes teaching writes. Recheck the exact evidence
@@ -998,7 +1014,7 @@ export async function commandStudy(
         (repairing || command.type === 'evaluate' || command.type === 'next')
       ) {
         implementationSnapshot = await fileSnapshot(service, row, undefined, {
-          allowApplications: !!project.application?.frontendPath,
+          allowApplications: true,
         });
         const current = testedVersion(row, last, implementationSnapshot.fingerprint) === 'current';
         if (repairing && !current) throw staleRepair();
@@ -1328,9 +1344,13 @@ export async function commandStudy(
       if (!testCommand) {
         const milestoneId = row.state.position.milestoneId!;
         const collected = row.state.collected[milestoneId]!;
-        const isolatedSources = !row.evaluation && !!project.application?.frontendPath;
+        // New runs follow the assessment resources. An old receipt without a frozen
+        // command must reproduce its original runner and workspace.
+        const isolatedSources = row.evaluation
+          ? row.evaluation.isolatedSources === true
+          : project.assessmentWorkspace === 'snapshot';
         const snapshot =
-          implementationSnapshot ??
+          (isolatedSources ? implementationSnapshot : undefined) ??
           (await fileSnapshot(service, row, undefined, {
             allowApplications: isolatedSources,
           }));
@@ -1422,9 +1442,9 @@ export async function commandStudy(
       const collected = row.state.collected[milestone.id]!;
       const endingMilestone = row.state.position.stageIndex === milestone.stages.length - 1;
       const finalRecap = isFinalProjectRecap(definition, row.state.position, stage);
-      // Standalone apps can remain live during a read-only stage confirmation,
-      // using the same managed-writer fence as periodic backups.
-      const allowApplications = !endingMilestone && !!project.application?.frontendPath;
+      // A version check only reads source. A milestone boundary also captures the
+      // final workspace, including mutable application data, under the strict fence.
+      const allowApplications = !endingMilestone;
       let verifiedSnapshot: Awaited<ReturnType<typeof fileSnapshot>> | undefined;
       let keepRepairedPlan = false;
       if (
@@ -1433,7 +1453,7 @@ export async function commandStudy(
         finalRecap
       )
         verifiedSnapshot =
-          implementationSnapshot ??
+          (allowApplications ? implementationSnapshot : undefined) ??
           (await fileSnapshot(service, row, undefined, { allowApplications }));
       if (stage.kind === 'produce' && verifiedSnapshot) {
         // The learner accepts the version on disk, and the host records exactly that version.

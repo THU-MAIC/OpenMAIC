@@ -2,15 +2,22 @@ import { previewShell } from '../../scripts/sandbox-preview-activity.mjs';
 import { expect } from '@playwright/test';
 import { test } from '../fixtures/pbl-learning-events';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import type { ApplicationObservation } from '@/lib/pbl/v3/application';
 import type { LearningView } from '@/lib/pbl/v3/types';
+import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 
-for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
-  test(`application input and client state survive native fullscreen (legacy DOM: ${legacyMove}, gateway: ${nested})`, async ({
-    page,
-    learningEvents,
-  }, testInfo) => {
+for (const { legacyMove, nested, recovery } of [
+  { legacyMove: true, nested: true, recovery: false },
+  { legacyMove: true, nested: true, recovery: true },
+  { legacyMove: false, nested: true, recovery: false },
+]) {
+  const title = recovery
+    ? 'process-served application recovers during a read-only reply with input fenced until ready'
+    : !legacyMove
+      ? 'an unsaved editor draft leaves the saved application usable'
+      : `application input and client state survive native fullscreen (legacy DOM: ${legacyMove}, gateway: ${nested})`;
+  test(title, async ({ page, learningEvents }, testInfo) => {
     test.setTimeout(180000);
-    if (!legacyMove) await page.clock.install();
     await page.addInitScript((legacy) => {
       localStorage.setItem('locale', 'en-US');
       if (legacy) Reflect.deleteProperty(Element.prototype, 'moveBefore');
@@ -78,7 +85,7 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
       evaluation: null,
       application: { title: 'Preview form', description: 'Try this interface.' },
     } as unknown as LearningView;
-    const workbench = {
+    const workbench: LearningWorkbench = {
       environmentId: view.environmentId!,
       revision: 0,
       epoch: 0,
@@ -86,12 +93,16 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
       canManageFiles: false,
       canRun: false,
       planning: false,
+      applicationRuntime: { sourceSequence: '0', launchPaused: false },
       commands: [],
       terminals: [],
     };
     let launches = 0,
       documents = 0;
     let stopped = false;
+    const statusChecks: number[] = [];
+    const launchReceipts = new Map<string, ApplicationObservation>();
+    const saved: string[] = [];
     let delayedDocument: Promise<void> | undefined;
     let delayedAuthorization: Promise<void> | undefined;
     let delayedImage: Promise<void> | undefined;
@@ -103,7 +114,12 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     const gatewayOrigin = 'http://preview-fixture.localhost';
     const commands: string[] = [];
     const readinessDuringPause = nested && !legacyMove;
-    const openingStage = view.stage;
+    let acknowledgeSave: (() => void) | undefined;
+    const pendingSave = readinessDuringPause
+      ? new Promise<void>((resolve) => {
+          acknowledgeSave = resolve;
+        })
+      : undefined;
     let releaseFirstDocument: (() => void) | undefined;
     if (readinessDuringPause) {
       view.role = 'planner';
@@ -133,6 +149,16 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
         contentType: 'text/html',
         body: `<!doctype html>
         <form onsubmit="event.preventDefault();document.querySelector('output').textContent=++window.count"><label>Draft <input aria-label="Draft"></label><button type="button" onclick="document.querySelector('output').textContent=++window.count">Increment</button><button type="submit">Submit</button></form><output>0</output>
+        ${
+          recovery
+            ? `<button id="save">Save</button><script>
+          document.getElementById('save').onclick = async () => {
+            const response = await fetch('/save', { method: 'POST', body: document.querySelector('input').value });
+            document.querySelector('output').textContent = await response.text();
+          };
+        </script>`
+            : ''
+        }
         <script>window.count=0;window.boot="${documents}";${nested ? 'document.querySelector("input").focus();window.initialFocusAttempt=true;' : ''}</script>
         ${nested && delayedImage ? '<img src="/pending-image">' : ''}
         ${nested && delayedParsing ? '<script src="/pending-parser-script.js"></script>' : ''}`,
@@ -163,6 +189,12 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
           });
         }
         if (path === '/__openmaic_activity') return route.fulfill({ status: 204 });
+        if (recovery && path === '/save') {
+          if (stopped) return route.fulfill({ status: 503, body: 'Offline' });
+          const draft = route.request().postData() ?? '';
+          saved.push(draft);
+          return route.fulfill({ body: 'Saved ' + draft });
+        }
         if (path === '/pending-parser-script.js') {
           parsingWaiting = true;
           await delayedParsing;
@@ -173,7 +205,10 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
           delayedImage = undefined;
           imageWaiting = true;
           await wait;
-          return route.fulfill({ status: 204 });
+          return route.fulfill({
+            contentType: 'image/gif',
+            body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'),
+          });
         }
         // Re-enter the shared app route; the browser document stays on the isolated origin.
         await serveApplication(route);
@@ -196,34 +231,46 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
           },
         });
       if (url.pathname.endsWith('/application')) {
-        if (body?.action === 'status')
+        if (body?.action === 'status') {
+          statusChecks.push(body.revision);
           return route.fulfill({
             json: {
               state: stopped ? 'stopped' : 'running',
+              ...(!stopped ? { runId: 'run-' + launches } : {}),
               observedAt: new Date().toISOString(),
               sourceChanged: false,
             },
           });
+        }
+        const receipt = launchReceipts.get(body.id);
+        if (receipt) return route.fulfill({ json: receipt });
         launches++;
         stopped = false;
-        return route.fulfill({
-          json: {
-            state: 'running',
-            observedAt: new Date().toISOString(),
-            preview: {
-              url: nested
-                ? `${gatewayOrigin}/__openmaic_preview#fixture-${launches}`
-                : new URL('/pbl-preview-fixture', page.url()).href,
-              expiresAt: Date.now() + 300000,
-            },
+        workbench.applicationRuntime = {
+          ...workbench.applicationRuntime!,
+          runId: 'run-' + launches,
+          runState: 'running',
+        };
+        const observation: ApplicationObservation = {
+          state: 'running',
+          runId: 'run-' + launches,
+          observedAt: new Date().toISOString(),
+          preview: {
+            url: nested
+              ? `${gatewayOrigin}/__openmaic_preview#fixture-${launches}`
+              : new URL('/pbl-preview-fixture', page.url()).href,
+            expiresAt: Date.now() + 300000,
           },
-        });
+        };
+        launchReceipts.set(body.id, observation);
+        return route.fulfill({ json: observation });
       }
       if (url.pathname.endsWith('/activity')) return route.fulfill({ json: { recorded: true } });
       if (url.pathname.endsWith('/workspace')) return route.fulfill({ json: workbench });
       if (url.searchParams.has('file'))
         return route.fulfill({ json: { text: 'Saved plan', hash: 'a'.repeat(64) } });
       if (body?.command) {
+        if (body.command.type === 'save') await pendingSave;
         commands.push(body.command.type);
         if (body.command.type === 'prepare') {
           view.environmentId = 'restored-preview-environment';
@@ -245,9 +292,91 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     await expect(page.getByText('Try this interface.', { exact: true })).toBeHidden();
     const outerApp = page.frameLocator('iframe[title="Preview form"]');
     const app = nested ? outerApp.frameLocator('iframe[title="Application"]') : outerApp;
+    if (recovery) {
+      const field = app.getByRole('textbox', { name: 'Draft' });
+      await field.fill('Keep this draft');
+      await expect(field).toBeFocused();
+      // A read-only teaching revision does not change the running application.
+      const checksBeforeReply = statusChecks.length;
+      view.busy = true;
+      view.role = 'mentor';
+      view.stage = {
+        kind: 'mentor_say',
+        agent: 'mentor',
+        skill: 'recap',
+        say: 'Review your work.',
+        studentActions: ['chat'],
+      };
+      view.state.position.stageIndex = 6;
+      view.revision++;
+      workbench.revision = view.revision;
+      view.activitySequence!++;
+      await publishLearning();
+      await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue('Keep this draft');
+      expect(documents).toBe(1);
+      expect(launches).toBe(1);
+
+      expect(statusChecks).toHaveLength(checksBeforeReply);
+      // A busy resource can pause input without a source change. Releasing it should
+      // reuse the same page and leave the unsubmitted form intact.
+      workbench.applicationRuntime = {
+        ...workbench.applicationRuntime!,
+        blockedBy: 'assessment',
+        launchPaused: true,
+      };
+      view.activitySequence!++;
+      await publishLearning();
+      await expect(app.locator('html')).toHaveJSProperty('inert', true);
+      workbench.applicationRuntime = {
+        sourceSequence: '0',
+        runId: 'run-1',
+        runState: 'running',
+        launchPaused: false,
+      };
+      view.activitySequence!++;
+      await publishLearning();
+      await expect(app.locator('html')).toHaveJSProperty('inert', false);
+      await expect(field).toHaveValue('Keep this draft');
+      expect(launches).toBe(1);
+      // Only the host's process observation changes. No finished teaching turn
+      // or follow-up learner input should be needed to recover.
+      stopped = true;
+      workbench.applicationRuntime = { ...workbench.applicationRuntime!, runState: 'exited' };
+      let releaseDocument!: () => void;
+      delayedDocument = new Promise<void>((resolve) => {
+        releaseDocument = resolve;
+      });
+      view.activitySequence!++;
+      await publishLearning();
+      try {
+        await expect(panel.locator('iframe')).toHaveCount(2);
+        const old = panel.locator('iframe').first();
+        await expect(old).toHaveAttribute('inert', '');
+        await expect(app.locator('html')).toHaveJSProperty('inert', true);
+        await page.keyboard.type('blocked');
+        await expect(field).toHaveValue('Keep this draft');
+        const save = (await app.getByText('Save', { exact: true }).boundingBox())!;
+        await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+        expect(saved).toEqual([]);
+      } finally {
+        releaseDocument();
+      }
+      await expect(panel.locator('iframe')).toHaveCount(1);
+      await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
+      await field.fill('New task');
+      await app.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(app.locator('output')).toHaveText('Saved New task');
+      expect(saved).toEqual(['New task']);
+      expect(launches).toBe(2);
+      expect(documents).toBe(2);
+      expect(commands).toEqual([]);
+      return;
+    }
     if (readinessDuringPause) {
-      // Hold the first real application document open, edit then undo before
-      // autosave. Readiness while dirty must still establish this candidate.
+      // Hold the document load and any save acknowledgment to observe the
+      // editor draft and the last saved application independently.
       await expect.poll(() => imageWaiting).toBe(true);
       const firstBoot = await app
         .locator('body')
@@ -261,14 +390,21 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
       await page.keyboard.insertText('draft');
       await expect(page.locator('.monaco-editor .view-lines')).toHaveText('Saved plandraft');
       await expect(
-        panel.getByText('Wait for your edits to save before opening the application.', {
+        panel.getByText('Previewing the last saved code.', {
           exact: true,
         }),
       ).toBeVisible();
       releaseFirstDocument!();
       await expect(panel.locator('iframe')).not.toHaveClass(/invisible/);
-      await expect(app.locator('html')).toHaveJSProperty('inert', true);
-      await expect(panel.locator('iframe')).toHaveAttribute('inert', '');
+      await expect(app.locator('html')).toHaveJSProperty('inert', false);
+      await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
+      await app.getByRole('button', { name: 'Increment', exact: true }).click();
+      await expect(app.locator('output')).toHaveText('1');
+      await expect(
+        panel.getByText('Previewing the last saved code.', { exact: true }),
+      ).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath('saved-preview-with-editor-draft.png') });
+      await page.locator('.monaco-editor .view-lines .view-line').first().click();
       await page.keyboard.press('ControlOrMeta+Z');
       await expect(page.locator('.monaco-editor .view-lines')).toHaveText('Saved plan');
       await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
@@ -280,14 +416,8 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
       ).toBe(firstBoot);
       expect(launches).toBe(1);
       expect(documents).toBe(1);
-      expect(commands).toEqual([]);
-      view.role = 'discussion';
-      view.actions = ['chat'];
-      view.stage = openingStage;
-      workbench.canEdit = false;
-      workbench.planning = false;
-      view.activitySequence!++;
-      await publishLearning();
+      acknowledgeSave?.();
+      return;
     }
     await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
     await app.getByRole('textbox', { name: 'Draft', exact: true }).fill('Unsaved form input');
@@ -481,29 +611,18 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
       expect(launches).toBe(launchCount);
       expect(commands).toEqual([]);
     }
-    // The dock does not trap focus or block learner input. A busy server state does
-    // suspend input while keeping the application document, then resumes automatically.
+    // The server reports a resource conflict independently of any teaching turn.
+    const setCommandActive = (active: boolean) => {
+      const runtime = workbench.applicationRuntime!;
+      runtime.launchPaused = active;
+      if (active) runtime.blockedBy = 'command';
+      else delete runtime.blockedBy;
+    };
     const composer = page.locator('textarea[placeholder]').last();
     await composer.fill('Keep this draft while looking at the application');
     await expect(composer).toHaveValue('Keep this draft while looking at the application');
     await app.getByRole('textbox', { name: 'Draft', exact: true }).focus();
-    view.busy = true;
-    view.conversation = [
-      {
-        id: 'source-change',
-        speaker: 'coder',
-        status: 'running',
-        parts: [
-          {
-            id: 'write',
-            kind: 'tool',
-            action: 'write',
-            status: 'running',
-            args: { path: 'app.py' },
-          },
-        ],
-      },
-    ];
+    setCommandActive(true);
     view.activitySequence!++;
     await publishLearning();
     await expect(panel.locator('iframe')).toHaveCount(1);
@@ -518,7 +637,7 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     );
     if (nested) {
       await expect(app.locator('html')).toHaveJSProperty('inert', true);
-      const attemptFocus = async () => {
+      const attemptFocus = async (collapsed = false) => {
         await app.getByRole('textbox', { name: 'Draft', exact: true }).evaluate((input) => {
           (input as HTMLInputElement).focus();
           window.focus();
@@ -537,7 +656,9 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
           )
           .toBe(true);
         await page.keyboard.type('AUTOFOCUS');
-        await page.keyboard.press('Enter');
+        // Collapse returns focus to the working disclosure button. Enter there
+        // would intentionally expand the panel instead of testing form input.
+        if (!collapsed) await page.keyboard.press('Enter');
         await expect(app.getByRole('textbox', { name: 'Draft', exact: true })).toHaveValue(
           'Unsaved form input',
         );
@@ -566,23 +687,33 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
       await attemptFocus();
       await panel.getByRole('button', { name: 'Collapse application', exact: true }).click();
       await expect(panel).not.toBeVisible();
-      await attemptFocus();
-      view.busy = false;
-      view.conversation = [];
+      await attemptFocus(true);
+      await expect(page.getByTestId('pbl-application-open')).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+      setCommandActive(false);
       view.activitySequence!++;
       await publishLearning();
       await expect(page.getByTestId('pbl-application-open')).toBeEnabled();
       await page.getByTestId('pbl-application-open').click();
+      await expect(panel).toBeVisible();
       await expect(app.locator('html')).toHaveJSProperty('inert', false);
-      await app.getByRole('textbox', { name: 'Draft', exact: true }).focus();
+      await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
+      const resumedField = app.getByRole('textbox', { name: 'Draft', exact: true });
+      await resumedField.click();
+      await expect(resumedField).toBeFocused();
+      await resumedField.evaluate((element) => {
+        const input = element as HTMLInputElement;
+        input.setSelectionRange(input.value.length, input.value.length);
+      });
       await page.keyboard.type('RESUMED');
       await expect(app.getByRole('textbox', { name: 'Draft', exact: true })).toHaveValue(
         'Unsaved form inputRESUMED',
       );
       await app.getByRole('textbox', { name: 'Draft', exact: true }).fill('Unsaved form input');
     }
-    view.busy = false;
-    view.conversation = [];
+    setCommandActive(false);
     view.activitySequence!++;
     await publishLearning();
     await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
@@ -591,29 +722,12 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     await expect(composer).toHaveValue('Keep this draft while looking at the application');
     expect(launches).toBe(1);
     await composer.focus();
-    view.busy = true;
-    view.conversation = [
-      {
-        id: 'source-change',
-        speaker: 'coder',
-        status: 'running',
-        parts: [
-          {
-            id: 'write',
-            kind: 'tool',
-            action: 'write',
-            status: 'running',
-            args: { path: 'app.py' },
-          },
-        ],
-      },
-    ];
+    setCommandActive(true);
     view.activitySequence!++;
     await publishLearning();
     await expect(panel.locator('iframe')).toHaveAttribute('inert', '');
     await expect(composer).toBeFocused();
-    view.busy = false;
-    view.conversation = [];
+    setCommandActive(false);
     view.activitySequence!++;
     await publishLearning();
     await expect(panel.locator('iframe')).not.toHaveAttribute('inert', '');
@@ -621,23 +735,8 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
     // Actual writes/tests may stop the backend. Keep the previous page until
     // the replacement loads, without requiring a manual reopen.
     stopped = true;
-    view.busy = true;
-    view.conversation = [
-      {
-        id: 'source-change',
-        speaker: 'coder',
-        status: 'running',
-        parts: [
-          {
-            id: 'write',
-            kind: 'tool',
-            action: 'write',
-            status: 'running',
-            args: { path: 'app.py' },
-          },
-        ],
-      },
-    ];
+    workbench.applicationRuntime!.runState = 'exited';
+    setCommandActive(true);
     view.activitySequence!++;
     await publishLearning();
     await expect(panel.locator('iframe')).toHaveAttribute('inert', '');
@@ -657,8 +756,7 @@ for (const { legacyMove, nested } of [{ legacyMove: true, nested: true }]) {
         releaseParsing = resolve;
       });
     }
-    view.busy = false;
-    view.conversation = [];
+    setCommandActive(false);
     view.revision++;
     view.activitySequence!++;
     await publishLearning();

@@ -147,6 +147,7 @@ async function project(
   const commands: string[] = [];
   const calls: string[] = [];
   const applicationCalls: string[] = [];
+  let applicationRunId: string | undefined;
   await page.route('https://onboarding-preview.test/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -160,9 +161,12 @@ async function project(
     if (url.pathname.endsWith('/activity')) return route.fulfill({ json: { recorded: true } });
     if (url.pathname.endsWith('/application')) {
       applicationCalls.push(body?.action);
+      if (body.action === 'restart' || (body.action === 'open' && !applicationRunId))
+        applicationRunId = body.id;
       return route.fulfill({
         json: {
-          state: 'running',
+          state: applicationRunId ? 'running' : 'stopped',
+          runId: applicationRunId,
           observedAt: '',
           sourceChanged: false,
           ...(body?.action !== 'status'
