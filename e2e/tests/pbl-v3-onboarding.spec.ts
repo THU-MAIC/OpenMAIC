@@ -3484,6 +3484,8 @@ test('four-stage first visit explains the visible controls and hands off to the 
     await expect(guide).toHaveAttribute('data-step', id);
   }
   await expect(guide).toContainText(zhCN.pblV3.tour.compactAudio.body);
+  await expectGuideTarget(page, 'compactAudio', '[data-testid="pbl-companion-mute"]');
+  await expectGuideTarget(page, 'compactAudio', '[data-testid="pbl-companion-speed"]');
   await expect(guide).not.toContainText(zhCN.pblV3.tour.compactControls.body);
   await expect(page.getByTestId('pbl-avatar-composer')).toHaveCount(0);
   await next.click();
@@ -3506,8 +3508,33 @@ test('four-stage reply suggestions follow the active conversation across layouts
     application: false,
   });
   const options = ['Walk through an example', 'Explain one step at a time', 'Show a comparison'];
-  view.suggestionTurn = { kind: 'follow-up', inputId: 88 };
+  view.suggestionTurn = { kind: 'guided-start', inputId: 87 };
   view.roleRun = { status: 'succeeded', failure: null, canRetry: false };
+  view.conversation = [
+    {
+      id: 'opening',
+      inputId: 87,
+      currentStage: true,
+      speaker: 'discussion',
+      status: 'succeeded',
+      parts: [{ kind: 'text', id: 'intro', text: 'We can explore how lists change together.' }],
+    },
+  ];
+  view.revision++;
+  await publish();
+  await useAssistantMode(page, 'window');
+  const suggestions = page.getByTestId('pbl-reply-suggestions');
+  const guidedStart = suggestions.getByRole('button');
+  await expect(guidedStart).toBeVisible();
+  const widths = await guidedStart.evaluate((button) => ({
+    chip: button.getBoundingClientRect().width,
+    group: button.parentElement!.getBoundingClientRect().width,
+    turn: button.closest('article')!.getBoundingClientRect().width,
+  }));
+  expect(Math.abs(widths.chip - widths.group)).toBeLessThanOrEqual(1);
+  expect(widths.group).toBeLessThan(widths.turn);
+  await page.getByTestId('pbl-assistant-close').click();
+  view.suggestionTurn = { kind: 'follow-up', inputId: 88 };
   view.conversation = [
     {
       id: 'learner',
@@ -3547,7 +3574,6 @@ test('four-stage reply suggestions follow the active conversation across layouts
   await expect(first).toHaveCount(0);
   await useAssistantMode(page, 'window');
   await expect(first).toBeVisible();
-  const suggestions = page.getByTestId('pbl-reply-suggestions');
   await expect(suggestions.getByRole('button')).toHaveCount(3);
   const boxes = await suggestions.getByRole('button').evaluateAll((buttons) =>
     buttons.map((button) => {

@@ -390,7 +390,7 @@ export function LearningConversation({
         >
           {suggestions?.turnId === entry.id && onPickSuggestion && (
             <div
-              className="pbl-reply-suggestions grid max-w-xl auto-rows-fr grid-cols-2 gap-1.5"
+              className="pbl-reply-suggestions grid w-fit max-w-full auto-rows-fr grid-cols-2 gap-1.5 has-[:only-child]:grid-cols-1"
               data-testid="pbl-reply-suggestions"
               role="group"
               aria-label={t('roundtable.yourTurn')}
@@ -399,7 +399,7 @@ export function LearningConversation({
                 <button
                   key={label}
                   type="button"
-                  className="min-h-9 rounded-lg border bg-muted/25 px-2.5 py-1.5 text-start text-sm leading-snug text-foreground [overflow-wrap:anywhere] transition-colors hover:border-primary/60 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                  className="min-h-9 cursor-pointer rounded-full border border-primary/25 bg-background px-3.5 py-1.5 text-center text-sm leading-snug text-primary [overflow-wrap:anywhere] transition-colors hover:border-primary/60 hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:bg-accent pointer-coarse:min-h-11"
                   onClick={() => onPickSuggestion(label)}
                 >
                   {label}

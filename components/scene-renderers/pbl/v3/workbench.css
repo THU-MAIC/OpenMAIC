@@ -821,7 +821,9 @@
 .pbl-compact-companion:not([data-introducing])
   .pbl-face-tools:is(:hover, :has(:focus-visible), :has([data-compact-volume]:not([inert])))
   .pbl-audio-orbit,
-body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-orbit {
+body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
+  [data-introducing]
+  .pbl-audio-orbit {
   display: inline-flex;
 }
 .pbl-compact-ribbon[data-caption] .pbl-audio-orbit {
