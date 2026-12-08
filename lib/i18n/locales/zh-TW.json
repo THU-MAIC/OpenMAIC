@@ -3177,6 +3177,7 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "暫停回答",
     "resumeReply": "繼續回答",
     "retryResponse": "Retry response",
     "run": {

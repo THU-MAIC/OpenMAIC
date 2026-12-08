@@ -3177,6 +3177,7 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Mettre la réponse en pause",
     "resumeReply": "Continuer la réponse",
     "retryResponse": "Retry response",
     "run": {

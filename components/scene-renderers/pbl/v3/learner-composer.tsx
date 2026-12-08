@@ -1,5 +1,5 @@
 'use client';
-import { ArrowUp, LoaderCircle, PencilLine, Play, Square } from 'lucide-react';
+import { ArrowUp, LoaderCircle, Pause, PencilLine, Play, Square } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
 import { SpeechButton } from '@/components/audio/speech-button';
@@ -25,6 +25,8 @@ export function LearnerComposer({
   offerGuidedStart = false,
   busy = false,
   onStop,
+  localPause = false,
+  resumeDisabled,
   onResume,
   stopDisabled = false,
   sending = false,
@@ -47,6 +49,8 @@ export function LearnerComposer({
   /** The role is replying: the send button becomes the way to stop it. */
   busy?: boolean;
   onStop?: () => void;
+  localPause?: boolean;
+  resumeDisabled?: boolean;
   /** Resume the learner-stopped turn while the message field is empty. */
   onResume?: () => void;
   stopDisabled?: boolean;
@@ -137,6 +141,7 @@ export function LearnerComposer({
       }}
     />
   );
+  const StopIcon = localPause ? Pause : Square;
   const action =
     busy && onStop ? (
       <button
@@ -146,12 +151,12 @@ export function LearnerComposer({
           'rounded-full bg-red-600 text-white hover:bg-red-700 disabled:opacity-40',
           classic ? 'p-2' : 'flex size-8 shrink-0 items-center justify-center',
         )}
-        aria-label={t('pblV3.cancel')}
-        title={t('pblV3.cancel')}
+        aria-label={t(localPause ? 'pblV3.pauseReply' : 'pblV3.cancel')}
+        title={t(localPause ? 'pblV3.pauseReply' : 'pblV3.cancel')}
         disabled={stopDisabled}
         onClick={onStop}
       >
-        <Square size={classic ? 15 : 12} className={classic ? undefined : 'fill-current'} />
+        <StopIcon size={classic ? 15 : 12} className={classic ? undefined : 'fill-current'} />
       </button>
     ) : resume ? (
       <button
@@ -162,8 +167,12 @@ export function LearnerComposer({
           classic ? 'p-2' : 'flex size-8 shrink-0 items-center justify-center',
         )}
         aria-label={t('pblV3.resumeReply')}
-        disabled={disabled || sending}
-        title={blockedTitle ?? t('pblV3.resumeReply')}
+        disabled={resumeDisabled ?? (disabled || sending)}
+        title={
+          resumeDisabled === false
+            ? t('pblV3.resumeReply')
+            : (blockedTitle ?? t('pblV3.resumeReply'))
+        }
         aria-describedby={describedBy}
         onClick={resume}
       >

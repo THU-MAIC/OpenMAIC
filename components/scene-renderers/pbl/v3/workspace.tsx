@@ -82,13 +82,12 @@ import {
 } from '@/lib/pbl/v3/presentation';
 export { pblRequest } from './request';
 import { SandboxRequestError } from '@/components/sandbox/client';
-import { CompanionLayer, type AssistantMode, type NarrationCommands } from './companion-layer';
+import { CompanionLayer, type AssistantMode } from './companion-layer';
+import { TeachingDelivery, type NarrationCommands, type ReadingState } from './teaching-delivery';
 import { LearnerComposer } from './learner-composer';
 import { QuizForm } from './quiz-form';
 import {
-  replyDisplayCursor,
   toldConversation,
-  visibleThroughCursor,
   suggestedReplies,
   type NarrationProgress,
   type NarrationTarget,
@@ -368,37 +367,44 @@ function PBLV3WorkspaceContent({
     revision: number;
     uiLocale: string;
     milestoneId: string | null;
-    settleNarrationRetry?: (accepted: boolean) => void;
+    stageIndex: number;
+    studyId: string;
+    settleDelivery?: (accepted: boolean) => void;
     continuingReplyId?: string;
   } | null>(null);
   const [told, setTold] = useState<NarrationProgress | null>(null);
   const lastEntry = view?.conversation?.findLast((entry) => entry.currentStage && !entry.boundary);
   const reply = lastEntry?.speaker !== 'user' ? lastEntry : undefined;
-  // A transport failure leaves the same cancel available for retry. Keep its visible
-  // boundary while this exact attempt is still live, even after the HTTP request ends.
-  const stopRequest = retry.current?.type === 'cancel' ? retry.current.payload : undefined;
-  const activeTurn = view?.activeTeachingTurn;
-  const stoppingAt =
-    activeTurn &&
-    stopRequest?.expectedTurn?.sessionId === activeTurn.sessionId &&
-    stopRequest.expectedTurn.inputSeq === activeTurn.inputSeq &&
-    stopRequest.displayCursor?.replyId === reply?.id
-      ? stopRequest.displayCursor
-      : undefined;
+  const [reading, setReading] = useState<ReadingState>('idle');
+  const pausedInput = useRef<{ stage: string; turn: TeachingTurnReference } | null>(null);
+  const observeReadingProgress = useCallback(
+    (progress: NarrationProgress | null) => {
+      const current = latestView.current;
+      if (
+        !current ||
+        current.id !== view?.id ||
+        current.role !== view?.role ||
+        current.state.position.milestoneId !== view?.state.position.milestoneId ||
+        current.state.position.stageIndex !== view?.state.position.stageIndex
+      )
+        return;
+      setTold(progress);
+    },
+    [
+      latestView,
+      view?.id,
+      view?.role,
+      view?.state.position.milestoneId,
+      view?.state.position.stageIndex,
+    ],
+  );
   const transcriptView = useMemo(() => {
-    if (!view?.conversation) return view;
-    if (stoppingAt)
-      return {
-        ...view,
-        conversation: view.conversation.map((entry) => visibleThroughCursor(entry, stoppingAt)),
-      };
-    // Four-stage chat shows each host snapshot as it arrives, including during narration.
-    if (fourStage || !told) return view;
+    if (!view?.conversation || !told) return view;
     const entry = view.conversation.find((item) => item.id === told.id);
     if (!entry || entry.pausedByLearner || entry.retryCommandId !== told.retryCommandId)
       return view;
     return { ...view, conversation: [...toldConversation(view.conversation, told)] };
-  }, [view, stoppingAt, fourStage, told]);
+  }, [view, told]);
   const studyId = view?.id;
   const previewLaunching = useRef(false);
   previewLaunching.current = !applicationPreview.standaloneFrontend && applicationPreview.pending;
@@ -469,7 +475,7 @@ function PBLV3WorkspaceContent({
       setError('');
       let request = repeat ? retry.current : null;
       if (!request) {
-        retry.current?.settleNarrationRetry?.(false);
+        retry.current?.settleDelivery?.(false);
         const id = crypto.randomUUID();
         // A failed worker can also have a partial answer the host will continue in place.
         const continuingReplyId =
@@ -492,19 +498,21 @@ function PBLV3WorkspaceContent({
             ...payload,
             ...(type === 'next' &&
               view.planApprovalHash && { expectedHash: view.planApprovalHash }),
-            ...(type === 'cancel' &&
-              view.activeTeachingTurn && { expectedTurn: view.activeTeachingTurn }),
           },
           id,
           revision: view.revision,
           uiLocale: locale,
           milestoneId: view.state.position.milestoneId,
+          stageIndex: view.state.position.stageIndex,
+          studyId: view.id,
           // Remember which reply preceded this command. By the time we resend it after
           // a lost receipt, the stream may already contain its completed replacement.
-          settleNarrationRetry:
+          settleDelivery:
             type === 'retry' || (type === 'begin' && payload.resumeOpening)
-              ? narrationCommand.current?.beginRetry?.(id)
-              : undefined,
+              ? narrationCommand.current?.beginRetry(id)
+              : type === 'chat' && fourStage
+                ? narrationCommand.current?.beginQuestion(id)
+                : undefined,
         };
         retry.current = request;
       }
@@ -516,7 +524,6 @@ function PBLV3WorkspaceContent({
           chosen: String(request.payload.chosen),
         });
       if (type === 'chat' && !repeat) setSent((n) => n + 1);
-      if (request.type === 'chat' || request.type === 'cancel') narrationCommand.current?.stop?.();
       if (request.type === 'chat') beginMessage(view, request.id, String(request.payload.text));
       const baseline = latestView.current;
       const openingAttempt =
@@ -575,26 +582,27 @@ function PBLV3WorkspaceContent({
         )
           storageError();
         updateView(result.view, baseline);
-        request.settleNarrationRetry?.(!result.result?.alreadyStarted);
+        request.settleDelivery?.(!result.result?.alreadyStarted);
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
         retry.current = null;
         if (request.type === 'chat') finishMessage(request.id, true, latestView.current);
         return true;
       } catch (e) {
         if (openingAttempt?.signal.aborted) {
-          request.settleNarrationRetry?.(false);
+          request.settleDelivery?.(false);
           return false;
         }
         if (
           e instanceof SandboxRequestError &&
-          e.status === 409 &&
-          (request.type === 'cancel' ||
-            !!request.payload.expectedTurn ||
-            ['PROGRESS_CHANGED', 'PBL_TEST_ALREADY_RECORDED', 'PBL_REPAIR_STALE'].includes(
-              e.reason ?? '',
-            ))
+          ((request.type === 'chat' && e.status >= 400 && e.status < 500 && e.status !== 408) ||
+            (e.status === 409 &&
+              (request.type === 'cancel' ||
+                !!request.payload.expectedTurn ||
+                ['PROGRESS_CHANGED', 'PBL_TEST_ALREADY_RECORDED', 'PBL_REPAIR_STALE'].includes(
+                  e.reason ?? '',
+                ))))
         ) {
-          request.settleNarrationRetry?.(false);
+          request.settleDelivery?.(false);
           retry.current = null;
         }
         if (
@@ -759,7 +767,9 @@ function PBLV3WorkspaceContent({
       : undefined;
   const showPaneComposer =
     !waitingToStart &&
-    (!!view?.actions.includes('chat') || (fourStage && roleReplying) || !!pausedTurn);
+    (!!view?.actions.includes('chat') ||
+      (fourStage && (roleReplying || reading !== 'idle')) ||
+      !!pausedTurn);
   const tourSteps = useMemo(
     () => projectTourSteps({ paneOpen, waitingToStart, showPaneComposer, fourStage }),
     [paneOpen, waitingToStart, showPaneComposer, fourStage],
@@ -901,7 +911,7 @@ function PBLV3WorkspaceContent({
     retry.current && ['next', 'evaluate', 'quiz'].includes(retry.current.type)
       ? replyWaitReason
       : undefined;
-  const canSend = !disabled && !speechActive && !!text.trim();
+
   const boardMode = !!view?.explainBoard;
   const introducingApplication = fourStage && waitingToStart && boardMode && !!view?.application;
   // During a project introduction, wait for the work itself to appear. On later entries,
@@ -1062,24 +1072,70 @@ function PBLV3WorkspaceContent({
     ? t(`pblV3.overview.startBlocked.${startBlockedReasonKey}`)
     : null;
   const blockedId = `pbl-input-blocked-${sceneId}`;
+  const readerPaused = fourStage && reading === 'paused';
+  const hostTurn = view?.activeTeachingTurn ?? view?.roleRun?.turn;
+  const observedTurn =
+    readerPaused && pausedInput.current?.stage === openingKey ? pausedInput.current.turn : hostTurn;
+  // A paused, already-started opening may take a question before its normal chat
+  // action appears. All other controls continue to use the host's normal permissions.
+  const canInterrupt =
+    readerPaused &&
+    !!observedTurn &&
+    !view?.evaluation &&
+    !view?.repairingTest &&
+    !!view &&
+    (view.actions.includes('chat') || !stageOpened(view.state));
+  const chatBlocked =
+    canInterrupt && (blockedReason === 'busy' || prerequisite === 'opening') ? null : blockedReason;
+  const chatAllowed = !!view?.actions.includes('chat') || !!pausedTurn || canInterrupt;
+  const sendQuestion = (message: string) => {
+    const prior = retry.current;
+    if (
+      prior?.type === 'chat' &&
+      prior.payload.text === message &&
+      prior.milestoneId === view?.state.position.milestoneId &&
+      prior.stageIndex === view?.state.position.stageIndex &&
+      prior.studyId === view?.id &&
+      !view?.conversation?.some((item) => item.commandId === prior.id)
+    )
+      return command('chat', {}, true);
+    const expectedTurn = fourStage && reading !== 'idle' ? observedTurn : undefined;
+    return command('chat', {
+      text: message,
+      ...(expectedTurn && {
+        expectedTurn,
+        ...(told?.cursor && { displayCursor: told.cursor }),
+      }),
+    });
+  };
+  const composerBusy = fourStage
+    ? !readerPaused &&
+      (reading === 'reading' || !!roleReplying) &&
+      (!text.trim() || !!view?.busy || !chatAllowed)
+    : !!view?.busy;
+  const canSend = !chatBlocked && chatAllowed && !composerBusy && !speechActive && !!text.trim();
   const composerProps = {
     text,
     onTextChange: setText,
-    onSend: (message: string) => command('chat', { text: message }),
-    busy: !!view?.busy,
-    onStop: () => {
-      // Stop at the last snapshot rendered before this click. Later deltas can still arrive.
-      const displayCursor =
-        fourStage && view?.activeTeachingTurn && reply?.status === 'running'
-          ? (stoppingAt ?? replyDisplayCursor(reply, null))
-          : undefined;
-      void command('cancel', displayCursor ? { displayCursor } : {});
-    },
-    onResume: pausedTurn ? () => void command('retry', { expectedTurn: pausedTurn }) : undefined,
-    stopDisabled: pending,
+    onSend: sendQuestion,
+    busy: composerBusy,
+    localPause: !!fourStage,
+    onStop: fourStage
+      ? () => {
+          pausedInput.current = hostTurn ? { stage: openingKey, turn: hostTurn } : null;
+          narrationCommand.current?.togglePause();
+        }
+      : () => void command('cancel'),
+    onResume: readerPaused
+      ? () => narrationCommand.current?.togglePause()
+      : pausedTurn
+        ? () => void command('retry', { expectedTurn: pausedTurn })
+        : undefined,
+    resumeDisabled: readerPaused ? false : undefined,
+    stopDisabled: !fourStage && pending,
     sending: pendingAction === 'chat',
-    disabled,
-    blockedTitle: blockedReason ? t(`pblV3.inputBlocked.${blockedReason}`) : undefined,
+    disabled: !!chatBlocked || !chatAllowed,
+    blockedTitle: chatBlocked ? t(`pblV3.inputBlocked.${chatBlocked}`) : undefined,
     speechActive,
     onSpeechActiveChange: setSpeechActive,
   };
@@ -1688,7 +1744,8 @@ function PBLV3WorkspaceContent({
                   boardOpen={boardVisible}
                   onBoard={setBoardShown}
                   onPoint={pointAt}
-                  onTold={fourStage ? undefined : setTold}
+                  onTold={observeReadingProgress}
+                  onReading={fourStage ? setReading : undefined}
                   waitingToStart={waitingToStart}
                   startAction={overview}
                   standaloneOverview={
@@ -1799,6 +1856,14 @@ function PBLV3WorkspaceContent({
                   speechActive={speechActive}
                   onSpeechActiveChange={setSpeechActive}
                   command={command}
+                />
+              ) : fourStage ? (
+                <TeachingDelivery
+                  view={view}
+                  exitDisabled={exitDisabled}
+                  onTold={observeReadingProgress}
+                  onReading={setReading}
+                  narrationCommand={narrationCommand}
                 />
               ) : undefined
             }
@@ -2164,7 +2229,7 @@ function PBLV3WorkspaceContent({
                       className="shrink-0 border-t bg-background p-3"
                       onSubmit={(event) => {
                         event.preventDefault();
-                        if (canSend) void command('chat', { text });
+                        if (canSend) void sendQuestion(text);
                       }}
                     >
                       {blockedReason &&

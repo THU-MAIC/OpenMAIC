@@ -1,12 +1,5 @@
 'use client';
-import {
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react';
+import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { TextBlock } from '@/components/workbench/chat/text-block';
 import { parseFileReference, type FileReference } from '@/lib/pbl/v3/file-reference';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -18,11 +11,7 @@ import {
   type NarrationProgress,
   type NarrationTarget,
 } from '@/lib/pbl/v3/narration';
-import {
-  continueActionLabel,
-  stageCompletionCopy,
-  TASK_DRAWER_LINK,
-} from '@/lib/pbl/v3/presentation';
+import { continueActionLabel, TASK_DRAWER_LINK } from '@/lib/pbl/v3/presentation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { CompanionAnchor } from './companion-placement';
 import { companionActivity } from './companion-activity';
@@ -35,30 +24,8 @@ import { ExplainBoard } from './explain-board';
 import { NarrationBubble } from './narration-bubble';
 import { OverviewArrival } from './overview-arrival';
 import { TeachingRunNotice, type OpeningFailure } from './teaching-run-notice';
-import { Narrated, type useNarration } from './use-narration';
-
-export interface NarrationCommands {
-  stop?: () => void;
-  /** Capture the local command before sending it and settle it with the HTTP outcome. */
-  beginRetry?: (commandId: string) => (accepted: boolean) => void;
-}
-
-/** Keep learner interruptions on the same playhead in every panel layout. */
-function NarrationInterruption({
-  controlRef,
-  stop,
-  beginRetry,
-}: NarrationCommands & {
-  controlRef: { current: NarrationCommands | null };
-}) {
-  useLayoutEffect(() => {
-    controlRef.current = { stop, beginRetry };
-    return () => {
-      controlRef.current = null;
-    };
-  }, [controlRef, stop, beginRetry]);
-  return null;
-}
+import type { useNarration } from './use-narration';
+import { TeachingDelivery, type ReadingState, type NarrationCommands } from './teaching-delivery';
 
 /** How the whole conversation is shown: put away, as a window, or docked beside the work. */
 export type AssistantMode = 'closed' | 'window' | 'docked';
@@ -94,6 +61,7 @@ export function CompanionLayer({
   compactStageAdvance,
   compactTestResult,
   narrationCommand,
+  onReading,
   onAssistantMode,
   introducing,
   pendingAction,
@@ -138,6 +106,7 @@ export function CompanionLayer({
   compactStageAdvance?: ReactNode;
   compactTestResult?: { label: string; detail: string; tone: 'success' | 'danger' | 'neutral' };
   narrationCommand?: { current: NarrationCommands | null };
+  onReading?: (state: ReadingState) => void;
   onAssistantMode: (mode: AssistantMode) => void;
   /** The controls around the avatar are being introduced and stay out. */
   introducing: boolean;
@@ -220,7 +189,12 @@ export function CompanionLayer({
   const activityFor = (narration: ReturnType<typeof useNarration>) =>
     companionActivity(
       view,
-      { ...narration, playing: narration.playing && !narration.failedNarration, audible },
+      {
+        ...narration,
+        playing: narration.canPause && !narration.failedNarration,
+        paused: narration.audioPaused,
+        audible,
+      },
       pendingAction,
     );
   const renderIndicator = (
@@ -247,7 +221,7 @@ export function CompanionLayer({
               : ((compactTestResult && fallback?.kind === 'failed' ? undefined : fallback?.kind) ??
                 (interrupted ? 'interrupted' : undefined))
           }
-          onToggle={narration.togglePause}
+          onToggle={narration.paused ? undefined : narration.toggleAudioPause}
           onRetry={narration.failedNarration ? narration.retryNarration : undefined}
         />
       );
@@ -262,7 +236,7 @@ export function CompanionLayer({
   };
   const canTogglePlayback = (narration: ReturnType<typeof useNarration>) => {
     const voice = activityFor(narration).narration;
-    return voice === 'speaking' || voice === 'paused';
+    return !narration.paused && (voice === 'speaking' || voice === 'paused');
   };
   const lessonText = (markdown: string, streaming: boolean) => (
     <div
@@ -286,31 +260,18 @@ export function CompanionLayer({
       <TextBlock text={markdown} streaming={streaming} variant="lesson" lessonFiles={view.files} />
     </div>
   );
-  const completion = stageCompletionCopy(view, t, exitDisabled ?? disabled);
   return (
-    <Narrated
-      journey={view.state.journey}
-      resumableNarration={fourStage}
-      roleVoices={view.roleVoices}
-      files={view.files}
-      conversation={conversation}
-      stageKey={`${stageKey}:${view.role ?? ''}`}
+    <TeachingDelivery
+      view={view}
+      exitDisabled={exitDisabled ?? disabled}
       onBoard={onBoard}
       onPoint={onPoint}
       onTold={onTold}
-      nextActionLabel={completion.afterMention?.label}
-      completionConfirmation={completion.confirmation}
-      nextInstruction={completion.instruction}
+      narrationCommand={narrationCommand}
+      onReading={onReading}
     >
       {(narration) => (
         <>
-          {narrationCommand && (
-            <NarrationInterruption
-              controlRef={narrationCommand}
-              stop={fourStage ? narration.stop : undefined}
-              beginRetry={narration.beginRetry}
-            />
-          )}
           <ExplainBoard
             key={stageKey}
             open={boardOpen && !waitingToStart}
@@ -328,8 +289,8 @@ export function CompanionLayer({
               <AssistantAudioControls
                 retrying={narration.retryingNarration}
                 playing={canTogglePlayback(narration)}
-                paused={narration.paused}
-                onPause={narration.togglePause}
+                paused={narration.audioPaused}
+                onPause={narration.toggleAudioPause}
                 onRetry={narration.failedNarration ? narration.retryNarration : undefined}
               />,
               audioSlot,
@@ -468,7 +429,6 @@ export function CompanionLayer({
               speechActive={speechActive}
               onSpeechActiveChange={onSpeechActiveChange}
               onSend={(message) => {
-                if (fourStage && narration.playing) narration.stop();
                 void command('chat', { text: message });
               }}
               sending={pendingAction === 'chat'}
@@ -492,6 +452,6 @@ export function CompanionLayer({
           )}
         </>
       )}
-    </Narrated>
+    </TeachingDelivery>
   );
 }

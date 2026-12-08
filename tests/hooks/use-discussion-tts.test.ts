@@ -3,7 +3,7 @@
 import { act, createElement, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useNarration } from '@/components/scene-renderers/pbl/v3/use-narration';
+import { Narrated, useNarration } from '@/components/scene-renderers/pbl/v3/use-narration';
 import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { EffectiveTarget } from '@/lib/model-settings/capabilities';
@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
     playbackSpeed: 1,
     agentVoiceOverrides: {},
   },
+  capabilities: vi.fn(() => ({ tts: null })),
+  accountVoices: vi.fn(() => ({ unverifiedProviderId: undefined })),
   browserOptions: {} as UseBrowserTTSOptions,
   speak: vi.fn<(text: string, voice?: string) => Promise<boolean>>(),
   pause: vi.fn(),
@@ -49,13 +51,13 @@ const defaultSelection = {
 };
 let selection: TTSSelection = defaultSelection;
 vi.mock('@/lib/model-settings/use-model-settings', () => ({
-  useModelCapabilities: () => ({ tts: null }),
+  useModelCapabilities: mocks.capabilities,
 }));
 vi.mock('@/lib/audio/use-tts-selection', () => ({
   useTTSSelection: () => selection,
 }));
 vi.mock('@/lib/audio/use-account-voices', () => ({
-  useAccountVoices: () => ({ unverifiedProviderId: undefined }),
+  useAccountVoices: mocks.accountVoices,
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ locale: 'en', t: (key: string) => key }),
@@ -243,6 +245,318 @@ afterEach(() => {
   act(() => root.unmount());
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('four-stage reading and audio delivery', () => {
+  let reader: ReturnType<typeof useNarration>;
+  const sessionId = 'pbl-role-mentor';
+  const host = { sessionId, inputSeq: 3 };
+  const answer: LearningConversationEntry = {
+    id: sessionId + ':turn-3',
+    inputId: 3,
+    speaker: 'mentor',
+    status: 'running',
+    parts: [{ kind: 'text', id: 'start', text: 'Look at the first part.' }],
+  };
+  const onTold = vi.fn<NonNullable<Parameters<typeof useNarration>[2]['onTold']>>();
+  const onBoard = vi.fn();
+  function Lesson({
+    entries,
+    active,
+    speech,
+  }: {
+    entries: LearningConversationEntry[];
+    active?: typeof host;
+    speech: boolean;
+  }) {
+    const props: Parameters<typeof Narrated>[0] = {
+      conversation: entries,
+      stageKey: 'opening',
+      journey: 'four-stage',
+      turnRef: active,
+      onTold,
+      onBoard,
+      speechEnabled: speech,
+      resumableNarration: true,
+      children: (value) => createElement(ReadingControls, { value }),
+    };
+    return createElement(Narrated, props);
+  }
+  function ReadingControls({ value }: { value: ReturnType<typeof useNarration> }) {
+    useEffect(() => {
+      reader = value;
+    });
+    return null;
+  }
+  const show = (entries: LearningConversationEntry[], active?: typeof host, speech = true) =>
+    act(async () => root.render(createElement(Lesson, { entries, active, speech })));
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  const progress = () => onTold.mock.lastCall?.[0];
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it.each([true, false])(
+    'pauses before the first frame and reads a completed answer on resume (voice enabled=%s)',
+    async (speech) => {
+      mocks.accountVoices.mockClear();
+      await show([], host, speech);
+      if (!speech) {
+        expect(mocks.capabilities).not.toHaveBeenCalled();
+        expect(mocks.accountVoices).not.toHaveBeenCalled();
+      }
+      expect(reader.canPause).toBe(true);
+      await act(async () => reader.togglePause());
+      const done = { ...answer, status: 'succeeded' as const };
+      await show([done], undefined, speech);
+      await tick(5000);
+      expect(reader.paused).toBe(true);
+      expect(progress()?.cursor).toMatchObject({ replyId: answer.id, partId: null });
+      expect(requests).toHaveLength(0);
+      await act(async () => reader.togglePause());
+      await tick(180);
+      expect(progress()?.cursor?.offset).toBe(6);
+      expect(requests.length).toBe(speech ? 1 : 0);
+      await tick(3000);
+      expect(reader.playing).toBe(false);
+      expect(progress()).toBeNull();
+      // The server clip has not even arrived. Reading reached the end independently.
+      expect(reader.canPause).toBe(speech);
+    },
+  );
+
+  it('holds a completed retry at its saved cursor while its HTTP receipt is pending', async () => {
+    const failed = { ...answer, status: 'failed' as const };
+    await show([failed]);
+    let accept!: (accepted: boolean) => void;
+    await act(async () => {
+      accept = reader.beginRetry('retry-this');
+    });
+    await show([failed], { ...host, inputSeq: 8 });
+    await act(async () => reader.togglePause());
+    const cursor = { replyId: answer.id, partId: 'start', offset: 4 };
+    const finished: LearningConversationEntry = {
+      ...answer,
+      status: 'succeeded',
+      retryCommandId: 'retry-this',
+      continuationStart: 1,
+      displayCursor: cursor,
+      parts: [...answer.parts, { kind: 'text', id: 'next', text: 'Then compare.' }],
+    };
+    await show([finished]);
+    expect(reader.paused).toBe(true);
+    expect(progress()?.cursor).toEqual(cursor);
+    await act(async () => accept(true));
+    await tick(4000);
+    expect(reader.paused).toBe(true);
+    expect(progress()?.cursor).toEqual(cursor);
+    expect(requests).toHaveLength(0);
+    await act(async () => reader.togglePause());
+    await tick(5000);
+    expect(reader.playing).toBe(false);
+    expect(requests[0]?.body.text).toBe('at the first part.');
+  });
+
+  it('does not admit mounted completed history from a simultaneous stale busy flag', async () => {
+    const history = [{ ...answer, status: 'succeeded' as const }];
+    await show(history, host);
+    await show(history, { ...host });
+    await tick(4000);
+    expect(progress()).toBeNull();
+    expect(requests).toHaveLength(0);
+    expect(reader.canPause).toBe(false);
+  });
+
+  it('keeps the visible prefix during pause while the host appends Markdown and finishes', async () => {
+    const text = 'Here is the visible prefix.';
+    await show(
+      [{ ...answer, parts: [{ kind: 'text', id: 'start', text, streaming: true }] }],
+      host,
+    );
+    await tick(180);
+    const before = progress()?.cursor;
+    expect(before?.offset).toBe(6);
+    await act(async () => reader.togglePause());
+    await show([
+      {
+        ...answer,
+        status: 'succeeded',
+        parts: [
+          {
+            kind: 'text',
+            id: 'start',
+            text: text + ' See [the reference](#a-long-destination-for-the-short-label).',
+          },
+        ],
+      },
+    ]);
+    await tick(3000);
+    expect(progress()?.cursor).toEqual(before);
+    expect(requests).toHaveLength(0);
+    await act(async () => reader.togglePause());
+    expect(progress()?.cursor).toEqual(before);
+    await tick(6000);
+    expect(progress()).toBeNull();
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([true, false])(
+    'supersedes paused presentation and admits only the locally sent completed answer (matching=%s)',
+    async (matching) => {
+      await show([answer], host);
+      await tick(120);
+      expect(requests).toHaveLength(1);
+      await act(async () => reader.togglePause());
+      let settle!: (accepted: boolean) => void;
+      await act(async () => {
+        settle = reader.beginQuestion('my-question');
+      });
+      const user: LearningConversationEntry = {
+        id: sessionId + ':user-9',
+        inputId: 9,
+        speaker: 'user',
+        commandId: matching ? 'my-question' : 'other-question',
+        parts: [],
+      };
+      const oldReply = { ...answer, status: 'succeeded' as const };
+      const next: LearningConversationEntry = {
+        ...answer,
+        id: sessionId + ':turn-9',
+        inputId: 9,
+        status: 'succeeded',
+        parts: [{ kind: 'text', id: 'next', text: 'A fresh answer.' }],
+      };
+      await show([oldReply, user, next]);
+      expect(requests[0].signal.aborted).toBe(true);
+      expect(reader.paused).toBe(false);
+      await tick(400);
+      expect(requests.length).toBe(matching ? 2 : 1);
+      await respond(0);
+      await act(async () => settle(true));
+      await show([oldReply, user, next]);
+      await tick(4000);
+      expect(requests.length).toBe(matching ? 2 : 1);
+      expect(FakeAudio.instances).toHaveLength(0);
+    },
+  );
+
+  it('a rejected question leaves the original pause and voice available', async () => {
+    await show([answer], host);
+    await tick(120);
+    const before = progress()?.cursor;
+    await act(async () => reader.togglePause());
+    let settle!: (accepted: boolean) => void;
+    await act(async () => {
+      settle = reader.beginQuestion('rejected');
+    });
+    await act(async () => settle(false));
+    expect(reader.paused).toBe(true);
+    expect(progress()?.cursor).toEqual(before);
+    expect(requests[0].signal.aborted).toBe(false);
+    await act(async () => reader.togglePause());
+    await respond(0);
+    expect(FakeAudio.instances[0].paused).toBe(false);
+  });
+
+  it('audio pause keeps reading and cannot release a paused presentation', async () => {
+    await show([answer], host);
+    await tick(90);
+    await respond(0);
+    await act(async () => reader.toggleAudioPause());
+    const before = progress()?.cursor?.offset;
+    await tick(180);
+    expect(progress()?.cursor?.offset).toBeGreaterThan(before!);
+    expect(FakeAudio.instances[0].paused).toBe(true);
+    await act(async () => reader.togglePause());
+    const frozen = progress()?.cursor;
+    await act(async () => reader.toggleAudioPause());
+    await tick(150);
+    expect(progress()?.cursor).toEqual(frozen);
+    expect(FakeAudio.instances[0].paused).toBe(true);
+    await act(async () => reader.togglePause());
+    await tick(150);
+    expect(progress()?.cursor?.offset).toBeGreaterThan(frozen!.offset!);
+    expect(FakeAudio.instances[0].paused).toBe(true);
+    await act(async () => reader.toggleAudioPause());
+    expect(FakeAudio.instances[0].paused).toBe(false);
+  });
+
+  it('a failed clip retried during presentation pause waits for the explicit resume', async () => {
+    await show([answer], host);
+    await tick(120);
+    await act(async () => reader.togglePause());
+    const frozen = progress()?.cursor;
+    await act(async () =>
+      requests[0].response.resolve(Response.json({ error: 'offline' }, { status: 503 })),
+    );
+    expect(reader.failedNarration?.partId).toBe('start');
+    await act(async () => reader.retryNarration());
+    await tick(500);
+    expect(requests).toHaveLength(1);
+    expect(progress()?.cursor).toEqual(frozen);
+    await act(async () => reader.togglePause());
+    await tick(180);
+    expect(requests).toHaveLength(2);
+    expect(progress()?.cursor?.offset).toBeGreaterThan(frozen!.offset!);
+  });
+
+  it('changes reading speed in place while paused and resumes without replaying a clip', async () => {
+    await show([answer], host);
+    await tick(90);
+    const frozen = progress()?.cursor?.offset;
+    expect(frozen).toBe(3);
+    await act(async () => reader.togglePause());
+    mocks.settings.playbackSpeed = 2;
+    await show([answer], host);
+    await tick(90);
+    expect(progress()?.cursor?.offset).toBe(frozen);
+    await act(async () => reader.togglePause());
+    await tick(90);
+    expect(progress()?.cursor?.offset).toBe(9);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('does not reopen a discarded board action when the next input retires its reading buffer', async () => {
+    const old = {
+      ...answer,
+      parts: [
+        ...answer.parts,
+        {
+          kind: 'tool' as const,
+          id: 'unused',
+          action: 'board' as const,
+          status: 'succeeded' as const,
+          display: { op: 'open' as const },
+        },
+      ],
+    };
+    await show([old], host);
+    await tick(90);
+    await act(async () => reader.togglePause());
+    await show([
+      { ...old, status: 'succeeded' },
+      { id: sessionId + ':user-9', speaker: 'user', inputId: 9, parts: [] },
+    ]);
+    await tick(4000);
+    expect(onBoard).not.toHaveBeenCalled();
+  });
+
+  it('reads beyond an unresolved clip and keeps a failed last clip available after reading ends', async () => {
+    await show([answer], host);
+    await show([{ ...answer, status: 'succeeded' }]);
+    await tick(4000);
+    expect(reader.playing).toBe(false);
+    await act(async () =>
+      requests[0].response.resolve(Response.json({ error: 'offline' }, { status: 503 })),
+    );
+    expect(reader.failedNarration?.partId).toBe('start');
+    await act(async () => reader.retryNarration());
+    expect(requests).toHaveLength(2);
+    expect(requests[0].body.text).toBe(requests[1].body.text);
+    await respond(1);
+    expect(reader.audio).toBe('playing');
+    expect(reader.retryingNarration).toBe(false);
+    expect(progress()).toBeNull();
+  });
 });
 
 describe('resumable teaching narration', () => {

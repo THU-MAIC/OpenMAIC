@@ -296,14 +296,14 @@ export function CompactCompanionIndicator({
   };
   descriptionId?: string;
   fallback?: Fallback['kind'];
-  onToggle: () => void;
+  onToggle?: () => void;
   onRetry?: () => void;
 }) {
   const { t } = useI18n();
   const { ribbon, d, clip, top } = useToolbarContour();
   const narration = activity.narration;
   const paused = narration === 'paused';
-  const transport = !onRetry && (narration === 'speaking' || paused);
+  const transport = !!onToggle && !onRetry && (narration === 'speaking' || paused);
   const kind = narration ?? activity.model ?? (onRetry ? 'interrupted' : fallback);
   const secondary = onRetry ? activity.model : secondaryActivity(activity);
   const firstLine = onRetry
