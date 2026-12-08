@@ -548,6 +548,31 @@ describe('whiteboard RuntimeStore payload contract', () => {
     });
   });
 
+  it('applies the DSL exclusive minimums to whiteboard elements', () => {
+    const line = (width: number) =>
+      board({
+        elements: [
+          {
+            id: 'line-1',
+            type: 'line',
+            left: 0,
+            top: 0,
+            width,
+            start: [0, 0],
+            end: [100, 0],
+            style: 'solid',
+            color: '#333333',
+            points: ['', ''],
+          } as never,
+        ],
+      });
+    expect(normalizeAndValidateLegacyWhiteboard(line(2)).elements[0]).toMatchObject({
+      type: 'line',
+      width: 2,
+    });
+    expect(() => normalizeAndValidateLegacyWhiteboard(line(0))).toThrow();
+  });
+
   it('rejects non-JSON containers, sparse arrays, cycles, undefined, and unsafe strings', () => {
     const dateValue = payload();
     dateValue.operation.whiteboard.background = new Date() as never;

@@ -49,6 +49,7 @@ type JsonSchema = {
   minItems?: number;
   maxItems?: number;
   minimum?: number;
+  exclusiveMinimum?: number;
   maximum?: number;
 };
 
@@ -79,6 +80,7 @@ const SUPPORTED_SCHEMA_KEYWORDS = new Set([
   'minItems',
   'maxItems',
   'minimum',
+  'exclusiveMinimum',
   'maximum',
   'description',
   'default',
@@ -196,6 +198,8 @@ function validateSchema(value: unknown, input: JsonSchema, path: string): string
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return `${path} must be finite`;
     if (schema.minimum !== undefined && value < schema.minimum) return `${path} is too small`;
+    if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum)
+      return `${path} is too small`;
     if (schema.maximum !== undefined && value > schema.maximum) return `${path} is too large`;
   }
   if (schema.properties) {
