@@ -58,6 +58,8 @@ const result = await response.json();
 
 #### 使用 MinerU（本地服务）
 
+Declare the MinerU provider in `openmaic.yml` and point `slots.document` at it (see the configuration section below). The request carries only the file. The server uses the document slot to select MinerU.
+
 ```typescript
 const formData = new FormData();
 formData.append('pdf', pdfFile);
@@ -309,7 +311,7 @@ const results = await Promise.all(
   files.map((file) => {
     const formData = new FormData();
     formData.append('pdf', file);
-        return fetch('/api/parse-pdf', {
+    return fetch('/api/parse-pdf', {
       method: 'POST',
       body: formData,
     }).then((r) => r.json());

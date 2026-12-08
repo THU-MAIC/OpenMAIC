@@ -1848,7 +1848,6 @@
     "persistChangesLost": "Хранилище снова работает, но изменения, сделанные во время сбоя, сохранить не удалось — они заменены последней сохранённой версией.",
     "webSearchApiKeyPlaceholder": "Введите API-ключ поиска",
     "webSearchApiKeyPlaceholderServer": "Серверный ключ настроен, можно ввести свой",
-
     "webSearchServerConfigured": "Серверный API-ключ поиска настроен",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",

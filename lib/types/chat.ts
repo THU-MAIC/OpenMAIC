@@ -408,18 +408,6 @@ export interface StatelessChatRequest {
     nickname?: string;
     bio?: string;
   };
-  /** OpenAI-compatible API credentials */
-  /**
-   * Opt-in: enable provider-side thinking for this request. Default is
-   * `{ enabled: false }` (low-latency chat). Eval harness sets this to
-   * `{ enabled: true }` when `EVAL_ENABLE_THINKING=1`.
-   */
-  /** UI-selected per-model thinking config. Takes precedence over `thinking`. */
-  /** Toolbar-selected Web Search provider. Resolved server-side independently from the LLM. */
-  /** Selected provider credential only; server-managed credentials remain authoritative. */
-  /** Selected provider base URL only; validated server-side and ignored for managed providers. */
-  /** Selected Claude Web Search model only. */
-  /** Selected Baidu Web Search sub-sources only. */
 }
 
 /**

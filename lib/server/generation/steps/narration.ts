@@ -23,10 +23,9 @@ export interface NarrationInput {
   audioId: string;
   /** The tts slot's connection. */
   connection: MediaConnection;
-  /** The provider the voice was chosen for, when the caller names one. */
-  /** The voice to speak with; the provider's default when absent or chosen for another provider. */
+  /** The voice to speak with; the provider's default when absent. */
   requestedVoice?: string;
-  /** The model a deprecated request names; it applies only to a requested provider. */
+  /** Speech speed; 1 when absent. */
   speed?: number;
   /** Retry only connection timeouts before sending a resumable narration chunk. */
   retryConnectTimeout?: boolean;

@@ -1848,7 +1848,6 @@
     "persistChangesLost": "عاد التخزين إلى العمل، لكن تعذّر حفظ التغييرات التي أجريتها أثناء تعطّله، وتم استبدالها بآخر نسخة محفوظة.",
     "webSearchApiKeyPlaceholder": "أدخل مفتاح API للبحث",
     "webSearchApiKeyPlaceholderServer": "تم تكوين مفتاح الخادم، يمكنك التجاوز اختياريًا",
-
     "webSearchServerConfigured": "تم تكوين مفتاح API للبحث على الخادم",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",

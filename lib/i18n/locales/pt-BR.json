@@ -1848,7 +1848,6 @@
     "persistChangesLost": "O armazenamento voltou a funcionar, mas as alterações feitas enquanto ele estava indisponível não puderam ser salvas e foram substituídas pela última versão salva.",
     "webSearchApiKeyPlaceholder": "Digite sua chave de API de busca",
     "webSearchApiKeyPlaceholderServer": "Chave configurada no servidor, opcionalmente sobreponha",
-
     "webSearchServerConfigured": "Chave de API de busca configurada no servidor",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",

@@ -1848,7 +1848,6 @@
     "persistChangesLost": "Storage is working again, but changes you made while it was unavailable could not be saved and have been replaced by the last saved version.",
     "webSearchApiKeyPlaceholder": "Enter your search API key",
     "webSearchApiKeyPlaceholderServer": "Server key configured, optionally override",
-
     "webSearchServerConfigured": "Server-side search API key is configured",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",

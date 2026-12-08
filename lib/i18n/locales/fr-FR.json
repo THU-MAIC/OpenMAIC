@@ -1848,7 +1848,6 @@
     "persistChangesLost": "Le stockage fonctionne à nouveau, mais les modifications faites pendant l’indisponibilité n’ont pas pu être enregistrées et ont été remplacées par la dernière version sauvegardée.",
     "webSearchApiKeyPlaceholder": "Saisissez votre clé d’API de recherche",
     "webSearchApiKeyPlaceholderServer": "Clé du serveur configurée, remplacement facultatif",
-
     "webSearchServerConfigured": "Une clé d’API de recherche est configurée côté serveur",
     "selectProvider": "Choisir un fournisseur",
     "customProvider": "Personnalisé",
