@@ -62,7 +62,7 @@ function PresentedBoard({ board, boardCursor, open, onClose }: PlaybackProps) {
   const frame = available ?? retained ?? previous.frame;
   const source = available ? board : previous.source;
   if (previous.source !== source || previous.frame !== frame) setPrevious({ source, frame });
-  return open ? <ExplainBoardWindow board={frame} animateClear={active} onClose={onClose} /> : null;
+  return <ExplainBoardWindow open={open} board={frame} animateClear={active} onClose={onClose} />;
 }
 
 /** Older hosts only supply the final board. Retain observed elements through their
@@ -78,11 +78,24 @@ function LegacyBoard({ open, playing, ...props }: PlaybackProps) {
     for (const element of live) next.set(element.id, element);
     setKnown(next);
   }
-  return open ? <ExplainBoardWindow {...props} known={known} /> : null;
+  return <ExplainBoardWindow open={open} {...props} known={known} />;
 }
 
-/** Boards the role has since wiped, and those of earlier steps, stay one page turn away. */
-function ExplainBoardWindow({
+type WindowProps = BoardProps & { known?: BoardElements; animateClear?: boolean };
+
+/** A manual page turn belongs to the presented board version, even while minimized. */
+function ExplainBoardWindow({ open, ...props }: WindowProps & { open: boolean }) {
+  const [pinned, setPinned] = useState<{ seq: number | null; index: number } | null>(null);
+  if (!open) return null;
+  const seq = props.board.lastSeq;
+  const count = props.board.pages?.length ?? 0;
+  const index = pinned?.seq === seq ? Math.min(pinned.index, count) : count;
+  return (
+    <VisibleBoardWindow {...props} index={index} turn={(index) => setPinned({ seq, index })} />
+  );
+}
+
+function VisibleBoardWindow({
   board,
   hidden,
   clears = 0,
@@ -90,13 +103,11 @@ function ExplainBoardWindow({
   known,
   onClose,
   animateClear = false,
-}: BoardProps & { known?: BoardElements; animateClear?: boolean }) {
+  index,
+  turn,
+}: WindowProps & { index: number; turn: (index: number) => void }) {
   const { t } = useI18n();
   const pages = board.pages ?? [];
-  // A page is pinned only against the board version it was opened from: when the role
-  // writes again, the window returns to the live board the reply points at.
-  const [pinned, setPinned] = useState<{ seq: number | null; index: number } | null>(null);
-  const index = pinned?.seq === board.lastSeq ? Math.min(pinned.index, pages.length) : pages.length;
   const page = index < pages.length ? pages[index] : undefined;
   // Until the telling reaches a wipe, the board is the one that was wiped. When it does, that
   // board is swept away as the classroom sweeps its own, and only then is the next one written.
@@ -147,7 +158,6 @@ function ExplainBoardWindow({
           elements: [...shown.elements, ...restored].filter((element) => !hidden?.has(element.id)),
         }
       : shown;
-  const turn = (to: number) => setPinned({ seq: board.lastSeq, index: to });
   const button =
     'grid size-7 place-items-center rounded-full text-gray-500 transition-colors hover:bg-white hover:text-purple-600 hover:shadow-sm disabled:pointer-events-none disabled:opacity-30 dark:text-gray-400 dark:hover:bg-gray-700';
   return (

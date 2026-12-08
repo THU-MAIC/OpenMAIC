@@ -221,6 +221,54 @@ it.each(['cancelled', 'failed'] as const)(
   },
 );
 
+it('presents saved board cues during local reading of a failed reply', async () => {
+  vi.useFakeTimers();
+  const board = observeBoard();
+  const first: LearningConversationEntry = {
+    id: 'reply',
+    speaker: 'planner',
+    inputId: 1,
+    status: 'running',
+    parts: [draw('input', 0), words('Read the input before comparing the output')],
+  };
+  const failed: LearningConversationEntry = {
+    ...first,
+    status: 'failed',
+    parts: [...first.parts, draw('output', 1), words('Compare the output'), previewPoint],
+  };
+  try {
+    await board.show([first]);
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(board.onBoard.mock.calls).toEqual([[true]]);
+    await act(() => board.narration().togglePause());
+    await board.show([failed]);
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(board.narration().paused).toBe(true);
+    expect(board.narration().boardCursor?.seq).toBe(0);
+    expect(board.onBoard.mock.calls).toEqual([[true]]);
+    // The learner can minimize at this point. Only the next presented drawing reopens it.
+    await act(() => board.narration().togglePause());
+    // Allow each queued action its own React commit, as in a visible workspace.
+    for (let i = 0; i < 80 && board.onBoard.mock.calls.length < 3; i++) {
+      await act(() => vi.advanceTimersByTimeAsync(100));
+    }
+    expect(board.narration().boardCursor?.seq).toBe(1);
+    expect(board.onBoard.mock.calls).toEqual([[true], [true], [false]]);
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(board.onBoard).toHaveBeenCalledTimes(3);
+  } finally {
+    await board.unmount();
+    vi.useRealTimers();
+  }
+  const history = observeBoard();
+  try {
+    await history.show([failed]);
+    expect(history.onBoard).not.toHaveBeenCalled();
+  } finally {
+    await history.unmount();
+  }
+});
+
 it.each(['available', 'slow', 'failed', 'muted'] as const)(
   'releases board writes in reading order with %s audio',
   async (voice) => {

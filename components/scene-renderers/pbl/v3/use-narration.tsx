@@ -766,6 +766,8 @@ function useReading(
   }, [boardDecision]);
   const boardKey = boardDecision.cue?.key;
   const boardVisible = boardDecision.cue?.show;
+  // After a failed turn, only its local reader can still present a saved board cue.
+  const canPresentBoard = !stoppedHere && (!failed || (readableFailure && boardDecision.live));
   const board = useRef(onBoard);
   const appliedBoard = useRef<{ key: string; show: boolean } | null>(null);
   useEffect(() => {
@@ -774,7 +776,7 @@ function useReading(
   // An explicit Stop leaves the live board where the learner stopped. A plain
   // re-render (or draining the last cue) must also respect a manual minimize.
   useEffect(() => {
-    if (stoppedHere || failed || !boardKey || boardVisible === undefined) return;
+    if (!canPresentBoard || !boardKey || boardVisible === undefined) return;
     const abandoned = abandonedBoardReply.current;
     if (
       !boardDecision.live &&
@@ -786,7 +788,7 @@ function useReading(
       return;
     appliedBoard.current = { key: boardKey, show: boardVisible };
     board.current?.(boardVisible);
-  }, [boardKey, boardVisible, boardDecision.live, stageKey, stoppedHere, failed]);
+  }, [boardKey, boardVisible, boardDecision.live, stageKey, canPresentBoard]);
 
   const soundBelongsHere = !!previous && previous.turn === turn && !discardOnFailure;
   const failedNarration = soundBelongsHere ? (tts?.failedNarration ?? null) : null;

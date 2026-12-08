@@ -206,6 +206,12 @@ it('pins a history page and its count until the telling reaches the next write o
     await ui.render(erased, { turn: 'reply' });
     expect(pager()).toBe('1/2');
     expect(ui.contents()).toEqual([temporary]);
+    await ui.render(erased, { turn: 'reply' }, false);
+    expect(ui.host.querySelector('output')).toBeNull();
+    await ui.render(erased, { turn: 'reply' });
+    expect(pager()).toBe('1/2');
+    expect(ui.contents()).toEqual([temporary]);
+    await ui.render(erased, { turn: 'reply' }, false);
     await ui.render(erased, { turn: 'reply', seq: 1 });
     expect(pager()).toBe('2/2');
     expect(ui.contents()).toEqual([editedTitle]);
@@ -213,6 +219,10 @@ it('pins a history page and its count until the telling reaches the next write o
     expect(pager()).toBe('3/3');
     await act(() => previousPage().click());
     expect(ui.contents()).toEqual([editedTitle]);
+    await ui.render(erased, { turn: 'reply', seq: 2 }, false);
+    const nextSession = { ...erased, timeline: { ...erased.timeline!, sessionId: 'next' } };
+    await ui.render(nextSession, { turn: 'next reply', seq: 2 });
+    expect(pager()).toBe('3/3');
   } finally {
     await ui.unmount();
   }
