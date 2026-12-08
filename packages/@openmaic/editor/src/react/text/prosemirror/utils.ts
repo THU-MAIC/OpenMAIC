@@ -1,21 +1,24 @@
 import type { Node, NodeType, ResolvedPos, Mark, MarkType, Schema } from 'prosemirror-model';
 import { TextSelection, type Command, type EditorState, type Selection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { selectAll } from 'prosemirror-commands';
 
 export const isList = (node: Node, schema: Schema) => {
   return node.type === schema.nodes.bullet_list || node.type === schema.nodes.ordered_list;
 };
 
+/**
+ * Select all text as a TextSelection rather than an AllSelection. Typing over
+ * an AllSelection replaces the whole document, so the first keystroke drops the
+ * paragraph attributes (alignment, indent) and inline marks of the content; a
+ * TextSelection keeps the surrounding block and the marks at its start.
+ */
 export const selectAllText: Command = (state, dispatch) => {
   const { doc, schema } = state;
-  if (doc.childCount !== 1 || doc.firstChild?.type !== schema.nodes.text_container) {
-    return selectAll(state, dispatch);
-  }
-  // Select the label's text without replacing its imported inset container.
-  dispatch?.(
-    state.tr.setSelection(TextSelection.between(doc.resolve(1), doc.resolve(doc.content.size - 1))),
-  );
+  // Inside an imported inset container, select its text without replacing it.
+  const inset = doc.childCount === 1 && doc.firstChild?.type === schema.nodes.text_container;
+  const from = inset ? 1 : 0;
+  const to = inset ? doc.content.size - 1 : doc.content.size;
+  dispatch?.(state.tr.setSelection(TextSelection.between(doc.resolve(from), doc.resolve(to))));
   return true;
 };
 
