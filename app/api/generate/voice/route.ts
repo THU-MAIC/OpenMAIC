@@ -1,4 +1,3 @@
-import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 /**
  * Auto-voice registration API (provider-neutral).
  *
@@ -14,6 +13,7 @@ import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fie
  *
  * POST /api/generate/voice
  */
+import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
 
@@ -206,8 +206,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Voices register on the tts slot's provider; the provider, key and base
-    // URL a request names (deprecated) count only when it is unassigned.
+    // Voices register on the configured TTS slot's provider.
     let connection: MediaConnection;
     try {
       connection = await resolveMediaSlot('tts', {
@@ -237,8 +236,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Whether a configured provider registers voices depends on its options (a
-    // VoxCPM backend without runtime registration does not). The deprecated
-    // request path keeps its behaviour.
+    // VoxCPM backend without runtime registration does not).
     if (
       !deleting &&
       connection.origin === 'configuration' &&

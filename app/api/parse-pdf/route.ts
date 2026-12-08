@@ -52,8 +52,7 @@ export async function POST(req: NextRequest) {
     }
 
     pdfFileName = pdfFile?.name;
-    // The document slot's service; the provider a request names (deprecated)
-    // only when it is unassigned; the local parser when there is none.
+    // Use the configured document service or fall back to the local parser.
     // An explicit self-contained extractor (local parsing) needs no service
     // and sends the file nowhere, whatever the slot names.
     const selfContained = providerId && isSelfContainedExtractor(providerId) ? providerId : null;

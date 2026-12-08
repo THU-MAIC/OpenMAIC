@@ -100,30 +100,6 @@ it.each(['ollama', 'lemonade', 'openai-compatible'])(
     );
   },
 );
-it('Bedrock credential chain is guarded in slots, request-body models and picker', async () => {
-  const { resolveSlot } = await import('@/lib/server/model-config/resolve-slot');
-  const config = { providers: { bedrock: { preset: 'bedrock', models: ['allowed'] } } };
-  expect(() =>
-    resolveSlot('course.content', [
-      { source: 'deployment', config },
-      { source: 'workspace', config: { slots: { llm: 'bedrock:unlisted' } } },
-    ]),
-  ).toThrow(/not authorized/);
-  const runtime = await import('@/lib/server/model-config/runtime');
-  runtime.setDeploymentConfigForTests({
-    layer: { source: 'deployment', config },
-    legacy: false,
-    notices: [],
-  });
-  const { resolveRequestedModel } = await import('@/lib/server/resolve-model');
-  await expect(resolveRequestedModel({ modelString: 'bedrock:unlisted' })).rejects.toThrow(
-    /not authorized/,
-  );
-  const { modelSettingsView } = await import('@/lib/server/model-config/settings');
-  expect(modelSettingsView(null).providers[0].capabilities.chat?.models.map((m) => m.id)).toEqual([
-    'allowed',
-  ]);
-});
 it('startup warns only for credentialed model selection in YAML and legacy configuration', async () => {
   const { loadDeploymentLayer } = await import('@/lib/server/model-config/deployment-layer');
   fs.writeFileSync(

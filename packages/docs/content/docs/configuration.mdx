@@ -311,7 +311,7 @@ sign-in, keep the caps and `lifetimeMs` low, and set a budget at the sandbox pro
 allowUserKeys: false
 ```
 
-`allowUserKeys` (default `true`) decides whether users may add providers, keys and token plans of their own. With `false`, users only choose among the providers `openmaic.yml` declares, for the slots it does not lock: Token Plan and adding services are not shown, and providers a workspace added earlier are no longer used. Deprecated provider headers and request fields return HTTP 400 regardless of this setting.
+`allowUserKeys` (default `true`) decides whether users may add providers, keys and token plans of their own. With `false`, users only choose among the providers `openmaic.yml` declares, for the slots it does not lock: Token Plan and adding services are not shown, and providers a workspace added earlier are no longer used. Deprecated provider headers and request fields return HTTP 400 regardless of this setting. A multi-user deployment that pays for all usage typically sets it and locks the slots it wants fixed.
 
 ### Secrets and OPENMAIC_SECRET_KEY
 

@@ -13,7 +13,11 @@ const ROUTES = {
 } as const;
 
 /** A raw form with nothing usable in it: refused by the gate, else by the route's own checks. */
-const RAW_BODY = { 'verify-pdf-provider': {}, 'probe-models': {}, 'azure-voices': {} } as const;
+const RAW_BODY = {
+  'verify-pdf-provider': { apiKey: 'unused' },
+  'probe-models': { apiKey: 'unused' },
+  'azure-voices': {},
+} as const;
 
 function post(body: unknown) {
   return new NextRequest('http://localhost/api/x', {
@@ -42,8 +46,8 @@ describe('raw key forms of the provider helper routes', () => {
     async (name) => {
       deployment(false);
       const response = await (await ROUTES[name]())(post(RAW_BODY[name]));
-      expect(response.status).toBe(403);
-      expect((await response.json()).errorCode).toBe('PROVIDER_DISABLED');
+      expect(response.status).toBe(400);
+      expect((await response.json()).errorCode).toBe('INVALID_REQUEST');
     },
   );
 

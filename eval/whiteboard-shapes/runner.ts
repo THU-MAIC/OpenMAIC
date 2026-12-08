@@ -56,7 +56,6 @@ const teacher: AgentConfig = {
   isDefault: true,
 };
 const body: StatelessChatRequest = {
-  apiKey: '',
   messages: [],
   storeState: {
     stage: null,

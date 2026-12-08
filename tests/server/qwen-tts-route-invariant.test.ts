@@ -12,18 +12,15 @@ vi.mock('@/lib/audio/tts-providers', async (importOriginal) => {
 import { POST } from '@/app/api/generate/tts/route';
 import { QWEN_VOICE_CLONE_GROUP_ID } from '@/lib/audio/constants';
 
-function request(voice: string, modelId: string, speed = 1.25): NextRequest {
+function request(voice: string, _modelId: string, speed = 1.25): NextRequest {
   return new NextRequest('http://localhost/api/generate/tts', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       text: 'Hello',
       audioId: 'audio-1',
-      ttsProviderId: 'qwen-tts',
-      ttsModelId: modelId,
       ttsVoice: voice,
       ttsSpeed: speed,
-      ttsApiKey: 'caller-key',
     }),
   });
 }
@@ -44,7 +41,7 @@ function qwenSlot(models: string[]) {
 
 describe('Qwen TTS route model-follows-voice invariant', () => {
   beforeEach(() => {
-    setDeploymentConfigForTests({ layer: null, legacy: false, notices: [] });
+    qwenSlot(['qwen3-tts-flash', 'cosyvoice-v3.5-plus']);
     mocks.generateTTS.mockReset().mockResolvedValue({ audio: new Uint8Array([1]), format: 'wav' });
   });
 

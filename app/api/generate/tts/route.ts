@@ -1,4 +1,3 @@
-import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 /**
  * Single TTS Generation API
  *
@@ -8,6 +7,7 @@ import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fie
  *
  * POST /api/generate/tts
  */
+import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
 
 import { NextRequest } from 'next/server';
@@ -93,8 +93,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // The tts slot decides; the provider, key and base URL a request names
-    // (deprecated) count only when it is unassigned.
+    // Synthesis uses the configured TTS slot.
     // A settings preview names a saved provider instead (`previewProvider`,
     // with an optional `previewModel`): the server's configuration of it.
     let connection: MediaConnection;

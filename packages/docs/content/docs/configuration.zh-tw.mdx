@@ -246,7 +246,7 @@ Web 端的模型設定讀寫目前工作區的同一棵樹：
 allowUserKeys: false
 ```
 
-`allowUserKeys`（預設 `true`）決定使用者能否新增自己的供應商、Key 和 Token Plan。設為 `false` 時，使用者只能在 `openmaic.yml` 宣告的供應商中，為未鎖定的插槽選擇模型：不顯示 Token Plan 和新增服務入口，工作區先前新增的供應商也不再使用。媒體請求本文中的供應商欄位會被忽略。由部署方承擔全部費用的多使用者部署通常會設定它，並鎖定需要固定的插槽。
+`allowUserKeys`（預設 `true`）決定使用者能否新增自己的供應商、Key 和 Token Plan。設為 `false` 時，使用者只能在 `openmaic.yml` 宣告的供應商中，為未鎖定的插槽選擇模型：不顯示 Token Plan 和新增服務入口，工作區先前新增的供應商也不再使用。無論此設定為何，退役的請求標頭和連線欄位一律回傳 HTTP 400。由部署方承擔全部費用的多使用者部署通常會設定它，並鎖定需要固定的插槽。
 
 ### 金鑰與 OPENMAIC_SECRET_KEY
 

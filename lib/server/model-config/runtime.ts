@@ -5,9 +5,7 @@
  * variables translated, loaded once per process) and the workspace layer (the
  * request owner's web settings), walked together over the whole slot tree: a
  * workspace model on `llm` covers every chat slot below it that has nothing
- * nearer. What a request still names the old way (model and key headers,
- * deprecated) counts only where that walk finds nothing, or a default
- * translated from the legacy variables (see {@link requestMayChoose}).
+ * nearer.
  */
 import { ModelAuthorizationError } from './model-authorization';
 import { slotForStage, type SlotCapability, type SlotId } from '@/lib/config/model-slots';
@@ -64,31 +62,9 @@ export function userKeysAllowed(deployment: ModelConfigLayer | null): boolean {
   return deployment?.config.allowUserKeys !== false;
 }
 
-/**
- * Whether a request may still name its own provider the deprecated way
- * (`x-model`, `x-api-key`, `x-base-url`, the media routes' provider headers and
- * body fields). Not under `allowUserKeys: false`: users then choose only among
- * the providers the deployment declares, so a request's own model, key or
- * endpoint is ignored and only the configuration decides.
- */
+/** Whether workspace-supplied provider settings may be used. */
 export function requestProvidersAllowed(): boolean {
   return userKeysAllowed(deploymentConfig().layer);
-}
-
-/**
- * Whether what a request names the old way may answer for a slot that
- * resolved like this: when nothing is assigned and nothing locks it, and on a
- * deployment still configured through the legacy variables, over a default
- * they translate to (DEFAULT_MODEL always ranked below the model a request
- * named). openmaic.yml's defaults, the workspace's own choice and a lock all
- * stand.
- */
-export function requestMayChoose(
-  resolution: SlotResolution,
-  { legacyDefaults = deploymentConfig().legacy }: { legacyDefaults?: boolean } = {},
-): boolean {
-  if (resolution.status === 'unassigned') return !resolution.locked;
-  return legacyDefaults && resolution.source === 'default';
 }
 
 type WorkspaceLayerLoader = (ownerId: string) => Promise<ModelConfigLayer | null>;

@@ -1,16 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-// A client-supplied ASR base URL must be validated in every environment, not
-// only when NODE_ENV === 'production'. The self-hosting escape hatch is
-// ALLOW_LOCAL_NETWORKS, which the guard itself honors. This file keeps the
-// real ssrf-guard (no mock) so the private-address classification is exercised
-// end to end.
-
 const mocks = vi.hoisted(() => ({
   transcribeAudio: vi.fn(),
-  serverManaged: false,
-  serverDisabled: false,
 }));
 
 vi.mock('@/lib/audio/asr-providers', async (importOriginal) => {
@@ -20,16 +12,6 @@ vi.mock('@/lib/audio/asr-providers', async (importOriginal) => {
     transcribeAudio: mocks.transcribeAudio,
   };
 });
-
-vi.mock('@/lib/server/provider-config', async (original) => ({
-  ...(await original<typeof import('@/lib/server/provider-config')>()),
-  isServerConfiguredProvider: () => mocks.serverManaged,
-  isServerProviderDisabled: () => mocks.serverDisabled,
-  resolveASRApiKey: (_id: string, clientKey?: string | null) => clientKey || 'server-key',
-  resolveASRBaseUrl: (_id: string, clientBaseUrl?: string | null) => clientBaseUrl || undefined,
-  resolveASRModel: (_id: string, clientModel?: string | null) => clientModel || 'whisper-1',
-  resolveServerASRProviderId: () => undefined,
-}));
 
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({
@@ -44,11 +26,8 @@ async function postTranscription(baseUrl: string) {
   const { POST } = await import('@/app/api/transcription/route');
   const formData = new FormData();
   formData.append('audio', new File([new Uint8Array([1, 2, 3])], 'clip.mp3'), 'clip.mp3');
-  formData.append('providerId', 'openai');
-  formData.append('modelId', 'whisper-1');
   formData.append('language', 'en');
-  formData.append('apiKey', 'client-key');
-  formData.append('baseUrl', baseUrl);
+  if (baseUrl) formData.append('baseUrl', baseUrl);
   const req = new NextRequest('http://localhost/api/transcription', {
     method: 'POST',
     body: formData,
@@ -56,15 +35,13 @@ async function postTranscription(baseUrl: string) {
   return POST(req);
 }
 
-describe('transcription — client-supplied base URL guard applies in every environment', () => {
+describe('transcription connection fields and configured slots', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.unstubAllEnvs();
     delete process.env.ALLOW_LOCAL_NETWORKS;
     mocks.transcribeAudio.mockReset();
     mocks.transcribeAudio.mockResolvedValue({ text: 'hello' });
-    mocks.serverManaged = false;
-    mocks.serverDisabled = false;
     (await import('@/lib/server/model-config/runtime')).setDeploymentConfigForTests();
   });
 
@@ -73,15 +50,14 @@ describe('transcription — client-supplied base URL guard applies in every envi
     const res = await postTranscription('http://192.168.1.10/v1/');
     const json = await res.json();
 
-    expect(res.status).toBe(403);
-    expect(json).toMatchObject({ success: false, errorCode: 'INVALID_URL' });
+    expect(res.status).toBe(400);
+    expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
     expect(mocks.transcribeAudio).not.toHaveBeenCalled();
   });
 
   it('still lets a server-managed provider use a private-network backend when ALLOW_LOCAL_NETWORKS=true', async () => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('ALLOW_LOCAL_NETWORKS', 'true');
-    mocks.serverManaged = true;
     const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
     setDeploymentConfigForTests({
       layer: {
@@ -110,16 +86,6 @@ describe('transcription — client-supplied base URL guard applies in every envi
     );
   });
 
-  it('marks an unmanaged provider without a client base URL as not managed', async () => {
-    const res = await postTranscription('');
-
-    expect(res.status).toBe(200);
-    expect(mocks.transcribeAudio).toHaveBeenCalledWith(
-      expect.objectContaining({ providerId: 'openai', publicOnly: false, managed: false }),
-      expect.any(File),
-    );
-  });
-
   it('refuses a client-supplied private-network base URL even when ALLOW_LOCAL_NETWORKS=true', async () => {
     // The operator's local-network opt-in governs server-owned backends only.
     // A client BYOK URL stays on the strict public policy, so enabling local
@@ -130,12 +96,24 @@ describe('transcription — client-supplied base URL guard applies in every envi
     const res = await postTranscription('http://192.168.1.10/v1/');
     const json = await res.json();
 
-    expect(res.status).toBe(403);
-    expect(json).toMatchObject({ success: false, errorCode: 'INVALID_URL' });
+    expect(res.status).toBe(400);
+    expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
     expect(mocks.transcribeAudio).not.toHaveBeenCalled();
   });
 
   it('returns a provider input-limit error to the user as is (413)', async () => {
+    const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: { speech: { preset: 'openai-whisper', apiKey: 'stored-key' } },
+          slots: { asr: 'speech:whisper-1' },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
     const { ASRInputLimitError } = await import('@/lib/audio/asr-providers');
     mocks.transcribeAudio.mockRejectedValueOnce(
       new ASRInputLimitError(

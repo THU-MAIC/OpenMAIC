@@ -35,8 +35,7 @@ export async function POST(req: NextRequest) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'Audio file is required');
     }
 
-    // The asr slot decides; the provider, key and base URL a request names
-    // (deprecated) count only when it is unassigned.
+    // Transcription uses the configured ASR slot.
     // A settings test names a saved provider instead (`previewProvider`, with
     // an optional `previewModel`): the server's configuration of it.
     let connection: MediaConnection;
