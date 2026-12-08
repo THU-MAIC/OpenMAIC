@@ -130,6 +130,7 @@ describe('BaseTextElement imported text insets', () => {
         id: 'slide-1',
         viewportSize: 1000,
         viewportRatio: 0.5625,
+        theme: { backgroundColor: '#fff', themeColors: [], fontColor: '#333', fontName: 'Arial' },
         elements: [element],
       };
       const markup = renderToStaticMarkup(
