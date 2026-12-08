@@ -31,6 +31,9 @@ vi.mock('@/lib/logger', () => ({
   }),
 }));
 
+const identity = vi.hoisted(() => ({ resolve: vi.fn() }));
+vi.mock('@/lib/server/identity/resolve', () => ({ resolveRequestOwner: identity.resolve }));
+
 import { GET } from '@/app/api/classroom-media/[classroomId]/[...path]/route';
 import { CLASSROOMS_DIR } from '@/lib/server/classroom-storage';
 
@@ -216,4 +219,24 @@ describe('GET /api/classroom-media range support', () => {
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
     expect(mocks.createReadStream).not.toHaveBeenCalled();
   });
+});
+
+it('refuses a restricted legacy-media link before reading bytes and preserves the identity cookie', async () => {
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('openmaic.classroom-access')];
+  vi.resetModules();
+  const { configureClassroomAccessPolicy } = await import('@/lib/server/classroom-access');
+  configureClassroomAccessPolicy({ name: 'roster', authorize: () => false });
+  const principal = { ownerId: 'outsider', kind: 'user', roles: new Set(), assurance: 'verified' };
+  identity.resolve.mockResolvedValue({ ok: true, principal, setCookies: ['identity=renewed'] });
+  const { GET: restrictedGet } =
+    await import('@/app/api/classroom-media/[classroomId]/[...path]/route');
+  mocks.realpath.mockClear();
+  const response = await restrictedGet(
+    new Request('http://localhost/api/classroom-media/classroom-1/media/clip.mp4') as NextRequest,
+    { params: Promise.resolve({ classroomId: CLASSROOM_ID, path: ['media', 'clip.mp4'] }) },
+  );
+  expect(response.status).toBe(404);
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  expect(response.headers.get('Set-Cookie')).toContain('identity=renewed');
+  expect(mocks.realpath).not.toHaveBeenCalled();
 });

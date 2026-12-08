@@ -1,3 +1,8 @@
+import {
+  canAccessClassroom,
+  classroomPrincipal,
+  hasClassroomAccessPolicy,
+} from '@/lib/server/classroom-access';
 import 'server-only';
 import type { PBLProjectPackage, PBLV3Reference } from '@openmaic/dsl';
 import { isPBLV3Reference } from '@openmaic/dsl';
@@ -128,11 +133,20 @@ async function resolveAuthorizedProject(
   if (!isPBLV3Reference(ref) || ref.packageId) throw unavailable();
   // Reads of public courses elsewhere are intentionally broader than project execution.
   const store = persistence ?? (await provider());
-  const owned = await store.pool.query(
-    'SELECT 1 FROM stage_meta WHERE stage_id=$1 AND owner_id=$2 AND deleted_at IS NULL',
-    [stageId, ownerId],
+  const restricted = hasClassroomAccessPolicy();
+  const owned = await store.pool.query<{ owner_id?: string }>(
+    restricted
+      ? 'SELECT owner_id FROM stage_meta WHERE stage_id=$1 AND deleted_at IS NULL'
+      : 'SELECT 1 FROM stage_meta WHERE stage_id=$1 AND owner_id=$2 AND deleted_at IS NULL',
+    restricted ? [stageId] : [stageId, ownerId],
   );
   if (!owned.rows.length) throw unavailable();
+  if (
+    restricted &&
+    !(await canAccessClassroom(stageId, 'runtime', await classroomPrincipal(ownerId)))
+  )
+    throw unavailable();
+  const contentOwner = restricted ? owned.rows[0].owner_id! : ownerId;
   if (!ref.assetId) return installedProject(ref);
   const valid = await store.pool.query(
     `SELECT 1 FROM pbl_project_installations p JOIN asset_entries e ON e.id=p.asset_id
@@ -154,12 +168,12 @@ async function resolveAuthorizedProject(
       ref.checksum,
       ref.id,
       ref.version,
-      assetPrincipalForOwner(ownerId).key,
+      assetPrincipalForOwner(contentOwner).key,
       access.studyId ?? access.sceneId ?? null,
     ],
   );
   if (!valid.rows.length) throw unavailable();
-  const asset = await store.assetStore.resolve(assetPrincipalForOwner(ownerId), ref.assetId);
+  const asset = await store.assetStore.resolve(assetPrincipalForOwner(contentOwner), ref.assetId);
   if (!asset || asset.mime !== MIME || asset.revision !== 1) throw unavailable();
   const { bundle, project } = validateProjectPackage(
     JSON.parse(new TextDecoder().decode(asset.bytes)),

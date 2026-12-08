@@ -997,3 +997,21 @@ configureGenerationRunHooks({
 session (`lib/server/material-extraction/runner.ts`) does not pass
 `wrapExecution` or `classifyFailure` yet; only the extraction of uploaded
 owner materials does.
+
+## Restricted classroom access (draft PoC)
+
+A deployment may register `configureClassroomAccessPolicy` from
+`@/lib/server/classroom-access` during server boot, alongside its owner
+authentication methods. The optional policy receives a server-resolved
+`OwnerPrincipal`, a classroom ID, and the `document`, `media`, or `runtime`
+surface. No policy preserves existing behavior; no membership tables or
+institutional authentication are introduced.
+
+This is an admission boundary, not an editing grant or a complete publication
+system. Existing owner checks and learner runtime isolation remain. Deployments
+must supply their own membership source and explicit owner/public-course rules.
+Configured policies also refuse stateless quiz grading and legacy PBL v2 calls
+that have no authoritative classroom binding. Review the
+[contract, example, entry-point matrix, and revocation limitations](https://github.com/THU-MAIC/OpenMAIC/blob/main/lib/server/classroom-access/README.md)
+before enabling it. Sharing/versioning and learning observations remain
+coordinated separately through Discussions #2407 and #1919 / issue #1920.

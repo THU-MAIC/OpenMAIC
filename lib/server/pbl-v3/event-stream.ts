@@ -1,3 +1,4 @@
+import { ClassroomAccessDeniedError } from '@/lib/server/classroom-access';
 import 'server-only';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
@@ -154,7 +155,10 @@ export async function learningEventResponse(
         }
       } catch (error) {
         if (closed) return;
-        if (error instanceof SandboxError && error.status === 404) {
+        if (
+          error instanceof ClassroomAccessDeniedError ||
+          (error instanceof SandboxError && error.status === 404)
+        ) {
           write(sseFrame('unavailable', {}));
           stop.abort();
           return;

@@ -1,3 +1,4 @@
+import { hasClassroomAccessPolicy } from '@/lib/server/classroom-access';
 /**
  * Quiz Grading API
  *
@@ -27,6 +28,17 @@ interface GradeResponse {
 }
 
 export async function POST(req: NextRequest) {
+  if (hasClassroomAccessPolicy())
+    return Response.json(
+      {
+        error: {
+          code: 'CLASSROOM_CONTEXT_REQUIRED',
+          message:
+            'Stateless quiz grading requires a server-bound classroom context in restricted deployments.',
+        },
+      },
+      { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
+    );
   let questionSnippet: string | undefined;
   let resolvedPoints: number | undefined;
   try {

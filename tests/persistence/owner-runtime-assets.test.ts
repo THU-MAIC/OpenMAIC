@@ -125,6 +125,7 @@ describe('runtime and assets are keyed by the resolved owner', () => {
   let pool: PGlitePool;
 
   beforeEach(async () => {
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('openmaic.classroom-access')];
     vi.resetModules();
     vi.unstubAllEnvs();
     vi.stubEnv('DATABASE_URL', `postgres://owner-runtime-${randomUUID()}`);
@@ -182,6 +183,64 @@ describe('runtime and assets are keyed by the resolved owner', () => {
     expect(response.status).toBe(201);
     return ((await response.json()) as { id: string }).id;
   }
+
+  it('enforces one live membership decision on documents, media and learner runtime without granting edits', async () => {
+    const { configureClassroomAccessPolicy } = await import('@/lib/server/classroom-access');
+    let member = true;
+    configureClassroomAccessPolicy({
+      name: 'test-membership',
+      authorize: ({ principal }) =>
+        principal.ownerId === ALICE || (principal.ownerId === BOB && member),
+    });
+    const assetId = await allocate('alice', [1, 2, 3]);
+    await saveCourse('alice', 'restricted', [assetId]);
+    expect((await call('bob', '/documents/restricted')).status).toBe(200);
+    expect((await call('bob', '/documents/restricted/scenes/scene-0')).status).toBe(200);
+    expect((await call('bob', `/assets/${assetId}/content`)).status).toBe(200);
+    expect(
+      (
+        await call('bob', '/documents/restricted', {
+          method: 'PUT',
+          json: courseDocument('restricted'),
+        })
+      ).status,
+    ).toBe(403);
+    const created = await call('bob', '/runtime/sessions', {
+      method: 'POST',
+      json: sessionInit('member-session', 'restricted', BOB),
+    });
+    expect(created.status).toBe(201);
+    expect((await call('alice', '/runtime/sessions/member-session')).status).toBe(404);
+    expect((await call('bob', '/runtime/sessions/member-session')).status).toBe(200);
+    expect(
+      (
+        await call('bob', '/runtime/sessions/member-session/records', {
+          method: 'POST',
+          json: recordInit('before-revocation', 'member-session'),
+        })
+      ).status,
+    ).toBe(201);
+    member = false;
+    expect((await call('bob', '/documents/restricted')).status).toBe(404);
+    expect((await call('bob', `/assets/${assetId}/content`)).status).toBe(404);
+    expect((await call('bob', '/runtime/sessions/member-session')).status).toBe(404);
+    expect(
+      (
+        await call('bob', '/runtime/sessions/member-session/records', {
+          method: 'POST',
+          json: recordInit('after-revocation', 'member-session'),
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call('bob', '/runtime/sessions', {
+          method: 'POST',
+          json: sessionInit('revoked-session', 'restricted', BOB),
+        })
+      ).status,
+    ).toBe(404);
+  });
 
   describe('runtime learner key', () => {
     it('tells the browser its learner key: the owner id, never a client-chosen value', async () => {

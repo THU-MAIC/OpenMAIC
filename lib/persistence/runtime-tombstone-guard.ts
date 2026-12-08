@@ -1,3 +1,5 @@
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { withClassroomRuntimePolicy } from '@/lib/server/classroom-access/runtime-store';
 /**
  * Runtime data of a deleted course is gone from the product's point of view.
  *
@@ -50,9 +52,11 @@ export async function isStageTombstoned(
 export function guardedServerRuntimeStore(
   inner: RuntimeStore,
   queryable: Parameters<typeof readStageMeta>[0],
+  principal?: OwnerPrincipal,
 ): RuntimeStore {
-  return createTombstoneGuardedRuntimeStore(inner, (stageId) =>
-    isStageTombstoned(queryable, stageId),
+  return withClassroomRuntimePolicy(
+    createTombstoneGuardedRuntimeStore(inner, (stageId) => isStageTombstoned(queryable, stageId)),
+    principal,
   );
 }
 

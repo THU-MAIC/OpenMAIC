@@ -46,16 +46,13 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const owner = await authenticateRequestOwner(req);
   if (!owner.ok) return owner.response;
-  const {
-    principal: { ownerId },
-    responseHeaders,
-  } = owner;
+  const { principal, responseHeaders } = owner;
   const { id: stageId } = await params;
 
   // Existence-gated, exactly like the manifest route: the owner-bound store
   // reads a foreign or missing stage as absent, and the 404 carries the
   // owner cookie the same way every response of this family does.
-  const store = await getOwnerScopedDocumentStore(ownerId);
+  const store = await getOwnerScopedDocumentStore(principal);
   const initial = await store.readFreshnessManifest(stageId);
   if (!initial) return ownerNotFound(responseHeaders);
 

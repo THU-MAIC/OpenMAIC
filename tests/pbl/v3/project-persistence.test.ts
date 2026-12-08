@@ -469,3 +469,72 @@ describe('persisted project templates and classroom lifecycle', () => {
     }
   }, 30_000);
 });
+
+it('admits a restricted learner to a pinned project without transferring content ownership', async () => {
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for('openmaic.classroom-access')];
+  vi.resetModules();
+  const policy = await import('@/lib/server/classroom-access');
+  let member = true;
+  policy.configureClassroomAccessPolicy({
+    name: 'roster',
+    authorize: ({ principal }) =>
+      principal.ownerId === 'teacher' || (principal.ownerId === 'learner' && member),
+  });
+  const db = new PGlite();
+  await db.waitReady;
+  vi.stubEnv('DATABASE_URL', 'postgres://restricted-pbl-fixture');
+  vi.stubEnv('ASSET_S3_BUCKET', '');
+  try {
+    const { getServerPersistenceProvider: provider } =
+      await import('@/lib/persistence/server-provider');
+    const persistence = await provider(process.env.DATABASE_URL!, () => new DiskPool(db) as never);
+    await applySchemaMigrations(persistence.pool, PBL_MIGRATIONS);
+    const { getOwnerScopedDocumentStore: documents } =
+      await import('@/lib/server/agent-runtime/owner-scoped-documents');
+    const { installProjectPackage: install, resolveProject: resolve } =
+      await import('@/lib/server/pbl-v3/project-resolver');
+    const { LearningStore: Studies } = await import('@/lib/server/pbl-v3/store');
+    const teacher = {
+      ownerId: 'teacher',
+      kind: 'user' as const,
+      roles: new Set<string>(),
+      assurance: 'verified' as const,
+    };
+    const learner = { ...teacher, ownerId: 'learner' };
+    const bundle = packageBuiltin(
+      installedProject({ id: 'greeting-python-lab', version: '1.1.0' }),
+    );
+    const ref = await install('teacher', bundle);
+    await (await documents(teacher)).createDocument(document('restricted-pbl', ref));
+    const studies = new Studies(persistence.pool);
+    const study = await policy.withClassroomPrincipal(learner, async () => {
+      expect((await resolve('learner', 'restricted-pbl', ref)).ref).toEqual(ref);
+      return studies.create(
+        {
+          ownerId: 'learner',
+          stageId: 'restricted-pbl',
+          sceneId: 'restricted-pbl-scene',
+          projectId: ref.id,
+          version: ref.version,
+          projectRef: ref,
+        },
+        startOrchestration(JSON.parse(bundle.files['project.json']).definition),
+      );
+    });
+    expect(study.owner_id).toBe('learner');
+    await policy.withClassroomPrincipal(learner, async () => {
+      expect((await studies.get(study.id, 'learner')).id).toBe(study.id);
+      expect(
+        (await studies.findForScene('learner', 'restricted-pbl', 'restricted-pbl-scene'))?.id,
+      ).toBe(study.id);
+    });
+    await expect(studies.get(study.id, 'teacher')).rejects.toMatchObject({ status: 404 });
+    member = false;
+    await expect(
+      policy.withClassroomPrincipal(learner, () => studies.get(study.id, 'learner')),
+    ).rejects.toMatchObject({ code: 'CLASSROOM_ACCESS_DENIED' });
+  } finally {
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('openmaic.classroom-access')];
+    await db.close();
+  }
+}, 30_000);

@@ -1,3 +1,4 @@
+import { hasClassroomAccessPolicy } from '@/lib/server/classroom-access';
 /**
  * POST /api/pbl/v2/simulator   (SCENARIO ONLY)
  *
@@ -36,6 +37,17 @@ interface SimulatorRequest {
 }
 
 export async function POST(req: NextRequest) {
+  if (hasClassroomAccessPolicy())
+    return Response.json(
+      {
+        error: {
+          code: 'CLASSROOM_CONTEXT_REQUIRED',
+          message:
+            'Legacy PBL requires a server-bound classroom context in restricted deployments.',
+        },
+      },
+      { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
+    );
   let body: SimulatorRequest;
   try {
     body = (await req.json()) as SimulatorRequest;
