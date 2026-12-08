@@ -128,7 +128,11 @@ into the planner's definition.
 Set `providerId` and `voiceId` for each binding. Add `modelId` when the voice
 requires a specific model. Roles may share a voice. The workbench uses the
 platform narrator when a binding is absent or incompatible with the active TTS
-service, model, or configured voice catalogue.
+service, model, or configured voice catalogue. In a four-stage study, the
+opening discussion and the recap share the mentor binding. If the package
+omits it, both use the discussion binding. An unavailable selected voice follows
+the usual platform fallback. Planning and coding retain their own bindings.
+Earlier seven-step studies continue to resolve all four roles independently.
 Provider credentials and endpoints belong to the host. After changing the source
 descriptor, rebuild the package so its manifest and scene references point to the
 new checksum. Existing studies keep their pinned project revision.

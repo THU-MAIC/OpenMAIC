@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import {
   reportConversationMessages,
   reportProjectResults,
@@ -587,7 +588,12 @@ export function ProjectReport({
                       className="min-w-0 rounded-xl border p-3 [overflow-wrap:anywhere]"
                     >
                       <summary className="cursor-pointer text-sm">
-                        {m.role === 'learner' ? t('pblV3.learner') : t(`pblV3.roles.${m.role}`)} ·{' '}
+                        {m.role === 'learner'
+                          ? t('pblV3.learner')
+                          : report.journey === 'four-stage'
+                            ? t(`pblV3.personas.${learnerFacingRole(m.role, report.journey)}`)
+                            : t(`pblV3.roles.${m.role}`)}{' '}
+                        ·{' '}
                         {report.milestones.find((x) => x.id === m.milestone)?.title ??
                           report.project.title}
                       </summary>

@@ -19,7 +19,7 @@ reports progress, and nothing a model writes moves the learner to another step.
 
 ## Four stages per milestone
 
-New studies use four durable positions. The compact companion, floating conversation and docked conversation share the same overview, drafts and stage actions. Opening the workbench prepares the environment. The learner starts teaching explicitly after the overview.
+New studies use four durable positions. The learner meets the same mentor in the opening discussion and the recap, with separate planning and coding partners. The host retains four execution roles and their original sessions. The compact companion, floating conversation and docked conversation share the same overview, drafts and stage actions. Opening the workbench prepares the environment. The learner starts teaching explicitly after the overview.
 
 | Stage | Role and opening | Learner control |
 | --- | --- | --- |
@@ -129,6 +129,7 @@ an accepted version or a step transition.
 | Tool | Registered when | What it does |
 | --- | --- | --- |
 | `set_response_language` | Always. | Remembers the learner's conversation language for all roles. Needs a real learner message as the latest input. |
+| `read_opening_discussion` | The four-stage recap mentor. | Looks up attributed opening remarks from this milestone on demand. The [teaching context](TEACHING-CONTEXT.md) describes the scope and read budget. |
 | `inspect_application` | The project declares an application and the study has an environment. | Read-only observation of the application's process, HTTP health and source changes. |
 | `read_file` | An environment exists and the role is `planner` or `coder`, or the stage `reads` `plan` or `code`. | Reads a project file with its hash. The planner can read only `PLAN.md`. |
 | `list_files` | As `read_file`, except for the planner. | Lists the project's source paths. |

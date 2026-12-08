@@ -13,6 +13,7 @@ import { ConversationHistory } from './conversation-history';
 import { ConversationViewport } from './conversation-scroll';
 import { UserBubble } from '@/components/workbench/chat/user-bubble';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
@@ -53,6 +54,7 @@ function AgentTurn({
   onOpenReport,
   completion,
   persona = false,
+  journey,
 }: {
   entry: LearningConversationEntry;
   files?: readonly string[];
@@ -60,9 +62,10 @@ function AgentTurn({
   onOpenReport?: () => void;
   /** Show the role as a named character, with its face, instead of a role label. */
   persona?: boolean;
+  journey?: LearningView['state']['journey'];
 }) {
   const { t } = useI18n();
-  const role = entry.speaker === 'user' ? 'mentor' : entry.speaker;
+  const role = learnerFacingRole(entry.speaker === 'user' ? 'mentor' : entry.speaker, journey);
   const Icon = icons[role];
   // Keep the turn visibly alive between text blocks and after completed tools.
   // Thinking and running tools already carry their own animated status.
@@ -193,6 +196,7 @@ function ConversationEntry({
   onOpenReport,
   completion,
   persona,
+  journey,
 }: {
   entry: LearningConversationEntry;
   milestones?: LearningView['milestones'];
@@ -200,6 +204,7 @@ function ConversationEntry({
   completion?: ReturnType<typeof stageCompletionCopy>;
   onOpenReport?: () => void;
   persona?: boolean;
+  journey?: LearningView['state']['journey'];
 }) {
   const { t } = useI18n();
   const boundary = entry.boundary;
@@ -239,6 +244,7 @@ function ConversationEntry({
       files={files}
       onOpenReport={onOpenReport}
       persona={persona}
+      journey={journey}
       completion={completion}
     />
   );
@@ -330,6 +336,7 @@ export function LearningConversation({
     >
       <ConversationHistory
         id={view.id}
+        journey={view.state.journey}
         onOpenChange={onHistoryOpenChange}
         sources={view.conversationHistory ?? []}
         milestones={view.milestones}
@@ -339,6 +346,7 @@ export function LearningConversation({
               entry={entry}
               milestones={view.milestones}
               files={view.files}
+              journey={view.state.journey}
               persona={persona}
               onOpenReport={
                 onOpenReport
@@ -368,12 +376,14 @@ export function LearningConversation({
           files={view.files}
           completion={entry.currentStage ? completion : undefined}
           onOpenReport={onOpenReport}
+          journey={view.state.journey}
           persona={persona}
         />
       ))}
-      {pendingMessage && <ConversationEntry entry={pendingMessage} />}
+      {pendingMessage && <ConversationEntry entry={pendingMessage} journey={view.state.journey} />}
       {placeholder && (
         <AgentTurn
+          journey={view.state.journey}
           persona={persona}
           entry={{ id: 'queued', speaker: view.role ?? 'mentor', status: 'running', parts: [] }}
         />

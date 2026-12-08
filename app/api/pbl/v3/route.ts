@@ -61,6 +61,7 @@ export async function GET(request: Request) {
       return Response.json({
         hero: projectHeroDetails(project.definition),
         companions: pblWhiteboardEnabled(),
+        journey: existing ? existing.state.journey : 'four-stage',
         started: !!existing,
         studyId: existing?.id ?? null,
         reportAvailable: existing ? canViewProjectReport(existing.state) : false,

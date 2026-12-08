@@ -10,6 +10,7 @@ import {
 import { TextBlock } from '@/components/workbench/chat/text-block';
 import { parseFileReference, type FileReference } from '@/lib/pbl/v3/file-reference';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import {
   learnerTurn,
@@ -165,7 +166,7 @@ export function CompanionLayer({
     view.stage.kind === 'dialogue' && (view.needsOpening || pendingAction === 'begin');
   const testStage = view.stage.kind === 'check' && view.stage.checker === 'tests';
   const opening = pendingAction === 'begin' || (blockedReason === 'opening' && !view.roleRun);
-  const role = view.role ?? 'mentor';
+  const role = learnerFacingRole(view.role ?? 'mentor', view.state.journey);
   const compactStatusId = useId();
   const fourStage = view.state.journey === 'four-stage';
   const decisionLabel =
@@ -276,6 +277,7 @@ export function CompanionLayer({
   const completion = stageCompletionCopy(view, t, exitDisabled ?? disabled);
   return (
     <Narrated
+      journey={view.state.journey}
       resumableNarration={fourStage}
       roleVoices={view.roleVoices}
       conversation={conversation}

@@ -1549,6 +1549,89 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   // Placed after the learner-wide onboarding cases above, which need this learner to have made
   // no progress yet.
   describe('four-stage learner journey', () => {
+    it('recalls an opening remark on demand alongside the submitted choice and tested source', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const recall = 'read_opening_discussion';
+      const habit = 'I usually join strings with a plus sign.';
+      const suggestion = 'You could also try a template.';
+      const opened = await enterStep(study.id, [textResponse(suggestion)]);
+      expect(opened.tools[0]).not.toContain(recall);
+      await chatTurn(study.id, habit, [textResponse('What matters for your greeting?')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      const plan = await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan uses a formatted string.'),
+      ]);
+      expect(plan.tools[0]).not.toContain(recall);
+      expect(JSON.stringify(plan.requests)).not.toContain(habit);
+      await study.send('next', { expectedHash: digest(GREETING_PLAN) });
+      const implementation = await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('The greeting is ready to test.'),
+      ]);
+      expect(implementation.tools[0]).not.toContain(recall);
+      expect(JSON.stringify(implementation.requests)).not.toContain(habit);
+      await study.send('evaluate');
+      await study.send('collect');
+      await study.send('next');
+
+      const recap = await enterStep(study.id, [
+        textResponse('Your formatted greeting passed the tests.'),
+      ]);
+      expect(recap.session.status, recap.session.error).toBe('succeeded');
+      expect(recap.tools[0]).toContain(recall);
+      expect(JSON.stringify(recap.requests)).not.toContain(habit);
+      expect((await learningView(principal, study.id)).actions).toContain('quiz');
+      const failed = await chatTurn(study.id, 'How did my starting idea differ?', [
+        [{ type: 'error', error: new Error('provider unavailable') }],
+      ]);
+      expect(failed.session.status).toBe('failed');
+      await study.send('retry');
+      const answer = await runTurn(failed.sessionId, [
+        toolResponse([{ name: recall, input: { query: 'plus sign' } }]),
+        toolResponse([{ name: 'read_file', input: { path: 'greeting.py' } }]),
+        toolResponse([
+          { name: recall, input: { speaker: 'mentor', query: 'template' } },
+          { name: recall, input: { speaker: 'learner', query: 'template' } },
+          { name: recall, input: { query: 'plus sign' } },
+        ]),
+        textResponse(
+          'You mentioned joining strings. Your saved choice and greeting.py use a formatted string.',
+        ),
+      ]);
+      expect(answer.session.status, answer.session.error).toBe('succeeded');
+      expect(JSON.stringify(answer.requests[1])).toContain(habit);
+      expect(JSON.stringify(answer.requests[1])).not.toContain(suggestion);
+      expect(JSON.stringify(answer.requests[2])).toContain('Hello, {name}!');
+      expect(requestHostState(answer.requests[2]!)).toContain('"chosen":"format"');
+      const lastRequest = JSON.stringify(answer.requests.at(-1));
+      expect(lastRequest).toContain(suggestion);
+      expect(lastRequest).toContain('Opening discussion lookup limit reached');
+      await study.send('quiz', {
+        answers: project.definition.milestones[0]!.quiz.map((q) => q.answer),
+      });
+      const report = await learningReport(principal, study.id);
+      expect(report.journey).toBe('four-stage');
+      expect(report.facts).toMatchObject({
+        learnerTurns: 2,
+        decisions: 1,
+        testRuns: 1,
+        quizAttempts: 1,
+      });
+      expect(reportConversationMessages(report).filter((m) => m.text === habit)).toMatchObject([
+        { role: 'learner', milestone: 'greeting' },
+      ]);
+      expect(reportConversationMessages(report).filter((m) => m.text === suggestion)).toMatchObject(
+        [{ role: 'discussion' }],
+      );
+    });
+
     it('reconnects a missing unfinished opening only on request and preserves the stage decision', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));
@@ -2453,6 +2536,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const analysis = { status: 'ready', findings: [], omitted: false, canRetry: false };
       const cached = {
         ...report,
+        journey: undefined,
         analysis,
         outcomes: report.outcomes!.map(({ recapStatus: _, ...outcome }) => outcome),
       };
@@ -2462,6 +2546,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         [study.id, report.revision, randomUUID(), cached],
       );
       const reopened = await learningReport(principal, study.id);
+      expect(reopened.journey).toBe('four-stage');
       expect(reopened.outcomes).toEqual(report.outcomes);
       expect(reopened.analysis).toEqual(analysis);
       expect(report.facts).toMatchObject({ testRuns: 5, quizAttempts: 2, learnerTurns: 3 });

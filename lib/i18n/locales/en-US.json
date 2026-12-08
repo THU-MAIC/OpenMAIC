@@ -3539,6 +3539,7 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "readOpening": "Review opening discussion",
       "input": "Input",
       "progress": "Progress",
       "output": "Output",
@@ -3810,6 +3811,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "Discussion and reflection",
+        "line": "We’ll talk through the problem and your options first. When your project is ready, we’ll look back at what you chose and how it worked.",
+        "hint": "The three of us will meet you at the workbench."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

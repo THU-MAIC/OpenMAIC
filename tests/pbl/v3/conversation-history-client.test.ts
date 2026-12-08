@@ -46,6 +46,66 @@ import { LearningConversation } from '@/components/scene-renderers/pbl/v3/conver
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.unstubAllGlobals());
 
+it('names an opening lookup and keeps its original quote and source in the expanded card', async () => {
+  const excerpt = {
+    sessionId: 'opening-session',
+    sequence: 17,
+    speaker: 'learner',
+    text: 'I sort by color.',
+  };
+  const view = {
+    id: 'study',
+    state: { journey: 'four-stage', position: { milestoneIndex: 0, stageIndex: 3 } },
+    actions: [],
+    conversation: [
+      {
+        id: 'recap',
+        speaker: 'mentor',
+        parts: [
+          {
+            kind: 'tool',
+            id: 'lookup',
+            name: 'read_opening_discussion',
+            action: 'tool',
+            status: 'succeeded',
+            args: { speaker: 'learner', query: 'color' },
+            result: {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    milestoneId: 'first',
+                    excerpts: [excerpt],
+                    nextAfter: null,
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  } as unknown as LearningView;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(createElement(LearningConversation, { view, actionsDisabled: false, sent: 0 })),
+    );
+    const card = container.querySelector<HTMLElement>('[data-testid="workbench-tool-card"]')!;
+    expect(card.textContent).toContain('pblV3.toolDetails.readOpening');
+    expect(card.textContent).toContain('color');
+    expect(card.textContent).not.toMatch(/read_opening_discussion|opening-session|I sort by color/);
+    await act(async () => card.querySelector('button')!.click());
+    expect(card.textContent).toContain('I sort by color.');
+    expect(card.textContent).toContain('opening-session');
+    expect(card.textContent).toContain('17');
+    expect(card.textContent).toContain('learner');
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it('resolves saved plan labels by milestone in both the live transcript and its history', async () => {
   const entry = (
     milestoneId: string,
@@ -283,3 +343,66 @@ it('renders one complete tool and one question after loading the older fragment'
     await act(async () => root.unmount());
   }
 });
+
+it.each([
+  { journey: 'four-stage' as const, display: 'mentor', avatar: '/avatars/teacher.png' },
+  { journey: undefined, display: 'discussion', avatar: '/avatars/curious.png' },
+])(
+  'labels the opening in live and saved turns for journey=$journey',
+  async ({ journey, display, avatar }) => {
+    const entry = {
+      id: 'opening',
+      speaker: 'discussion',
+      parts: [{ kind: 'text', id: 'sentence', text: 'Which option would you like to try?' }],
+    };
+    const view = {
+      id: 'study',
+      role: 'mentor',
+      state: { journey, position: { milestoneIndex: 0, stageIndex: 3 } },
+      explainBoard: {},
+      actions: [],
+      conversation: [entry],
+      conversationHistory: [
+        { sessionId: 'opening-session', role: 'discussion', through: 8, milestoneId: 'first' },
+        { sessionId: 'project-session', role: 'mentor', through: 30 },
+      ],
+      milestones: [{ id: 'first', title: 'First milestone', stages: [] }],
+    } as unknown as LearningView;
+    const fetchPage = vi.fn(async () =>
+      Response.json({ through: 8, nextBefore: null, conversation: [entry] }),
+    );
+    vi.stubGlobal('fetch', fetchPage);
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(createElement(LearningConversation, { view, actionsDisabled: false, sent: 0 })),
+      );
+      await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+      expect(fetchPage).toHaveBeenCalledWith(
+        expect.stringContaining('sessionId=opening-session&through=8'),
+        expect.anything(),
+      );
+      const labels = Array.from(
+        container.querySelectorAll('button[aria-pressed]'),
+        (button) => button.textContent,
+      );
+      expect(labels).toEqual(
+        journey
+          ? [
+              'pblV3.roles.mentor · pblV3.journey.steps.learnAndDecide',
+              'pblV3.roles.mentor · pblV3.journey.steps.recapAndQuiz',
+            ]
+          : ['pblV3.roles.discussion', 'pblV3.roles.mentor'],
+      );
+      const personas = container.querySelectorAll('[data-testid=pbl-agent-persona]');
+      expect(personas).toHaveLength(2);
+      for (const persona of personas) {
+        expect(persona.textContent).toContain(`pblV3.personas.${display}`);
+        expect(persona.querySelector('img')?.getAttribute('src')).toBe(avatar);
+      }
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);

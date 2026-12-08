@@ -3539,6 +3539,7 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "readOpening": "最初の話し合いを振り返る",
       "input": "Input",
       "progress": "Progress",
       "output": "Output",
@@ -3810,6 +3811,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "相談と振り返り",
+        "line": "まずは課題と進め方を一緒に考えましょう。作品ができたら、どんな選択をして、どんな結果になったかを振り返りましょう。",
+        "hint": "私たち3人がワークスペースで待っています。"
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

@@ -471,7 +471,11 @@ describe('PBL tutor voices', () => {
     },
   );
 
-  it('keeps each project voice with its speaker during prefetch, including shared voices', async () => {
+  it.each([
+    { journey: 'four-stage' as const, opening: 'nova' },
+    { journey: undefined, opening: 'onyx' },
+  ])('routes project voices during prefetch (journey=$journey)', async ({ journey, opening }) => {
+    resumableNarration = journey === 'four-stage';
     agents = pblNarrators(
       {
         mentor: { providerId: 'openai-tts', voiceId: 'nova' },
@@ -480,18 +484,41 @@ describe('PBL tutor voices', () => {
         coder: { providerId: 'openai-tts', modelId: 'tts-1', voiceId: 'echo' },
       },
       target,
+      journey,
     );
     act(() => root.render(createElement(Probe)));
-    await seal('intro', 'mentor');
-    await seal('question', 'discussion');
+    await seal('intro', 'discussion');
     await seal('plan', 'planner');
     await seal('code', 'coder');
-    for (const [i, voice] of ['nova', 'onyx', 'onyx', 'echo'].entries()) {
+    await seal('recap', 'mentor');
+    for (const [i, voice] of [opening, 'onyx', 'echo', 'nova'].entries()) {
       expect(requests[i].body.ttsVoice).toBe(voice);
       await respond(i);
       await act(() => FakeAudio.instances[0].end());
     }
     expect(requests).toHaveLength(4);
+  });
+
+  const mentor = { providerId: 'openai-tts', voiceId: 'nova' };
+  const discussion = { providerId: 'openai-tts', voiceId: 'onyx' };
+  it.each([
+    { name: 'only mentor is configured', voices: { mentor }, expected: 'nova' },
+    { name: 'only discussion is configured', voices: { discussion }, expected: 'onyx' },
+    { name: 'neither is configured', voices: {}, expected: 'alloy' },
+    {
+      name: 'the preferred binding targets another model',
+      voices: { mentor: { ...mentor, modelId: 'tts-1-hd' }, discussion },
+      expected: 'alloy',
+    },
+  ])('uses one four-stage mentor voice when $name', async ({ voices, expected }) => {
+    resumableNarration = true;
+    agents = pblNarrators(voices, target, 'four-stage');
+    act(() => root.render(createElement(Probe)));
+    await seal('opening', 'discussion');
+    await respond(0);
+    await seal('recap', 'mentor');
+    await act(async () => FakeAudio.instances[0].end());
+    expect(requests.map((r) => r.body.ttsVoice)).toEqual([expected, expected]);
   });
 
   it.each([
