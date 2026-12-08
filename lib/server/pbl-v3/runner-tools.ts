@@ -1135,18 +1135,26 @@ export async function teachingRunnerConfig(input: {
   };
 }
 
-/** A board action made alongside public text just returned to the same reply. */
+/** A successful board receipt in the latest tool batch belongs to the reply that issued it. */
 function spokeAlongsideBoardCall(messages: readonly Message[]) {
-  const receipt = messages.at(-1);
-  if (receipt?.role !== 'toolResult' || receipt.isError || !receipt.toolName.startsWith('wb_'))
+  const sourceIndex = messages.findLastIndex((message) => message.role !== 'toolResult');
+  const source = messages[sourceIndex];
+  if (source?.role !== 'assistant' || source.stopReason !== 'toolUse' || !hasReplyText(source))
     return false;
-  const source = messages.findLast((message) => message.role !== 'toolResult');
-  return (
-    source?.role === 'assistant' &&
-    source.stopReason === 'toolUse' &&
-    hasReplyText(source) &&
-    source.content.some((part) => part.type === 'toolCall' && part.id === receipt.toolCallId)
-  );
+  return messages
+    .slice(sourceIndex + 1)
+    .some(
+      (receipt) =>
+        receipt.role === 'toolResult' &&
+        !receipt.isError &&
+        receipt.toolName.startsWith('wb_') &&
+        source.content.some(
+          (part) =>
+            part.type === 'toolCall' &&
+            part.id === receipt.toolCallId &&
+            part.name === receipt.toolName,
+        ),
+    );
 }
 
 /**

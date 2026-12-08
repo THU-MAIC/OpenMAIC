@@ -403,9 +403,24 @@ describe('the request a teaching turn sends', () => {
     expect(followup.messages).toEqual(delivered);
     expect(requestStateTail(followup)).not.toContain(heading);
 
+    const read = call('read_file', 'read');
+    const readReceipt = result('read_file', false, 'read');
+    const mixed = assistant([...clear.content, ...read.content], 'toolUse');
+    expect(requestStateTail(await send([input, mixed, receipt, readReceipt]))).toContain(delivery);
+    const reversed = assistant(
+      [...call('read_file', 'read', heading).content, ...call('wb_clear', 'clear').content],
+      'toolUse',
+    );
+    expect(requestStateTail(await send([input, reversed, readReceipt, receipt]))).toContain(
+      delivery,
+    );
+
     for (const messages of [
       [input, call('wb_clear', 'clear'), receipt],
       [input, clear, result('wb_clear', true, 'clear')],
+      [input, mixed, result('wb_clear', true, 'clear'), readReceipt],
+      [input, mixed, result('wb_clear', false, 'read'), readReceipt],
+      [...delivered, read, readReceipt],
       [input, call('read_file', 'read', heading), result('read_file', false, 'read')],
       [...delivered, call('wb_draw_text'), result('wb_draw_text')],
       [...delivered, assistant([])],
