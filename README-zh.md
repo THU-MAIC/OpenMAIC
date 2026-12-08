@@ -3,11 +3,17 @@
 </p> -->
 
 <p align="center">
-  <img src="assets/banner.png" alt="OpenMAIC Banner" width="680"/>
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="assets/tagi-season-banner-zh.png" alt="TAGI 学习季：迈向通用的人工智能，清华大学刘知远教授公开课，12 月 1–31 日" width="680"/></a>
 </p>
 
 <p align="center">
   一键生成沉浸式多智能体互动课堂。
+</p>
+
+<p align="center">
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="https://img.shields.io/badge/%F0%9F%8E%93%20TAGI%20%E5%AD%A6%E4%B9%A0%E5%AD%A3-12%20%E6%9C%88%201%E2%80%9331%20%E6%97%A5-1a4ce0?style=for-the-badge&labelColor=0b1a4a" alt="TAGI 学习季"/></a>
+  <br/>
+  <sub>清华大学刘知远教授《迈向通用的人工智能》12 节免费公开课，在 OpenMAIC 互动课堂学习。<a href="https://open.maic.chat/tagi?ref=github">进入课程 →</a></sub>
 </p>
 
 <p align="center">
