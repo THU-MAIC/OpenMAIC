@@ -3679,6 +3679,11 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "thoughtActivity": {
+      "started": "Started thinking at {{time}}",
+      "next": "Next activity: {{activity}}",
+      "reply": "Then the assistant replied."
+    },
     "compactActivity": {
       "openingFailed": "The stage introduction hasn’t started",
       "retryingSpeech": "Retrying narration",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Meet your companion",
+        "body": "Select the avatar to open the conversation. To keep it beside your project, use the dock button at the top right of the window."
+      },
+      "compactAudio": {
+        "title": "Narration audio",
+        "body": "Hover over the avatar to adjust the volume and playback speed. On a touchscreen, tap the sound settings."
+      },
       "compactCompanion": {
         "title": "Your partner and task",
         "body": "The toolbar beside the avatar shows your partner’s status. Select the avatar to open the conversation, then dock it from the top right. After the opening reply, select the decision shortcut to open Current task. When available, Run tests appears in the toolbar. The next-step action appears below the avatar, beside the question field."

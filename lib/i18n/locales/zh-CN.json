@@ -3679,6 +3679,11 @@
       "planner": "阿策",
       "coder": "码仔"
     },
+    "thoughtActivity": {
+      "started": "{{time}} 开始思考",
+      "next": "随后：{{activity}}",
+      "reply": "随后给出了回复。"
+    },
     "compactActivity": {
       "openingFailed": "本环节开场未启动",
       "retryingSpeech": "正在重试朗读",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "开始吧",
+      "compactIntro": {
+        "title": "认识你的伙伴",
+        "body": "点击头像可以打开对话。想把对话留在作品旁边，点浮窗右上角的停靠按钮。"
+      },
+      "compactAudio": {
+        "title": "讲解声音",
+        "body": "将鼠标移到头像上可调节音量和语速。使用触屏时，轻点声音设置。"
+      },
       "compactCompanion": {
         "title": "伙伴和当前任务",
         "body": "头像旁的工具栏会显示伙伴状态。点头像可打开对话，再点右上角可停靠。开场回复结束后，点「填写决策」会打开「当前任务」抽屉。可以测试时，「运行测试」出现在工具栏里。可以推进时，下一步按钮出现在头像下方的提问栏。"

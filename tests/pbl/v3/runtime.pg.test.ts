@@ -1561,8 +1561,20 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(opening.tools[0]).not.toContain('cue_user');
       expect(await shown()).toMatchObject({ labels: ['Guide me'] });
 
+      // Plain answers and questions asking for the learner's own reasoning stay as conversation.
+      await chatTurn(study.id, 'What does return do?', [
+        textResponse('It sends a value back to the caller.'),
+      ]);
+      expect(await shown()).toBeNull();
+      await chatTurn(study.id, 'Can I explain my idea first?', [
+        textResponse('Yes. Why would that greeting format suit the caller?'),
+      ]);
+      expect(await shown()).toBeNull();
+
+      const stream = vi.spyOn(await import('@/lib/ai/llm'), 'streamLLM');
+      onTestFinished(() => stream.mockRestore());
       const options = ['Trace an example', 'Compare two cases'];
-      const followup = await chatTurn(study.id, 'Guide me', [
+      const followup = await chatTurn(study.id, 'Let me choose how to learn this.', [
         [
           { type: 'text-delta', text: 'Let us look at how a caller uses the return value.' },
           ...toolResponse([{ name: 'cue_user', input: { options } }]),
@@ -1570,6 +1582,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       ]);
       expect(followup.session.status, followup.session.error).toBe('succeeded');
       expect(followup.tools[0]).toContain('cue_user');
+      const request = stream.mock.calls[0]![0];
+      expect(request.toolChoice).toBe('auto');
+      expect(request.tools?.cue_user?.description).toContain(
+        'then call this tool as the final action',
+      );
+      expect(request.tools?.cue_user?.description).toContain(
+        'For a direct question without a learning-path choice, simply answer.',
+      );
+      expect(request.system).not.toContain('No tool reports progress or ends a turn.');
       expect(followup.requests).toHaveLength(1);
       const current = await view();
       expect(conversationSuggestions(current, 'Guide me')).toMatchObject({ labels: options });
@@ -6125,7 +6146,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(stored.result.content[0].text.length).toBeGreaterThan(1000000);
     await agents.softDeleteSession(started.sessionId, principal.ownerId);
   });
-  it('shows long current text and thinking whole while compacting repeated stream snapshots', async () => {
+  it('shows long current text and thinking timing while compacting repeated stream snapshots', async () => {
     const study = await freshStudy();
     const queued = (await study.send('begin')) as { sessionId: string };
     const text = 'Detailed explanation. '.repeat(40_000),
@@ -6169,7 +6190,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       text: text + ' 3',
     });
     expect(view.conversation?.at(-1)?.parts.find((p) => p.kind === 'thinking')).toMatchObject({
-      text: thinking,
+      text: '',
       id: firstThinking!.id,
       startedAt: at + 10,
       endedAt: at + 20,
@@ -6227,9 +6248,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(
       visibleParts.some((part) => part.kind === 'text' && part.text === text + ' completed'),
     ).toBe(true);
-    expect(visibleParts.some((part) => part.kind === 'thinking' && part.text === thinking)).toBe(
-      true,
-    );
+    expect(visibleParts.find((part) => part.kind === 'thinking')).toMatchObject({
+      text: '',
+      id: firstThinking!.id,
+    });
     expect(Buffer.byteLength(JSON.stringify(afterControl.conversation))).toBeLessThan(2_000_000);
     const row = await store.get(study.id, principal.ownerId);
     await pool.query("UPDATE sandbox_environments SET state='destroyed' WHERE id=$1", [
@@ -8055,11 +8077,22 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     );
     expect(events.filter((e) => e.type === 'message_update')).toHaveLength(4);
     const view = await learningView(principal, study.id, { passive: true });
+    const parts = view.conversation!.flatMap((entry) => entry.parts);
+    const prose = parts.filter((p) => p.kind === 'text');
     for (let attempt = 0; attempt < 2; attempt++)
       for (let message = 0; message < 2; message++) {
-        expect(JSON.stringify(view.conversation)).toContain(`Partial ${attempt}:${message}:2`);
-        expect(JSON.stringify(view.conversation)).toContain(`Reasoning ${attempt}:${message}:2`);
+        const finalProse = prose.find((p) => p.text === `Partial ${attempt}:${message}:2`);
+        expect(finalProse?.messageId).toBeTypeOf('number');
+        expect(parts).toContainEqual(
+          expect.objectContaining({
+            kind: 'thinking',
+            text: '',
+            messageId: finalProse?.messageId,
+          }),
+        );
+        expect(JSON.stringify(events)).toContain(`Reasoning ${attempt}:${message}:2`);
       }
+    expect(JSON.stringify(parts)).not.toContain('Reasoning ');
     expect(view.roleRun).toMatchObject({
       status: 'failed',
       canRetry: true,

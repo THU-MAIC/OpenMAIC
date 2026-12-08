@@ -21,9 +21,12 @@ it('includes the avatar question field in the four-stage control spotlight when 
     });
   const spotlight = (started: boolean) =>
     steps(started)
-      .find((step) => step.id === 'compactControls')!
+      .find((step) => step.id === (started ? 'compactControls' : 'compactAudio'))!
       .target!.flat();
 
+  expect(steps(false).map((step) => step.id)).toContain('compactIntro');
+  expect(steps(false).at(-1)?.id).toBe('overviewAfterGuide');
+  expect(steps(true).map((step) => step.id)).toContain('compactCompanion');
   expect(spotlight(false)).toContain('[data-pbl-tour="companion-audio"]');
   expect(spotlight(false)).not.toContain('[data-testid="pbl-avatar-composer"]');
   expect(spotlight(true)).toContain('[data-testid="pbl-avatar-composer"]');
@@ -36,5 +39,8 @@ it('introduces the four-stage panel controls only on the surface that has them',
     ['[data-pbl-tour="conversation"] > header'],
   ]);
   expect(steps.some((step) => step.id === 'compactControls')).toBe(false);
+  const withoutInput = projectTourSteps({ ...pane, fourStage: true, showPaneComposer: false });
+  expect(withoutInput.map((step) => step.id)).toContain('conversationPane');
+  expect(withoutInput.map((step) => step.id)).not.toContain('reply');
   expect(projectTourSteps(pane).map((step) => step.id)).toContain('conversationPane');
 });

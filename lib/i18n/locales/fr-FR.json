@@ -3679,6 +3679,11 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "thoughtActivity": {
+      "started": "Début de la réflexion à {{time}}",
+      "next": "Activité suivante : {{activity}}",
+      "reply": "L’assistant a ensuite répondu."
+    },
     "compactActivity": {
       "openingFailed": "L’introduction n’a pas démarré",
       "retryingSpeech": "Nouvel essai de lecture",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Votre partenaire",
+        "body": "Sélectionnez l’avatar pour ouvrir la conversation. Pour la garder à côté du projet, utilisez le bouton d’ancrage en haut à droite de la fenêtre."
+      },
+      "compactAudio": {
+        "title": "Voix de la narration",
+        "body": "Survolez l’avatar pour régler le volume et la vitesse de lecture. Sur écran tactile, touchez les réglages audio."
+      },
       "compactCompanion": {
         "title": "Votre partenaire et votre tâche",
         "body": "Ouvrez la conversation avec l’avatar et ancrez-la en haut à droite. Son état apparaît à côté de lui. Les décisions apparaissent après l’introduction, puis l’étape suivante quand elle est disponible."

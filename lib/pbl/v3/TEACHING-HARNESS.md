@@ -140,7 +140,7 @@ an accepted version or a step transition.
 | Whiteboard drawing tools (`wb_draw_*`, `wb_edit_code`, `wb_delete`, `wb_clear`, `wb_read`) | The whiteboard is enabled. | Draw on the board of the current step (`studyWhiteboard` in `whiteboard.ts`). |
 | `point_at_code` | The whiteboard is enabled and the role has `read_file`. | Opens a file at a line range under a spotlight or laser while the role speaks. |
 | `point_at_preview` | The whiteboard is enabled and a project application and environment are available. Four-stage discussion can point by label. Source readers other than the planner can point by selector. | Highlights a unique visible control or heading matching the discussion tutor’s label, or an element whose selector came from a file read this turn. The preview returns geometry only. |
-| `cue_user` | Four-stage: learner-initiated follow-up with chat available. Seven-stage: whiteboard enabled and chat available. | Offers two to four optional chat replies. In the four-stage journey these are learning paths (e.g. asking to trace an example). Ends the turn. |
+| `cue_user` | Four-stage: learner-initiated follow-up with chat available. Seven-stage: whiteboard enabled and chat available. | Offers two to four optional chat replies. When a four-stage learner asks to choose a learning path or the tutor offers that choice, the tutor explains it and calls the tool to present the options. Direct answers and formal task controls remain separate. Ends the turn. |
 
 "The whiteboard is enabled" means `OPENMAIC_PBL_V3_WHITEBOARD` is on
 (`pblWhiteboardEnabled` in `whiteboard-config.ts`); all four roles teach at it. The

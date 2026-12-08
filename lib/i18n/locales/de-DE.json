@@ -3679,6 +3679,11 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "thoughtActivity": {
+      "started": "Nachdenken um {{time}} begonnen",
+      "next": "Nächste Aktivität: {{activity}}",
+      "reply": "Anschließend hat der Assistent geantwortet."
+    },
     "compactActivity": {
       "openingFailed": "Einführung noch nicht gestartet",
       "retryingSpeech": "Vorlesen wird erneut versucht",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Dein Lernpartner",
+        "body": "Wähle den Avatar, um das Gespräch zu öffnen. Mit der Schaltfläche oben rechts im Fenster kannst du es neben deinem Projekt andocken."
+      },
+      "compactAudio": {
+        "title": "Sprachausgabe",
+        "body": "Bewege den Zeiger über den Avatar, um Lautstärke und Wiedergabetempo anzupassen. Tippe auf einem Touchscreen auf die Toneinstellungen."
+      },
       "compactCompanion": {
         "title": "Lernpartner und Aufgabe",
         "body": "Öffne den Chat über den Avatar und docke ihn oben rechts an. Neben dem Avatar siehst du den Status. Nach der Einführung erscheinen die Entscheidungen, später der nächste verfügbare Schritt."

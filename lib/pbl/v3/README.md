@@ -93,8 +93,8 @@ transport failures. The existing SSE queue and per-owner stream limits remain in
 Server observation collects provider commands that lack completion callbacks; a slower
 idle reconciliation repairs lost notifications and checks environment health. Neither
 subscription nor passive observation renews a sandbox or records learner activity. The host's ThinkingBlock and WaitingBar
-and the OpenPBL-derived PBL tool cards render a one-line thinking
-preview, expandable full thinking text, pre-content waiting, ordered calls and elapsed
+and the OpenPBL-derived PBL tool cards render localized thinking activity from
+observed timestamps and subsequent actions, pre-content waiting, ordered calls and elapsed
 times inside role turns. Tool groups start open and remain under manual fold control;
 each tool card starts folded. Text snapshots replace earlier snapshots; completed thoughts stop timing
 when prose or a tool takes over. Terminal and interrupted turns settle on replay.
@@ -102,7 +102,7 @@ Tool cards show the full emitted input, output, progress and display payloads, i
 failed results, as plain text. Payloads are not interpreted
 as HTML or Markdown or filtered by tool name. Raw replay reads retain at most
 512 KiB of historical/tool payloads per role, plus bounded status metadata.
-Current assistant prose and thinking remain complete regardless of reply length;
+Current assistant prose and thinking timings remain available regardless of reply length;
 redundant intermediate text snapshots are compacted when reading. Projected parts
 share a 512 KiB per-role budget and a 2 MiB aggregate budget, with bounded
 turn envelopes and omission summaries outside those payload budgets. Recent payloads are kept whole. Oversized
@@ -524,8 +524,9 @@ JSON, rubric files and declared answer keys are not staged as execution resource
 Course authors must put expected results in the host-owned case descriptor, never in
 sandbox support scripts. This removes answer disclosure through process arguments and
 staged descriptors; the cooperative shell remains unsuitable as a hostile-code exam
-boundary. PBL thinking bars retain the full emitted text in both streaming and replay; their
-compact preview expands in place, matching OpenPBL. Replay presentation follows
+boundary. Learner views expose thinking timestamps and streaming status. The compact
+preview and expanded card use the same localized event record for live and replayed turns.
+Replay presentation follows
 the aggregate bounds above without clipping the retained payloads.
 
 An assessment may declare `decisionInputs: ["choice-id"]` to consume selected option IDs

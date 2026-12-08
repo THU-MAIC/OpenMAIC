@@ -384,6 +384,41 @@ const live = (facts: Record<string, unknown>) =>
   JSON.stringify({ stageKey: 'greeting:2', ...facts });
 
 describe('the request a teaching turn sends', () => {
+  it('marks prose delivered alongside a successful board call only on its next model request', async () => {
+    const heading = 'First step: put two tickets on the table.';
+    const input = user('Teach me from the beginning.');
+    const clear = call('wb_clear', 'clear', heading);
+    const receipt = result('wb_clear', false, 'clear');
+    const delivered = [input, clear, receipt];
+    const withBoard = live({ pblWhiteboardTail: '{"elements":[]}' });
+    const delivery = 'partway through the same learner-visible reply';
+    const stream = vi.fn<StreamFn>();
+    const send = async (messages: Message[], state = withBoard, history = window()) => {
+      await withTeachingRequest(stream, history, () => state)(model, { messages });
+      return stream.mock.calls.at(-1)![1];
+    };
+
+    const followup = await send(delivered);
+    expect(requestStateTail(followup)).toContain(delivery);
+    expect(followup.messages).toEqual(delivered);
+    expect(requestStateTail(followup)).not.toContain(heading);
+
+    for (const messages of [
+      [input, call('wb_clear', 'clear'), receipt],
+      [input, clear, result('wb_clear', true, 'clear')],
+      [input, call('read_file', 'read', heading), result('read_file', false, 'read')],
+      [...delivered, call('wb_draw_text'), result('wb_draw_text')],
+      [...delivered, assistant([])],
+      [...delivered, user('Please explain that again.')],
+    ])
+      expect(requestStateTail(await send(messages))).not.toContain(delivery);
+    expect(requestStateTail(await send(delivered, live({})))).not.toContain(delivery);
+    const recovering = window({ continuationInstruction: 'Resume the interrupted opening.' });
+    const recovered = requestStateTail(await send(delivered, withBoard, recovering));
+    expect(recovered).toContain(recovering.continuationInstruction);
+    expect(recovered).not.toContain(delivery);
+  });
+
   it('narrows the transcript to the step and puts the changing facts in the tail', async () => {
     const earlier = [user('I chose a formatted string.', 0), say('Good, that is recorded.')];
     const input = user('Please write the plan.', 5);

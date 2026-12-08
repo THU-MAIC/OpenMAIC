@@ -373,7 +373,7 @@ export function projectConversation(
                   kind: 'thinking',
                   id: `thinking-${messageId}-${index}`,
                   messageId,
-                  text,
+                  text: '',
                   startedAt: event.ts,
                 }
               : { kind: 'text', id: `text-${messageId}-${index}`, messageId, text };
@@ -395,7 +395,7 @@ export function projectConversation(
             part.supplementsReview =
               typeof message[REVIEW_SOURCE_AT] === 'number' ? message[REVIEW_SOURCE_AT] : receiptId;
         }
-        part.text = text;
+        if (part.kind === 'text' && block.type === 'text') part.text = text;
         part.streaming =
           event.type !== 'message_end' && (part.kind !== 'thinking' || part.endedAt === undefined);
       }

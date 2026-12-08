@@ -3679,6 +3679,11 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "thoughtActivity": {
+      "started": "{{time}}에 생각하기 시작함",
+      "next": "다음 활동: {{activity}}",
+      "reply": "이어서 어시스턴트가 답변했습니다."
+    },
     "compactActivity": {
       "openingFailed": "단계 소개가 아직 시작되지 않았습니다",
       "retryingSpeech": "읽기 다시 시도 중",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "파트너 만나기",
+        "body": "아바타를 선택하면 대화가 열립니다. 작품 옆에 대화를 고정하려면 창 오른쪽 위의 고정 버튼을 선택하세요."
+      },
+      "compactAudio": {
+        "title": "설명 음성",
+        "body": "아바타 위에 포인터를 올려 음량과 재생 속도를 조절하세요. 터치 화면에서는 소리 설정을 누르세요."
+      },
       "compactCompanion": {
         "title": "파트너와 현재 과제",
         "body": "아바타를 누르면 대화가 열리고 오른쪽 위에서 고정할 수 있습니다. 옆에는 파트너 상태가 표시됩니다. 첫 답변이 끝나면 결정을 입력할 수 있고, 준비가 되면 다음 단계 버튼이 나타납니다."

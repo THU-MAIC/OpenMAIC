@@ -682,7 +682,7 @@ export async function teachingRunnerConfig(input: {
       tool(
         'cue_user',
         four
-          ? "Only when the learner's own follow-up opens distinct ways to learn, offer short chat requests in the learner’s language, usually two (at most four). For example, ask for a worked example or to trace an example together. Omit options if an ordinary answer is enough. Never supply an answer, prediction, decision, rationale or quiz choice, or stand in for a workbench action such as saving, testing, repairing or advancing. Call it last, after the substantive reply; the turn ends there."
+          ? "Present a choice of how to learn as clickable chat replies. When the learner asks to choose between learning approaches, or you invite them to choose one, answer briefly in ordinary text and then call this tool as the final action. Use two short, distinct requests in the learner's language (up to four if useful), such as tracing a worked example or comparing two cases. For a direct question without a learning-path choice, simply answer. Leave predictions, decisions, rationales and quiz answers to the learner. Keep workbench actions such as submitting, testing or advancing out of the options."
           : "Offer two to four short, mutually exclusive chat replies in the learner's voice when the question has a few natural answers, such as readiness or clarification. Leave it out for questions that need the learner's own reasoning or an assessment answer. Call it last, after everything you have to say in this turn; the turn ends there." +
               (stage.kind === 'dialogue'
                 ? ' The learner still chooses and submits their own decision in the form; offered replies never record one.'
@@ -1135,6 +1135,20 @@ export async function teachingRunnerConfig(input: {
   };
 }
 
+/** A board action made alongside public text just returned to the same reply. */
+function spokeAlongsideBoardCall(messages: readonly Message[]) {
+  const receipt = messages.at(-1);
+  if (receipt?.role !== 'toolResult' || receipt.isError || !receipt.toolName.startsWith('wb_'))
+    return false;
+  const source = messages.findLast((message) => message.role !== 'toolResult');
+  return (
+    source?.role === 'assistant' &&
+    source.stopReason === 'toolUse' &&
+    hasReplyText(source) &&
+    source.content.some((part) => part.type === 'toolCall' && part.id === receipt.toolCallId)
+  );
+}
+
 /**
  * Every provider request of a teaching run is built here: the durable transcript is narrowed to
  * the current step, and the facts that change between requests ride in the request tail so the
@@ -1173,11 +1187,15 @@ export function withTeachingRequest(
       teachingTurn(context.messages).spoke
     )
       historyWindow.continuationInstruction = undefined;
+    const boardReplyDelivered =
+      !historyWindow.continuationInstruction &&
+      !historyWindow.deliveredReply &&
+      spokeAlongsideBoardCall(context.messages);
     const live = await liveContext();
     const currentContext = (state: string) =>
       withRequestStateTail(
         { ...context, messages },
-        (historyWindow.initialContext ?? '') + teachingLiveSuffix(state),
+        (historyWindow.initialContext ?? '') + teachingLiveSuffix(state, boardReplyDelivered),
       );
     const current = currentContext(live);
     let projected = projectContext

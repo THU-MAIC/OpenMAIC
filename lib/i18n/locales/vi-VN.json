@@ -3679,6 +3679,11 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "thoughtActivity": {
+      "started": "Bắt đầu suy nghĩ lúc {{time}}",
+      "next": "Hoạt động tiếp theo: {{activity}}",
+      "reply": "Sau đó trợ lý đã trả lời."
+    },
     "compactActivity": {
       "openingFailed": "Phần giới thiệu chưa bắt đầu",
       "retryingSpeech": "Đang thử đọc lại",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Làm quen với bạn đồng hành",
+        "body": "Chọn ảnh đại diện để mở cuộc trò chuyện. Để ghim cuộc trò chuyện bên cạnh dự án, hãy chọn nút ghim ở góc trên bên phải cửa sổ."
+      },
+      "compactAudio": {
+        "title": "Âm thanh thuyết minh",
+        "body": "Di chuột lên ảnh đại diện để chỉnh âm lượng và tốc độ phát. Trên màn hình cảm ứng, chạm vào phần cài đặt âm thanh."
+      },
       "compactCompanion": {
         "title": "Trợ lý và nhiệm vụ",
         "body": "Chọn ảnh đại diện để mở hội thoại và ghim ở góc trên bên phải. Trạng thái nằm cạnh ảnh. Bạn có thể điền quyết định sau lời giới thiệu. Nút chuyển bước xuất hiện khi đã đủ điều kiện."

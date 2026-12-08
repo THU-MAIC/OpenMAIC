@@ -39,7 +39,7 @@ function modelActivity(
     !part ||
     part.kind === 'tool' ||
     !part.streaming ||
-    !part.text.trim() ||
+    (part.kind === 'text' && !part.text.trim()) ||
     // A retry keeps its original learner inputId. Its first new assistant message must
     // start after the retry event, just as a normal reply must start after its user input.
     part.messageId === undefined ||

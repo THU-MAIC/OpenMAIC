@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { test } from '../fixtures/pbl-learning-events';
 import { MockApi } from '../fixtures/mock-api';
 import { seedServerDocument, uniqueStageId } from '../fixtures/server-seed';
+import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import { deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
@@ -27,6 +28,7 @@ async function project(
     lagPreparationWorkbench = false,
     beginGate,
     opening = false,
+    fourStage = false,
     openingText = '',
     finishedWork,
     explanationBoard = false,
@@ -44,6 +46,7 @@ async function project(
     lagPreparationWorkbench?: boolean;
     beginGate?: Promise<void>;
     opening?: boolean;
+    fourStage?: boolean;
     openingText?: string;
     finishedWork?: string;
     explanationBoard?: boolean;
@@ -133,6 +136,23 @@ async function project(
       ? { application: { title: 'Guide preview', description: 'A synthetic application.' } }
       : {}),
   } as unknown as LearningView;
+  if (fourStage) {
+    view.state.journey = 'four-stage';
+    view.state.collected.greeting!.openedStages = opening ? [] : [0];
+    view.stage = {
+      kind: 'dialogue',
+      agent: 'discussion',
+      reads: [],
+      collects: 'decisions',
+      studentActions: ['chat'],
+    };
+    view.milestones![0]!.stages = [
+      'learnAndDecide',
+      'planImplementation',
+      'implementAndTest',
+      'recapAndQuiz',
+    ];
+  }
   const workbench = {
     environmentId: view.environmentId!,
     revision: 0,
@@ -196,7 +216,7 @@ async function project(
             gains: ['Read, decide and review'],
             instructorName: 'Project tutor',
             milestoneCount: 1,
-            taskCount: 7,
+            taskCount: fourStage ? 4 : 7,
           },
         },
       });
@@ -3446,6 +3466,34 @@ for (const width of [COMPACT_WORKBENCH_WIDTH]) {
   });
 }
 
+test('four-stage first visit explains the visible controls and hands off to the letter', async ({
+  page,
+  learningEvents,
+}) => {
+  await project(page, learningEvents, {
+    fourStage: true,
+    explanationBoard: true,
+    opening: true,
+    locale: 'zh-CN',
+  });
+  const guide = page.getByTestId('workspace-tour');
+  const next = page.getByTestId('workspace-tour-next');
+  await expect(guide).toHaveAttribute('data-step', 'welcome');
+  for (const id of ['preview', 'compactIntro', 'compactProgress', 'compactAudio']) {
+    await next.click();
+    await expect(guide).toHaveAttribute('data-step', id);
+  }
+  await expect(guide).toContainText(zhCN.pblV3.tour.compactAudio.body);
+  await expect(guide).not.toContainText(zhCN.pblV3.tour.compactControls.body);
+  await expect(page.getByTestId('pbl-avatar-composer')).toHaveCount(0);
+  await next.click();
+  await next.click();
+  await expect(guide).toHaveAttribute('data-step', 'overviewAfterGuide');
+  await expect(page.getByTestId('pbl-opening-envelope')).toBeHidden();
+  await page.getByTestId('workspace-tour-done').click();
+  await expect(page.getByTestId('pbl-opening-envelope')).toBeVisible();
+});
+
 test('four-stage reply suggestions follow the active conversation across layouts', async ({
   page,
   learningEvents,
@@ -3453,24 +3501,10 @@ test('four-stage reply suggestions follow the active conversation across layouts
   await page.setViewportSize({ width: 1440, height: 900 });
   const { view, publish, commands } = await project(page, learningEvents, {
     started: true,
+    fourStage: true,
     explanationBoard: true,
     application: false,
   });
-  view.state.journey = 'four-stage';
-  view.state.collected.greeting!.openedStages = [0];
-  view.stage = {
-    kind: 'dialogue',
-    agent: 'discussion',
-    reads: [],
-    collects: 'decisions',
-    studentActions: ['chat'],
-  };
-  view.milestones![0]!.stages = [
-    'learnAndDecide',
-    'planImplementation',
-    'implementAndTest',
-    'recapAndQuiz',
-  ];
   const options = ['Walk through an example', 'Explain one step at a time', 'Show a comparison'];
   view.suggestionTurn = { kind: 'follow-up', inputId: 88 };
   view.roleRun = { status: 'succeeded', failure: null, canRetry: false };

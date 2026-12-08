@@ -3679,6 +3679,11 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "thoughtActivity": {
+      "started": "La reflexión comenzó a las {{time}}",
+      "next": "Siguiente actividad: {{activity}}",
+      "reply": "Después, el asistente respondió."
+    },
     "compactActivity": {
       "openingFailed": "La introducción aún no empezó",
       "retryingSpeech": "Reintentando la narración",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Conoce a tu compañero",
+        "body": "Selecciona el avatar para abrir la conversación. Para dejarla junto a tu proyecto, usa el botón de acoplar en la esquina superior derecha de la ventana."
+      },
+      "compactAudio": {
+        "title": "Audio de la narración",
+        "body": "Pasa el cursor sobre el avatar para ajustar el volumen y la velocidad. En una pantalla táctil, toca los ajustes de sonido."
+      },
       "compactCompanion": {
         "title": "Tu compañero y tu tarea",
         "body": "Abre el chat con el avatar y fíjalo desde la esquina superior derecha. Su estado aparece junto a él. Las decisiones aparecen después de la introducción y el siguiente paso cuando está disponible."

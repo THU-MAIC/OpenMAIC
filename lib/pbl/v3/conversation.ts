@@ -102,6 +102,7 @@ export interface LearningConversationEntry {
         kind: 'thinking';
         id: string;
         messageId?: number;
+        /** Empty in learner views. Older snapshots may contain provider text; never render it. */
         text: string;
         streaming?: boolean;
         startedAt?: number;

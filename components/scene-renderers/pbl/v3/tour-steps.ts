@@ -22,11 +22,11 @@ export function projectTourSteps({
     },
     paneOpen
       ? {
-          id: fourStage ? 'assistantPane' : 'conversationPane',
+          id: fourStage && showPaneComposer ? 'assistantPane' : 'conversationPane',
           target: [['[data-pbl-tour="conversation"] > header']],
         }
       : {
-          id: fourStage ? 'compactCompanion' : 'companion',
+          id: fourStage ? (waitingToStart ? 'compactIntro' : 'compactCompanion') : 'companion',
           target: fourStage
             ? [[avatar, '[data-pbl-tour="companion-handle"]', ...avatarComposer]]
             : [[avatar, '[data-testid="pbl-companion-speech"]']],
@@ -45,7 +45,7 @@ export function projectTourSteps({
             target: [['[data-testid="pbl-assistant-close"]']],
           }
       : {
-          id: fourStage ? 'compactControls' : 'controls',
+          id: fourStage ? (showPaneComposer ? 'compactControls' : 'compactAudio') : 'controls',
           target: fourStage
             ? [
                 [

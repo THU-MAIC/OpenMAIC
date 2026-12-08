@@ -1016,12 +1016,12 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(thinking).toHaveAttribute('data-streaming', 'true');
   await expect(thinking.getByRole('button')).toHaveAttribute('aria-expanded', 'false');
   await expect(thinking.getByRole('button')).toBeEnabled();
-  await expect(thinking.getByRole('button')).toContainText('Consider the return value.');
+  await expect(thinking.getByRole('button')).toContainText('Started thinking at');
+  await expect(thinking).not.toContainText('Consider the return value');
   await expect(thinking.locator('pre')).toHaveCount(0);
   await thinking.getByRole('button').click();
-  await expect(thinking.locator('pre')).toContainText(
-    'Inspect the input.\nConsider the return value.',
-  );
+  await expect(thinking.locator('pre')).toContainText('Started thinking at');
+  await expect(thinking).not.toContainText('Inspect the input');
   finished.parts = [
     {
       kind: 'thinking',
@@ -1052,7 +1052,8 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   view.activitySequence++;
   await page.getByRole('button', { name: 'Refresh progress', exact: true }).click();
   await expect(thinking.getByRole('button')).toHaveAttribute('aria-expanded', 'true');
-  await expect(thinking.locator('pre')).toContainText('Consider the return value and output.');
+  await expect(thinking.locator('pre')).toContainText('Next activity: Read file');
+  await expect(thinking).not.toContainText('Consider the return value');
   await expect(thinking).not.toHaveAttribute('data-streaming', 'true');
   await thinking.getByRole('button').click();
   const tools = conversation.getByTestId('workbench-tool-group');

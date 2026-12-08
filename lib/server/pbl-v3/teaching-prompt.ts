@@ -376,13 +376,16 @@ export function teachingLiveContext(input: TeachingPromptInput): string {
   });
 }
 
-export function teachingLiveSuffix(live: string): string {
+export function teachingLiveSuffix(live: string, boardReplyDelivered = false): string {
   if (!live) return '';
   const { decisionsChosen, pblWhiteboardTail, ...hostContext } = JSON.parse(live);
   return (
     `\nAuthoritative live teaching state (current facts override earlier state; the static product guide still applies): ${JSON.stringify(hostContext)}` +
     (decisionsChosen === undefined ? '' : quotedDecisionContext(decisionsChosen)) +
-    (pblWhiteboardTail ? '\n' + pblWhiteboardTail : '')
+    (pblWhiteboardTail ? '\n' + pblWhiteboardTail : '') +
+    (pblWhiteboardTail && boardReplyDelivered
+      ? '\nReply delivery: You are partway through the same learner-visible reply. All ordinary assistant text above since the learner last spoke has already been delivered. Continue from its last point; the board result did not begin another answer.'
+      : '')
   );
 }
 

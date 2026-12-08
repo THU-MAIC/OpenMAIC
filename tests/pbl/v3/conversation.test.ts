@@ -398,7 +398,7 @@ describe('student conversation projection', () => {
       });
     },
   );
-  it('keeps the latest reply and thinking complete beyond the history byte budget', () => {
+  it('keeps the latest reply and thinking timing beyond the history byte budget', () => {
     const text = 'Detailed explanation. '.repeat(60_000);
     const thinking = 'Thinking. '.repeat(60_000);
     const output = projectConversation(
@@ -419,7 +419,7 @@ describe('student conversation projection', () => {
     );
     const parts = output.at(-1)!.parts;
     expect(parts.find((p) => p.kind === 'text')).toMatchObject({ text });
-    expect(parts.find((p) => p.kind === 'thinking')).toMatchObject({ text: thinking });
+    expect(parts.find((p) => p.kind === 'thinking')).toMatchObject({ text: '', startedAt: 2 });
     expect(output.at(-1)!.omitted).not.toBe(true);
   });
   it('bounds aggregate tool payloads in one turn while preserving the latest normal payload whole', () => {
@@ -719,7 +719,7 @@ describe('student conversation projection', () => {
     expect(JSON.stringify(output)).toContain('PRIVATE OUTPUT');
     expect(JSON.stringify(output)).toContain('SECRET PROTOCOL');
   });
-  it('preserves full thinking snapshots and duration in live and replay output', () => {
+  it('projects thinking timing without provider notes in both live and replay output', () => {
     const frame = (thinking: string, text = '') => ({
       message: {
         role: 'assistant',
@@ -737,7 +737,7 @@ describe('student conversation projection', () => {
         kind: 'thinking',
         id: 'thinking-2-0',
         messageId: 2,
-        text: 'Consider the input.',
+        text: '',
         startedAt: 3,
         streaming: true,
       },
@@ -752,8 +752,8 @@ describe('student conversation projection', () => {
     expect(replay[0]?.parts[0]).toMatchObject({ endedAt: 7, streaming: false });
     expect(replay[0]?.parts[1]).toMatchObject({ text: 'Explanation', streaming: false });
     expect(projectConversation(history, 'discussion', true)).toEqual(replay);
-    expect(replay[0]?.parts[0]).toMatchObject({ text: 'Consider the input and output.' });
-    expect(JSON.stringify(first)).toContain('Consider the input.');
+    expect(JSON.stringify(replay)).not.toContain('Consider the input');
+    expect(JSON.stringify(first)).not.toContain('Consider the input');
   });
   it('shows one pre-content wait and separates cancellation/retry without animating history', () => {
     const history = [event(1, 'user_message', { text: 'Explain' }), event(2, 'session_start', {})];
@@ -1199,7 +1199,7 @@ it.each([false, true])(
         message: {
           role: 'assistant',
           content: [
-            { type: 'thinking', thinking: 'Private reasoning remains expandable.' },
+            { type: 'thinking', thinking: 'provider-only-note' },
             { type: 'text', text: 'The plan is ready. Do you want to change anything?' },
             call,
           ],
@@ -1251,7 +1251,7 @@ it.each([false, true])(
     expect(parts.filter((part) => part.kind === 'text').map((part) => part.text)).toEqual([
       response,
     ]);
-    expect(parts.some((part) => part.kind === 'thinking')).toBe(true);
+    expect(parts.find((part) => part.kind === 'thinking')).toMatchObject({ text: '' });
     if (sdk)
       expect(
         parts.some((part) => part.kind === 'tool' && part.name === 'request_skill_review'),

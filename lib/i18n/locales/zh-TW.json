@@ -3679,6 +3679,11 @@
       "planner": "Ray",
       "coder": "Cody"
     },
+    "thoughtActivity": {
+      "started": "{{time}} 開始思考",
+      "next": "接著：{{activity}}",
+      "reply": "接著給出了回覆。"
+    },
     "compactActivity": {
       "openingFailed": "本環節開場尚未啟動",
       "retryingSpeech": "正在重試朗讀",
@@ -3743,6 +3748,14 @@
     },
     "tour": {
       "done": "開始吧",
+      "compactIntro": {
+        "title": "認識你的夥伴",
+        "body": "點選頭像可以開啟對話。要把對話留在作品旁邊，請點浮動視窗右上角的停駐按鈕。"
+      },
+      "compactAudio": {
+        "title": "講解聲音",
+        "body": "將游標移到頭像上可調整音量和語速。使用觸控螢幕時，輕點音效設定。"
+      },
       "compactCompanion": {
         "title": "夥伴與目前任務",
         "body": "點頭像開啟對話，右上角可停駐。頭像旁會顯示夥伴狀態。開場回覆結束後，點「填寫決策」可開啟目前任務。可以測試時，可從頭像旁的工具列執行測試。可以進入下一環節時，下一步按鈕會出現在頭像下方的提問列。"
