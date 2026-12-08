@@ -61,6 +61,18 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     endpointPath: '/search',
     icon: '/logos/brave.png',
   },
+  contextdev: {
+    id: 'contextdev',
+    name: 'Context.dev',
+    officialBaseUrls: [
+      'https://api.context.dev',
+      'https://api.context.dev/v1',
+      'https://api.context.dev/v1/web/search',
+    ],
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.context.dev/v1',
+    endpointPath: '/web/search',
+  },
   baidu: {
     id: 'baidu',
     name: 'Baidu',

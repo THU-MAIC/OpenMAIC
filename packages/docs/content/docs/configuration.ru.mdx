@@ -745,7 +745,7 @@ AliDocMind поддерживает PDF, DOCX, PPTX, XLSX, а также PNG, JP
 
 ### Поисковые провайдеры
 
-Настройте Tavily, Exa, Firecrawl, Bocha, Brave, Baidu, SearXNG или MiniMax:
+Настройте Tavily, Exa, Firecrawl, Bocha, Brave, Context.dev, Baidu, SearXNG или MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -756,6 +756,9 @@ EXA_BASE_URL=https://api.exa.ai  # опциональное переопреде
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # опциональное переопределение
+
+CONTEXT_DEV_API_KEY=
+# CONTEXT_DEV_BASE_URL=https://api.context.dev/v1
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # опциональное переопределение
@@ -771,6 +774,8 @@ WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # опциональное
 ```
 
 Brave и SearXNG не требуют API key. У веб-поиска нет переключателя для отдельной генерации: он выполняется, когда слот `webSearch` рабочего пространства разрешается, а его выключение (`webSearch: null` в `openmaic.yml` или переключателем поиска в **Настройки → Настройка моделей курса**) влияет на последующие генерации этого рабочего пространства. Grok использует поиск через инструменты Grok LLM, это не отдельный поисковый провайдер.
+
+Context.dev (`preset: contextdev`) по умолчанию запрашивает Highlights по теме запроса. Успешные непустые фрагменты становятся выдержками источников; иначе используется описание с пометкой Description. Задайте `CONTEXT_DEV_API_KEY`, объявите провайдер `contextdev` и назначьте его `slots.webSearch` в `openmaic.yml` либо введите ключ в настройках сервисов моделей. Запросы расходуют API-кредиты аккаунта Context.dev.
 
 ### server-providers.yml
 

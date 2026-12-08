@@ -819,7 +819,7 @@ AliDocMind document parsing supports PDF, DOCX, PPTX, XLSX, and PNG, JPG/JPEG, B
 
 ### Web search
 
-Configure Tavily, Exa, Firecrawl, Bocha, Brave, Baidu, SearXNG, or MiniMax:
+Configure Tavily, Exa, Firecrawl, Bocha, Brave, Context.dev, Baidu, SearXNG, or MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -830,6 +830,9 @@ EXA_BASE_URL=https://api.exa.ai  # optional override
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # optional override
+
+CONTEXT_DEV_API_KEY=
+# CONTEXT_DEV_BASE_URL=https://api.context.dev/v1
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # optional override
@@ -845,6 +848,8 @@ WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # optional override
 ```
 
 Brave and SearXNG do not require an API key. Web search has no per-generation switch: it runs whenever the workspace's `webSearch` slot resolves, and turning it off (`webSearch: null` in `openmaic.yml`, or with the search switch in **Settings → Course Model Config**) affects later generations of that workspace. Grok web search is provided through the Grok LLM search tool, not a standalone web-search provider.
+
+Context.dev (`preset: contextdev`) requests query-relevant Highlights by default; successful non-empty passages become source excerpts, with a labeled description when Highlights are unavailable. Set `CONTEXT_DEV_API_KEY`, then add a `contextdev` provider and assign it to `slots.webSearch` in `openmaic.yml`, or enter the key in **Settings → Model Services**. Requests use the Context.dev account’s API credits.
 
 ### server-providers.yml
 

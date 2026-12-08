@@ -2,6 +2,7 @@ import { searchWithBaidu } from './baidu';
 import { searchWithBocha } from './bocha';
 import { searchWithBrave } from './brave';
 import { searchWithClaude } from './claude';
+import { searchWithContextDev } from './contextdev';
 import { searchWithDeepSeek } from './deepseek';
 import { searchWithDoubao } from './doubao';
 import { searchWithExa } from './exa';
@@ -67,6 +68,8 @@ export async function searchWeb(params: {
         maxResults,
         ...abortOptions,
       });
+    case 'contextdev':
+      return searchWithContextDev({ query, apiKey, maxResults, baseUrl, ...abortOptions });
     case 'deepseek':
       return searchWithDeepSeek({ query, apiKey, maxResults, baseUrl, ...abortOptions });
     case 'doubao':

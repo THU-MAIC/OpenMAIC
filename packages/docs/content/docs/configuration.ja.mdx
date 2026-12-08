@@ -745,7 +745,7 @@ AliDocMind のドキュメント解析は PDF、DOCX、PPTX、XLSX、PNG、JPG/J
 
 ### Web 検索
 
-Tavily、Exa、Firecrawl、Bocha、Brave、Baidu、SearXNG、MiniMax を設定可能です。
+Tavily、Exa、Firecrawl、Bocha、Brave、Context.dev、Baidu、SearXNG、MiniMax を設定可能です。
 
 ```bash
 TAVILY_API_KEY=
@@ -756,6 +756,9 @@ EXA_BASE_URL=https://api.exa.ai  # 任意の上書き
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # 任意の上書き
+
+CONTEXT_DEV_API_KEY=
+# CONTEXT_DEV_BASE_URL=https://api.context.dev/v1
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # 任意の上書き
@@ -771,6 +774,8 @@ WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # 任意の上書き
 ```
 
 Brave と SearXNG は API key 不要です。Web 検索には生成ごとのスイッチはなく、ワークスペースの `webSearch` スロットが解決される限り実行されます。無効にする（`openmaic.yml` で `webSearch: null`、または **設定 → コースモデル設定** の検索スイッチで無効化）と、そのワークスペースの以降の生成に影響します。Grok の Web 検索は Grok LLM の検索ツール経由で提供され、独立した Web 検索 provider ではありません。
+
+Context.dev（`preset: contextdev`）は既定でクエリに関連する Highlights を要求します。成功した空でない抜粋を使用し、取得できない場合は Description と明示した説明を使用します。`CONTEXT_DEV_API_KEY` を設定し、`openmaic.yml` の `contextdev` プロバイダーを `slots.webSearch` に割り当てるか、モデルサービス設定でキーを入力してください。リクエストは Context.dev アカウントの API クレジットを消費します。
 
 ### server-providers.yml
 

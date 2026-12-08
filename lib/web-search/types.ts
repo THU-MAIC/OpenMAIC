@@ -11,6 +11,7 @@ export type WebSearchProviderId =
   | 'firecrawl'
   | 'bocha'
   | 'brave'
+  | 'contextdev'
   | 'baidu'
   | 'claude'
   | 'deepseek'

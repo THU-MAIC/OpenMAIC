@@ -753,7 +753,7 @@ AliDocMind 的文档解析支持 PDF、DOCX、PPTX、XLSX，以及 PNG、JPG/JPE
 
 ### 联网搜索
 
-配置 Tavily、Exa、Firecrawl、Bocha、Brave、Baidu、SearXNG 或 MiniMax：
+配置 Tavily、Exa、Firecrawl、Bocha、Brave、Context.dev、Baidu、SearXNG 或 MiniMax：
 
 ```bash
 TAVILY_API_KEY=
@@ -764,6 +764,9 @@ EXA_BASE_URL=https://api.exa.ai  # 可选覆盖
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # 可选覆盖
+
+CONTEXT_DEV_API_KEY=
+# CONTEXT_DEV_BASE_URL=https://api.context.dev/v1
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # 可选覆盖
@@ -779,6 +782,8 @@ WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # 可选覆盖
 ```
 
 Brave 和 SearXNG 不需要 API key。联网搜索没有逐次生成的开关：只要工作区的 `webSearch` 槽位能解析就会运行；关闭它（在 `openmaic.yml` 中写 `webSearch: null`，或在 **设置 → 课程模型配置** 中关闭搜索开关）会影响该工作区之后的生成。Grok 的联网搜索通过 Grok LLM 的搜索工具提供，不是独立的联网搜索 provider。
+
+Context.dev（`preset: contextdev`）默认请求与查询相关的 Highlights；成功且非空的片段用作来源摘要，否则使用标注为 Description 的描述。设置 `CONTEXT_DEV_API_KEY`，在 `openmaic.yml` 中声明 `contextdev` 服务商并将其分配给 `slots.webSearch`，或在模型服务设置中输入密钥。请求消耗 Context.dev 账户的 API 额度。
 
 ### server-providers.yml
 

@@ -155,6 +155,7 @@ const WEB_SEARCH_ENV_MAP: Record<string, string> = {
   TAVILY: 'tavily',
   EXA: 'exa',
   FIRECRAWL: 'firecrawl',
+  CONTEXT_DEV: 'contextdev',
   BOCHA: 'bocha',
   BRAVE: 'brave',
   BAIDU: 'baidu',
