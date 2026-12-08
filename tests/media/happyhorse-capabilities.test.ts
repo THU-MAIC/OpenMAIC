@@ -33,11 +33,19 @@ describe('HappyHorse option values', () => {
   it.each([
     [MODEL, 'model'],
     [CUSTOM, 'provider'],
-  ])('fills unset fields of %s with the documented defaults (%s values)', (model, source) => {
+  ])('fills unset fields of %s with the defaults (%s values)', (model, source) => {
+    // An unset resolution stays the 720p this app has always requested, not
+    // HappyHorse's documented 1080P, so deployments' cost does not change unasked.
     expect(validated(model, {})).toMatchObject({
-      options: options({ resolution: '1080p', aspectRatio: '16:9', duration: 5 }),
+      options: options({ resolution: '720p', aspectRatio: '16:9', duration: 5 }),
       source,
     });
+  });
+
+  it('still sends an explicit 1080p', () => {
+    expect(validated(MODEL, { resolution: '1080p' }).options).toEqual(
+      options({ resolution: '1080p', aspectRatio: '16:9', duration: 5 }),
+    );
   });
 
   it.each([

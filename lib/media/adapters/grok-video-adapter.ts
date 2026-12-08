@@ -36,8 +36,11 @@ const DEFAULT_MODEL = 'grok-imagine-video';
 const DEFAULT_BASE_URL = 'https://api.x.ai/v1';
 const POLL_INTERVAL_MS = 10_000; // 10 seconds
 const MAX_POLL_ATTEMPTS = 60; // 10 minutes max
-/** Grok's default length, used when neither the result nor the request names one. */
-const DEFAULT_DURATION = 8;
+/**
+ * The length a request without one was submitted with (the catalog default),
+ * used when neither the result nor the request names one.
+ */
+const DEFAULT_DURATION = 6;
 
 /**
  * The output size, estimated: Grok's result names no width or height. The

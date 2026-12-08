@@ -170,8 +170,10 @@ describe('HappyHorse video adapter', () => {
     ).resolves.toEqual({
       url: 'https://example.com/video.mp4',
       duration: 5,
-      width: 1920,
-      height: 1080,
+      // The default tier, 720P: what earlier versions submitted for a value
+      // other than 1080p.
+      width: 1280,
+      height: 720,
     });
   });
 

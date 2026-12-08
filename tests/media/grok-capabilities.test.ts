@@ -34,11 +34,19 @@ describe('Grok option values', () => {
   it.each([
     [MODEL, 'model'],
     [CUSTOM, 'provider'],
-  ])('fills unset fields of %s with the documented defaults (%s values)', (model, source) => {
+  ])('fills unset fields of %s with the defaults (%s values)', (model, source) => {
+    // An unset duration stays the 6 s this app has always requested, not
+    // Grok's documented 8 s, so deployments' cost does not change unasked.
     expect(validated(model, {})).toMatchObject({
-      options: options({ resolution: '480p', aspectRatio: '16:9', duration: 8 }),
+      options: options({ resolution: '480p', aspectRatio: '16:9', duration: 6 }),
       source,
     });
+  });
+
+  it('still sends an explicit 8 s', () => {
+    expect(validated(MODEL, { duration: 8 }).options).toEqual(
+      options({ resolution: '480p', aspectRatio: '16:9', duration: 8 }),
+    );
   });
 
   it.each([

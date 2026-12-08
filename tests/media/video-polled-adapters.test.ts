@@ -562,8 +562,8 @@ describe('polled video adapter compatibility', () => {
     await expect(promise).resolves.toEqual({
       url: 'https://cdn.example.com/old.mp4',
       duration: 5,
-      width: 1080,
-      height: 1920,
+      width: 720,
+      height: 1280,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe(

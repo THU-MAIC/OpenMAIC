@@ -85,8 +85,11 @@ const RESOLUTIONS: Partial<Record<VideoResolution, { value: string; shortSide: n
   '720p': { value: '720P', shortSide: 720 },
   '1080p': { value: '1080P', shortSide: 1080 },
 };
-/** HappyHorse's default resolution tier. */
-const DEFAULT_SHORT_SIDE = 1080;
+/**
+ * The tier a request without a resolution was submitted at (the catalog
+ * default, and what earlier versions sent), used when nothing else names one.
+ */
+const DEFAULT_SHORT_SIDE = 720;
 
 /** HappyHorse's spelling of a requested resolution; refuses one it does not render. */
 function toHappyHorseResolution(resolution: VideoResolution): string {
@@ -99,8 +102,8 @@ function toHappyHorseResolution(resolution: VideoResolution): string {
  * The output size, estimated: the task names its resolution tier (`SR`) and
  * ratio but no width or height. The tier is taken as the short side. When the
  * task omits them, the request's values are used; a resumed task may carry
- * any stored value, so one this cannot read falls back to HappyHorse's
- * default tier rather than failing.
+ * any stored value, so one this cannot read falls back to the default tier
+ * rather than failing.
  */
 function estimateDimensions(
   usage: HappyHorsePollResponse['usage'],
