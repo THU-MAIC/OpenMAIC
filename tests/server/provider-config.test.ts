@@ -324,6 +324,55 @@ describe('provider-config', () => {
       expect(getServerTTSProviders()['openai-tts']).toEqual({ disabled: true });
     });
 
+    it('a TTS_<P>_ENABLED=false switch and a YAML disable of another provider both apply', async () => {
+      yamlOverride = 'tts:\n  qwen-tts:\n    enabled: false\n';
+      vi.stubEnv('TTS_OPENAI_ENABLED', 'false');
+      const { isServerProviderDisabled } = await import('@/lib/server/provider-config');
+      expect(isServerProviderDisabled('tts', 'qwen-tts')).toBe(true);
+      expect(isServerProviderDisabled('tts', 'openai-tts')).toBe(true);
+    });
+
+    it('a YAML disable of an id with no switch still applies (fails closed)', async () => {
+      yamlOverride = 'tts:\n  not-a-provider:\n    enabled: false\n';
+      const { isServerProviderDisabled, legacyForceOffSettings } =
+        await import('@/lib/server/provider-config');
+      expect(isServerProviderDisabled('tts', 'not-a-provider')).toBe(true);
+      expect(legacyForceOffSettings()).toEqual([
+        {
+          section: 'tts',
+          id: 'not-a-provider',
+          setting: 'tts.not-a-provider.enabled: false',
+        },
+      ]);
+    });
+
+    it('maps each YAML disable to the switch that replaces it', async () => {
+      yamlOverride =
+        'tts:\n  azure-tts: { enabled: false }\n' +
+        'asr:\n  browser-native: { enabled: false }\n' +
+        'image:\n  comfyui-image: { enabled: false }\n' +
+        'web-search:\n  kimi: { enabled: false }\n  minimax: { enabled: false }\n' +
+        'pdf:\n  mineru: { enabled: false }\n';
+      const { legacyForceOffSettings } = await import('@/lib/server/provider-config');
+      expect(
+        legacyForceOffSettings().map(({ setting, replacement }) => [setting, replacement]),
+      ).toEqual([
+        ['tts.azure-tts.enabled: false', 'TTS_AZURE_ENABLED'],
+        ['asr.browser-native.enabled: false', 'ASR_BROWSER_NATIVE_ENABLED'],
+        ['image.comfyui-image.enabled: false', 'IMAGE_COMFYUI_ENABLED'],
+        ['web-search.kimi.enabled: false', 'WEB_SEARCH_KIMI_ENABLED'],
+        ['web-search.minimax.enabled: false', 'WEB_SEARCH_MINIMAX_ENABLED'],
+      ]);
+    });
+
+    it('reports no YAML disables when the file has none', async () => {
+      yamlOverride = 'tts:\n  openai-tts:\n    apiKey: sk-yaml\n';
+      const { legacyForceOffSettings, getServerTTSProviders } =
+        await import('@/lib/server/provider-config');
+      expect(legacyForceOffSettings()).toEqual([]);
+      expect(getServerTTSProviders()).toEqual({});
+    });
+
     it('isServerTTSProviderDisabled reflects the force-disable set', async () => {
       vi.stubEnv('TTS_OPENAI_API_KEY', 'sk-tts');
       vi.stubEnv('TTS_OPENAI_ENABLED', 'false');
