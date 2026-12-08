@@ -1559,6 +1559,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         textResponse('You can decide or explore the concept.'),
       ]);
       expect(opening.tools[0]).not.toContain('cue_user');
+      expect(requestHostState(opening.requests[0]!)).not.toContain(
+        'deliver the options with cue_user',
+      );
       expect(await shown()).toMatchObject({ labels: ['Guide me'] });
 
       // Plain answers and questions asking for the learner's own reasoning stay as conversation.
@@ -1582,6 +1585,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       ]);
       expect(followup.session.status, followup.session.error).toBe('succeeded');
       expect(followup.tools[0]).toContain('cue_user');
+      expect(requestHostState(followup.requests[0]!)).toContain(
+        'deliver the options with cue_user',
+      );
       const request = stream.mock.calls[0]![0];
       expect(request.toolChoice).toBe('auto');
       expect(request.tools?.cue_user?.description).toContain(

@@ -228,7 +228,9 @@ export function teachingProductContext(input: {
               ? 'Deliver the opening first. Once the host records it, the learner can ask you questions or use the action for this stage. Explain both options.'
               : !actions.includes('chat')
                 ? 'The composer is hidden and learner chat is rejected. Introduce the available controls without inviting chat.'
-                : 'The learner can send messages. Answer in ordinary text.',
+                : four && workspace?.tools.includes('cue_user')
+                  ? 'The learner can send messages. When this reply offers a choice of how to learn, including at the learner’s request, introduce it briefly and deliver the options with cue_user. Prose alone has no clickable options. The choices must address the latest learner question. Answer a direct question in text and leave the learner’s own reasoning open.'
+                  : 'The learner can send messages. Answer in ordinary text.',
       // The one control that leaves this step. The host shows it; a reply never does.
       exit: actions
         ? {
