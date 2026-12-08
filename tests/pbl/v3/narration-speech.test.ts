@@ -160,6 +160,64 @@ it('recognizes command introductions in the visible words across inline Markdown
   ).toMatchObject({ markdown: source });
 });
 
+it.each([
+  ['请拼出 `sync_db`。', '请拼出 sync 下划线 db。'],
+  ['逐字读出这个命令：`sync_db`。', '逐字读出这个命令：sync 下划线 db。'],
+  ['请把函数名逐字念出来：**`sync_db`**。', '请把函数名逐字念出来：sync 下划线 db。'],
+  ['`sync_db` 是由哪些字符组成的？', 'sync 下划线 db 是由哪些字符组成的？'],
+  ['`sync_db` 中间的符号是什么？', 'sync 下划线 db 中间的符号是什么？'],
+  ['`sync_db` 要怎麼拼寫？', 'sync 下划线 db 要怎麼拼寫？'],
+])('preserves the separator when the learner needs the spelling: %s', (markdown, expected) => {
+  expect(synthesisText(markdown)).toBe(expected);
+  expect(renderedNarrationText(markdown)).toContain('sync_db');
+});
+
+it.each([
+  ['请看 `load_rows`。然后拼写 `sync_db`。', '请看 load rows。然后拼写 sync 下划线 db。'],
+  [
+    '先拼出 `sync_db` 和 `load_rows`，再调用 `save_row`。',
+    '先拼出 sync 下划线 db 和 load 下划线 rows，再调用 save row。',
+  ],
+  [
+    '比較 `sync_db` 的作用和 `load_rows` 中的底線。',
+    '比較 sync db 的作用和 load 下划线 rows 中的底線。',
+  ],
+  [
+    '请不要逐字拼写 `sync_db`，照常调用 `load_rows`。',
+    '请不要逐字拼写 sync db，照常调用 load rows。',
+  ],
+  [
+    '先讲下划线。\n\n在终端运行 **`sync_db`**，再看函数 `load_rows`。',
+    '先讲下划线。\n\n在终端运行 sync_db，再看函数 load rows。',
+  ],
+  ['Spell out `sync_db`.', 'Spell out sync_db.'],
+  ['函数名是 `load_rows`，它返回行数。', '函数名是 load rows，它返回行数。'],
+  ['名称 `sync_db` 中间写作 `_`。', '名称 sync db 中间写作 下划线。'],
+])('limits spelling intent to its own name or explicit list: %s', (markdown, expected) => {
+  expect(synthesisText(markdown)).toBe(expected);
+});
+
+it('retains each command in an explicit list until prose introduces another use', () => {
+  const source = [
+    '在终端运行 `sync_db` 和 **`run_tests`**，再看函数 `count_rows`。',
+    '同时看看 `load_rows` 和 `save_rows`。输入命令：`check_row`、`run_check`。',
+    '运行结束。**`next_row`** 返回结果。',
+  ].join('\n\n');
+  expect(synthesisText(source)).toBe(
+    '在终端运行 sync_db 和 run_tests，再看函数 count rows。\n\n同时看看 load rows 和 save rows。输入命令：check_row、run_check。\n\n运行结束。next row 返回结果。',
+  );
+});
+
+it('recognizes a direct run instruction without treating ordinary function usage as a command', () => {
+  expect(synthesisText('运行 `sync_db`，再看函数 `count_rows` 的运行结果。')).toBe(
+    '运行 sync_db，再看函数 count rows 的运行结果。',
+  );
+  expect(synthesisText('输入 `row_count`，然后调用 `count_rows`。')).toBe(
+    '输入 row count，然后调用 count rows。',
+  );
+  expect(synthesisText('由 `each_row` 运行 `count_rows`。')).toBe('由 each row 运行 count rows。');
+});
+
 it('keeps a command introduction local to its sentence and Markdown block', () => {
   const source = [
     '上面是命令。',

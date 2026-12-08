@@ -24,7 +24,16 @@ interface SpeechContext {
 const namedCode = /^([A-Za-z_][A-Za-z0-9_]*)(\((?:[A-Za-z_]\w*(?:,\s*[A-Za-z_]\w*)*)?\))?$/u;
 const commandLeadIn =
   /(?:命令|指令|(?:终端|終端|shell)\s*(?:[中里裡]\s*)?(?:运行|運行|执行|執行|输入|輸入))[：:\s]*$/iu;
-const literalUnderscore = /下[划劃畫]線|下划线|底線|下橫線|拼[写寫]/u;
+const directRunInstruction = /(^|[。！？；，:：!?;,])\s*(?:[请請]|先|再)?[运運]行[：:\s]*$/u;
+// Explicit cues in adjacent visible prose also work for previously authored replies.
+const spellingLeadIn =
+  /(?:逐字母?地?(?:[念读讀]出?|拼[写寫读讀]?)|拼[出写寫读讀])(?:[来來]|一下)?[：:\s]*$/u;
+const spellingObject = /(?:[这這][个個])?(?:名字|函[数數]名|命令)[：:\s]*$/u;
+const negatesAction = /(?:不(?:用|要|必|需要)?|[无無]需|[别別])(?:再)?\s*$/u;
+const spellingAfterName =
+  /^\s*(?:要?(?:怎[么麼]|如何)拼|是?由哪些字符[组組]成|中[间間]的符[号號])/u;
+const separatorAfterName = /^\s*(?:中[间間]?)?的(?:下[划劃畫][线線]|底[线線]|下[横橫][线線])/u;
+const joinsNames = /^\s*(?:、|[，,]?\s*(?:和|[与與]|以及|或))\s*$/u;
 
 /** Literal rendered content for pacing a silent reading of the visible Markdown. */
 export function renderedNarrationText(markdown: string): string {
@@ -42,15 +51,39 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
   const names = new Map<string, Set<string>>();
   const paths = new Set(files);
   const definitions = new Map<string, string>();
-  const commands = new Set<SpeechNode>();
+  const readings = new Map<SpeechNode, 'command' | 'spelling'>();
   let precedingText = '';
+  let previousCode: SpeechNode | undefined;
+
+  function finishAdjacentText(nextCode?: SpeechNode) {
+    if (
+      previousCode &&
+      !readings.has(previousCode) &&
+      (spellingAfterName.test(precedingText) || separatorAfterName.test(precedingText))
+    )
+      readings.set(previousCode, 'spelling');
+
+    if (nextCode) {
+      const spelling = spellingLeadIn.exec(precedingText.replace(spellingObject, ''));
+      const listed = previousCode && joinsNames.test(precedingText) && readings.get(previousCode);
+      const run = directRunInstruction.exec(precedingText);
+      // After another code span the empty start of a text node is mid-sentence.
+      const startsRun = run && (run[1] || !previousCode);
+      if (spelling && !negatesAction.test(precedingText.slice(0, spelling.index)))
+        readings.set(nextCode, 'spelling');
+      else if (commandLeadIn.test(precedingText) || startsRun) readings.set(nextCode, 'command');
+      else if (listed) readings.set(nextCode, listed);
+    }
+    previousCode = nextCode;
+    precedingText = '';
+  }
   function inspect(node: SpeechNode): string {
-    // Only adjacent prose within a phrasing block introduces a command. Formatting
-    // and link destinations never become part of the words preceding a code span.
+    // Formatting can wrap a name or part of its introduction. Each Markdown
+    // block starts a fresh context, and link destinations never become prose.
     if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'tableCell')
-      precedingText = '';
+      finishAdjacentText();
     if (node.type === 'inlineCode') {
-      if (commandLeadIn.test(precedingText)) commands.add(node);
+      finishAdjacentText(node);
       const name = namedCode.exec(node.value)?.[1];
       if (name) {
         const key = name.replaceAll('_', '').toLowerCase();
@@ -58,6 +91,7 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
         variants.add(name);
         names.set(key, variants);
       }
+      return '';
     }
     if (node.type === 'definition' && !definitions.has(node.identifier))
       definitions.set(node.identifier, node.url);
@@ -70,7 +104,7 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
       return node.value;
     }
     if (!('children' in node)) {
-      precedingText = '';
+      finishAdjacentText();
       return '';
     }
     // Link labels can contain names to distinguish, but are not evidence of the lesson language.
@@ -78,6 +112,7 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
     return node.type === 'link' || node.type === 'linkReference' ? '' : children.join(' ');
   }
   const prose = context ? inspect(root).trim() : '';
+  finishAdjacentText();
   // Mixed explanations often have more code than prose. Check the prose alone, and keep
   // Japanese/Korean (including an ambiguous Kanji-only title in a Japanese UI) literal.
   const ambiguousTitle = /^(ja|ko)(?:-|$)/iu.test(locale ?? '') && !/[。！？]/u.test(prose);
@@ -85,7 +120,6 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
     !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(prose) &&
     !ambiguousTitle &&
     detectSpeechLang(prose.replace(/[^\p{L}]/gu, '')) === 'zh-CN';
-  const spellUnderscore = literalUnderscore.test(prose);
   const seenPaths = new Set<string>();
 
   function location({ path, line, end }: FileReference) {
@@ -101,7 +135,7 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
 
   function inline(node: Extract<SpeechNode, { type: 'inlineCode' }>, inLabel: boolean) {
     const { value } = node;
-    if (!chinese || commands.has(node)) return value;
+    if (!chinese || readings.get(node) === 'command') return value;
     const [path, suffix] = splitLocationLabel(value);
     if (!inLabel && files.includes(path)) {
       const [line, end] = suffix.slice(1).split('-').map(Number);
@@ -112,7 +146,10 @@ function readMarkdown(markdown: string, context?: SpeechContext, from = 0) {
     const name = namedCode.exec(value)?.[1];
     if (!name || !name.includes('_')) return value;
     const key = name.replaceAll('_', '').toLowerCase();
-    const literal = spellUnderscore || (names.get(key)?.size ?? 0) > 1 || /^_|__|_$/u.test(name);
+    const literal =
+      readings.get(node) === 'spelling' ||
+      (names.get(key)?.size ?? 0) > 1 ||
+      /^_|__|_$/u.test(name);
     const spoken = literal
       ? name.replaceAll('_', ' 下划线 ').replaceAll('  ', ' ').trim()
       : name.replaceAll('_', ' ');
