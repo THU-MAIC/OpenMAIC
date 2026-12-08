@@ -112,6 +112,30 @@ describe('element edit ranges', () => {
     });
   });
 
+  it('leaves out the auto-sized dimension of text', () => {
+    expect(elementEditRanges('text').height).toBeUndefined();
+    expect(elementEditRanges('text').width).toBeDefined();
+    expect(elementEditRanges('text', { vertical: true }).width).toBeUndefined();
+    expect(elementEditRanges('text', { vertical: true }).height).toBeDefined();
+    expect(elementEditRanges('shape').height).toBeDefined();
+  });
+
+  it('lists only the fields each type has', () => {
+    expect(Object.keys(elementEditRanges('image'))).not.toContain('opacity');
+    expect(Object.keys(elementEditRanges('line'))).toEqual(['width', 'shadow/blur']);
+    expect(Object.keys(elementEditRanges('latex'))).toEqual(['width', 'height']);
+    expect(Object.keys(elementEditRanges('code'))).toEqual(['width', 'height', 'fontSize']);
+  });
+
+  it('ignores inherited object keys in the element type', () => {
+    for (const type of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(elementMinSize(type)).toBe(20);
+      const ranges = elementEditRanges(type);
+      expect(Object.keys(ranges)).toEqual(['width', 'height']);
+      expect(checkEditRange(ranges.width, -5)).toBe('below-minimum');
+    }
+  });
+
   it('names the auto-sized dimension of text', () => {
     expect(autoSizedDimension({ type: 'text' })).toBe('height');
     expect(autoSizedDimension({ type: 'text', vertical: true })).toBe('width');
@@ -270,4 +294,47 @@ describe('schema validity rules stay looser than edit limits', () => {
   it('accepts valid gradients and image radii', () => {
     ok(shape({ gradient: { type: 'linear', colors: [{ pos: 0, color: '#000' }], rotate: 720 } }));
   });
+});
+
+describe('edit ranges match the schema', () => {
+  type Node = {
+    $ref?: string;
+    properties?: Record<string, Node>;
+    items?: Node;
+  };
+  const definitions = (generateSchema('SerializedScene') as { definitions: Record<string, Node> })
+    .definitions;
+  const deref = (node: Node | undefined): Node | undefined =>
+    node?.$ref ? definitions[node.$ref.replace('#/definitions/', '')] : node;
+  const resolve = (root: Node, path: string): Node | undefined =>
+    path
+      .split('/')
+      .reduce<
+        Node | undefined
+      >((node, segment) => deref(segment === '*' ? deref(node)?.items : deref(node)?.properties?.[segment]), root);
+  const elementDefinitions = {
+    text: 'PPTTextElement',
+    image: 'PPTImageElement',
+    shape: 'PPTShapeElement',
+    line: 'PPTLineElement',
+    chart: 'PPTChartElement',
+    table: 'PPTTableElement',
+    latex: 'PPTLatexElement',
+    video: 'PPTVideoElement',
+    audio: 'PPTAudioElement',
+    code: 'PPTCodeElement',
+  } as const;
+
+  it.each(Object.entries(elementDefinitions))(
+    'every %s edit range names a field of %s',
+    (type, definition) => {
+      const root = definitions[definition];
+      expect(root).toBeDefined();
+      for (const vertical of [false, true]) {
+        for (const path of Object.keys(elementEditRanges(type, { automated: true, vertical }))) {
+          expect(resolve(root, path), `${type}.${path}`).toBeDefined();
+        }
+      }
+    },
+  );
 });

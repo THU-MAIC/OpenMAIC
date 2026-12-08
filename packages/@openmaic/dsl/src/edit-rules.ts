@@ -21,8 +21,7 @@
  * Pure data and functions only; no runtime dependencies.
  */
 import type { PPTElement } from './slides.js';
-
-export type ElementType = PPTElement['type'];
+import type { PPTElementType } from './guards.js';
 
 /** Inclusive numeric range. A missing bound means unbounded on that side. */
 export interface EditRange {
@@ -58,7 +57,7 @@ const range = (
  * Stored documents may hold smaller sizes (for example a text box drawn by
  * dragging), which stay valid.
  */
-export const ELEMENT_MIN_SIZE: Readonly<Partial<Record<ElementType, number>>> = Object.freeze({
+export const ELEMENT_MIN_SIZE: Readonly<Partial<Record<PPTElementType, number>>> = Object.freeze({
   text: 40,
   image: 20,
   shape: 20,
@@ -74,7 +73,10 @@ export const DEFAULT_ELEMENT_MIN_SIZE = 20;
 
 /** Minimum resize size (canvas units) for an element type. */
 export function elementMinSize(type: string): number {
-  return ELEMENT_MIN_SIZE[type as ElementType] ?? DEFAULT_ELEMENT_MIN_SIZE;
+  // Own keys only: `type` may be unvalidated input such as `constructor`.
+  return Object.hasOwn(ELEMENT_MIN_SIZE, type)
+    ? (ELEMENT_MIN_SIZE[type as PPTElementType] as number)
+    : DEFAULT_ELEMENT_MIN_SIZE;
 }
 
 /** Edit limits for style values, keyed by the field they constrain. */
@@ -124,47 +126,93 @@ export const AUTOMATED_EDIT_LIMITS = Object.freeze({
 export interface ElementEditRangeOptions {
   /** Include {@link AUTOMATED_EDIT_LIMITS}. Interactive editors leave this off. */
   automated?: boolean;
+  /**
+   * For text elements: whether the text is vertical. Decides which dimension
+   * is auto-sized and therefore left out (see {@link autoSizedDimension}).
+   */
+  vertical?: boolean;
 }
+
+type StyleField =
+  | 'opacity'
+  | 'lineHeight'
+  | 'wordSpace'
+  | 'paragraphSpace'
+  | 'outline/width'
+  | 'shadow/blur';
+
+/** The style fields each element type has in the schema; text spacing of shapes lives under `text/`. */
+const STYLE_FIELDS: Readonly<Record<PPTElementType, readonly StyleField[]>> = Object.freeze({
+  text: ['opacity', 'lineHeight', 'wordSpace', 'paragraphSpace', 'outline/width', 'shadow/blur'],
+  image: ['outline/width', 'shadow/blur'],
+  shape: ['opacity', 'lineHeight', 'wordSpace', 'paragraphSpace', 'outline/width', 'shadow/blur'],
+  line: ['shadow/blur'],
+  chart: ['outline/width'],
+  table: ['outline/width'],
+  latex: [],
+  video: [],
+  audio: [],
+  code: [],
+});
+
+const STYLE_RANGES: Readonly<Record<StyleField, EditRange>> = Object.freeze({
+  opacity: ELEMENT_EDIT_RANGES.opacity,
+  lineHeight: ELEMENT_EDIT_RANGES.lineHeight,
+  wordSpace: ELEMENT_EDIT_RANGES.wordSpace,
+  paragraphSpace: ELEMENT_EDIT_RANGES.paragraphSpace,
+  'outline/width': ELEMENT_EDIT_RANGES.outlineWidth,
+  'shadow/blur': ELEMENT_EDIT_RANGES.shadowBlur,
+});
+
+const TEXT_SPACING: ReadonlySet<StyleField> = new Set([
+  'lineHeight',
+  'wordSpace',
+  'paragraphSpace',
+]);
 
 /**
  * Edit limits for one element type, keyed by JSON-pointer-style path relative
  * to the element (`opacity`, `outline/width`, `gradient/colors/*\/pos`; `*`
- * matches an array index). The auto-sized dimension of a text element is not
- * listed here because it is not editable at all: see {@link autoSizedDimension}.
+ * matches an array index). Only fields the type has in the schema are listed.
+ * The auto-sized dimension of a text element (height, or width when
+ * `options.vertical`) is left out because it is not editable at all: see
+ * {@link autoSizedDimension}. An unknown type gets only the geometry limits.
  */
 export function elementEditRanges(
   type: string,
   options: ElementEditRangeOptions = {},
 ): Readonly<Record<string, EditRange>> {
   const automated = options.automated === true;
-  const minSize = elementMinSize(type);
   const sizeRange = range(
-    minSize,
+    elementMinSize(type),
     automated ? AUTOMATED_EDIT_LIMITS.maxSize : undefined,
     'canvas units',
   );
   const r = ELEMENT_EDIT_RANGES;
-  const textPrefix = type === 'shape' ? 'text/' : '';
-  const out: Record<string, EditRange> = {
-    ...(automated
-      ? { left: AUTOMATED_EDIT_LIMITS.coordinate, top: AUTOMATED_EDIT_LIMITS.coordinate }
-      : {}),
-    width: type === 'line' ? r.lineStroke : sizeRange,
-    ...(type === 'line' ? {} : { height: sizeRange }),
-    opacity: r.opacity,
-    [textPrefix + 'lineHeight']: r.lineHeight,
-    [textPrefix + 'wordSpace']: r.wordSpace,
-    [textPrefix + 'paragraphSpace']: r.paragraphSpace,
-    'outline/width': r.outlineWidth,
-    'shadow/blur': r.shadowBlur,
-  };
-  if (type === 'image') {
+  const out: Record<string, EditRange> = automated
+    ? { left: AUTOMATED_EDIT_LIMITS.coordinate, top: AUTOMATED_EDIT_LIMITS.coordinate }
+    : {};
+  if (type === 'line') {
+    out.width = r.lineStroke;
+  } else {
+    const autoSized =
+      type === 'text' ? autoSizedDimension({ type, vertical: options.vertical }) : null;
+    if (autoSized !== 'width') out.width = sizeRange;
+    if (autoSized !== 'height') out.height = sizeRange;
+  }
+  if (!Object.hasOwn(STYLE_FIELDS, type)) return out;
+  const known = type as PPTElementType;
+  for (const field of STYLE_FIELDS[known]) {
+    const key = known === 'shape' && TEXT_SPACING.has(field) ? 'text/' + field : field;
+    out[key] = STYLE_RANGES[field];
+  }
+  if (known === 'image') {
     out.radius = r.imageRadius;
     for (const [key, filterRange] of Object.entries(IMAGE_FILTER_EDIT_RANGES))
       out['filters/' + key] = filterRange;
   }
-  if (type === 'code') out.fontSize = r.codeFontSize;
-  if (type === 'shape') {
+  if (known === 'code') out.fontSize = r.codeFontSize;
+  if (known === 'shape') {
     out['gradient/colors'] = r.gradientStops;
     out['gradient/colors/*/pos'] = r.gradientStopPosition;
   }

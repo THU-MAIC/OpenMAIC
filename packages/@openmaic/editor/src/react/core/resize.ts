@@ -64,13 +64,6 @@ export const OPPOSITE_HANDLE: Record<ResizeHandle, ResizeHandle> = {
   'right-bottom': 'left-top',
 };
 
-/**
- * Minimum size (canvas units) an element may be resized down to, per type.
- * Re-exported from the shared DSL edit rules so the editor and automated
- * editors clamp and validate against one table.
- */
-export { ELEMENT_MIN_SIZE } from '@openmaic/dsl';
-
 interface Box {
   left: number;
   top: number;
