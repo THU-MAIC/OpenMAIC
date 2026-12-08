@@ -115,6 +115,7 @@ import { type SeedCourseAsk, seedIsTitleOnlyChange } from '@/lib/workbench/draft
 import { pendingQuestion } from './chat/question-card-state';
 import { QuestionForm } from './chat/question-form';
 import { useQuestionHost } from '@/lib/workbench/question-host';
+import type { QuestionAnswer } from '@/lib/workbench/question-answer';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { composerTakeover } from './chat/question-form-state';
 import {
@@ -1095,6 +1096,8 @@ export function WorkbenchChat({
       attachments: WorkbenchMaterial[],
       refs: readonly ElementRef[] = [],
       courses: readonly CourseRef[] = [],
+      /** Set when the message answers an `ask_user` question. */
+      questionAnswer?: QuestionAnswer,
     ): Promise<{
       accepted: boolean;
       elementRefsAccepted: boolean;
@@ -1130,7 +1133,14 @@ export function WorkbenchChat({
         const result = sessionId
           ? {
               accepted: true,
-              ...(await postWorkbenchMessage(sessionId, text, attachments, refs, courses)),
+              ...(await postWorkbenchMessage(
+                sessionId,
+                text,
+                attachments,
+                refs,
+                courses,
+                questionAnswer,
+              )),
             }
           : await draftConversation!.start({
               text,
@@ -1201,13 +1211,14 @@ export function WorkbenchChat({
    * A question card's answer. The SAME send path as typing it out, so the answer
    * is an ordinary user message on an ordinary optimistic send — which is the
    * whole answer protocol `ask_user` has (no correlation id; see
-   * `LIFECYCLE.userQuestion`).
+   * `LIFECYCLE.userQuestion`). How it was given rides beside the text for the
+   * server's record (`question-answer.ts`); the model reads only the text.
    */
   const answerQuestion = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, questionAnswer?: QuestionAnswer): Promise<boolean> => {
       const answer = text.trim();
       if (!answer) return false;
-      return (await submit(answer, [])).accepted;
+      return (await submit(answer, [], [], [], questionAnswer)).accepted;
     },
     [submit],
   );

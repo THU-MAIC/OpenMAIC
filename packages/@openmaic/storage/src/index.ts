@@ -202,6 +202,8 @@ export {
   type AgentSessionUrlSource,
   type AgentSessionUrlStore,
   type AgentSessionUserMessage,
+  type AgentSessionQuestionAnswer,
+  type AgentSessionQuestionAnswerSource,
   type ClaimedAgentSession,
   type ClaimAgentSessionOptions,
   type CreateAgentSessionInput,

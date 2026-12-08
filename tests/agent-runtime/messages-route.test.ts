@@ -73,6 +73,62 @@ describe('POST agent session message', () => {
     }
   });
 
+  it('keeps how an ask_user answer was given, beside the unchanged text', async () => {
+    for (const questionAnswer of [
+      { questionSeq: 7, source: 'option', optionIds: ['go'] },
+      { questionSeq: 7, source: 'free_text' },
+      { questionSeq: 7, source: 'free_text', optionIds: ['go', 'slides'] },
+      { questionSeq: 7, source: 'auto_confirm', optionIds: ['go'] },
+    ]) {
+      const response = await call({ text: 'Go ahead', questionAnswer });
+      expect(response.status).toBe(202);
+      expect(mocks.postUserMessage).toHaveBeenLastCalledWith(
+        'session-1',
+        { text: 'Go ahead', questionAnswer },
+        { expectedOwnerId: 'owner-1' },
+      );
+    }
+  });
+
+  it('posts an answer from an older client without provenance unchanged', async () => {
+    const response = await call({ text: 'Go ahead' });
+    expect(response.status).toBe(202);
+    expect(mocks.postUserMessage).toHaveBeenLastCalledWith(
+      'session-1',
+      { text: 'Go ahead' },
+      { expectedOwnerId: 'owner-1' },
+    );
+  });
+
+  it('drops malformed answer provenance and still delivers the answer', async () => {
+    for (const questionAnswer of [
+      null,
+      'option',
+      [],
+      { source: 'option', optionIds: ['go'] },
+      { questionSeq: 0, source: 'free_text' },
+      { questionSeq: 1.5, source: 'free_text' },
+      { questionSeq: '7', source: 'free_text' },
+      { questionSeq: 7, source: 'guess' },
+      { questionSeq: 7, source: 'option' },
+      { questionSeq: 7, source: 'option', optionIds: 'go' },
+      { questionSeq: 7, source: 'option', optionIds: ['go', 'go'] },
+      { questionSeq: 7, source: 'option', optionIds: [''] },
+      { questionSeq: 7, source: 'option', optionIds: ['x'.repeat(201)] },
+      { questionSeq: 7, source: 'auto_confirm', optionIds: ['go', 'change'] },
+      { questionSeq: 7, source: 'free_text', extra: true },
+    ]) {
+      mocks.postUserMessage.mockClear();
+      const response = await call({ text: 'Go ahead', questionAnswer });
+      expect(response.status).toBe(202);
+      expect(mocks.postUserMessage).toHaveBeenCalledWith(
+        'session-1',
+        { text: 'Go ahead' },
+        { expectedOwnerId: 'owner-1' },
+      );
+    }
+  });
+
   it('posts a trimmed message with an owner fence and returns its delivery', async () => {
     const response = await call({ text: ' Continue ' });
 

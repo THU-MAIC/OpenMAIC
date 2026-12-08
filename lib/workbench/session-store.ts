@@ -38,6 +38,7 @@ import {
 } from '@/lib/i18n/workbench';
 import { parseElementRefs, type ElementRef } from './element-refs';
 import { parseCourseRefs, type CourseRef } from './course-refs';
+import type { QuestionAnswer } from './question-answer';
 import { appendCourseSighting, courseSightingsOf } from './run-courses';
 import {
   isWorkbenchMaterialMime,
@@ -2310,6 +2311,8 @@ export async function postWorkbenchMessage(
   materials: WorkbenchMaterial[] = [],
   elementRefs: readonly ElementRef[] = [],
   courseRefs: readonly CourseRef[] = [],
+  /** Set when the message answers an `ask_user` question (`question-answer.ts`). */
+  questionAnswer?: QuestionAnswer,
 ): Promise<{ elementRefsAccepted: boolean; courseRefsAccepted: boolean }> {
   const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: 'POST',
@@ -2322,6 +2325,7 @@ export async function postWorkbenchMessage(
       ...(elementRefs.length ? { elementRefs } : {}),
       ...(courseRefs.length ? { courseRefs } : {}),
       ...interfaceLocale(),
+      ...(questionAnswer ? { questionAnswer } : {}),
     }),
   });
   if (!res.ok) {
