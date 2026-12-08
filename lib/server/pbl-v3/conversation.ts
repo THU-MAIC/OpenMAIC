@@ -204,6 +204,7 @@ export function projectConversation(
   const blocks = new Map<number, Extract<Part, { kind: 'text' | 'thinking' }>>();
   const tools = new Map<string, ToolPart>();
   const supersededCursors = new Map<number, ReplyDisplayCursor>();
+  const visiblePartIds = new Map<number, Set<string>>();
   const questions = reviewQuestions(events);
   const settleThinking = (ts: number) => {
     for (const part of blocks.values())
@@ -274,13 +275,15 @@ export function projectConversation(
       inputId = data.pblInputId;
     if (inputId !== undefined && data.pblSupersededCursor) {
       supersededCursors.set(inputId, data.pblSupersededCursor as ReplyDisplayCursor);
-      if (
-        typeof data.pblHiddenFrom === 'number' &&
-        event.id >= data.pblHiddenFrom &&
-        runEvents.has(event.type)
-      )
-        continue;
+      if (Array.isArray(data.pblVisibleParts))
+        visiblePartIds.set(inputId, new Set(data.pblVisibleParts));
     }
+    if (
+      typeof data.pblHiddenFrom === 'number' &&
+      event.id >= data.pblHiddenFrom &&
+      runEvents.has(event.type)
+    )
+      continue;
     // History pages can start on either side of the control event. The query supplies
     // only the surrounding retry from this input; earlier worker attempts keep their IDs.
     sourceReply = sourceReplyId(data.pblSourceReply, inputId, event.id);
@@ -596,17 +599,36 @@ export function projectConversation(
   const joined = entries.some((entry) => entry.continuationStart !== undefined)
     ? joinConversationFragments(entries)
     : entries;
-  for (const entry of joined) {
-    const cutoff = entry.inputId !== undefined && supersededCursors.get(entry.inputId);
-    if (cutoff && cutoff.replyId.endsWith(`:${entry.id}`)) {
-      entry.pausedByLearner = true;
-      entry.displayCursor = cutoff;
-      // History pages have session-local reply IDs; live views add the session prefix later.
-      entry.parts = visibleThroughCursor(entry, { ...cutoff, replyId: entry.id }).parts;
-      entry.restingHandoff = undefined;
+  const presented = joined.flatMap((entry): LearningConversationEntry[] => {
+    if (entry.inputId === undefined || !entry.id.startsWith('turn-')) return [entry];
+    const cursor = supersededCursors.get(entry.inputId);
+    if (!cursor) return [entry];
+    const target = cursor.replyId.slice(cursor.replyId.lastIndexOf(':') + 1);
+    const admitted = visiblePartIds.get(entry.inputId);
+    // A page starting mid-reply temporarily names it after its first returned event.
+    // Earlier independent worker replies keep their identity and their full contents.
+    if (entry.id !== target && (!admitted || Number(entry.id.slice(5)) < Number(target.slice(5))))
+      return [entry];
+    const fragment = {
+      ...entry,
+      id: target,
+      pausedByLearner: true as const,
+      restingHandoff: undefined,
+      parts: admitted ? entry.parts.filter((part) => admitted.has(part.id)) : entry.parts,
+    };
+    if (
+      admitted &&
+      cursor.partId !== null &&
+      !fragment.parts.some((part) => part.id === cursor.partId)
+    ) {
+      // An earlier page can have wholly visible parts. A later page can be wholly unread.
+      return fragment.parts.length ? [{ ...fragment, displayCursor: undefined }] : [];
     }
-  }
-  const visible = (history ? joined : deduplicateHandoffs(joined)).filter(
+    return [
+      { ...visibleThroughCursor(fragment, { ...cursor, replyId: target }), displayCursor: cursor },
+    ];
+  });
+  const visible = (history ? presented : deduplicateHandoffs(presented)).filter(
     (e) =>
       e.boundary ||
       e.omitted ||

@@ -124,11 +124,11 @@ const historyWindow = (live = false) => `WITH boundary AS (
 }, superseded AS (
   -- One accepted replacement per old input. Expose its verified display cutoff even
   -- when a historical page starts or ends on the other side of the handoff.
-  SELECT f.input_id,e.data->'displayCursor' AS cursor,e.data->'hiddenFrom' AS hidden_from
+  SELECT f.input_id,e.data->'displayCursor' AS cursor,e.data->'hiddenFrom' AS hidden_from,e.data->'visiblePartIds' AS visible_parts
   FROM framed f JOIN agent_session_events e ON e.session_id=$1 AND e.seq=f.seq
-  WHERE f.type='pbl_turn_paused' AND e.data ? 'supersededBy' AND e.data ? 'displayCursor'
+  WHERE f.type='pbl_turn_paused' AND e.data ? 'supersededBy' AND (e.data ? 'displayCursor' OR e.data ? 'hiddenFrom')
 ), sized AS (
-  SELECT r.*,e.ts,e.data,s.cursor AS superseded_cursor,s.hidden_from,
+  SELECT r.*,e.ts,e.data,s.cursor AS superseded_cursor,s.hidden_from,s.visible_parts,
     CASE WHEN c.data->'pblContinueInputId'=to_jsonb(r.input_id)
       THEN jsonb_build_object('replyId',c.data->'pblContinueReplyId','commandId',c.data->'pblRetryCommandId',
         'displayCursor',c.data->'displayCursor')
@@ -160,6 +160,11 @@ const historyWindow = (live = false) => `WITH boundary AS (
   LEFT JOIN agent_session_events p ON p.session_id=$1 AND p.seq=r.stop_seq AND p.type='pbl_turn_paused'
     AND p.data->'inputSeq'=to_jsonb(r.input_id) AND p.data->'turnSeq'=to_jsonb(r.turn_seq)
 )`;
+
+// Project the verified prefix once per affected input/page, independent of the number
+// of raw events or part IDs in it. No transcript text is duplicated in this metadata.
+const visiblePartsOnPage =
+  'CASE WHEN row_number() OVER (PARTITION BY input_id ORDER BY seq)=1 THEN visible_parts END';
 
 type EventRow = {
   id: number;
@@ -197,7 +202,7 @@ export async function readConversationHistory(
          'reason',CASE WHEN type='session_interrupted' AND data->>'reason'='${SESSION_INTERRUPT_REASONS.cleanHandoff}'
            THEN data->'reason' END) END)
        || jsonb_build_object('pblMessageId',CASE WHEN assistant THEN message_id ELSE NULL END,
-         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor,'pblSupersededCursor',superseded_cursor,'pblHiddenFrom',hidden_from,
+         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor,'pblSupersededCursor',superseded_cursor,'pblHiddenFrom',hidden_from,'pblVisibleParts',${visiblePartsOnPage},
          'pblHistoryBefore',seq=(SELECT min(seq) FROM sized)
            AND EXISTS(SELECT 1 FROM agent_session_events
              WHERE session_id=$1 AND seq<(SELECT min(seq) FROM recent))) AS data
@@ -223,7 +228,7 @@ export async function readConversationPage(
        SELECT * FROM budgeted WHERE n<=$6 AND (n=1 OR total<=$4)
      ) SELECT seq AS id,ts,attempt,type,
        data || jsonb_build_object('pblMessageId',CASE WHEN assistant THEN message_id ELSE NULL END,
-         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor,'pblSupersededCursor',superseded_cursor,'pblHiddenFrom',hidden_from) AS data,
+         'pblInputId',input_id,'pblContinuation',continuation,'pblSourceReply',source_reply,'pblPausedTurn',paused_turn,'pblDisplayCursor',display_cursor,'pblSupersededCursor',superseded_cursor,'pblHiddenFrom',hidden_from,'pblVisibleParts',${visiblePartsOnPage}) AS data,
        CASE WHEN EXISTS(SELECT 1 FROM budgeted WHERE seq<(SELECT min(seq) FROM selected))
          THEN (SELECT min(seq) FROM selected) ELSE NULL END AS next_before
      FROM selected ORDER BY seq`,

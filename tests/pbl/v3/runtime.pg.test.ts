@@ -2211,6 +2211,184 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await currentView()).canResumeOpening).toBe(true);
     });
 
+    it.each(['middle', 'before the first word'] as const)(
+      'preserves a superseded reading cutoff across separately fetched history pages: %s',
+      async (cut) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        await enterStep(study.id, [textResponse('An earlier complete explanation.')]);
+        const { sessionId } = (await study.send('chat', { text: 'Explain all the steps.' })) as {
+          sessionId: string;
+        };
+        const waiting = await learningView(principal, study.id);
+        const worker = 'paged-follow-up';
+        const claim = await agents.claimNextSession(worker, process.pid, {
+          sessionId,
+          leaseTtlMs: 30000,
+          maxAttempts: 5,
+        });
+        for (let i = 0; i < 190; i++) {
+          const event = { attempt: claim!.attempt, ts: Date.now() };
+          await agents.appendRunEvent(sessionId, worker, {
+            ...event,
+            type: 'message_start',
+            data: {},
+          });
+          await agents.appendRunEvent(sessionId, worker, {
+            ...event,
+            type: 'message_end',
+            data: {
+              message: {
+                role: 'assistant',
+                content: [{ type: 'text', text: `Step ${i}. Additional details.` }],
+              },
+            },
+          });
+        }
+        if (cut === 'before the first word') {
+          await agents.appendRunEvent(sessionId, worker, {
+            ts: Date.now(),
+            attempt: claim!.attempt,
+            type: 'session_end',
+            data: { status: 'succeeded' },
+          });
+          await agents.finishSession(sessionId, worker, {
+            status: 'succeeded',
+            expectedAttempt: claim!.attempt,
+          });
+        }
+        const current = await learningView(principal, study.id);
+        const reply = current.conversation!.at(-1)!;
+        const part = reply.parts.find((p) => p.kind === 'text' && p.text.startsWith('Step 90.'))!;
+        const displayCursor =
+          cut === 'middle'
+            ? { replyId: reply.id, partId: part.id, offset: 'Step 90.'.length }
+            : { replyId: waiting.conversation!.at(-1)!.id, partId: null };
+        await study.send('chat', {
+          expectedTurn: waiting.roleRun!.turn,
+          displayCursor,
+          text: 'About step 90.',
+        });
+        const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+        const { mergeConversationHistory } = await import('@/lib/pbl/v3/conversation');
+        const through = String(await agents.lastEventSeq(sessionId));
+        const pages = [];
+        let before: number | null = null;
+        do {
+          const page = await conversationPage(
+            principal,
+            new URLSearchParams({
+              id: study.id,
+              sessionId,
+              through,
+              ...(before !== null ? { before: String(before) } : {}),
+            }),
+          );
+          for (const entry of page.conversation)
+            for (const part of entry.parts) {
+              if (part.kind !== 'text' || !part.text.startsWith('Step ')) continue;
+              const number = Number(part.text.match(/^Step (\d+)/)![1]);
+              expect(cut).toBe('middle');
+              expect(number).toBeLessThanOrEqual(90);
+              if (number === 90) expect(part.text).toBe('Step 90.');
+            }
+          pages.unshift(page.conversation);
+          before = page.nextBefore;
+        } while (before !== null);
+        expect(pages.length).toBeGreaterThan(2);
+        const history = mergeConversationHistory(pages);
+        const shown = history
+          .flatMap((e) => e.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text);
+        expect(shown).toEqual([
+          'An earlier complete explanation.',
+          'Explain all the steps.',
+          ...(cut === 'middle'
+            ? [
+                ...Array.from({ length: 90 }, (_, i) => `Step ${i}. Additional details.`),
+                'Step 90.',
+              ]
+            : []),
+          'About step 90.',
+        ]);
+        expect(
+          history.filter(
+            (entry) =>
+              entry.speaker !== 'user' && entry.parts.length > 0 && entry.inputId === reply.inputId,
+          ),
+        ).toHaveLength(cut === 'middle' ? 1 : 0);
+      },
+    );
+
+    it('retains earlier answers when a guarded question replaces an unseen, already finished reply', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Previously displayed.')]);
+      const { sessionId } = (await study.send('chat', { text: 'First question.' })) as {
+        sessionId: string;
+      };
+      const before = await learningView(principal, study.id);
+      await runTurn(sessionId, [textResponse('The browser has not displayed this reply yet.')]);
+      await study.send('chat', {
+        revision: before.revision,
+        expectedTurn: before.roleRun!.turn,
+        displayCursor: null,
+        text: 'Second question.',
+      });
+      const after = await learningView(principal, study.id);
+      expect(
+        after
+          .conversation!.flatMap((e) => e.parts)
+          .flatMap((p) => (p.kind === 'text' ? [p.text] : [])),
+      ).toEqual(['Previously displayed.', 'First question.', 'Second question.']);
+    });
+
+    it('keeps the previous attempt when a finished retry is replaced before its first visible word', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Previously displayed.')]);
+      const { sessionId } = (await study.send('chat', { text: 'First question.' })) as {
+        sessionId: string;
+      };
+      const failed = await runTurn(sessionId, [
+        [
+          { type: 'text-delta', text: 'A partial answer.' },
+          { type: 'error', error: new Error('Interrupted') },
+        ],
+      ]);
+      expect(failed.session.status).toBe('failed');
+      await study.send('retry');
+      const retry = await learningView(principal, study.id);
+      await runTurn(sessionId, [textResponse('The unseen continuation.')]);
+      await study.send('chat', {
+        revision: retry.revision,
+        expectedTurn: retry.roleRun!.turn,
+        displayCursor: null,
+        text: 'Second question.',
+      });
+      const after = await learningView(principal, study.id);
+      const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+      const saved = await conversationPage(
+        principal,
+        new URLSearchParams({
+          id: study.id,
+          sessionId,
+          through: String(await agents.lastEventSeq(sessionId)),
+        }),
+      );
+      for (const entries of [after.conversation!, saved.conversation]) {
+        expect(
+          entries.flatMap((e) => e.parts).flatMap((p) => (p.kind === 'text' ? [p.text] : [])),
+        ).toEqual([
+          'Previously displayed.',
+          'First question.',
+          'A partial answer.',
+          'Second question.',
+        ]);
+      }
+    });
+
     it('accepts a question from a finished display without cancelling the finished worker or reusing a stale turn', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));

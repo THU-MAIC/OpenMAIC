@@ -114,23 +114,44 @@ export async function stopFourStageTurn(
     return false;
   const agents = store.agentStore(db);
   let cursor: ReplyDisplayCursor | undefined;
+  let visiblePartIds: string[] | undefined;
   let hiddenFrom: number | undefined;
-  if (expected && suppliedCursor && typeof suppliedCursor.replyId === 'string') {
+  let target = suppliedCursor;
+  if (replacementCommandId && expected && suppliedCursor === null) {
+    // The worker may have finished since the learner paused. Only events after
+    // this guarded input (or retry) were still unseen when the question replaced it.
+    hiddenFrom = input.token + 1;
+    if (input.token === input.seq) {
+      cursor = { replyId: `${binding.session_id}:turn-${input.seq}`, partId: null };
+      visiblePartIds = [];
+    } else {
+      // A retry can continue an earlier, partially displayed answer in its bubble.
+      const {
+        rows: [retry],
+      } = await db.query<{ cursor: ReplyDisplayCursor | null }>(
+        `SELECT data->'displayCursor' AS cursor FROM agent_session_events
+         WHERE session_id=$1 AND seq=$2 AND type='pbl_turn_retried'`,
+        [binding.session_id, input.token],
+      );
+      target = retry?.cursor;
+    }
+  }
+  if (expected && target && typeof target.replyId === 'string') {
     const through = await agents.lastEventSeq(binding.session_id);
     const events = await readConversationHistory(db, binding.session_id, through, 1000);
     const replies = projectConversation(events, binding.role, live, session.status).filter(
       (entry) => entry.inputId === input.seq && entry.speaker === binding.role && !entry.boundary,
     );
     const index = replacementCommandId
-      ? replies.findIndex((entry) => suppliedCursor.replyId === `${binding.session_id}:${entry.id}`)
+      ? replies.findIndex((entry) => target.replyId === `${binding.session_id}:${entry.id}`)
       : replies.length - 1;
     const reply = replies[index];
     if (
       reply?.inputId === input.seq &&
       reply.speaker === binding.role &&
-      suppliedCursor.replyId === `${binding.session_id}:${reply.id}`
+      target.replyId === `${binding.session_id}:${reply.id}`
     ) {
-      const { replyId, partId, offset } = suppliedCursor;
+      const { replyId, partId, offset } = target;
       const part = reply.parts.find((item) => item.id === partId);
       if ((partId === null || part?.kind === 'tool') && offset === undefined)
         cursor = { replyId, partId };
@@ -144,15 +165,22 @@ export async function stopFourStageTurn(
         partId !== null
       )
         cursor = { replyId, partId, offset };
+      if (cursor && replacementCommandId) {
+        // Store identities only. An older history page can contain some of the
+        // displayed parts without containing this reply's start or its cutoff.
+        const end = part ? reply.parts.indexOf(part) + 1 : 0;
+        visiblePartIds = reply.parts.slice(0, end).map((item) => item.id);
+      }
       const following = replies[index + 1];
       // Each independently displayed worker reply starts at its durable event sequence.
-      if (cursor && following) hiddenFrom = Number(following.id.slice('turn-'.length));
+      if (cursor && following)
+        hiddenFrom = Math.min(hiddenFrom ?? Infinity, Number(following.id.slice('turn-'.length)));
     }
   }
-  if (replacementCommandId && suppliedCursor !== undefined && !cursor) return false;
+  if (replacementCommandId && target != null && !cursor) return false;
   // A replacement and its preceding cutoff commit together. A finished answer
   // keeps its real verdict even if the learner was still reading its prefix.
-  if (live || cursor)
+  if (live || cursor || hiddenFrom !== undefined)
     await agents.appendControlEvent(binding.session_id, {
       ts: Date.now(),
       type: 'pbl_turn_paused',
@@ -162,6 +190,7 @@ export async function stopFourStageTurn(
         ...(cursor && { displayCursor: cursor }),
         ...(replacementCommandId && {
           supersededBy: replacementCommandId,
+          ...(visiblePartIds && { visiblePartIds }),
           ...(hiddenFrom !== undefined && { hiddenFrom }),
         }),
       },
