@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useNarration } from '@/components/scene-renderers/pbl/v3/use-narration';
 import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
+import * as speech from '@/lib/pbl/v3/narration-speech';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -61,7 +62,12 @@ const previewPoint: LearningConversationEntry['parts'][number] = {
   display: { op: 'point', target: { pointer: 'spotlight', label: 'Preview action' } },
 };
 
-function observeBoard() {
+function observeBoard(
+  options: Parameters<typeof useNarration>[2] = {
+    versionedBoard: true,
+    journey: 'four-stage',
+  },
+) {
   const root = createRoot(document.createElement('div'));
   let narration!: ReturnType<typeof useNarration>;
   const onBoard = vi.fn();
@@ -69,8 +75,7 @@ function observeBoard() {
   type LessonProps = { replies: LearningConversationEntry[]; stage: string; reachable?: boolean };
   function Lesson({ replies, stage, reachable }: LessonProps) {
     const api = useNarration(replies, stage, {
-      versionedBoard: true,
-      journey: 'four-stage',
+      ...options,
       onBoard,
       onPoint,
       canPointAt: reachable === undefined ? undefined : () => reachable,
@@ -89,6 +94,70 @@ function observeBoard() {
     unmount: () => act(() => root.unmount()),
   };
 }
+
+it('restores the settled board once when a new question interrupts speech in a seven-step lesson', async () => {
+  vi.useFakeTimers();
+  const board = observeBoard({});
+  audio.shouldHold.mockReturnValue({ holding: true, segmentDone: 0 });
+  const live: LearningConversationEntry = {
+    id: 'opening',
+    inputId: 1,
+    speaker: 'discussion',
+    status: 'running',
+    parts: [words('Read the table'), draw('table', 0)],
+  };
+  const finished = { ...live, status: 'succeeded' } as const;
+  const question: LearningConversationEntry = { id: 'question', speaker: 'user', parts: [] };
+  try {
+    await board.show([live]);
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    expect(audio.handleSegmentSealed).toHaveBeenCalledTimes(1);
+    await board.show([finished]);
+    expect(board.onBoard).not.toHaveBeenCalled();
+    await board.show([finished, question]);
+    expect(board.onBoard.mock.calls).toEqual([[true]]);
+    await board.show([finished, { ...question }]);
+    expect(board.onBoard.mock.calls).toEqual([[true]]);
+    expect(audio.handleSegmentSealed).toHaveBeenCalledTimes(1);
+  } finally {
+    await board.unmount();
+    vi.useRealTimers();
+  }
+});
+
+it('uses the visible file label to pace a silent seven-step explanation before its board', async () => {
+  vi.useFakeTimers();
+  const board = observeBoard({ files: ['examples/grid.ts'] });
+  const spoken = 'See lines four through eight of grid dot T S in the examples directory.';
+  const projection = vi.spyOn(speech, 'synthesisText').mockReturnValue(spoken);
+  try {
+    await board.show([
+      {
+        id: 'reply',
+        inputId: 1,
+        speaker: 'planner',
+        status: 'running',
+        parts: [
+          {
+            kind: 'text',
+            id: 'location',
+            text: 'See [lines 4–8](#pbl-file=examples%2Fgrid.ts&line=4&end=8).',
+          },
+          draw('diagram', 0),
+        ],
+      },
+    ]);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(audio.handleSegmentSealed).toHaveBeenCalledWith('reply', 'location', spoken, 'planner');
+    expect(board.onBoard).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(board.onBoard.mock.calls).toEqual([[true]]);
+  } finally {
+    projection.mockRestore();
+    await board.unmount();
+    vi.useRealTimers();
+  }
+});
 
 it.each([true, false])(
   'resolves a historical pointer once when the preview is initially reachable=%s',
@@ -173,7 +242,6 @@ it.each(['cancelled', 'failed'] as const)(
       await board.show([earlier, live]);
       await act(() => vi.advanceTimersByTimeAsync(600));
       expect(board.narration().boardCursor?.seq).toBe(1);
-      if (status === 'cancelled') await act(() => board.narration().stop());
       await board.show([earlier, { ...live, status }]);
       let acknowledge!: (accepted: boolean) => void;
       await act(() => {
