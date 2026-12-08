@@ -1135,28 +1135,6 @@ export async function teachingRunnerConfig(input: {
   };
 }
 
-/** A successful board receipt in the latest tool batch belongs to the reply that issued it. */
-function spokeAlongsideBoardCall(messages: readonly Message[]) {
-  const sourceIndex = messages.findLastIndex((message) => message.role !== 'toolResult');
-  const source = messages[sourceIndex];
-  if (source?.role !== 'assistant' || source.stopReason !== 'toolUse' || !hasReplyText(source))
-    return false;
-  return messages
-    .slice(sourceIndex + 1)
-    .some(
-      (receipt) =>
-        receipt.role === 'toolResult' &&
-        !receipt.isError &&
-        receipt.toolName.startsWith('wb_') &&
-        source.content.some(
-          (part) =>
-            part.type === 'toolCall' &&
-            part.id === receipt.toolCallId &&
-            part.name === receipt.toolName,
-        ),
-    );
-}
-
 /**
  * Every provider request of a teaching run is built here: the durable transcript is narrowed to
  * the current step, and the facts that change between requests ride in the request tail so the
@@ -1195,15 +1173,11 @@ export function withTeachingRequest(
       teachingTurn(context.messages).spoke
     )
       historyWindow.continuationInstruction = undefined;
-    const boardReplyDelivered =
-      !historyWindow.continuationInstruction &&
-      !historyWindow.deliveredReply &&
-      spokeAlongsideBoardCall(context.messages);
     const live = await liveContext();
     const currentContext = (state: string) =>
       withRequestStateTail(
         { ...context, messages },
-        (historyWindow.initialContext ?? '') + teachingLiveSuffix(state, boardReplyDelivered),
+        (historyWindow.initialContext ?? '') + teachingLiveSuffix(state),
       );
     const current = currentContext(live);
     let projected = projectContext
