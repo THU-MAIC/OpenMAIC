@@ -1,6 +1,7 @@
 import { HOST_STATE_START, HOST_STATE_END } from '@/lib/ai/request-state-tail';
 import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
+import { conversationSuggestions } from '@/lib/pbl/v3/presentation';
 /** Real PG + local Python execution. The model is a script of provider frames; the runner, its tools and the learner's commands are real. No cloud or live model calls. */
 import { beforeAll, afterAll, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -1549,6 +1550,79 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   // Placed after the learner-wide onboarding cases above, which need this learner to have made
   // no progress yet.
   describe('four-stage learner journey', () => {
+    it('offers a guided start once and binds optional learning paths to one reply and task revision', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      const shown = async () => conversationSuggestions(await view(), 'Guide me');
+      const opening = await enterStep(study.id, [
+        textResponse('You can decide or explore the concept.'),
+      ]);
+      expect(opening.tools[0]).not.toContain('cue_user');
+      expect(await shown()).toMatchObject({ labels: ['Guide me'] });
+
+      const options = ['Trace an example', 'Compare two cases'];
+      const followup = await chatTurn(study.id, 'Guide me', [
+        [
+          { type: 'text-delta', text: 'Let us look at how a caller uses the return value.' },
+          ...toolResponse([{ name: 'cue_user', input: { options } }]),
+        ],
+      ]);
+      expect(followup.session.status, followup.session.error).toBe('succeeded');
+      expect(followup.tools[0]).toContain('cue_user');
+      expect(followup.requests).toHaveLength(1);
+      const current = await view();
+      expect(conversationSuggestions(current, 'Guide me')).toMatchObject({ labels: options });
+      expect(
+        conversationSuggestions(
+          {
+            ...current,
+            conversation: current.conversation!.filter((entry) => entry.speaker !== 'user'),
+          },
+          'Guide me',
+        ),
+      ).toMatchObject({ labels: options });
+
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: current.decisions[0]!.options[0]!.id,
+        rationale: 'Easier to read.',
+      });
+      expect(await shown()).toBeNull();
+      const next = await chatTurn(study.id, 'Could we compare the two cases?', [
+        toolResponse([{ name: 'cue_user', input: { options } }]),
+        textResponse('They return different strings.'),
+      ]);
+      expect(next.session.status, next.session.error).toBe('succeeded');
+      expect((await view()).suggestionTurn?.kind).toBe('follow-up');
+      expect(next.requests).toHaveLength(2);
+      expect(await shown()).toBeNull(); // A tool-only offer superseded by the real reply is stale.
+      // On upgrade, free-form options from a turn of unknown task revision cannot describe the current task.
+      await pool.query(
+        `UPDATE agent_session_events SET data=data-'pblTaskSequence' WHERE session_id=$1 AND type='user_message'`,
+        [next.sessionId],
+      );
+      expect((await view()).suggestionTurn).toBeUndefined();
+    });
+
+    it('keeps a consumed guided start closed after reconnecting a lost opening session', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const opening = (await study.send('begin')) as { sessionId: string };
+      await study.send('cancel');
+      await chatTurn(study.id, 'What is a function?', [textResponse('A named computation.')]);
+      const before = await learningView(principal, study.id);
+      expect(before.state.collected.greeting?.discussionParticipated).toBe(true);
+      expect(before.state.collected.greeting?.decisions).toHaveLength(0);
+      await agents.softDeleteSession(opening.sessionId, principal.ownerId);
+      const replacement = await enterStep(study.id, [
+        textResponse('Here is the rest of the opening.'),
+      ]);
+      expect(replacement.sessionId).not.toBe(opening.sessionId);
+      expect(replacement.session.status).toBe('succeeded');
+      expect((await learningView(principal, study.id)).suggestionTurn).toBeUndefined();
+    });
+
     it('recalls an opening remark on demand alongside the submitted choice and tested source', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));
@@ -1772,6 +1846,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(result.session.status, result.session.error).toBe('succeeded');
       const ready = await view();
       expect(ready.actions).toContain('next');
+      expect(ready.suggestionTurn).toBeUndefined();
       expect(ready.state.collected.greeting?.decisions).toEqual(
         paused.state.collected.greeting?.decisions,
       );
@@ -2095,10 +2170,20 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await view()).actions).toContain('evaluate');
       await expect(study.send('evaluate')).rejects.toMatchObject(busyError);
       expect((await view()).evaluation).toBeNull();
-      await runTurn(untested.sessionId, [textResponse('The caller receives the greeting.')]);
+      await runTurn(untested.sessionId, [
+        [
+          { type: 'text-delta', text: 'The caller receives the greeting.' },
+          ...toolResponse([
+            { name: 'cue_user', input: { options: ['Trace an example', 'Discuss the caller'] } },
+          ]),
+        ],
+      ]);
+      expect(conversationSuggestions(await view(), 'Guide me')?.labels).toHaveLength(2);
       await expect(study.send('next')).rejects.toThrow('not available');
       await study.send('evaluate');
+      expect(conversationSuggestions(await view(), 'Guide me')).toBeNull();
       await study.send('collect');
+      expect((await view()).suggestionTurn).toBeUndefined();
       const testedChat = (await study.send('chat', { text: 'Explain the tested version.' })) as {
         sessionId: string;
       };

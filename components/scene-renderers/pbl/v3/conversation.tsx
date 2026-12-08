@@ -55,11 +55,13 @@ function AgentTurn({
   completion,
   persona = false,
   journey,
+  children,
 }: {
   entry: LearningConversationEntry;
   files?: readonly string[];
   completion?: ReturnType<typeof stageCompletionCopy>;
   onOpenReport?: () => void;
+  children?: ReactNode;
   /** Show the role as a named character, with its face, instead of a role label. */
   persona?: boolean;
   journey?: LearningView['state']['journey'];
@@ -186,6 +188,7 @@ function AgentTurn({
         )}
       </div>
       {copyText && <ReplyCopyButton text={copyText} />}
+      {children}
     </article>
   );
 }
@@ -197,6 +200,7 @@ function ConversationEntry({
   completion,
   persona,
   journey,
+  children,
 }: {
   entry: LearningConversationEntry;
   milestones?: LearningView['milestones'];
@@ -205,6 +209,7 @@ function ConversationEntry({
   onOpenReport?: () => void;
   persona?: boolean;
   journey?: LearningView['state']['journey'];
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
   const boundary = entry.boundary;
@@ -246,7 +251,9 @@ function ConversationEntry({
       persona={persona}
       journey={journey}
       completion={completion}
-    />
+    >
+      {children}
+    </AgentTurn>
   );
 }
 export function LearningConversation({
@@ -262,6 +269,8 @@ export function LearningConversation({
   onHistoryOpenChange,
   onOpenTask,
   overview,
+  suggestions,
+  onPickSuggestion,
 }: {
   view: LearningView;
   actionsDisabled: boolean;
@@ -270,6 +279,8 @@ export function LearningConversation({
   onOpenFile?: (reference: FileReference) => void;
   onOpenTask?: () => void;
   overview?: ReactNode;
+  suggestions?: { turnId: string; labels: readonly string[] } | null;
+  onPickSuggestion?: (message: string) => void;
   sent: number;
   requesting?: boolean;
   modalActive?: boolean;
@@ -378,7 +389,27 @@ export function LearningConversation({
           onOpenReport={onOpenReport}
           journey={view.state.journey}
           persona={persona}
-        />
+        >
+          {suggestions?.turnId === entry.id && onPickSuggestion && (
+            <div
+              className="pbl-reply-suggestions grid max-w-xl auto-rows-fr grid-cols-2 gap-1.5"
+              data-testid="pbl-reply-suggestions"
+              role="group"
+              aria-label={t('roundtable.yourTurn')}
+            >
+              {suggestions.labels.map((label) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="min-h-9 rounded-lg border bg-muted/25 px-2.5 py-1.5 text-start text-sm leading-snug text-foreground [overflow-wrap:anywhere] transition-colors hover:border-primary/60 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onPickSuggestion(label)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </ConversationEntry>
       ))}
       {pendingMessage && <ConversationEntry entry={pendingMessage} journey={view.state.journey} />}
       {placeholder && (

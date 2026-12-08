@@ -62,7 +62,6 @@ import { TeachingRunNotice } from './teaching-run-notice';
 import { PendingAction } from './pending-action';
 import { TaskDock } from './task-dock';
 import { StageActionButton } from './stage-action-button';
-import { QuickReplyOptions } from '@/components/roundtable/speech-input';
 import { WorkspaceStatus } from './workspace-status';
 import { ProjectOverview } from './project-overview';
 import { CompanionOpeningLetter } from './companion-opening-letter';
@@ -77,7 +76,7 @@ import {
   continueActionLabel,
   endsProject,
   needsInitialStart,
-  offersGuidedStart,
+  conversationSuggestions,
 } from '@/lib/pbl/v3/presentation';
 export { pblRequest } from './request';
 import { SandboxRequestError } from '@/components/sandbox/client';
@@ -86,7 +85,6 @@ import { LearnerComposer } from './learner-composer';
 import { QuizForm } from './quiz-form';
 import {
   toldConversation,
-  suggestedReplies,
   type NarrationProgress,
   type NarrationTarget,
 } from '@/lib/pbl/v3/narration';
@@ -659,13 +657,6 @@ function PBLV3WorkspaceContent({
         ?.focus({ preventScroll: true });
   }, []);
   const roleReplying = view?.roleRun?.status === 'queued' || view?.roleRun?.status === 'running';
-  const replyOptions = useMemo(
-    () =>
-      fourStage && view?.actions.includes('chat') && !view.busy && !pending && !pendingMessage
-        ? suggestedReplies(view.conversation?.filter((entry) => entry.currentStage) ?? [])
-        : [],
-    [fourStage, view, pending, pendingMessage],
-  );
   const showPaneComposer =
     !waitingToStart && (!!view?.actions.includes('chat') || (fourStage && roleReplying));
   const tourSteps = useMemo(
@@ -818,6 +809,22 @@ function PBLV3WorkspaceContent({
     retry.current && ['next', 'evaluate', 'quiz'].includes(retry.current.type)
       ? replyWaitReason
       : undefined;
+  const editingQuiz =
+    canSubmitQuiz &&
+    quizAnswers.key === answerKey &&
+    !quizUnchanged &&
+    answers.some((answer) => answer != null);
+  const replySuggestions =
+    view &&
+    fourStage &&
+    draftsRestored &&
+    !disabled &&
+    !pendingMessage &&
+    !speechActive &&
+    !text &&
+    !editingQuiz
+      ? conversationSuggestions(view, t('pblV3.guideFromBeginning'))
+      : null;
   const canSend = !disabled && !speechActive && !!text.trim();
   const boardMode = !!view?.explainBoard;
   const introducingApplication = fourStage && waitingToStart && boardMode && !!view?.application;
@@ -1898,7 +1905,10 @@ function PBLV3WorkspaceContent({
                     onRetry={() => void command('retry')}
                   />
 
-                  <div className="pbl-task-area flex min-h-0 flex-1 flex-col">
+                  <div
+                    className="pbl-task-area flex min-h-0 flex-1 flex-col"
+                    data-quiz-available={canSubmitQuiz || undefined}
+                  >
                     <LearningConversation
                       actionsDisabled={exitDisabled}
                       waitingToStart={waitingToStart}
@@ -1914,6 +1924,8 @@ function PBLV3WorkspaceContent({
                           ? () => setReportEntry('workspace')
                           : undefined
                       }
+                      suggestions={replySuggestions}
+                      onPickSuggestion={(message) => void command('chat', { text: message })}
                       onHistoryOpenChange={setHistoryOpen}
                       onOpenTask={() => taskDock.current?.open()}
                       sent={sent}
@@ -2104,18 +2116,10 @@ function PBLV3WorkspaceContent({
                           {t(`pblV3.inputBlocked.${blockedReason}`)}
                         </span>
                       )}
-                      {replyOptions.length > 1 && (
-                        <QuickReplyOptions
-                          labels={replyOptions}
-                          disabled={disabled || speechActive}
-                          onPick={(message) => void command('chat', { text: message })}
-                        />
-                      )}
                       <LearnerComposer
                         key={view.id}
                         id={`pbl-chat-${sceneId}`}
                         {...composerProps}
-                        offerGuidedStart={offersGuidedStart(view)}
                         describedBy={blockedReason ? blockedId : undefined}
                         voice={boardMode ? assistantMode !== 'closed' : showAssistant}
                         classic={!boardMode}

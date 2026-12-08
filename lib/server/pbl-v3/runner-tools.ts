@@ -147,6 +147,7 @@ export async function teachingRunnerConfig(input: {
   const agents = await getAgentSessionStore();
   const userMessages = await listAgentUserMessages(agents, input.sessionId);
   const latest = userMessages.at(-1);
+  const four = row.state.journey === 'four-stage';
   // The host wakes the role when a step is entered; that frame is not a learner message.
   const openingTurn = latest?.pblOpening === true;
   const repairEvaluationId = latest?.pblRepairEvaluationId;
@@ -672,18 +673,20 @@ export async function teachingRunnerConfig(input: {
         async () => ({ value: { open: false } }),
       ),
     );
-  // Suggested replies are sent as chat, including when the coder helps repair a failed test.
+  // In the four-stage journey only a learner-initiated follow-up can offer a learning path.
   if (
-    boardTeaching &&
+    (four ? latest && !openingTurn && !repairEvaluationId : boardTeaching) &&
     transitions.allowedStudentActions(project.definition, row.state).includes('chat')
   )
     tools.push(
       tool(
         'cue_user',
-        "Offer two to four short, mutually exclusive chat replies in the learner's voice when the question has a few natural answers, such as readiness or clarification. Leave it out for questions that need the learner's own reasoning or an assessment answer. Call it last, after everything you have to say in this turn; the turn ends there." +
-          (stage.kind === 'dialogue'
-            ? ' The learner still chooses and submits their own decision in the form; offered replies never record one.'
-            : ''),
+        four
+          ? "Only when the learner's own follow-up opens distinct ways to learn, offer short chat requests in the learner’s language, usually two (at most four). For example, ask for a worked example or to trace an example together. Omit options if an ordinary answer is enough. Never supply an answer, prediction, decision, rationale or quiz choice, or stand in for a workbench action such as saving, testing, repairing or advancing. Call it last, after the substantive reply; the turn ends there."
+          : "Offer two to four short, mutually exclusive chat replies in the learner's voice when the question has a few natural answers, such as readiness or clarification. Leave it out for questions that need the learner's own reasoning or an assessment answer. Call it last, after everything you have to say in this turn; the turn ends there." +
+              (stage.kind === 'dialogue'
+                ? ' The learner still chooses and submits their own decision in the form; offered replies never record one.'
+                : ''),
         Type.Object({
           options: Type.Array(Type.String({ minLength: 1, maxLength: 60 }), {
             minItems: 2,
@@ -986,7 +989,6 @@ export async function teachingRunnerConfig(input: {
       : {}),
   };
   const tutorLed = transitions.isTutorLedStage(stage, milestone);
-  const four = row.state.journey === 'four-stage';
   const owesSummary = (messages: readonly AgentMessage[]) =>
     four && (openingTurn || !!repairEvaluationId) && !!produces && needsArtifactSummary(messages);
   // A continuation takes the reply it follows out of the request view. That reply was shown

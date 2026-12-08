@@ -350,6 +350,14 @@
   /* This flex area excludes the actual toolbar, notices and composer height. */
   container-type: size;
 }
+@container (max-width: 320px) {
+  .pbl-workbench .pbl-reply-suggestions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pbl-task-area[data-quiz-available]:has(.pbl-task-drawer) .pbl-reply-suggestions {
+  display: none;
+}
 .pbl-workbench :is(.pbl-project-overview, .pbl-advance-bar, .pbl-start-bar) {
   --primary: var(--pbl-guidance);
   --primary-foreground: var(--pbl-guidance-foreground);

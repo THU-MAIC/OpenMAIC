@@ -22,7 +22,7 @@ import { AvatarDisplay } from '@/components/ui/avatar-display';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
-import { learningProgress, offersGuidedStart } from '@/lib/pbl/v3/presentation';
+import { learningProgress } from '@/lib/pbl/v3/presentation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { PLAYBACK_SPEEDS, useSettingsStore } from '@/lib/store/settings';
 import { cn } from '@/lib/utils';
@@ -589,7 +589,6 @@ export function Companion({
             speechActive={speechActive}
             onSpeechActiveChange={onSpeechActiveChange}
             onSend={onSend}
-            offerGuidedStart={offersGuidedStart(view)}
             // While the role has the floor the send button stops it, as in the conversation.
             busy={active}
             stopDisabled={stopDisabled}

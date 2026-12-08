@@ -3445,3 +3445,101 @@ for (const width of [COMPACT_WORKBENCH_WIDTH]) {
     await expect.poll(() => fixture.commands).toEqual(['prepare', 'begin']);
   });
 }
+
+test('four-stage reply suggestions follow the active conversation across layouts', async ({
+  page,
+  learningEvents,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { view, publish, commands } = await project(page, learningEvents, {
+    started: true,
+    explanationBoard: true,
+    application: false,
+  });
+  view.state.journey = 'four-stage';
+  view.state.collected.greeting!.openedStages = [0];
+  view.stage = {
+    kind: 'dialogue',
+    agent: 'discussion',
+    reads: [],
+    collects: 'decisions',
+    studentActions: ['chat'],
+  };
+  view.milestones![0]!.stages = [
+    'learnAndDecide',
+    'planImplementation',
+    'implementAndTest',
+    'recapAndQuiz',
+  ];
+  const options = ['Walk through an example', 'Explain one step at a time', 'Show a comparison'];
+  view.suggestionTurn = { kind: 'follow-up', inputId: 88 };
+  view.roleRun = { status: 'succeeded', failure: null, canRetry: false };
+  view.conversation = [
+    {
+      id: 'learner',
+      inputId: 88,
+      currentStage: true,
+      speaker: 'user',
+      parts: [
+        { kind: 'text', id: 'question', text: 'Can you help me understand how a list changes?' },
+      ],
+    },
+    {
+      id: 'reply',
+      inputId: 88,
+      currentStage: true,
+      speaker: 'discussion',
+      status: 'succeeded',
+      parts: [
+        {
+          kind: 'text',
+          id: 'explain',
+          text: 'We can look at a small list together. What would help you understand the change?',
+        },
+        {
+          kind: 'tool',
+          id: 'paths',
+          name: 'cue_user',
+          action: 'tool',
+          status: 'succeeded',
+          args: { options },
+        },
+      ],
+    },
+  ];
+  view.revision++;
+  await publish();
+  const first = page.getByRole('button', { name: options[0], exact: true });
+  await expect(first).toHaveCount(0);
+  await useAssistantMode(page, 'window');
+  await expect(first).toBeVisible();
+  const suggestions = page.getByTestId('pbl-reply-suggestions');
+  await expect(suggestions.getByRole('button')).toHaveCount(3);
+  const boxes = await suggestions.getByRole('button').evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { width, x, y } = button.getBoundingClientRect();
+      return { width, x, y };
+    }),
+  );
+  expect(Math.abs(boxes[0]!.width - boxes[1]!.width)).toBeLessThanOrEqual(1);
+  expect(boxes[1]!.y).toBe(boxes[0]!.y);
+  expect(boxes[2]!.x).toBe(boxes[0]!.x);
+  expect(boxes[2]!.y).toBeGreaterThan(boxes[0]!.y);
+  await testInfo.attach('floating-suggestions', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+  const composer = page.locator('[data-pbl-tour="composer"]').getByRole('textbox');
+  await composer.fill('My own question');
+  await expect(suggestions).toHaveCount(0);
+  await page.getByTestId('pbl-assistant-dock').click();
+  await expect(composer).toHaveValue('My own question');
+  await composer.fill('');
+  await expect(first).toBeVisible();
+  await testInfo.attach('docked-suggestions', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  });
+  await first.click();
+  await expect.poll(() => commands.filter((command) => command === 'chat').length).toBe(1);
+});
