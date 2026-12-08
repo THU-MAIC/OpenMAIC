@@ -2748,18 +2748,30 @@ it('reuses the first question and its reading cutoff when the receipt is lost', 
   }
 });
 
-it('takes a question after pausing a bound opening before its ordinary chat action appears', async () => {
-  const { view, turn } = liveReadingView();
-  view.state.collected.first.openedStages = [];
-  view.actions = [];
-  view.needsOpening = false;
-  view.conversation = [];
-  await mount(view);
-  await clickPlayback('[data-testid="pbl-companion-avatar"]');
-  await clickPlayback('[data-stop]');
-  await typeQuestion('What are we building?');
-  await clickPlayback('[aria-label="pblV3.send"]');
-  expect(commands).toMatchObject([
-    { type: 'chat', expectedTurn: turn, text: 'What are we building?' },
-  ]);
-});
+it.each([false, true])(
+  'takes a question at a pre-reply pause (finished meanwhile: %s)',
+  async (finished) => {
+    const { view, entry, turn } = liveReadingView();
+    view.state.collected.first.openedStages = [];
+    view.actions = [];
+    view.needsOpening = false;
+    view.conversation = [];
+    await mount(view);
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await clickPlayback('[data-stop]');
+    if (finished)
+      await publish({
+        ...view,
+        revision: 2,
+        busy: false,
+        activeTeachingTurn: undefined,
+        roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
+        conversation: [{ ...entry, status: 'succeeded' }],
+      });
+    await typeQuestion('What are we building?');
+    await clickPlayback('[aria-label="pblV3.send"]');
+    expect(commands).toMatchObject([
+      { type: 'chat', expectedTurn: turn, displayCursor: null, text: 'What are we building?' },
+    ]);
+  },
+);

@@ -579,7 +579,8 @@ export interface LearningCommand {
   evaluationId?: string;
   resumeOpening?: true;
   expectedTurn?: TeachingTurnReference;
-  displayCursor?: ReplyDisplayCursor;
+  /** A guarded chat may explicitly stop before the first visible part of this attempt. */
+  displayCursor?: ReplyDisplayCursor | null;
   uiLocale?: string;
 }
 function validateCommand(command: LearningCommand) {
@@ -594,7 +595,7 @@ function validateCommand(command: LearningCommand) {
     throw sandboxInvalid('A request ID and progress revision are required.');
   if (
     command.displayCursor !== undefined &&
-    command.type !== 'cancel' &&
+    (command.type !== 'cancel' || command.displayCursor === null) &&
     !(command.type === 'chat' && command.expectedTurn)
   )
     throw sandboxInvalid('A display position belongs to a teaching stop.');

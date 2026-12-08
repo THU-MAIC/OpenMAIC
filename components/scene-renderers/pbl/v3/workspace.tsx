@@ -97,7 +97,7 @@ import { AvatarDisplay } from '@/components/ui/avatar-display';
 
 type CommandPayload = Record<string, unknown> & {
   expectedTurn?: TeachingTurnReference;
-  displayCursor?: ReplyDisplayCursor;
+  displayCursor?: ReplyDisplayCursor | null;
 };
 
 interface WorkspaceProps {
@@ -376,7 +376,11 @@ function PBLV3WorkspaceContent({
   const lastEntry = view?.conversation?.findLast((entry) => entry.currentStage && !entry.boundary);
   const reply = lastEntry?.speaker !== 'user' ? lastEntry : undefined;
   const [reading, setReading] = useState<ReadingState>('idle');
-  const pausedInput = useRef<{ stage: string; turn: TeachingTurnReference } | null>(null);
+  const pausedInput = useRef<{
+    stage: string;
+    turn: TeachingTurnReference;
+    cursor: ReplyDisplayCursor | null;
+  } | null>(null);
   const observeReadingProgress = useCallback(
     (progress: NarrationProgress | null) => {
       const current = latestView.current;
@@ -1076,8 +1080,9 @@ function PBLV3WorkspaceContent({
   // Only hosts that expose a durable turn accept a guarded chat handoff.
   // Older hosts already expose activeTeachingTurn for playback while running.
   const hostTurn = view?.roleRun?.turn;
-  const observedTurn =
-    readerPaused && pausedInput.current?.stage === openingKey ? pausedInput.current.turn : hostTurn;
+  const stoppedInput =
+    readerPaused && pausedInput.current?.stage === openingKey ? pausedInput.current : null;
+  const observedTurn = stoppedInput?.turn ?? hostTurn;
   // A paused, already-started opening may take a question before its normal chat
   // action appears. All other controls continue to use the host's normal permissions.
   const canInterrupt =
@@ -1106,7 +1111,9 @@ function PBLV3WorkspaceContent({
       text: message,
       ...(expectedTurn && {
         expectedTurn,
-        ...(told?.cursor && { displayCursor: told.cursor }),
+        ...(stoppedInput
+          ? { displayCursor: stoppedInput.cursor }
+          : told?.cursor && { displayCursor: told.cursor }),
       }),
     });
   };
@@ -1124,7 +1131,9 @@ function PBLV3WorkspaceContent({
     localPause: !!fourStage,
     onStop: fourStage
       ? () => {
-          pausedInput.current = hostTurn ? { stage: openingKey, turn: hostTurn } : null;
+          pausedInput.current = hostTurn
+            ? { stage: openingKey, turn: hostTurn, cursor: told?.cursor ?? null }
+            : null;
           narrationCommand.current?.togglePause();
         }
       : () => void command('cancel'),
