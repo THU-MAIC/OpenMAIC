@@ -203,9 +203,7 @@ describe('saved provider requests', () => {
     const { POST } = await import('@/app/api/provider/probe-models/route');
     const response = await POST(request({ provider: 'mine' }));
     expect(response.status).toBe(200);
-    expect(mocks.fetchModels).toHaveBeenCalledWith('https://llm.example/v1', 'sk-workspace', {
-      modelsUrlOverride: undefined,
-    });
+    expect(mocks.fetchModels).toHaveBeenCalledWith('https://llm.example/v1', 'sk-workspace');
   });
 
   it("does not list a deployment provider's models (not the workspace's to edit)", async () => {

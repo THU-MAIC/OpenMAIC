@@ -61,8 +61,6 @@ const result = await response.json();
 ```typescript
 const formData = new FormData();
 formData.append('pdf', pdfFile);
-formData.append('providerId', 'mineru');
-formData.append('baseUrl', 'http://localhost:8080');
 
 const response = await fetch('/api/parse-pdf', {
   method: 'POST',
@@ -182,8 +180,7 @@ slots:
 ```
 
 `/api/parse-pdf` takes only the file; with the `document` slot unassigned the
-server picks a built-in extractor for the file type. (The request fields `providerId`, `apiKey` and `baseUrl` are still
-accepted from API clients while the slot is unassigned, and are deprecated.)
+server picks a built-in extractor for the file type. A request may explicitly select a local parser such as `unpdf`. A remote `providerId`, `apiKey`, or `baseUrl` returns HTTP 400.
 
 ## 添加新的提供商
 
@@ -312,8 +309,7 @@ const results = await Promise.all(
   files.map((file) => {
     const formData = new FormData();
     formData.append('pdf', file);
-    formData.append('providerId', 'mineru');
-    return fetch('/api/parse-pdf', {
+        return fetch('/api/parse-pdf', {
       method: 'POST',
       body: formData,
     }).then((r) => r.json());
