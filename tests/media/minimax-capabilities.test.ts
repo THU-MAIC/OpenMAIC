@@ -119,6 +119,15 @@ describe('MiniMax option values', () => {
     expect(() => validated(model, fields)).toThrow(UnsupportedVideoOptionsError);
   });
 
+  it.each(['3:2', '2:3', '5:2', '4:5', '5:4', '9:21'])(
+    'rejects aspect ratio %s, added for Grok and HappyHorse',
+    (aspectRatio) => {
+      for (const model of [HAILUO[0], T2V[0], H3, H3_MAX]) {
+        expect(() => validated(model, { aspectRatio })).toThrow(UnsupportedVideoOptionsError);
+      }
+    },
+  );
+
   it.each(HAILUO)('%s rejects 1080p at 10 s as a combination', (model) => {
     expect(rejectionText(model, { resolution: '1080p', duration: 10 })).toBe(
       'Unsupported video options: duration 10 is not supported with resolution 1080p (supported: 6 s).',

@@ -202,6 +202,9 @@ describe('outline step', () => {
       expect((await offeredRatios()).line).toBe('"16:9", "4:3", "1:1", "9:16"');
       mocks.resolveMediaSlot.mockResolvedValue(slot('seedance'));
       expect((await offeredRatios()).line).toBe('"16:9", "4:3", "1:1", "9:16"');
+      // Grok takes 4:3 too, and offers none of its other ratios to the outline.
+      mocks.resolveMediaSlot.mockResolvedValue(slot('grok-video'));
+      expect((await offeredRatios()).line).toBe('"16:9", "4:3", "1:1", "9:16"');
     });
 
     it('offers all four, and still plans the course, when the slot cannot be read', async () => {
@@ -212,7 +215,7 @@ describe('outline step', () => {
     });
 
     it('fills the ratios into the interactive-mode prompt too', async () => {
-      mocks.resolveMediaSlot.mockResolvedValue(slot('grok-video'));
+      mocks.resolveMediaSlot.mockResolvedValue(slot('kling'));
       const { line } = await offeredRatios({
         requirements: { ...body.requirements, interactiveMode: true },
       });
