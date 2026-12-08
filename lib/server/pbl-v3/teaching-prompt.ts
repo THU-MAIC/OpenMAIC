@@ -147,6 +147,11 @@ function buildTeachingPrompt(input: TeachingPromptInput) {
     productHelpRules.trim(),
     HOST_STATE_TAIL_RULES,
     ...(boardTeaching ? [pblWhiteboardLayout] : []),
+    ...(boardTeaching && four
+      ? [
+          'Give the strokes of one drawing the same illustrationQuote, a short phrase from its introduction. For a different idea, introduce it in learner-facing text before its drawing calls and use a phrase from that new introduction, including across model requests.',
+        ]
+      : []),
   ];
   const course = buildSystemPrompt({
     role: role,

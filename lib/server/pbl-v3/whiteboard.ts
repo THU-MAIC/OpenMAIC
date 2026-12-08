@@ -97,6 +97,7 @@ export function studyWhiteboard(row: Study | StudyWhiteboardIds) {
     ) => {
       const { provider, runtime } = await service;
       return createPBLWhiteboardTools({
+        groupIllustrations: 'state' in row && row.state.journey === 'four-stage',
         service: runtime,
         readGuide: () => baseSkill('pbl-explanation'),
         stageId: ids.stageId,

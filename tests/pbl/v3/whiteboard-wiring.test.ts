@@ -13,7 +13,13 @@ import { SandboxStore } from '@/lib/server/sandbox/store';
 import type { Study, RoleBinding } from '@/lib/server/pbl-v3/store';
 import { fourStageProject } from '@/lib/pbl/v3/domain/project/project-schema';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import type { AssistantMessage, Message, UserMessage } from '@earendil-works/pi-ai';
+import {
+  createAssistantMessageEventStream,
+  type AssistantMessage,
+  type Message,
+  type UserMessage,
+} from '@earendil-works/pi-ai';
+import { buildAgent } from '@/lib/agent/runtime/build-agent';
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 
 vi.mock('server-only', () => ({}));
@@ -295,6 +301,97 @@ it('draws on the combined opening and carries the board into planning without re
   ]);
   await expect(draw.execute('wrong-stage', { x: 0, y: 0, content: 'Expired' })).rejects.toThrow(
     'stage changed',
+  );
+});
+
+it('requires fresh learner-facing words for a different illustration and keeps related strokes together', async () => {
+  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+  const legacy = await teachingRunnerConfig(request);
+  expect(legacy.boardOrder).toBeUndefined();
+  const drawingSchema = (tools: typeof legacy.tools) =>
+    tools.find((tool) => tool.name === 'wb_draw_text')?.parameters;
+  expect(drawingSchema(legacy.tools)).not.toHaveProperty('properties.illustrationQuote');
+  row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
+  const config = await teachingRunnerConfig(request);
+  expect(drawingSchema(config.tools)).toHaveProperty('properties.illustrationQuote.type', 'string');
+  const draw = (id: string, label: string, illustrationQuote?: string) => ({
+    type: 'toolCall' as const,
+    id,
+    name: 'wb_draw_text',
+    arguments: { x: 30, y: 45, content: label, ...(illustrationQuote && { illustrationQuote }) },
+  });
+  const input = draw('input', '12', 'input length');
+  const script: AssistantMessage['content'][] = [
+    [input, draw('unit', 'cm', 'input length'), draw('early', '24', 'red output')],
+    [
+      { type: 'text', text: 'One more thing.' },
+      draw('missing-quote', '24'),
+      draw('unrelated', '24', 'red output'),
+    ],
+    [{ type: 'thinking', thinking: 'red output' }, draw('unspoken', '24', 'red output')],
+    [
+      { type: 'text', text: 'Look at **red**   `output`.' },
+      draw('early', '24', 'red output'),
+      draw('corrected', '24', 'red output'),
+    ],
+    [draw('label', 'cm', '**red** `output`'), draw('old-name', '36', 'input length')],
+    [input, draw('after-replay', '48', 'input length')], // A replay cannot reopen an earlier illustration.
+    [{ type: 'text', text: 'The output is twice the input.' }],
+    [draw('fresh-question', 'New first drawing')],
+    [{ type: 'text', text: 'Here is the new example.' }],
+  ];
+  const agent = buildAgent({
+    systemPrompt: config.systemPrompt,
+    tools: config.tools,
+    allowedToolNames: new Set(config.tools.map((tool) => tool.name)),
+    beforeToolCall: config.boardOrder!.beforeToolCall,
+    afterToolCall: (ctx) => {
+      config.boardOrder!.afterToolCall(ctx);
+      return undefined;
+    },
+    streamFn: () => {
+      const frame = script.shift();
+      if (!frame) throw new Error('Unexpected model request.');
+      const message = assistant(frame);
+      const events = createAssistantMessageEventStream();
+      queueMicrotask(() =>
+        events.push({
+          type: 'done',
+          reason: frame.some((p) => p.type === 'toolCall') ? 'toolUse' : 'stop',
+          message,
+        }),
+      );
+      return events;
+    },
+  });
+  const receipts: { id: string; error: boolean; sequence?: number }[] = [];
+  agent.subscribe((event) => {
+    if (event.type === 'tool_execution_end')
+      receipts.push({
+        id: event.toolCallId,
+        error: event.isError,
+        sequence: event.result.details?.committedSeq,
+      });
+  });
+  await agent.prompt('Compare the input with the output.');
+  expect(receipts.map((r) => [r.id, r.error, r.sequence])).toEqual([
+    ['input', false, 0],
+    ['unit', false, 1],
+    ['early', true, undefined],
+    ['missing-quote', true, undefined],
+    ['unrelated', true, undefined],
+    ['unspoken', true, undefined],
+    ['early', true, undefined],
+    ['corrected', false, 2],
+    ['label', false, 3],
+    ['old-name', true, undefined],
+    ['input', false, 0],
+    ['after-replay', true, undefined],
+  ]);
+  await agent.prompt('Show a new example.');
+  expect(receipts.at(-1)).toEqual({ id: 'fresh-question', error: false, sequence: 4 });
+  expect((await learningView(principal, row.id)).explainBoard?.whiteboard?.elements).toHaveLength(
+    5,
   );
 });
 

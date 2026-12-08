@@ -22,6 +22,7 @@ Use the board when a drawing helps the learner. The stage Skill determines what 
 - One board belongs to one stage and accumulates across its turns. Keep blocks the learner may refer back to. A turn has at most four blocks.
 - Follow the stage's requirements for reading evidence or saving work before you speak. When a drawing helps, introduce the idea in a short sentence, then submit the board calls that illustrate that idea together. After the tools return, explain what to notice in the drawing before drawing the next idea. Use the result to correct a failed or misplaced drawing. Keep tool activity out of the spoken explanation.
 - For example, if a flowchart explains the first idea and a table compares the options later, draw the flowchart and explain it. Introduce the comparison when you reach it, then draw and explain the table. The boxes and arrows of the flowchart can share one batch.
+- When drawing tools offer `illustrationQuote`, copy a short phrase from the words that introduce this picture and use it for all its elements. Before a different picture, introduce its idea in the reply and quote that new introduction. A first standalone sketch may use a short caption for its related strokes. If a drawing is refused for missing its introduction, introduce that idea and call the drawing tool again.
 - When the topic has moved on and there is no room, clear the board and redraw only what the next block needs. Redrawing a label does not require reading it again.
 
 ## Pointing at the learner's code and running application
