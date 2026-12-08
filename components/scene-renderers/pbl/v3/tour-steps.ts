@@ -13,6 +13,7 @@ export function projectTourSteps({
   fourStage?: boolean;
 }): readonly TourStep[] {
   const avatar = '[data-testid="pbl-companion-avatar"]';
+  const avatarComposer = showPaneComposer ? ['[data-testid="pbl-avatar-composer"]'] : [];
   return [
     { id: 'welcome', target: null },
     {
@@ -20,17 +21,14 @@ export function projectTourSteps({
       target: [['[data-testid="pbl-application-panel"]'], ['[data-testid="pbl-workbench-split"]']],
     },
     paneOpen
-      ? { id: 'conversationPane', target: [['[data-pbl-tour="conversation"] > header']] }
+      ? {
+          id: fourStage ? 'assistantPane' : 'conversationPane',
+          target: [['[data-pbl-tour="conversation"] > header']],
+        }
       : {
           id: fourStage ? 'compactCompanion' : 'companion',
           target: fourStage
-            ? [
-                [
-                  avatar,
-                  '[data-pbl-tour="companion-handle"]',
-                  ...(showPaneComposer ? ['[data-testid="pbl-avatar-composer"]'] : []),
-                ],
-              ]
+            ? [[avatar, '[data-pbl-tour="companion-handle"]', ...avatarComposer]]
             : [[avatar, '[data-testid="pbl-companion-speech"]']],
         },
     paneOpen
@@ -49,7 +47,14 @@ export function projectTourSteps({
       : {
           id: fourStage ? 'compactControls' : 'controls',
           target: fourStage
-            ? [[avatar, '[data-pbl-tour="companion-handle"]', '[data-pbl-tour="companion-audio"]']]
+            ? [
+                [
+                  avatar,
+                  '[data-pbl-tour="companion-handle"]',
+                  '[data-pbl-tour="companion-audio"]',
+                  ...avatarComposer,
+                ],
+              ]
             : [
                 [
                   avatar,

@@ -355,6 +355,17 @@ it.each(STEPS)(
 describe('four-stage teaching requests', () => {
   const four = course;
 
+  it('gives the coder the actual task drawer link in the interface language', () => {
+    const coding = { ...step('code'), index: 2 };
+    const chinese = prompt(turn(four, coding, { uiLocale: 'zh-CN' }));
+    expect(chinese).toContain('[当前任务](#pbl-task)');
+    expect(chinese).not.toContain('[Current task](#pbl-task)');
+    expect(chinese).not.toContain('open Current task for the results');
+    expect(prompt(turn(four, coding, { uiLocale: 'en-US' }))).toContain(
+      '[Current task](#pbl-task)',
+    );
+  });
+
   it('uses the same visible mentor at both ends and limits opening recall to the four-stage recap', () => {
     const turns = (project: InstalledProject) =>
       project.definition.milestones[0]!.stages.map((_, index) =>

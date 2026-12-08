@@ -3539,6 +3539,9 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "Check app status",
+      "setResponseLanguage": "Set reply language",
+      "askLearner": "Ask you a question",
       "readOpening": "Review opening discussion",
       "input": "Input",
       "progress": "Progress",
@@ -3746,11 +3749,15 @@
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Each arc around the avatar represents a stage. Hover over an arc to see its name."
+        "body": "Each arc around the avatar represents a stage. Hover over an arc, or tap it on a touchscreen, to see its name."
       },
       "compactControls": {
         "title": "Listening and asking",
-        "body": "Hover over the avatar, or tap sound settings on a touchscreen, to adjust volume and speed. While your partner is speaking, use the button on the avatar to pause and resume. Type questions below the avatar."
+        "body": "Hover over the avatar, or tap sound settings on a touchscreen, to adjust volume and speed. Pause or resume narration at the bottom right of the avatar. To stop a reply in progress, use the square button in the question field below. If you only see Ask, open it first."
+      },
+      "assistantPane": {
+        "title": "Floating and docked chat",
+        "body": "Read earlier messages here. The header lets you dock, float, or collapse the chat back to the avatar. Pause in the header pauses narration only. To stop a reply while your partner is writing, use the square button in the message field."
       },
       "collapseAssistant": {
         "title": "Return to your work",
@@ -3758,7 +3765,7 @@
       },
       "overviewAfterGuide": {
         "title": "See your project overview",
-        "body": "After the tour, your companion will show the project goal and milestones. Start the project when you’re ready."
+        "body": "Open the envelope if you see one. If the overview is already open, you can read it right away. When you understand the goal, select Start project learning."
       },
       "welcome": {
         "title": "Welcome to your project workbench",
