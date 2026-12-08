@@ -65,6 +65,17 @@ export function questionAnswerFor(
 }
 
 /**
+ * The provenance for a message typed in the chat box while a question waits.
+ * The runtime takes that message as the answer (the card turns answered), so it
+ * is recorded as free text; with no open question the message is not an answer.
+ */
+export function composerAnswerFor(
+  pending: { readonly key: string } | null,
+): QuestionAnswer | undefined {
+  return pending ? questionAnswerFor(pending.key, 'free_text') : undefined;
+}
+
+/**
  * Validate a wire value. `undefined` (an older client, or a message that is
  * not an answer) decodes to no provenance; anything else must be exactly the
  * shape above, or it is reported invalid (the route then drops it).

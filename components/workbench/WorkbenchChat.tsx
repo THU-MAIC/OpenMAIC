@@ -115,7 +115,7 @@ import { type SeedCourseAsk, seedIsTitleOnlyChange } from '@/lib/workbench/draft
 import { pendingQuestion } from './chat/question-card-state';
 import { QuestionForm } from './chat/question-form';
 import { useQuestionHost } from '@/lib/workbench/question-host';
-import type { QuestionAnswer } from '@/lib/workbench/question-answer';
+import { composerAnswerFor, type QuestionAnswer } from '@/lib/workbench/question-answer';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { composerTakeover } from './chat/question-form-state';
 import {
@@ -1287,7 +1287,14 @@ export function WorkbenchChat({
     setSlashDismissed(null);
     setMentionDismissed(null);
     setMentionOpen(false);
-    const result = await submit(text, selectedMaterials, selectedRefs, selectedCourses);
+    // A message sent while a question waits answers it: record it as free text.
+    const result = await submit(
+      text,
+      selectedMaterials,
+      selectedRefs,
+      selectedCourses,
+      composerAnswerFor(pending),
+    );
     // A hand-over started a new draft meanwhile and already cleared this one's
     // text, picks and references, or the composer moved to another
     // conversation: nothing it shows now is this send's to settle or restore.
