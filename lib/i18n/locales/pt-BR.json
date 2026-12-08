@@ -1157,6 +1157,7 @@
     "generateFailed": "Falha ao gerar a sala, tente novamente",
     "requirementPlaceholder": "Conte-me o que você quer aprender, por exemplo:\n\"Me ensine Python do zero em 30 minutos\"\n\"Explique a Transformada de Fourier no quadro\"\n\"Como jogar o jogo de tabuleiro Avalon\"",
     "requirementRequired": "Por favor, descreva os objetivos do curso",
+    "materialsOnlyRequirement": "Me ensine o conteúdo dos materiais do curso anexados.",
     "fileTooLarge": "Arquivo muito grande. Comprima ou divida o arquivo e tente novamente.",
     "courseMaterialCountLimit": "Você pode enviar até 5 arquivos de material do curso",
     "courseMaterialTotalSizeLimit": "Os materiais do curso podem somar até {{size}}.",
