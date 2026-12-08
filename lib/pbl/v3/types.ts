@@ -111,7 +111,7 @@ export interface LearningView {
   task?: { title: string; goal: string };
   messages: { role: 'user' | 'assistant'; text: string }[];
   needsOpening?: boolean;
-  /** A learner-interrupted opening still owes its briefing. Ordinary questions are welcome meanwhile. */
+  /** The opening is still owed and teaching is idle, so its continuation can be requested now. */
   canResumeOpening?: boolean;
   canReconnectOpening?: boolean;
   /** Identifies the specific input or retry that a Stop control was shown for. */

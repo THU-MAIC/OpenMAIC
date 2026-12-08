@@ -1940,13 +1940,13 @@ export async function learningView(
   });
   if (version === 'unavailable' && actions.includes('evaluate'))
     actions.splice(actions.indexOf('evaluate'), 1);
-  const canResumeOpening = !!(
+  const openingPaused = !!(
     binding &&
     roleRun?.status !== 'missing' &&
     unfinishedFourStageOpening(row) &&
     (await pausedOpening(store, binding.session_id))
   );
-  if (canResumeOpening && !actions.includes('chat')) actions.push('chat');
+  if (openingPaused && !actions.includes('chat')) actions.push('chat');
   let planApprovalHash = cached?.planApprovalHash;
   const compact = isFourStageMilestone(milestone);
   if (compact && stage.kind === 'produce' && stage.writes === 'plan' && actions.includes('next')) {
@@ -1966,6 +1966,8 @@ export async function learningView(
     if (!planApprovalHash) actions.splice(actions.indexOf('next'), 1);
   }
   const activity = await teachingActivity(store, row);
+  const isTeachingBusy =
+    activity.busy || roleRun?.status === 'running' || roleRun?.status === 'queued';
   const duplicateMessages = handoffEchoes(messages);
   const roleVoices: NonNullable<LearningView['roleVoices']> = {};
   for (const speaker of agentRoleSchema.options) {
@@ -2018,7 +2020,7 @@ export async function learningView(
     })),
     actions,
     files,
-    busy: activity.busy || roleRun?.status === 'running' || roleRun?.status === 'queued',
+    busy: isTeachingBusy,
     ...(row.state.journey === 'four-stage' && activity.activeTurn
       ? { activeTeachingTurn: activity.activeTurn }
       : {}),
@@ -2038,7 +2040,8 @@ export async function learningView(
     ...(pblProgressResetEnabled() ? { canReset: true } : {}),
     task: { title: milestone.title, goal: milestone.goal ?? milestone.title },
     roleRun,
-    ...(canResumeOpening && { canResumeOpening }),
+    // A running worker can still be acknowledging the stop that paused this opening.
+    ...(openingPaused && !isTeachingBusy && { canResumeOpening: true }),
     ...(roleRun?.status === 'missing' &&
       unfinishedFourStageOpening(row) && { canReconnectOpening: true }),
     needsOpening:

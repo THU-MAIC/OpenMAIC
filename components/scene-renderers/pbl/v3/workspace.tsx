@@ -208,6 +208,7 @@ function PBLV3WorkspaceContent({
   const workspaceRoot = useRef<HTMLElement>(null);
   const assistant = useRef<HTMLElement>(null);
   const narrationCommand = useRef<NarrationCommands | null>(null);
+  const [playbackPaused, setPlaybackPaused] = useState<boolean | null>(null);
   const [indicatorSlot, setIndicatorSlot] = useState<HTMLSpanElement | null>(null);
   const [audioSlot, setAudioSlot] = useState<HTMLDivElement | null>(null);
   const focusLayout = useRef<'assistant' | 'avatar' | 'task' | null>(null);
@@ -821,9 +822,10 @@ function PBLV3WorkspaceContent({
     fourStage && view?.roleRun?.pausedByLearner && view.roleRun.canRetry
       ? view.roleRun.pausedTurn
       : undefined;
-  const showPaneComposer =
-    !waitingToStart &&
-    (!!view?.actions.includes('chat') || (fourStage && roleReplying) || !!pausedTurn);
+  const canCompose =
+    !!view?.actions.includes('chat') || (fourStage && roleReplying) || !!pausedTurn;
+  const localPlayback = fourStage && !!view?.explainBoard && !view.busy ? playbackPaused : null;
+  const showPaneComposer = !waitingToStart && (canCompose || localPlayback !== null);
   const tourSteps = useMemo(
     () => projectTourSteps({ paneOpen, waitingToStart, showPaneComposer, fourStage }),
     [paneOpen, waitingToStart, showPaneComposer, fourStage],
@@ -965,7 +967,8 @@ function PBLV3WorkspaceContent({
     retry.current && ['next', 'evaluate', 'quiz'].includes(retry.current.type)
       ? replyWaitReason
       : undefined;
-  const canSend = !disabled && !speechActive && !!text.trim();
+  const composerDisabled = disabled || !canCompose;
+  const canSend = !composerDisabled && !speechActive && !!text.trim();
   const boardMode = !!view?.explainBoard;
   const introducingApplication = fourStage && waitingToStart && boardMode && !!view?.application;
   // During a project introduction, wait for the work itself to appear. On later entries,
@@ -1147,9 +1150,13 @@ function PBLV3WorkspaceContent({
       void command('cancel', displayCursor ? { displayCursor } : {});
     },
     onResume: pausedTurn ? () => void command('retry', { expectedTurn: pausedTurn }) : undefined,
+    playback:
+      localPlayback !== null
+        ? { paused: localPlayback, toggle: () => narrationCommand.current?.togglePause?.() }
+        : undefined,
     stopDisabled: pending,
     sending: pendingAction === 'chat',
-    disabled,
+    disabled: composerDisabled,
     blockedTitle: blockedReason ? t(`pblV3.inputBlocked.${blockedReason}`) : undefined,
     speechActive,
     onSpeechActiveChange: setSpeechActive,
@@ -1820,6 +1827,7 @@ function PBLV3WorkspaceContent({
                     ) : undefined
                   }
                   narrationCommand={narrationCommand}
+                  onPlaybackChange={setPlaybackPaused}
                   faceAnchor={faceAnchor}
                   openingFailure={openingFailure}
                   compactTestResult={

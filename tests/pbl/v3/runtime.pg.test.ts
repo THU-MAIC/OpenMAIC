@@ -1791,12 +1791,13 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     it('resumes an opening whose complete reply reached the learner just before stop without repeating it', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));
+      let stopping: Awaited<ReturnType<typeof learningView>> | undefined;
       mocked.beforeModelFrames = async () => {
         mocked.beforeModelFrames = undefined;
         const view = await learningView(principal, study.id);
         await study.send('cancel', { expectedTurn: view.activeTeachingTurn });
         // A running worker still owns the turn until it acknowledges the stop.
-        expect((await learningView(principal, study.id)).busy).toBe(true);
+        stopping = await learningView(principal, study.id);
         await expect(study.send('next')).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
       };
       onTestFinished(() => {
@@ -1804,8 +1805,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       });
       const words = 'Choose how to format the greeting, or ask me about return values.';
       const stopped = await enterStep(study.id, [textResponse(words)]);
+      expect(stopping).toMatchObject({ busy: true, roleRun: { status: 'running' } });
+      expect(stopping?.canResumeOpening).toBeFalsy();
       expect(stopped.session.status).toBe('cancelled');
-      expect((await learningView(principal, study.id)).canResumeOpening).toBe(true);
+      expect(await learningView(principal, study.id)).toMatchObject({
+        busy: false,
+        roleRun: { status: 'cancelled', pausedByLearner: true, canRetry: true },
+        canResumeOpening: true,
+      });
       await study.send('begin', { resumeOpening: true });
       const resumed = await runTurn(stopped.sessionId, []);
       expect(resumed.session.status, resumed.session.error).toBe('succeeded');

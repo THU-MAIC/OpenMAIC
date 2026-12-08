@@ -82,6 +82,8 @@ vi.mock('@/components/scene-renderers/pbl/v3/companion-layer', async (importOrig
 vi.mock('@/lib/hooks/use-discussion-tts', () => ({
   useDiscussionTTS: () => ({
     cleanup: () => {},
+    pause: () => {},
+    resume: () => {},
     handleSegmentSealed: mocks.speak,
     shouldHold: () => ({ holding: !mocks.voiceEnded, segmentDone: 0 }),
   }),
@@ -471,7 +473,9 @@ it('offers one local narration retry in the avatar, window and dock without inte
   )!;
   await act(async () => field.focus());
   expect(controls()).toHaveLength(0);
-  expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeNull();
+  expect(
+    container.querySelector('.pbl-compact-status [aria-label="pblV3.assistant.pause"]'),
+  ).toBeNull();
   mocks.narrationFailed = true;
   await publish({ ...view, revision: 2 });
   expect(document.activeElement).toBe(field);
@@ -759,10 +763,12 @@ it.each(['avatar', 'window', 'docked'] as const)(
     expect(stop.disabled).toBe(false);
     await act(async () => stop.click());
     expect(commands).toMatchObject([{ type: 'cancel', expectedTurn: turn }]);
+    expect(container.textContent).not.toContain('pblV3.resumeOpening');
     const paused: LearningView = {
       ...view,
       revision: 2,
       busy: false,
+      canResumeOpening: true,
       activeTeachingTurn: undefined,
       roleRun: {
         status: 'cancelled',
@@ -773,6 +779,7 @@ it.each(['avatar', 'window', 'docked'] as const)(
       },
     };
     await publish(paused);
+    expect(container.textContent).not.toContain('pblV3.resumeOpening');
     const resume = button('[data-resume-reply]')!;
     expect(resume.getAttribute('aria-label')).toBe('pblV3.resumeReply');
     expect(resume.closest('[inert]')).toBeNull();
@@ -2722,3 +2729,134 @@ it.each([0, 1, 2, 3])('discards a pending continuation when leaving stage %i', a
   });
   expect(container.querySelector('.pbl-teaching-prose')?.textContent).toBe(part.text);
 });
+
+async function finishReplyWithTextStillRevealing(chat: boolean) {
+  mocks.renderCompanion = true;
+  mocks.renderTranscript = true;
+  mocks.useRealNarration = true;
+  mocks.voiceEnded = true;
+  const lead = { kind: 'text' as const, id: 'lead', text: 'First compare.' };
+  const ending = {
+    kind: 'text' as const,
+    id: 'ending',
+    text: 'Then look at how the two results differ before choosing a next step.',
+  };
+  const id = 'planner:turn-8';
+  const entry = {
+    id,
+    speaker: 'planner' as const,
+    currentStage: true as const,
+    inputId: 3,
+    retryCommandId: 'accepted-continue',
+    continuationStart: 1,
+    displayCursor: { replyId: id, partId: lead.id, offset: lead.text.length },
+    parts: [lead, ending],
+  };
+  const busy = fourStageStudy(1, {
+    role: 'planner',
+    busy: true,
+    activeTeachingTurn: { sessionId: 'planner', inputSeq: 8 },
+    roleRun: { status: 'running', failure: null, canRetry: false },
+    actions: ['chat'],
+    explainBoard: { whiteboard: null, lastSeq: null },
+    conversation: [{ ...entry, status: 'running' }],
+  });
+  await mount(busy);
+  const button = (selector: string) => container.querySelector<HTMLButtonElement>(selector);
+  const clickLayout = (testId: string) =>
+    act(async () => button(`[data-testid="${testId}"]`)!.click());
+  await clickLayout('pbl-companion-avatar');
+  expect(button('[data-stop]')?.disabled).toBe(false);
+  await publish({
+    ...busy,
+    revision: 2,
+    busy: false,
+    activeTeachingTurn: undefined,
+    roleRun: null,
+    actions: chat ? ['chat'] : [],
+    conversation: [{ ...entry, status: 'succeeded' }],
+  });
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+  await tick(350);
+  const prose = () =>
+    [...container.querySelectorAll(`[data-turn-id="${id}"] .pbl-teaching-prose`)]
+      .map((node) => node.textContent)
+      .join('');
+  expect(prose().length).toBeGreaterThan(lead.text.length);
+  expect(prose().length).toBeLessThan(lead.text.length + ending.text.length);
+  return { button, clickLayout, tick, prose, lead, ending };
+}
+
+it('pauses a completed reply still revealing text and resumes the same position across layouts', async () => {
+  vi.useFakeTimers();
+  try {
+    const { button, clickLayout, tick, prose, lead, ending } =
+      await finishReplyWithTextStillRevealing(true);
+    const toggle = () => button('[data-narration-toggle]');
+    expect(toggle()?.getAttribute('aria-label')).toBe('pblV3.assistant.pause');
+    const boundary = prose();
+    await act(async () => toggle()!.click());
+    await tick(800);
+    expect(prose()).toBe(boundary);
+    await clickLayout('pbl-assistant-close');
+    expect(toggle()?.closest('[data-resting-action]')?.getAttribute('data-expanded')).toBe('false');
+    expect(toggle()?.getAttribute('aria-label')).toBe('pblV3.assistant.resume');
+    await act(async () => toggle()!.click());
+    expect(toggle()?.getAttribute('aria-label')).toBe('pblV3.assistant.pause');
+    await tick(150);
+    await act(async () => toggle()!.click());
+    await clickLayout('pbl-companion-avatar');
+    await clickLayout('pbl-assistant-dock');
+    const nextBoundary = prose();
+    expect(nextBoundary.startsWith(boundary)).toBe(true);
+    expect(nextBoundary.length).toBeGreaterThan(boundary.length);
+    await tick(800);
+    expect(prose()).toBe(nextBoundary);
+    await act(async () => toggle()!.click());
+    await tick(250);
+    expect(prose().startsWith(nextBoundary)).toBe(true);
+    expect(prose().length).toBeGreaterThan(nextBoundary.length);
+    await tick(15000);
+    expect(prose()).toBe(lead.text + ending.text);
+    expect(toggle()).toBeNull();
+    expect(button('[aria-label="pblV3.send"]')?.disabled).toBe(true);
+    expect(commands).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([true, false])(
+  'honors host chat permission (%s) while local playback is paused',
+  async (chat) => {
+    vi.useFakeTimers();
+    try {
+      const { button } = await finishReplyWithTextStillRevealing(chat);
+      const toggle = button('[data-narration-toggle]');
+      expect(toggle?.disabled).toBe(false);
+      await act(async () => toggle!.click());
+      const field = container.querySelector<HTMLTextAreaElement>(
+        '[data-testid="pbl-learner-composer"] textarea',
+      );
+      if (chat) expect(field?.disabled).toBe(false);
+      if (field) {
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+            field,
+            'Can I try a different example?',
+          );
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        const send = button('[aria-label="pblV3.send"]');
+        if (chat) expect(send?.disabled).toBe(false);
+        else expect(!send || send.disabled).toBe(true);
+        await act(async () => {
+          field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        });
+      }
+      expect(commands.map(({ type }) => type)).toEqual(chat ? ['chat'] : []);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

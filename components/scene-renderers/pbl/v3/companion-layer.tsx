@@ -39,6 +39,7 @@ import { Narrated, type useNarration } from './use-narration';
 
 export interface NarrationCommands {
   stop?: () => void;
+  togglePause?: () => void;
   /** Capture the local command before sending it and settle it with the HTTP outcome. */
   beginRetry?: (commandId: string) => (accepted: boolean) => void;
 }
@@ -48,13 +49,24 @@ function NarrationInterruption({
   controlRef,
   stop,
   beginRetry,
-}: NarrationCommands & { controlRef: { current: NarrationCommands | null } }) {
+  togglePause,
+  playbackPaused,
+  onPlaybackChange,
+}: NarrationCommands & {
+  controlRef: { current: NarrationCommands | null };
+  playbackPaused: boolean | null;
+  onPlaybackChange?: (paused: boolean | null) => void;
+}) {
   useLayoutEffect(() => {
-    controlRef.current = { stop, beginRetry };
+    controlRef.current = { stop, beginRetry, togglePause };
     return () => {
       controlRef.current = null;
     };
-  }, [controlRef, stop, beginRetry]);
+  }, [controlRef, stop, beginRetry, togglePause]);
+  useLayoutEffect(() => {
+    onPlaybackChange?.(playbackPaused);
+    return () => onPlaybackChange?.(null);
+  }, [onPlaybackChange, playbackPaused]);
   return null;
 }
 
@@ -93,6 +105,7 @@ export function CompanionLayer({
   compactStageAdvance,
   compactTestResult,
   narrationCommand,
+  onPlaybackChange,
   onAssistantMode,
   introducing,
   pendingAction,
@@ -137,6 +150,8 @@ export function CompanionLayer({
   compactStageAdvance?: ReactNode;
   compactTestResult?: { label: string; detail: string; tone: 'success' | 'danger' | 'neutral' };
   narrationCommand?: { current: NarrationCommands | null };
+  /** null when this tab has no delivery to pause or resume. */
+  onPlaybackChange?: (paused: boolean | null) => void;
   onAssistantMode: (mode: AssistantMode) => void;
   /** The controls around the avatar are being introduced and stay out. */
   introducing: boolean;
@@ -302,6 +317,13 @@ export function CompanionLayer({
               controlRef={narrationCommand}
               stop={fourStage ? narration.stop : undefined}
               beginRetry={narration.beginRetry}
+              togglePause={narration.togglePause}
+              playbackPaused={
+                fourStage && narration.playing && !narration.failedNarration
+                  ? narration.paused
+                  : null
+              }
+              onPlaybackChange={onPlaybackChange}
             />
           )}
           <ExplainBoard
