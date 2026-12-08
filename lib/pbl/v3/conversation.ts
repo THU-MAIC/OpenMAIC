@@ -102,6 +102,8 @@ export interface LearningConversationEntry {
         id: string;
         messageId?: number;
         text: string;
+        /** Board calls preceding this text in the model message, before execution receipts. */
+        afterBoardCalls?: string[];
         streaming?: boolean;
         canonical?: true;
         /** The legacy review receipt requested in the very same assistant message. */
@@ -154,6 +156,45 @@ export interface LearningConversationEntry {
         status: 'running' | 'succeeded' | 'failed' | 'interrupted';
       }
   )[];
+}
+
+/** Model order within a reply. A board receipt can arrive after the words that follow its call. */
+export function orderedTeachingParts(
+  entry: LearningConversationEntry,
+  waitForReceipts = entry.status === 'running',
+) {
+  const parts = entry.parts.map((part, index) => ({ part, index }));
+  const referenced = new Set(
+    entry.parts.flatMap((part) => (part.kind === 'text' ? (part.afterBoardCalls ?? []) : [])),
+  );
+  if (!referenced.size) return parts;
+  const calls = new Map(
+    parts.filter(({ part }) => part.kind === 'tool').map((item) => [item.part.id, item]),
+  );
+  const ordered: typeof parts = [];
+  for (const item of parts) {
+    const { part } = item;
+    if (part.kind === 'tool' && referenced.has(part.id)) continue;
+    if (part.kind === 'text') {
+      for (const id of part.afterBoardCalls ?? []) {
+        const call = calls.get(id);
+        if (call) ordered.push(call);
+        else if (waitForReceipts) return ordered;
+      }
+    }
+    ordered.push(item);
+  }
+  return ordered;
+}
+
+/** Keep the bubble and its display cursor in the same source order as the reading buffer.
+ * Missing receipts do not remove already generated text from the durable conversation. */
+export function withBoardCallOrder(entry: LearningConversationEntry): LearningConversationEntry {
+  if (!entry.parts.some((part) => part.kind === 'text' && part.afterBoardCalls?.length))
+    return entry;
+  const ordered = orderedTeachingParts(entry, false);
+  if (ordered.every(({ index }, at) => index === at)) return entry;
+  return { ...entry, parts: ordered.map(({ part }) => part) };
 }
 
 export function visibleThroughCursor(
@@ -236,7 +277,7 @@ export function joinConversationFragments(entries: readonly LearningConversation
 
 /** Pages are fetched newest first and folded chronologically without touching the cached data. */
 export function mergeConversationHistory(pages: readonly (readonly LearningConversationEntry[])[]) {
-  return deduplicateHandoffs(joinConversationFragments(pages.flat()));
+  return deduplicateHandoffs(joinConversationFragments(pages.flat())).map(withBoardCallOrder);
 }
 
 /** Only Markdown emphasis may differ. Keep link destinations and literal code significant. */

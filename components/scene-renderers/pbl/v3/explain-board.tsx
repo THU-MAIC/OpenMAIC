@@ -1,8 +1,9 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Whiteboard } from '@openmaic/dsl';
 import { WhiteboardWindow } from '@/components/whiteboard/whiteboard-window';
+import { explainBoardAtSeq } from '@/lib/pbl/v3/board-presentation';
 import { wbClearMs } from '@/lib/choreography/timing';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCanvasStore } from '@/lib/store/canvas';
@@ -20,14 +21,53 @@ type BoardProps = {
 };
 
 type BoardElements = ReadonlyMap<string, Whiteboard['elements'][number]>;
+type Board = BoardProps['board'];
 
-/** Observe the stage's projections even while the window is closed. A live reply can draw
- * and remove an element on the server before the learner has finished hearing its introduction. */
-export function ExplainBoard({
-  open,
-  playing,
-  ...props
-}: BoardProps & { open: boolean; playing: boolean }) {
+type PlaybackProps = BoardProps & {
+  open: boolean;
+  playing: boolean;
+  /** The active telling's last released write; no cursor displays the settled board. */
+  boardCursor?: { turn: string; seq?: number | null };
+};
+
+export function ExplainBoard(props: PlaybackProps) {
+  return props.board.timeline ? (
+    <PresentedBoard key={props.board.timeline.sessionId} {...props} />
+  ) : (
+    <LegacyBoard {...props} />
+  );
+}
+
+const emptyBoard: Board = { whiteboard: null, lastSeq: null };
+
+/** Observe the projection while minimized too. The host can finish writing a whole
+ * explanation while this learner is still reading its first paragraph. */
+function PresentedBoard({ board, boardCursor, open, onClose }: PlaybackProps) {
+  const [previous, setPrevious] = useState({ source: emptyBoard, frame: emptyBoard });
+  const active = boardCursor !== undefined;
+  // A retry can start from an earlier turn after the learner has already seen a newer frame.
+  const reached = Math.max(previous.frame.lastSeq ?? -1, boardCursor?.seq ?? -1);
+  const seq = reached < 0 ? null : reached;
+  const available = useMemo(
+    // A host that has no board for this learner also invalidates the retained picture.
+    () => (active && board.lastSeq !== null ? explainBoardAtSeq(board, seq) : board),
+    [active, board, seq],
+  );
+  // A slow or paused client may have seen a version that has since fallen out of the
+  // server's bounded window. Keep the window that supplied its last displayed frame.
+  const retained = useMemo(
+    () => (available ? undefined : explainBoardAtSeq(previous.source, seq)),
+    [available, previous.source, seq],
+  );
+  const frame = available ?? retained ?? previous.frame;
+  const source = available ? board : previous.source;
+  if (previous.source !== source || previous.frame !== frame) setPrevious({ source, frame });
+  return open ? <ExplainBoardWindow board={frame} animateClear={active} onClose={onClose} /> : null;
+}
+
+/** Older hosts only supply the final board. Retain observed elements through their
+ * deletion cue when that intermediate state was available to this client. */
+function LegacyBoard({ open, playing, ...props }: PlaybackProps) {
   const live = props.board.whiteboard?.elements ?? [];
   const [known, setKnown] = useState<BoardElements>(() => new Map());
   if (
@@ -49,7 +89,8 @@ function ExplainBoardWindow({
   kept,
   known,
   onClose,
-}: BoardProps & { known: BoardElements }) {
+  animateClear = false,
+}: BoardProps & { known?: BoardElements; animateClear?: boolean }) {
   const { t } = useI18n();
   const pages = board.pages ?? [];
   // A page is pinned only against the board version it was opened from: when the role
@@ -61,11 +102,19 @@ function ExplainBoardWindow({
   // board is swept away as the classroom sweeps its own, and only then is the next one written.
   const before = (count: number) =>
     count > 0 ? (pages.at(-count)?.whiteboard ?? board.whiteboard) : board.whiteboard;
-  const [seen, setSeen] = useState(clears);
+  const lastPage = pages.at(-1);
+  const [seen, setSeen] = useState({ clears, archived: lastPage?.id });
   const [swept, setSwept] = useState<Whiteboard | null>(null);
-  if (clears !== seen) {
-    setSeen(clears);
-    if (clears < seen) setSwept(before(seen) ?? null);
+  if (clears !== seen.clears || lastPage?.id !== seen.archived) {
+    setSeen({ clears, archived: lastPage?.id });
+    if (clears < seen.clears) setSwept(before(seen.clears) ?? null);
+    else if (
+      animateClear &&
+      lastPage &&
+      lastPage.id !== seen.archived &&
+      board.whiteboard?.elements.length === 0
+    )
+      setSwept(lastPage.whiteboard);
   }
   useEffect(() => {
     if (!swept) return;
@@ -83,11 +132,11 @@ function ExplainBoardWindow({
       canvas.setWhiteboardClearing(false);
     };
   }, [swept]);
-  const shown = swept ?? before(clears);
+  const shown = board.whiteboard || clears ? (swept ?? before(clears)) : null;
   const restored =
     kept?.size && shown
       ? [...kept].flatMap((id) => {
-          const element = known.get(id);
+          const element = known?.get(id);
           return element && !shown.elements.some((now) => now.id === id) ? [element] : [];
         })
       : [];

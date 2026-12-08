@@ -9,4 +9,4 @@ export function pblWhiteboardTeachingRole(role: string) {
 }
 
 export const pblWhiteboardLayout =
-  'Whiteboard layout: the learner can use a speech bubble beside the tutor avatar, a floating conversation window, or a docked assistant. The active layout is unobserved. The whiteboard can be closed and reopened from the workbench header.';
+  'When a drawing would help, read the board teaching guide with wb_read({includeGuide: true}) before composing the drawing, unless the guide is already in context. Introduce one idea, draw it, and explain what it shows before moving on. The learner can use the tutor avatar, a floating conversation window, or a docked assistant. They can close and reopen the whiteboard from the workbench header. The saved board in the request tail describes your work. The learner’s current layout, visible board and playback position are unobserved.';

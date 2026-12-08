@@ -335,6 +335,13 @@ function PBLV3WorkspaceContent({
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
   const applicationPreview = useApplicationPreview(view, workbench, dirtyFiles);
+  const canPointAt = useCallback(
+    (target: NarrationTarget) =>
+      'path' in target
+        ? !!view?.files.includes(target.path)
+        : !!view?.application && applicationPreview.open,
+    [view?.files, view?.application, applicationPreview.open],
+  );
   const answerKey = `${view?.id}:${view?.state.position.milestoneId}:${view?.state.position.stageIndex}`;
   const openingKey = view ? `${answerKey}:${view.environmentId}:${view.role}` : '';
   const quiz = view?.state.collected[view.state.position.milestoneId ?? '']?.quiz;
@@ -728,6 +735,9 @@ function PBLV3WorkspaceContent({
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
   const visiblePointer = pointer && ('path' in pointer || applicationPreview.open) ? pointer : null;
+  useEffect(() => {
+    if (visiblePointer) setBoardShown(false);
+  }, [visiblePointer]);
   const boardVisible = !waitingToStart && !boardOff && boardShown && !visiblePointer;
   const paneOpen = assistantMode !== 'closed';
   const letterPhase = view && letter?.studyId === view.id ? letter.phase : undefined;
@@ -1758,6 +1768,7 @@ function PBLV3WorkspaceContent({
                   boardOpen={boardVisible}
                   onBoard={setBoardShown}
                   onPoint={pointAt}
+                  canPointAt={canPointAt}
                   onTold={observeReadingProgress}
                   onReading={fourStage ? setReading : undefined}
                   waitingToStart={waitingToStart}

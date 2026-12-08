@@ -88,7 +88,7 @@ export function teachingTurn(messages: readonly AgentMessage[]) {
   };
 }
 
-/** Opening work is presentable once the learner has heard from the tutor after its last write. */
+/** An opening artifact needs learner-facing text after the last write. */
 export function needsArtifactSummary(messages: readonly AgentMessage[]) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!;
@@ -121,9 +121,9 @@ function beyondSnapshot(cause: unknown) {
 const SETTLE_WAIT_MS = 30_000;
 
 const EMPTY_REPLY =
-  'Runtime continuation: your previous attempt at this turn ended without any text for the learner. Nothing was shown. Reply to the latest input now in ordinary text.';
+  'Runtime continuation: your previous attempt at this turn ended without any text for the learner. Reply to the latest input now in ordinary text, using any completed tool results.';
 const ARTIFACT_NOT_WRITTEN = (file: string) =>
-  `Runtime continuation: your reply above is already visible to the learner, but ${file} has not been written in this step yet. Do the work now with the file tools, then tell the learner in one or two sentences what you wrote and where to look. Do not repeat what you already said.`;
+  `Runtime continuation: your reply already contains an explanation, but ${file} has not been written in this step yet. Do the work now with the file tools, then tell the learner in one or two sentences what you wrote and where to look. Do not repeat what you already said.`;
 
 /** Reserved server-created IDs route to a real role binding; a missing binding fails closed. */
 export async function teachingRunnerConfig(input: {
@@ -673,13 +673,13 @@ export async function teachingRunnerConfig(input: {
     tools.push(
       tool(
         'wb_open',
-        'Bring the whiteboard into view for the learner. It starts out of view; drawing on it also brings it into view, so call this only to show a board that is already written.',
+        'Cue the learner to look at an existing whiteboard at this point in the explanation. Drawing a new block already cues its presentation.',
         Type.Object({}),
         async () => ({ value: { open: true } }),
       ),
       tool(
         'wb_close',
-        "Put the whiteboard away, leaving the learner's code and running application in full view. Call it once you have finished explaining what is on the board and the turn moves on to their work.",
+        "Cue the whiteboard to close at this point in the explanation, when the turn moves from the board to the learner's own code or application.",
         Type.Object({}),
         async () => ({ value: { open: false } }),
       ),
@@ -1045,7 +1045,7 @@ export async function teachingRunnerConfig(input: {
           return ARTIFACT_NOT_WRITTEN(produces.writes === 'plan' ? 'PLAN.md' : 'the source code');
       }
       if (owesSummary(messages))
-        return 'The files are saved. Summarize what you changed, link the relevant files and explain how the result implements the submitted decision. The learner has already heard your earlier words.';
+        return 'The files are saved. Summarize what you changed, link the relevant files and explain how the result implements the submitted decision. Continue from the words already in this reply.';
       return null;
     },
     /**

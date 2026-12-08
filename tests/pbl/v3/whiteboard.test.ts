@@ -5,6 +5,7 @@ import { BrowserRuntimeStore } from '@openmaic/storage';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import { studyWhiteboard, studyExplainBoard } from '@/lib/server/pbl-v3/whiteboard';
+import { explainBoardAtSeq } from '@/lib/pbl/v3/board-presentation';
 import { pblWhiteboardEnabled, pblWhiteboardLayout } from '@/lib/server/pbl-v3/whiteboard-config';
 import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
@@ -106,6 +107,101 @@ it('archives the nonempty board before a clear while keeping the latest board se
   expect(Object.isFrozen(result.pages![0].whiteboard.elements)).toBe(true);
 });
 
+it('recovers every intervening board and page from one coalesced learning snapshot', async () => {
+  const row = study();
+  const board = studyWhiteboard(row);
+  const tools = await board.tools('example');
+  const snapshot = async () => {
+    const { whiteboard, lastSeq, pages } = (await studyExplainBoard(row)).explainBoard!;
+    return { whiteboard, lastSeq, pages };
+  };
+  const frames = [await snapshot()];
+  await tool(tools, 'wb_draw_code').execute('code', {
+    x: 32,
+    y: 32,
+    code: 'value = 1',
+    language: 'python',
+  });
+  frames.push(await snapshot());
+  const code = frames[1]!.whiteboard!.elements[0]!;
+  if (code.type !== 'code') throw new Error('Expected a code element');
+  await tool(tools).execute('caption', draw);
+  frames.push(await snapshot());
+  await tool(tools, 'wb_edit_code').execute('revise', {
+    elementId: code.id,
+    operation: 'replace_lines',
+    lineIds: [code.lines[0]!.id],
+    content: 'value = 2',
+  });
+  frames.push(await snapshot());
+  await tool(tools, 'wb_delete').execute('remove-code', { elementId: code.id });
+  frames.push(await snapshot());
+  await tool(tools, 'wb_clear').execute('turn-page', {});
+  frames.push(await snapshot());
+  await tool(tools).execute('next', { ...draw, content: 'Next page' });
+  const final = (await studyExplainBoard(row)).explainBoard!;
+  for (const frame of frames) expect(explainBoardAtSeq(final, frame.lastSeq)).toEqual(frame);
+  expect(explainBoardAtSeq(final, final.lastSeq)).toBe(final);
+  expect(final.timeline?.sessionId).toBe(board.sessionId);
+  expect(explainBoardAtSeq(final, final.lastSeq! + 1)).toBeUndefined();
+  // The learning view is also consumed by older clients as the canonical current page.
+  expect(final.whiteboard?.elements[0]).toMatchObject({
+    content: expect.stringContaining('Next page'),
+  });
+});
+
+it('keeps a repeated receipt attached to its original stroke and gives no-op clears no stroke', async () => {
+  const row = study();
+  const tools = await studyWhiteboard(row).tools('example');
+  const first = await tool(tools).execute('a', draw);
+  await tool(tools).execute('b', { ...draw, content: 'Second' });
+  const repeated = await tool(tools).execute('a', draw);
+  expect(first.details).toMatchObject({ committedSeq: 0, lastSeq: 0 });
+  expect(repeated.details).toMatchObject({ committedSeq: 0, lastSeq: 1 });
+  expect((await tool(tools, 'wb_read').execute('read', {})).details).not.toHaveProperty(
+    'committedSeq',
+  );
+  expect((await tool(tools, 'wb_clear').execute('clear', {})).details).toMatchObject({
+    committedSeq: 2,
+  });
+  expect((await tool(tools, 'wb_clear').execute('empty', {})).details).toMatchObject({
+    committedSeq: null,
+    lastSeq: 2,
+  });
+});
+
+it('limits the replay payload while preserving the canonical board and recent changes', async () => {
+  const row = study();
+  const board = studyWhiteboard(row);
+  const tools = await board.tools('payload');
+  await tool(tools).execute('large', { ...draw, content: '€'.repeat(90_000) });
+  const elementId = (await board.read()).whiteboard!.elements[0]!.id;
+  await tool(tools, 'wb_delete').execute('remove-large', { elementId });
+  await tool(tools).execute('small', draw);
+  const final = (await studyExplainBoard(row)).explainBoard!;
+  expect(final.timeline?.fromSeq).toBe(1);
+  expect(final.timeline?.changes).toHaveLength(1);
+  expect(explainBoardAtSeq(final, 0)).toBeUndefined();
+  expect(explainBoardAtSeq(final, 1)?.whiteboard?.elements).toEqual([]);
+  expect(final.whiteboard?.elements).toHaveLength(1);
+});
+
+it('keeps a bounded tail of ordinary writes and reports earlier versions as unavailable', async () => {
+  const row = study();
+  const tools = await studyWhiteboard(row).tools('window');
+  for (let i = 0; i < 33; i++) {
+    const result = await tool(tools).execute(`draw-${i}`, draw);
+    const { elements } = result.details as { elements: { id: string }[] };
+    await tool(tools, 'wb_delete').execute(`delete-${i}`, { elementId: elements[0]!.id });
+  }
+  const view = (await studyExplainBoard(row)).explainBoard!;
+  expect(view.timeline?.changes).toHaveLength(64);
+  expect(view.timeline?.fromSeq).toBe(1);
+  expect(explainBoardAtSeq(view, 0)).toBeUndefined();
+  expect(explainBoardAtSeq(view, 1)?.whiteboard?.elements).toEqual([]);
+  expect(explainBoardAtSeq(view, 2)?.whiteboard?.elements).toHaveLength(1);
+});
+
 it('keeps prior stage clears and final boards across stages and milestones in journey order', async () => {
   const row = study();
   row.project = {
@@ -182,6 +278,7 @@ it('keeps only the latest 24 pages, counting historical final boards toward the 
   expect(current.pages!.at(-1)!.whiteboard.elements[0]).toMatchObject({
     content: expect.stringContaining('>page-25<'),
   });
+  expect(explainBoardAtSeq(current, current.lastSeq! - 1)).toBeUndefined();
   await tool(tools).execute('final', { ...draw, content: 'final' });
   row.state.position.stageIndex = 1;
   const historical = (await studyExplainBoard(row)).explainBoard!;
@@ -398,7 +495,7 @@ it('tail includes code line IDs and complete table cells, edit and delete return
   });
 });
 
-it('adds only the explanation Skill and layout to the platform layer when enabled; board stays at tail', () => {
+it('adds only board guidance to the platform layer when enabled; board stays at tail', () => {
   const definition = installedProject({ id: 'greeting-python', version: '1.0.0' }).definition;
   const state = startOrchestration(definition).state;
   const milestone = definition.milestones[0],
@@ -412,10 +509,8 @@ it('adds only the explanation Skill and layout to the platform layer when enable
     skill: { ...stageSkill(stage), documents: [] },
     collected: state.collected[milestone.id]!,
   };
-  // The two parts the whiteboard adds, as they sit between the parts around them.
-  const board = [baseSkill('pbl-explanation'), pblWhiteboardLayout]
-    .map((part) => `\n\n${part}`)
-    .join('');
+  // The short instructions sit between the other platform rules and the course.
+  const board = `\n\n${pblWhiteboardLayout}`;
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', undefined);
   const baseline = renderTeachingPrompt(input);
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'false');
@@ -427,7 +522,7 @@ it('adds only the explanation Skill and layout to the platform layer when enable
   expect(baseline.initialContext).not.toMatch(/whiteboard/i);
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
   const enabled = renderTeachingPrompt(input);
-  // Enabled, the prompt is the disabled one with those two parts and nothing else.
+  // Enabled, the prompt is the disabled one with the board instructions.
   expect(enabled.systemPrompt.split(board)).toHaveLength(2);
   expect(enabled.systemPrompt.replace(board, () => '')).toBe(baseline.systemPrompt);
   // They belong to the platform layer: after its other rules, before the course's role prompt
@@ -439,8 +534,8 @@ it('adds only the explanation Skill and layout to the platform layer when enable
   expect(at(board)).toBeLessThan(at(baseSkill('pbl-teach')));
   expect(enabled.initialContext).toBe(baseline.initialContext);
   expect(enabled.systemPrompt).not.toContain('at the bottom of the Learning Assistant pane');
-  expect(enabled.systemPrompt).toContain('beside the tutor avatar');
-  expect(enabled.systemPrompt).not.toContain('name: pbl-explanation');
+  expect(enabled.systemPrompt).toContain('visible board and playback position are unobserved');
+  expect(enabled.systemPrompt).not.toContain(baseSkill('pbl-explanation'));
   expect(enabled.systemPrompt).not.toContain('CURRENT_BOARD_SENTINEL');
   expect(
     teachingLiveSuffix(

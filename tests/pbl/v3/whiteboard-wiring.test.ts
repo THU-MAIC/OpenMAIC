@@ -162,14 +162,12 @@ it('disabled registration, prompt and LearningView are byte-identical to the uns
   expect(mocks.provider).not.toHaveBeenCalled();
 });
 
-it('enabling adds the explanation Skill, the layout line, the board tools and the board tail, and changes nothing else', async () => {
+it('enabling adds the board guidance, the board tools and the board tail, and changes nothing else', async () => {
   const disabled = await teachingRunnerConfig(request);
   const off = JSON.parse(await disabled.liveContext());
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
   const enabled = await teachingRunnerConfig(request);
-  const board = [baseSkill('pbl-explanation'), pblWhiteboardLayout]
-    .map((part) => `\n\n${part}`)
-    .join('');
+  const board = `\n\n${pblWhiteboardLayout}`;
   expect(enabled.systemPrompt.split(board)).toHaveLength(2);
   expect(enabled.systemPrompt.replace(board, () => '')).toBe(disabled.systemPrompt);
   expect(enabled.initialContext).toBe(disabled.initialContext);
@@ -204,7 +202,8 @@ it.each(['mentor', 'discussion', 'planner', 'coder'] as const)(
     expect(tools).toHaveLength(13);
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(['wb_open', 'wb_close']));
     expect(JSON.stringify(tools.map((t) => t.parameters))).not.toContain('expectedLastSeq');
-    expect(config.systemPrompt).toContain('# Project explanation board');
+    expect(config.systemPrompt).toContain('wb_read({includeGuide: true})');
+    expect(config.systemPrompt).not.toContain(baseSkill('pbl-explanation'));
   },
 );
 
@@ -215,6 +214,7 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
     whiteboard: null,
     lastSeq: null,
     pages: [],
+    timeline: { sessionId: expect.any(String), fromSeq: null, changes: [] },
   });
   const draw = config.tools.find((t) => t.name === 'wb_draw_text')!;
   const results = await Promise.all([
@@ -256,6 +256,7 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
   expect((await learningView(principal, row.id)).explainBoard).toEqual({
     whiteboard: null,
     lastSeq: null,
+    timeline: { sessionId: expect.any(String), fromSeq: null, changes: [] },
     pages: [
       {
         id: `${row.project!.definition.milestones[0].id}:0:final`,
@@ -394,15 +395,50 @@ it('refreshes board state at every model request tail while preserving system pr
     contextWindow: 128000,
   } as Parameters<StreamFn>[0];
   const messages: UserMessage[] = [{ role: 'user', content: 'Please explain.', timestamp: 1 }];
-  const context = { systemPrompt: config.systemPrompt, messages };
+  const context = { systemPrompt: config.systemPrompt, messages, tools: config.tools };
   await boundary(model, context);
-  expect(requestStateTail(streamFn.mock.calls[0][1])).toContain('"lastSeq":null');
-  await config.tools
-    .find((t) => t.name === 'wb_draw_text')!
-    .execute('write', { x: 32, y: 32, content: 'CURRENT_BOARD_SENTINEL' });
-  await boundary(model, context);
+  const first = streamFn.mock.calls[0][1];
+  expect(requestStateTail(first)).toContain('"lastSeq":null');
+  const guide = baseSkill('pbl-explanation');
+  expect(first.systemPrompt).not.toContain(guide);
+  expect(first.systemPrompt).toContain('wb_read({includeGuide: true})');
+  const read = config.tools.find((tool) => tool.name === 'wb_read')!;
+  const ordinary = await read.execute('read', {});
+  const guided = await read.execute('guide', { includeGuide: true });
+  expect(guided.details).toEqual(ordinary.details);
+  expect(guided.content).toEqual([...ordinary.content, { type: 'text', text: guide }]);
+  expect(JSON.stringify(ordinary)).not.toContain(guide);
+  const draw = config.tools.find((t) => t.name === 'wb_draw_text')!;
+  expect(draw.description).toContain('one teaching block');
+  expect(first.tools?.find((t) => t.name === 'wb_read')?.description).not.toMatch(
+    /browser visibility/i,
+  );
+  for (const name of ['wb_delete', 'wb_edit_code']) {
+    expect(first.tools?.find((t) => t.name === name)?.description).not.toContain(
+      'never changes visibility',
+    );
+  }
+  const args = { x: 32, y: 32, content: 'CURRENT_BOARD_SENTINEL' };
+  const result = await draw.execute('write', args);
+  const afterTool: Message[] = [
+    ...messages,
+    assistant([
+      { type: 'text', text: 'Look at the first group.' },
+      { type: 'toolCall', id: 'write', name: draw.name, arguments: args },
+    ]),
+    {
+      role: 'toolResult',
+      toolName: draw.name,
+      toolCallId: 'write',
+      content: result.content,
+      isError: false,
+      timestamp: 3,
+    },
+  ];
+  await boundary(model, { ...context, messages: afterTool });
   const sent = streamFn.mock.calls[1][1];
-  expect(sent.systemPrompt).toBe(config.systemPrompt);
+  expect(sent.systemPrompt).toBe(first.systemPrompt);
+  expect(sent.messages).toEqual(afterTool);
   expect(sent.systemPrompt).not.toContain('CURRENT_BOARD_SENTINEL');
   expect(requestStateTail(sent)).toContain('CURRENT_BOARD_SENTINEL');
   expect(requestStateTail(sent)).toContain('"lastSeq":0');

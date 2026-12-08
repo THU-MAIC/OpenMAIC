@@ -25,6 +25,7 @@ import {
   type NarrationStep,
 } from '@/lib/pbl/v3/narration';
 import { renderedNarrationText } from '@/lib/pbl/v3/narration-speech';
+import { usePresentedBoard } from './use-presented-board';
 import type { LearningView, TeachingTurnReference } from '@/lib/pbl/v3/types';
 import { pblNarrators } from '@/lib/pbl/v3/personas';
 import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
@@ -50,6 +51,9 @@ interface NarrationOptions {
   roleVoices?: LearningView['roleVoices'];
   files?: LearningView['files'];
   journey?: LearningView['state']['journey'];
+  /** The host can reconstruct the board at a committed write. */
+  versionedBoard?: boolean;
+  canPointAt?: (target: NarrationTarget) => boolean;
   /** The host's active input, including the time before the first assistant frame. */
   turnRef?: TeachingTurnReference;
   nextInstruction?: string;
@@ -99,6 +103,8 @@ function useReading(
   stageKey: string,
   {
     onPoint,
+    canPointAt,
+    versionedBoard = false,
     onBoard,
     onTold,
     files,
@@ -126,7 +132,13 @@ function useReading(
     /** Source position actually revealed at this tick. Later Markdown deltas cannot move it. */
     source?: { partId: string; offset: number };
   } | null>(null);
-  const [pause, setPause] = useState<{ owner: string; progress?: NarrationProgress } | null>(null);
+  const [pause, setPause] = useState<{
+    owner: string;
+    progress?: NarrationProgress;
+    /** A running tool at the cursor can settle while the learner is paused. */
+    steps: readonly NarrationStep[];
+    head: number;
+  } | null>(null);
   const [audioPauseOwner, setAudioPauseOwner] = useState<string | null>(null);
   const abandonedBoardReply = useRef<{ id: string; stageKey: string } | null>(null);
   const run = useRef<{
@@ -669,9 +681,23 @@ function useReading(
         segments.length ? 0 : -1,
       );
   const segment = segments[at];
-  const reach = playing ? head : (segment?.to ?? -1);
+  // A receipt can change the current step into a completed draw or pointer without
+  // moving its index. Pause holds the steps seen at the click as well as their index.
+  const shownSteps = paused ? pause.steps : steps;
+  const shownHead = paused ? pause.head : head;
+  const boardCursor = usePresentedBoard({
+    enabled: versionedBoard,
+    stage: stageKey,
+    turn: inputTurn,
+    conversation,
+    entryId: entry?.id,
+    steps: shownSteps,
+    head: shownHead,
+    reading: telling,
+    freeze: stoppedHere || failed || (!!retry && !superseded && retry.commandId === retryCommandId),
+  });
 
-  const pointed = playing ? pointerAt(steps, reach) : undefined;
+  const pointed = playing ? pointerAt(shownSteps, shownHead) : undefined;
   const pointKey = pointed?.id ?? null;
   const point = useRef({ onPoint, target: pointed?.target });
   useEffect(() => {
@@ -683,7 +709,7 @@ function useReading(
   useEffect(() => () => point.current.onPoint?.(null), []);
 
   // The playhead owns this reply. Earlier completed replies also have a resting
-  // board: restore it after re-entry or when a new question cuts the telling short.
+  // board: restore it on re-entry unless this reader skipped the end of that reply.
   const beforeReply = telling && !continuation ? entry?.id : undefined;
   // A local continuation already has a board. Restoring history while its first
   // frame waits for the command receipt would reopen a board the learner closed.
@@ -692,13 +718,54 @@ function useReading(
     (telling ||
       (!!retry && retry.commandId === entry.retryCommandId) ||
       (!!previous && previous.turn === turn));
-  const settledBoard = useMemo(
-    () => (keepBoard ? undefined : settledBoardCue(conversation, beforeReply)),
-    [conversation, beforeReply, keepBoard],
-  );
-  const boarded = playing ? boardAt(steps, reach) : undefined;
-  const boardKey = boarded ? entry!.id + '/' + boarded.id : settledBoard?.key;
-  const boardVisible = boarded?.show ?? settledBoard?.show;
+  const lastBoardDecision = useRef<{
+    stage: string;
+    source?: string;
+    live: boolean;
+    cue?: { key: string; show?: boolean };
+  }>(undefined);
+  const boardDecision = useMemo(() => {
+    const prior = lastBoardDecision.current;
+    if (paused && prior?.stage === stageKey) return prior;
+    const resolve = (reachable?: typeof canPointAt) => {
+      if (playing && entry) {
+        const live = boardAt(shownSteps, shownHead, reachable);
+        if (live) return { live: true, cue: { key: entry.id + '/' + live.id, show: live.show } };
+      }
+      return {
+        live: false,
+        cue: keepBoard ? undefined : settledBoardCue(conversation, beforeReply, reachable),
+      };
+    };
+    const { cue: source, live } = resolve();
+    // An active pointer may first land when the learner opens its target. Once it
+    // lands, or once it is history, layout changes cannot replay that cue.
+    if (
+      source &&
+      prior?.stage === stageKey &&
+      prior.source === source.key &&
+      (!live || prior.cue?.key === source.key)
+    )
+      return prior.live === live ? prior : { ...prior, live };
+    const cue = source?.show === false && canPointAt ? resolve(canPointAt).cue : source;
+    return { stage: stageKey, source: source?.key, cue, live };
+  }, [
+    stageKey,
+    paused,
+    playing,
+    entry,
+    shownSteps,
+    shownHead,
+    keepBoard,
+    conversation,
+    beforeReply,
+    canPointAt,
+  ]);
+  useLayoutEffect(() => {
+    lastBoardDecision.current = boardDecision;
+  }, [boardDecision]);
+  const boardKey = boardDecision.cue?.key;
+  const boardVisible = boardDecision.cue?.show;
   const board = useRef(onBoard);
   const appliedBoard = useRef<{ key: string; show: boolean } | null>(null);
   useEffect(() => {
@@ -709,13 +776,17 @@ function useReading(
   useEffect(() => {
     if (stoppedHere || failed || !boardKey || boardVisible === undefined) return;
     const abandoned = abandonedBoardReply.current;
-    if (!boarded && abandoned?.stageKey === stageKey && boardKey.startsWith(abandoned.id + '/'))
+    if (
+      !boardDecision.live &&
+      abandoned?.stageKey === stageKey &&
+      boardKey.startsWith(abandoned.id + '/')
+    )
       return;
     if (appliedBoard.current?.key === boardKey && appliedBoard.current.show === boardVisible)
       return;
     appliedBoard.current = { key: boardKey, show: boardVisible };
     board.current?.(boardVisible);
-  }, [boardKey, boardVisible, boarded, stageKey, stoppedHere, failed]);
+  }, [boardKey, boardVisible, boardDecision.live, stageKey, stoppedHere, failed]);
 
   const soundBelongsHere = !!previous && previous.turn === turn && !discardOnFailure;
   const failedNarration = soundBelongsHere ? (tts?.failedNarration ?? null) : null;
@@ -731,7 +802,7 @@ function useReading(
     } else {
       run.current?.buffer.pause();
       ttsRef.current?.pause();
-      setPause({ owner, progress });
+      setPause({ owner, progress, steps, head });
     }
   };
   const toggleAudioPause = () => {
@@ -863,6 +934,7 @@ function useReading(
       };
   }
   return {
+    boardCursor,
     /** A live reply is being told; otherwise the bubble rests on the last thing said. */
     playing,
     paused,

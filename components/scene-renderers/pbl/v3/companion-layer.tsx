@@ -41,6 +41,7 @@ export function CompanionLayer({
   boardOpen,
   onBoard,
   onPoint,
+  canPointAt,
   onTold,
   waitingToStart,
   startAction,
@@ -84,6 +85,7 @@ export function CompanionLayer({
   /** The role, or the learner, brings the whiteboard into view or puts it away. */
   onBoard: (show: boolean) => void;
   onPoint: (point: NarrationTarget | null) => void;
+  canPointAt?: (target: NarrationTarget) => boolean;
   onTold?: (told: NarrationProgress | null) => void;
   /** Nothing has started yet: the role greets the learner and offers the way to begin. */
   waitingToStart: boolean;
@@ -266,6 +268,7 @@ export function CompanionLayer({
     <TeachingDelivery
       view={view}
       exitDisabled={exitDisabled ?? disabled}
+      canPointAt={canPointAt}
       onBoard={onBoard}
       onPoint={onPoint}
       onTold={onTold}
@@ -278,6 +281,7 @@ export function CompanionLayer({
             key={stageKey}
             open={boardOpen && !waitingToStart}
             playing={narration.playing}
+            boardCursor={narration.boardCursor}
             board={board}
             hidden={narration.hidden}
             clears={narration.clears}

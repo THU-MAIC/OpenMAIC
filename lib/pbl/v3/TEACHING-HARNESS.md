@@ -96,7 +96,7 @@ It grants at most one extra model pass per run (`continueTeachingTurn`).
 | Case | Condition | Instruction given to the model |
 | --- | --- | --- |
 | Empty reply | The turn has no reply text. | `EMPTY_REPLY`: nothing was shown; reply to the latest input now in ordinary text. |
-| Artifact not written | The run is the host wake-up of a plan or code step, the reply has text, the step is not opened yet, and the saved files were read and do not hold the step's work yet (`stageArtifactOnDisk`; rewriting what was already there changes nothing). Files that could not be read do not trigger it. | `ARTIFACT_NOT_WRITTEN`: the reply is already visible; do the work with the file tools now, then say in a sentence or two what was written and where. |
+| Artifact not written | The run is the host wake-up of a plan or code step, the reply has text, the step is not opened yet, and the saved files were read and do not hold the step's work yet (`stageArtifactOnDisk`; rewriting what was already there changes nothing). Files that could not be read do not trigger it. | `ARTIFACT_NOT_WRITTEN`: the reply contains an explanation; do the work with the file tools now, then say in a sentence or two what was written and where. |
 
 `prepareTeachingContinuation` gives the model the instruction through the request tail
 only. It is never a learner message and is not stored in the conversation. Because the
@@ -149,6 +149,13 @@ file, build and application tools also need the study to have an environment.
 `write_file`, `manage_file` and `inspect_application` are refused while a build or test
 result is pending. Every tool call rechecks that the study is still on the step the run
 was started for and that the run still holds its lease.
+
+One learner reply can span several model requests. For board teaching the role
+introduces one idea, draws the elements that belong together, then uses the tool
+results to explain that drawing before starting the next idea. The request tail
+contains the latest saved board for subsequent work. The browser presents board
+changes when its reading cursor reaches each action. Speech is queued independently. A successful
+tool result alone says nothing about which words or board version a learner has reached.
 
 ### Why there is no progression tool
 
@@ -286,7 +293,7 @@ moment, and is not recomputed between the model requests of that run.
 
 | Layer | Contents, in order | Varies with |
 | --- | --- | --- |
-| 1. Platform | The `pbl-tutor` Skill. `communicationRules` (reply language, exact interface labels, file links). `productHelpRules` (what the workbench can do and how to direct the learner to it). `HOST_STATE_TAIL_RULES` (how to read the host block at the end of a request). With the whiteboard enabled: the `pbl-explanation` Skill and `pblWhiteboardLayout`. | The whiteboard switch only. |
+| 1. Platform | The `pbl-tutor` Skill. `communicationRules` (reply language, exact interface labels, file links). `productHelpRules` (what the workbench can do and how to direct the learner to it). `HOST_STATE_TAIL_RULES` (how to read the host block at the end of a request). With the whiteboard enabled: the short board instructions in `pblWhiteboardLayout`, including how to obtain the layout and teaching guide. | The whiteboard switch only. |
 | 2. Course | The package's role prompt, `definition.agents[role].systemPrompt`, with the step data placed at `{{seed}}` (appended when the template has no placeholder), followed by `definition.agents.commonRules`. | Project, role and step. |
 | 3. Step | The platform Skill for this step, then the package's guidance for this step. | Step. |
 
@@ -341,14 +348,14 @@ The platform's Skills are Markdown files, `skills/pbl/<name>/SKILL.md`, loaded b
 body is placed in the system prompt. A server process reads each file once, on first
 use.
 
-A model never fetches a Skill. Every Skill a run needs is in its system prompt from the
-first request, so "when a Skill is read" always means "at the start of each run": each
-host wake-up, each learner message and each retry.
+The tutor and step Skills are supplied at the start of every run, including a host wake-up,
+learner message or retry. A role preparing an illustration requests the detailed board guide
+with `wb_read({includeGuide: true})`. Its tool result is available on the next model request.
 
 | Skill | Layer | Step | Role | In the prompt when |
 | --- | --- | --- | --- | --- |
 | `pbl-tutor` | Platform | every step | every role | always |
-| `pbl-explanation` | Platform | every step | every role | the whiteboard is enabled |
+| `pbl-explanation` | Board read tool result | every step | every role | the role requests the guide before drawing |
 | `pbl-teach` | Step | 1 teaching | `discussion` | the stage is `mentor_say` with `agent: 'discussion'` |
 | `pbl-decide` | Step | 2 decision | `discussion` | the stage is `dialogue` |
 | `pbl-plan` | Step | 3 plan | `planner` | the stage is `produce` with `writes: 'plan'` |
