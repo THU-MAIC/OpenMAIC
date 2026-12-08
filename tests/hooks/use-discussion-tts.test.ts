@@ -624,6 +624,7 @@ describe('resumable teaching narration', () => {
     let narration!: ReturnType<typeof useNarration>;
     function Lesson({ stageKey, entry }: { stageKey: string; entry: LearningConversationEntry }) {
       const current = useNarration([entry], stageKey, {
+        journey: 'four-stage',
         resumableNarration: true,
         files: ['lib/curve.py'],
       });
@@ -663,20 +664,13 @@ describe('resumable teaching narration', () => {
       expect(narration.audio).toBe('playing');
       expect(narration.speaker).toBe('coder');
 
-      await act(async () => narration.stop());
-      const acknowledgeFirstRetry = narration.beginRetry('retry-once');
-      await act(async () => narration.stop());
-      await act(async () => acknowledgeFirstRetry(true)); // An older retry cannot undo the newer stop.
-      await show('code-stage', { ...code });
-      await tick();
-      expect(audio.paused).toBe(true);
-      expect(narration.playing).toBe(false);
-      expect(requests).toHaveLength(3);
       // A remounted lesson opens completed history without issuing any synthesis.
       await act(async () => root.render(null));
+      expect(audio.paused).toBe(true);
       await show('code-stage', { ...code, status: 'succeeded' });
       await tick();
       expect(requests).toHaveLength(3);
+      expect(audio.play).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
@@ -697,8 +691,13 @@ describe('resumable teaching narration', () => {
     async (outcome) => {
       vi.useFakeTimers();
       let narration!: ReturnType<typeof useNarration>;
+      // Only the seven-step companion stops the teaching run from its reply controls.
+      const fourStage = outcome !== 'stopped again' && outcome !== 'stopped before first frame';
       function Lesson({ stage, entries }: { stage: string; entries: LearningConversationEntry[] }) {
-        const value = useNarration(entries, stage, { resumableNarration: true });
+        const value = useNarration(entries, stage, {
+          journey: fourStage ? 'four-stage' : undefined,
+          resumableNarration: fourStage,
+        });
         useEffect(() => {
           narration = value;
         });
