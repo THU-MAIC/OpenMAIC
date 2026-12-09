@@ -48,6 +48,7 @@ import {
 } from './classroom-actions';
 import { buildNativeSpotlightTool } from './native-spotlight';
 import { buildNativeWhiteboardTools } from './native-whiteboard';
+import { createNativeWhiteboardObservation } from '../whiteboard-observation';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
 import type { ElementReferenceEvidence } from '../element-reference';
@@ -726,6 +727,7 @@ export function buildCallAgentTool(opts: {
               !opts.agentConfigs.some((candidate) => candidate.role === 'teacher'));
           const classroomSkills = isExplainer ? await listClassroomSkills() : [];
           const activatedSkills: string[] = [];
+          const whiteboardObservation = createNativeWhiteboardObservation();
           const spotlightTargets = new Set(spotlightElementIds);
           const spotlightEnabled = Boolean(
             opts.enableNativeChildSpotlight &&
@@ -762,6 +764,7 @@ export function buildCallAgentTool(opts: {
                   learnerKey: opts.nativeWhiteboardLearnerKey,
                   requestStartManualVisibilityRevision:
                     opts.requestStartManualVisibilityRevision ?? 0,
+                  observation: whiteboardObservation,
                 })
               : []),
           ];
@@ -826,6 +829,7 @@ export function buildCallAgentTool(opts: {
                   preview: opts.whiteboardPreview,
                   service: opts.nativeWhiteboardService,
                   stageId: opts.nativeWhiteboardStageId,
+                  observation: whiteboardObservation,
                 })
               : undefined,
             allowedToolNames: new Set(availableToolNames),

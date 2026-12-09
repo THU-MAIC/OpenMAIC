@@ -5,6 +5,7 @@ import type { PPTElement } from '@openmaic/dsl';
 import { createLogger } from '@/lib/logger';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
 import { summarizeDirectorElement } from './director-tail-state';
+import type { NativeWhiteboardObservation } from './whiteboard-observation';
 
 const log = createLogger('ChildTailState');
 export const CHILD_STATE_PREFIX =
@@ -73,6 +74,8 @@ export function createChildTailStateTransform(opts: {
   service?: WhiteboardRuntimeService;
   preview?: WhiteboardPreview;
   stageId?: string;
+  /** Receives the sequence of each board state shown to the model. */
+  observation?: NativeWhiteboardObservation;
 }) {
   let requestIndex = 0;
   return async (messages: AgentMessage[], signal?: AbortSignal): Promise<AgentMessage[]> => {
@@ -100,6 +103,7 @@ export function createChildTailStateTransform(opts: {
           elements,
         };
         snapshot = state;
+        opts.observation?.observe(state.lastSeq);
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof Error && error.name === 'AbortError') throw error;
