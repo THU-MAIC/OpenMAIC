@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { observeCodeLine } from '@/components/scene-renderers/pbl/v3/code-line-visibility';
+import { observeCodeLine } from '@/components/scene-renderers/pbl/v3/target-visibility';
 
 afterEach(() => {
   vi.unstubAllGlobals();

@@ -14,6 +14,7 @@ import {
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { ApplicationPreviewController } from './use-application-preview';
+import { visibleAfterBoardYields } from './target-visibility';
 import { DismissibleDetails } from './dismissible-details';
 
 export function ApplicationPreviewToggle({ preview }: { preview: ApplicationPreviewController }) {
@@ -331,6 +332,7 @@ function ApplicationPreviewContent({
   const [measurement, setMeasurement] = useState<{
     pointer: PreviewPointer;
     document: typeof displayed;
+    visibleInWorkbench: boolean;
     x: number;
     y: number;
     w: number;
@@ -345,7 +347,7 @@ function ApplicationPreviewContent({
     measurement.document === displayed
       ? measurement
       : null;
-  const readyPoint = spot?.pointer;
+  const readyPoint = spot?.visibleInWorkbench ? spot.pointer : undefined;
   useLayoutEffect(() => {
     if (!readyPoint) return;
     onPointReady?.(readyPoint);
@@ -388,11 +390,20 @@ function ApplicationPreviewContent({
       const top = Math.max(0, rect.y);
       const right = Math.min(viewport.width, rect.x + rect.width);
       const bottom = Math.min(viewport.height, rect.y + rect.height);
+      const bounds = element.getBoundingClientRect();
       setMeasurement(
         right > left && bottom > top
           ? {
               pointer,
               document: displayed,
+              visibleInWorkbench:
+                bounds.width > 0 &&
+                bounds.height > 0 &&
+                visibleAfterBoardYields(
+                  element,
+                  bounds.left + ((left + right) / (2 * viewport.width)) * bounds.width,
+                  bounds.top + ((top + bottom) / (2 * viewport.height)) * bounds.height,
+                ),
               x: (left / viewport.width) * 100,
               y: (top / viewport.height) * 100,
               w: ((right - left) / viewport.width) * 100,

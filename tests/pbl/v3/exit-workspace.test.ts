@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { onTestFinished, afterEach, expect, it, vi } from 'vitest';
 import type { NarrationProgress, NarrationTarget } from '@/lib/pbl/v3/narration';
 import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
@@ -302,6 +302,17 @@ async function showRunningPreview(view: LearningView) {
       }),
     ),
   );
+  // jsdom has no hit-testing or layout. This preview occupies the measured 400 x 320 box.
+  vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 320));
+  const previousHitTest = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+  Object.defineProperty(document, 'elementsFromPoint', {
+    configurable: true,
+    value: vi.fn(() => [frame]),
+  });
+  onTestFinished(() => {
+    if (previousHitTest) Object.defineProperty(document, 'elementsFromPoint', previousHitTest);
+    else Reflect.deleteProperty(document, 'elementsFromPoint');
+  });
   expect(frame.hasAttribute('inert')).toBe(false);
   return frame;
 }
@@ -693,6 +704,13 @@ it('reports a preview target only when the open frame locates the current cue', 
   expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
   await sendPreviewRect(frame, currentRequest(), { ...visibleRect, y: 321 });
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  const cover = document.createElement('aside');
+  vi.mocked(document.elementsFromPoint).mockReturnValueOnce([cover, frame]);
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  const boardWindow = document.createElement('div');
+  boardWindow.className = 'pbl-explain-board';
+  vi.mocked(document.elementsFromPoint).mockReturnValueOnce([boardWindow, frame]);
   await sendPreviewRect(frame, currentRequest(), visibleRect);
   expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
   const toggle = container.querySelector<HTMLButtonElement>(

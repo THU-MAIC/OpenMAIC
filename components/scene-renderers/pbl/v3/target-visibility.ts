@@ -1,3 +1,11 @@
+/** The board itself will move aside. Other workbench windows will stay in place. */
+export function visibleAfterBoardYields(surface: HTMLElement, x: number, y: number) {
+  const hit = surface.ownerDocument
+    .elementsFromPoint(x, y)
+    .find((element) => !element.closest('.pbl-explain-board'));
+  return !!hit && surface.contains(hit);
+}
+
 /** Can the learner see this line if the explanation board moves aside?
  * The editor owns its line positions. The outer scroll area can clip the line
  * and a floating conversation can cover it without scrolling Monaco at all. */
@@ -14,10 +22,7 @@ export function observeCodeLine(
     frame = 0;
     if (!active || !inViewport) return;
     const rect = anchor.getBoundingClientRect();
-    const surface = document
-      .elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-      .find((element) => !element.closest('.pbl-explain-board'));
-    report(!!surface && editor.contains(surface));
+    report(visibleAfterBoardYields(editor, rect.left + rect.width / 2, rect.top + rect.height / 2));
   };
   const schedule = () => {
     if (active && inViewport && !frame) frame = requestAnimationFrame(check);

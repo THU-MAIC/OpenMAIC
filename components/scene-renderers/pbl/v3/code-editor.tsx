@@ -8,7 +8,7 @@ import type { FileReference, FileChangeRange } from '@/lib/pbl/v3/file-reference
 import Editor, { loader } from '@monaco-editor/react';
 import { useTheme } from '@/lib/hooks/use-theme';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { observeCodeLine } from './code-line-visibility';
+import { observeCodeLine } from './target-visibility';
 
 loader.config({ paths: { vs: '/code-editor/vs' } });
 
