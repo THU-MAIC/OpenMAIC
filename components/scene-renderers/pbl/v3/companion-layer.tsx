@@ -66,6 +66,7 @@ export function CompanionLayer({
   onReading,
   onAssistantMode,
   introducing,
+  showProgressExample,
   pendingAction,
   pendingMessage,
   pending,
@@ -114,6 +115,7 @@ export function CompanionLayer({
   onAssistantMode: (mode: AssistantMode) => void;
   /** The controls around the avatar are being introduced and stay out. */
   introducing: boolean;
+  showProgressExample?: boolean;
   pendingAction: string | null;
   pendingMessage: LearningConversationEntry | null;
   /** A request is on its way. */
@@ -310,6 +312,7 @@ export function CompanionLayer({
                 initialAnchor={faceAnchor}
                 view={view}
                 introducing={introducing}
+                showProgressExample={showProgressExample}
                 indicator={(audio, actions) => renderIndicator(narration, true, audio, actions)}
                 composer={compactComposer}
                 replySuggestions={compactReplySuggestions}

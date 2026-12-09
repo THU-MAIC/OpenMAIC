@@ -3748,7 +3748,7 @@ for (const width of [COMPACT_WORKBENCH_WIDTH]) {
 test('four-stage first visit explains the visible controls and hands off to the letter', async ({
   page,
   learningEvents,
-}) => {
+}, testInfo) => {
   await project(page, learningEvents, {
     fourStage: true,
     explanationBoard: true,
@@ -3758,13 +3758,68 @@ test('four-stage first visit explains the visible controls and hands off to the 
   const guide = page.getByTestId('workspace-tour');
   const next = page.getByTestId('workspace-tour-next');
   await expect(guide).toHaveAttribute('data-step', 'welcome');
-  for (const id of ['preview', 'compactIntro', 'compactProgress', 'compactAudio']) {
+  for (const id of ['preview', 'compactIntro']) {
     await next.click();
     await expect(guide).toHaveAttribute('data-step', id);
   }
+  const stageName = page.locator('[data-pbl-tour="stage-name"]');
+  const ring = page.getByTestId('pbl-companion-progress');
+  const secondArc = ring.locator('g').nth(1).locator('circle');
+  // A larger spotlight can briefly cover the next target while the cut-out is moving.
+  // Check the settled edges, including the full stage name above the ring.
+  const expectSpotlightAround = async (selectors: string) => {
+    const targets = page.locator(selectors);
+    await expect
+      .poll(() =>
+        targets.evaluateAll((elements) => {
+          const hole = document
+            .querySelector('[data-testid="workspace-tour-hole"]')
+            ?.getBoundingClientRect();
+          const rects = elements
+            .map((element) => element.getBoundingClientRect())
+            .filter((r) => r.width && r.height);
+          if (!hole || !rects.length) return false;
+          const gaps = [
+            Math.min(...rects.map((r) => r.left)) - hole.left,
+            Math.min(...rects.map((r) => r.top)) - hole.top,
+            hole.right - Math.max(...rects.map((r) => r.right)),
+            hole.bottom - Math.max(...rects.map((r) => r.bottom)),
+          ];
+          return gaps.every((gap) => gap > 6 && gap < 10);
+        }),
+      )
+      .toBe(true);
+  };
+  const avatar = '[data-testid="pbl-companion-avatar"]';
+  await expectSpotlightAround(avatar);
+  await expect(stageName).toBeHidden();
+  await page.screenshot({
+    path: testInfo.outputPath('introduce-companion.png'),
+    animations: 'disabled',
+  });
+  await next.click();
+  await expect(guide).toHaveAttribute('data-step', 'compactProgress');
+  await expect(stageName).toHaveText(`2/4 · ${zhCN.pblV3.journey.steps.planImplementation}`);
+  await expect(secondArc).toHaveAttribute('stroke-width', '6');
+  await expect(ring).toHaveAccessibleName(`1/4 · ${zhCN.pblV3.journey.steps.learnAndDecide}`);
+  await expect(page.getByTestId('pbl-companion-mute')).toBeHidden();
+  await expect(page.getByTestId('pbl-companion-speed')).toBeHidden();
+  await expectSpotlightAround(`${avatar}, [data-pbl-tour="stage-name"]`);
+  await page.screenshot({
+    path: testInfo.outputPath('introduce-progress.png'),
+    animations: 'disabled',
+  });
+  await next.click();
   await expect(guide).toContainText(zhCN.pblV3.tour.compactAudio.body);
+  await expect(stageName).toBeHidden();
+  await expect(secondArc).toHaveAttribute('stroke-width', '4');
   await expectGuideTarget(page, 'compactAudio', '[data-testid="pbl-companion-mute"]');
   await expectGuideTarget(page, 'compactAudio', '[data-testid="pbl-companion-speed"]');
+  await expectSpotlightAround(`${avatar}, [data-pbl-tour="companion-handle"]`);
+  await page.screenshot({
+    path: testInfo.outputPath('introduce-audio.png'),
+    animations: 'disabled',
+  });
   await expect(guide).not.toContainText(zhCN.pblV3.tour.compactControls.body);
   await expect(page.getByTestId('pbl-avatar-composer')).toHaveCount(0);
   await next.click();

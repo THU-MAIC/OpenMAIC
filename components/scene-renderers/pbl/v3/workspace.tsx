@@ -795,6 +795,7 @@ function PBLV3WorkspaceContent({
     (!!view?.actions.includes('chat') ||
       (fourStage && (roleReplying || reading !== 'idle')) ||
       !!pausedTurn);
+  const [tourStep, setTourStep] = useState<string | null>(null);
   const tourSteps = useMemo(
     () => projectTourSteps({ paneOpen, waitingToStart, showPaneComposer, fourStage }),
     [paneOpen, waitingToStart, showPaneComposer, fourStage],
@@ -1906,6 +1907,7 @@ function PBLV3WorkspaceContent({
                   }
                   onAssistantMode={fourStage ? changeAssistantMode : setAssistantMode}
                   introducing={onboarding.active}
+                  showProgressExample={tourStep === 'compactProgress'}
                   pendingAction={pendingAction}
                   pendingMessage={pendingMessage}
                   pending={pending}
@@ -2375,6 +2377,7 @@ function PBLV3WorkspaceContent({
         <WorkspaceTour
           key={view.id}
           steps={tourSteps}
+          onStepChange={setTourStep}
           copy="pblV3.tour"
           doneLabel={waitingToStart ? 'pblV3.tour.done' : 'pblV3.onboarding.finish'}
           exitBackdropClassName={
