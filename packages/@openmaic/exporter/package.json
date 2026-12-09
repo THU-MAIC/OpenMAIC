@@ -29,8 +29,7 @@
   },
   "imports": {
     "#pptxgenjs": "./dist/vendor/pptxgenjs.mjs",
-    "#mathml2omml": "./dist/vendor/mathml2omml.mjs",
-    "#geometry": "./dist/vendor/geometry.mjs"
+    "#mathml2omml": "./dist/vendor/mathml2omml.mjs"
   },
   "files": [
     "dist",
@@ -44,7 +43,7 @@
   },
   "dependencies": {
     "@openmaic/dsl": "workspace:^",
-    "entities": "^6.0.0",
+    "@openmaic/geometry": "workspace:^",
     "es-module-lexer": "^2.0.0",
     "jszip": "^3.10.1",
     "parse-srcset": "^1.0.2",
@@ -58,10 +57,8 @@
     "uqr": "^0.1.3"
   },
   "devDependencies": {
-    "@openmaic/geometry": "workspace:*",
     "@types/node": "^20",
     "@types/tinycolor2": "^1.4.6",
-    "esbuild": "0.27.7",
     "mathml2omml": "workspace:*",
     "pptxgenjs": "workspace:*",
     "typescript": "^5.9.3"

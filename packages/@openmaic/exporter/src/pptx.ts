@@ -7,7 +7,7 @@ import {
   getElementRange,
   getLineElementPath,
   getTableSubThemeColor,
-} from '#geometry';
+} from '@openmaic/geometry';
 import {
   enumerateAssetManifest,
   slideMediaSlotDescriptors,

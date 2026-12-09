@@ -1,6 +1,5 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
 
 const local = (path) => fileURLToPath(new URL(path, import.meta.url));
 await rm(local('dist'), { recursive: true, force: true });
@@ -22,14 +21,4 @@ await Promise.all([
   }).then(() =>
     copyFile(local('../../mathml2omml/LICENSE'), local('dist/vendor/mathml2omml-source/LICENSE')),
   ),
-  build({
-    entryPoints: [local('../geometry/dist/index.js')],
-    outfile: local('dist/vendor/geometry.mjs'),
-    bundle: true,
-    format: 'esm',
-    platform: 'neutral',
-    mainFields: ['module', 'main'],
-    external: ['@openmaic/dsl', 'entities', 'svg-pathdata', 'tinycolor2'],
-    legalComments: 'linked',
-  }),
 ]);

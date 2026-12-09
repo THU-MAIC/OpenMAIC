@@ -50,7 +50,7 @@ export const INTERNAL_DEPENDENTS = {
   renderer: ['@openmaic/dsl', '@openmaic/geometry'],
   editor: ['@openmaic/dsl', '@openmaic/geometry', '@openmaic/renderer'],
   importer: ['@openmaic/dsl'],
-  exporter: ['@openmaic/dsl'],
+  exporter: ['@openmaic/dsl', '@openmaic/geometry'],
 };
 
 export const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');

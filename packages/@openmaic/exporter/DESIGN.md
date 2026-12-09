@@ -1,9 +1,8 @@
 # Exporter design
 
 The exporter consumes the OpenMAIC DSL and writes PowerPoint decks, portable
-classroom archives and standalone player documents. Its only runtime
-dependency within the `@openmaic` npm scope is `@openmaic/dsl`. Shared visual
-geometry is built from the same implementation the renderer uses.
+classroom archives and standalone player documents. It uses `@openmaic/dsl` for
+the document model and shares the `@openmaic/geometry` package with the renderer.
 
 | Entry | Input | Output |
 | --- | --- | --- |
