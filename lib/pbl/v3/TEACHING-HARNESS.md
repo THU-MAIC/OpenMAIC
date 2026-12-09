@@ -152,9 +152,10 @@ was started for and that the run still holds its lease.
 
 One learner reply can span several model requests. The tutor introduces an idea, draws its
 related elements together, and explains the picture before introducing the next idea.
-When replacing a page, the tutor keeps the previous diagram during the introduction and calls
-`wb_clear` immediately before drawing the first new element. A learner request to clear the
-board on its own takes effect immediately. Corrections to the same picture can be silent. The host validates each write and its receipt
+When replacing a page, the tutor keeps the previous diagram during the introduction and sets
+`newPage: true` on the first new drawing. This single write archives the old page and
+shows the new stroke at its receipt. If that stroke fails, the old page is still current.
+A learner request to clear the board on its own uses `wb_clear` and takes effect immediately. Corrections to the same picture can be silent. The host validates each write and its receipt
 identity. The request tail contains the saved board for subsequent work.
 
 Each successful write has a stage-scoped sequence. The learning view supplies forward changes

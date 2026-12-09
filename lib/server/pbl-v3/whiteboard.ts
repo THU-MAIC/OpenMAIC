@@ -167,7 +167,11 @@ async function readBoardHistory(
       records,
       requested.size
         ? (seq, op, current) => {
-            if (op.kind === 'elements_cleared' || op.kind === 'legacy_snapshot_imported')
+            if (
+              op.kind === 'elements_cleared' ||
+              op.kind === 'page_started' ||
+              op.kind === 'legacy_snapshot_imported'
+            )
               currentPuts.clear();
             else currentPuts.delete(op.kind === 'element_added' ? op.element.id : op.elementId);
             if (!requested.has(seq)) return;
@@ -180,9 +184,11 @@ async function readBoardHistory(
                 patch = { seq, put: current.elements.find((el) => el.id === op.elementId)! };
                 break;
               case 'elements_cleared':
+              case 'page_started':
                 patch = {
                   seq,
                   clear: { ...metadata, id: `${ids.milestoneId}:${ids.stageIndex}:${seq - 1}` },
+                  ...(op.kind === 'page_started' && { import: current }),
                 };
                 break;
               case 'element_deleted':

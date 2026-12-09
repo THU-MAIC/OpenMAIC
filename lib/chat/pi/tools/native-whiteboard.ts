@@ -11,7 +11,7 @@ import type {
 } from '@openmaic/dsl';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { RuntimeAppendConflictError } from '@openmaic/storage';
-import { Type, type Static, type TSchema } from 'typebox';
+import { Type, type Static, type TObject, type TSchema } from 'typebox';
 import { Value } from 'typebox/value';
 import { createHash } from 'node:crypto';
 import katex from 'katex';
@@ -454,6 +454,8 @@ function durableReadResult(state: Awaited<ReturnType<WhiteboardRuntimeService['r
 }
 
 type NativeWhiteboardToolOptions = {
+  /** PBL teaching boards can archive the current page with the first stroke of the next. */
+  allowPageTurns?: boolean;
   agent: AgentConfig;
   messageId: string;
   send: SendEvent;
@@ -649,7 +651,7 @@ function elementMutationTool<TParams>(
     name: string;
     label: string;
     description: string;
-    parameters: TSchema;
+    parameters: TObject;
     prepare: (args: unknown) => TParams;
     createElement: (params: TParams, invocationDigest: string) => PPTElement;
   },
@@ -658,12 +660,36 @@ function elementMutationTool<TParams>(
     name: config.name,
     label: config.label,
     description: `${config.description} For a user-visible drawing request, call wb_open before this tool even if Browser visibility is unknown. Drawing remains allowed when visibility is closed, and this mutation tool never changes visibility itself.`,
-    parameters: config.parameters,
+    parameters: opts.allowPageTurns
+      ? Type.Object(
+          {
+            ...config.parameters.properties,
+            newPage: Type.Optional(
+              Type.Boolean({
+                description:
+                  'Set true only on the first stroke of a replacement page. This stroke and the page turn are saved together.',
+              }),
+            ),
+          },
+          { additionalProperties: false },
+        )
+      : config.parameters,
     executionMode: 'sequential',
-    prepareArguments: config.prepare,
+    prepareArguments: (args) => {
+      if (
+        !opts.allowPageTurns ||
+        !args ||
+        typeof args !== 'object' ||
+        !Object.hasOwn(args, 'newPage')
+      )
+        return config.prepare(args);
+      const { newPage, ...stroke } = args as Record<string, unknown>;
+      if (typeof newPage !== 'boolean') throw new Error('newPage must be a boolean.');
+      return { ...config.prepare(stroke), newPage };
+    },
     execute: async (toolCallId, rawParams, signal) => {
       if (signal?.aborted) throw abortReason(signal);
-      const params = rawParams as TParams;
+      const params = rawParams as TParams & { newPage?: boolean };
       const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
       let element: PPTElement;
       try {
@@ -679,7 +705,10 @@ function elementMutationTool<TParams>(
           'Whiteboard element construction failed; no mutation was accepted.',
         );
       }
-      const payload = runtimePayload(invocationDigest, { kind: 'element_added', element });
+      const payload = runtimePayload(invocationDigest, {
+        kind: opts.allowPageTurns && params.newPage === true ? 'page_started' : 'element_added',
+        element,
+      });
       return settleWhiteboardMutation(
         opts,
         payload,

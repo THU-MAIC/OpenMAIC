@@ -9,7 +9,7 @@ export type BoardWrite = { seq: number } & (
   | { currentElement: string }
   | { remove: string }
   | { clear: Omit<NonNullable<Board['pages']>[number], 'whiteboard'> }
-  | { import: Whiteboard }
+  | { import: Whiteboard; clear?: Omit<NonNullable<Board['pages']>[number], 'whiteboard'> }
 );
 
 export interface BoardDelivery {
@@ -33,6 +33,8 @@ export function presentBoard(
   for (const write of board.delivery?.writes ?? []) {
     if (write.seq <= (lastSeq ?? -1)) continue;
     if (write.seq !== (lastSeq ?? -1) + 1 || write.seq > seq) return;
+    if ('clear' in write && write.clear && whiteboard?.elements.length)
+      pages = [...(pages ?? []), { ...write.clear, whiteboard }].slice(-BOARD_HISTORY_PAGES);
     if ('import' in write) whiteboard = write.import;
     else if ('put' in write || 'currentElement' in write) {
       const item =
@@ -50,7 +52,6 @@ export function presentBoard(
     } else {
       if (!whiteboard) return;
       if ('clear' in write) {
-        pages = [...(pages ?? []), { ...write.clear, whiteboard }].slice(-BOARD_HISTORY_PAGES);
         whiteboard = { ...whiteboard, elements: [] };
       } else
         whiteboard = {

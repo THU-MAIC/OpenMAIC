@@ -145,6 +145,7 @@ export function createPBLWhiteboardTools(opts: {
   let executionLastSeq: number | null = null;
   const nativeTools = buildNativeWhiteboardTools({
     ...opts,
+    allowPageTurns: true,
     observation: {
       lastSeq: () => executionLastSeq,
       startRequest: () => {},
@@ -190,10 +191,12 @@ export function createPBLWhiteboardTools(opts: {
       description:
         native.name === 'wb_read'
           ? 'Read the saved board and optionally its teaching and layout guide. The request tail already includes the board state.'
-          : native.description
-              .replace(' and never changes visibility.', '.')
-              .replace(/ For a user-visible drawing request,[\s\S]*$/, '') +
-            ' The request tail includes the saved board. Batch independent calls for one teaching block only. The host saves them in order.',
+          : native.name === 'wb_clear'
+            ? 'Erase the current board immediately when the learner wants an empty board. To replace a diagram, use newPage on the first drawing stroke.'
+            : native.description
+                .replace(' and never changes visibility.', '.')
+                .replace(/ For a user-visible drawing request,[\s\S]*$/, '') +
+              ' The request tail includes the saved board. Batch independent calls for one teaching block only. The host saves them in order.',
       prepareArguments: (args: unknown) => args,
       execute: (callId, raw, signal) =>
         serial(key, () =>

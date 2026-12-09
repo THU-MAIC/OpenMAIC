@@ -65,7 +65,7 @@ export async function applyWhiteboardRuntimeOperation(
     });
   }
 
-  if (snapshot.kind === 'element_added') {
+  if (snapshot.kind === 'element_added' || snapshot.kind === 'page_started') {
     if (current?.elements.some((element) => element.id === snapshot.element.id)) {
       throw new Error('WHITEBOARD_RUNTIME_ELEMENT_ALREADY_EXISTS');
     }
@@ -81,7 +81,10 @@ export async function applyWhiteboardRuntimeOperation(
     }
     return immutableClone({
       ...current,
-      elements: [...current.elements, snapshot.element],
+      elements:
+        snapshot.kind === 'page_started'
+          ? [snapshot.element]
+          : [...current.elements, snapshot.element],
     });
   }
 
@@ -246,7 +249,11 @@ async function foldRecords(
     const previousBoard = whiteboard;
     whiteboard = await applyWhiteboardRuntimeOperation(sessionId, whiteboard, payload.operation);
     onChange?.(record.seq, payload.operation, whiteboard);
-    if (payload.operation.kind === 'elements_cleared' && previousBoard?.elements.length) {
+    if (
+      (payload.operation.kind === 'elements_cleared' ||
+        payload.operation.kind === 'page_started') &&
+      previousBoard?.elements.length
+    ) {
       onClear?.({ beforeClearSeq: record.seq - 1, whiteboard: previousBoard });
     }
   }

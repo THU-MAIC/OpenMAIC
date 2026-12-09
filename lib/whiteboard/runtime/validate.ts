@@ -515,7 +515,7 @@ export function validateWhiteboardRuntimePayload(
       if (canonicalJson(normalized) !== canonicalJson(expected)) {
         throw new Error('whiteboard payload is not canonical');
       }
-    } else if (operation.kind === 'element_added') {
+    } else if (operation.kind === 'element_added' || operation.kind === 'page_started') {
       if (!hasExactOwnKeys(operation, ELEMENT_ADDED_OPERATION_KEYS)) {
         throw new Error('operation is invalid');
       }

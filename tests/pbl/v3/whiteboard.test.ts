@@ -100,6 +100,42 @@ function receipts(count: number): import('@/lib/pbl/v3/types').LearningView['con
   ];
 }
 
+it('turns the page with its first valid stroke in a single replayable write', async () => {
+  const row = study();
+  const board = studyWhiteboard(row);
+  const tools = await board.tools('page-turn');
+  await tool(tools).execute('first', draw);
+  const original = (await studyExplainBoard(row)).explainBoard!;
+  await expect(tool(tools, 'wb_draw_line').execute('bad', { newPage: true })).rejects.toThrow();
+  expect((await studyExplainBoard(row)).explainBoard).toEqual(original);
+
+  const stroke = { ...draw, content: 'New diagram', newPage: true };
+  const drawOnNewPage = tool(tools);
+  expect(JSON.stringify(drawOnNewPage.parameters)).toContain('newPage');
+  const written = await drawOnNewPage.execute('turn', stroke);
+  expect(written.details).toMatchObject({ committedSeq: 1 });
+  await tool(tools).execute('label', { ...draw, y: 150 });
+  await drawOnNewPage.execute('turn', stroke);
+  const live = (await studyExplainBoard(row, receipts(3))).explainBoard!;
+  expect(live.lastSeq).toBe(2);
+  const turn = presentBoard(live, original, 1)!;
+  expect(turn.whiteboard?.elements).toHaveLength(1);
+  expect(turn.whiteboard?.elements[0]).toMatchObject({
+    content: expect.stringContaining('New diagram'),
+  });
+  expect(turn.pages?.map((p) => p.whiteboard)).toEqual([original.whiteboard]);
+  expect(presentBoard(live, original, 0)?.whiteboard).toEqual(original.whiteboard);
+  expect(
+    (await studyExplainBoard(row, [], { sessionId: board.sessionId, seq: 1 })).explainBoard,
+  ).toEqual(turn);
+  expect(live.whiteboard?.elements).toHaveLength(2);
+
+  await tool(tools, 'wb_clear').execute('erase', {});
+  const empty = (await studyExplainBoard(row)).explainBoard!;
+  expect(empty.whiteboard?.elements).toEqual([]);
+  expect(empty.pages).toHaveLength(2);
+});
+
 it('archives the nonempty board before a clear while keeping the latest board separate', async () => {
   const row = study();
   const board = studyWhiteboard(row);

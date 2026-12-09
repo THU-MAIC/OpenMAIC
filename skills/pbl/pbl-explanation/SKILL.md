@@ -22,7 +22,7 @@ Use the board when a drawing helps the learner. The stage Skill determines what 
 - One board belongs to one stage and accumulates across its turns. Keep blocks the learner may refer back to. A turn has at most four blocks.
 - Follow the stage's requirements for reading evidence or saving work before you speak. When a drawing helps, introduce the idea in a short sentence, then submit the board calls that illustrate that idea together. After the tools return, explain what to notice in the drawing before drawing the next idea. Use the result to correct a failed or misplaced drawing. Keep tool activity out of the spoken explanation.
 - For example, if a flowchart explains the first idea and a table compares the options later, draw the flowchart and explain it. Introduce the comparison when you reach it, then draw and explain the table. The boxes and arrows of the flowchart can share one batch.
-- When the topic has moved on and there is no room, clear the board and redraw only what the next block needs. Redrawing a label does not require reading it again.
+- When the topic has moved on and there is no room, start the next drawing with `newPage: true` on its first stroke. The learner sees the previous diagram until that stroke is ready. Use `wb_clear` for a request to erase the board on its own. Redrawing a label does not require reading it again.
 
 ## Pointing at the learner's code and running application
 
