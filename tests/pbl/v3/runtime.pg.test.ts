@@ -15781,6 +15781,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       }
       const passive = await SandboxService.previewTarget(old.hash.slice(1), old.host);
       expect(passive.authorization).toBeUndefined();
+      const document = await SandboxService.previewTarget(old.hash.slice(1), old.host, false, true);
+      expect(document).toMatchObject({ renewableDocument: true, expiresAt: passive.expiresAt });
+      expect((await store.get(id, principal.ownerId)).last_used_at).toEqual(row.last_used_at);
       const active = await SandboxService.previewTarget(old.hash.slice(1), old.host, true);
       expect(active.expiresAt).toBeGreaterThan(passive.expiresAt);
       expect(active.authorization?.expiresAt).toBe(active.expiresAt);

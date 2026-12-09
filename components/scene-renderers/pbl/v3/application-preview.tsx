@@ -168,6 +168,12 @@ function ApplicationPreviewContent({
   // Modal presentation pauses input only. Readiness and candidate promotion
   // continue independently; closing a tour must never launch a replacement.
   const inputAvailable = available && !inputPaused;
+  const { setVisibleProcessFrame, frameVersion } = preview;
+  useLayoutEffect(() => {
+    if (standalone || !inputAvailable || !preview.open) return;
+    setVisibleProcessFrame(frameVersion);
+    return () => setVisibleProcessFrame(null);
+  }, [standalone, inputAvailable, preview.open, frameVersion, setVisibleProcessFrame]);
   const runId = standalone ? observation?.runId : undefined;
   const sendInput = useCallback(
     (element: HTMLIFrameElement | null) => {
@@ -289,7 +295,11 @@ function ApplicationPreviewContent({
         if (event.data?.type === 'openmaic-preview-ready') {
           setReadinessFailure(null);
           setDisplayed({ url, version: preview.frameVersion });
-          documentReady(preview.frameVersion, event.data.canReconnect === true);
+          documentReady(
+            preview.frameVersion,
+            event.data.canReconnect === true,
+            event.data.expiresAt,
+          );
         } else if (event.data?.type === 'openmaic-preview-error') {
           if (!standalone || !retryFrontendOnce())
             setReadinessFailure({ url, version: preview.frameVersion });

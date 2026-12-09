@@ -260,7 +260,7 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
 }
 
 /** Only the owned shell reports the nested document's browser-observed readiness. */
-export function installPreviewReadiness(frame, appOrigin, prepareDocument) {
+export function installPreviewReadiness(frame, appOrigin, prepareDocument, expiresAt) {
   'use strict';
   if (typeof appOrigin !== 'string') return;
   const notify = parent.postMessage.bind(parent);
@@ -295,6 +295,7 @@ export function installPreviewReadiness(frame, appOrigin, prepareDocument) {
           {
             type: html ? 'openmaic-preview-ready' : 'openmaic-preview-error',
             ...(canReconnect && { canReconnect: true }),
+            ...(html && expiresAt !== undefined && { expiresAt }),
           },
           appOrigin,
         );
@@ -330,10 +331,10 @@ const controlled=new URL(location.href).searchParams.get('openmaic-input')==='1'
 const scriptSeal=document.createElement('meta');scriptSeal.httpEquiv='Content-Security-Policy';scriptSeal.content="script-src 'none'";document.head.append(scriptSeal);
 let ticket=location.hash.slice(1);history.replaceState(null,'','/__openmaic_preview');
 fetch('/__openmaic_authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})})
-.then(async r=>{ticket='';if(!r.ok)throw Error();const {activityKey,appOrigin,standaloneDocument}=await r.json();const documentPath=standaloneDocument===true?'/?__openmaic_document=1':'/';if(window.top===window){location.replace(documentPath);return;}if(typeof activityKey!=='string')throw Error();const frame=document.createElement('iframe');frame.title='Application';
+.then(async r=>{ticket='';if(!r.ok)throw Error();const {activityKey,appOrigin,standaloneDocument,expiresAt}=await r.json();const documentPath=standaloneDocument===true?'/?__openmaic_document=1':'/';if(window.top===window){location.replace(documentPath);return;}if(typeof activityKey!=='string')throw Error();const frame=document.createElement('iframe');frame.title='Application';
 const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled);
 if(controlled)frame.style.visibility='hidden';
-(${installPreviewReadiness.toString()})(frame,appOrigin,prepareDocument);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
+(${installPreviewReadiness.toString()})(frame,appOrigin,prepareDocument,expiresAt);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
 .catch(()=>{document.getElementById('status').textContent='Access expired. Reopen from OpenMAIC.';
 // Before authorization there is no configured appOrigin. This static failure
 // contains no credential or application data and cannot grant readiness/activity.

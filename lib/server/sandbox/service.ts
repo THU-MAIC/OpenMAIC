@@ -1359,7 +1359,14 @@ export class SandboxService {
     const authorization = renewal
       ? { ticket: new URL(renewal.url).hash.slice(1), expiresAt }
       : undefined;
-    const common = { expiresAt, authorization, appOrigin: previewConfig().appOrigin };
+    const common = {
+      expiresAt,
+      authorization,
+      appOrigin: previewConfig().appOrigin,
+      ...(document && !bootstrap && !resolved.frontend && isLearningWorkspace(row.workspace_id)
+        ? { renewableDocument: true }
+        : {}),
+    };
     if (document && resolved.frontend)
       return { transport: 'document', html: resolved.frontend, ...common };
     if (previewConfig().transport === 'sdk')

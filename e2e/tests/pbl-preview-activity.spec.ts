@@ -135,6 +135,8 @@ Promise.all([
     res.end(
       JSON.stringify({
         transport: 'sdk',
+        ...(request.document && !request.bootstrap ? { renewableDocument: true } : {}),
+        appOrigin: 'http://' + req.headers.host,
         url: `http://127.0.0.1:${appPort}`,
         expiresAt: Date.now() + 60000,
       }),
@@ -188,6 +190,26 @@ Promise.all([
     expect(
       await frame.locator('body').evaluate(() => (window as unknown as { stolen: number }).stolen),
     ).toBe(0);
+    const dynamicInput = frame.getByRole('textbox', { name: 'Task' });
+    expect(
+      await page.evaluate(
+        async (previewOrigin) =>
+          (
+            await fetch(previewOrigin + '/__openmaic_renew', {
+              method: 'POST',
+              credentials: 'include',
+              body: 'fresh-test-grant',
+            })
+          ).status,
+        origin,
+      ),
+    ).toBe(200);
+    requireFreshGrant = true;
+    expect(await dynamicInput.evaluate(async () => (await fetch('/?check=api')).status)).toBe(200);
+    await expect(dynamicInput).toHaveValue('real input');
+    await expect(dynamicInput).toBeFocused();
+    expect(signals).toBe(2);
+    requireFreshGrant = false;
     // Browser tooling may register other listeners. Try every intercepted
     // callback: none may give app code the trusted activity callback.
     await frame.locator('body').evaluate(() => {
