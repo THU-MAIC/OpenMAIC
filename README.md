@@ -230,7 +230,7 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 pnpm db:up
 ```
 
-Then uncomment the local `DATABASE_URL` line in `.env.local`:
+Then uncomment the local `DATABASE_URL` line in `.env.local`. If you started the database with a different `OPENMAIC_DB_PORT`, use that same port in the URL:
 
 ```env
 DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic

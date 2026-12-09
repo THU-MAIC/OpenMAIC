@@ -29,28 +29,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(text: string, streaming = false) {
+async function render(text: string, streaming = false, paced = false) {
   await act(async () =>
-    root.render(createElement(TextBlock, { text, streaming, variant: 'lesson' })),
+    root.render(createElement(TextBlock, { text, streaming, paced, variant: 'lesson' })),
   );
 }
 const markdown = (lines: string[], closed = true) =>
   [fence + 'mermaid', ...lines, ...(closed ? [fence] : [])].join('\n');
 
 describe('lesson diagrams in tutor replies', () => {
-  it('waits for a closed fence, keeps source out of the bubble, and renders only once while subsequent prose streams', async () => {
-    await render(markdown(code.slice(0, 2), false), true);
-    await render(markdown(code, false), true);
-    expect(renderLessonDiagram).not.toHaveBeenCalled();
-    expect(host.querySelector('figure')?.getAttribute('aria-busy')).toBe('true');
-    expect(host.textContent).not.toContain('flowchart TD');
-    await render(markdown(code), true);
-    expect(host.querySelector('img')?.alt).toBe('A draft becomes a saved task.');
-    await render(markdown(code) + '\n\nNext', true);
-    await render(markdown(code) + '\n\nNext step.');
-    expect(renderLessonDiagram).toHaveBeenCalledTimes(1);
-    expect(host.textContent).toContain('Next step.');
-  });
+  it.each([false, true])(
+    'waits for a closed fence and renders only once as the next words arrive (paced=%s)',
+    async (paced) => {
+      await render(markdown(code.slice(0, 2), false), true, paced);
+      await render(markdown(code, false), true, paced);
+      expect(renderLessonDiagram).not.toHaveBeenCalled();
+      expect(host.querySelector('figure')?.getAttribute('aria-busy')).toBe('true');
+      expect(host.textContent).not.toContain('flowchart TD');
+      await render(markdown(code), true, paced);
+      expect(host.querySelector('img')?.alt).toBe('A draft becomes a saved task.');
+      await render(markdown(code) + '\n\nNext', true, paced);
+      await render(markdown(code) + '\n\nNext step.', false, paced);
+      expect(renderLessonDiagram).toHaveBeenCalledTimes(1);
+      expect(host.textContent).toContain('Next step.');
+    },
+  );
 
   it('keeps the takeaway visible when the diagram cannot be drawn or the input requests an interactive link', async () => {
     vi.mocked(renderLessonDiagram).mockRejectedValueOnce(new Error('invalid graph'));

@@ -2423,6 +2423,10 @@
           "label": "لم يُستخرج نص",
           "description": "لم يُستخرج نص قابل للاستخدام هذه المرة. تحقّق من المحتوى أو جرّب ملفًا آخر."
         },
+        "pptx_no_text": {
+          "label": "لم يُعثر على نص في ملف PPTX",
+          "description": "لا يتضمن هذا العرض نصًا قابلاً للتحرير أو ملاحظات للمقدم. للشرائح التي تحتوي على صور فقط، اضبط خدمة مستندات تدعم التعرّف الضوئي على الحروف (OCR) في ملفات PPTX."
+        },
         "processing_interrupted": {
           "label": "لم يكتمل التحليل",
           "description": "تعذّر إكمال التحليل. يمكنك المحاولة مجددًا لاحقًا."
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "إيقاف الرد مؤقتًا",
+    "resumeReply": "متابعة الرد",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3209,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "تُخفى بعض الأنشطة في هذا العرض لضمان سرعة الاستجابة. يظل السجل الكامل محفوظًا.",
     "truncatedEvidence": "تُعرض هنا سجلات تعلم مختارة. تبقى السجلات الأصلية الكاملة محفوظة.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "قيد التنفيذ",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,12 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "التحقق من حالة التطبيق",
+      "setResponseLanguage": "تحديد لغة الردود",
+      "askLearner": "طرح سؤال عليك",
       "readOpening": "مراجعة النقاش الافتتاحي",
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "input": "المدخلات",
+      "progress": "التقدم",
+      "output": "المخرجات",
+      "display": "العرض",
+      "stopped": "متوقف"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3718,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "نص",
+        "table": "جدول",
+        "code": "شيفرة",
+        "shape": "شكل",
+        "line": "خط",
+        "latex": "معادلة",
+        "chart": "مخطط",
+        "edit": "تعديل الشيفرة",
+        "delete": "مسح عنصر",
+        "clear": "مسح الكل",
+        "read": "عرض",
         "point": "أشار إلى الكود",
         "open": "open",
         "close": "close"
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "تعرّف على رفيقك",
+        "body": "اختر الصورة الرمزية لفتح المحادثة. لإبقائها بجانب مشروعك، استخدم زر التثبيت في أعلى يمين النافذة."
+      },
+      "compactAudio": {
+        "title": "صوت الشرح",
+        "body": "مرّر المؤشر فوق الصورة الرمزية لضبط مستوى الصوت وسرعة التشغيل. على شاشة اللمس، انقر على إعدادات الصوت."
+      },
       "compactCompanion": {
         "title": "المساعد والمهمة",
         "body": "اضغط على الصورة لفتح المحادثة وتثبيتها من الزاوية العلوية. تظهر حالة المساعد بجوارها. تظهر القرارات بعد الرد الافتتاحي، ويظهر زر الخطوة التالية عندما تصبح متاحة."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "يمثّل كل قوس حول الصورة مرحلة. مرّر المؤشر فوق القوس لعرض اسم المرحلة."
+        "body": "يمثّل كل قوس حول الصورة مرحلة من مراحل المشروع. مرّر المؤشر فوق القوس أو اضغط عليه في شاشة اللمس لرؤية اسم المرحلة."
       },
       "compactControls": {
         "title": "الاستماع وطرح الأسئلة",
-        "body": "مرّر المؤشر فوق الصورة لضبط مستوى الصوت والسرعة. أثناء الشرح، يمكنك إيقافه مؤقتًا ثم استئنافه بالزر أسفل الصورة جهة اليمين، واكتب أسئلتك تحتها. على شاشة اللمس، اضغط على إعدادات الصوت."
+        "body": "مرّر المؤشر فوق الصورة أو اضغط على إعدادات الصوت في شاشة اللمس لضبط الصوت والسرعة. يمكنك إيقاف الشرح مؤقتًا واستئنافه أسفل يمين الصورة. لإيقاف ردّ أثناء كتابته، استخدم الزر المربّع في حقل السؤال أسفل الصورة. إذا لم يظهر سوى «اسأل»، فافتح الحقل أولًا."
+      },
+      "assistantPane": {
+        "title": "المحادثة العائمة والمثبّتة",
+        "body": "يمكنك هنا قراءة الرسائل السابقة. من الشريط العلوي يمكنك تثبيت النافذة أو فصلها أو طيّها للعودة إلى صورة المرافق. زر الإيقاف المؤقت في الشريط يوقف صوت الشرح فقط. لإيقاف ردّ أثناء كتابته، استخدم الزر المربّع في حقل الرسالة."
       },
       "collapseAssistant": {
         "title": "العودة إلى العمل",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "اطّلع على نظرة عامة على المشروع",
-        "body": "بعد الجولة سيعرض مرافقك هدف المشروع ومراحله. ابدأ حين تكون مستعدًا."
+        "body": "إذا ظهر ظرف فافتحه. وإذا كانت نظرة عامة على المشروع مفتوحة بالفعل، فيمكنك قراءتها مباشرةً. بعد التعرّف إلى الهدف، اختر «بدء التعلّم بالمشروع»."
       },
       "welcome": {
         "title": "Welcome to your project workbench",

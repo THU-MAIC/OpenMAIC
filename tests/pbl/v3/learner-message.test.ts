@@ -82,6 +82,28 @@ it('replaces the temporary bubble when SSE arrives before HTTP and does not rest
   expect(current.entry).toBeNull();
 });
 
+it.each([true, false])(
+  'keeps even identical drafts separate from a suggested reply (success: %s)',
+  async (succeeded) => {
+    await act(async () => current.begin(view(), 'suggestion', 'Ready', true));
+    expect(current.text).toBe('Ready');
+    await act(async () => current.finish('suggestion', succeeded, view()));
+    expect(current.text).toBe('Ready');
+    await remount(view(), true);
+    expect(current.text).toBe('Ready');
+  },
+);
+
+it('keeps a draft edited during a suggested reply after remount and late acknowledgement', async () => {
+  await act(async () => current.setText(''));
+  await act(async () => current.begin(view(), 'suggestion', 'Ready', true));
+  await act(async () => current.setText('My unfinished question'));
+  await remount(view(), true);
+  expect(current.text).toBe('My unfinished question');
+  await act(async () => current.observe(view(['suggestion'])));
+  expect(current.text).toBe('My unfinished question');
+});
+
 it('restores rejected text, then allows an idempotent retry to acknowledge immediately', async () => {
   await act(async () => current.begin(view(['earlier']), 'command', 'Ready'));
   await act(async () => current.finish('command', false, view(['earlier'])));

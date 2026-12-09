@@ -2423,6 +2423,10 @@
           "label": "未擷取到文字",
           "description": "這次解析未取得可用文字，請檢查資料內容，或嘗試其他檔案。"
         },
+        "pptx_no_text": {
+          "label": "PPTX 中沒有可擷取的文字",
+          "description": "此簡報沒有可編輯的文字或講者備忘稿。如果投影片只有圖片，請設定支援 PPTX 文字辨識（OCR）的文件解析服務。"
+        },
         "processing_interrupted": {
           "label": "解析未完成",
           "description": "本次解析未能完成，可以稍後重試。"
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "暫停回答",
+    "resumeReply": "繼續回答",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "這輪回覆暫未完成",
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "進行中",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,6 +3545,9 @@
       "loading": "正在同步文件和编辑权限，请稍候。"
     },
     "toolDetails": {
+      "inspectApplication": "檢查作品執行狀態",
+      "setResponseLanguage": "設定回覆語言",
+      "askLearner": "向你提問",
       "readOpening": "回顧開場討論",
       "input": "參數",
       "progress": "進度",
@@ -3718,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "文字",
+        "table": "表格",
+        "code": "程式碼",
+        "shape": "圖形",
+        "line": "連線",
+        "latex": "公式",
+        "chart": "圖表",
+        "edit": "編輯程式碼",
+        "delete": "擦除",
+        "clear": "清空",
+        "read": "檢視",
         "point": "指程式碼",
         "open": "開啟",
         "close": "收起"
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "開始吧",
+      "compactIntro": {
+        "title": "認識你的夥伴",
+        "body": "點選頭像可以開啟對話。要把對話留在作品旁邊，請點浮動視窗右上角的停駐按鈕。"
+      },
+      "compactAudio": {
+        "title": "講解聲音",
+        "body": "將游標移到頭像上可調整音量和語速。使用觸控螢幕時，輕點音效設定。"
+      },
       "compactCompanion": {
         "title": "夥伴與目前任務",
         "body": "點頭像開啟對話，右上角可停駐。頭像旁會顯示夥伴狀態。開場回覆結束後，點「填寫決策」可開啟目前任務。可以測試時，可從頭像旁的工具列執行測試。可以進入下一環節時，下一步按鈕會出現在頭像下方的提問列。"
       },
       "compactProgress": {
         "title": "外圈就是進度",
-        "body": "頭像外圈的每段弧線代表一個環節。將指標移到弧線上，可以查看環節名稱。"
+        "body": "頭像外圈的每段弧線代表一個環節。移動游標到弧線上可查看環節名稱，觸控螢幕上輕點弧線即可。"
       },
       "compactControls": {
         "title": "朗讀與提問",
-        "body": "移到頭像上，或在觸控螢幕上點聲音設定，即可調整音量和語速。講解時，點頭像右下角可暫停，再點可繼續聽。在頭像下方輸入問題。"
+        "body": "將游標移到頭像上可調整音量和語速，觸控螢幕上請點聲音設定。頭像右下角可暫停或繼續講解。下方提問欄裡的方形按鈕可停止正在產生的回覆。如果只看到「提問」，先展開它。"
+      },
+      "assistantPane": {
+        "title": "浮動與停駐",
+        "body": "你可以在這裡回顧對話。用頂端工具列切換浮動與停駐，或收合對話回到頭像。工具列的暫停鍵控制講解音訊。要停止正在產生的回覆，請用輸入欄裡的方形按鈕。"
       },
       "collapseAssistant": {
         "title": "返回作品",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "先看專案總覽",
-        "body": "結束導覽後，夥伴會顯示專案目標與階段大綱。準備好後，按「開始專案學習」。"
+        "body": "看到信封就點開它。總覽已展開時，直接閱讀即可。瞭解專案目標後，點「開始專案學習」。"
       },
       "welcome": {
         "title": "歡迎來到你的專案工作臺",

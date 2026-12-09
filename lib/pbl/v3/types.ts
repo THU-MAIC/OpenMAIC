@@ -107,11 +107,13 @@ export interface LearningView {
     role: AgentRole;
     milestoneId?: string;
   }[];
+  /** Current four-stage input whose optional chat suggestions still match the learner's progress. */
+  suggestionTurn?: { kind: 'guided-start' | 'follow-up'; inputId: number };
   activitySequence?: number;
   task?: { title: string; goal: string };
   messages: { role: 'user' | 'assistant'; text: string }[];
   needsOpening?: boolean;
-  /** A learner-interrupted opening still owes its briefing. Ordinary questions are welcome meanwhile. */
+  /** The opening is still owed and teaching is idle, so its continuation can be requested now. */
   canResumeOpening?: boolean;
   canReconnectOpening?: boolean;
   /** Identifies the specific input or retry that a Stop control was shown for. */
@@ -121,6 +123,12 @@ export interface LearningView {
     failure: import('./conversation').LearningRunFailure | null;
     failureCode?: import('@/lib/agent/runtime/request-failure').ExecutionFailureCode | null;
     canRetry: boolean;
+    /** A cancelled current input with a matching, host-accepted learner stop. */
+    pausedByLearner?: true;
+    pausedTurn?: TeachingTurnReference;
+    /** Current stage input/attempt at this snapshot, including after generation finishes.
+     * A follow-up from its paused display may supersede only this exact turn. */
+    turn?: TeachingTurnReference;
   } | null;
   decisions: {
     id: string;

@@ -2423,6 +2423,10 @@
           "label": "Kein Text extrahiert",
           "description": "Diesmal wurde kein nutzbarer Text extrahiert. Prüfen Sie den Inhalt oder versuchen Sie eine andere Datei."
         },
+        "pptx_no_text": {
+          "label": "Kein Text in der PPTX-Datei gefunden",
+          "description": "Diese Präsentation enthält keinen bearbeitbaren Text und keine Vortragsnotizen. Richten Sie für Folien, die nur Bilder enthalten, einen Dokumentdienst mit PPTX-OCR ein."
+        },
         "processing_interrupted": {
           "label": "Analyse nicht abgeschlossen",
           "description": "Die Analyse konnte nicht abgeschlossen werden. Sie können es später erneut versuchen."
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Antwort pausieren",
+    "resumeReply": "Antwort fortsetzen",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3209,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "Für eine flüssige Darstellung werden einige Aktivitäten hier ausgeblendet. Die vollständigen Aufzeichnungen bleiben gespeichert.",
     "truncatedEvidence": "Hier wird eine Auswahl der Lernaufzeichnungen gezeigt. Die vollständigen Originale bleiben gespeichert.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "In Bearbeitung",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,12 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "App-Status prüfen",
+      "setResponseLanguage": "Antwortsprache festlegen",
+      "askLearner": "Dir eine Frage stellen",
       "readOpening": "Einstiegsgespräch nachlesen",
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "input": "Eingabe",
+      "progress": "Fortschritt",
+      "output": "Ausgabe",
+      "display": "Anzeige",
+      "stopped": "Angehalten"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3719,16 +3728,16 @@
       "current": "Now",
       "ops": {
         "text": "Text",
-        "table": "Table",
+        "table": "Tabelle",
         "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "shape": "Form",
+        "line": "Linie",
+        "latex": "Formel",
+        "chart": "Diagramm",
+        "edit": "Code bearbeiten",
+        "delete": "Radieren",
+        "clear": "Leeren",
+        "read": "Ansehen",
         "point": "auf Code gezeigt",
         "open": "open",
         "close": "close"
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Dein Lernpartner",
+        "body": "Wähle den Avatar, um das Gespräch zu öffnen. Mit der Schaltfläche oben rechts im Fenster kannst du es neben deinem Projekt andocken."
+      },
+      "compactAudio": {
+        "title": "Sprachausgabe",
+        "body": "Bewege den Zeiger über den Avatar, um Lautstärke und Wiedergabetempo anzupassen. Tippe auf einem Touchscreen auf die Toneinstellungen."
+      },
       "compactCompanion": {
         "title": "Lernpartner und Aufgabe",
         "body": "Öffne den Chat über den Avatar und docke ihn oben rechts an. Neben dem Avatar siehst du den Status. Nach der Einführung erscheinen die Entscheidungen, später der nächste verfügbare Schritt."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Jeder Bogen um den Avatar steht für eine Phase. Bewege den Mauszeiger über einen Bogen, um ihren Namen zu sehen."
+        "body": "Jeder Bogen um den Avatar steht für eine Etappe. Bewege den Zeiger darauf oder tippe auf dem Touchscreen darauf, um ihren Namen zu sehen."
       },
       "compactControls": {
         "title": "Zuhören und fragen",
-        "body": "Bewege den Zeiger über den Avatar, um Lautstärke und Tempo einzustellen. Während der Erklärung kannst du sie mit der Taste unten rechts am Avatar pausieren und fortsetzen. Fragen gibst du darunter ein. Auf Touchscreens öffnest du die Toneinstellungen per Antippen."
+        "body": "Bewege den Zeiger über den Avatar oder tippe auf dem Touchscreen auf die Toneinstellungen, um Lautstärke und Tempo zu ändern. Unten rechts am Avatar kannst du die Wiedergabe pausieren oder fortsetzen. Die quadratische Taste im Fragefeld darunter stoppt eine laufende Antwort. Siehst du nur „Fragen“, öffne zuerst das Feld."
+      },
+      "assistantPane": {
+        "title": "Schwebendes und angedocktes Chatfenster",
+        "body": "Hier kannst du den Verlauf nachlesen. Über die Kopfzeile kannst du das Fenster andocken, lösen oder zum Avatar einklappen. Die Pausentaste in der Kopfzeile unterbricht nur die Wiedergabe. Mit der quadratischen Taste im Eingabefeld stoppst du eine Antwort, während sie entsteht."
       },
       "collapseAssistant": {
         "title": "Zurück zur Arbeit",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "Projektübersicht ansehen",
-        "body": "Nach der Einführung zeigt dir dein Begleiter das Projektziel und die Etappen. Starte, wenn du bereit bist."
+        "body": "Öffne den Umschlag, wenn du ihn siehst. Ist die Übersicht bereits geöffnet, kannst du sie direkt lesen. Wenn du das Ziel kennst, wähle „Projektlernen starten“."
       },
       "welcome": {
         "title": "Welcome to your project workbench",

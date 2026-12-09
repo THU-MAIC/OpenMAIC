@@ -12,11 +12,12 @@
  * Criterion discipline: every assertion uses LITERAL values (200 / 404 / 500),
  * never constants imported from the implementation under test.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   fetchScenesByIds,
   fetchStageManifest,
+  fetchStageRoster,
   stageRosterChanged,
   type StageManifest,
 } from '@/lib/workbench/stage-freshness';
@@ -32,8 +33,10 @@ function okJson(body: unknown) {
   return { ok: true, status: 200, json: async () => body };
 }
 
-function stubFetch(impl: (url: string) => Promise<unknown>) {
-  const fn = vi.fn(async (input: RequestInfo | URL) => impl(String(input)));
+function stubFetch(impl: (url: string, init?: RequestInit) => Promise<unknown>) {
+  const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    impl(String(input), init),
+  );
   vi.stubGlobal('fetch', fn);
   return fn;
 }
@@ -57,7 +60,7 @@ describe('fetchStageManifest — 结构性缺失 vs 瞬时故障 vs ok', () => {
     expect(result).toEqual({ status: 'ok', manifest: manifestBody });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       expect.stringContaining('/api/stages/stage-a/manifest'),
-      { credentials: 'include' },
+      { credentials: 'include', signal: expect.any(AbortSignal) },
     );
   });
 
@@ -140,6 +143,113 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
     stubFetch(async () => ({ ok: false, status: 500 }));
     const scenes = await fetchScenesByIds('stage-a', ids);
     expect(scenes).toEqual([]);
+  });
+});
+
+describe('挂起的读请求在有限时间内被中止（连接饿死防护）', () => {
+  /**
+   * The never-ending-senario: on an HTTP/1.1 origin whose per-host connection
+   * slots are all held by streams (chat SSE + freshness SSE + HMR …), a queued
+   * fetch hangs forever — the platform has no fetch timeout. Each read must
+   * abort into its own existing failure path so a sync pass always settles;
+   * otherwise one hung pass holds the sync's in-flight gate shut and the
+   * course never converges. Time bounds here are literals (5s → not yet
+   * settled, 60s → settled), never the implementation's constant.
+   */
+  function hangingFetch() {
+    return stubFetch((_url, init) => {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('The operation was aborted.')),
+        );
+      });
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('manifest 永不响应 → 5s 时仍未定，60s 前已中止并归为 transient', async () => {
+    hangingFetch();
+    const promise = fetchStageManifest('stage-a');
+    let settled = false;
+    const probe = promise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(55_000);
+    await probe;
+    expect(await promise).toEqual({ status: 'transient' });
+  });
+
+  it('场景批量读永不响应 → 5s 时未定，60s 前拒绝（本 pass 中止，走重试预算）', async () => {
+    hangingFetch();
+    const promise = fetchScenesByIds('stage-a', ['scene-1', 'scene-2']);
+    let settled = false;
+    const probe = promise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(55_000);
+    await probe;
+    await expect(promise).rejects.toThrow();
+  });
+
+  it('响应头已到但 JSON 体停滞 → 5s 时未定，60s 前中止并归为 transient', async () => {
+    // Headers arrive (fetch resolves 200), then the body read hangs until the
+    // read is aborted — the same way a real body read rejects on abort.
+    stubFetch((_url, init) => {
+      const signal = init?.signal;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(new Error('The operation was aborted.')),
+            );
+          }),
+      });
+    });
+    const promise = fetchStageManifest('stage-a');
+    let settled = false;
+    const probe = promise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(55_000);
+    await probe;
+    expect(await promise).toEqual({ status: 'transient' });
+  });
+
+  it('roster 永不响应 → 60s 前中止并返回 null（下一 pass 重读，不推进基线）', async () => {
+    hangingFetch();
+    const promise = fetchStageRoster('stage-a');
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(await promise).toBeNull();
   });
 });
 

@@ -6,7 +6,12 @@ const mocks = vi.hoisted(() => ({ streamLLM: vi.fn() }));
 
 vi.mock('@/lib/ai/llm', () => ({ streamLLM: mocks.streamLLM }));
 
-import { buildAgent } from '@/lib/agent/runtime/build-agent';
+import { buildAgent, type BuildAgentOptions } from '@/lib/agent/runtime/build-agent';
+import {
+  getAgentStepKey,
+  type AgentStepKey,
+  type AgentToolEvent,
+} from '@/lib/agent/runtime/tool-observer';
 import { createCallLlmStreamFn, hasLengthToolCallProvenance } from '@/lib/agent/runtime/stream-fn';
 
 const ZERO_USAGE = {
@@ -71,6 +76,8 @@ function makeAgent(options: {
   tool?: AgentTool<typeof DemoParams>;
   afterToolCall?: Parameters<typeof buildAgent>[0]['afterToolCall'];
   allowedToolNames?: ReadonlySet<string>;
+  toolObserver?: BuildAgentOptions['toolObserver'];
+  transformContext?: BuildAgentOptions['transformContext'];
 }) {
   return buildAgent({
     streamFn: createCallLlmStreamFn({ languageModel: {} as never }),
@@ -78,6 +85,8 @@ function makeAgent(options: {
     tools: [options.tool ?? makeTool()],
     allowedToolNames: options.allowedToolNames ?? new Set(['demo']),
     afterToolCall: options.afterToolCall,
+    toolObserver: options.toolObserver,
+    transformContext: options.transformContext,
   });
 }
 
@@ -142,6 +151,122 @@ describe('buildAgent shared transport lifecycle', () => {
     expect(execute).toHaveBeenCalledTimes(1);
     expect(mocks.streamLLM).toHaveBeenCalledTimes(2);
     expect(toolOutputType(1)).toBe('text');
+  });
+
+  it('shares one step key across context preparation, transport and each tool in the batch', async () => {
+    const steps: (AgentStepKey | undefined)[] = [];
+    const transforms: (AgentStepKey | undefined)[] = [];
+    const events: AgentToolEvent[] = [];
+    const responses = [
+      [toolCall(), toolCall(), finish('tool-calls')],
+      [{ type: 'text-delta', text: 'complete' }, finish('stop')],
+    ];
+    mocks.streamLLM.mockImplementation(() => {
+      steps.push(getAgentStepKey());
+      return resultFrom(responses.shift()!);
+    });
+    const agent = makeAgent({
+      transformContext: async (messages, _signal, stepKey) => {
+        transforms.push(stepKey);
+        return messages;
+      },
+      toolObserver: {
+        identity: { actor: 'director' },
+        onEvent: (event) => {
+          events.push(event);
+        },
+      },
+    });
+
+    await agent.prompt('start');
+
+    const key = { runId: expect.any(String), stepSeq: 1 };
+    expect(steps).toEqual([key, { runId: steps[0]?.runId, stepSeq: 2 }]);
+    expect(transforms).toEqual(steps);
+    expect(events).toMatchObject([
+      {
+        type: 'tool_start',
+        actor: 'director',
+        stepKey: key,
+        toolCallId: 'call-1',
+        attemptSeq: 1,
+        args: { value: 1 },
+      },
+      {
+        type: 'tool_end',
+        stepKey: key,
+        toolCallId: 'call-1',
+        attemptSeq: 1,
+        outcome: 'ok',
+        result: { content: [{ type: 'text', text: 'ok' }], details: { source: 'tool' } },
+      },
+      { type: 'tool_start', stepKey: key, toolCallId: 'call-1', attemptSeq: 2 },
+      { type: 'tool_end', stepKey: key, toolCallId: 'call-1', attemptSeq: 2, outcome: 'ok' },
+    ]);
+    expect(getAgentStepKey()).toBeUndefined();
+  });
+
+  it.each([
+    {
+      name: 'schema rejection',
+      args: { value: 'not a number' },
+      allowed: true,
+      settlement: 'tool_end',
+    },
+    { name: 'allowlist rejection', args: { value: 1 }, allowed: false, settlement: 'tool_blocked' },
+  ])('observes $name without executing the tool', async ({ args, allowed, settlement }) => {
+    const onEvent = vi.fn();
+    const execute = vi.fn(async () => ({ content: [], details: {} }));
+    useResponses([[toolCall(args), finish('tool-calls')], [finish('stop')]]);
+    const agent = makeAgent({
+      tool: makeTool(execute),
+      allowedToolNames: new Set(allowed ? ['demo'] : []),
+      toolObserver: { identity: { actor: 'director' }, onEvent },
+    });
+
+    await agent.prompt('start');
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(onEvent.mock.calls.map(([event]) => event)).toMatchObject([
+      { type: 'tool_start', toolCallId: 'call-1', args },
+      settlement === 'tool_end'
+        ? { type: settlement, toolCallId: 'call-1', outcome: 'error', isError: true }
+        : {
+            type: settlement,
+            toolCallId: 'call-1',
+            reason: expect.stringContaining('not enabled'),
+          },
+    ]);
+  });
+
+  it('isolates observer mutations and both synchronous and rejected callback errors', async () => {
+    const execute = vi.fn<AgentTool<typeof DemoParams>['execute']>(async () => ({
+      content: [{ type: 'text' as const, text: 'original result' }],
+      details: { preserved: true },
+    }));
+    useResponses([[toolCall(), finish('tool-calls')], [finish('stop')]]);
+    const agent = makeAgent({
+      tool: makeTool(execute),
+      toolObserver: {
+        identity: { actor: 'director' },
+        onEvent: (event) => {
+          if (event.type === 'tool_start') {
+            (event.args as { value: number }).value = 99;
+            throw new Error('observer failed');
+          }
+          if (event.type === 'tool_end') {
+            event.result.content.length = 0;
+            return Promise.reject(new Error('observer failed'));
+          }
+        },
+      },
+    });
+
+    await agent.prompt('start');
+
+    expect(execute.mock.calls[0]?.[1]).toEqual({ value: 1 });
+    const result = agent.state.messages.find((message) => message.role === 'toolResult');
+    expect(result).toMatchObject({ content: [{ type: 'text', text: 'original result' }] });
   });
 
   it('makes length plus parsed toolCall terminal and side-effect-free', async () => {

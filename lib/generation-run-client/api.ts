@@ -213,6 +213,7 @@ export interface MaterialExtractionView {
   status: 'idle' | 'extracting' | 'ready' | 'failed';
   error?: string;
   errorCode?: string;
+  reasonCode?: import('@/lib/types/material-extraction-failure').MaterialExtractionReasonCode;
   textChars?: number;
   pageCount?: number;
   imageCount?: number;
