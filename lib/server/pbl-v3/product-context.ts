@@ -138,7 +138,7 @@ export function teachingProductContext(input: {
         'File tabs; allowed edits autosave with status feedback. PLAN.md is the cumulative plan. Chat file links open the public file, expand its pane and select a 1-based line range. Version-matched recent AI edits have green backgrounds and +/~ gutter marks; deleted lines have a red boundary mark. These are visual aids, not Git staging, test passes, approvals, or saved-status evidence.',
       progress: 'The workbench shows the current milestone and step.',
       task: four
-        ? `${taskDrawerLink} shows the current milestone goal, outcome and stage details. It contains the decision form, formal tests and their results, or the quiz for the current stage. After the discussion opening reply, the avatar offers a shortcut to the decision form. In compact mode, available test and next-step buttons act directly beside the avatar. The learner can change layouts during an explanation. In the discussion stage they can submit a decision during the opening or a follow-up reply. Running tests, submitting the quiz and moving to the next stage wait until your turn finishes or the host confirms it was stopped. Name these as actions the learner can take after your reply. Reading a delivered reply aloud does not delay these controls. Build is in the task details.`
+        ? `${taskDrawerLink} shows the current milestone goal, outcome and stage details. It contains the decision form, formal tests and their results, or the quiz for the current stage. After the discussion opening reply, the avatar offers a shortcut to the decision form. In compact mode, available test and next-step buttons act directly beside the avatar. The learner can change layouts during an explanation. In the discussion stage they can submit a decision during the opening or a follow-up reply. Running tests, submitting the quiz and moving to the next stage wait until your turn finishes or the host confirms it was stopped. The next-stage action also waits for the opening reply to finish appearing on screen. Name it in the closing invitation when the host offers it. Audio playback can continue independently. Build is in the task details.`
         : `${taskDrawerLink} shows the current milestone goal, outcome and stage details. The same decision or quiz form appears directly beside the tutor in the compact layout, or in the task drawer when the conversation is open. The learner can change layouts during an explanation. Build is in the task details. Run tests and the next-step action have their own controls. This is not a full contract or assertion editor.`,
       report:
         'The workbench offers the learning report after the project is recorded as complete. In a combined recap and quiz, incorrect answers can be revised in place. A full score shows the mentor’s closing message. In an intermediate milestone, the learner chooses when to enter the next one. Getting every answer right in the final quiz completes the project. The top toolbar and project overview open the saved report afterwards.',
@@ -221,11 +221,11 @@ export function teachingProductContext(input: {
         : decisionStage && opening
           ? pausedQuestion
             ? 'The opening is paused. Answer the learner’s question directly. They can submit any available decisions during your reply and resume the opening when ready to enter planning.'
-            : 'Teach the project goal, essentials and any offered decisions in your opening. The learner can already fill in and submit any available decision form while you speak.'
+            : 'The learner can already fill in and submit any available decision form while you speak. They can ask you about the project first and submit when ready.'
           : pausedQuestion
             ? 'Answer the learner’s specific question. The opening is paused. Do not restart it, claim it was completed, or offer the assessment or stage exit. The learner can ask again or resume the opening.'
             : opening
-              ? 'Deliver the opening first. Once the host records it, the learner can ask you questions or use the action for this stage. Explain both options.'
+              ? 'Once the opening is delivered, the learner can ask you questions or use the action for this stage. Follow the stage guidance for its closing invitation.'
               : !actions.includes('chat')
                 ? 'The composer is hidden and learner chat is rejected. Introduce the available controls without inviting chat.'
                 : four && workspace?.tools.includes('cue_user')

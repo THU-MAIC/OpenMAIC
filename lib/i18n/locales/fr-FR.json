@@ -3264,6 +3264,7 @@
         "preparing": "Préparation de l’espace de travail. Patientez avant de commencer."
       },
       "readFull": "Lire en entier",
+      "milestoneCount": "Étapes du projet : {{count}}",
       "firstDecision": "Au début du projet, votre tuteur vous présentera les décisions à prendre. Vous pourrez saisir vos choix ou en discuter d’abord avec lui.",
       "singleFlow": "Déroulement du projet",
       "concepts": "Notions d’ingénierie",

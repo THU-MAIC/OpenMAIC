@@ -3264,6 +3264,7 @@
         "preparing": "工作台正在準備中，請稍候再開始學習。"
       },
       "readFull": "展開全文",
+      "milestoneCount": "共 {{count}} 個專案階段",
       "firstDecision": "開始專案學習後，導師會介紹要做的決策。你可以直接填寫，也可以先和導師討論。",
       "singleFlow": "專案實施流程",
       "concepts": "工程知識",

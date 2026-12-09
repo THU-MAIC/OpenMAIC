@@ -3264,6 +3264,7 @@
         "preparing": "工作台正在准备中，请稍候再开始学习。"
       },
       "readFull": "展开全文",
+      "milestoneCount": "共 {{count}} 个项目阶段",
       "firstDecision": "开始项目学习后，导师会介绍要做的决策。你可以直接填写，也可以先和导师商量。",
       "singleFlow": "项目实施流程",
       "concepts": "工程知识",

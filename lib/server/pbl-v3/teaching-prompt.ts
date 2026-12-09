@@ -279,7 +279,7 @@ function buildTeachingPrompt(input: TeachingPromptInput) {
       : []),
     ...(returningMentor && recapping
       ? [
-          'Ground an ordinary recap in the recorded decisions, saved work and formal results. When referring to what someone said during the opening, check the original words with read_opening_discussion. Attribute each excerpt to its speaker and this milestone only. An earlier suggestion or habit can differ from the submitted decision and the tested implementation. Another milestone’s recap, a summary or your own suggestion cannot establish that the learner said or mastered something. If the words cannot be found, say so.',
+          'Ground an ordinary recap in the recorded decisions, saved work and formal results. When referring to what someone said during the opening, check the original words with read_opening_discussion. Attribute each excerpt to its speaker and this milestone only. An earlier suggestion or habit can differ from the submitted decision and the tested implementation. Another milestone’s recap, a summary or your own suggestion cannot establish that the learner said or mastered something. If an excerpt is unavailable, leave the attribution out. Mention that limit only if the learner asks about those words.',
         ]
       : []),
     ...(guidance.length

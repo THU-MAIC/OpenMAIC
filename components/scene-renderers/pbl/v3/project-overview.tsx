@@ -32,7 +32,6 @@ export function ProjectOverview({
   const first = milestones[0];
   const finishedWork = outcome || (singleMilestone ? first?.outcome : undefined);
   const lead = finishedWork || hero?.description || (singleMilestone ? first?.goal : undefined);
-  const extraDescription = hero?.description !== lead ? hero?.description : undefined;
   const leadLabel = t(finishedWork ? 'pblV3.overview.finishedWork' : 'pblV3.overview.projectGoal');
   const projectTitle = hero?.title || view.title;
   const steps = first?.stages ?? [];
@@ -284,26 +283,9 @@ export function ProjectOverview({
               ))}
             </ul>
           </OverviewDisclosure>
-          {fourStage && (extraDescription || milestones.length > 0) && (
+          {fourStage && milestones.length > 0 && (
             <OverviewDisclosure title={t('pblV3.overview.roadmap')} onToggle={guideToggled}>
-              {extraDescription && (
-                <div>
-                  <h4 className="pbl-overview-label">{t('pblV3.overview.projectGoal')}</h4>
-                  <Passage
-                    key={extraDescription}
-                    label={t('pblV3.overview.projectGoal')}
-                    items={extraDescription}
-                    budget={128}
-                  />
-                </div>
-              )}
-              {milestones.length > 0 && (
-                <MilestoneDetails
-                  milestones={milestones}
-                  projectGoal={hero?.description}
-                  lead={lead}
-                />
-              )}
+              <MilestoneOutline milestones={milestones} projectTitle={projectTitle} lead={lead} />
             </OverviewDisclosure>
           )}
         </div>
@@ -380,112 +362,100 @@ function WorkflowSteps({ steps }: { steps: string[] }) {
 
 type Milestones = NonNullable<LearningView['milestones']>;
 
-function MilestoneDetails({
+function MilestoneOutline({
   milestones,
-  projectGoal,
+  projectTitle,
   lead,
 }: {
   milestones: Milestones;
-  projectGoal?: string;
+  projectTitle: string;
   lead?: string;
 }) {
   const { t } = useI18n();
-  const [index, setIndex] = useState(0);
-  const current = Math.min(index, milestones.length - 1);
-  const milestone = milestones[current];
-  const roadmap = t('pblV3.overview.roadmap');
+  const group = useId();
   const single = milestones.length === 1;
-  const showGoal =
-    milestone.goal && !(single && (milestone.goal === projectGoal || milestone.goal === lead));
-  const showOutcome =
-    milestone.outcome &&
-    milestone.outcome !== milestone.goal &&
-    !(single && milestone.outcome === lead);
+  const count = t('pblV3.overview.milestoneCount', { count: milestones.length });
   return (
     <div>
-      {!single && (
-        <select
-          aria-label={roadmap}
-          value={current}
-          onChange={(event) => setIndex(Number(event.currentTarget.value))}
-          className="pbl-overview-accent w-full max-w-full rounded-md border bg-transparent px-2 py-1.5 text-sm font-medium"
-        >
-          {milestones.map((item, i) => (
-            <option key={item.id} value={i}>
-              {i + 1}. {item.title}
-            </option>
-          ))}
-        </select>
-      )}
-      <article
-        key={milestone.id}
-        className="pbl-overview-milestone mt-1.5 min-w-0 space-y-2 rounded-xl border p-2.5"
-      >
-        <Passage
-          as="h5"
-          label={roadmap}
-          items={milestone.title}
-          budget={64}
-          className="font-semibold"
-        />
-        {milestone.optional && <p>{t('pblV3.optional')}</p>}
-        {showGoal && (
-          <DetailPassage
-            label={t(
-              milestone.goal === milestone.outcome
-                ? 'pblV3.overview.goalAndResult'
-                : 'pblV3.overview.goal',
-            )}
-            items={milestone.goal!}
-            budget={110}
-          />
-        )}
-        {showOutcome && (
-          <DetailPassage
-            label={t('pblV3.overview.result')}
-            items={milestone.outcome!}
-            budget={110}
-          />
-        )}
-        {current > 0 && milestone.stages.join() !== milestones[0].stages.join() && (
-          <WorkflowSteps steps={milestone.stages} />
-        )}
-        {!!milestone.concepts?.length && (
-          <DetailPassage
-            label={t('pblV3.overview.concepts')}
-            items={milestone.concepts}
-            budget={66}
-            list
-          />
-        )}
-        {!!milestone.deliverables?.length && (
-          <DetailPassage
-            label={t('pblV3.overview.deliverables')}
-            items={milestone.deliverables}
-            budget={110}
-            list
-          />
-        )}
-      </article>
-    </div>
-  );
-}
-
-function DetailPassage({
-  label,
-  items,
-  budget,
-  list,
-}: {
-  label: string;
-  items: string | readonly string[];
-  budget: number;
-  list?: boolean;
-}) {
-  return (
-    <div>
-      <h6 className="pbl-overview-label">{label}</h6>
-      <Passage label={label} items={items} budget={budget} list={list} />
+      <h4 className="pbl-overview-label">{count}</h4>
+      <ol aria-label={count} className="mt-1.5 divide-y rounded-xl border px-3">
+        {milestones.map((milestone, index) => {
+          // A single-milestone course sometimes copies its finished work into a deliverable.
+          const include = (text: string) =>
+            !single ||
+            ![projectTitle, lead, milestone.title].some((shown) => shown?.trim() === text.trim());
+          const concepts = milestone.concepts?.filter(include) ?? [];
+          const deliverables = milestone.deliverables?.filter(include) ?? [];
+          const title = (
+            <>
+              {!single && (
+                <span aria-hidden="true" className="pbl-overview-accent text-sm tabular-nums">
+                  {index + 1}.
+                </span>
+              )}
+              <span className="min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
+                {milestone.title}
+              </span>
+              {milestone.optional && (
+                <span className="pbl-overview-label">{t('pblV3.optional')}</span>
+              )}
+            </>
+          );
+          const fields = (
+            <div className="space-y-2 pb-3">
+              {concepts.length > 0 && (
+                <div>
+                  <h6 className="pbl-overview-label">{t('pblV3.overview.concepts')}</h6>
+                  <ul className="mt-1 flex flex-wrap gap-1.5">
+                    {concepts.map((concept, i) => (
+                      <li
+                        key={i}
+                        className="pbl-overview-icon max-w-full rounded-md border px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]"
+                      >
+                        {concept}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {deliverables.length > 0 && (
+                <div>
+                  <h6 className="pbl-overview-label">{t('pblV3.overview.deliverables')}</h6>
+                  <Passage
+                    label={t('pblV3.overview.deliverables')}
+                    items={deliverables}
+                    budget={110}
+                    list
+                  />
+                </div>
+              )}
+            </div>
+          );
+          const hasDetails = concepts.length > 0 || deliverables.length > 0;
+          return (
+            <li key={milestone.id}>
+              {!single && hasDetails ? (
+                <details name={group} className="group/milestone">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md py-2 focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+                    {title}
+                    <ChevronDown
+                      size={16}
+                      aria-hidden="true"
+                      className="pbl-overview-accent shrink-0 transition-transform group-open/milestone:rotate-180 motion-reduce:transition-none"
+                    />
+                  </summary>
+                  {fields}
+                </details>
+              ) : (
+                <>
+                  <h5 className="flex items-center gap-2 py-2">{title}</h5>
+                  {hasDetails && fields}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

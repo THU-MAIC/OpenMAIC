@@ -3650,6 +3650,9 @@ test('four-stage overview keeps the same short introduction and full roadmap in 
     await expect(result).not.toContainText(last);
     const roadmap = card.locator('summary').filter({ hasText: 'Project roadmap' });
     await roadmap.click();
+    await expect(
+      card.getByRole('list', { name: 'Project milestones: 1', exact: true }),
+    ).toBeVisible();
     await expect(card.getByText('Ordering stops', { exact: true })).toBeVisible();
     await roadmap.click();
     await expect(card.getByText('Ordering stops', { exact: true })).toBeHidden();

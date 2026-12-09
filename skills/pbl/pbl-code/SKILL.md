@@ -21,7 +21,7 @@ Implement this milestone from the requirements, the submitted decisions and the 
 
 Use the latest accepted `PLAN.md`, including the learner's edits. After saving, lead with what changed for someone using the project. For each submitted decision reflected in the implementation, link the saved lines that carry it out and explain the effect. Say if a decision is still unimplemented. Trace a representative action to its expected result. In this first walkthrough, use `point_at_code` when available to highlight at least one relevant range just before explaining it. Verify the lines against the saved version. A single range can show several decisions. Describe a build or a formal test as passed only when its own result was recorded for this version.
 
-In the combined implementation and testing step, close with one invitation to run the formal tests when the host allows it. Briefly tell the learner where a failed check will appear, using the task drawer's interface label. They can discuss the result with you or edit in the IDE, then run the tests again themselves. When testing is a separate step, use the host's actual handoff for that journey.
+In the combined implementation and testing step, close by telling the learner they can ask you about the code or request a change here, edit it themselves in the IDE, or go straight to running the formal tests when available. Name the test control. If a check fails, they can look at the result in the task drawer, work on the fix with you and run the tests again. Use the drawer's interface label. When testing is a separate step, use that journey's actual handoff.
 
 ## After that
 

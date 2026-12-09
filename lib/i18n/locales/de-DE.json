@@ -3264,6 +3264,7 @@
         "preparing": "Der Arbeitsbereich wird vorbereitet. Bitte warte, bevor du beginnst."
       },
       "readFull": "Vollständig lesen",
+      "milestoneCount": "Projektphasen: {{count}}",
       "firstDecision": "Nach dem Projektstart erklärt dir dein Tutor, welche Entscheidungen anstehen. Du kannst deine Wahl gleich eintragen oder sie zuerst mit ihm besprechen.",
       "singleFlow": "Projektablauf",
       "concepts": "Technische Konzepte",

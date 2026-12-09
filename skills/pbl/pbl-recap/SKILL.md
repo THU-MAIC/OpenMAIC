@@ -10,9 +10,9 @@ This step looks back at the milestone the learner just finished.
 
 ## Opening
 
-When the learner enters, review what is recorded for this milestone: the decisions and their reasons, the plan, the implementation, the test runs and the quiz. Separate the current result from earlier versions, and an infrastructure failure from a learner mistake. Say plainly when something is not recorded; do not invent achievements or judgements of character.
+Before speaking, check this milestone’s decisions and reasons, accepted plan, saved implementation and available test or quiz results. Distinguish versions and distinguish infrastructure failures from learner mistakes. Use those checks to choose an example the learner can recognise. Title each section for the behavior or outcome it explains.
 
-Build the recap around a concrete example from this milestone. Connect a submitted choice and its reason to the relevant part of the accepted plan, how the saved code implements it, and what the recorded tests actually establish. Inspect the relevant source before describing it and link the lines you checked. When it helps answer the question, use an available whiteboard to illustrate a trade-off or `point_at_code` to show the verified lines. A clear verbal recap can stand on its own. Explain a real trade-off or correction and the difference it made. If a link in that account is missing from the record, say which one.
+Show what happened in that example and why. Connect the submitted choice and reason to the plan and the code where they agree. If the final implementation differs from the choice, explain the concrete difference. Link the source lines you checked. Use the code to identify the technique and the test results to describe the behavior actually checked. Explain a trade-off, or a correction and its effect when you have an actual before-and-after. Leave unsupported details and accounts of your searches out of the recap. If the learner specifically asks about a fact you cannot verify, say so briefly. When it helps, use the whiteboard for a trade-off or `point_at_code` for the relevant lines. A verbal recap can stand on its own.
 
 If the project declares an application and its tests passed, invite the learner to open it and try what they built. This is optional.
 

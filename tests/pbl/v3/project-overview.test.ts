@@ -8,7 +8,9 @@ import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
 import type { LearningView } from '@/lib/pbl/v3/types';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({
+    t: (key: string, args?: { count: number }) => (args ? key + ':' + args.count : key),
+  }),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -165,7 +167,9 @@ it('leads with the work and the first decision, leaving the authored route insid
         ...milestone,
         stages: ['learnAndDecide', 'planImplementation', 'implementAndTest', 'recapAndQuiz'],
         concepts: ['Retries'],
-        deliverables: ['A recoverable service'],
+        goal: 'Milestone goal',
+        outcome: 'Milestone result',
+        deliverables: [hero.finishedWork!, 'A recoverable service'],
       },
     ],
     hero,
@@ -179,7 +183,13 @@ it('leads with the work and the first decision, leaving the authored route insid
   expect(lead.textContent).toContain(hero.finishedWork);
   expect(lead.nextElementSibling!.textContent).toContain(milestone.title);
   expect(lead.nextElementSibling!.textContent).toContain('pblV3.overview.firstDecision');
-  expect(details.textContent).toContain(hero.description);
+  expect(details.textContent).not.toContain(hero.description);
+  expect(details.textContent).not.toContain('Milestone goal');
+  expect(details.textContent).not.toContain('Milestone result');
+  expect(details.querySelector('ol')?.getAttribute('aria-label')).toBe(
+    'pblV3.overview.milestoneCount:1',
+  );
+  expect(details.querySelector('li details')).toBeNull();
   expect(details.textContent).toContain('Retries');
   expect(details.textContent).toContain('A recoverable service');
   expect(workflow.textContent).toContain('pblV3.journey.steps.recapAndQuiz');
@@ -217,16 +227,20 @@ it('uses an authored goal when a project with several milestones has no final wo
   await act(async () => {
     details.open = true;
   });
-  const route = details.querySelector('select')!;
-  await act(async () => {
-    route.value = '1';
-    route.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  expect(details.querySelector('h5')?.textContent).toBe('Delivery');
+  const route = details.querySelector('ol')!;
+  expect(route.getAttribute('aria-label')).toBe('pblV3.overview.milestoneCount:2');
+  expect([...route.children]).toHaveLength(2);
+  expect(route.children[0]?.textContent).toContain(milestone.title);
+  expect(route.children[0]?.querySelector('details')).toBeNull();
+  const second = route.children[1]!.querySelector('details')!;
+  expect(second.open).toBe(false);
+  expect(second.querySelector('summary')?.textContent).toContain('Delivery');
+  await act(async () => second.querySelector('summary')!.click());
+  expect(second.open).toBe(true);
   expect(details.textContent).toContain('Conflicts');
   expect(details.textContent).toContain('A conflict report');
   expect(details.textContent).toContain('pblV3.optional');
-  expect(details.textContent).toContain('pblV3.journey.steps.recapAndQuiz');
+  expect(details.textContent).not.toContain('pblV3.journey.steps.recapAndQuiz');
   expect(details.textContent).not.toContain('Only the first stage result.');
 });
 
@@ -270,7 +284,7 @@ it('keeps complete original passages in one full-text disclosure, including long
   for (const part of passages) expect(part).not.toMatch(/^\p{Mark}/u);
 });
 
-it('limits detailed knowledge and deliverable lists without losing their order or final item', async () => {
+it('shows every concept immediately and keeps the full list of longer deliverables available', async () => {
   const concepts = Array.from({ length: 11 }, (_, i) => '概念' + i);
   const deliverables = ['An editable report', 'After reopening '.repeat(23), 'The final evidence'];
   await render([{ ...milestone, concepts, deliverables }], hero, undefined, true);
@@ -280,10 +294,11 @@ it('limits detailed knowledge and deliverable lists without losing their order o
   });
   const fields = Array.from(details.querySelectorAll('h6'));
   const list = (label: string) => fields.find((h) => h.textContent === label)!.nextElementSibling!;
-  expect(list('pblV3.overview.concepts').querySelectorAll('li')).toHaveLength(4);
-  expect(
-    (await readFull(list('pblV3.overview.concepts'), 66)).full.querySelectorAll('li'),
-  ).toHaveLength(concepts.length);
+  const knowledge = list('pblV3.overview.concepts');
+  expect(Array.from(knowledge.querySelectorAll('li'), (item) => item.textContent)).toEqual(
+    concepts,
+  );
+  expect(knowledge.parentElement!.querySelector('summary')).toBeNull();
   const read = await readFull(list('pblV3.overview.deliverables'), 110);
   expect(Array.from(read.full.querySelectorAll('li'), (item) => item.textContent)).toEqual(
     deliverables,

@@ -16,7 +16,7 @@ Read the current `PLAN.md`, then write this milestone's plan from the requiremen
 
 After saving, introduce the behavior this plan is designed to produce. Walk through its main steps in order, connecting the submitted choices and their reasons to the steps they affect. Link to the relevant section. In this first walkthrough, use `point_at_code` when available to highlight at least one passage in the saved `PLAN.md` just before explaining it. Choose the lines where a submitted choice shapes the plan, or a key step if there were no choices. Verify the range against the saved version. Keep detailed specifications in the file.
 
-Close by offering to discuss or change the plan, or let the learner enter implementation with the latest saved version. They can also edit it themselves before accepting. Use the next-step label when the host offers it.
+In the closing paragraph, tell the learner they can ask you about any step or request a change here, edit the plan themselves, or accept the saved plan and go straight to implementation. Name the next-step control when the host offers it.
 
 ## Writing the plan
 

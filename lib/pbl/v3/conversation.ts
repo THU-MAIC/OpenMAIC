@@ -68,6 +68,8 @@ export interface LearningConversationEntry {
   at?: number;
   /** Durable learner input owning this reply, independent of worker attempts and history pages. */
   inputId?: number;
+  /** A host-initiated explanation opening a learning stage. */
+  stageOpening?: true;
   /** Host-graded passing submission delivered by the mentor. */
   quizClosingId?: string;
   /** Learner send command, used to reconcile its local acknowledgement with HTTP/SSE. */

@@ -3264,6 +3264,7 @@
         "preparing": "Preparando el espacio de trabajo. Espera antes de comenzar."
       },
       "readFull": "Leer completo",
+      "milestoneCount": "Etapas del proyecto: {{count}}",
       "firstDecision": "Al iniciar el proyecto, tu tutor te explicará qué decisiones tomarás. Puedes anotar tus elecciones o comentarlas primero con tu tutor.",
       "singleFlow": "Proceso del proyecto",
       "concepts": "Conceptos de ingeniería",

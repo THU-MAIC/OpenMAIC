@@ -3264,6 +3264,7 @@
         "preparing": "Đang chuẩn bị không gian làm việc. Vui lòng chờ trước khi bắt đầu."
       },
       "readFull": "Đọc toàn bộ",
+      "milestoneCount": "Số giai đoạn của dự án: {{count}}",
       "firstDecision": "Khi bạn bắt đầu dự án, người hướng dẫn sẽ giới thiệu những điều bạn cần quyết định. Bạn có thể ghi lựa chọn của mình hoặc trao đổi trước với người hướng dẫn.",
       "singleFlow": "Quy trình thực hiện dự án",
       "concepts": "Khái niệm kỹ thuật",

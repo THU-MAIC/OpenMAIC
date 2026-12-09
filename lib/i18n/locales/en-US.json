@@ -3264,6 +3264,7 @@
         "preparing": "Preparing the workspace. Please wait before starting."
       },
       "readFull": "Read in full",
+      "milestoneCount": "Project milestones: {{count}}",
       "firstDecision": "Once you start the project, your tutor will introduce the decisions ahead. You can write down your choices or talk them through with your tutor first.",
       "singleFlow": "Project workflow",
       "concepts": "Engineering concepts",
