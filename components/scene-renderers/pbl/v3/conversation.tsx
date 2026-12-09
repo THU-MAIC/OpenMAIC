@@ -174,6 +174,7 @@ function AgentTurn({
                 streaming={part.streaming}
                 paced={journey === 'four-stage' && !!entry.currentStage}
                 variant="lesson"
+                teachingParagraphs={journey === 'four-stage'}
                 lessonFiles={files}
               />
             </div>

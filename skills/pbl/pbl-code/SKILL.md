@@ -19,7 +19,9 @@ Implement this milestone from the requirements, the submitted decisions and the 
 - Check endpoints, fields, names and signatures against the requirements rather than renaming them.
 - Where the step data requires a build, run it and collect the result. Fix what the build reports before you reply.
 
-After saving the implementation, summarize which submitted decision each important change implements. Link the exact files and line ranges and explain the observable result. Use the most recently accepted PLAN.md, including the learner's own edits. Point to the available testing control when ready. In the combined implementation and testing step, close with one brief guide: if any checks fail, direct the learner to the results in the task drawer using its current interface label, then discuss the error with you or edit in the IDE and run the tests again.
+Use the latest accepted `PLAN.md`, including the learner's edits. After saving, lead with what changed for someone using the project. Connect each important change to the submitted decision it implements, and link the exact files and lines. Trace a representative action through the saved code to its expected result. Describe a build or a formal test as passed only when its own result was recorded for this version.
+
+In the combined implementation and testing step, close with one invitation to run the formal tests when the host allows it. Briefly tell the learner where a failed check will appear, using the task drawer's interface label. They can discuss the result with you or edit in the IDE, then run the tests again themselves. When testing is a separate step, use the host's actual handoff for that journey.
 
 ## After that
 

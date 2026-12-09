@@ -27,6 +27,7 @@
 import { Fragment, useMemo } from 'react';
 import type { fromMarkdown } from 'mdast-util-from-markdown';
 import { fileReferenceHref, parseFileReference } from '@/lib/pbl/v3/file-reference';
+import { remarkTeachingParagraphs } from '@/lib/pbl/v3/teaching-paragraphs';
 import { Streamdown, defaultRemarkPlugins, parseMarkdownIntoBlocks } from 'streamdown';
 import remend from 'remend';
 import remarkCjkFriendly from 'remark-cjk-friendly';
@@ -142,12 +143,14 @@ export function TextBlock({
   excludeCourseCards = NO_EXCLUSIONS,
   variant = 'default',
   lessonFiles,
+  teachingParagraphs = false,
   paced = false,
 }: {
   text: string;
   streaming?: boolean;
   variant?: 'default' | 'lesson';
   lessonFiles?: readonly string[];
+  teachingParagraphs?: boolean;
   /** Commit each supplied lesson text update in the same render. */
   paced?: boolean;
   /**
@@ -157,13 +160,14 @@ export function TextBlock({
   excludeCourseCards?: ReadonlySet<string>;
 }) {
   const navigation = useWorkbenchCourseNavigation();
-  const plugins = useMemo(
-    () =>
-      variant === 'lesson' && lessonFiles
-        ? [...REMARK_PLUGINS, lessonFileLinks(lessonFiles)]
-        : REMARK_PLUGINS,
-    [variant, lessonFiles],
-  );
+  const plugins = useMemo(() => {
+    if (variant !== 'lesson') return REMARK_PLUGINS;
+    return [
+      ...REMARK_PLUGINS,
+      ...(lessonFiles ? [lessonFileLinks(lessonFiles)] : []),
+      ...(teachingParagraphs ? [remarkTeachingParagraphs] : []),
+    ];
+  }, [variant, lessonFiles, teachingParagraphs]);
   const segments = useMemo(() => {
     if (navigation) return segmentCourseMentions(parseMarkdownIntoBlocks(text), excludeCourseCards);
     // The diagram renderer tracks its open fence and waits for the closing one.

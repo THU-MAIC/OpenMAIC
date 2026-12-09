@@ -59,6 +59,7 @@ import {
   type TeachingPromptInput,
 } from './teaching-prompt';
 import { currentTeachingContext, type TeachingHistoryWindow } from './teaching-context';
+import { replyLengthInstruction, teachingReplyLength } from './reply-length';
 import { PLAN_TOOL_REFERENCE, preloadInitialPlan } from './plan-tool-context';
 import { stageArtifactOnDisk } from './stage-artifact';
 import { savedOpeningEdits } from './opening-recovery';
@@ -983,6 +984,7 @@ export async function teachingRunnerConfig(input: {
   const { systemPrompt, initialContext } = renderTeachingPrompt(initialPrompt);
   const historyWindow: TeachingHistoryWindow = {
     stageKey: bound.stage_key,
+    ...(four && { replyLength: teachingReplyLength(initialPrompt) }),
     initialContext,
     studentTurns: bound.feedback_seq,
     automaticEntry: openingTurn,
@@ -1217,11 +1219,13 @@ export function withTeachingRequest(
     )
       historyWindow.continuationInstruction = undefined;
     const live = await liveContext();
+    const proseLength = replyLengthInstruction(context, historyWindow);
     const currentContext = (state: string) =>
       withRequestStateTail(
         { ...context, messages },
         (historyWindow.initialContext ?? '') +
           teachingLiveSuffix(state) +
+          proseLength +
           (opening
             ? `\nUse ${opening.responseLocale} for every learner-facing sentence, including text alongside tools. Follow the step guidance on when to speak.`
             : ''),
