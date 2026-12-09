@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createInstance } from 'i18next';
 import { afterEach, expect, it, vi } from 'vitest';
+import { loadLocaleResource } from '@/lib/i18n/load-resource';
+import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/components/scene-renderers/pbl/v3/conversation-scroll', () => ({
@@ -43,8 +47,78 @@ vi.mock('@/components/ui/dialog', () => ({
 }));
 import { ConversationHistory } from '@/components/scene-renderers/pbl/v3/conversation-history';
 import { LearningConversation } from '@/components/scene-renderers/pbl/v3/conversation';
+import { BubbleTools, ToolActivity } from '@/components/scene-renderers/pbl/v3/tool-activity';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ['zh-CN', '参数', '互动白板 · 表格', '检查作品运行状态', '设置回复语言', '向你提问', '指向作品'],
+  [
+    'en-US',
+    'Input',
+    'Interactive Whiteboard · Table',
+    'Check app status',
+    'Set reply language',
+    'Ask you a question',
+    'Point at the app',
+  ],
+  [
+    'de-DE',
+    'Eingabe',
+    'Interaktives Whiteboard · Tabelle',
+    'App-Status prüfen',
+    'Antwortsprache festlegen',
+    'Dir eine Frage stellen',
+    'Auf die App zeigen',
+  ],
+])(
+  'uses %s labels in tool rows while preserving source diagnostics',
+  async (locale, inputLabel, ...labels) => {
+    const i18n = createInstance();
+    await i18n.init({
+      lng: locale,
+      resources: { [locale]: { translation: await loadLocaleResource(locale) } },
+    });
+    const t = (key: string) => i18n.t(key);
+    type ToolPart = Extract<LearningConversationEntry['parts'][number], { kind: 'tool' }>;
+    const calls: Pick<ToolPart, 'name' | 'action' | 'args' | 'display' | 'result'>[] = [
+      { name: 'wb_draw_table', action: 'board', display: { op: 'table' } },
+      {
+        name: 'inspect_application',
+        action: 'tool',
+        args: {},
+        result: 'Connection refused (ECONNREFUSED)',
+      },
+      { name: 'set_response_language', action: 'tool' },
+      { name: 'request_learner_help', action: 'tool' },
+      { name: 'point_at_preview', action: 'board', display: { op: 'point' } },
+    ];
+    const tools = calls.map<ToolPart>((tool, index) => ({
+      ...tool,
+      id: String(index),
+      kind: 'tool',
+      status: tool.result ? 'failed' : 'succeeded',
+    }));
+    const compact = renderToStaticMarkup(createElement(BubbleTools, { tools, t }));
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          tools.map((tool) => createElement(ToolActivity, { key: tool.id, tools: [tool], t })),
+        ),
+      );
+      const heads = Array.from(container.querySelectorAll('button'));
+      expect(heads.map((head) => head.textContent)).toEqual(labels);
+      for (const label of labels) expect(compact).toContain(label);
+      await act(async () => heads[1]!.click());
+      expect(container.textContent).toContain(inputLabel);
+      expect(container.textContent).toContain('Connection refused (ECONNREFUSED)');
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
 
 it('names an opening lookup and keeps its original quote and source in the expanded card', async () => {
   const excerpt = {
@@ -406,3 +480,82 @@ it.each([
     }
   },
 );
+
+it('keeps learner-stopped replies distinct from failures and copies only their visible Markdown across history', async () => {
+  const body = 'Read this. The next sentence was still buffered.';
+  const shown = 'Read this.';
+  const parts = [{ kind: 'text' as const, id: 'body', text: body }];
+  const cursor = { replyId: 'first:turn-3', partId: 'body', offset: shown.length };
+  const paused = {
+    id: 'turn-3',
+    speaker: 'planner' as const,
+    status: 'cancelled' as const,
+    pausedByLearner: true as const,
+    displayCursor: cursor,
+    parts,
+  };
+  const completed = {
+    ...paused,
+    pausedByLearner: undefined,
+    status: 'succeeded' as const,
+    displayCursor: { ...cursor, replyId: 'second:turn-3' },
+    continuationStart: 1,
+  };
+  const view = {
+    id: 'study',
+    state: { journey: 'four-stage', position: { milestoneIndex: 0, stageIndex: 1 } },
+    actions: [],
+    conversation: [
+      // A learner stop can reach the screen while the worker is still draining.
+      { ...paused, id: cursor.replyId, status: 'running' },
+      { id: 'empty', speaker: 'planner', status: 'cancelled', pausedByLearner: true, parts: [] },
+      { id: 'cancelled', speaker: 'planner', status: 'cancelled', parts: [] },
+      { id: 'failed', speaker: 'planner', status: 'failed', failure: 'timeout', parts: [] },
+    ],
+    conversationHistory: ['first', 'second'].map((sessionId) => ({
+      sessionId,
+      through: 10,
+      role: 'planner',
+    })),
+  } as unknown as LearningView;
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  vi.stubGlobal('fetch', async (url: string) =>
+    Response.json({
+      through: 10,
+      nextBefore: null,
+      conversation: [url.includes('sessionId=first') ? paused : completed],
+    }),
+  );
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(createElement(LearningConversation, { view, sent: 0, actionsDisabled: false })),
+    );
+    const entry = (id: string) => container.querySelector(`[data-turn-id="${id}"]`);
+    expect(entry(cursor.replyId)?.querySelector('[role="status"]')).toBeNull();
+    expect(entry('empty')).toBeNull();
+    expect(entry('cancelled')?.textContent).toContain('pblV3.run.cancelled');
+    expect(entry('failed')?.textContent).toContain('pblV3.run.timeout');
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+    const rows = container.querySelectorAll('[data-turn-id="first:turn-3"]');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.querySelector('.pbl-teaching-prose')?.textContent).toBe(shown);
+      await act(async () => row.querySelector<HTMLButtonElement>('button')!.click());
+    }
+    expect(writeText.mock.calls).toEqual([[shown], [shown]]);
+    await act(async () =>
+      container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[1].click(),
+    );
+    expect(
+      container.querySelector('[data-turn-id="second:turn-3"] .pbl-teaching-prose')?.textContent,
+    ).toBe(body);
+    expect(
+      container.querySelector('[data-turn-id="first:turn-3"] .pbl-teaching-prose')?.textContent,
+    ).toBe(shown);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

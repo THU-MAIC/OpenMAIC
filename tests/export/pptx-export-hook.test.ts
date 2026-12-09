@@ -21,6 +21,7 @@ function translate(key: string, options?: Record<string, unknown>): string {
 
 const mocks = vi.hoisted(() => ({
   stageState: { stage: null as unknown, scenes: [] as unknown[] },
+  useSdk: false,
   saveAs: vi.fn(),
   toast: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -46,6 +47,7 @@ vi.mock('@/lib/store/canvas', () => ({
   useCanvasStore: { use: { viewportSize: () => 1000, viewportRatio: () => 0.5625 } },
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: translate }) }));
+vi.mock('@/lib/export/exporter-sdk-provider', () => ({ useExporterSdk: () => mocks.useSdk }));
 vi.mock('@/lib/device-storage/database', () => ({
   mediaFileKey: (stageId: string, ref: string) => `${stageId}:${ref}`,
   db: { mediaFiles: { get: vi.fn().mockResolvedValue(undefined) } },
@@ -105,6 +107,7 @@ describe('useExportPPTX placeholders', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.useSdk = false;
     vi.stubGlobal('fetch', fetchSpy);
     mocks.stageState.stage = { id: 'stage-1', name: 'Course' };
     mocks.stageState.scenes = [
@@ -118,7 +121,8 @@ describe('useExportPPTX placeholders', () => {
   });
 
   for (const mode of ['exportPPTX', 'exportResourcePack'] as const) {
-    it(`${mode}: links placeholders online, makes no request, shows no publish wording`, async () => {
+    it.each([false, true])(`${mode}: links placeholders online (SDK: %s)`, async (useSdk) => {
+      mocks.useSdk = useSdk;
       const hook = useExportPPTX({ classroomOrigin: ORIGIN });
       await runExport(() => hook[mode]({ includePlaceholders: true }));
 

@@ -28,6 +28,7 @@ import { Fragment, useMemo } from 'react';
 import type { fromMarkdown } from 'mdast-util-from-markdown';
 import { fileReferenceHref, parseFileReference } from '@/lib/pbl/v3/file-reference';
 import { Streamdown, defaultRemarkPlugins, parseMarkdownIntoBlocks } from 'streamdown';
+import remend from 'remend';
 import remarkCjkFriendly from 'remark-cjk-friendly';
 import { createSafeMathPlugin } from '@/lib/markdown/safe-math-plugin';
 import { courseIdFromHref, segmentCourseMentions } from '@/lib/workbench/course-link';
@@ -133,6 +134,7 @@ function lessonFileLinks(files: readonly string[]) {
 }
 
 const NO_EXCLUSIONS: ReadonlySet<string> = new Set();
+const diagramFence = /^\s*(?:`{3,}|~{3,})[ \t]*mermaid\b/m;
 
 export function TextBlock({
   text,
@@ -140,11 +142,14 @@ export function TextBlock({
   excludeCourseCards = NO_EXCLUSIONS,
   variant = 'default',
   lessonFiles,
+  paced = false,
 }: {
   text: string;
   streaming?: boolean;
   variant?: 'default' | 'lesson';
   lessonFiles?: readonly string[];
+  /** Commit each supplied lesson text update in the same render. */
+  paced?: boolean;
   /**
    * Courses that get no card under this text: carded earlier in the same
    * answer, or among the cards at its tail (`chat-timeline`).
@@ -159,46 +164,52 @@ export function TextBlock({
         : REMARK_PLUGINS,
     [variant, lessonFiles],
   );
-  const segments = useMemo(
-    () =>
-      navigation
-        ? segmentCourseMentions(parseMarkdownIntoBlocks(text), excludeCourseCards)
-        : [{ markdown: text, cards: [] as readonly string[] }],
-    [navigation, text, excludeCourseCards],
-  );
+  const segments = useMemo(() => {
+    if (navigation) return segmentCourseMentions(parseMarkdownIntoBlocks(text), excludeCourseCards);
+    // The diagram renderer tracks its open fence and waits for the closing one.
+    // Keep that block on its own so the adjacent paced prose can commit immediately.
+    const blocks = paced && diagramFence.test(text) ? parseMarkdownIntoBlocks(text) : [text];
+    return blocks.map((markdown) => ({ markdown, cards: [] as readonly string[] }));
+  }, [navigation, text, excludeCourseCards, paced]);
   if (!text) return null;
   return (
     <div className="wb-prose">
-      {segments.map((segment, index) => (
-        <Fragment key={index}>
-          {/* No typewriter caret, no block animation: streaming text just
+      {segments.map((segment, index) => {
+        const synchronous = paced && !diagramFence.test(segment.markdown);
+        return (
+          <Fragment key={index}>
+            {/* No typewriter caret, no block animation: streaming text just
               streams, quietly. (Walkthrough verdict: the caret read as too
               heavy.) */}
-          {segment.markdown ? (
-            <Streamdown
-              remarkPlugins={plugins}
-              plugins={variant === 'lesson' ? LESSON_PLUGINS : STREAMDOWN_PLUGINS}
-              isAnimating={variant === 'lesson' && streaming && index === segments.length - 1}
-              remend={REMEND}
-              controls={CONTROLS}
-              components={variant === 'lesson' ? LESSON_COMPONENTS : COMPONENTS}
-              parseIncompleteMarkdown={streaming && index === segments.length - 1}
-            >
-              {segment.markdown}
-            </Streamdown>
-          ) : null}
-          {segment.cards.length > 0 ? (
-            <div
-              className={styles.courseLink.mentionSet}
-              data-testid="workbench-course-mention-cards"
-            >
-              {segment.cards.map((courseId) => (
-                <CourseLink key={courseId} courseId={courseId} variant="block" />
-              ))}
-            </div>
-          ) : null}
-        </Fragment>
-      ))}
+            {segment.markdown ? (
+              <Streamdown
+                mode={synchronous ? 'static' : 'streaming'}
+                remarkPlugins={plugins}
+                plugins={variant === 'lesson' ? LESSON_PLUGINS : STREAMDOWN_PLUGINS}
+                isAnimating={variant === 'lesson' && streaming && index === segments.length - 1}
+                remend={REMEND}
+                controls={CONTROLS}
+                components={variant === 'lesson' ? LESSON_COMPONENTS : COMPONENTS}
+                parseIncompleteMarkdown={streaming && index === segments.length - 1}
+              >
+                {synchronous && streaming && index === segments.length - 1
+                  ? remend(segment.markdown, REMEND)
+                  : segment.markdown}
+              </Streamdown>
+            ) : null}
+            {segment.cards.length > 0 ? (
+              <div
+                className={styles.courseLink.mentionSet}
+                data-testid="workbench-course-mention-cards"
+              >
+                {segment.cards.map((courseId) => (
+                  <CourseLink key={courseId} courseId={courseId} variant="block" />
+                ))}
+              </div>
+            ) : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

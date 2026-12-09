@@ -134,3 +134,8 @@ export function isVideoExportEnabled(): boolean {
 export function isPptxImportEnabled(): boolean {
   return readBoolean(process.env.NEXT_PUBLIC_ENABLE_PPTX_IMPORT);
 }
+
+/** Deployment-level exporter SDK rollout. Read on the server at request time. */
+export function isExporterSdkEnabled(): boolean {
+  return readBoolean(process.env.OPENMAIC_ENABLE_EXPORTER_SDK);
+}

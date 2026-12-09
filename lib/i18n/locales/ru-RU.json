@@ -2423,6 +2423,10 @@
           "label": "Текст не извлечён",
           "description": "В этот раз не удалось извлечь пригодный текст. Проверьте содержимое или попробуйте другой файл."
         },
+        "pptx_no_text": {
+          "label": "В PPTX не найден текст",
+          "description": "В этой презентации нет редактируемого текста или заметок докладчика. Для слайдов, содержащих только изображения, настройте сервис обработки документов с поддержкой OCR для PPTX."
+        },
         "processing_interrupted": {
           "label": "Обработка не завершена",
           "description": "Не удалось завершить обработку. Можно повторить попытку позже."
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Приостановить ответ",
+    "resumeReply": "Продолжить ответ",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3209,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "Чтобы интерфейс оставался отзывчивым, часть действий здесь скрыта. Полная история сохранена.",
     "truncatedEvidence": "Здесь показана часть учебных записей. Полные оригиналы сохранены.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "Выполняется",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,12 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "Проверить состояние приложения",
+      "setResponseLanguage": "Выбрать язык ответов",
+      "askLearner": "Задать вам вопрос",
       "readOpening": "Посмотреть начальное обсуждение",
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "input": "Входные данные",
+      "progress": "Ход выполнения",
+      "output": "Результат",
+      "display": "Отображение",
+      "stopped": "Остановлено"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3718,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "Текст",
+        "table": "Таблица",
+        "code": "Код",
+        "shape": "Фигура",
+        "line": "Линия",
+        "latex": "Формула",
+        "chart": "Диаграмма",
+        "edit": "Изменить код",
+        "delete": "Стереть",
+        "clear": "Очистить",
+        "read": "Просмотреть",
         "point": "указал на код",
         "open": "open",
         "close": "close"
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Ваш помощник",
+        "body": "Нажмите на аватар, чтобы открыть беседу. Чтобы закрепить её рядом с проектом, нажмите кнопку закрепления в правом верхнем углу окна."
+      },
+      "compactAudio": {
+        "title": "Озвучивание",
+        "body": "Наведите указатель на аватар, чтобы настроить громкость и скорость речи. На сенсорном экране коснитесь настроек звука."
+      },
       "compactCompanion": {
         "title": "Помощник и задание",
         "body": "Нажмите на аватар, чтобы открыть чат. Закрепить его можно справа вверху. Рядом с аватаром виден статус. После вступления появятся решения, а когда можно продолжить — кнопка следующего этапа."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Каждая дуга вокруг аватара обозначает этап. Наведите указатель на дугу, чтобы увидеть название этапа."
+        "body": "Каждая дуга вокруг аватара обозначает этап. Чтобы узнать его название, наведите указатель на дугу или коснитесь её на сенсорном экране."
       },
       "compactControls": {
         "title": "Озвучивание и вопросы",
-        "body": "Наведите указатель на аватар, чтобы настроить громкость и скорость. Во время объяснения его можно приостановить и продолжить кнопкой в правом нижнем углу аватара. Вопрос можно ввести под аватаром. На сенсорном экране нажмите кнопку настройки звука."
+        "body": "Наведите указатель на аватар или нажмите настройки звука на сенсорном экране, чтобы изменить громкость и скорость. Справа внизу на аватаре можно приостановить или продолжить озвучивание. Квадратная кнопка в поле под аватаром останавливает ответ, пока помощник его пишет. Если видно только «Спросить», сначала раскройте поле."
+      },
+      "assistantPane": {
+        "title": "Плавающее и закреплённое окно чата",
+        "body": "Здесь можно перечитать беседу. Кнопки вверху позволяют закрепить окно, открепить его или свернуть до аватара. Пауза вверху приостанавливает только озвучивание. Чтобы остановить ответ, пока помощник его пишет, нажмите квадратную кнопку в поле сообщения."
       },
       "collapseAssistant": {
         "title": "Вернуться к работе",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "Обзор проекта",
-        "body": "После знакомства помощник покажет цель и этапы проекта. Начните, когда будете готовы."
+        "body": "Если видите конверт, откройте его. Если обзор уже открыт, можно сразу его прочитать. Ознакомившись с целью, нажмите «Начать работу над проектом»."
       },
       "welcome": {
         "title": "Welcome to your project workbench",

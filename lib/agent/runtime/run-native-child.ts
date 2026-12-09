@@ -41,6 +41,7 @@ export interface RunNativeChildOptions {
   allowedToolNames: ReadonlySet<string>;
   history?: AgentMessage[];
   transformContext?: BuildAgentOptions['transformContext'];
+  toolObserver?: BuildAgentOptions['toolObserver'];
   abortSignal?: AbortSignal;
   timeoutMs?: number;
   maxProviderTransports?: number;
@@ -251,6 +252,7 @@ export async function runNativeChild(opts: RunNativeChildOptions): Promise<Nativ
     allowedToolNames: opts.allowedToolNames,
     history: opts.history,
     transformContext: opts.transformContext,
+    toolObserver: opts.toolObserver,
     afterToolCall: (context) => {
       if (
         !context.isError &&

@@ -39,22 +39,12 @@ function resolveArkRoot(baseUrl: string): string {
 }
 
 /**
- * Map our aspect ratio + size to Seedream size format "WxH".
- * Seedream requires minimum 3,686,400 pixels total.
- * Common sizes: 2048x2048 (2K), 2560x1440 (16:9), 1920x1920.
+ * Seedream's `size`: the width x height the request was sized to (checked
+ * against the model's limits before the call), or the 2K size tier when it
+ * names none.
  */
 function resolveSeedreamSize(options: ImageGenerationOptions): string {
-  if (options.width && options.height) {
-    // Ensure minimum pixel count (3,686,400)
-    const pixels = options.width * options.height;
-    if (pixels < 3_686_400) {
-      // Scale up proportionally
-      const scale = Math.ceil(Math.sqrt(3_686_400 / pixels));
-      return `${options.width * scale}x${options.height * scale}`;
-    }
-    return `${options.width}x${options.height}`;
-  }
-  // Default to 2K for quality
+  if (options.width && options.height) return `${options.width}x${options.height}`;
   return '2K';
 }
 

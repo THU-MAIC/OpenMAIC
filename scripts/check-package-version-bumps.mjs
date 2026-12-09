@@ -177,6 +177,19 @@ function packageDirectory(name) {
   return `packages/@openmaic/${name}`;
 }
 
+// These sources are compiled into the exporter's tarball. Tests and workspace
+// tooling outside these paths do not change its published implementation.
+const exporterVendorInputs = [
+  'packages/@openmaic/geometry/src',
+  'packages/pptxgenjs/src',
+  'packages/pptxgenjs/LICENSE',
+  'packages/pptxgenjs/rollup.config.mjs',
+  'packages/pptxgenjs/tsconfig.json',
+  'packages/mathml2omml/src',
+  'packages/mathml2omml/rollup.config.js',
+  'packages/mathml2omml/LICENSE',
+];
+
 /** Whether any publishable input of `name` differs between `base` and HEAD. */
 function publishableInputsChanged(name, base) {
   const directory = packageDirectory(name);
@@ -189,11 +202,13 @@ function publishableInputsChanged(name, base) {
     `${base}...HEAD`,
     '--',
     directory,
+    ...(name === 'exporter' ? exporterVendorInputs : []),
   ])
     .split('\n')
     .filter(Boolean);
 
   return changed.some((file) => {
+    if (!file.startsWith(`${directory}/`)) return true;
     const relative = file.slice(directory.length + 1);
     const isIgnored =
       ignored.files.includes(relative) ||

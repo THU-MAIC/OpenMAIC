@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { HostedInteractiveLibraries } from '../src/hosted-interactive-libraries.ts';
 import { ChromiumPreviewRenderer } from '../src/preview-renderer.ts';
 import { RenderCoordinator } from '../src/render-coordinator.ts';
@@ -15,7 +16,7 @@ import {
 process.env.RENDER_SERVICE_NO_LISTEN = 'true';
 const { createApp } = await import('../src/main.ts');
 
-function runtimeApp(renderer) {
+function renderApp(renderer) {
   const jobs = createMemoryJobStore();
   const { store: artifacts } = createMemoryArtifactStore();
   return createApp({
@@ -23,12 +24,13 @@ function runtimeApp(renderer) {
     artifacts,
     coordinator: new RenderCoordinator(succeedingExecutor, jobs, artifacts),
     extractionGate: new Semaphore(1),
+    previewRenderer: renderer,
     interactiveRuntimeCheck: renderer?.checkInteractiveRuntime.bind(renderer),
     onEvent() {},
   });
 }
 
-const app = runtimeApp();
+const app = renderApp();
 const actions = [
   { id: 'state', type: 'widget_setState', state: { ready: true } },
   { id: 'speech', type: 'speech', text: 'Look at the highlighted part.' },
@@ -40,7 +42,7 @@ function check(script, replay = []) {
   return checkHtml(app, `<!doctype html><script>${script}</script>`, replay);
 }
 
-async function checkHtml(app, html, replay = []) {
+function requestScene(app, endpoint, html, replay = []) {
   const payload = {
     version: 1,
     scene: {
@@ -55,11 +57,15 @@ async function checkHtml(app, html, replay = []) {
     stage: { id: 'test-stage', name: 'Test stage' },
     viewport: { width: 640, height: 360, deviceScaleFactor: 1 },
   };
-  const response = await app.request('/interactive-runtime-check', {
+  return app.request(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
   });
+}
+
+async function checkHtml(app, html, replay = []) {
+  const response = await requestScene(app, '/interactive-runtime-check', html, replay);
   const result = await response.json();
   assert.equal(response.status, 200, JSON.stringify(result));
   return result.errors;
@@ -138,7 +144,7 @@ try {
   );
 
   const mirrorBase = 'https://assets.example.test/interactive';
-  const withLibraries = runtimeApp(
+  const withLibraries = renderApp(
     new ChromiumPreviewRenderer({
       interactiveLibraries: new HostedInteractiveLibraries(directory, mirrorBase),
     }),
@@ -192,11 +198,40 @@ try {
     [],
   );
 
-  const missingDirectory = runtimeApp(
+  const hostedHtml = `<!doctype html>
+      <link rel="stylesheet" href="/vendor/interactive/${katex}/katex.min.css">
+      <script src="/vendor/interactive/${katex}/katex.min.js"></script>
+      <body><div id="formula"></div><script>
+        const target = document.getElementById('formula');
+        katex.render('x^2', target);
+        if (target.textContent === 'x^2') {
+          document.body.style.backgroundColor = getComputedStyle(document.body).color;
+        }
+      </script></body>`;
+  // Compare actual PNG pixels to check that the stylesheet and script ran.
+  const preview = await requestScene(withLibraries, '/preview', hostedHtml);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('content-type'), 'image/png');
+  assert.deepEqual(firstPixel(Buffer.from(await preview.arrayBuffer())), [1, 2, 3]);
+
+  const inlinePreview = await requestScene(
+    withLibraries,
+    '/preview',
+    '<!doctype html><body style="background: rgb(23, 45, 67)">Inline preview</body>',
+  );
+  assert.equal(inlinePreview.status, 200);
+  assert.deepEqual(firstPixel(Buffer.from(await inlinePreview.arrayBuffer())), [23, 45, 67]);
+
+  const missingDirectory = renderApp(
     new ChromiumPreviewRenderer({
       interactiveLibraries: new HostedInteractiveLibraries(join(directory, 'missing')),
     }),
   );
+  const missingPreview = await requestScene(missingDirectory, '/preview', hostedHtml);
+  assert.equal(missingPreview.status, 200);
+  assert.equal(missingPreview.headers.get('content-type'), 'image/png');
+  assert.deepEqual(firstPixel(Buffer.from(await missingPreview.arrayBuffer())), [255, 255, 255]);
+
   assert.deepEqual(
     await checkHtml(
       missingDirectory,
@@ -209,4 +244,19 @@ try {
 } finally {
   await rm(directory, { recursive: true, force: true });
 }
+
+/** Read the first RGB pixel of a Chromium PNG. The first pixel has no filter neighbors. */
+function firstPixel(png) {
+  const chunks = [];
+  for (let offset = 8; offset < png.length; ) {
+    const length = png.readUInt32BE(offset);
+    if (png.toString('ascii', offset + 4, offset + 8) === 'IDAT') {
+      chunks.push(png.subarray(offset + 8, offset + 8 + length));
+    }
+    offset += length + 12;
+  }
+  const raw = inflateSync(Buffer.concat(chunks));
+  return [raw[1], raw[2], raw[3]];
+}
+
 console.log('Interactive runtime checks verified');

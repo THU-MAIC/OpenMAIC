@@ -110,16 +110,16 @@ describe('the course-material dropzone hint', () => {
     expect(markup).toContain('150 Mo au total');
   });
 
-  it('lists only PDF and plain text with unpdf', () => {
+  it('lists PDF and local text formats with unpdf', () => {
     const markup = render('unpdf');
-    expect(markup).toContain('Supports PDF, TXT, MD');
+    expect(markup).toContain('Supports PDF, TXT, MD, PPTX');
     expect(markup).not.toContain('DOCX');
     expect(markup).not.toContain('PNG');
   });
 
   it('localizes the hint', () => {
     i18nState.locale = 'zh-CN';
-    expect(render('unpdf')).toContain('支持 PDF、TXT、MD');
+    expect(render('unpdf')).toContain('支持 PDF、TXT、MD、PPTX');
   });
 
   it('lists every format a broader extractor accepts', () => {
@@ -164,14 +164,14 @@ describe('the unsupported course-material error', () => {
     const { onPdfError, onCourseMaterialsAdd } = await dropOnto('unpdf', docx());
     expect(onCourseMaterialsAdd).not.toHaveBeenCalled();
     expect(onPdfError).toHaveBeenCalledWith(
-      "unpdf can't read this file type. Supported: PDF, TXT, MD",
+      "unpdf can't read this file type. Supported: PDF, TXT, MD, PPTX",
     );
   });
 
   it('localizes the error', async () => {
     i18nState.locale = 'zh-CN';
     const { onPdfError } = await dropOnto('unpdf', docx());
-    expect(onPdfError).toHaveBeenCalledWith('unpdf 不支持该文件类型，当前支持：PDF、TXT、MD');
+    expect(onPdfError).toHaveBeenCalledWith('unpdf 不支持该文件类型，当前支持：PDF、TXT、MD、PPTX');
   });
 
   it('accepts the same file once the extractor supports it', async () => {

@@ -354,3 +354,10 @@ export function shapeGeometryChanged(before: PPTShapeElement, after: PPTShapeEle
     viewBoxChanged
   );
 }
+
+export {
+  getElementRange,
+  getLineElementPath,
+  getRectRotatedRange,
+  getTableSubThemeColor,
+} from './element.js';

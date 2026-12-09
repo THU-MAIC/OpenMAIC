@@ -174,6 +174,8 @@ export const MINERU_CLOUD_MIMES: readonly string[] = [
 
 /** Local text extractor — no external dependency. */
 export const PLAIN_TEXT_MIMES: readonly string[] = [M.txt, M.markdown, 'text/x-markdown'];
+export const LOCAL_PPTX_MIMES: readonly string[] = [M.pptx];
+export const LOCAL_COURSE_DOCUMENT_PROVIDERS = ['plain-text', 'local-pptx'] as const;
 
 /**
  * AliDocMind (LLM version) image formats per the official contract:
@@ -226,6 +228,7 @@ export const PROVIDER_SUPPORTED_MIME_TYPES: Record<string, readonly string[]> = 
   'minicpm-ocr': MINICPM_OCR_MIMES,
   'deepseek-ocr': DEEPSEEK_OCR_MIMES,
   'plain-text': PLAIN_TEXT_MIMES,
+  'local-pptx': LOCAL_PPTX_MIMES,
 };
 
 // ─── Media (audio/video) provider capability matrix ──────────────────────────

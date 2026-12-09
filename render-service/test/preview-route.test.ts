@@ -149,22 +149,29 @@ describe('POST /interactive-runtime-check', () => {
     );
   }
 
-  it('accepts raw hosted library references only for runtime checks', async () => {
+  it('accepts raw hosted library references in both routes and rejects other libraries', async () => {
     const html = '<script src="/vendor/interactive/chart.js@4.4.8/dist/chart.umd.js"></script>';
     const interactiveRuntimeCheck = vi.fn<NonNullable<AppDeps['interactiveRuntimeCheck']>>(
       async () => [],
     );
-    const render = vi.fn<PreviewRenderer['render']>();
+    const render = vi.fn<PreviewRenderer['render']>(async () => new Uint8Array([137, 80, 78, 71]));
     const app = appWith({ render }, undefined, { interactiveRuntimeCheck });
 
     expect((await app.fetch(runtimeRequest(html))).status).toBe(200);
     expect(interactiveRuntimeCheck.mock.calls[0]?.[0].scene.content.html).toBe(html);
-    expect((await app.fetch(runtimeRequest(html, '/preview'))).status).toBe(422);
-    expect(render).not.toHaveBeenCalled();
+    const preview = await app.fetch(runtimeRequest(html, '/preview'));
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get('content-type')).toBe('image/png');
+    expect(render.mock.calls[0]?.[0].scene.content).toEqual({ type: 'interactive', html });
 
     const external = '<script src="https://unrelated.example.test/lib.js"></script>';
-    expect((await app.fetch(runtimeRequest(external))).status).toBe(422);
+    const unlisted = '<script src="/vendor/interactive/unlisted@1.0.0/lib.js"></script>';
+    for (const rejected of [external, unlisted]) {
+      expect((await app.fetch(runtimeRequest(rejected))).status).toBe(422);
+      expect((await app.fetch(runtimeRequest(rejected, '/preview'))).status).toBe(422);
+    }
     expect(interactiveRuntimeCheck).toHaveBeenCalledOnce();
+    expect(render).toHaveBeenCalledOnce();
   });
 
   it('rewrites compatible CDN references before validating runtime checks', async () => {
@@ -543,7 +550,7 @@ describe('POST /preview', () => {
         },
       },
       error:
-        'Interactive HTML is not self-contained: 1 resource reference(s) must be inline or use data: URLs',
+        'Interactive HTML has 1 resource reference(s) outside the hosted libraries and data: URLs',
     },
   ])('maps $name to HTTP 422 before rendering', async ({ payload, error }) => {
     const render = vi.fn<PreviewRenderer['render']>();

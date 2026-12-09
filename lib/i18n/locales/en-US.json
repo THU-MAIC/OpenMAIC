@@ -2423,6 +2423,10 @@
           "label": "No text extracted",
           "description": "No usable text was extracted this time. Check the content or try another file."
         },
+        "pptx_no_text": {
+          "label": "No text found in the PPTX",
+          "description": "This presentation has no editable text or speaker notes. For image-only slides, configure a document service that supports PPTX OCR."
+        },
         "processing_interrupted": {
           "label": "Parsing did not finish",
           "description": "Parsing could not be completed. You can try again later."
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Pause reply",
+    "resumeReply": "Continue reply",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3539,6 +3545,9 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "Check app status",
+      "setResponseLanguage": "Set reply language",
+      "askLearner": "Ask you a question",
       "readOpening": "Review opening discussion",
       "input": "Input",
       "progress": "Progress",
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Meet your companion",
+        "body": "Select the avatar to open the conversation. To keep it beside your project, use the dock button at the top right of the window."
+      },
+      "compactAudio": {
+        "title": "Narration audio",
+        "body": "Hover over the avatar to adjust the volume and playback speed. On a touchscreen, tap the sound settings."
+      },
       "compactCompanion": {
         "title": "Your partner and task",
         "body": "The toolbar beside the avatar shows your partner’s status. Select the avatar to open the conversation, then dock it from the top right. After the opening reply, select the decision shortcut to open Current task. When available, Run tests appears in the toolbar. The next-step action appears below the avatar, beside the question field."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Each arc around the avatar represents a stage. Hover over an arc to see its name."
+        "body": "Each arc around the avatar represents a stage. Hover over an arc, or tap it on a touchscreen, to see its name."
       },
       "compactControls": {
         "title": "Listening and asking",
-        "body": "Hover over the avatar, or tap sound settings on a touchscreen, to adjust volume and speed. While your partner is speaking, use the button on the avatar to pause and resume. Type questions below the avatar."
+        "body": "Hover over the avatar, or tap sound settings on a touchscreen, to adjust volume and speed. Pause or resume narration at the bottom right of the avatar. To stop a reply in progress, use the square button in the question field below. If you only see Ask, open it first."
+      },
+      "assistantPane": {
+        "title": "Floating and docked chat",
+        "body": "Read earlier messages here. The header lets you dock, float, or collapse the chat back to the avatar. Pause in the header pauses narration only. To stop a reply while your partner is writing, use the square button in the message field."
       },
       "collapseAssistant": {
         "title": "Return to your work",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "See your project overview",
-        "body": "After the tour, your companion will show the project goal and milestones. Start the project when you’re ready."
+        "body": "Open the envelope if you see one. If the overview is already open, you can read it right away. When you understand the goal, select Start project learning."
       },
       "welcome": {
         "title": "Welcome to your project workbench",

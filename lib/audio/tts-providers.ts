@@ -94,6 +94,8 @@
  * - URL-based: For providers returning audio URL (download in second step)
  */
 
+import 'server-only';
+
 import type { TTSModelConfig } from './types';
 import { TTSVoiceUnavailableError } from './provider-error';
 import { isCustomTTSProvider } from './types';

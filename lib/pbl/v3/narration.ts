@@ -1,16 +1,18 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
-import remarkCjkFriendly from 'remark-cjk-friendly';
-import remarkGfm from 'remark-gfm';
-import remarkParse from 'remark-parse';
-import { unified } from 'unified';
 import {
   conversationScope,
+  visibleThroughCursor,
   newLegacyDirections,
   type LearningBoardDisplay,
   type LearningConversationEntry,
+  type ReplyDisplayCursor,
 } from './conversation';
 import { diagramDescription } from './lesson-diagram';
 import { parseFileReference } from './file-reference';
+import { synthesisText } from './narration-speech';
+
+export { visibleThroughCursor } from './conversation';
+export { synthesisText } from './narration-speech';
 
 type Part = LearningConversationEntry['parts'][number];
 export type ToolPart = Extract<Part, { kind: 'tool' }>;
@@ -96,42 +98,6 @@ export function spokenText(text: string, streaming = false) {
     .replace(/[*_`#>]+/g, '')
     .replace(/[ \t]+/g, ' ')
     .trim();
-}
-
-const speechMarkdown = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly);
-
-/** At synthesis time the whole part is available, so read its rendered content. */
-export function synthesisText(markdown: string): string {
-  type Root = ReturnType<typeof fromMarkdown>;
-  function read(node: Root | Root['children'][number]): string {
-    switch (node.type) {
-      case 'text':
-      case 'inlineCode':
-        return node.value;
-      case 'code':
-        return node.lang === 'mermaid' ? (diagramDescription(node.value) ?? '') : node.value;
-      case 'image':
-      case 'imageReference':
-        return node.alt ?? '';
-      case 'break':
-        return '\n';
-      case 'tableRow':
-        return node.children.map(read).join(', ');
-      case 'table':
-        return node.children.map(read).join('\n');
-      case 'list':
-        return node.children
-          .map((item, i) => (node.ordered ? `${(node.start ?? 1) + i}. ` : '') + read(item))
-          .join('\n');
-      case 'root':
-      case 'blockquote':
-      case 'listItem':
-        return node.children.map(read).filter(Boolean).join('\n\n');
-      default:
-        return 'children' in node ? node.children.map(read).join('') : '';
-    }
-  }
-  return read(speechMarkdown.parse(markdown)).trim();
 }
 
 /** A legacy receipt can republish speech after it was voiced, then append a new direction. */
@@ -327,6 +293,47 @@ export function narrationSteps(
   return steps;
 }
 
+/** The worker has already produced the earlier parts. Only their unread prose
+ * belongs ahead of the new output; requeueing their tools would replay effects. */
+export function continuationSteps(
+  entry: LearningConversationEntry,
+  steps: NarrationStep[],
+  context?: Parameters<typeof synthesisText>[1],
+  cursor = entry.displayCursor,
+) {
+  const start = entry.continuationStart;
+  if (start === undefined) return steps;
+  if (!cursor || cursor.replyId !== entry.id) return steps.filter((step) => step.part >= start);
+  const at = entry.parts.findIndex((part) => part.id === cursor.partId);
+  if (cursor.partId !== null && at === -1) return steps.filter((step) => step.part >= start);
+  return steps.flatMap((step): NarrationStep[] => {
+    if (step.part >= start) return [step];
+    const part = entry.parts[step.part];
+    if (step.kind !== 'say' || part.kind !== 'text' || step.part < at) return [];
+    const length = part.text.length;
+    const from = Math.round((step.passage?.from ?? 0) * length);
+    const end = Math.round((step.passage?.to ?? 1) * length);
+    const begin = Math.max(from, step.part === at ? (cursor.offset ?? length) : 0);
+    if (begin >= end || !length) return [];
+    // A cursor may fall inside a link destination or teaching diagram. Project
+    // the suffix of the parsed passage instead of reading the raw cut markup.
+    const source = step.markdown ?? part.text.slice(from, end);
+    const partial = begin > from;
+    const text = partial ? synthesisText(source, context, begin - from) : step.text;
+    return text
+      ? [
+          {
+            ...step,
+            markdown: partial ? undefined : source,
+            text,
+            streaming: false,
+            passage: { from: begin / length, to: end / length, point: null },
+          },
+        ]
+      : [];
+  });
+}
+
 /** Reuse a successful completion's own speech slot so its button hint is still spoken once. */
 export function acknowledgeSilentCompletion(steps: NarrationStep[], text: string): NarrationStep[] {
   const index = steps.findIndex((step) => step.kind === 'tool' && step.tool.acknowledgeResponse);
@@ -509,6 +516,28 @@ export interface NarrationProgress {
   said: number;
   /** Live draft still playing after a formal receipt replaced it in history. */
   displaced?: string;
+  /** Receipts distinguish consecutive attempts that share the same visible bubble. */
+  retryCommandId?: string;
+  /** Source position in the snapshot that was actually shown, independent of later deltas. */
+  cursor?: ReplyDisplayCursor;
+}
+
+/** Freeze the screen's Markdown offset, never a percentage of an as-yet growing reply. */
+export function replyDisplayCursor(
+  entry: LearningConversationEntry,
+  progress: Pick<NarrationProgress, 'part' | 'said' | 'cursor'>,
+): ReplyDisplayCursor {
+  if (progress.cursor?.replyId === entry.id) return progress.cursor;
+  const part = entry.parts[progress.part];
+  if (!part) return { replyId: entry.id, partId: null };
+  return {
+    replyId: entry.id,
+    partId: part.id,
+    ...(part.kind !== 'tool' && {
+      offset:
+        part.kind === 'text' ? revealedMarkdown(part.text, progress.said).length : part.text.length,
+    }),
+  };
 }
 
 /**
@@ -536,17 +565,14 @@ export function toldConversation(
       return entry;
     }
     afterHead = true;
-    const parts = entry.parts.slice(0, told.part + 1).map((part, index) =>
-      index === told.part && part.kind === 'text'
-        ? {
-            ...part,
-            text: revealedMarkdown(part.text, told.said),
-            streaming: true,
-          }
-        : part,
-    );
+    const shown = visibleThroughCursor(entry, replyDisplayCursor(entry, told), true);
     if (told.displaced)
-      parts.push({ kind: 'text', id: told.id + ':playing', text: told.displaced, streaming: true });
-    return { ...entry, parts };
+      shown.parts.push({
+        kind: 'text',
+        id: told.id + ':playing',
+        text: told.displaced,
+        streaming: true,
+      });
+    return shown;
   });
 }

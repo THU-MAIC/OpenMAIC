@@ -23,7 +23,7 @@ New studies use four durable positions. The learner meets the same mentor in the
 
 | Stage | Role and opening | Learner control |
 | --- | --- | --- |
-| Learn and decide | Discussion explains the finished project, this milestone, the necessary concepts and the actual engineering decision. | Once the learner starts the project, they can submit the decision during the opening, after stopping it, or during a follow-up. The planning action appears once the opening has finished and every decision is saved. The learner can take it while the role is idle. |
+| Learn and decide | Discussion explains the finished project, this milestone, the necessary concepts and the actual engineering decision. | Once the learner starts the project, they can submit the decision while the tutor is generating the opening, while its presentation is paused, or during a follow-up. The planning action appears once the opening has finished and every decision is saved. The learner can take it while the role is idle. |
 | Plan | Planner writes the plan for the submitted decisions, then summarizes the saved file. | Ask, edit or approve the latest saved plan when entering implementation. |
 | Implement and test | Coder implements the accepted plan and links the changes to files and decisions. A failed formal test leaves its result with the learner, who can edit the source, discuss it with the coder, or request a repair. | Run official tests, inspect failures and discuss fixes here. The learner initiates every retest. A passing result on the current source opens recap. |
 | Recap and quiz | Mentor reviews the actual decisions, work and test results. | The quiz appears after the recap opening. Incorrect answers can be revised here. A full score delivers the mentor’s closing message. The learner can review the feedback and choose when to enter the next milestone. A final full score completes the project and offers the report. |
@@ -39,8 +39,8 @@ Three learning commands start a run of the current role (`commandStudy` in
 
 | Command | Sent when | What is queued |
 | --- | --- | --- |
-| `begin` | The learner enters a step whose role has not been bound to it yet (`needsOpening` in the learning view). The browser sends it automatically; for the first step of a project the learner presses the start button. | A `user_message` event marked `pblOpening: true`. Its text says that the learner has just entered the step and that this is a host event. It is not a learner message and is never shown or counted as one. Repeating a normal `begin` for a bound step returns `alreadyStarted`. After a learner stops a four-stage opening, `begin` with `resumeOpening: true` resumes the unfinished opening. It reuses the interrupted turn when it is still the latest input, or queues an opening that continues from the saved work and subsequent discussion. |
-| `chat` | The learner sends a message. Allowed only when `chat` is among the step's actions. | The learner's text. |
+| `begin` | The learner enters a step whose role has not been bound to it yet (`needsOpening` in the learning view). The browser sends it automatically; for the first step of a project the learner presses the start button. | A `user_message` event marked `pblOpening: true`. Its text says that the learner has just entered the step and that this is a host event. It is not a learner message and is never shown or counted as one. Repeating a normal `begin` for a bound step returns `alreadyStarted`. When a four-stage opening was interrupted on the host, `begin` with `resumeOpening: true` resumes the unfinished opening. It reuses the interrupted turn when it is still the latest input, or queues an opening that continues from the saved work and subsequent discussion. |
+| `chat` | The learner sends a message. Available when the step offers chat, including a question about an already-started four-stage opening before delivery. | The learner's text. A question replacing the current four-stage reply carries the observed role session and input token. The host validates them before retiring that attempt and accepting the new input in the same transaction. |
 | `retry` | The learner retries a run that ended `failed` or `cancelled`. | Nothing new: the same session is queued again and answers the input it already has. |
 
 During combined implementation and testing, the host saves the formal result for the learner.
@@ -51,8 +51,8 @@ Infrastructure failures keep the test retry available without asking the coder t
 A role takes one input at a time. In a four-stage decision step, submitting a decision
 saves the learner's choice independently of the discussion role's opening or follow-up
 and leaves the learner in that step. Running formal tests, submitting the quiz and
-changing steps wait for all queued or running replies to finish or for the host to
-confirm an explicit stop. An eligible action stays visible while waiting and requires
+changing steps wait until the host is idle. The local reading or audio position does
+not change those permissions. An eligible action stays visible while waiting and requires
 a fresh learner click once available. The accepted plan version, matching passing tests,
 quiz score and environment requirements still apply to their respective stages.
 
@@ -113,7 +113,8 @@ it is not said twice.
 | The reply exists but the host could not record the fact it established (`TEACHING_UNSETTLED`) | `failed` | Retry. The reply is already durable; the retry records the fact. |
 | The opening of a plan or code step still saved no artifact after the continuation (`TEACHING_UNSETTLED`) | `failed` | Retry. The step remains unopened until the saved work and its summary are delivered. |
 | Model or transport failure, context budget, content block | `failed` | See [execution lifecycle](../../server/pbl-v3/execution-lifecycle.md). |
-| The learner stopped the run | `cancelled` | In a paused four-stage opening, ask a question or continue the unfinished opening. The question does not mark the opening as delivered or approve any artifact. |
+| The learner pauses the current four-stage reply | Unchanged | Pause its reading position and sound in this workbench. Resume from that position in the same reply. Sending a new question can supersede the observed role input after the host validates the current stage and write permissions. |
+| The host recorded a cancelled run | `cancelled` | In a paused four-stage opening, ask a question or continue the unfinished opening. The question does not mark the opening as delivered or approve any artifact. |
 
 `learningRunFailure` (`lib/server/pbl-v3/conversation.ts`) shows `TEACHING_NO_REPLY` to
 the learner as the `incomplete` failure ("no reply was generated") and
@@ -140,7 +141,7 @@ an accepted version or a step transition.
 | Whiteboard drawing tools (`wb_draw_*`, `wb_edit_code`, `wb_delete`, `wb_clear`, `wb_read`) | The whiteboard is enabled. | Draw on the board of the current step (`studyWhiteboard` in `whiteboard.ts`). |
 | `point_at_code` | The whiteboard is enabled and the role has `read_file`. | Opens a file at a line range under a spotlight or laser while the role speaks. |
 | `point_at_preview` | The whiteboard is enabled and a project application and environment are available. Four-stage discussion can point by label. Source readers other than the planner can point by selector. | Highlights a unique visible control or heading matching the discussion tutor’s label, or an element whose selector came from a file read this turn. The preview returns geometry only. |
-| `cue_user` | The whiteboard is enabled and `chat` is among the step's actions. | Offers two to four short replies the learner can send. Ends the turn. |
+| `cue_user` | Four-stage: learner-initiated follow-up with chat available. Seven-stage: whiteboard enabled and chat available. | Offers two to four optional chat replies. When a four-stage learner asks to choose a learning path or the tutor offers that choice, the tutor explains it and calls the tool to present the options. Direct answers and formal task controls remain separate. Ends the turn. |
 
 "The whiteboard is enabled" means `OPENMAIC_PBL_V3_WHITEBOARD` is on
 (`pblWhiteboardEnabled` in `whiteboard-config.ts`); all four roles teach at it. The
@@ -163,7 +164,7 @@ learner.
 
 The host records delivery of a tutor-led opening for retry, the conversation and stage
 controls. In the four-stage decision step, starting the project makes the decision
-form available. A stopped opening keeps the form and the saved decisions available. The
+form available. An interrupted opening keeps the form and the saved decisions available. The
 learner can ask a question and resume the opening. Each stage requires its own opening
 delivery receipt before its exit is offered. The receipt describes the assistant’s reply
 and does not require a learner reading acknowledgment.

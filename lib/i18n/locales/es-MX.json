@@ -2423,6 +2423,10 @@
           "label": "No se extrajo texto",
           "description": "Esta vez no se extrajo texto utilizable. Revisa el contenido o prueba con otro archivo."
         },
+        "pptx_no_text": {
+          "label": "No se encontró texto en el PPTX",
+          "description": "Esta presentación no contiene texto editable ni notas del presentador. Para las diapositivas que solo contienen imágenes, configura un servicio de documentos compatible con OCR para PPTX."
+        },
         "processing_interrupted": {
           "label": "Análisis sin completar",
           "description": "No se pudo completar el análisis. Puedes volver a intentarlo más tarde."
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Pausar respuesta",
+    "resumeReply": "Continuar respuesta",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3209,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "Para que esta vista responda con fluidez, se omiten algunas actividades. El historial completo sigue guardado.",
     "truncatedEvidence": "Aquí se muestran registros seleccionados. Los registros originales completos siguen guardados.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "En curso",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,12 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "Comprobar el estado de la aplicación",
+      "setResponseLanguage": "Establecer el idioma de las respuestas",
+      "askLearner": "Hacerte una pregunta",
       "readOpening": "Consultar la conversación inicial",
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "input": "Entrada",
+      "progress": "Progreso",
+      "output": "Salida",
+      "display": "Visualización",
+      "stopped": "Detenido"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3718,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "Texto",
+        "table": "Tabla",
+        "code": "Código",
+        "shape": "Figura",
+        "line": "Línea",
+        "latex": "Fórmula",
+        "chart": "Gráfica",
+        "edit": "Editar código",
+        "delete": "Borrar",
+        "clear": "Borrar todo",
+        "read": "Consultar",
         "point": "señaló código",
         "open": "open",
         "close": "close"
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Conoce a tu compañero",
+        "body": "Selecciona el avatar para abrir la conversación. Para dejarla junto a tu proyecto, usa el botón de acoplar en la esquina superior derecha de la ventana."
+      },
+      "compactAudio": {
+        "title": "Audio de la narración",
+        "body": "Pasa el cursor sobre el avatar para ajustar el volumen y la velocidad. En una pantalla táctil, toca los ajustes de sonido."
+      },
       "compactCompanion": {
         "title": "Tu compañero y tu tarea",
         "body": "Abre el chat con el avatar y fíjalo desde la esquina superior derecha. Su estado aparece junto a él. Las decisiones aparecen después de la introducción y el siguiente paso cuando está disponible."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Cada arco alrededor del avatar representa una etapa. Pasa el cursor sobre un arco para ver su nombre."
+        "body": "Cada arco alrededor del avatar representa una etapa. Pasa el puntero por un arco o tócalo en una pantalla táctil para ver su nombre."
       },
       "compactControls": {
         "title": "Escuchar y preguntar",
-        "body": "Pasa el puntero sobre el avatar para ajustar el volumen y la velocidad. Durante la explicación, usa el botón de la esquina inferior derecha del avatar para pausarla o reanudarla. Escribe tus preguntas debajo. En una pantalla táctil, toca los ajustes de sonido."
+        "body": "Pasa el puntero por el avatar o toca los ajustes de sonido en una pantalla táctil para cambiar el volumen y la velocidad. Pausa o reanuda la narración en la esquina inferior derecha del avatar. Para detener una respuesta en curso, usa el botón cuadrado del campo de pregunta de abajo. Si solo ves Preguntar, abre el campo primero."
+      },
+      "assistantPane": {
+        "title": "Chat flotante o fijo",
+        "body": "Aquí puedes volver a leer la conversación. Desde la barra superior puedes fijar el chat, dejarlo flotante o contraerlo para volver al avatar. La pausa de esa barra solo detiene la narración. Para detener una respuesta que se está escribiendo, usa el botón cuadrado del campo de mensaje."
       },
       "collapseAssistant": {
         "title": "Volver al trabajo",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "Consulta el resumen del proyecto",
-        "body": "Al terminar el recorrido, tu compañero te mostrará el objetivo y las etapas. Empieza cuando quieras."
+        "body": "Si ves un sobre, ábrelo. Si el resumen ya está abierto, puedes leerlo directamente. Cuando conozcas el objetivo, selecciona «Empezar a aprender con el proyecto»."
       },
       "welcome": {
         "title": "Welcome to your project workbench",
