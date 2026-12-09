@@ -3263,6 +3263,8 @@
         "unsaved": "Các tệp dự án có thay đổi chưa lưu. Lưu hoặc bỏ các thay đổi trước khi bắt đầu.",
         "preparing": "Đang chuẩn bị không gian làm việc. Vui lòng chờ trước khi bắt đầu."
       },
+      "readFull": "Đọc toàn bộ",
+      "firstDecision": "Hãy bắt đầu với quyết định đầu tiên. Bạn có thể ghi lại lựa chọn hoặc trao đổi trước với người hướng dẫn.",
       "singleFlow": "Quy trình thực hiện dự án",
       "concepts": "Khái niệm kỹ thuật",
       "deliverables": "Chức năng đạt được"

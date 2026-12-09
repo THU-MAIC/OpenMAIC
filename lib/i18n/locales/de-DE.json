@@ -3263,6 +3263,8 @@
         "unsaved": "Die Projektdateien enthalten ungespeicherte Änderungen. Speichere oder verwirf sie, bevor du beginnst.",
         "preparing": "Der Arbeitsbereich wird vorbereitet. Bitte warte, bevor du beginnst."
       },
+      "readFull": "Vollständig lesen",
+      "firstDecision": "Beginne mit der ersten Entscheidung. Du kannst deine Wahl aufschreiben oder sie zuerst mit deinem Tutor besprechen.",
       "singleFlow": "Projektablauf",
       "concepts": "Technische Konzepte",
       "deliverables": "Funktionale Ergebnisse"

@@ -3612,6 +3612,54 @@ test('four-stage first visit explains the visible controls and hands off to the 
   await expect(page.getByTestId('pbl-opening-envelope')).toBeVisible();
 });
 
+test('four-stage overview keeps the same short introduction and full roadmap in all three layouts', async ({
+  page,
+  learningEvents,
+}) => {
+  const outcome = 'Make an editable timetable. ';
+  const last = 'The saved copy includes every stop.';
+  const original = outcome.repeat(14) + last;
+  const fixture = await project(page, learningEvents, {
+    fourStage: true,
+    explanationBoard: true,
+    opening: true,
+    guideCompleted: true,
+    finishedWork: original,
+  });
+  fixture.view.milestones![0]!.concepts = ['Ordering stops'];
+  fixture.view.revision++;
+  await fixture.publish();
+  const envelope = page.getByTestId('pbl-opening-envelope');
+  await envelope.focus();
+  await page.keyboard.press('Enter');
+  const card = page.locator('#pbl-project-overview:visible');
+  for (const mode of ['bubble', 'window', 'docked'] as const) {
+    if (mode === 'window') await page.getByTestId('pbl-companion-avatar').click();
+    if (mode === 'docked') await page.getByTestId('pbl-assistant-dock').click();
+    await expect(card).toHaveCount(1);
+    await expect(card.getByText('Start here', { exact: true })).toBeVisible();
+    const result = card.locator('.pbl-overview-result');
+    await expect(result).toContainText(outcome.trim());
+    await expect(result).not.toContainText(last);
+    const disclosure = result.locator('summary');
+    await disclosure.focus();
+    await page.keyboard.press('Enter');
+    await expect(result).toContainText(last);
+    await expect(disclosure).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(result).not.toContainText(last);
+    const roadmap = card.locator('summary').filter({ hasText: 'Project roadmap' });
+    await roadmap.click();
+    await expect(card.getByText('Ordering stops', { exact: true })).toBeVisible();
+    await roadmap.click();
+    await expect(card.getByText('Ordering stops', { exact: true })).toBeHidden();
+    await expect(
+      card.getByRole('button', { name: 'Start project learning', exact: true }),
+    ).toBeEnabled();
+  }
+  expect(fixture.commands).not.toContain('begin');
+});
+
 test('four-stage reply suggestions follow the active conversation across layouts', async ({
   page,
   learningEvents,

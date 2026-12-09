@@ -3263,6 +3263,8 @@
         "unsaved": "Project files have unsaved changes. Save them or discard the changes before starting.",
         "preparing": "Preparing the workspace. Please wait before starting."
       },
+      "readFull": "Read in full",
+      "firstDecision": "Start with the first decision. You can write down your choice or talk it through with your tutor.",
       "singleFlow": "Project workflow",
       "concepts": "Engineering concepts",
       "deliverables": "Functional outcomes"

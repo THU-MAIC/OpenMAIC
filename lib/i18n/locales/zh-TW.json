@@ -3263,6 +3263,8 @@
         "unsaved": "專案檔案有未儲存的變更，請先儲存或捨棄變更，再開始學習。",
         "preparing": "工作台正在準備中，請稍候再開始學習。"
       },
+      "readFull": "展開全文",
+      "firstDecision": "先看看第一項決策。你可以直接填寫，也可以先和導師討論。",
       "singleFlow": "專案實施流程",
       "concepts": "工程知識",
       "deliverables": "功能成果"

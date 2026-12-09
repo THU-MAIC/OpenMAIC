@@ -3263,6 +3263,8 @@
         "unsaved": "Los archivos del proyecto tienen cambios sin guardar. Guárdalos o descártalos antes de comenzar.",
         "preparing": "Preparando el espacio de trabajo. Espera antes de comenzar."
       },
+      "readFull": "Leer completo",
+      "firstDecision": "Empieza con la primera decisión. Puedes anotar tu elección o comentarla antes con tu tutor.",
       "singleFlow": "Proceso del proyecto",
       "concepts": "Conceptos de ingeniería",
       "deliverables": "Resultados funcionales"

@@ -3263,6 +3263,8 @@
         "unsaved": "项目文件有未保存的更改，请先保存或放弃更改，再开始学习。",
         "preparing": "工作台正在准备中，请稍候再开始学习。"
       },
+      "readFull": "展开全文",
+      "firstDecision": "先看看第一项决策。你可以直接填写，也可以先和导师商量。",
       "singleFlow": "项目实施流程",
       "concepts": "工程知识",
       "deliverables": "功能成果"

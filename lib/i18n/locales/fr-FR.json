@@ -3263,6 +3263,8 @@
         "unsaved": "Les fichiers du projet contiennent des modifications non enregistrées. Enregistrez-les ou annulez-les avant de commencer.",
         "preparing": "Préparation de l’espace de travail. Patientez avant de commencer."
       },
+      "readFull": "Lire en entier",
+      "firstDecision": "Commencez par la première décision. Vous pouvez écrire votre choix ou en discuter d’abord avec votre tuteur.",
       "singleFlow": "Déroulement du projet",
       "concepts": "Notions d’ingénierie",
       "deliverables": "Résultats fonctionnels"
