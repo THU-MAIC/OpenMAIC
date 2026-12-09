@@ -349,6 +349,20 @@ it('registers all eleven tools, no visibility tools or expectedLastSeq including
   for (const t of tools) expect(JSON.stringify(t.parameters)).not.toContain('expectedLastSeq');
 });
 
+it('keeps spaced labels with native default boxes free of repair requests', async () => {
+  const board = studyWhiteboard(ids);
+  const label = tool(await board.tools('diagram'));
+  await label.execute('first', { content: 'First step', x: 60, y: 50, fontSize: 22 });
+  const result = await label.execute('next', { content: 'Next step', x: 60, y: 100, fontSize: 20 });
+  const receipt = result.content[0];
+  expect(receipt.type).toBe('text');
+  if (receipt.type === 'text') expect(JSON.parse(receipt.text)).not.toHaveProperty('warnings');
+  expect((await board.read()).whiteboard?.elements).toMatchObject([
+    { height: 100, top: 50 },
+    { height: 100, top: 100 },
+  ]);
+});
+
 it('serializes parallel calls across tool sets before host reads, and wakes after every durable write', async () => {
   const board = studyWhiteboard(ids);
   const one = await board.tools('message-1');
@@ -368,7 +382,7 @@ it('serializes parallel calls across tool sets before host reads, and wakes afte
         elements: [
           expect.objectContaining({
             id: expect.any(String),
-            bounds: { x: 32, y: 32, width: 400, height: 80 },
+            bounds: { x: 32, y: 32, width: 400, height: 47 },
           }),
         ],
       }),

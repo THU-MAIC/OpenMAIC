@@ -62,7 +62,7 @@ The board has no layout engine: every element lands exactly where its numbers pu
 - Use the whole width. A block spans from 32 to 968 unless it shares the row with another: a flow's boxes are equal in size and spread evenly across that span, a table is that wide, a line of text is that wide. Do not leave the right half of the board empty beside a narrow column.
 - Blocks stack top to bottom with 24 between them, or sit in two columns that each stay inside their half. Compute where each block ends from the facts above before placing the next one below it.
 - Before placing anything, use the current board supplied with the request: a new block goes in free space below or beside what is there. Nothing overlaps.
-- A drawing result may carry warnings: the element left the canvas, covers another block, or needs more height than it was given. Act on every warning before going on, by deleting that element and drawing it again where it fits, or by clearing the board if it is full.
+- If an element covers another block or leaves the canvas, correct that element in place or replace it. Keep the other strokes and continue from the words that introduced this picture. Text can flow past its own box; use its reported height when placing the next block.
 
 ## Look
 

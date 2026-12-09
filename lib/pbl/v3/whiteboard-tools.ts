@@ -40,7 +40,7 @@ function withIllustrationQuote<T>(schema: T, groupStrokes: boolean): T {
     maxLength: 120,
     pattern: '\\S',
     description:
-      'Quote a short phrase from the learner-facing text that introduces this illustration. Reuse it for each element of this one picture. For a standalone first drawing you may use its short caption or omit the quote. Every later drawing needs its illustrationQuote.',
+      'Quote a short phrase from the learner-facing text that introduces this illustration. Reuse it for each stroke or correction to the same picture. For a standalone first drawing you may use its short caption or omit the quote. Every later drawing needs its illustrationQuote.',
   });
   return copy;
 }
@@ -84,7 +84,12 @@ export function whiteboardElementExtent(e: PPTElement): Box {
       );
       return count + Math.max(1, Math.ceil(width / room));
     }, 0);
-  return { ...box, height: Math.max(box.height, 20 + lines * fontSize * 1.5) };
+  // Native text is top-aligned on a transparent box. Its unused height paints nothing.
+  // Preserve the full extent for a decorated, transformed or aligned text box.
+  const textHeight = 20 + lines * fontSize * 1.5;
+  const usesFullBox =
+    e.fill || e.outline || e.rotate || e.vertical || (e.vAlign && e.vAlign !== 'top');
+  return { ...box, height: usesFullBox ? Math.max(box.height, textHeight) : textHeight };
 }
 
 /**
@@ -106,10 +111,6 @@ export function whiteboardLayoutWarnings(
     warnings.push(
       `It runs ${bottom} below the bottom of the canvas (height ${Math.round(canvas.height)}), where the learner cannot see it.`,
     );
-  if (element.type === 'text' && box.height > element.height + 8)
-    warnings.push(
-      `Its text needs about ${Math.round(box.height)} of height, not the ${Math.round(element.height)} given; what you place below it must start lower.`,
-    );
   // Labels sit on shapes and lines touch what they join by design; blocks of content do not.
   const content = (e: PPTElement) => e.type !== 'shape' && e.type !== 'line';
   if (content(element))
@@ -126,9 +127,15 @@ export function whiteboardLayoutWarnings(
         break;
       }
     }
-  return warnings.length
-    ? [...warnings, 'Delete or move this element before going on; do not leave it as it is.']
-    : [];
+  if (warnings.length)
+    warnings.push(
+      'Correct only the affected element. Keep the rest of this picture, make the layout correction silently, and continue from the last point explained.',
+    );
+  if (element.type === 'text' && box.height > element.height + 8)
+    warnings.push(
+      `Its text needs about ${Math.round(box.height)} of height and flows beyond the ${Math.round(element.height)} given. Leave room below for the next element.`,
+    );
+  return warnings;
 }
 
 export function createPBLWhiteboardTools(opts: {
