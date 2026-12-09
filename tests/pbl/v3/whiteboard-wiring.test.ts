@@ -9,6 +9,7 @@ import { teachingRunnerConfig, withTeachingRequest } from '@/lib/server/pbl-v3/r
 import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
 import { pblWhiteboardLayout } from '@/lib/server/pbl-v3/whiteboard-config';
 import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
+import type { ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
 import { SandboxStore } from '@/lib/server/sandbox/store';
 import type { Study, RoleBinding } from '@/lib/server/pbl-v3/store';
 import { fourStageProject } from '@/lib/pbl/v3/domain/project/project-schema';
@@ -336,10 +337,12 @@ it('requires fresh learner-facing words for a different illustration and keeps r
     [draw('fresh-question', 'New first drawing')],
     [{ type: 'text', text: 'Here is the new example.' }],
   ];
+  const observe = vi.fn<ToolEventObserver>();
   const agent = buildAgent({
     systemPrompt: config.systemPrompt,
     tools: config.tools,
     allowedToolNames: new Set(config.tools.map((tool) => tool.name)),
+    toolObserver: { identity: { actor: 'director' }, onEvent: observe },
     beforeToolCall: config.boardOrder!.beforeToolCall,
     afterToolCall: (ctx) => {
       config.boardOrder!.afterToolCall(ctx);
@@ -370,6 +373,15 @@ it('requires fresh learner-facing words for a different illustration and keeps r
       });
   });
   await agent.prompt('Compare the input with the output.');
+  const events = observe.mock.calls.map(([event]) => event);
+  expect(events.filter((event) => event.toolCallId === 'unspoken')).toMatchObject([
+    { type: 'tool_start' },
+    { type: 'tool_blocked', reason: expect.stringContaining('Introduce the new idea') },
+  ]);
+  expect(events.filter((event) => event.toolCallId === 'corrected')).toMatchObject([
+    { type: 'tool_start' },
+    { type: 'tool_end', outcome: 'ok' },
+  ]);
   expect(receipts.map((r) => [r.id, r.error, r.sequence])).toEqual([
     ['input', false, 0],
     ['unit', false, 1],
