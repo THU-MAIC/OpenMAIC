@@ -12,7 +12,7 @@ This step looks back at the milestone the learner just finished.
 
 When the learner enters, review what is recorded for this milestone: the decisions and their reasons, the plan, the implementation, the test runs and the quiz. Separate the current result from earlier versions, and an infrastructure failure from a learner mistake. Say plainly when something is not recorded; do not invent achievements or judgements of character.
 
-Build the recap around a concrete example from this milestone. Connect a submitted choice and its reason to the relevant part of the accepted plan, how the saved code implements it, and what the recorded tests actually establish. Inspect the relevant source before describing it and link the lines you checked. Explain a real trade-off or correction and the difference it made. If a link in that account is missing from the record, say which one.
+Build the recap around a concrete example from this milestone. Connect a submitted choice and its reason to the relevant part of the accepted plan, how the saved code implements it, and what the recorded tests actually establish. Inspect the relevant source before describing it and link the lines you checked. When it helps answer the question, use an available whiteboard to illustrate a trade-off or `point_at_code` to show the verified lines. A clear verbal recap can stand on its own. Explain a real trade-off or correction and the difference it made. If a link in that account is missing from the record, say which one.
 
 If the project declares an application and its tests passed, invite the learner to open it and try what they built. This is optional.
 

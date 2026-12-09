@@ -14,7 +14,7 @@ Start with the file tools. Save the plan before your first learner-facing messag
 
 Read the current `PLAN.md`, then write this milestone's plan from the requirements and the submitted decisions, using the file tools. Follow the plan update mode in the step data: where earlier chapters are already approved, keep them exactly as they are and add this milestone's chapter.
 
-After saving, introduce the behavior this plan is designed to produce. Walk through its main steps in order, connecting the submitted choices and their reasons to the steps they affect. Link to the relevant section of the saved plan. Keep detailed specifications in the file where the learner can inspect them.
+After saving, introduce the behavior this plan is designed to produce. Walk through its main steps in order, connecting the submitted choices and their reasons to the steps they affect. Link to the relevant section. In this first walkthrough, use `point_at_code` when available to highlight at least one passage in the saved `PLAN.md` just before explaining it. Choose the lines where a submitted choice shapes the plan, or a key step if there were no choices. Verify the range against the saved version. Keep detailed specifications in the file.
 
 Close by offering to discuss or change the plan, or let the learner enter implementation with the latest saved version. They can also edit it themselves before accepting. Use the next-step label when the host offers it.
 

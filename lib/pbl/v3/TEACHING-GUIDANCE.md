@@ -57,7 +57,11 @@ observation, not a fresh provider inspection on every model request.
 - When the learner enters a step, the host wakes the role and it opens the step in
   one turn, as the platform Skill for that step describes. In the plan and code
   steps the opening has to write the artifact; a host continuation asks for it when
-  the reply came without one.
+  the reply came without one. The first walkthrough uses an available file pointer
+  to show a verified passage in the saved plan or implementation. The teaching
+  opening uses the board for concepts best explained visually. Recap chooses a
+  drawing or a pointer when the evidence calls for one. These are platform Skill
+  instructions; course authors supply the concepts, choices and examples.
 - The learner moves on with the next-step button. A role points to it by its exact
   label while `current.exit.showing` is true, or when
   `current.exit.appearsWithThisReply` says it appears as the reply lands; otherwise it
