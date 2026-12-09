@@ -27,6 +27,7 @@ describe('document extractor registry', () => {
 
     expect(providers.map((provider) => provider.id)).toEqual([
       'plain-text',
+      'local-pptx',
       'unpdf',
       'mineru',
       'mineru-cloud',
@@ -37,7 +38,7 @@ describe('document extractor registry', () => {
     expect(providers.every((provider) => provider.supportedMimeTypes)).toBe(true);
     expect(
       providers
-        .filter((provider) => provider.id !== 'plain-text')
+        .filter((provider) => provider.id !== 'plain-text' && provider.id !== 'local-pptx')
         .every((provider) => provider.supportedMimeTypes.includes('application/pdf')),
     ).toBe(true);
   });
@@ -49,7 +50,7 @@ describe('document extractor registry', () => {
       providers
         .filter((provider) => !provider.requiresServiceConfig)
         .map((provider) => provider.id),
-    ).toEqual(['plain-text', 'unpdf']);
+    ).toEqual(['plain-text', 'local-pptx', 'unpdf']);
     for (const provider of providers) {
       expect(provider.requiresServiceConfig, `provider ${provider.id}`).toBe(
         getDocumentExtractorManifestEntry(provider.id)?.requiresServiceConfig,
@@ -173,11 +174,18 @@ describe('document extractor registry', () => {
     ).toThrow(/No document extractor supports MIME type/);
   });
 
-  it('can capability-match Office course material to MinerU', () => {
+  it('prefers local PPTX for text and still matches remote extractors by capability or id', () => {
     expect(
       selectDocumentExtractorProvider({
         mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         requiredCapabilities: { text: true },
+      }).id,
+    ).toBe('local-pptx');
+
+    expect(
+      selectDocumentExtractorProvider({
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        requiredCapabilities: { ocr: true },
       }).id,
     ).toBe('mineru');
 

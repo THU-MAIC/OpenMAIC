@@ -9,6 +9,7 @@ import {
   workbenchZh,
 } from '@/lib/i18n/workbench';
 import { supportedLocales } from '@/lib/i18n/locales';
+import { MATERIAL_EXTRACTION_REASON_CODES } from '@/lib/types/material-extraction-failure';
 import { skillDisplayLabel, skillTitle } from '@/lib/workbench/agent-skills';
 
 const en = createWorkbenchTranslator('en-US');
@@ -317,17 +318,8 @@ describe('workbench hardcoded-copy contract', () => {
   });
 });
 
-it('defines all eight knowledge-base failure explanations in all twelve locale files', () => {
-  const codes = [
-    'storage_full',
-    'source_unavailable',
-    'service_unavailable',
-    'media_too_long',
-    'no_text_extracted',
-    'processing_interrupted',
-    'too_many_pages',
-    'pages_failed',
-  ];
+it('defines every public knowledge-base failure explanation in all twelve locale files', () => {
+  const codes = MATERIAL_EXTRACTION_REASON_CODES;
   // A page refusal states only the counts the service gave: one wording per case.
   const descriptions: Record<string, string[]> = {
     too_many_pages: ['description', 'descriptionWithoutCount', 'descriptionWithoutLimit'],

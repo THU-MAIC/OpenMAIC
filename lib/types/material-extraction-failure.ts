@@ -7,6 +7,7 @@ export const MATERIAL_EXTRACTION_REASON_CODES = [
   'service_unavailable',
   'media_too_long',
   'no_text_extracted',
+  'pptx_no_text',
   'processing_interrupted',
   'too_many_pages',
   'pages_failed',

@@ -2423,6 +2423,10 @@
           "label": "Kein Text extrahiert",
           "description": "Diesmal wurde kein nutzbarer Text extrahiert. Prüfen Sie den Inhalt oder versuchen Sie eine andere Datei."
         },
+        "pptx_no_text": {
+          "label": "Kein Text in der PPTX-Datei gefunden",
+          "description": "Diese Präsentation enthält keinen bearbeitbaren Text und keine Vortragsnotizen. Richten Sie für Folien, die nur Bilder enthalten, einen Dokumentdienst mit PPTX-OCR ein."
+        },
         "processing_interrupted": {
           "label": "Analyse nicht abgeschlossen",
           "description": "Die Analyse konnte nicht abgeschlossen werden. Sie können es später erneut versuchen."

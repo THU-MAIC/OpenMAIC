@@ -349,6 +349,7 @@ const GENERIC_ID_PARTS = new Set([
   'pdf',
   'plain',
   'plan',
+  'pptx',
   'search',
   'text',
   'tts',

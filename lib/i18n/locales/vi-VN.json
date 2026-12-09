@@ -2423,6 +2423,10 @@
           "label": "Không trích xuất được văn bản",
           "description": "Lần phân tích này không thu được văn bản có thể sử dụng. Hãy kiểm tra nội dung hoặc thử tệp khác."
         },
+        "pptx_no_text": {
+          "label": "Không tìm thấy văn bản trong tệp PPTX",
+          "description": "Bản trình bày này không có văn bản có thể chỉnh sửa hoặc ghi chú của người thuyết trình. Với trang chiếu chỉ có hình ảnh, hãy cấu hình dịch vụ xử lý tài liệu hỗ trợ OCR cho PPTX."
+        },
         "processing_interrupted": {
           "label": "Phân tích chưa hoàn tất",
           "description": "Không thể hoàn tất phân tích. Bạn có thể thử lại sau."
