@@ -3251,7 +3251,7 @@
       "eachStage": "Quy trình mỗi giai đoạn",
       "yourRole": "Bạn quyết định và rà soát; AI hỗ trợ viết kế hoạch và mã.",
       "preview": "Dùng ứng dụng trong vùng xem trước để kiểm tra kết quả.",
-      "advance": "Bạn quyết định khi nào đi tiếp: khi nút sang bước tiếp theo xuất hiện, hãy nhấn để tiếp tục. Ở bước kế hoạch và bước viết mã, lần nhấn đó nghĩa là bạn chấp nhận phiên bản đang được lưu.",
+      "advance": "Khi nút sang bước tiếp theo xuất hiện, bạn có thể đi tiếp bất cứ lúc nào mình sẵn sàng.",
       "startBlocked": {
         "guide": "Hoàn tất hoặc đóng hướng dẫn không gian làm việc để bắt đầu học.",
         "connecting": "Đang kết nối cập nhật trực tiếp trước khi bắt đầu học…",
@@ -3264,7 +3264,7 @@
         "preparing": "Đang chuẩn bị không gian làm việc. Vui lòng chờ trước khi bắt đầu."
       },
       "readFull": "Đọc toàn bộ",
-      "firstDecision": "Hãy bắt đầu với quyết định đầu tiên. Bạn có thể ghi lại lựa chọn hoặc trao đổi trước với người hướng dẫn.",
+      "firstDecision": "Khi bạn bắt đầu dự án, người hướng dẫn sẽ giới thiệu những điều bạn cần quyết định. Bạn có thể ghi lựa chọn của mình hoặc trao đổi trước với người hướng dẫn.",
       "singleFlow": "Quy trình thực hiện dự án",
       "concepts": "Khái niệm kỹ thuật",
       "deliverables": "Chức năng đạt được"

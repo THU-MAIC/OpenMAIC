@@ -3251,7 +3251,7 @@
       "eachStage": "Pasos de cada etapa",
       "yourRole": "Tú decides y revisas; la IA ayuda a escribir el plan y el código.",
       "preview": "Prueba tu aplicación en la vista previa y comprueba lo que construiste.",
-      "advance": "Tú decides cuándo avanzar: cuando aparezca el botón del siguiente paso, haz clic para continuar. En los pasos de plan y de código, ese clic acepta la versión guardada en ese momento.",
+      "advance": "Cuando aparezca el botón del siguiente paso, tú decides cuándo avanzar.",
       "startBlocked": {
         "guide": "Termina o cierra la guía del espacio de trabajo para comenzar a aprender.",
         "connecting": "Conectando las actualizaciones en vivo antes de comenzar…",
@@ -3264,7 +3264,7 @@
         "preparing": "Preparando el espacio de trabajo. Espera antes de comenzar."
       },
       "readFull": "Leer completo",
-      "firstDecision": "Empieza con la primera decisión. Puedes anotar tu elección o comentarla antes con tu tutor.",
+      "firstDecision": "Al iniciar el proyecto, tu tutor te explicará qué decisiones tomarás. Puedes anotar tus elecciones o comentarlas primero con tu tutor.",
       "singleFlow": "Proceso del proyecto",
       "concepts": "Conceptos de ingeniería",
       "deliverables": "Resultados funcionales"
