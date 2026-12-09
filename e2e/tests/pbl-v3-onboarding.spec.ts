@@ -534,11 +534,12 @@ test('avatar Ask expands beside independent reply and stage controls', async ({
   expect(commands).toEqual([]);
 });
 
-for (const mode of assistantModes) {
-  test(`four-stage report stays reachable from the ${mode} assistant after completion`, async ({
+for (const layout of [...assistantModes, 'covered dock'] as const) {
+  test(`four-stage report stays reachable from the ${layout} assistant after completion`, async ({
     page,
     learningEvents,
   }) => {
+    const mode = layout === 'covered dock' ? 'docked' : layout;
     if (mode === 'bubble') await page.emulateMedia({ reducedMotion: 'reduce' });
     const { view, publish } = await project(page, learningEvents, {
       started: true,
@@ -581,6 +582,20 @@ for (const mode of assistantModes) {
     view.revision++;
     await publish();
     await expect(entrance).toBeDisabled();
+    const drawerToggle = page.locator('[data-pbl-tour="task-trigger"]');
+    if (layout === 'covered dock') {
+      await drawerToggle.click();
+      await expect(drawerToggle).toHaveAttribute('aria-expanded', 'true');
+    }
+    if (mode === 'docked') {
+      view.conversation[0]!.parts.push({
+        id: 'finish',
+        kind: 'tool',
+        action: 'complete',
+        status: 'succeeded',
+        projectCompleted: true,
+      });
+    }
     view.busy = false;
     view.revision++;
     await publish();
@@ -589,7 +604,21 @@ for (const mode of assistantModes) {
     if (mode === 'window')
       await dialog.getByRole('button', { name: 'Stay in the workbench' }).click();
     else await page.keyboard.press('Escape');
-    await expect(entrance).toBeFocused();
+    if (layout === 'covered dock') {
+      await expect(page.locator('[data-pbl-tour="report"]')).toBeFocused();
+      await drawerToggle.click();
+    } else await expect(entrance).toBeFocused();
+    const checkPlacement = async () => {
+      if (mode === 'bubble') return;
+      const log = page.getByRole('log');
+      await expect(log.getByRole('button', { name: 'Learning report' })).toHaveCount(1);
+      const turn = await log.getByTestId('pbl-agent-turn').last().boundingBox();
+      const button = await entrance.boundingBox();
+      const dock = await page.locator('.pbl-task-dock').boundingBox();
+      expect(button!.y).toBeGreaterThanOrEqual(turn!.y + turn!.height);
+      expect(button!.y + button!.height).toBeLessThanOrEqual(dock!.y);
+    };
+    await checkPlacement();
     await page.route('**/api/pbl/v3/report?**', (route) =>
       route.fulfill({
         json: {
@@ -609,6 +638,7 @@ for (const mode of assistantModes) {
     await report.getByRole('button', { name: 'View read-only workbench' }).click();
     await expect(report).toHaveCount(0);
     await expect(entrance).toBeFocused();
+    await checkPlacement();
     await expect(page.locator('[data-pbl-tour="report"]')).toBeEnabled();
     await expect(dialog).toHaveCount(0);
   });
@@ -2978,6 +3008,8 @@ for (const [width, height] of [[1365, 900]] as const) {
       .toBeCloseTo(following - 180, 0);
     await expect(latest).toBeVisible();
     const reading = await viewport.evaluate((el) => el.scrollTop);
+    await page.setViewportSize({ width, height: height - 80 });
+    await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeCloseTo(reading, 0);
     reply.parts[0].text += 'More text while reading earlier content.\n\n'.repeat(12);
     fixture.view.revision++;
     await fixture.publish();

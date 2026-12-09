@@ -2132,6 +2132,7 @@ function PBLV3WorkspaceContent({
                       modalActive={modalActive}
                       view={transcriptView ?? view}
                       onOpenFile={openFile}
+                      reportAction={(!boardMode || paneOpen) && assistantReport}
                       onOpenReport={
                         view.reportAvailable && !view.busy
                           ? () => setReportEntry('workspace')
@@ -2292,11 +2293,6 @@ function PBLV3WorkspaceContent({
                       {!fourStage && quizForm()}
                     </TaskDock>
                   </div>
-                  {assistantReport && (!boardMode || paneOpen) && (
-                    <div className="flex shrink-0 justify-end border-t bg-background px-3 py-2">
-                      {assistantReport}
-                    </div>
-                  )}
                   {showPaneComposer && (
                     <form
                       data-pbl-tour="composer"

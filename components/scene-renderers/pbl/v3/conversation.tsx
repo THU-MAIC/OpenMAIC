@@ -277,6 +277,7 @@ export function LearningConversation({
   waitingToStart = false,
   onOpenFile,
   onOpenReport,
+  reportAction,
   onHistoryOpenChange,
   onOpenTask,
   overview,
@@ -286,6 +287,7 @@ export function LearningConversation({
   view: LearningView;
   actionsDisabled: boolean;
   onOpenReport?: () => void;
+  reportAction?: ReactNode;
   onHistoryOpenChange?: (open: boolean) => void;
   onOpenFile?: (reference: FileReference) => void;
   onOpenTask?: () => void;
@@ -401,7 +403,7 @@ export function LearningConversation({
           milestones={view.milestones}
           files={view.files}
           completion={entry.currentStage ? completion : undefined}
-          onOpenReport={onOpenReport}
+          onOpenReport={reportAction ? undefined : onOpenReport}
           journey={view.state.journey}
           persona={persona}
         >
@@ -418,6 +420,7 @@ export function LearningConversation({
           entry={{ id: 'queued', speaker: view.role ?? 'mentor', status: 'running', parts: [] }}
         />
       )}
+      {reportAction && <div className="flex justify-end">{reportAction}</div>}
     </ConversationViewport>
   );
 }
