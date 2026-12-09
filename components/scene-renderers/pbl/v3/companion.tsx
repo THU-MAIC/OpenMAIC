@@ -797,8 +797,8 @@ export function CompanionFace({
   useLayoutEffect(() => {
     const tip = stageTip.current;
     const face = tip?.parentElement?.querySelector<HTMLElement>('.pbl-avatar-face');
-    if (tip && face) placeCompanionTooltip(face, tip);
-  }, [shownStage]);
+    if (tip && face) placeCompanionTooltip(face, tip, showProgressExample ? 12 : undefined);
+  }, [shownStage, showProgressExample]);
   const toggleLabel = expanded
     ? t('pblV3.board.collapse')
     : t('pblV3.assistant.open', { name: t(`pblV3.personas.${role}`) });
