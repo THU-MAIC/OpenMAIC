@@ -2216,6 +2216,50 @@ it('schedules from the effective gateway deadline and ignores the old readiness 
     await f.cleanup();
   }
 });
+it('refreshes an uncovered process page before its remaining ten seconds expire', async () => {
+  vi.useFakeTimers();
+  const deadline = Date.now() + 300_000;
+  const grant = { ...running.preview, expiresAt: deadline };
+  mocks.request
+    .mockResolvedValueOnce({ ...running, preview: grant })
+    .mockImplementation(async () => ({
+      ...running,
+      preview: { ...grant, expiresAt: Date.now() + 300_000 },
+    }));
+  // The environment can cap a new grant well below the requested lifetime.
+  let effectiveDeadline = deadline + 20_000;
+  const exchange = vi.fn(async () => Response.json({ expiresAt: ++effectiveDeadline }));
+  vi.stubGlobal('fetch', exchange);
+  const f = await fixture();
+  const render = (inputPaused: boolean) =>
+    act(async () =>
+      f.root.render(createElement(Harness, { runtime: displayedRuntime, inputPaused })),
+    );
+  try {
+    await render(false);
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    await render(true);
+    await act(async () => vi.advanceTimersByTimeAsync(290_000));
+    expect(exchange).not.toHaveBeenCalled();
+    await render(false);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(exchange).toHaveBeenCalledOnce();
+    expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual(['open', 'renew']);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.hidden).toBe(false);
+    // A millisecond of extra gateway access must not trigger back-to-back renewals.
+    await act(async () => vi.advanceTimersByTimeAsync(4999));
+    expect(exchange).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(exchange).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(exchange).toHaveBeenCalledTimes(2);
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it('does not refresh a process document that never confirmed readiness', async () => {
   vi.useFakeTimers();
   mocks.request.mockResolvedValue({

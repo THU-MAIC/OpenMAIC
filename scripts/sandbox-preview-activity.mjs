@@ -57,6 +57,9 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
     ? {
         query: Function.prototype.call.bind(Document.prototype.querySelector),
         queryAll: Function.prototype.call.bind(Document.prototype.querySelectorAll),
+        atPoint: Function.prototype.call.bind(Document.prototype.elementFromPoint),
+        contains: Function.prototype.call.bind(Element.prototype.contains),
+        style: getComputedStyle.bind(globalThis),
         byId: Function.prototype.call.bind(Document.prototype.getElementById),
         matches: Function.prototype.call.bind(Element.prototype.matches),
         attribute: Function.prototype.call.bind(Element.prototype.getAttribute),
@@ -220,7 +223,21 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
             if (data.reveal === true)
               measure.reveal(element, { block: 'center', inline: 'nearest' });
             const box = measure.bounds(element);
-            rect = { x: box.x, y: box.y, width: box.width, height: box.height };
+            // Probe the center of the visible portion, where the workbench points.
+            const left = Math.max(0, box.x),
+              right = Math.min(innerWidth, box.x + box.width);
+            const top = Math.max(0, box.y),
+              bottom = Math.min(innerHeight, box.y + box.height);
+            if (right > left && bottom > top) {
+              const hit = measure.atPoint(app, (left + right) / 2, (top + bottom) / 2);
+              if (
+                hit &&
+                (measure.contains(element, hit) ||
+                  (measure.contains(hit, element) &&
+                    measure.style(element).pointerEvents === 'none'))
+              )
+                rect = { x: box.x, y: box.y, width: box.width, height: box.height };
+            }
           }
         } catch {}
         // The nested app fills this shell, so its viewport is the shell's.

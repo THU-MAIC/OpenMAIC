@@ -32,6 +32,7 @@ import {
 import { WORKSPACE_FILE_RUNNER } from '@/lib/server/sandbox/workspace-archive';
 import { workbenchCommand, workbenchView } from '@/lib/server/pbl-v3/workbench';
 import { issuePreviewGrant, verifyPreviewGrant } from '@/lib/server/sandbox/preview';
+import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import { applicationRequest } from '@/lib/server/pbl-v3/application';
 import type { ModelMessage } from 'ai';
 import { PgAgentSessionStore, ensureAgentSessionSchema } from '@openmaic/storage/agent-session/pg';
@@ -15765,7 +15766,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       id = fresh.id;
       const row = await store.get(id, principal.ownerId);
       const service = await SandboxService.forOwner(principal);
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 270_000);
+      // Leave 30 seconds on the signed grant, less than the provider's remaining minute.
+      const clock = vi
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.now() - PREVIEW_GRANT_TTL_MS + 30_000);
       let old: URL;
       try {
         old = new URL(

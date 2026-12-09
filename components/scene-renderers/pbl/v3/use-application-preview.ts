@@ -384,6 +384,7 @@ export function useApplicationPreview(
   const renewableDocument = standaloneFrontend || renewalRun ? document : undefined;
   const documentUrl = renewableDocument?.url;
   const documentDeadline = renewableDocument?.expiresAt;
+  const nextProcessRefresh = useRef<{ url: string; at: number } | null>(null);
   useEffect(() => {
     if (
       !open ||
@@ -459,6 +460,7 @@ export function useApplicationPreview(
         // The existing iframe URL remains the document identity. Only its
         // gateway cookie and deadline are replaced.
         if (renewalRun) {
+          nextProcessRefresh.current = { url: documentUrl, at: Date.now() + 15_000 };
           setObservation((current) =>
             current?.runId === renewalRun &&
             current.preview?.url === documentUrl &&
@@ -501,7 +503,12 @@ export function useApplicationPreview(
         void refreshGrant();
       }
     };
-    schedule(Math.max(15_000, renewAt - Date.now()));
+    // A newly uncovered process page may have less than one retry interval left.
+    // Keep short gateway deadlines from immediately scheduling another successful renewal.
+    const next = nextProcessRefresh.current;
+    const now = Date.now();
+    const earliest = renewalRun ? (next?.url === documentUrl ? next.at : now) : now + 15_000;
+    schedule(Math.max(0, earliest - now, renewAt - now));
     hostDocument.addEventListener('visibilitychange', onVisible);
     return () => {
       abort.abort();
