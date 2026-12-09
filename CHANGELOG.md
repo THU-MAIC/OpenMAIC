@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A request with neither an aspect ratio nor a size is unchanged.
 - Images: remove the `IMAGE_MIN_PIXELS` environment variable. It scaled every image request up to a minimum area before sending it; each image model's own size rules now decide the size, with no implicit upscaling. A deployment that set it now gets the same sizes as one that did not. [#2508](https://github.com/THU-MAIC/OpenMAIC/pull/2508) (by @LING-6150)
 
+### Bug Fixes
+
+- Workbench: a hung freshness read no longer wedges a course's canvas sync permanently. The workspace's freshness sync reads the course manifest, batch scenes and roster with plain `fetch`, which on an HTTP/1.1 origin (the dev server, a self-hosted deployment without HTTP/2) can queue forever behind the page's held server-sent-event streams once the browser's six-connections-per-origin limit is reached — Chromium has no fetch timeout, and one read that never settled held the sync pass's in-flight gate shut: every later freshness frame, tab focus and save settlement piled up behind it, the fallback clock was never re-armed (it is only re-armed in the pass's `finally`), and the classroom stopped picking up pages an agent run was writing until a reload (for example, the page counter staying at `1/1` while the run persisted more pages, and pressing next then opening the course-end card over one page). Each of the three reads is now aborted after 15 seconds into its existing failure path — manifest `transient` (into the retry budget), batch scenes `[]` (the pass-abort guard), roster `null` (re-read on the next pass) — none of which advances a baseline, so the pass always settles, the gate reopens and the clocks keep ticking. [#2529](https://github.com/THU-MAIC/OpenMAIC/pull/2529)
+
 ## [1.6.1] - 2026-12-04
 
 1.6.1 brings **workbench file attachments with thumbnails, context-limit new-chat recovery, per-model video option validation for Seedance and Kling, and classroom/runtime stability fixes**, alongside GLM-5.4 and MiniMax Flash effort controls and the removal of retired image models from built-in catalogs.
