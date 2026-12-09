@@ -56,6 +56,7 @@ const LESSON_PLUGINS = {
   ...STREAMDOWN_PLUGINS,
   renderers: [{ language: 'mermaid', component: LessonDiagram }],
 };
+const LESSON_ALLOWED_TAGS = { u: [] };
 
 // remark-math already accepts an unterminated flow fence through EOF. Generic
 // dollar completion can instead turn a delimiter inside fenced code into math.
@@ -97,6 +98,9 @@ const COMPONENTS = {
 
 const LESSON_COMPONENTS = {
   ...COMPONENTS,
+  // Only the underline and its contents belong in the lesson, even when
+  // the sanitizer permits a global attribute such as title.
+  u: ({ children }: React.HTMLAttributes<HTMLElement>) => <u>{children}</u>,
   p: ({
     children,
     node,
@@ -194,6 +198,7 @@ export function TextBlock({
                 remend={REMEND}
                 controls={CONTROLS}
                 components={variant === 'lesson' ? LESSON_COMPONENTS : COMPONENTS}
+                allowedTags={variant === 'lesson' ? LESSON_ALLOWED_TAGS : undefined}
                 parseIncompleteMarkdown={streaming && index === segments.length - 1}
               >
                 {synchronous && streaming && index === segments.length - 1

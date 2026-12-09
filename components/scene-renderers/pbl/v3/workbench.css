@@ -270,6 +270,14 @@
 :is(.pbl-workbench, .pbl-history) .pbl-teaching-prose .wb-prose > div > :last-child {
   margin-block-end: 0;
 }
+/* Paced diagrams split Markdown into sibling renderers, including empty separators. */
+:is(.pbl-workbench, .pbl-history)
+  .pbl-teaching-prose
+  .wb-prose
+  > div:not(:empty)
+  ~ div:not(:empty) {
+  margin-block-start: 0.85em;
+}
 
 .pbl-workbench .pbl-recovery-notice {
   --pbl-recovery-ink: #92400e;

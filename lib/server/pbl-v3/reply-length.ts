@@ -1,4 +1,5 @@
 import type { Context } from '@earendil-works/pi-ai';
+import { renderedNarrationText } from '@/lib/pbl/v3/narration-speech';
 import { textUnits } from '@/lib/video-export/text-units';
 import type { TeachingHistoryWindow } from './teaching-context';
 import type { TeachingPromptInput } from './teaching-prompt';
@@ -39,12 +40,9 @@ export function replyLengthInstruction(context: Context, window: TeachingHistory
   for (const text of window.interruptedReply?.text ?? [])
     if (!retained.has(text)) displayed.push(text);
   const used = Math.ceil(
-    displayed.reduce(
-      (n, text) => n + textUnits(text.replace(/\[([^\[\]\n]+)\]\([^\s)]+\)/gu, '$1')),
-      0,
-    ),
+    displayed.reduce((n, text) => n + textUnits(renderedNarrationText(text)), 0),
   );
   const { target, ceiling } = window.replyLength;
   const remaining = Math.max(0, ceiling - used);
-  return `\nLearner-facing prose for this whole reply: aim for ${target} Chinese characters (or about ${Math.round(target / 3)} English words; equivalent reading length in other languages). Allow up to ${ceiling} reading units, with ${remaining} remaining. One Chinese character or two Latin characters is one unit. This target applies to prose. Keep the drawing or file pointer the step calls for and keep the saved work complete. Answer each requested or required point; combine related points into a concrete example. If the remaining space is tight, use one clear clause per outstanding point, keeping reasons, evidence and the actual next action. End when these are covered. For an explicitly detailed or multipart question, use the extra space needed to answer each part. Never restate text already delivered to fill a target.`;
+  return `\nLearner-facing prose for this whole reply: aim for ${target} Chinese characters (or about ${Math.round(target / 3)} English words; equivalent reading length in other languages). Allow up to ${ceiling} reading units, with ${remaining} remaining. One Chinese character or two Latin characters is one unit. Keep a short answer direct. For a walkthrough or multipart answer, keep the headings and the example, list or diagram that makes the explanation clear. Use extra space when needed to cover each required point, its evidence and the next action. Keep the drawing or file pointer the step calls for and keep the saved work complete. End when the learner has what they need. Never restate text already delivered to fill a target.`;
 }

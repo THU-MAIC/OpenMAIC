@@ -384,6 +384,30 @@ const live = (facts: Record<string, unknown>) =>
   JSON.stringify({ stageKey: 'greeting:2', ...facts });
 
 describe('the request a teaching turn sends', () => {
+  it('budgets rendered headings, link labels, diagram descriptions and visible code across a tool call', async () => {
+    const markdown = [
+      '## 两条路径',
+      '查看[计划](#pbl-file=PLAN.md)：**先检查**。',
+      '```mermaid\nflowchart LR\naccDescr: 检查之后保存\nA --> B\n```',
+      '```python\nsave(item)\n```',
+    ].join('\n\n');
+    const plain = '两条路径\n\n查看计划：先检查。\n\n检查之后保存\n\nsave(item)';
+    const stream = vi.fn<StreamFn>();
+    const send = withTeachingRequest(
+      stream,
+      window({ replyLength: { target: 80, ceiling: 120 } }),
+      () => '',
+    );
+    for (const text of [markdown, plain]) {
+      await send(model, {
+        messages: [user('question'), call('read_file', 'file', text), result('read_file')],
+      });
+    }
+    const tails = stream.mock.calls.map(([, request]) => requestStateTail(request));
+    expect(tails[0]).toEqual(tails[1]);
+    expect(tails[0]).toContain('93 remaining');
+  });
+
   it('counts learner-facing prose once across tools, retry and continuation; a fresh question starts over', async () => {
     const history = window({
       replyLength: { target: 80, ceiling: 120 },
