@@ -77,7 +77,7 @@ export function TeachingDelivery({
       onBoard={onBoard}
       onPoint={onPoint}
       canPointAt={canPointAt}
-      versionedBoard={!!view.explainBoard?.timeline}
+      versionedBoard={!!view.explainBoard?.delivery}
       onTold={onTold}
       nextActionLabel={completion.afterMention?.label}
       completionConfirmation={completion.confirmation}

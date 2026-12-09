@@ -5,7 +5,7 @@ import { BrowserRuntimeStore } from '@openmaic/storage';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import { studyWhiteboard, studyExplainBoard } from '@/lib/server/pbl-v3/whiteboard';
-import { explainBoardAtSeq } from '@/lib/pbl/v3/board-presentation';
+import { presentBoard } from '@/lib/pbl/v3/board-presentation';
 import { pblWhiteboardEnabled, pblWhiteboardLayout } from '@/lib/server/pbl-v3/whiteboard-config';
 import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
@@ -82,6 +82,24 @@ function study(): Study {
   } as Study;
 }
 
+function receipts(count: number): import('@/lib/pbl/v3/types').LearningView['conversation'] {
+  return [
+    {
+      id: 'reply',
+      currentStage: true,
+      speaker: 'discussion',
+      parts: Array.from({ length: count }, (_, seq) => ({
+        kind: 'tool',
+        action: 'board',
+        name: 'wb_draw_text',
+        status: 'succeeded',
+        id: 'stroke-' + seq,
+        display: { op: 'text', seq },
+      })),
+    },
+  ];
+}
+
 it('archives the nonempty board before a clear while keeping the latest board separate', async () => {
   const row = study();
   const board = studyWhiteboard(row);
@@ -139,11 +157,11 @@ it('recovers every intervening board and page from one coalesced learning snapsh
   await tool(tools, 'wb_clear').execute('turn-page', {});
   frames.push(await snapshot());
   await tool(tools).execute('next', { ...draw, content: 'Next page' });
-  const final = (await studyExplainBoard(row)).explainBoard!;
-  for (const frame of frames) expect(explainBoardAtSeq(final, frame.lastSeq)).toEqual(frame);
-  expect(explainBoardAtSeq(final, final.lastSeq)).toBe(final);
-  expect(final.timeline?.sessionId).toBe(board.sessionId);
-  expect(explainBoardAtSeq(final, final.lastSeq! + 1)).toBeUndefined();
+  const final = (await studyExplainBoard(row, receipts(6))).explainBoard!;
+  for (const frame of frames) expect(presentBoard(final, frames[0], frame.lastSeq)).toEqual(frame);
+  expect(presentBoard(final, frames[0], final.lastSeq)).toBe(final);
+  expect(final.delivery?.sessionId).toBe(board.sessionId);
+  expect(presentBoard(final, frames[0], final.lastSeq! + 1)).toBeUndefined();
   // The learning view is also consumed by older clients as the canonical current page.
   expect(final.whiteboard?.elements[0]).toMatchObject({
     content: expect.stringContaining('Next page'),
@@ -178,15 +196,21 @@ it('limits the replay payload while preserving the canonical board and recent ch
   const elementId = (await board.read()).whiteboard!.elements[0]!.id;
   await tool(tools, 'wb_delete').execute('remove-large', { elementId });
   await tool(tools).execute('small', draw);
-  const final = (await studyExplainBoard(row)).explainBoard!;
-  expect(final.timeline?.fromSeq).toBe(1);
-  expect(final.timeline?.changes).toHaveLength(1);
-  expect(explainBoardAtSeq(final, 0)).toBeUndefined();
-  expect(explainBoardAtSeq(final, 1)?.whiteboard?.elements).toEqual([]);
-  expect(final.whiteboard?.elements).toHaveLength(1);
+  const final = (await studyExplainBoard(row, receipts(3))).explainBoard!;
+  expect(final.delivery?.writes.map((w) => w.seq)).toEqual([1, 2]);
+  const at = (seq: number) => studyExplainBoard(row, [], { sessionId: board.sessionId, seq });
+  const large = (await at(0)).explainBoard!;
+  expect(large.whiteboard?.elements[0]).toMatchObject({
+    content: expect.stringContaining('€'.repeat(90_000)),
+  });
+  expect(presentBoard(final, large, 1)?.whiteboard?.elements).toEqual([]);
+  expect((await at(2)).explainBoard?.whiteboard).toEqual(final.whiteboard);
+  await expect(at(3)).rejects.toMatchObject({ status: 404 });
+  row.state.position.stageIndex = 1;
+  await expect(at(0)).rejects.toMatchObject({ status: 404 });
 });
 
-it('keeps a bounded tail of ordinary writes and reports earlier versions as unavailable', async () => {
+it('presents the first of 66 coalesced writes and can recover it without any prior receipt', async () => {
   const row = study();
   const tools = await studyWhiteboard(row).tools('window');
   for (let i = 0; i < 33; i++) {
@@ -194,12 +218,19 @@ it('keeps a bounded tail of ordinary writes and reports earlier versions as unav
     const { elements } = result.details as { elements: { id: string }[] };
     await tool(tools, 'wb_delete').execute(`delete-${i}`, { elementId: elements[0]!.id });
   }
-  const view = (await studyExplainBoard(row)).explainBoard!;
-  expect(view.timeline?.changes).toHaveLength(64);
-  expect(view.timeline?.fromSeq).toBe(1);
-  expect(explainBoardAtSeq(view, 0)).toBeUndefined();
-  expect(explainBoardAtSeq(view, 1)?.whiteboard?.elements).toEqual([]);
-  expect(explainBoardAtSeq(view, 2)?.whiteboard?.elements).toHaveLength(1);
+  const view = (await studyExplainBoard(row, receipts(66))).explainBoard!;
+  const base = { whiteboard: null, lastSeq: null, pages: [] };
+  for (let seq = 0; seq < 66; seq++) {
+    expect(presentBoard(view, base, seq)?.whiteboard?.elements).toHaveLength(seq % 2 === 0 ? 1 : 0);
+  }
+  const sessionId = view.delivery!.sessionId;
+  expect((await studyExplainBoard(row, [], { sessionId, seq: 0 })).explainBoard).toEqual(
+    presentBoard(view, base, 0),
+  );
+  row.owner_id = 'another-learner';
+  await expect(studyExplainBoard(row, [], { sessionId, seq: 0 })).rejects.toMatchObject({
+    status: 404,
+  });
 });
 
 it('keeps prior stage clears and final boards across stages and milestones in journey order', async () => {
@@ -278,7 +309,19 @@ it('keeps only the latest 24 pages, counting historical final boards toward the 
   expect(current.pages!.at(-1)!.whiteboard.elements[0]).toMatchObject({
     content: expect.stringContaining('>page-25<'),
   });
-  expect(explainBoardAtSeq(current, current.lastSeq! - 1)).toBeUndefined();
+  const previous = (
+    await studyExplainBoard(row, [], {
+      sessionId: current.delivery!.sessionId,
+      seq: current.lastSeq! - 1,
+    })
+  ).explainBoard!;
+  expect(previous.pages).toHaveLength(24);
+  expect(previous.pages![0].whiteboard.elements[0]).toMatchObject({
+    content: expect.stringContaining('>page-1<'),
+  });
+  expect(previous.whiteboard?.elements[0]).toMatchObject({
+    content: expect.stringContaining('>page-25<'),
+  });
   await tool(tools).execute('final', { ...draw, content: 'final' });
   row.state.position.stageIndex = 1;
   const historical = (await studyExplainBoard(row)).explainBoard!;

@@ -112,20 +112,20 @@ const sheet = (...elements: Whiteboard['elements']): Whiteboard => ({
 const stableBoard: Board = {
   whiteboard: sheet(oldTitle),
   lastSeq: 0,
-  timeline: { sessionId: 'current', fromSeq: null, changes: [{ seq: 0, added: oldTitle.id }] },
+  delivery: { sessionId: 'current', writes: [{ seq: 0, put: oldTitle }] },
 };
 const temporary = { ...oldTitle, id: 'temporary', content: '<p>Example</p>' };
 const editedTitle = { ...oldTitle, content: '<p>Second version</p>' };
 const coalesced: Board = {
   whiteboard: sheet(editedTitle),
   lastSeq: 3,
-  timeline: {
+  delivery: {
     sessionId: 'current',
-    fromSeq: 0,
-    changes: [
-      { seq: 1, added: temporary.id },
-      { seq: 2, previous: oldTitle, index: 0 },
-      { seq: 3, previous: temporary, index: 1 },
+    writes: [
+      { seq: 0, put: oldTitle },
+      { seq: 1, put: temporary },
+      { seq: 2, currentElement: editedTitle.id },
+      { seq: 3, remove: temporary.id },
     ],
   },
 };
@@ -142,6 +142,7 @@ function mountBoard() {
         root.render(
           createElement(ExplainBoard, {
             board,
+            studyId: 'study',
             boardCursor,
             open,
             playing: !!boardCursor,
@@ -171,7 +172,7 @@ it('releases a coalesced draw, edit and delete only at their presented versions,
   await ui.render(coalesced, { seq: 0 });
   expect(ui.contents()).toEqual([editedTitle]);
   await ui.render(
-    { ...coalesced, timeline: { ...coalesced.timeline!, sessionId: 'next' } },
+    { ...coalesced, delivery: { ...coalesced.delivery!, sessionId: 'next' } },
     { seq: 0 },
   );
   expect(ui.contents()).toEqual([oldTitle]);
@@ -191,12 +192,14 @@ it('pins a history page and its count until the telling reaches the next write o
     lastSeq: 2,
     whiteboard: sheet(),
     pages: [history, preClear],
-    timeline: {
+    delivery: {
       sessionId: 'current',
-      fromSeq: 0,
-      changes: [
-        { seq: 1, previous: oldTitle, index: 0 },
-        { seq: 2, clearedPage: preClear.id },
+      writes: [
+        { seq: 1, put: editedTitle },
+        {
+          seq: 2,
+          clear: { id: preClear.id, milestoneIndex: 0, stageIndex: 0, step: preClear.step },
+        },
       ],
     },
   };
@@ -223,38 +226,83 @@ it('pins a history page and its count until the telling reaches the next write o
   await act(() => previousPage().click());
   expect(ui.contents()).toEqual([editedTitle]);
   await ui.render(erased, { seq: 2 }, false);
-  const nextSession = { ...erased, timeline: { ...erased.timeline!, sessionId: 'next' } };
+  const nextSession = { ...erased, delivery: { ...erased.delivery!, sessionId: 'next' } };
   await ui.render(nextSession, { seq: 2 });
   expect(pager()).toBe('3/3');
 });
 
-it('uses its last trusted window during a gap and never carries that picture to another session', async () => {
+it('reads a missing version, ignores a late read after a stage change, and avoids reads for inlined patches', async () => {
+  const reads: { url: string; resolve: (response: Response) => void }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => new Promise<Response>((resolve) => reads.push({ url, resolve }))),
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const ui = mountBoard();
-  const later: Board = {
-    whiteboard: sheet({ ...temporary, id: 'later' }),
-    lastSeq: 99,
-    timeline: { sessionId: 'current', fromSeq: 98, changes: [{ seq: 99, added: 'later' }] },
-  };
   await ui.render(stableBoard);
-  await ui.render(coalesced, { seq: 0 });
-  await ui.render(later, { seq: 1 });
+  await ui.render(coalesced, { seq: 1 });
   expect(ui.contents()).toEqual([oldTitle, temporary]);
+  expect(reads).toHaveLength(0);
+  const later: Board = {
+    whiteboard: sheet(editedTitle),
+    lastSeq: 99,
+    delivery: { sessionId: 'current', writes: [] },
+  };
   await ui.render(later, { seq: 25 });
   expect(ui.contents()).toEqual([oldTitle, temporary]);
-  // An authoritative empty board (e.g. a removed session) revokes any retained window.
-  await ui.render(
-    {
-      whiteboard: null,
-      lastSeq: null,
-      timeline: { sessionId: 'current', fromSeq: null, changes: [] },
-    },
-    { seq: 1 },
+  expect(reads[0].url).toContain('boardSession=current&seq=25');
+  expect(fetch).toHaveBeenCalledWith(
+    reads[0].url,
+    expect.objectContaining({ headers: { 'x-openmaic-sandbox': '1' } }),
+  );
+  await act(async () =>
+    reads[0].resolve(Response.json({ whiteboard: sheet(temporary), lastSeq: 25, pages: [] })),
+  );
+  expect(ui.contents()).toEqual([temporary]);
+  await ui.render(later, { seq: 26 });
+  await ui.render({ ...later, delivery: { sessionId: 'next', writes: [] } }, {});
+  await act(async () =>
+    reads[1].resolve(Response.json({ whiteboard: sheet(editedTitle), lastSeq: 26, pages: [] })),
   );
   expect(ui.contents()).toEqual([]);
-  await ui.render(coalesced, { seq: 2 });
-  expect(ui.contents()).toEqual([editedTitle, temporary]);
-  await ui.render({ ...later, timeline: { ...later.timeline!, sessionId: 'next' } }, {});
+  await ui.render(
+    { whiteboard: null, lastSeq: null, delivery: { sessionId: 'next', writes: [] } },
+    {},
+  );
   expect(ui.contents()).toEqual([]);
   await ui.render(later);
-  expect(ui.contents()).toEqual(later.whiteboard!.elements);
+  expect(ui.contents()).toEqual([editedTitle]);
+});
+
+it('keeps the visible frame through a temporary read failure and cancels retries when the reply settles', async () => {
+  vi.useFakeTimers();
+  const later: Board = {
+    whiteboard: sheet(editedTitle),
+    lastSeq: 99,
+    delivery: { sessionId: 'current', writes: [] },
+  };
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ whiteboard: sheet(temporary), lastSeq: 8, pages: [] }))
+    .mockRejectedValueOnce(new Error('offline'));
+  vi.stubGlobal('fetch', read);
+  const ui = mountBoard();
+  try {
+    await ui.render(stableBoard);
+    await ui.render(later, { seq: 8 });
+    expect(ui.contents()).toEqual([oldTitle]);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(ui.contents()).toEqual([temporary]);
+    await ui.render(later, { seq: 17 });
+    await ui.render(later);
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(ui.contents()).toEqual([editedTitle]);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

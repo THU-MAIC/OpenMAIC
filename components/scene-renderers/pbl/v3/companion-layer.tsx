@@ -281,6 +281,7 @@ export function CompanionLayer({
         <>
           <ExplainBoard
             key={stageKey}
+            studyId={view.id}
             open={boardOpen && !waitingToStart}
             playing={narration.playing}
             boardCursor={narration.boardCursor}

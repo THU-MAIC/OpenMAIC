@@ -1,7 +1,7 @@
 import type { LearningBoardDisplay, LearningConversationEntry } from './conversation';
 import type { NarrationStep } from './narration';
 
-function writeSeq(part: LearningConversationEntry['parts'][number]) {
+export function writeSeq(part: LearningConversationEntry['parts'][number]) {
   if (part.kind !== 'tool' || part.action !== 'board' || part.status !== 'succeeded') return;
   const display = part.display as Partial<LearningBoardDisplay> | undefined;
   if (

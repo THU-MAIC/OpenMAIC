@@ -184,7 +184,7 @@ export interface WhiteboardRuntimeHistoryPage {
 type ObserveBoardChange = (
   seq: number,
   operation: WhiteboardRuntimeOperationV1,
-  previous: Whiteboard | null,
+  current: Whiteboard,
 ) => void;
 
 /**
@@ -245,7 +245,7 @@ async function foldRecords(
     operations[payload.operationId] = Object.freeze({ digest, seq: record.seq });
     const previousBoard = whiteboard;
     whiteboard = await applyWhiteboardRuntimeOperation(sessionId, whiteboard, payload.operation);
-    onChange?.(record.seq, payload.operation, previousBoard);
+    onChange?.(record.seq, payload.operation, whiteboard);
     if (payload.operation.kind === 'elements_cleared' && previousBoard?.elements.length) {
       onClear?.({ beforeClearSeq: record.seq - 1, whiteboard: previousBoard });
     }

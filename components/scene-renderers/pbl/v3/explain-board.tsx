@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Whiteboard } from '@openmaic/dsl';
 import { WhiteboardWindow } from '@/components/whiteboard/whiteboard-window';
-import { explainBoardAtSeq } from '@/lib/pbl/v3/board-presentation';
+import { presentBoard, type BoardFrame } from '@/lib/pbl/v3/board-presentation';
 import { wbClearMs } from '@/lib/choreography/timing';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCanvasStore } from '@/lib/store/canvas';
@@ -24,6 +24,7 @@ type BoardElements = ReadonlyMap<string, Whiteboard['elements'][number]>;
 type Board = BoardProps['board'];
 
 type PlaybackProps = BoardProps & {
+  studyId?: string;
   open: boolean;
   playing: boolean;
   /** The active telling's last released write; no cursor displays the settled board. */
@@ -31,8 +32,8 @@ type PlaybackProps = BoardProps & {
 };
 
 export function ExplainBoard(props: PlaybackProps) {
-  return props.board.timeline ? (
-    <PresentedBoard key={props.board.timeline.sessionId} {...props} />
+  return props.board.delivery ? (
+    <PresentedBoard key={props.board.delivery.sessionId} {...props} />
   ) : (
     <LegacyBoard {...props} />
   );
@@ -42,27 +43,67 @@ const emptyBoard: Board = { whiteboard: null, lastSeq: null };
 
 /** Observe the projection while minimized too. The host can finish writing a whole
  * explanation while this learner is still reading its first paragraph. */
-function PresentedBoard({ board, boardCursor, open, onClose }: PlaybackProps) {
-  const [previous, setPrevious] = useState({ source: emptyBoard, frame: emptyBoard });
+function PresentedBoard({ board, studyId, boardCursor, open, onClose }: PlaybackProps) {
+  const [shown, setShown] = useState<BoardFrame>();
+  const [loaded, setLoaded] = useState<BoardFrame>();
   const active = boardCursor !== undefined;
-  // A retry can start from an earlier turn after the learner has already seen a newer frame.
-  const reached = Math.max(previous.frame.lastSeq ?? -1, boardCursor?.seq ?? -1);
+  const reached = Math.max(shown?.lastSeq ?? -1, boardCursor?.seq ?? -1);
   const seq = reached < 0 ? null : reached;
+  const base = shown ?? (board.pages?.length ? undefined : emptyBoard);
   const available = useMemo(
-    // A host that has no board for this learner also invalidates the retained picture.
-    () => (active && board.lastSeq !== null ? explainBoardAtSeq(board, seq) : board),
-    [active, board, seq],
+    () => (active && board.lastSeq !== null ? presentBoard(board, base, seq) : board),
+    [active, board, base, seq],
   );
-  // A slow or paused client may have seen a version that has since fallen out of the
-  // server's bounded window. Keep the window that supplied its last displayed frame.
-  const retained = useMemo(
-    () => (available ? undefined : explainBoardAtSeq(previous.source, seq)),
-    [available, previous.source, seq],
+  const recovered = loaded?.lastSeq === seq ? loaded : undefined;
+  const frame = available ?? recovered;
+  if (frame && shown !== frame) setShown(frame);
+  if (loaded && (available || loaded.lastSeq !== seq)) setLoaded(undefined);
+
+  // A new tab, a truncated transcript or an oversized write may lack its base or
+  // an intervening patch. Ask for exactly what this reader reached, never the tail.
+  const session = board.delivery!.sessionId;
+  const missing = !frame && reached < (board.lastSeq ?? -1);
+  useEffect(() => {
+    if (!missing || !studyId) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const params = new URLSearchParams({
+      id: studyId,
+      boardSession: session,
+      seq: String(reached),
+    });
+    const read = async () => {
+      try {
+        const response = await fetch(`/api/pbl/v3?${params}`, {
+          signal: abort.signal,
+          headers: { 'x-openmaic-sandbox': '1' },
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          if (response.status >= 500 || response.status === 429)
+            throw new Error('Board read unavailable');
+          return;
+        }
+        const exact: BoardFrame = await response.json();
+        if (!abort.signal.aborted && exact.lastSeq === seq) setLoaded(exact);
+      } catch {
+        if (!abort.signal.aborted) timer = setTimeout(read, 2000);
+      }
+    };
+    void read();
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [missing, studyId, session, reached, seq]);
+  return (
+    <ExplainBoardWindow
+      open={open}
+      board={frame ?? shown ?? emptyBoard}
+      animateClear={active}
+      onClose={onClose}
+    />
   );
-  const frame = available ?? retained ?? previous.frame;
-  const source = available ? board : previous.source;
-  if (previous.source !== source || previous.frame !== frame) setPrevious({ source, frame });
-  return <ExplainBoardWindow open={open} board={frame} animateClear={active} onClose={onClose} />;
 }
 
 /** Older hosts only supply the final board. Retain observed elements through their

@@ -155,7 +155,10 @@ related elements together, and explains the picture before introducing the next 
 Corrections to the same picture can be silent. The host validates each write and its receipt
 identity. The request tail contains the saved board for subsequent work.
 
-The browser presents each saved change at its receipt in the reply. Speech runs independently.
+Each successful write has a stage-scoped sequence. The learning view supplies forward changes
+for receipts in the current reply. The reader applies them as it reaches those receipts.
+If a tab lacks an earlier frame or a change exceeds the inline payload budget, it can read
+that specific canvas and its history pages from the same owner's study. Speech runs independently.
 
 ### Why there is no progression tool
 

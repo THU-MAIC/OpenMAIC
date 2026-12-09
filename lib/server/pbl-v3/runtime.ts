@@ -2131,7 +2131,7 @@ export async function learningView(
     conversationHistory,
     ...(suggestionTurn && { suggestionTurn }),
     activitySequence,
-    ...(await studyExplainBoard(row)),
+    ...(await studyExplainBoard(row, conversation)),
     ...(pblProgressResetEnabled() ? { canReset: true } : {}),
     task: { title: milestone.title, goal: milestone.goal ?? milestone.title },
     roleRun,

@@ -76,7 +76,7 @@ export interface LearningView {
     whiteboard: import('@openmaic/dsl').Whiteboard | null;
     lastSeq: number | null;
     /** Display history for the current stage's board, when supplied by the host. */
-    timeline?: import('./board-presentation').BoardTimeline;
+    delivery?: import('./board-presentation').BoardDelivery;
     /** Oldest first, excluding the current board's latest state; at most 24 pages. */
     pages?: {
       id: string;

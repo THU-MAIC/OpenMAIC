@@ -220,7 +220,7 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
     whiteboard: null,
     lastSeq: null,
     pages: [],
-    timeline: { sessionId: expect.any(String), fromSeq: null, changes: [] },
+    delivery: { sessionId: expect.any(String), writes: [] },
   });
   const draw = config.tools.find((t) => t.name === 'wb_draw_text')!;
   const results = await Promise.all([
@@ -262,7 +262,7 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
   expect((await learningView(principal, row.id)).explainBoard).toEqual({
     whiteboard: null,
     lastSeq: null,
-    timeline: { sessionId: expect.any(String), fromSeq: null, changes: [] },
+    delivery: { sessionId: expect.any(String), writes: [] },
     pages: [
       {
         id: `${row.project!.definition.milestones[0].id}:0:final`,

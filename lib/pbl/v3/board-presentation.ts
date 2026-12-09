@@ -1,56 +1,64 @@
-import type { PPTElement } from '@openmaic/dsl';
+import type { PPTElement, Whiteboard } from '@openmaic/dsl';
 import type { LearningView } from './types';
 
-type ExplainBoard = NonNullable<LearningView['explainBoard']>;
+type Board = NonNullable<LearningView['explainBoard']>;
+export type BoardFrame = Pick<Board, 'whiteboard' | 'lastSeq' | 'pages'>;
+export const BOARD_HISTORY_PAGES = 24;
+export type BoardWrite = { seq: number } & (
+  | { put: PPTElement }
+  | { currentElement: string }
+  | { remove: string }
+  | { clear: Omit<NonNullable<Board['pages']>[number], 'whiteboard'> }
+  | { import: Whiteboard }
+);
 
-/** A change's predecessor. Clears refer to pages already present in the learning view. */
-export type BoardChange =
-  | { seq: number; added: string }
-  | { seq: number; previous: PPTElement; index: number }
-  | { seq: number; clearedPage: string };
-
-export interface BoardTimeline {
+export interface BoardDelivery {
   sessionId: string;
-  /** Earliest board recoverable from this tail. Null precedes the first write. */
-  fromSeq: number | null;
-  changes: BoardChange[];
+  /** Optional forward data for writes whose receipts are in the current reply. */
+  writes: BoardWrite[];
 }
 
-/** Restore the canvas and pager together. Outside the supplied window a live consumer
- * can retain its previous picture until it reaches a recoverable version. */
-export function explainBoardAtSeq(
-  board: ExplainBoard,
+/** Advance only from a known frame and only over contiguous writes. The canonical
+ * board can always serve its own version without replaying the reply. */
+export function presentBoard(
+  board: Board,
+  base: BoardFrame | undefined,
   seq: number | null,
-): ExplainBoard | undefined {
+): BoardFrame | undefined {
   if (seq === board.lastSeq) return board;
-  const target = seq ?? -1;
-  const timeline = board.timeline;
-  if (!timeline || target < (timeline.fromSeq ?? -1) || target > (board.lastSeq ?? -1))
-    return undefined;
-
-  let whiteboard = board.whiteboard;
-  let pages = board.pages;
-  for (let i = timeline.changes.length - 1; i >= 0; i--) {
-    const change = timeline.changes[i]!;
-    if (change.seq <= target) break;
-    if ('clearedPage' in change) {
-      const page = pages?.at(-1);
-      if (!pages || page?.id !== change.clearedPage) return undefined;
-      whiteboard = page.whiteboard;
-      pages = pages.slice(0, -1);
+  if (!base || (seq ?? -1) < (base.lastSeq ?? -1)) return;
+  if (seq === base.lastSeq) return base;
+  if (seq === null) return;
+  let { whiteboard, pages, lastSeq } = base;
+  for (const write of board.delivery?.writes ?? []) {
+    if (write.seq <= (lastSeq ?? -1)) continue;
+    if (write.seq !== (lastSeq ?? -1) + 1 || write.seq > seq) return;
+    if ('import' in write) whiteboard = write.import;
+    else if ('put' in write || 'currentElement' in write) {
+      const item =
+        'put' in write
+          ? write.put
+          : board.whiteboard?.elements.find((el) => el.id === write.currentElement);
+      if (!item) return;
+      const template = whiteboard ?? board.whiteboard;
+      if (!template) return;
+      const elements = [...(whiteboard?.elements ?? [])];
+      const index = elements.findIndex((el) => el.id === item.id);
+      if (index < 0) elements.push(item);
+      else elements[index] = item;
+      whiteboard = { ...template, elements };
     } else {
-      if (!whiteboard) return undefined;
-      if ('added' in change) {
+      if (!whiteboard) return;
+      if ('clear' in write) {
+        pages = [...(pages ?? []), { ...write.clear, whiteboard }].slice(-BOARD_HISTORY_PAGES);
+        whiteboard = { ...whiteboard, elements: [] };
+      } else
         whiteboard = {
           ...whiteboard,
-          elements: whiteboard.elements.filter((item) => item.id !== change.added),
+          elements: whiteboard.elements.filter((item) => item.id !== write.remove),
         };
-      } else {
-        const elements = whiteboard.elements.filter((item) => item.id !== change.previous.id);
-        elements.splice(change.index, 0, change.previous);
-        whiteboard = { ...whiteboard, elements };
-      }
     }
+    lastSeq = write.seq;
+    if (lastSeq === seq) return { whiteboard, lastSeq, pages };
   }
-  return { whiteboard: seq === null ? null : whiteboard, lastSeq: seq, pages };
 }
