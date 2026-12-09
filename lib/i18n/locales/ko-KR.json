@@ -2423,6 +2423,10 @@
           "label": "추출된 텍스트 없음",
           "description": "이번 분석에서 사용할 수 있는 텍스트를 추출하지 못했습니다. 내용을 확인하거나 다른 파일을 시도하세요."
         },
+        "pptx_no_text": {
+          "label": "PPTX에서 텍스트를 찾을 수 없음",
+          "description": "이 프레젠테이션에는 편집 가능한 텍스트나 발표자 노트가 없습니다. 이미지로만 구성된 슬라이드는 PPTX OCR을 지원하는 문서 분석 서비스를 설정하세요."
+        },
         "processing_interrupted": {
           "label": "분석 미완료",
           "description": "분석을 완료하지 못했습니다. 나중에 다시 시도할 수 있습니다."
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "답변 일시정지",
+    "resumeReply": "답변 계속하기",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3209,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "화면이 원활하게 작동하도록 일부 활동을 생략했습니다. 전체 기록은 저장되어 있습니다.",
     "truncatedEvidence": "여기에는 일부 학습 기록이 표시됩니다. 전체 원본 기록은 보관되어 있습니다.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "진행 중",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,12 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "앱 실행 상태 확인",
+      "setResponseLanguage": "응답 언어 설정",
+      "askLearner": "질문하기",
       "readOpening": "첫 대화 다시 보기",
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "input": "입력",
+      "progress": "진행 상황",
+      "output": "출력",
+      "display": "표시",
+      "stopped": "중지됨"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3718,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "텍스트",
+        "table": "표",
+        "code": "코드",
+        "shape": "도형",
+        "line": "선",
+        "latex": "수식",
+        "chart": "차트",
+        "edit": "코드 편집",
+        "delete": "지우기",
+        "clear": "모두 지우기",
+        "read": "보기",
         "point": "코드 가리킴",
         "open": "open",
         "close": "close"
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "파트너 만나기",
+        "body": "아바타를 선택하면 대화가 열립니다. 작품 옆에 대화를 고정하려면 창 오른쪽 위의 고정 버튼을 선택하세요."
+      },
+      "compactAudio": {
+        "title": "설명 음성",
+        "body": "아바타 위에 포인터를 올려 음량과 재생 속도를 조절하세요. 터치 화면에서는 소리 설정을 누르세요."
+      },
       "compactCompanion": {
         "title": "파트너와 현재 과제",
         "body": "아바타를 누르면 대화가 열리고 오른쪽 위에서 고정할 수 있습니다. 옆에는 파트너 상태가 표시됩니다. 첫 답변이 끝나면 결정을 입력할 수 있고, 준비가 되면 다음 단계 버튼이 나타납니다."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "아바타 둘레의 각 호는 한 단계를 나타냅니다. 호에 포인터를 올리면 단계 이름을 볼 수 있습니다."
+        "body": "아바타를 둘러싼 호 하나가 각 단계를 나타냅니다. 호에 포인터를 올리거나 터치 화면에서 가볍게 누르면 단계 이름이 보입니다."
       },
       "compactControls": {
         "title": "듣기와 질문",
-        "body": "아바타에 포인터를 올려 음량과 속도를 조절하세요. 설명이 시작되면 아바타 오른쪽 아래 버튼을 눌러 잠시 멈추거나 이어 들을 수 있습니다. 질문은 아바타 아래에 입력하세요. 터치 화면에서는 소리 설정을 누르세요."
+        "body": "아바타에 포인터를 올리거나 터치 화면에서 소리 설정을 눌러 음량과 속도를 조절하세요. 아바타 오른쪽 아래에서 설명을 잠시 멈추거나 이어 들을 수 있습니다. 작성 중인 답변을 중단하려면 아래 질문란의 네모 버튼을 누르세요. ‘질문’만 보이면 먼저 질문란을 여세요."
+      },
+      "assistantPane": {
+        "title": "대화창 띄우기와 고정하기",
+        "body": "이곳에서 이전 대화를 다시 읽을 수 있습니다. 상단 바에서 창을 고정하거나 띄울 수 있고, 접으면 아바타로 돌아갑니다. 상단의 일시 정지 버튼은 설명 음성만 멈춥니다. 작성 중인 답변을 중단하려면 입력란의 네모 버튼을 누르세요."
       },
       "collapseAssistant": {
         "title": "작품으로 돌아가기",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "프로젝트 개요 살펴보기",
-        "body": "안내가 끝나면 파트너가 목표와 각 단계를 보여 줍니다. 준비가 되면 프로젝트를 시작하세요."
+        "body": "봉투가 보이면 열어 보세요. 프로젝트 개요가 이미 열려 있다면 바로 읽을 수 있습니다. 목표를 확인한 뒤 ‘프로젝트 학습 시작’을 누르세요."
       },
       "welcome": {
         "title": "Welcome to your project workbench",

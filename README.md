@@ -230,7 +230,7 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 pnpm db:up
 ```
 
-Then uncomment the local `DATABASE_URL` line in `.env.local`:
+Then uncomment the local `DATABASE_URL` line in `.env.local`. If you started the database with a different `OPENMAIC_DB_PORT`, use that same port in the URL:
 
 ```env
 DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
@@ -1001,6 +1001,7 @@ OpenMAIC/
 │   ├── @openmaic/renderer/     #   React renderer for the slide DSL
 │   ├── @openmaic/editor/       #   Composable slide editing core and React surface
 │   ├── @openmaic/importer/     #   PPTX → OpenMAIC slide importer
+│   ├── @openmaic/exporter/     #   OpenMAIC slides and classrooms → PPTX, HTML and ZIP
 │   ├── @openmaic/generation/   #   Generation contracts, pipeline, and prompt assets
 │   ├── @openmaic/storage/      #   Browser, HTTP, PostgreSQL, and S3 persistence primitives
 │   ├── pptxgenjs/              #   Customized PowerPoint generation

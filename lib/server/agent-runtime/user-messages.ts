@@ -8,6 +8,8 @@ export interface AgentUserMessageWithElementRefs extends AgentSessionUserMessage
   pblOpening?: boolean;
   pblResumingOpening?: boolean;
   pblReconnectedOpening?: boolean;
+  /** Explicit retry of this input's visible reply, frozen just before its control event. */
+  pblContinuation?: { through: number; replyId: string; previousStatus: 'failed' | 'cancelled' };
   /** Server-created implementation repair for this formal test receipt. */
   pblRepairEvaluationId?: string;
   /** PBL interface locale, not message text or evidence of learner understanding. */
@@ -88,6 +90,22 @@ export async function readAgentMessageLog(
         event.data && typeof event.data === 'object' && !Array.isArray(event.data)
           ? (event.data as Record<string, unknown>)
           : {};
+      if (sessionId.startsWith('pbl-role-') && event.type === 'pbl_turn_retried') {
+        const input = messages.at(-1);
+        if (input) {
+          delete input.pblContinuation;
+          if (
+            data.pblContinueInputId === input.seq &&
+            typeof data.pblContinueReplyId === 'string' &&
+            (data.previousStatus === 'failed' || data.previousStatus === 'cancelled')
+          )
+            input.pblContinuation = {
+              through: event.id - 1,
+              replyId: data.pblContinueReplyId,
+              previousStatus: data.previousStatus,
+            };
+        }
+      }
       if (
         event.type === HOST_AGENT_LIFECYCLE.skillDetached &&
         typeof data.skillName === 'string' &&

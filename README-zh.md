@@ -230,7 +230,7 @@ Bedrock 使用 AWS 环境凭证或 AWS SDK 凭证链，区域取自 `BEDROCK_REG
 pnpm db:up
 ```
 
-然后取消 `.env.local` 中本地 `DATABASE_URL` 那一行的注释：
+然后取消 `.env.local` 中本地 `DATABASE_URL` 这一行的注释。如果启动数据库时通过 `OPENMAIC_DB_PORT` 指定了其他端口，请把连接地址的端口改成相同的值：
 
 ```env
 DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic

@@ -1,3 +1,4 @@
+import { normalizeCueUserOptions } from '@/lib/chat/cue-user-options';
 import type { LearningView } from './types';
 import { stageOpened } from './domain/orchestration/transition';
 import type { MilestoneDefinition } from './domain/project/project-schema';
@@ -45,21 +46,42 @@ export function needsInitialStart(view: LearningView): boolean {
   );
 }
 
-/** The learner can ask for a guided start after this milestone's discussion opening. */
-export function offersGuidedStart(view: LearningView): boolean {
-  const { milestoneId, stageIndex } = view.state.position;
+/** Only a completed reply in the current stage may offer optional learner chat. */
+export function conversationSuggestions(
+  view: LearningView,
+  guidedStartLabel: string,
+): { turnId: string; labels: string[] } | null {
+  const turn = view.suggestionTurn;
   if (
-    view.state.journey !== 'four-stage' ||
-    view.stage.kind !== 'dialogue' ||
+    !turn ||
+    view.busy ||
+    !!view.evaluation ||
+    view.roleRun?.status !== 'succeeded' ||
     !view.actions.includes('chat') ||
-    !view.state.collected[milestoneId ?? '']?.openedStages?.includes(stageIndex)
+    view.state.status === 'completed'
   )
-    return false;
-  // A resumed opening has its own host input, even if the learner asked a question while paused.
-  const latest = view.conversation?.findLast((entry) => entry.currentStage && !entry.boundary);
-  return !view.conversation?.some(
-    (entry) => entry.currentStage && entry.speaker === 'user' && entry.inputId === latest?.inputId,
-  );
+    return null;
+  const reply = view.conversation?.findLast((entry) => entry.currentStage && !entry.boundary);
+  if (
+    !reply ||
+    reply.speaker === 'user' ||
+    reply.status !== 'succeeded' ||
+    reply.inputId !== turn.inputId
+  )
+    return null;
+  if (turn.kind === 'guided-start') return { turnId: reply.id, labels: [guidedStartLabel] };
+  // A failed sibling tool or a tool-only reply can make the runner continue. Only
+  // the options following its final words still belong to the question the learner sees.
+  const lastSpeech = reply.parts.findLastIndex((part) => part.kind !== 'tool');
+  const cue = reply.parts
+    .slice(lastSpeech + 1)
+    .findLast(
+      (part) => part.kind === 'tool' && part.name === 'cue_user' && part.status === 'succeeded',
+    );
+  const options =
+    cue?.kind === 'tool' ? (cue.args as { options?: unknown } | undefined)?.options : undefined;
+  const labels = Array.isArray(options) ? normalizeCueUserOptions(options) : undefined;
+  return labels ? { turnId: reply.id, labels } : null;
 }
 
 /** Labels follow authoritative progress; they never authorize a transition. */

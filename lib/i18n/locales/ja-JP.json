@@ -2423,6 +2423,10 @@
           "label": "テキストを抽出できませんでした",
           "description": "今回の解析では利用可能なテキストを抽出できませんでした。内容を確認するか、別のファイルをお試しください。"
         },
+        "pptx_no_text": {
+          "label": "PPTX にテキストが見つかりません",
+          "description": "このプレゼンテーションには編集可能なテキストや発表者ノートがありません。画像のみのスライドには、PPTX の OCR に対応した文書解析サービスを設定してください。"
+        },
         "processing_interrupted": {
           "label": "解析が完了しませんでした",
           "description": "解析を完了できませんでした。しばらくしてから再試行できます。"
@@ -3177,6 +3181,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "回答を一時停止",
+    "resumeReply": "回答を続ける",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3209,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "表示を軽くするため、一部の操作を省略しています。記録はすべて保存されています。",
     "truncatedEvidence": "ここでは一部の学習記録を表示しています。元の完全な記録は保存されています。",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "進行中",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,12 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
+      "inspectApplication": "アプリの動作状況を確認",
+      "setResponseLanguage": "返信言語を設定",
+      "askLearner": "あなたに質問",
       "readOpening": "最初の話し合いを振り返る",
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "input": "入力",
+      "progress": "進捗",
+      "output": "出力",
+      "display": "表示",
+      "stopped": "停止済み"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3718,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "テキスト",
+        "table": "表",
+        "code": "コード",
+        "shape": "図形",
+        "line": "線",
+        "latex": "数式",
+        "chart": "グラフ",
+        "edit": "コードを編集",
+        "delete": "消去",
+        "clear": "すべて消去",
+        "read": "確認",
         "point": "コードを指す",
         "open": "open",
         "close": "close"
@@ -3740,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "パートナーと話す",
+        "body": "アバターを選ぶと会話が開きます。作品の横に会話を固定するには、ウィンドウ右上の固定ボタンを選びます。"
+      },
+      "compactAudio": {
+        "title": "読み上げの音声",
+        "body": "アバターにポインターを合わせると音量と再生速度を調整できます。タッチ画面では音声設定をタップします。"
+      },
       "compactCompanion": {
         "title": "パートナーと現在のタスク",
         "body": "アバターを押すと会話が開き、右上から固定できます。横にはパートナーの状態が表示されます。最初の返信が終わると決定を入力でき、準備が整うと次へ進むボタンが現れます。"
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "アバターを囲む円弧は、それぞれのステップを表します。円弧にポインターを合わせると、ステップ名を確認できます。"
+        "body": "アバターを囲む弧は、それぞれ一つの段階を表します。弧にポインターを合わせるか、タッチ画面では弧をタップすると、段階の名前が表示されます。"
       },
       "compactControls": {
         "title": "読み上げと質問",
-        "body": "アバターにポインターを合わせると音量と速度を調整できます。解説中は、アバター右下のボタンで一時停止や再開ができます。質問はアバターの下に入力します。タッチ操作では音声設定を押します。"
+        "body": "アバターにポインターを合わせるか、タッチ画面で音声設定をタップすると、音量と速度を調整できます。解説はアバター右下で一時停止・再開できます。作成中の返信を止めるには、下の質問欄の四角いボタンを押します。「質問」だけが見える場合は、先に欄を開いてください。"
+      },
+      "assistantPane": {
+        "title": "チャットの表示を切り替える",
+        "body": "ここで会話を読み返せます。上部のボタンでチャットを固定したり、浮動表示にしたり、アバターに戻したりできます。上部の一時停止は解説の音声だけを止めます。作成中の返信を止めるには、入力欄の四角いボタンを押します。"
       },
       "collapseAssistant": {
         "title": "作品に戻る",
@@ -3758,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "プロジェクト概要を見る",
-        "body": "ガイドが終わると、パートナーが目標と各段階を紹介します。準備ができたら始めましょう。"
+        "body": "封筒が見えたら開いてください。すでに概要が開いていれば、そのまま読めます。目標を確認したら「プロジェクト学習を始める」を押します。"
       },
       "welcome": {
         "title": "Welcome to your project workbench",

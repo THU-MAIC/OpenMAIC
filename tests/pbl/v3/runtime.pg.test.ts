@@ -1,6 +1,7 @@
 import { HOST_STATE_START, HOST_STATE_END } from '@/lib/ai/request-state-tail';
 import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
+import { conversationSuggestions } from '@/lib/pbl/v3/presentation';
 /** Real PG + local Python execution. The model is a script of provider frames; the runner, its tools and the learner's commands are real. No cloud or live model calls. */
 import { beforeAll, afterAll, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -543,7 +544,11 @@ function toolResponse(calls: { name: string; input: Record<string, unknown> }[])
  * Runs the queued teaching turn of one role session through the real runner. The scripted
  * frames stand in for the provider; the claim, tools, reply and settlement are the product path.
  */
-async function runTurn(sessionId: string, responses: ModelFrames[]) {
+async function runTurn(
+  sessionId: string,
+  responses: ModelFrames[],
+  afterClaim?: () => Promise<void>,
+) {
   const meta = await agents.claimNextSession(`turn-${randomUUID().slice(0, 8)}`, process.pid, {
     sessionId,
     leaseTtlMs: 30000,
@@ -555,6 +560,7 @@ async function runTurn(sessionId: string, responses: ModelFrames[]) {
   mocked.responses = [...responses];
   let unused: number;
   try {
+    await afterClaim?.();
     await runSession({ running: new Map(), shuttingDown: false }, meta!);
   } finally {
     unused = mocked.responses.length;
@@ -1549,6 +1555,206 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   // Placed after the learner-wide onboarding cases above, which need this learner to have made
   // no progress yet.
   describe('four-stage learner journey', () => {
+    it('opens the next role in the requested response language when the interface uses another locale', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose a greeting format.')]);
+      const preference = await chatTurn(study.id, 'Please reply in English.', [
+        toolResponse([
+          { name: 'set_response_language', input: { locale: 'en-US', source: 'explicit' } },
+        ]),
+        textResponse('I will use English.'),
+      ]);
+      expect(preference.session.status, preference.session.error).toBe('succeeded');
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      const { sessionId } = (await study.send('begin', { uiLocale: 'zh-CN' })) as {
+        sessionId: string;
+      };
+      const planner = await runTurn(sessionId, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      expect(planner.session.status, planner.session.error).toBe('succeeded');
+      const entry = retainedRequestMessages(planner.requests[0]!).at(-1);
+      expect(entry?.role).toBe('user');
+      expect(JSON.parse(String(entry?.content))).toMatchObject({
+        hostEvent: 'host_step_entry',
+        responseLocale: 'en-US',
+      });
+    });
+
+    it('projects the coder opening and its retry in the response locale while preserving an identical learner message', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose a greeting format.')]);
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: 'format',
+        rationale: 'Readable.',
+      });
+      await study.send('next');
+      await enterStep(study.id, [
+        toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
+        textResponse('The plan is ready.'),
+      ]);
+      await study.send('next', { expectedHash: digest(GREETING_PLAN) });
+
+      const { sessionId } = (await study.send('begin', { uiLocale: 'zh-CN' })) as {
+        sessionId: string;
+      };
+      const inputs = await agents.listUserMessages(sessionId);
+      expect(inputs).toHaveLength(1);
+      const wakeup = inputs[0]!.text;
+      expect(wakeup).toContain('System stage entry:');
+      const first = await runTurn(sessionId, [
+        [{ type: 'error', error: new Error('Unavailable') }],
+      ]);
+      expect(first.session.status).toBe('failed');
+      await study.send('retry', { uiLocale: 'ja-JP' });
+      const retried = await runTurn(sessionId, [
+        toolResponse([await writeCall(study.id, 'greeting.py', GREETING_CODE)]),
+        textResponse('The greeting is ready.'),
+      ]);
+      expect(retried.session.status, retried.session.error).toBe('succeeded');
+      expect(await agents.listUserMessages(sessionId)).toEqual(inputs);
+      for (const [turn, locale] of [
+        [first, 'zh-CN'],
+        [retried, 'ja-JP'],
+      ] as const) {
+        expect(turn.requests.length).toBeGreaterThan(0);
+        for (const request of turn.requests) {
+          expect(requestHostState(request)).toContain(
+            `Use ${locale} for every learner-facing sentence`,
+          );
+          const user = retainedRequestMessages(request).findLast(
+            (message) => message.role === 'user',
+          );
+          expect(typeof user?.content).toBe('string');
+          expect(JSON.parse(String(user!.content))).toMatchObject({
+            hostEvent: 'host_step_entry',
+            responseLocale: locale,
+          });
+        }
+      }
+
+      const followup = await chatTurn(study.id, wakeup, [
+        textResponse('That is the step introduction.'),
+      ]);
+      expect(followup.session.status, followup.session.error).toBe('succeeded');
+      expect(requestHostState(followup.requests[0]!)).not.toContain(
+        'for every learner-facing sentence',
+      );
+      expect(retainedRequestMessages(followup.requests[0]!).at(-1)).toEqual({
+        role: 'user',
+        content: wakeup,
+      });
+    });
+
+    it('offers a guided start once and binds optional learning paths to one reply and task revision', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const view = () => learningView(principal, study.id);
+      const shown = async () => conversationSuggestions(await view(), 'Guide me');
+      const opening = await enterStep(study.id, [
+        textResponse('You can decide or explore the concept.'),
+      ]);
+      expect(opening.tools[0]).not.toContain('cue_user');
+      expect(requestHostState(opening.requests[0]!)).not.toContain(
+        'deliver the options with cue_user',
+      );
+      expect(await shown()).toMatchObject({ labels: ['Guide me'] });
+
+      // Plain answers and questions asking for the learner's own reasoning stay as conversation.
+      await chatTurn(study.id, 'What does return do?', [
+        textResponse('It sends a value back to the caller.'),
+      ]);
+      expect(await shown()).toBeNull();
+      await chatTurn(study.id, 'Can I explain my idea first?', [
+        textResponse('Yes. Why would that greeting format suit the caller?'),
+      ]);
+      expect(await shown()).toBeNull();
+
+      const stream = vi.spyOn(await import('@/lib/ai/llm'), 'streamLLM');
+      onTestFinished(() => stream.mockRestore());
+      const options = ['Trace an example', 'Compare two cases'];
+      const followup = await chatTurn(study.id, 'Let me choose how to learn this.', [
+        [
+          { type: 'text-delta', text: 'Let us look at how a caller uses the return value.' },
+          ...toolResponse([{ name: 'cue_user', input: { options } }]),
+        ],
+      ]);
+      expect(followup.session.status, followup.session.error).toBe('succeeded');
+      expect(followup.tools[0]).toContain('cue_user');
+      expect(requestHostState(followup.requests[0]!)).toContain(
+        'deliver the options with cue_user',
+      );
+      const request = stream.mock.calls[0]![0];
+      expect(request.toolChoice).toBe('auto');
+      expect(request.tools?.cue_user?.description).toContain(
+        'then call this tool as the final action',
+      );
+      expect(request.tools?.cue_user?.description).toContain(
+        'For a direct question without a learning-path choice, simply answer.',
+      );
+      expect(request.system).not.toContain('No tool reports progress or ends a turn.');
+      expect(followup.requests).toHaveLength(1);
+      const current = await view();
+      expect(conversationSuggestions(current, 'Guide me')).toMatchObject({ labels: options });
+      expect(
+        conversationSuggestions(
+          {
+            ...current,
+            conversation: current.conversation!.filter((entry) => entry.speaker !== 'user'),
+          },
+          'Guide me',
+        ),
+      ).toMatchObject({ labels: options });
+
+      await study.send('decide', {
+        decisionId: 'format',
+        chosen: current.decisions[0]!.options[0]!.id,
+        rationale: 'Easier to read.',
+      });
+      expect(await shown()).toBeNull();
+      const next = await chatTurn(study.id, 'Could we compare the two cases?', [
+        toolResponse([{ name: 'cue_user', input: { options } }]),
+        textResponse('They return different strings.'),
+      ]);
+      expect(next.session.status, next.session.error).toBe('succeeded');
+      expect((await view()).suggestionTurn?.kind).toBe('follow-up');
+      expect(next.requests).toHaveLength(2);
+      expect(await shown()).toBeNull(); // A tool-only offer superseded by the real reply is stale.
+      // On upgrade, free-form options from a turn of unknown task revision cannot describe the current task.
+      await pool.query(
+        `UPDATE agent_session_events SET data=data-'pblTaskSequence' WHERE session_id=$1 AND type='user_message'`,
+        [next.sessionId],
+      );
+      expect((await view()).suggestionTurn).toBeUndefined();
+    });
+
+    it('keeps a consumed guided start closed after reconnecting a lost opening session', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const opening = (await study.send('begin')) as { sessionId: string };
+      await study.send('cancel');
+      await chatTurn(study.id, 'What is a function?', [textResponse('A named computation.')]);
+      const before = await learningView(principal, study.id);
+      expect(before.state.collected.greeting?.discussionParticipated).toBe(true);
+      expect(before.state.collected.greeting?.decisions).toHaveLength(0);
+      await agents.softDeleteSession(opening.sessionId, principal.ownerId);
+      const replacement = await enterStep(study.id, [
+        textResponse('Here is the rest of the opening.'),
+      ]);
+      expect(replacement.sessionId).not.toBe(opening.sessionId);
+      expect(replacement.session.status).toBe('succeeded');
+      expect((await learningView(principal, study.id)).suggestionTurn).toBeUndefined();
+    });
+
     it('recalls an opening remark on demand alongside the submitted choice and tested source', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));
@@ -1764,14 +1970,19 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(paused.state.collected.greeting?.openedStages ?? []).not.toContain(0);
       expect(paused.messages.filter((m) => m.role === 'user')).toHaveLength(2);
       await expect(study.send('next')).rejects.toThrow('not available');
-      const resume = (await study.send('begin', { resumeOpening: true })) as { sessionId: string };
+      const resumeId = randomUUID();
+      const resume = (await study.send('begin', { resumeOpening: true, id: resumeId })) as {
+        sessionId: string;
+      };
       expect((await view()).actions).not.toContain('next');
       const result = await runTurn(resume.sessionId, [
         textResponse('Here is the rest of the introduction.'),
       ]);
       expect(result.session.status, result.session.error).toBe('succeeded');
       const ready = await view();
+      expect(ready.conversation?.at(-1)?.retryCommandId).toBe(resumeId);
       expect(ready.actions).toContain('next');
+      expect(ready.suggestionTurn).toBeUndefined();
       expect(ready.state.collected.greeting?.decisions).toEqual(
         paused.state.collected.greeting?.decisions,
       );
@@ -1782,12 +1993,13 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     it('resumes an opening whose complete reply reached the learner just before stop without repeating it', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
       onTestFinished(() => releasePreparationFixtures([study.id]));
+      let stopping: Awaited<ReturnType<typeof learningView>> | undefined;
       mocked.beforeModelFrames = async () => {
         mocked.beforeModelFrames = undefined;
         const view = await learningView(principal, study.id);
         await study.send('cancel', { expectedTurn: view.activeTeachingTurn });
         // A running worker still owns the turn until it acknowledges the stop.
-        expect((await learningView(principal, study.id)).busy).toBe(true);
+        stopping = await learningView(principal, study.id);
         await expect(study.send('next')).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
       };
       onTestFinished(() => {
@@ -1795,14 +2007,476 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       });
       const words = 'Choose how to format the greeting, or ask me about return values.';
       const stopped = await enterStep(study.id, [textResponse(words)]);
+      expect(stopping).toMatchObject({ busy: true, roleRun: { status: 'running' } });
+      expect(stopping?.canResumeOpening).toBeFalsy();
       expect(stopped.session.status).toBe('cancelled');
-      expect((await learningView(principal, study.id)).canResumeOpening).toBe(true);
+      expect(await learningView(principal, study.id)).toMatchObject({
+        busy: false,
+        roleRun: { status: 'cancelled', pausedByLearner: true, canRetry: true },
+        canResumeOpening: true,
+      });
       await study.send('begin', { resumeOpening: true });
       const resumed = await runTurn(stopped.sessionId, []);
       expect(resumed.session.status, resumed.session.error).toBe('succeeded');
       expect(resumed.requests).toHaveLength(0);
       expect((await storedReplies(stopped.sessionId)).filter(Boolean)).toEqual([words]);
       expect((await learningView(principal, study.id)).actions).toContain('decide');
+    });
+    it.each(['failed', 'cancelled'] as const)(
+      'continues the same learner question after a %s partial reply and a completed tool',
+      async (outcome) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => {
+          mocked.beforeModelFrames = undefined;
+          return releasePreparationFixtures([study.id]);
+        });
+        await enterStep(study.id, [textResponse('Choose the greeting format.')]);
+        const question = 'Please explain the value returned, in English.';
+        const { sessionId } = (await study.send('chat', { text: question })) as {
+          sessionId: string;
+        };
+        const turn = (await learningView(principal, study.id)).activeTeachingTurn!;
+        const prefix = 'A function can return a value to';
+        if (outcome === 'cancelled') {
+          // Stop during the second model request, after the language tool has committed.
+          mocked.beforeModelFrames = async () => {
+            mocked.beforeModelFrames = async () => {
+              mocked.beforeModelFrames = undefined;
+              await study.send('cancel', { expectedTurn: turn });
+            };
+          };
+        }
+        const stopped = await runTurn(sessionId, [
+          toolResponse([
+            { name: 'set_response_language', input: { locale: 'en-US', source: 'explicit' } },
+          ]),
+          [
+            { type: 'text-delta', text: prefix },
+            { type: 'error', error: new Error('stream interrupted') },
+          ],
+        ]);
+        expect(stopped.session.status, stopped.session.error).toBe(outcome);
+        const view = await learningView(principal, study.id);
+        expect(view.roleRun?.pausedTurn).toEqual(outcome === 'cancelled' ? turn : undefined);
+        expect(view.roleRun?.pausedByLearner).toBe(outcome === 'cancelled' ? true : undefined);
+        const old = view.conversation!.at(-1)!;
+        expect(old.parts).toContainEqual(expect.objectContaining({ kind: 'text', text: prefix }));
+        expect(old.parts).toContainEqual(
+          expect.objectContaining({ name: 'set_response_language', status: 'succeeded' }),
+        );
+        const before = await agents.listUserMessages(sessionId);
+        await study.send('retry', outcome === 'cancelled' ? { expectedTurn: turn } : {});
+        if (outcome === 'cancelled') {
+          const retry = (await learningView(principal, study.id)).activeTeachingTurn!;
+          await study.send('cancel', { expectedTurn: retry });
+          await expect(study.send('retry', { expectedTurn: turn })).rejects.toThrow(
+            'paused teaching turn changed',
+          );
+          await study.send('retry', { expectedTurn: retry });
+        }
+        const rest = ' its caller. That value can be used in another expression.';
+        const resumed = await runTurn(sessionId, [textResponse(rest)]);
+        expect(resumed.session.status, resumed.session.error).toBe('succeeded');
+        expect(resumed.requests).toHaveLength(1);
+        const wire = resumed.requests[0]!;
+        expect(requestHostState(wire)).toContain(prefix);
+        expect(requestHostState(wire)).toContain('Continue the same interrupted answer');
+        expect(retainedRequestMessages(wire)).toContainEqual({ role: 'user', content: question });
+        expect(retainedRequestMessages(wire)).toContainEqual(
+          expect.objectContaining({
+            role: 'tool',
+            content: expect.arrayContaining([
+              expect.objectContaining({ toolName: 'set_response_language' }),
+            ]),
+          }),
+        );
+        expect(await evidenceOf(study.id, 'response-language')).toHaveLength(1);
+        expect(await agents.listUserMessages(sessionId)).toEqual(before);
+        const answer = (await learningView(principal, study.id)).conversation!.at(-1)!;
+        expect(answer.id).toBe(old.id);
+        expect(
+          answer.parts.filter((part) => part.kind === 'text').map((part) => part.text),
+        ).toEqual([prefix, rest]);
+
+        const fresh = await chatTurn(study.id, 'What is an argument?', [
+          textResponse('An argument is an input.'),
+        ]);
+        expect(requestHostState(fresh.requests[0]!)).not.toContain(
+          'Continue the same interrupted answer',
+        );
+      },
+    );
+    it('supersedes the named live teaching turn once and fences its worker before the new question', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const currentView = () => learningView(principal, study.id);
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const before = await currentView();
+      const workerId = 'interrupted-teaching-worker';
+      const claim = await agents.claimNextSession(workerId, process.pid, {
+        sessionId,
+        leaseTtlMs: 30000,
+        maxAttempts: 5,
+      });
+      expect(claim).toBeTruthy();
+      const expectedTurn = before.roleRun!.turn!;
+      expect(expectedTurn).toEqual(before.activeTeachingTurn);
+      const frame = (type: string, data: Record<string, unknown>) =>
+        agents.appendRunEvent(sessionId, workerId, {
+          ts: Date.now(),
+          attempt: claim!.attempt,
+          type,
+          data,
+        });
+      const prose = (text: string) => ({
+        message: { role: 'assistant', content: [{ type: 'text', text }] },
+      });
+      await frame('session_start', {});
+      await frame('message_start', prose(''));
+      await frame('message_update', prose('Visible. Unread ending.'));
+      const shown = (await currentView()).conversation!.at(-1)!;
+      await frame('session_interrupted', { reason: 'runner shutdown' });
+      await frame('session_resumed', { reason: 'crash' });
+      await frame('message_start', prose(''));
+      await frame('message_update', prose('Second worker, still unread.'));
+      expect((await currentView()).conversation!.at(-1)!.id).not.toBe(shown.id);
+      const ask = {
+        id: randomUUID(),
+        revision: before.revision,
+        text: 'What does the function return?',
+        expectedTurn,
+        displayCursor: {
+          replyId: shown.id,
+          partId: shown.parts.find((p) => p.kind === 'text')!.id,
+          offset: 'Visible.'.length,
+        },
+      };
+      await expect(study.send('chat', { ...ask, text: ' ' })).rejects.toThrow();
+      await expect(
+        study.send('chat', { ...ask, displayCursor: { replyId: 'other-turn', partId: null } }),
+      ).rejects.toThrow();
+      await expect(study.send('chat', { ...ask, displayCursor: {} })).rejects.toThrow();
+      await expect(
+        study.send('chat', {
+          ...ask,
+          expectedTurn: { sessionId, inputSeq: expectedTurn.inputSeq + 1 },
+        }),
+      ).rejects.toThrow();
+      await agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool);
+
+      expect(await study.send('chat', ask)).toEqual({ sessionId });
+      expect(await study.send('chat', ask)).toEqual({ sessionId });
+      await expect(
+        agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool),
+      ).rejects.toThrow();
+      expect(
+        (await agents.listUserMessages(sessionId)).map((m) => m.text).filter((t) => t === ask.text),
+      ).toHaveLength(1);
+      await expect(study.send('chat', { ...ask, id: randomUUID() })).rejects.toThrow();
+      const queued = await currentView();
+      expect(queued.roleRun?.turn?.inputSeq).toBeGreaterThan(expectedTurn.inputSeq);
+      expect(
+        queued.conversation?.find((entry) => entry.id === ask.displayCursor.replyId),
+      ).toMatchObject({
+        pausedByLearner: true,
+        displayCursor: ask.displayCursor,
+      });
+
+      expect(
+        queued.conversation
+          ?.flatMap((entry) => entry.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text),
+      ).toEqual(['Visible.', ask.text]);
+      const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+      const page = await conversationPage(
+        principal,
+        new URLSearchParams({
+          id: study.id,
+          sessionId,
+          through: String(await agents.lastEventSeq(sessionId)),
+        }),
+      );
+      expect(
+        page.conversation
+          .flatMap((entry) => entry.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text),
+      ).toEqual(['Visible.', ask.text]);
+
+      const answer = await runTurn(
+        sessionId,
+        [textResponse('It returns greeting text.')],
+        async () => {
+          await expect(
+            agents.assertActiveLease(sessionId, workerId, claim!.attempt, store.pool),
+          ).rejects.toThrow();
+        },
+      );
+      expect(answer.session.status, answer.session.error).toBe('succeeded');
+      expect((await currentView()).canResumeOpening).toBe(true);
+    });
+
+    it.each(['middle', 'before the first word'] as const)(
+      'preserves a superseded reading cutoff across separately fetched history pages: %s',
+      async (cut) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        await enterStep(study.id, [textResponse('An earlier complete explanation.')]);
+        const { sessionId } = (await study.send('chat', { text: 'Explain all the steps.' })) as {
+          sessionId: string;
+        };
+        const waiting = await learningView(principal, study.id);
+        const worker = 'paged-follow-up';
+        const claim = await agents.claimNextSession(worker, process.pid, {
+          sessionId,
+          leaseTtlMs: 30000,
+          maxAttempts: 5,
+        });
+        for (let i = 0; i < 190; i++) {
+          const event = { attempt: claim!.attempt, ts: Date.now() };
+          await agents.appendRunEvent(sessionId, worker, {
+            ...event,
+            type: 'message_start',
+            data: {},
+          });
+          await agents.appendRunEvent(sessionId, worker, {
+            ...event,
+            type: 'message_end',
+            data: {
+              message: {
+                role: 'assistant',
+                content: [{ type: 'text', text: `Step ${i}. Additional details.` }],
+              },
+            },
+          });
+        }
+        if (cut === 'before the first word') {
+          await agents.appendRunEvent(sessionId, worker, {
+            ts: Date.now(),
+            attempt: claim!.attempt,
+            type: 'session_end',
+            data: { status: 'succeeded' },
+          });
+          await agents.finishSession(sessionId, worker, {
+            status: 'succeeded',
+            expectedAttempt: claim!.attempt,
+          });
+        }
+        const current = await learningView(principal, study.id);
+        const reply = current.conversation!.at(-1)!;
+        const part = reply.parts.find((p) => p.kind === 'text' && p.text.startsWith('Step 90.'))!;
+        const displayCursor =
+          cut === 'middle'
+            ? { replyId: reply.id, partId: part.id, offset: 'Step 90.'.length }
+            : { replyId: waiting.conversation!.at(-1)!.id, partId: null };
+        await study.send('chat', {
+          expectedTurn: waiting.roleRun!.turn,
+          displayCursor,
+          text: 'About step 90.',
+        });
+        const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+        const { mergeConversationHistory } = await import('@/lib/pbl/v3/conversation');
+        const through = String(await agents.lastEventSeq(sessionId));
+        const pages = [];
+        let before: number | null = null;
+        do {
+          const page = await conversationPage(
+            principal,
+            new URLSearchParams({
+              id: study.id,
+              sessionId,
+              through,
+              ...(before !== null ? { before: String(before) } : {}),
+            }),
+          );
+          for (const entry of page.conversation)
+            for (const part of entry.parts) {
+              if (part.kind !== 'text' || !part.text.startsWith('Step ')) continue;
+              const number = Number(part.text.match(/^Step (\d+)/)![1]);
+              expect(cut).toBe('middle');
+              expect(number).toBeLessThanOrEqual(90);
+              if (number === 90) expect(part.text).toBe('Step 90.');
+            }
+          pages.unshift(page.conversation);
+          before = page.nextBefore;
+        } while (before !== null);
+        expect(pages.length).toBeGreaterThan(2);
+        const history = mergeConversationHistory(pages);
+        const shown = history
+          .flatMap((e) => e.parts)
+          .filter((p) => p.kind === 'text')
+          .map((p) => p.text);
+        expect(shown).toEqual([
+          'An earlier complete explanation.',
+          'Explain all the steps.',
+          ...(cut === 'middle'
+            ? [
+                ...Array.from({ length: 90 }, (_, i) => `Step ${i}. Additional details.`),
+                'Step 90.',
+              ]
+            : []),
+          'About step 90.',
+        ]);
+        expect(
+          history.filter(
+            (entry) =>
+              entry.speaker !== 'user' && entry.parts.length > 0 && entry.inputId === reply.inputId,
+          ),
+        ).toHaveLength(cut === 'middle' ? 1 : 0);
+      },
+    );
+
+    it.each(['original', 'retried'] as const)(
+      'preserves prior history when a new question replaces an unseen, finished %s answer',
+      async (attempt) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        await enterStep(study.id, [textResponse('Previously displayed.')]);
+        const { sessionId } = (await study.send('chat', { text: 'First question.' })) as {
+          sessionId: string;
+        };
+        if (attempt === 'retried') {
+          const failed = await runTurn(sessionId, [
+            [
+              { type: 'text-delta', text: 'A partial answer.' },
+              { type: 'error', error: new Error('Interrupted') },
+            ],
+          ]);
+          expect(failed.session.status).toBe('failed');
+          await study.send('retry');
+        }
+        const active = await learningView(principal, study.id);
+        await runTurn(sessionId, [textResponse('The browser has not shown this answer.')]);
+        await study.send('chat', {
+          revision: active.revision,
+          expectedTurn: active.roleRun!.turn,
+          displayCursor: null,
+          text: 'Second question.',
+        });
+        const after = await learningView(principal, study.id);
+        const { conversationPage } = await import('@/lib/server/pbl-v3/conversation-page');
+        const saved = await conversationPage(
+          principal,
+          new URLSearchParams({
+            id: study.id,
+            sessionId,
+            through: String(await agents.lastEventSeq(sessionId)),
+          }),
+        );
+        for (const entries of [after.conversation!, saved.conversation]) {
+          expect(
+            entries.flatMap((e) => e.parts).flatMap((p) => (p.kind === 'text' ? [p.text] : [])),
+          ).toEqual([
+            'Previously displayed.',
+            'First question.',
+            ...(attempt === 'retried' ? ['A partial answer.'] : []),
+            'Second question.',
+          ]);
+        }
+      },
+    );
+
+    it('accepts a question from a finished display without cancelling the finished worker or reusing a stale turn', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      const { sessionId } = (await study.send('begin')) as { sessionId: string };
+      const before = await learningView(principal, study.id);
+      await runTurn(sessionId, [textResponse('First part. Second part.')]);
+      const finished = await learningView(principal, study.id);
+      expect(finished.activeTeachingTurn).toBeUndefined();
+      expect(finished.roleRun?.turn).toEqual(before.roleRun?.turn);
+      const reply = finished.conversation!.at(-1)!;
+      const cursor = {
+        replyId: reply.id,
+        partId: reply.parts.find((p) => p.kind === 'text')!.id,
+        offset: 'First part.'.length,
+      };
+      const ask = {
+        id: randomUUID(),
+        revision: before.revision,
+        expectedTurn: before.roleRun!.turn,
+        text: 'What is the first part?',
+        displayCursor: cursor,
+      };
+      await study.send('chat', ask);
+      await study.send('chat', ask);
+      const following = await learningView(principal, study.id);
+      expect(following.conversation?.find((entry) => entry.id === reply.id)).toMatchObject({
+        status: 'succeeded',
+        pausedByLearner: true,
+        displayCursor: cursor,
+      });
+      expect(
+        (await agents.listUserMessages(sessionId)).filter((m) => m.text === ask.text),
+      ).toHaveLength(1);
+      expect(
+        (await agents.readEventsAfter(sessionId, 0))
+          .filter((e) => e.type === 'session_end')
+          .map((e) => e.data),
+      ).toEqual([expect.objectContaining({ status: 'succeeded' })]);
+    });
+
+    it.each([4, 'checking'.length])(
+      'accepts a new question at thinking offset %i after rejecting an out-of-range position',
+      async (offset) => {
+        const study = await freshStudy(fourStageStudyProject(project));
+        onTestFinished(() => releasePreparationFixtures([study.id]));
+        const { sessionId } = (await study.send('begin')) as { sessionId: string };
+        const worker = 'thinking-worker';
+        const claim = await agents.claimNextSession(worker, process.pid, {
+          sessionId,
+          maxAttempts: 5,
+          leaseTtlMs: 30_000,
+        });
+        expect(claim).toBeTruthy();
+        await agents.appendRunEvent(sessionId, worker, {
+          attempt: claim!.attempt,
+          ts: Date.now(),
+          type: 'message_start',
+          data: {
+            message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'checking' }] },
+          },
+        });
+        const view = await learningView(principal, study.id);
+        const reply = view.conversation!.at(-1)!;
+        const displayCursor = { replyId: reply.id, partId: reply.parts.at(-1)!.id, offset };
+        const question = { expectedTurn: view.activeTeachingTurn, text: 'What are you checking?' };
+        await expect(
+          study.send('chat', {
+            ...question,
+            displayCursor: { ...displayCursor, offset: 'checking'.length + 1 },
+          }),
+        ).rejects.toThrow();
+        await agents.assertActiveLease(sessionId, worker, claim!.attempt, store.pool);
+        expect(await study.send('chat', { ...question, displayCursor })).toEqual({ sessionId });
+        const next = await learningView(principal, study.id);
+        const stopped = next.conversation!.find((entry) => entry.id === reply.id);
+        expect(stopped).toMatchObject({ pausedByLearner: true, displayCursor });
+        expect(stopped!.parts).toContainEqual(
+          expect.objectContaining({ kind: 'thinking', text: 'checking'.slice(0, offset) }),
+        );
+      },
+    );
+    it('retries an empty failed question as the original input without quoting an older reply', async () => {
+      const study = await freshStudy(fourStageStudyProject(project));
+      onTestFinished(() => releasePreparationFixtures([study.id]));
+      await enterStep(study.id, [textResponse('Choose the greeting format.')]);
+      const question = 'Explain how a caller uses the result.';
+      const failed = await chatTurn(study.id, question, [
+        [{ type: 'error', error: new Error('interrupted') }],
+      ]);
+      expect(failed.session.status).toBe('failed');
+      const before = await agents.listUserMessages(failed.sessionId);
+      await study.send('retry');
+      const resumed = await runTurn(failed.sessionId, [
+        textResponse('The caller can store the value.'),
+      ]);
+      expect(resumed.requests).toHaveLength(1);
+      const wire = resumed.requests[0]!;
+      expect(requestHostState(wire)).not.toContain('Continue the same interrupted answer');
+      expect(retainedRequestMessages(wire).at(-1)).toEqual({ role: 'user', content: question });
+      expect(await agents.listUserMessages(failed.sessionId)).toEqual(before);
     });
     it('recovers a previously cancelled opening and rejects a late stop after its retry or role change', async () => {
       const study = await freshStudy(fourStageStudyProject(project));
@@ -1823,7 +2497,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         [queued.sessionId],
       );
       expect((await view()).canResumeOpening).toBe(true);
-      await study.send('begin', { resumeOpening: true });
+      const resumeId = randomUUID();
+      await study.send('begin', { id: resumeId, resumeOpening: true });
       const retried = (await view()).activeTeachingTurn!;
       expect(retried.inputSeq).toBeGreaterThan(stale.expectedTurn!.inputSeq);
       await commandStudy(principal, study.id, stale);
@@ -1832,6 +2507,21 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         textResponse('Choose your greeting format.'),
       ]);
       expect(delivered.session.status, delivered.session.error).toBe('succeeded');
+      const { readConversationHistory } = await import('@/lib/server/pbl-v3/conversation-history');
+      const { projectConversation } = await import('@/lib/server/pbl-v3/conversation');
+      const limited = await readConversationHistory(
+        pool,
+        queued.sessionId,
+        await agents.lastEventSeq(queued.sessionId),
+        1,
+      );
+      const reply = projectConversation(limited, 'discussion', false).at(-1);
+      expect(reply).toMatchObject({
+        retryCommandId: resumeId,
+        status: 'succeeded',
+        parts: [expect.objectContaining({ text: 'Choose your greeting format.' })],
+      });
+      expect((await view()).conversation?.at(-1)?.id).toBe(`${queued.sessionId}:${reply!.id}`);
       await study.send('decide', {
         decisionId: 'format',
         chosen: (await view()).decisions[0]!.options[0]!.id,
@@ -2095,10 +2785,20 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await view()).actions).toContain('evaluate');
       await expect(study.send('evaluate')).rejects.toMatchObject(busyError);
       expect((await view()).evaluation).toBeNull();
-      await runTurn(untested.sessionId, [textResponse('The caller receives the greeting.')]);
+      await runTurn(untested.sessionId, [
+        [
+          { type: 'text-delta', text: 'The caller receives the greeting.' },
+          ...toolResponse([
+            { name: 'cue_user', input: { options: ['Trace an example', 'Discuss the caller'] } },
+          ]),
+        ],
+      ]);
+      expect(conversationSuggestions(await view(), 'Guide me')?.labels).toHaveLength(2);
       await expect(study.send('next')).rejects.toThrow('not available');
       await study.send('evaluate');
+      expect(conversationSuggestions(await view(), 'Guide me')).toBeNull();
       await study.send('collect');
+      expect((await view()).suggestionTurn).toBeUndefined();
       const testedChat = (await study.send('chat', { text: 'Explain the tested version.' })) as {
         sessionId: string;
       };
@@ -2124,7 +2824,18 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       await expect(study.send('quiz', correct)).rejects.toMatchObject(busyError);
       expect((await agents.getSession(recap.sessionId))?.status).toBe('queued');
       expect((await collectedFor(study.id)).quiz).toBeFalsy();
-      await runTurn(recap.sessionId, [textResponse('An expression produces a value.')]);
+      const interrupted = await runTurn(recap.sessionId, [
+        [
+          { type: 'text-delta', text: 'An expression produces' },
+          { type: 'error', error: new Error('stream interrupted') },
+        ],
+      ]);
+      expect(interrupted.session.status).toBe('failed');
+      await study.send('retry');
+      const resumed = await runTurn(recap.sessionId, [textResponse(' a value.')]);
+      expect(requestHostState(resumed.requests[0]!)).toContain('An expression produces');
+      expect(resumed.session.status).toBe('succeeded');
+      expect((await collectedFor(study.id)).quiz).toBeFalsy();
       await study.send('quiz', wrong);
       expect((await view()).reportAvailable).toBe(false);
       await study.send('quiz', correct);
@@ -2183,6 +2894,12 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       await expect(study.send('next')).rejects.toThrow('not available');
       // Interrupted assessment is not a code diagnosis. Retest without asking Coder to edit.
       await study.send('evaluate');
+      await expect(
+        study.send('chat', {
+          text: 'A question from the paused explanation.',
+          expectedTurn: (await view()).roleRun!.turn,
+        }),
+      ).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
       const interrupted = await store.get(study.id, principal.ownerId);
       await pool.query(
         'UPDATE sandbox_commands SET result_json=$3 WHERE environment_id=$1 AND id=$2',
@@ -2238,7 +2955,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         commandStudy(principal, study.id, request),
         commandStudy(principal, study.id, request),
       ]);
-      expect((await view()).repairingTest).toBe(true);
+      const repairing = await view();
+      expect(repairing.repairingTest).toBe(true);
+      await expect(
+        study.send('chat', {
+          text: 'A question while the repair is running.',
+          expectedTurn: repairing.roleRun!.turn,
+        }),
+      ).rejects.toMatchObject({ reason: 'PBL_TEACHING_BUSY' });
+      expect((await view()).activeTeachingTurn).toEqual(repairing.activeTeachingTurn);
       const broken = await runTurn(coder.sessionId, [
         [{ type: 'error', error: new Error('provider unavailable') }],
       ]);
@@ -2276,10 +3001,37 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         [{ type: 'error', error: new Error('provider unavailable') }],
       ]);
       expect(retryFailed.session.status).toBe('failed');
-      const question = await chatTurn(study.id, 'Which check failed?', [
-        textResponse('The greeting text did not match the expected output.'),
+      await study.send('chat', { text: 'Which check failed?' });
+      const currentQuestion = (await view()).activeTeachingTurn!;
+      mocked.beforeModelFrames = async () => {
+        mocked.beforeModelFrames = undefined;
+        await study.send('cancel', { expectedTurn: currentQuestion });
+      };
+      const pausedQuestion = await runTurn(coder.sessionId, [
+        [
+          { type: 'text-delta', text: 'The greeting text' },
+          { type: 'error', error: new Error('stream interrupted') },
+        ],
+      ]);
+      expect(pausedQuestion.session.status).toBe('cancelled');
+      const twoActions = await view();
+      expect(twoActions.roleRun?.pausedTurn).toEqual(currentQuestion);
+      expect(twoActions.repairAction).toEqual({ type: 'retry', evaluationId: firstFailure });
+      // The paused question and the earlier failed repair are independent actions.
+      const inputs = await agents.listUserMessages(coder.sessionId);
+      await expect(
+        study.send('retry', {
+          expectedTurn: currentQuestion,
+          evaluationId: firstFailure,
+        }),
+      ).rejects.toThrow('paused teaching turn changed');
+      await study.send('retry', { expectedTurn: currentQuestion });
+      const question = await runTurn(coder.sessionId, [
+        textResponse(' did not match the expected output.'),
       ]);
       expect(question.session.status).toBe('succeeded');
+      expect(requestHostState(question.requests[0]!)).toContain('The greeting text');
+      expect(await agents.listUserMessages(coder.sessionId)).toEqual(inputs);
       // The intervening question succeeded. Its terminal frame cannot settle the earlier repair.
       const afterQuestion = await view();
       expect(afterQuestion.roleRun?.canRetry).toBe(false);
@@ -2298,6 +3050,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         textResponse('I saved a change. Run the tests to check it.'),
       ]);
       expect(firstRepair.session.status, firstRepair.session.error).toBe('succeeded');
+      expect((await view()).conversation?.at(-1)?.retryCommandId).toBe(redispatch.id);
       expect((await view()).evaluation).toBeNull();
       expect((await view()).testedVersion).toBe('changed');
       // Restore the exact tested bytes after the successful repair. A failure of a later
@@ -6152,6 +6905,98 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     ]);
   });
 
+  it('keeps a continued reply and its aborted partial text across frozen history pages', async () => {
+    const study = await freshStudy();
+    const { sessionId } = (await study.send('begin')) as { sessionId: string };
+    onTestFinished(async () => {
+      await agents.softDeleteSession(sessionId, principal.ownerId);
+    });
+    const { readConversationHistory, readConversationPage } =
+      await import('@/lib/server/pbl-v3/conversation-history');
+    const { projectConversation } = await import('@/lib/server/pbl-v3/conversation');
+    const { mergeConversationHistory } = await import('@/lib/pbl/v3/conversation');
+    const words = (text: string) => ({
+      message: { role: 'assistant', content: [{ type: 'text', text }] },
+    });
+    const retryId = randomUUID();
+    const input = await store.transaction(async (db) => {
+      const stream = new PgAgentSessionStore(db, { withTransaction: (body) => body(db) });
+      const append = (type: string, data: Record<string, unknown>) =>
+        stream.appendControlEvent(sessionId, { ts: Date.now(), type, data });
+      const input = await append('user_message', { text: 'What changed?' });
+      const start = await append('message_start', words(''));
+      await append('message_update', words('Visible before the interruption.'));
+      await append('message_end', {
+        message: { role: 'assistant', content: [], stopReason: 'aborted' },
+      });
+      await append('tool_execution_end', { toolName: 'read_file', toolCallId: 'file', result: {} });
+      const displayCursor = {
+        replyId: `${sessionId}:turn-${input}`,
+        partId: `text-${start}-0`,
+        offset: 7,
+      };
+      await append('pbl_turn_paused', { inputSeq: input, turnSeq: input, displayCursor });
+      await append('session_end', { status: 'cancelled' });
+      await append('pbl_turn_retried', {
+        pblContinueInputId: input,
+        pblContinueReplyId: `turn-${input}`,
+        pblRetryCommandId: retryId,
+        previousStatus: 'cancelled',
+        displayCursor,
+      });
+      await append('session_start', {});
+      for (let index = 0; index < 85; index++) await append('thinking_end', {});
+      await append('message_start', words(''));
+      await append('message_end', words('Continuing the explanation.'));
+      await append('session_end', { status: 'succeeded' });
+      return input;
+    });
+    const through = await agents.lastEventSeq(sessionId);
+    const live = projectConversation(
+      await readConversationHistory(pool, sessionId, through, 1000),
+      'planner',
+      false,
+    );
+    const pages = [];
+    let before: number | null = null;
+    do {
+      const page = await readConversationPage(pool, sessionId, through, before);
+      pages.unshift(projectConversation(page.events, 'planner', false, undefined, true));
+      before = page.nextBefore;
+    } while (before);
+    expect(pages.length).toBeGreaterThan(1);
+    for (const entries of [live, mergeConversationHistory(pages)]) {
+      const replies = entries.filter(
+        (entry) => entry.inputId === input && entry.speaker !== 'user',
+      );
+      expect(replies).toHaveLength(1);
+      expect(replies[0]).toMatchObject({
+        id: `turn-${input}`,
+        retryCommandId: retryId,
+        continuationStart: 2,
+        status: 'succeeded',
+        displayCursor: expect.objectContaining({
+          replyId: `${sessionId}:turn-${input}`,
+          offset: 7,
+        }),
+      });
+      expect(
+        replies[0]!.parts.map((part) => (part.kind === 'text' ? part.text : part.kind)),
+      ).toEqual(['Visible before the interruption.', 'tool', 'Continuing the explanation.']);
+    }
+    const limited = projectConversation(
+      await readConversationHistory(pool, sessionId, through, 1),
+      'planner',
+      false,
+    );
+    expect(limited.at(-1)).toMatchObject({
+      id: `turn-${input}`,
+      retryCommandId: retryId,
+      continuationStart: 0,
+      displayCursor: expect.objectContaining({ replyId: `${sessionId}:turn-${input}`, offset: 7 }),
+    });
+  });
+
   it('keeps frozen history retries and older cursors stable after a message ends', async () => {
     const study = await freshStudy();
     onTestFinished(async () => {
@@ -8384,15 +9229,15 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     const messages = await agents.listUserMessages(queued.sessionId);
     const binding = await store.binding(queued.sessionId);
     const state = (await store.get(study.id, principal.ownerId)).state;
-    await study.send('retry');
+    const retryId = randomUUID();
+    await study.send('retry', { id: retryId });
     expect(await agents.listUserMessages(queued.sessionId)).toEqual(messages);
     expect((await store.binding(queued.sessionId))?.feedback_seq).toBe(binding?.feedback_seq);
     expect((await store.get(study.id, principal.ownerId)).state).toEqual(state);
-    expect(
-      (await agents.readEventsAfter(queued.sessionId, 0, 1000)).filter(
-        (event) => event.type === 'pbl_turn_retried',
-      ),
-    ).toHaveLength(1);
+    const retries = (await agents.readEventsAfter(queued.sessionId, 0, 1000)).filter(
+      (event) => event.type === 'pbl_turn_retried',
+    );
+    expect(retries).toMatchObject([{ data: { pblRetryCommandId: retryId } }]);
     const retried = await agents.claimNextSession('failure-worker', process.pid, {
       sessionId: queued.sessionId,
       leaseTtlMs: 10000,

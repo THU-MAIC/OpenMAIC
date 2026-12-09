@@ -192,9 +192,9 @@ describe('generate_image tool', () => {
       expect.objectContaining({
         prompt: 'A microscope\nStyle direction: editorial photo',
         aspectRatio: '16:9',
-        // Models other than GPT Image 2 keep the generic ratio-derived size.
-        width: 1024,
-        height: 576,
+        // An OpenAI id the catalog does not list gets the provider's sizes.
+        width: 1536,
+        height: 864,
         stageId: 'stage-owner',
         signal: expect.any(AbortSignal),
       }),
@@ -253,13 +253,13 @@ describe('generate_image tool', () => {
       return { tool, generateConfiguredImage };
     }
 
-    // The tool sizes requests with the same provider/model constraints as the
-    // generation step, so GPT Image 2 never receives the generic 1024x576
-    // that falls below its minimum pixel count.
+    // The tool sizes requests with the same per-model rules as the generation
+    // step, so GPT Image 2 never receives the generic 1024x576 that falls
+    // below its minimum pixel count. Unset is the tool's 16:9 default.
     it.each([
-      { aspectRatio: undefined, width: 1536, height: 1024 },
-      { aspectRatio: '16:9' as const, width: 1536, height: 1024 },
-      { aspectRatio: '4:3' as const, width: 1536, height: 1024 },
+      { aspectRatio: undefined, width: 1536, height: 864 },
+      { aspectRatio: '16:9' as const, width: 1536, height: 864 },
+      { aspectRatio: '4:3' as const, width: 1536, height: 1152 },
       { aspectRatio: '1:1' as const, width: 1024, height: 1024 },
     ])(
       'sends $width x $height for aspect ratio $aspectRatio',
@@ -295,8 +295,26 @@ describe('generate_image tool', () => {
 
       expect(generateConfiguredImage).toHaveBeenCalledWith(
         expect.objectContaining({ model: 'gpt-image-2-2026-04-21' }),
-        expect.objectContaining({ width: 1536, height: 1024 }),
+        expect.objectContaining({ width: 1536, height: 864 }),
       );
+    });
+
+    it('refuses a size the model does not take before calling the provider', async () => {
+      const { tool, generateConfiguredImage } = gptImage2Tool('gpt-image-2');
+
+      const result = (await tool.execute(
+        'call-1',
+        // Outside the tool's schema, as a caller that skips validation sends it.
+        { stageId: 'stage-owner', prompt: 'A microscope', aspectRatio: '3:2' as never },
+        undefined,
+      )) as { isError?: boolean; content: { text: string }[]; details: Record<string, unknown> };
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe(
+        'Unsupported image size: aspect ratio "3:2" is not supported (supported: 16:9, 4:3, 1:1, 9:16).',
+      );
+      expect(result.details.reason).toBe('invalid-options');
+      expect(generateConfiguredImage).not.toHaveBeenCalled();
     });
   });
 

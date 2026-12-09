@@ -17,6 +17,7 @@ import type {
   ImageGenerationOptions,
   ImageGenerationResult,
 } from '../types';
+import { aspectRatioToDimensions } from '../image-providers';
 import { mediaFetchFor } from '../media-fetch';
 import { probeAuth } from '../probe-auth';
 import { assertNotRedirected } from '../redirect-guard';
@@ -121,12 +122,19 @@ export async function generateWithGrokImage(
   // type together, and callers already prefer `url` when it is present.
   const inline = imageData.b64_json as string | undefined;
   const mimeType = inline ? inlineImageMimeType(inline) : undefined;
+  // xAI documents no pixel sizes for its ratios, so the reported size is an
+  // estimate in the requested ratio.
+  const size =
+    options.width && options.height
+      ? { width: options.width, height: options.height }
+      : options.aspectRatio
+        ? aspectRatioToDimensions(options.aspectRatio)
+        : { width: 1024, height: 1024 };
 
   return {
     url: imageData.url ?? (inline ? `data:${mimeType};base64,${inline}` : undefined),
     base64: inline,
     mimeType,
-    width: options.width || 1024,
-    height: options.height || 1024,
+    ...size,
   };
 }

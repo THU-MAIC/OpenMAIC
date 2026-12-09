@@ -326,6 +326,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'action' }));
     expect(result).toMatchObject({
       details: {
+        operationId: vi.mocked(runtime.append).mock.calls[0]![0].payload.operationId,
         committedSeq: 0,
         lastSeq: 0,
         replayed: false,

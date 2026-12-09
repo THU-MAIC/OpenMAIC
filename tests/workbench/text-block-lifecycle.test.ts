@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, createElement } from 'react';
+import { act, createElement, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TextBlock } from '@/components/workbench/chat/text-block';
@@ -25,6 +25,20 @@ function mountText(text: string, streaming: boolean) {
 }
 
 describe('Workbench assistant Markdown lifecycle', () => {
+  it('commits paced lesson Markdown at the playhead, including incomplete emphasis', () => {
+    const { host, root } = mountText('', false);
+    const commits: string[] = [];
+    function Lesson({ text }: { text: string }) {
+      useLayoutEffect(() => {
+        commits.push(host.querySelector('[data-streamdown="strong"]')?.textContent ?? '');
+      }, [text]);
+      return createElement(TextBlock, { text, variant: 'lesson', streaming: true, paced: true });
+    }
+    act(() => root.render(createElement(Lesson, { text: 'Read **one' })));
+    act(() => root.render(createElement(Lesson, { text: 'Read **one more' })));
+    expect(commits).toEqual(['one', 'one more']);
+  });
+
   it('renders a display formula as its standard flow fence streams in', () => {
     const live = mountText('$$\n', true);
 

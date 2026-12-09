@@ -1,9 +1,11 @@
 import { pdfDocumentExtractorProviders } from './pdf';
+import { pptxDocumentExtractorProvider } from './pptx';
 import { textDocumentExtractorProvider } from './text';
 import type { DocumentExtractorProvider, DocumentExtractorProviderId } from '../types';
 
 const documentExtractorProviders = [
   textDocumentExtractorProvider,
+  pptxDocumentExtractorProvider,
   ...pdfDocumentExtractorProviders,
 ];
 

@@ -64,13 +64,20 @@ describe('video media resolution boundary', () => {
     expect(violations).toEqual([]);
   });
 
-  it('routes the PPTX element path through the unified video resolver', () => {
-    const source = readFileSync(join(process.cwd(), 'lib/export/use-export-pptx.ts'), 'utf8');
+  it.each([
+    [
+      'legacy-pptx.ts',
+      /el\.type === 'video'[\s\S]{0,200}?resolveVideoMediaForElement\([\s\S]{0,300}?documentElements/,
+    ],
+    [
+      'sdk-pptx.ts',
+      /if \(video\)[\s\S]{0,200}?resolveVideoMediaForElement\([\s\S]{0,300}?documentElements/,
+    ],
+  ])('routes video in %s through the unified video resolver', (file, videoResolution) => {
+    const source = readFileSync(join(process.cwd(), 'lib/export', file), 'utf8');
     expect(source).toMatch(
       /import\s+\{[^}]*\bresolveVideoMediaForElement\b[^}]*\}\s+from\s+'@\/lib\/media\/media-task-resolution'/,
     );
-    expect(source).toMatch(
-      /el\.type === 'video'[\s\S]{0,200}?resolveVideoMediaForElement\([\s\S]{0,300}?documentElements/,
-    );
+    expect(source).toMatch(videoResolution);
   });
 });
