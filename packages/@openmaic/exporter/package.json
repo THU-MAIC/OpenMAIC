@@ -1,0 +1,79 @@
+{
+  "name": "@openmaic/exporter",
+  "version": "0.1.0",
+  "description": "Export OpenMAIC slides and classroom snapshots to PowerPoint, HTML, and ZIP.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./pptx": {
+      "types": "./dist/pptx.d.ts",
+      "import": "./dist/pptx.js"
+    },
+    "./html": {
+      "types": "./dist/html.d.ts",
+      "import": "./dist/html.js"
+    },
+    "./zip": {
+      "types": "./dist/zip.d.ts",
+      "import": "./dist/zip.js"
+    },
+    "./narration": {
+      "types": "./dist/narration.d.ts",
+      "import": "./dist/narration.js"
+    }
+  },
+  "imports": {
+    "#pptxgenjs": "./dist/vendor/pptxgenjs.mjs",
+    "#mathml2omml": "./dist/vendor/mathml2omml.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node build.mjs && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@openmaic/dsl": "workspace:^",
+    "@openmaic/geometry": "workspace:^",
+    "es-module-lexer": "^2.0.0",
+    "jszip": "^3.10.1",
+    "parse-srcset": "^1.0.2",
+    "parse5": "^8.0.1",
+    "postcss": "^8.5.15",
+    "postcss-value-parser": "^4.2.0",
+    "svg-arc-to-cubic-bezier": "^3.2.0",
+    "svg-pathdata": "^8.0.0",
+    "temml": "^0.13.1",
+    "tinycolor2": "^1.6.0",
+    "uqr": "^0.1.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/tinycolor2": "^1.4.6",
+    "mathml2omml": "workspace:*",
+    "pptxgenjs": "workspace:*",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/THU-MAIC/OpenMAIC",
+    "directory": "packages/@openmaic/exporter"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  }
+}

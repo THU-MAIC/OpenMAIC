@@ -30,12 +30,13 @@ import {
 import { createLogger } from '@/lib/logger';
 import { buildStageAssetManifest } from '@/lib/media/asset-manifest';
 import {
-  inlineHtmlAssets,
+  inlineExportHtmlAssets,
   createAssetFetcher,
   type InlineOptions,
   type InlineReport,
 } from './inline-assets';
 import { createProxiedFetch } from './proxied-fetch';
+import { useExporterSdk } from './exporter-sdk-provider';
 import type { SceneContent, Scene, Stage } from '@/lib/types/stage';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import { accessDocument, type DocumentMigrationDeps } from '@/lib/document-store';
@@ -44,11 +45,12 @@ import { attachClassroomProjects } from '@/lib/pbl/v3/package-client';
 export async function inlineSceneContent(
   content: SceneContent,
   options?: InlineOptions,
+  useSdk = false,
 ): Promise<{ content: SceneContent; report: InlineReport }> {
   if (content?.type !== 'interactive' || !('html' in content) || !content.html) {
     return { content, report: { inlined: [], failed: [] } };
   }
-  const { html, report } = await inlineHtmlAssets(content.html, options);
+  const { html, report } = await inlineExportHtmlAssets(content.html, options, useSdk);
   return { content: { ...content, html }, report };
 }
 
@@ -78,6 +80,7 @@ export interface ClassroomExportSnapshot {
 
 /** What a snapshot collects; every payload is collected by default. */
 export interface ClassroomExportSnapshotOptions {
+  useExporterSdk?: boolean;
   /** Include runnable course templates; briefing-only formats omit private project resources. */
   pblProjects?: boolean;
   /** Collect narration audio: stored rows and legacy audio URLs. */
@@ -225,57 +228,20 @@ export async function buildClassroomExportSnapshot(
         fullyRescuedAudioIds: new Set<string>(),
       };
 
-  // 7. Build manifest
-  const manifestStage: ManifestStage = {
-    name: latestName,
-    description: exportStage.description,
-    language: exportStage.languageDirective,
-    style: exportStage.style,
-    videoManifest: exportStage.videoManifest,
-    createdAt: exportStage.createdAt,
-    updatedAt: exportStage.updatedAt,
-  };
-
-  const manifestAgents: ManifestAgent[] = agentConfigs.map(manifestAgentFromConfig);
-
-  // Build agent ID → index mapping for multiAgent references
-  const agentIdToIndex = new Map<string, number>();
-  agentConfigs.forEach((a, i) => agentIdToIndex.set(a.id, i));
-
   const sharedFetcher = createAssetFetcher({ fetchImpl: createProxiedFetch() });
-  const manifestScenes: ManifestScene[] = await Promise.all(
-    exportScenes.map(async (scene) => {
-      const { content, report } = await inlineSceneContent(scene.content, {
-        fetcher: sharedFetcher,
-        skipMedia: !inlineMedia,
-      });
-      for (const u of report.inlined)
-        if (!aggregateReport.inlined.includes(u)) aggregateReport.inlined.push(u);
-      for (const f of report.failed)
-        if (!aggregateReport.failed.some((g) => g.url === f.url)) aggregateReport.failed.push(f);
-      return {
-        type: scene.type,
-        title: scene.title,
-        order: scene.order,
-        content,
-        actions: scene.actions
-          ? actionsToManifest(scene.actions, audioIdToPath, agentIdToIndex, audioUrlToPath)
-          : undefined,
-        whiteboards: scene.whiteboards,
-        ...(scene.multiAgent?.enabled
-          ? {
-              multiAgent: {
-                enabled: true,
-                agentIndices: (scene.multiAgent.agentIds ?? [])
-                  .map((id) => agentIdToIndex.get(id))
-                  .filter((i): i is number => i !== undefined),
-                directorPrompt: scene.multiAgent.directorPrompt,
-              },
-            }
-          : {}),
-      };
-    }),
-  );
+  const prepareSceneContent = async (sceneContent: SceneContent) => {
+    const { content, report } = await inlineSceneContent(
+      sceneContent,
+      { fetcher: sharedFetcher, skipMedia: !inlineMedia },
+      options.useExporterSdk,
+    );
+    for (const url of report.inlined)
+      if (!aggregateReport.inlined.includes(url)) aggregateReport.inlined.push(url);
+    for (const failure of report.failed)
+      if (!aggregateReport.failed.some((existing) => existing.url === failure.url))
+        aggregateReport.failed.push(failure);
+    return content;
+  };
 
   // 8. Build mediaIndex
   const mediaIndexEntries: Array<[string, MediaIndexEntry]> = [];
@@ -309,15 +275,60 @@ export async function buildClassroomExportSnapshot(
   const mediaIndex = Object.fromEntries(mediaIndexEntries);
 
   // 9. Assemble manifest
-  const manifest: ClassroomManifest = {
-    formatVersion: CLASSROOM_ZIP_FORMAT_VERSION,
-    exportedAt: new Date().toISOString(),
-    appVersion: process.env.npm_package_version || '0.0.0',
-    stage: manifestStage,
-    agents: manifestAgents,
-    scenes: manifestScenes,
-    mediaIndex,
-  };
+  const appVersion = process.env.npm_package_version || '0.0.0';
+  let manifest: ClassroomManifest;
+  if (options.useExporterSdk) {
+    const { createClassroomManifest } = await import('@openmaic/exporter/zip');
+    manifest = await createClassroomManifest<SceneContent>(
+      { ...exportStage, name: latestName },
+      exportScenes,
+      { appVersion, audioIdToPath, audioUrlToPath, mediaIndex, prepareSceneContent },
+    );
+  } else {
+    const manifestStage: ManifestStage = {
+      name: latestName,
+      description: exportStage.description,
+      language: exportStage.languageDirective,
+      style: exportStage.style,
+      videoManifest: exportStage.videoManifest,
+      createdAt: exportStage.createdAt,
+      updatedAt: exportStage.updatedAt,
+    };
+    const manifestAgents: ManifestAgent[] = agentConfigs.map(manifestAgentFromConfig);
+    const agentIdToIndex = new Map(agentConfigs.map((agent, index) => [agent.id, index]));
+    const manifestScenes: ManifestScene[] = await Promise.all(
+      exportScenes.map(async (scene) => ({
+        type: scene.type,
+        title: scene.title,
+        order: scene.order,
+        content: await prepareSceneContent(scene.content),
+        actions: scene.actions
+          ? actionsToManifest(scene.actions, audioIdToPath, agentIdToIndex, audioUrlToPath)
+          : undefined,
+        whiteboards: scene.whiteboards,
+        ...(scene.multiAgent?.enabled
+          ? {
+              multiAgent: {
+                enabled: true,
+                agentIndices: (scene.multiAgent.agentIds ?? [])
+                  .map((id) => agentIdToIndex.get(id))
+                  .filter((index): index is number => index !== undefined),
+                directorPrompt: scene.multiAgent.directorPrompt,
+              },
+            }
+          : {}),
+      })),
+    );
+    manifest = {
+      formatVersion: CLASSROOM_ZIP_FORMAT_VERSION,
+      exportedAt: new Date().toISOString(),
+      appVersion,
+      stage: manifestStage,
+      agents: manifestAgents,
+      scenes: manifestScenes,
+      mediaIndex,
+    };
+  }
 
   // 10. Gather the payload bytes
   const files = new Map<string, Blob>();
@@ -358,16 +369,16 @@ export async function buildClassroomExportZip(
   stage: Stage,
   scenes: Scene[],
   deps: DocumentMigrationDeps = {},
+  useSdk = false,
 ): Promise<ClassroomExportZip> {
-  const JSZip = (await import('jszip')).default;
-  const snapshot = await buildClassroomExportSnapshot(stage, scenes, deps);
-
-  const zip = new JSZip();
-  zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
-  for (const [path, blob] of snapshot.files) {
-    zip.file(path, blob);
-  }
-  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  const snapshot = await buildClassroomExportSnapshot(stage, scenes, deps, {
+    useExporterSdk: useSdk,
+  });
+  const zipBlob = useSdk
+    ? await (
+        await import('@openmaic/exporter/zip')
+      ).exportClassroomZip(snapshot.manifest, snapshot.files)
+    : await buildLegacyClassroomZip(snapshot);
 
   return {
     zip: zipBlob,
@@ -377,8 +388,22 @@ export async function buildClassroomExportZip(
   };
 }
 
+async function buildLegacyClassroomZip({
+  manifest,
+  files,
+}: ClassroomExportSnapshot): Promise<Blob> {
+  const JSZip = (await import('jszip')).default;
+  const zip = new JSZip();
+  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+  for (const [path, blob] of files) {
+    zip.file(path, blob);
+  }
+  return zip.generateAsync({ type: 'blob' });
+}
+
 export function useExportClassroom() {
   const exporting = useExportBusy('classroomZip');
+  const useSdk = useExporterSdk();
   const { t } = useI18n();
 
   const exportClassroomZip = useCallback(async () => {
@@ -392,6 +417,8 @@ export function useExportClassroom() {
       const { zip, fileName, inlineFailures, missingAudioCount } = await buildClassroomExportZip(
         stage,
         scenes,
+        undefined,
+        useSdk,
       );
 
       saveAs(zip, fileName);
@@ -426,7 +453,7 @@ export function useExportClassroom() {
     } finally {
       setExportBusy('classroomZip', false);
     }
-  }, [t]);
+  }, [t, useSdk]);
 
   return { exporting, exportClassroomZip };
 }

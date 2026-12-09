@@ -39,6 +39,7 @@ export const OPENMAIC_PACKAGES = [
   'renderer',
   'editor',
   'importer',
+  'exporter',
 ];
 
 /** The packages that depend on other owned packages, and on which ones. */
@@ -49,6 +50,7 @@ export const INTERNAL_DEPENDENTS = {
   renderer: ['@openmaic/dsl', '@openmaic/geometry'],
   editor: ['@openmaic/dsl', '@openmaic/geometry', '@openmaic/renderer'],
   importer: ['@openmaic/dsl'],
+  exporter: ['@openmaic/dsl', '@openmaic/geometry'],
 };
 
 export const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
