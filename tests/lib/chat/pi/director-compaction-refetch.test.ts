@@ -197,7 +197,7 @@ const teacher: AgentConfig = {
 };
 
 describe('Pi Director post-compaction refetch', () => {
-  it('COMPACTION-REFETCH-01 preserves memory, refetches, and binds only fresh scene evidence', async () => {
+  it.each([false, true])('compacts and refetches with observer=%s', async (observeTools) => {
     mocks.childContexts.length = 0;
     const body = makeBody();
     const pendingSceneEvidence = new Map<string, DirectorSceneEvidencePacket>();
@@ -312,7 +312,10 @@ describe('Pi Director post-compaction refetch', () => {
       tools: [readScene, callAgent],
       allowedToolNames: new Set(['read_scene', 'call_agent']),
       history: longHistory(),
-      transformContext: compactionRuntime.transformContext,
+      transformContext: (messages, signal) => compactionRuntime.transformContext(messages, signal),
+      toolObserver: observeTools
+        ? { identity: { actor: 'director' }, onEvent: () => {} }
+        : undefined,
       convertToLlm,
       afterToolCall: (context) => {
         toolTrace.push({

@@ -2,6 +2,7 @@ import type { WhiteboardPreview } from '@/lib/chat/pi/whiteboard-preview';
 import { convertToLlm, type AgentTool } from '@earendil-works/pi-agent-core';
 import type { LanguageModel } from 'ai';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
+import type { ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
 import { providerActionRequired } from '@/lib/server/llm-error-response';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
@@ -41,6 +42,7 @@ export async function runPiDirectorLoop(opts: {
   languageModel: LanguageModel;
   supportsToolImages?: boolean;
   whiteboardPreview?: WhiteboardPreview;
+  onToolEvent?: ToolEventObserver;
   streamFnFactory?: PiStreamFnFactory;
   thinkingConfig: ThinkingConfig;
   maxOutputTokens?: number;
@@ -169,6 +171,7 @@ export async function runPiDirectorLoop(opts: {
       languageModel: opts.languageModel,
       supportsToolImages: opts.supportsToolImages,
       whiteboardPreview: opts.whiteboardPreview,
+      onToolEvent: opts.onToolEvent,
       streamFnFactory: (options, agent) =>
         factory(
           {
@@ -251,6 +254,9 @@ export async function runPiDirectorLoop(opts: {
 
   const director = buildAgent({
     streamFn,
+    toolObserver: opts.onToolEvent
+      ? { identity: { actor: 'director' }, onEvent: opts.onToolEvent }
+      : undefined,
     systemPrompt: buildDirectorPrompt(
       opts.body,
       opts.agentConfigs,
@@ -276,7 +282,7 @@ export async function runPiDirectorLoop(opts: {
             ],
             compaction: compactionRuntime,
           })
-        : compactionRuntime.transformContext,
+        : (messages, signal) => compactionRuntime.transformContext(messages, signal),
     convertToLlm,
     afterToolCall: (context) => {
       directorToolCalls += 1;
@@ -292,6 +298,7 @@ export async function runPiDirectorLoop(opts: {
         .slice(0, 800);
       directorToolTrace.push({
         sequence: directorToolCalls,
+        toolCallId: context.toolCall.id,
         toolName: context.toolCall.name,
         args: context.args,
         isError,

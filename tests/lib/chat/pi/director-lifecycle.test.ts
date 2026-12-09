@@ -11,6 +11,11 @@ vi.mock('@/lib/web-search', async (original) => ({
 }));
 import { runChildFailureEval } from '@/eval/orchestration/child-failure';
 import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
+import {
+  getAgentStepKey,
+  type AgentStepKey,
+  type ToolEventObserver,
+} from '@/lib/agent/runtime/tool-observer';
 import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import {
   buildChildActionTools,
@@ -90,6 +95,7 @@ async function run(
   events: StatelessEvent[],
   controller = new AbortController(),
   mode: 'native' | 'legacy' = 'legacy',
+  onToolEvent?: ToolEventObserver,
 ) {
   const b = body();
   await runPiDirectorLoop({
@@ -104,6 +110,7 @@ async function run(
     signal: controller.signal,
     enableWhiteboardTools: true,
     childRuntimeMode: mode,
+    onToolEvent,
     nativeWebSearchConfig: {
       providerId: 'tavily',
       apiKey: 'offline',
@@ -645,25 +652,45 @@ describe('Pi Director completion and request cancellation', () => {
     const controller = new AbortController();
     const started = deferred();
     let searchSignal: AbortSignal | undefined;
-    mocks.streamLLM.mockImplementation((_p, source) =>
-      result([
+    const steps = new Map<string, AgentStepKey | undefined>();
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      steps.set(source, getAgentStepKey());
+      return result([
         source === 'pi-chat-director' ? invoke('d1') : call('web_search', 's1', { query: 'test' }),
         finish('tool-calls'),
-      ]),
-    );
+      ]);
+    });
     mocks.searchWeb.mockImplementation((p) => {
       searchSignal = p.signal;
       started.resolve();
       return new Promise(() => {});
     });
     const events: StatelessEvent[] = [];
-    const running = run(events, controller, 'native');
+    const observe = vi.fn<ToolEventObserver>();
+    const running = run(events, controller, 'native', observe);
     await started.promise;
     controller.abort();
     await running;
     expect(searchSignal?.aborted).toBe(true);
     expect(mocks.streamLLM).toHaveBeenCalledTimes(2);
     expect(events.some((e) => e.type === 'done')).toBe(false);
+    const directorStep = steps.get('pi-chat-director');
+    const childStep = steps.get('pi-chat-native-child');
+    expect(directorStep).toMatchObject({ runId: expect.any(String), stepSeq: 1 });
+    expect(childStep).toMatchObject({ runId: expect.any(String), stepSeq: 1 });
+    expect(directorStep?.runId).not.toBe(childStep?.runId);
+    expect(observe.mock.calls.map(([event]) => event)).toMatchObject([
+      { type: 'tool_start', actor: 'director', toolName: 'call_agent', stepKey: directorStep },
+      {
+        type: 'tool_start',
+        actor: 'child',
+        agentId: teacher.id,
+        messageId: expect.any(String),
+        toolCallId: 's1',
+        toolName: 'web_search',
+        stepKey: childStep,
+      },
+    ]);
   });
   it('finalizes a timed-out Legacy child without counting a completed agent turn', async () => {
     vi.stubEnv('OPENMAIC_AGENT_TOOL_TIMEOUT_MS', '25');

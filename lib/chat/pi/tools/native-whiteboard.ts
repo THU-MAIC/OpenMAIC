@@ -544,6 +544,8 @@ async function settleWhiteboardMutation(
   ) => MutationAffected | null,
   signal?: AbortSignal,
 ): Promise<AgentToolResult<unknown>> {
+  const failedMutation = (code: string, text: string, details?: Record<string, unknown>) =>
+    failedResult(code, text, { ...details, operationId: payload.operationId });
   const committedResult = async (
     committedSeq: number,
     state: FoldedWhiteboardRuntimeState,
@@ -552,7 +554,7 @@ async function settleWhiteboardMutation(
     if (signal?.aborted) throw abortReason(signal);
     const affected = affectedFromCommittedState(state, replayed);
     if (affected === null || state.lastSeq === null) {
-      return failedResult(
+      return failedMutation(
         'WHITEBOARD_RUNTIME_POST_COMMIT_VERIFICATION_FAILED',
         'Whiteboard commit verification failed; the commit outcome may be uncertain. Read before any further mutation.',
       );
@@ -572,7 +574,11 @@ async function settleWhiteboardMutation(
       replayed,
       affected,
     };
-    return textResult(JSON.stringify(result), { ...result, dispatchedAction: true });
+    return textResult(JSON.stringify(result), {
+      ...result,
+      operationId: payload.operationId,
+      dispatchedAction: true,
+    });
   };
 
   try {
@@ -585,44 +591,44 @@ async function settleWhiteboardMutation(
   } catch (error) {
     if (isAbort(error, signal)) throw abortReason(signal);
     if (error instanceof RuntimeAppendConflictError) {
-      return failedResult(
+      return failedMutation(
         'STALE_STATE',
         'Whiteboard state changed. Call wb_read, then copy nextMutation.expectedLastSeq exactly; any JSON number, including 0, must remain a number and must not become null.',
         { actualLastSeq: error.actualLastSeq },
       );
     }
     if (error instanceof WhiteboardRuntimeSessionAmbiguousError) {
-      return failedResult(
+      return failedMutation(
         'WHITEBOARD_RUNTIME_SESSION_AMBIGUOUS',
         'Whiteboard session state is ambiguous; no new mutation was accepted.',
       );
     }
     if (error instanceof WhiteboardRuntimeSessionInvariantError) {
-      return failedResult(
+      return failedMutation(
         'WHITEBOARD_RUNTIME_SESSION_INVARIANT',
         'Whiteboard session state violates the runtime invariant.',
       );
     }
     if (error instanceof WhiteboardRuntimeElementNotFoundError) {
-      return failedResult('WHITEBOARD_ELEMENT_NOT_FOUND', error.message, {
+      return failedMutation('WHITEBOARD_ELEMENT_NOT_FOUND', error.message, {
         elementId: error.elementId,
       });
     }
     if (error instanceof WhiteboardRuntimeElementTypeMismatchError) {
-      return failedResult('WHITEBOARD_ELEMENT_TYPE_MISMATCH', error.message, {
+      return failedMutation('WHITEBOARD_ELEMENT_TYPE_MISMATCH', error.message, {
         elementId: error.elementId,
         expectedType: error.expectedType,
         actualType: error.actualType,
       });
     }
     if (error instanceof WhiteboardRuntimeCodeLineNotFoundError) {
-      return failedResult('WHITEBOARD_CODE_LINE_NOT_FOUND', error.message, {
+      return failedMutation('WHITEBOARD_CODE_LINE_NOT_FOUND', error.message, {
         elementId: error.elementId,
         lineId: error.lineId,
       });
     }
     if (error instanceof WhiteboardRuntimeCodeLineIdConflictError) {
-      return failedResult('WHITEBOARD_CODE_LINE_ID_CONFLICT', error.message, {
+      return failedMutation('WHITEBOARD_CODE_LINE_ID_CONFLICT', error.message, {
         elementId: error.elementId,
         lineId: error.lineId,
       });
@@ -635,7 +641,7 @@ async function settleWhiteboardMutation(
         nextMutation: { expectedLastSeq: lastSeq },
         affected: { cleared: false },
       };
-      return textResult(JSON.stringify(result), result);
+      return textResult(JSON.stringify(result), { ...result, operationId: payload.operationId });
     }
     try {
       const reconciled = await opts.service.reconcileOperation(opts.stageId, payload);
@@ -646,7 +652,7 @@ async function settleWhiteboardMutation(
     } catch (reconciliationError) {
       if (isAbort(reconciliationError, signal)) throw abortReason(signal);
     }
-    return failedResult(
+    return failedMutation(
       'WHITEBOARD_MUTATION_UNCERTAIN',
       'Whiteboard mutation outcome could not be confirmed. Call wb_read before any further mutation.',
     );

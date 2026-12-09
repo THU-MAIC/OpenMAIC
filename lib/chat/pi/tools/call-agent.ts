@@ -12,6 +12,7 @@ import { Type, type Static } from 'typebox';
 import type { LanguageModel } from 'ai';
 import { nanoid } from 'nanoid';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
+import type { ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
 import { runNativeChild } from '@/lib/agent/runtime/run-native-child';
 import { AgentToolTimeoutError } from '@/lib/agent/runtime/tool-timeout';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
@@ -565,6 +566,7 @@ export function buildCallAgentTool(opts: {
   languageModel: LanguageModel;
   supportsToolImages?: boolean;
   whiteboardPreview?: WhiteboardPreview;
+  onToolEvent?: ToolEventObserver;
   streamFnFactory?: PiStreamFnFactory;
   onAgentDone: (summary: AgentTurnSummary, outcome?: AgentTurnOutcome) => void;
   onActionDone: (record?: WhiteboardActionRecord) => void;
@@ -793,6 +795,12 @@ export function buildCallAgentTool(opts: {
           const availableToolNames = nativeTools.map((tool) => tool.name);
           const sanitizeNativeDelta = createVisibleSpeechDeltaSanitizer();
           const nativeResult = await runNativeChild({
+            toolObserver: opts.onToolEvent
+              ? {
+                  identity: { actor: 'child', agentId: agent.id, messageId },
+                  onEvent: opts.onToolEvent,
+                }
+              : undefined,
             streamFn: (opts.streamFnFactory ?? createCallLlmStreamFn)(
               {
                 languageModel: opts.languageModel,
