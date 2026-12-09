@@ -158,7 +158,8 @@ export async function applyWhiteboardRuntimeOperation(
     editedLines.splice(firstIndex, 0, ...edit.lines);
   }
   const editedElement = { ...element, lines: editedLines };
-  const normalizedElement = normalizeAndValidateWhiteboardElement(editedElement);
+  // The edited element may have been stored before the schema carried value rules.
+  const normalizedElement = normalizeAndValidateWhiteboardElement(editedElement, 'stored');
   if (canonicalJson(normalizedElement) !== canonicalJson(editedElement)) {
     throw new Error('WHITEBOARD_RUNTIME_CODE_ELEMENT_NOT_CANONICAL');
   }
@@ -220,7 +221,9 @@ async function foldRecords(
       throw new Error('WHITEBOARD_RUNTIME_RECORD_SESSION_MISMATCH');
     }
     if (record.seq !== index) throw new Error('WHITEBOARD_RUNTIME_RECORD_SEQUENCE_INVALID');
-    assertWhiteboardRuntimePayload(record.payload);
+    // Stored records were checked against the schema of their time: replay
+    // checks structure and types, not the value rules added since.
+    assertWhiteboardRuntimePayload(record.payload, 'stored');
     const payload = immutableClone(record.payload as WhiteboardRuntimePayloadV1);
     if (record.id !== payload.operationId) {
       throw new Error('WHITEBOARD_RUNTIME_RECORD_OPERATION_ID_MISMATCH');

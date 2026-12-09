@@ -1189,7 +1189,18 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
 .pbl-avatar-composer[data-expanded='false'] textarea {
   opacity: 0;
 }
-.pbl-avatar-composer[data-expanded='false'] .pbl-avatar-compose-buttons,
+.pbl-avatar-composer[data-resting-action] {
+  width: max-content;
+}
+.pbl-avatar-composer[data-resting-action] textarea {
+  flex: 0 1 var(--pbl-face-size);
+  width: var(--pbl-face-size);
+}
+.pbl-avatar-composer[data-resting-action] .pbl-avatar-compose-hint {
+  inset-inline-end: auto;
+  width: var(--pbl-face-size);
+}
+.pbl-avatar-composer[data-expanded='false']:not([data-resting-action]) .pbl-avatar-compose-buttons,
 .pbl-avatar-composer[data-expanded='true'] .pbl-avatar-compose-hint {
   display: none;
 }

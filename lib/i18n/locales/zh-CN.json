@@ -3177,6 +3177,8 @@
       "planner": "规划",
       "coder": "编码"
     },
+    "pauseReply": "暂停回答",
+    "resumeReply": "继续回答",
     "retryResponse": "重试本轮回复",
     "run": {
       "recoveryTitle": "这轮回复暂未完成",

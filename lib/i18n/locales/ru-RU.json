@@ -3177,6 +3177,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Приостановить ответ",
+    "resumeReply": "Продолжить ответ",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",

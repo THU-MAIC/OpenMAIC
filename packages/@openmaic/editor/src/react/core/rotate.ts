@@ -1,3 +1,4 @@
+import { normalizeRotation } from '@openmaic/dsl';
 import type { PPTElement } from '@openmaic/dsl';
 
 /**
@@ -53,8 +54,8 @@ export interface RotateInput {
  * The new rotation for a box whose rotate handle is dragged to `pointerCanvas`:
  * the CSS-clockwise angle of center->pointer measured from straight up, snapped
  * to the nearest multiple of 45deg when within {@link ROTATE_SNAP_RANGE}. The
- * result is SIGNED in `(-180, 180]` (never normalized to `[0, 360)`), matching
- * how the app stores `rotate`.
+ * result is SIGNED in `(-180, 180]` (never normalized to `[0, 360)`) via the DSL's
+ * `normalizeRotation`, so a snap to -180 is stored as 180.
  */
 export function computeRotate(input: RotateInput): number {
   const { element, pointerCanvas } = input;
@@ -80,5 +81,6 @@ export function computeRotate(input: RotateInput): number {
   else if (angle > 0 && Math.abs(angle - 180) <= ROTATE_SNAP_RANGE) angle = 180;
   else if (angle < 0 && Math.abs(angle + 180) <= ROTATE_SNAP_RANGE) angle = -180;
 
-  return angle;
+  // Store the canonical form shared with automated editors: -180 becomes 180.
+  return normalizeRotation(angle);
 }
