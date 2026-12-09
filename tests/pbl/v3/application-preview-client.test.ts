@@ -374,6 +374,53 @@ it.each(['recovered', 'unavailable'])(
   },
 );
 
+it.each([true, false])(
+  'reuses the replacement receipt after a temporary process preview failure (recovers: %s)',
+  async (recovers) => {
+    vi.useFakeTimers();
+    const temporary = new SandboxRequestError('Temporary failure', 503);
+    mocks.request
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce({ ...healthyStatus, sourceChanged: true })
+      .mockRejectedValueOnce(temporary)
+      .mockRejectedValueOnce(temporary);
+    if (recovers) mocks.request.mockResolvedValueOnce({ ...running, runId: 'replacement' });
+    else mocks.request.mockRejectedValueOnce(temporary);
+    const f = await fixture();
+    const render = (sourceSequence: string) =>
+      f.root.render(createElement(Harness, { runtime: { sourceSequence, launchPaused: false } }));
+    try {
+      await act(async () => render('1'));
+      await f.click();
+      const old = f.host.querySelector('iframe')!;
+      await act(async () => render('2'));
+      await act(async () => vi.advanceTimersByTimeAsync(2_249));
+      expect(f.host.querySelector('[role="alert"]')).toBeNull();
+      expect(f.host.querySelector('iframe')).toBe(old);
+      expect(old.hasAttribute('inert')).toBe(true);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      const launches = mocks.request.mock.calls.slice(2);
+      expect(launches).toHaveLength(3);
+      for (const [, request, , headers] of launches) {
+        expect(request.action).toBe('open');
+        expect(request).toBe(launches[0][1]);
+        expect(headers).toEqual({ [APPLICATION_SOURCE_HEADER]: '2' });
+      }
+      if (recovers) {
+        const candidate = f.host.querySelectorAll('iframe')[1];
+        await act(async () => candidate.dispatchEvent(new Event('load')));
+        expect(f.host.querySelector('iframe')).toBe(candidate);
+        expect(candidate.hasAttribute('inert')).toBe(false);
+      } else {
+        expect(f.host.querySelector('[role="alert"]')?.textContent).toBe('Temporary failure');
+        expect(old.hasAttribute('inert')).toBe(true);
+      }
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
 it('keeps a running standalone preview usable during a revision status check that hits the study lock', async () => {
   vi.useFakeTimers();
   const current: LearningView = {
@@ -1497,6 +1544,27 @@ it.each(['ready', 'error', 'timeout'])(
             (b) => b.textContent === 'pblV3.application.reopen',
           )?.disabled,
         ).toBe(false);
+
+        // The shared assessment stops the candidate before its replacement grant arrives.
+        let replace!: (result: ApplicationObservation) => void;
+        mocks.request
+          .mockResolvedValueOnce({ state: 'stopped', observedAt: '' })
+          .mockImplementationOnce(() => new Promise((resolve) => (replace = resolve)));
+        const current = { ...view, revision: 2 };
+        await act(async () =>
+          f.root.render(createElement(Harness, { current, blockedBy: 'assessment' })),
+        );
+        await act(async () => f.root.render(createElement(Harness, { current })));
+        await post(next.contentWindow, 'https://isolated.example', 'openmaic-preview-error');
+        expect(f.host.querySelector('[role="alert"]')).toBeNull();
+        expect(f.host.querySelector('iframe')).toBe(old);
+        expect(old.hasAttribute('inert')).toBe(true);
+        await act(async () => replace({ ...gateway('replacement'), runId: 'replacement' }));
+        const replacement = f.host.querySelectorAll('iframe')[1];
+        await post(replacement.contentWindow, 'https://isolated.example', 'openmaic-preview-error');
+        expect(f.host.querySelector('[role="alert"]')?.textContent).toBe(
+          'pblV3.application.unavailable',
+        );
       }
     } finally {
       await f.cleanup();

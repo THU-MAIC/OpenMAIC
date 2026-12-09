@@ -51,7 +51,7 @@ async function waitForApplication(
         );
       } catch (error) {
         if (
-          (input.action === 'status' || (observeAfterLaunch && input.action === 'open')) &&
+          (input.action === 'status' || (retryStudyContention && input.action === 'open')) &&
           error instanceof SandboxRequestError &&
           [502, 503, 504].includes(error.status) &&
           temporaryRetries < 2
@@ -1037,6 +1037,11 @@ export function useApplicationPreview(
     pending,
     observation: currentBinding && !unavailable ? observation : null,
     document: currentBinding && !unavailable ? document : undefined,
+    // A process page stays mounted while its replacement is being obtained.
+    // A failure from that retained iframe belongs to the launch that issued it.
+    documentFailureApplies:
+      standaloneFrontend ||
+      (!awaitingConfirmation && !stoppedRunId && documentLaunch.current === embeddedLaunch.current),
     standaloneFrontend,
     frontendPending: needsFrontend,
     reloadFrontend: () => {

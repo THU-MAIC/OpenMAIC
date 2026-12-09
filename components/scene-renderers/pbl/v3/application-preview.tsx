@@ -113,7 +113,9 @@ function ApplicationPreviewContent({
     null,
   );
   const readinessError =
-    readinessFailure?.url === url && readinessFailure?.version === preview.frameVersion;
+    preview.documentFailureApplies &&
+    readinessFailure?.url === url &&
+    readinessFailure?.version === preview.frameVersion;
   const documentError = preview.error || (readinessError ? t('pblV3.application.unavailable') : '');
   const error = documentError || preview.applicationError;
   const recoverDocument = standalone && !!documentError;
