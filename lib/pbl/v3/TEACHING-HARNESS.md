@@ -150,19 +150,12 @@ file, build and application tools also need the study to have an environment.
 result is pending. Every tool call rechecks that the study is still on the step the run
 was started for and that the run still holds its lease.
 
-One learner reply can span several model requests. For board teaching the role
-introduces one idea, draws the elements that belong together, then uses the tool
-results to explain that drawing before starting the next idea. Four-stage drawing
-tools accept an `illustrationQuote` from the introduction. Strokes sharing that phrase can be
-drawn together. After the first illustration, the next picture
-needs a new quote that the host can locate in the intervening learner-facing
-text. A standalone first drawing can omit the quote or share its short caption
-across strokes. The host checks the current learner turn,
-including earlier model requests and successful writes in the same batch. A
-premature drawing gets a recoverable tool error before any board write. The request tail
-contains the latest saved board for subsequent work. The browser presents board
-changes when its reading cursor reaches each action. Speech is queued independently. A successful
-tool result alone says nothing about which words or board version a learner has reached.
+One learner reply can span several model requests. The tutor introduces an idea, draws its
+related elements together, and explains the picture before introducing the next idea.
+Corrections to the same picture can be silent. The host validates each write and its receipt
+identity. The request tail contains the saved board for subsequent work.
+
+The browser presents each saved change at its receipt in the reply. Speech runs independently.
 
 ### Why there is no progression tool
 

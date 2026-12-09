@@ -9,7 +9,6 @@ import { teachingRunnerConfig, withTeachingRequest } from '@/lib/server/pbl-v3/r
 import { baseSkill } from '@/lib/server/pbl-v3/base-skills';
 import { pblWhiteboardLayout } from '@/lib/server/pbl-v3/whiteboard-config';
 import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
-import type { ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
 import { SandboxStore } from '@/lib/server/sandbox/store';
 import type { Study, RoleBinding } from '@/lib/server/pbl-v3/store';
 import { fourStageProject } from '@/lib/pbl/v3/domain/project/project-schema';
@@ -305,102 +304,70 @@ it('draws on the combined opening and carries the board into planning without re
   );
 });
 
-it('requires fresh learner-facing words for a different illustration and keeps related strokes together', async () => {
+it('accepts related strokes and silent corrections without quoting prose; failed IDs keep their original receipt', async () => {
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
   row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
   const config = await teachingRunnerConfig(request);
-  const drawSchema = config.tools.find((tool) => tool.name === 'wb_draw_text')?.parameters;
-  expect(drawSchema).toHaveProperty('properties.illustrationQuote.type', 'string');
-  const draw = (id: string, label: string, illustrationQuote?: string) => ({
+  const draw = (id: string, content: string, y = 32) => ({
     type: 'toolCall' as const,
     id,
     name: 'wb_draw_text',
-    arguments: { x: 30, y: 45, content: label, ...(illustrationQuote && { illustrationQuote }) },
+    arguments: { x: 32, y, content },
   });
-  const input = draw('input', '12', 'input length');
+  const first = draw('label', 'Input');
   const script: AssistantMessage['content'][] = [
-    [input, draw('unit', 'cm', 'input length'), draw('early', '24', 'red output')],
+    [{ type: 'text', text: 'Read the input.' }, first, draw('unit', 'cm', 100)],
+    [draw('bad', 'Bad', 160), draw('bad', 'Corrected', 165), draw('fixed', 'Corrected', 165)],
     [
-      { type: 'text', text: 'One more thing.' },
-      draw('missing-quote', '24'),
-      draw('unrelated', '24', 'red output'),
+      { type: 'text', text: 'Now compare the output.' },
+      draw('bad', 'Again'),
+      draw('output', 'Output', 240),
+      first,
     ],
-    [{ type: 'thinking', thinking: 'red output' }, draw('unspoken', '24', 'red output')],
-    [
-      { type: 'text', text: 'Look at **red**   `output`.' },
-      draw('early', '24', 'red output'),
-      draw('corrected', '24', 'red output'),
-    ],
-    [draw('label', 'cm', '**red** `output`'), draw('old-name', '36', 'input length')],
-    [input, draw('after-replay', '48', 'input length')], // A replay cannot reopen an earlier illustration.
-    [{ type: 'text', text: 'The output is twice the input.' }],
-    [draw('fresh-question', 'New first drawing')],
-    [{ type: 'text', text: 'Here is the new example.' }],
+    [{ type: 'text', text: 'Compare the two values.' }],
   ];
-  const observe = vi.fn<ToolEventObserver>();
+  // The SDK rejects malformed arguments before execution.
+  const invalid = script[1]![0]!;
+  if (invalid.type === 'toolCall') invalid.arguments.content = { invalid: true };
   const agent = buildAgent({
     systemPrompt: config.systemPrompt,
     tools: config.tools,
     allowedToolNames: new Set(config.tools.map((tool) => tool.name)),
-    toolObserver: { identity: { actor: 'director' }, onEvent: observe },
-    beforeToolCall: config.boardOrder!.beforeToolCall,
+    beforeToolCall: config.drawingReceipts!.beforeToolCall,
     afterToolCall: (ctx) => {
-      config.boardOrder!.afterToolCall(ctx);
+      config.drawingReceipts!.afterToolCall(ctx);
       return undefined;
     },
     streamFn: () => {
-      const frame = script.shift();
-      if (!frame) throw new Error('Unexpected model request.');
-      const message = assistant(frame);
+      const frame = script.shift()!;
+      const toolUse = frame.some((part) => part.type === 'toolCall');
       const events = createAssistantMessageEventStream();
       queueMicrotask(() =>
         events.push({
           type: 'done',
-          reason: frame.some((p) => p.type === 'toolCall') ? 'toolUse' : 'stop',
-          message,
+          reason: toolUse ? 'toolUse' : 'stop',
+          message: assistant(frame),
         }),
       );
       return events;
     },
   });
-  const receipts: { id: string; error: boolean; sequence?: number }[] = [];
+  const receipts: unknown[] = [];
   agent.subscribe((event) => {
     if (event.type === 'tool_execution_end')
-      receipts.push({
-        id: event.toolCallId,
-        error: event.isError,
-        sequence: event.result.details?.committedSeq,
-      });
+      receipts.push([event.toolCallId, event.isError, event.result.details?.committedSeq]);
   });
-  await agent.prompt('Compare the input with the output.');
-  const events = observe.mock.calls.map(([event]) => event);
-  expect(events.filter((event) => event.toolCallId === 'unspoken')).toMatchObject([
-    { type: 'tool_start' },
-    { type: 'tool_blocked', reason: expect.stringContaining('Introduce the new idea') },
-  ]);
-  expect(events.filter((event) => event.toolCallId === 'corrected')).toMatchObject([
-    { type: 'tool_start' },
-    { type: 'tool_end', outcome: 'ok' },
-  ]);
-  expect(receipts.map((r) => [r.id, r.error, r.sequence])).toEqual([
-    ['input', false, 0],
+  await agent.prompt('Show the input and output.');
+  expect(receipts).toEqual([
+    ['label', false, 0],
     ['unit', false, 1],
-    ['early', true, undefined],
-    ['missing-quote', true, undefined],
-    ['unrelated', true, undefined],
-    ['unspoken', true, undefined],
-    ['early', true, undefined],
-    ['corrected', false, 2],
-    ['label', false, 3],
-    ['old-name', true, undefined],
-    ['input', false, 0],
-    ['after-replay', true, undefined],
+    ['bad', true, undefined],
+    ['bad', true, undefined],
+    ['fixed', false, 2],
+    ['bad', true, undefined],
+    ['output', false, 3],
+    ['label', false, 0],
   ]);
-  await agent.prompt('Show a new example.');
-  expect(receipts.at(-1)).toEqual({ id: 'fresh-question', error: false, sequence: 4 });
-  expect((await learningView(principal, row.id)).explainBoard?.whiteboard?.elements).toHaveLength(
-    5,
-  );
 });
 
 describe('pointing at the application in a four-stage discussion', () => {

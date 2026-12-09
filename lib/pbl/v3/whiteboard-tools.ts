@@ -31,20 +31,6 @@ function serial<T>(key: string, work: () => Promise<T>): Promise<T> {
   return pending;
 }
 
-function withIllustrationQuote<T>(schema: T, groupStrokes: boolean): T {
-  if (!groupStrokes) return schema;
-  const copy = structuredClone(schema);
-  const root = copy as { properties: Record<string, unknown> };
-  root.properties.illustrationQuote = Type.String({
-    minLength: 1,
-    maxLength: 120,
-    pattern: '\\S',
-    description:
-      'Quote a short phrase from the learner-facing text that introduces this illustration. Reuse it for each stroke or correction to the same picture. For a standalone first drawing you may use its short caption or omit the quote. Every later drawing needs its illustrationQuote.',
-  });
-  return copy;
-}
-
 function whiteboardElementBounds(e: PPTElement) {
   let x = e.left,
     y = e.top;
@@ -140,7 +126,6 @@ export function whiteboardLayoutWarnings(
 
 export function createPBLWhiteboardTools(opts: {
   service: WhiteboardRuntimeService;
-  groupIllustrations?: boolean;
   readGuide: () => string;
   stageId: string;
   learnerKey: string;
@@ -201,10 +186,7 @@ export function createPBLWhiteboardTools(opts: {
               },
               { additionalProperties: false },
             )
-          : withIllustrationQuote(
-              native.parameters,
-              !!opts.groupIllustrations && native.name.startsWith('wb_draw_'),
-            ),
+          : native.parameters,
       description:
         native.name === 'wb_read'
           ? 'Read the saved board and optionally its teaching and layout guide. The request tail already includes the board state.'
@@ -233,12 +215,7 @@ export function createPBLWhiteboardTools(opts: {
             }
             try {
               executionLastSeq = before.lastSeq;
-              const args = { ...(raw as object) };
-              if (opts.groupIllustrations && native.name.startsWith('wb_draw_'))
-                Reflect.deleteProperty(args, 'illustrationQuote');
-              const prepared = native.prepareArguments
-                ? await native.prepareArguments(args)
-                : args;
+              const prepared = native.prepareArguments ? await native.prepareArguments(raw) : raw;
               const result = (await native.execute(callId, prepared, signal)) as Awaited<
                 ReturnType<typeof native.execute>
               > & { isError?: boolean };
