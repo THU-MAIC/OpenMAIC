@@ -824,6 +824,7 @@ async function executeClaimedRun(
           owner,
           {
             requirements: runRequirements(input, research?.webSearch === true),
+            ...(input.locale ? { locale: input.locale } : {}),
             ...(pdfText ? { pdfText } : {}),
             ...materialImages(),
             ...(research?.context ? { researchContext: research.context } : {}),

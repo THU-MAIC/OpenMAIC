@@ -13,6 +13,16 @@ describe('matchLocale', () => {
     expect(matchLocale('pt-PT')).toBe('pt-BR');
   });
 
+  it('resolves Cantonese and script-only Chinese tags to the matching region', () => {
+    expect(matchLocale('zh-HK')).toBe('zh-HK');
+    expect(matchLocale('yue')).toBe('zh-HK');
+    expect(matchLocale('yue-Hant-HK')).toBe('zh-HK');
+    expect(matchLocale('zh-Hant')).toBe('zh-TW');
+    expect(matchLocale('zh-Hant-HK')).toBe('zh-TW');
+    // A bare language stays on the first locale of its prefix.
+    expect(matchLocale('zh')).toBe('zh-CN');
+  });
+
   it('matches nothing for unsupported or empty tags', () => {
     expect(matchLocale('xx-YY')).toBeUndefined();
     expect(matchLocale('e')).toBeUndefined();

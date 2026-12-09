@@ -4,6 +4,7 @@
  * caller-facing.
  */
 import { capBodyStream } from '@/lib/server/capped-stream';
+import { supportedLocaleOf } from '@/lib/i18n/types';
 import { normalizeSceneOutlines } from '@/lib/server/generation/outline-schema';
 import { MAX_CLASSROOM_MATERIALS } from '@/lib/server/classroom-materials';
 import { isMaterialId } from '@/lib/server/materials/material-id';
@@ -171,6 +172,14 @@ export function parseRunInput(raw: unknown): Parsed<GenerationRunInput> {
   const releaseMaterials = optionalBoolean(body.releaseMaterials, 'releaseMaterials');
   if (!releaseMaterials.ok) return releaseMaterials;
 
+  let locale: GenerationRunInput['locale'];
+  if (body.locale !== undefined) {
+    locale = supportedLocaleOf(body.locale);
+    if (!locale) {
+      return { ok: false, message: 'locale must be a supported locale code (for example "zh-HK")' };
+    }
+  }
+
   const outlineReview = body.outlineReview ?? 'wait';
   if (outlineReview !== 'wait' && outlineReview !== 'countdown' && outlineReview !== 'auto') {
     return { ok: false, message: 'outlineReview must be "wait", "countdown" or "auto"' };
@@ -210,6 +219,7 @@ export function parseRunInput(raw: unknown): Parsed<GenerationRunInput> {
       taskEngine: taskEngine.value,
       agents,
       ...(learnerProfile ? { learnerProfile } : {}),
+      ...(locale ? { locale } : {}),
       outlineReview,
       ...(voice ? { voice } : {}),
       ...(releaseMaterials.value && materialIds.length > 0 ? { releaseMaterials: true } : {}),

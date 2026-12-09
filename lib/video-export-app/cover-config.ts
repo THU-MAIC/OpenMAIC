@@ -10,6 +10,7 @@ import ptBR from '@/lib/i18n/locales/pt-BR.json';
 import ruRU from '@/lib/i18n/locales/ru-RU.json';
 import viVN from '@/lib/i18n/locales/vi-VN.json';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
+import zhHK from '@/lib/i18n/locales/zh-HK.json';
 import zhTW from '@/lib/i18n/locales/zh-TW.json';
 import type { VideoExportLabels, VideoExportCta } from '@/lib/video-export';
 
@@ -48,6 +49,7 @@ const LOCALE_RESOURCES: Record<Locale, Record<string, unknown>> = {
   'en-US': enUS,
   'zh-CN': zhCN,
   'zh-TW': zhTW,
+  'zh-HK': zhHK,
   'ja-JP': jaJP,
   'ko-KR': koKR,
   'es-MX': esMX,

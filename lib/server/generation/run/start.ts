@@ -7,6 +7,7 @@ import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runti
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { MODEL_SLOTS, type SlotId } from '@/lib/config/model-slots';
 import type { ApiErrorCode } from '@/lib/server/api-response';
+import { LOCALE_COOKIE, resolveRequestLocale } from '@/lib/i18n/resolve-locale';
 import { resolveAgentsForOwner, UnknownAgentsError } from '@/lib/server/agents/registry';
 import {
   ClassroomMaterialsRejectedError,
@@ -30,6 +31,7 @@ import {
   type StoredRun,
 } from './store';
 import type { GenerationRunInput } from './types';
+import type { Locale } from '@/lib/i18n/types';
 
 export const GENERATION_MODEL_SLOTS: readonly SlotId[] = [
   ...MODEL_SLOTS.filter((slot) => slot.id.startsWith('course.')).map((slot) => slot.id as SlotId),
@@ -82,6 +84,26 @@ export interface StartRequest {
 }
 
 /**
+ * The interface language the start request expressed: the learner's own choice
+ * (the `locale` cookie) before the browser's `Accept-Language`, else the
+ * deployment default. The outline prompt cannot see either, and for a Hong Kong
+ * learner that is what decides between Hong Kong Chinese with Cantonese
+ * narration and a Mandarin-flavoured course.
+ */
+function requestLocale(request: Request | undefined): Locale {
+  const cookie = request?.headers
+    .get('cookie')
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
+    ?.slice(LOCALE_COOKIE.length + 1);
+  return resolveRequestLocale({
+    cookie: cookie ?? null,
+    acceptLanguage: request?.headers.get('accept-language') ?? null,
+  });
+}
+
+/**
  * Create a run of `ownerId` (the request's own owner) and wake the runner.
  * The materials and preset agents are checked up front so a run never fails
  * late for these reasons (the material-analysis step checks the materials
@@ -103,7 +125,11 @@ export async function startGenerationRun(
   if (agentIds.length > 0) await resolveAgentsForOwner(ownerId, agentIds);
 
   const config = generationRunConfig();
-  const run = await createGenerationRun(ownerId, input, {
+  // An explicit body value wins: headless callers state the language themselves.
+  const runInput: GenerationRunInput = input.locale
+    ? input
+    : { ...input, locale: requestLocale(start?.request) };
+  const run = await createGenerationRun(ownerId, runInput, {
     maxActiveRunsPerOwner: config.maxActiveRunsPerOwner,
     maxWaitingRunsPerOwner: config.maxWaitingRunsPerOwner,
     // Asked only when a host registered it: a start is unchanged without.
@@ -114,7 +140,7 @@ export async function startGenerationRun(
               runId,
               principal: start.principal,
               ownerId,
-              input,
+              input: runInput,
               request: start.request,
               origin: start.origin,
               tx,

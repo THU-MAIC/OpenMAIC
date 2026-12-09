@@ -10,6 +10,7 @@ const DOCS_LOCALE_PREFIX: Readonly<Record<string, string>> = {
   'en-US': '',
   'zh-CN': '/zh-cn',
   'zh-TW': '/zh-tw',
+  'zh-HK': '/zh-tw',
   'ja-JP': '/ja',
   'ru-RU': '/ru',
   'ar-SA': '/ar',

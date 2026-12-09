@@ -62,7 +62,52 @@ export function resolveBrowserVoice(
     const viVoice = voices.find((voice) => voice.lang?.toLowerCase().startsWith('vi'));
     if (viVoice) return { voice: viVoice, lang: viVoice.lang };
   }
+  // A Hong Kong interface means Cantonese: bind an installed Cantonese voice,
+  // since `zh-HK` alone lets some browsers speak the text with a Mandarin one.
+  if (lang.toLowerCase() === 'zh-hk') {
+    const cantonese =
+      voices.find((voice) => voice.lang?.toLowerCase() === 'zh-hk') ??
+      voices.find((voice) => /^yue(-|$)/i.test(voice.lang ?? ''));
+    if (cantonese) return { voice: cantonese, lang: cantonese.lang };
+  }
   return { voice: null, lang };
+}
+
+/** The primary subtag of a language tag; Cantonese (`yue`) counts as Chinese. */
+function primarySubtag(lang: string): string {
+  const primary = lang.trim().toLowerCase().split('-')[0] ?? '';
+  return primary === 'yue' ? 'zh' : primary;
+}
+
+/**
+ * Languages to try after `lang` fails to synthesize, most similar first.
+ *
+ * Only languages the browser actually has a voice for are offered, and only
+ * within the same language family: an English voice reading Chinese (or the
+ * reverse) is not a fallback, it is gibberish. `yue` counts as Chinese, so a
+ * Cantonese request may fall back to an installed Mandarin voice and back.
+ * `lang` itself is never offered, so callers can walk the list in order.
+ */
+export function fallbackSpeechLangs(
+  lang: string,
+  voices: readonly SpeechSynthesisVoice[],
+): string[] {
+  const failed = lang.trim().toLowerCase();
+  if (!failed) return [];
+  const family = primarySubtag(failed);
+  const failedPrimary = failed.split('-')[0];
+  const sameSubtag: string[] = [];
+  const sameFamily: string[] = [];
+  const seen = new Set<string>([failed]);
+  for (const voice of voices) {
+    const tag = voice.lang?.trim();
+    if (!tag) continue;
+    const lower = tag.toLowerCase();
+    if (seen.has(lower) || primarySubtag(lower) !== family) continue;
+    seen.add(lower);
+    (lower.split('-')[0] === failedPrimary ? sameSubtag : sameFamily).push(tag);
+  }
+  return [...sameSubtag, ...sameFamily];
 }
 
 const CJK_TERMINATORS = new Set(['\u3002', '\uFF01', '\uFF1F']); // fullwidth period, ! and ?

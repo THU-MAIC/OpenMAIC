@@ -11,6 +11,7 @@
 import type { AgentInfo } from '@openmaic/generation';
 
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
+import type { Locale } from '@/lib/i18n/types';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { GeneratedAgentConfig } from '@/lib/types/stage';
 
@@ -84,6 +85,13 @@ export interface GenerationRunInput {
   taskEngine: boolean;
   agents: GenerationRunAgents;
   learnerProfile?: { nickname?: string; bio?: string };
+  /**
+   * The learner's interface language, when the caller knows it. The outline
+   * prompt reads it as a language signal it cannot otherwise see: a Hong Kong
+   * interface teaches in Hong Kong Chinese with Cantonese narration.
+   * `POST /api/generation-runs` fills it from the request when the body omits it.
+   */
+  locale?: Locale;
   /**
    * How the outline is confirmed:
    * - `wait` holds the run for a `confirm-outline` command;

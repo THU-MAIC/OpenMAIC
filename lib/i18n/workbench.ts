@@ -9,9 +9,10 @@
  * synchronously.
  *
  * Two locales are written here — `workbenchEn` is the shape every other locale
- * is checked against, `workbenchZh` is its Chinese twin — and the remaining ten
- * are JSON overlays in `workbench-locales/`, merged by `workbenchResourceFor`
- * with English (or, for `zh-TW`, Simplified) underneath. So an untranslated key
+ * is checked against, `workbenchZh` is its Chinese twin — and the remaining
+ * eleven are JSON overlays in `workbench-locales/`, merged by
+ * `workbenchResourceFor` with English (or, for the Traditional Chinese locales,
+ * `zh-TW`, then Simplified) underneath. So an untranslated key
  * degrades to a readable sentence rather than to `workbench.tool.label.x`, and
  * `tests/workbench/workbench-i18n.test.ts` holds the ten to the shape.
  */
@@ -25,6 +26,7 @@ import workbenchPtBR from './workbench-locales/pt-BR.json' with { type: 'json' }
 import workbenchRuRU from './workbench-locales/ru-RU.json' with { type: 'json' };
 import workbenchViVN from './workbench-locales/vi-VN.json' with { type: 'json' };
 import workbenchZhTW from './workbench-locales/zh-TW.json' with { type: 'json' };
+import workbenchZhHK from './workbench-locales/zh-HK.json' with { type: 'json' };
 
 export const workbenchEn = {
   common: {
@@ -937,16 +939,18 @@ function readPath(value: unknown, path: readonly string[]): unknown {
 type WorkbenchResource = Record<string, unknown>;
 
 /**
- * The other ten locales.
+ * The other eleven locales.
  *
  * `workbenchEn` is the shape and `workbenchZh` is its Chinese twin; every other
  * locale is a JSON overlay on one of those two, so a key that a locale has not
- * translated yet resolves to English (or, for `zh-TW`, to Simplified) instead of
- * to the key. Same precedence as i18next applies to `live-locales/*.json`, which
- * is what keeps the hook-free translator below and the React `t` in agreement.
+ * translated yet resolves to English (or, for the Traditional Chinese locales,
+ * to Simplified) instead of to the key. Same precedence as i18next applies to
+ * `live-locales/*.json`, which is what keeps the hook-free translator below and
+ * the React `t` in agreement.
  */
 const localeOverrides: Record<string, WorkbenchResource> = {
   'zh-TW': workbenchZhTW,
+  'zh-HK': workbenchZhHK,
   'ja-JP': workbenchJaJP,
   'ko-KR': workbenchKoKR,
   'de-DE': workbenchDeDE,
@@ -982,7 +986,15 @@ const resourceCache = new Map<string, WorkbenchResource>();
 export function workbenchResourceFor(locale: string): WorkbenchResource {
   const cached = resourceCache.get(locale);
   if (cached) return cached;
-  const base: WorkbenchResource = locale.toLowerCase().startsWith('zh') ? workbenchZh : workbenchEn;
+  // Hong Kong inherits the complete Traditional Chinese resource (the Chinese
+  // TS base merged with the zh-TW overlay), never the Simplified base, so a key
+  // it has not translated yet stays Traditional instead of turning Simplified.
+  const base: WorkbenchResource =
+    locale === 'zh-HK'
+      ? workbenchResourceFor('zh-TW')
+      : locale.toLowerCase().startsWith('zh')
+        ? workbenchZh
+        : workbenchEn;
   const overlay = localeOverrides[locale];
   const resource = overlay ? mergeResource(base, overlay) : base;
   resourceCache.set(locale, resource);

@@ -64,4 +64,28 @@ describe('detectSpeechLang', () => {
       lang: 'zh-TW',
     });
   });
+
+  it('binds an installed Cantonese voice for a Hong Kong interface', () => {
+    const mandarin = { voiceURI: 'cn', lang: 'zh-CN' } as SpeechSynthesisVoice;
+    const cantonese = { voiceURI: 'yue', lang: 'yue-Hant-HK' } as SpeechSynthesisVoice;
+    const hongKong = { voiceURI: 'hk', lang: 'zh-HK' } as SpeechSynthesisVoice;
+
+    expect(resolveBrowserVoice([mandarin, cantonese], 'default', '你好。', 'zh-HK')).toEqual({
+      voice: cantonese,
+      lang: 'yue-Hant-HK',
+    });
+    // An exact zh-HK voice wins over a yue one.
+    expect(resolveBrowserVoice([cantonese, hongKong], 'default', '你好。', 'zh-HK').voice).toBe(
+      hongKong,
+    );
+    // Other Chinese interfaces keep their own default: no Cantonese substitution.
+    expect(resolveBrowserVoice([mandarin, cantonese], 'default', '你好。', 'zh-TW')).toEqual({
+      voice: null,
+      lang: 'zh-TW',
+    });
+    // An explicit voice still wins.
+    expect(
+      resolveBrowserVoice([mandarin, cantonese], mandarin.voiceURI, '你好。', 'zh-HK').voice,
+    ).toBe(mandarin);
+  });
 });
