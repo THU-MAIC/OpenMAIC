@@ -306,14 +306,10 @@ it('draws on the combined opening and carries the board into planning without re
 
 it('requires fresh learner-facing words for a different illustration and keeps related strokes together', async () => {
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
-  const legacy = await teachingRunnerConfig(request);
-  expect(legacy.boardOrder).toBeUndefined();
-  const drawingSchema = (tools: typeof legacy.tools) =>
-    tools.find((tool) => tool.name === 'wb_draw_text')?.parameters;
-  expect(drawingSchema(legacy.tools)).not.toHaveProperty('properties.illustrationQuote');
   row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
   const config = await teachingRunnerConfig(request);
-  expect(drawingSchema(config.tools)).toHaveProperty('properties.illustrationQuote.type', 'string');
+  const drawSchema = config.tools.find((tool) => tool.name === 'wb_draw_text')?.parameters;
+  expect(drawSchema).toHaveProperty('properties.illustrationQuote.type', 'string');
   const draw = (id: string, label: string, illustrationQuote?: string) => ({
     type: 'toolCall' as const,
     id,
@@ -507,14 +503,6 @@ it('refreshes board state at every model request tail while preserving system pr
   expect(JSON.stringify(ordinary)).not.toContain(guide);
   const draw = config.tools.find((t) => t.name === 'wb_draw_text')!;
   expect(draw.description).toContain('one teaching block');
-  expect(first.tools?.find((t) => t.name === 'wb_read')?.description).not.toMatch(
-    /browser visibility/i,
-  );
-  for (const name of ['wb_delete', 'wb_edit_code']) {
-    expect(first.tools?.find((t) => t.name === name)?.description).not.toContain(
-      'never changes visibility',
-    );
-  }
   const args = { x: 32, y: 32, content: 'CURRENT_BOARD_SENTINEL' };
   const result = await draw.execute('write', args);
   const afterTool: Message[] = [

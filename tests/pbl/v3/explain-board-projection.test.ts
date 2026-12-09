@@ -2,7 +2,7 @@
 import { act, createElement, type ComponentProps, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Whiteboard } from '@openmaic/dsl';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { ExplainBoard } from '@/components/scene-renderers/pbl/v3/explain-board';
 
 vi.mock('@/components/whiteboard/whiteboard-window', () => ({
@@ -133,6 +133,7 @@ const coalesced: Board = {
 function mountBoard() {
   const host = document.createElement('div');
   const root = createRoot(host);
+  onTestFinished(() => act(() => root.unmount()));
   return {
     host,
     contents: () => JSON.parse(host.querySelector('output')!.dataset.elements!),
@@ -148,29 +149,32 @@ function mountBoard() {
           }),
         ),
       ),
-    unmount: () => act(() => root.unmount()),
   };
 }
 
 it('releases a coalesced draw, edit and delete only at their presented versions, including after minimize', async () => {
   const ui = mountBoard();
-  try {
-    await ui.render(stableBoard);
-    await ui.render(coalesced, { turn: 'reply' });
-    expect(ui.contents()).toEqual([oldTitle]);
-    await ui.render(coalesced, { turn: 'reply' }, false);
-    expect(ui.host.querySelector('output')).toBeNull();
-    await ui.render(coalesced, { turn: 'reply', seq: 0 });
-    expect(ui.contents()).toEqual([oldTitle]);
-    await ui.render(coalesced, { turn: 'reply', seq: 1 });
-    expect(ui.contents()).toEqual([oldTitle, temporary]);
-    await ui.render(coalesced, { turn: 'reply', seq: 2 });
-    expect(ui.contents()).toEqual([editedTitle, temporary]);
-    await ui.render(coalesced, { turn: 'reply', seq: 3 });
-    expect(ui.contents()).toEqual([editedTitle]);
-  } finally {
-    await ui.unmount();
-  }
+  await ui.render(stableBoard);
+  await ui.render(coalesced, {});
+  expect(ui.contents()).toEqual([oldTitle]);
+  await ui.render(coalesced, {}, false);
+  expect(ui.host.querySelector('output')).toBeNull();
+  await ui.render(coalesced, { seq: 0 });
+  expect(ui.contents()).toEqual([oldTitle]);
+  await ui.render(coalesced, { seq: 1 });
+  expect(ui.contents()).toEqual([oldTitle, temporary]);
+  await ui.render(coalesced, { seq: 2 });
+  expect(ui.contents()).toEqual([editedTitle, temporary]);
+  await ui.render(coalesced, { seq: 3 });
+  expect(ui.contents()).toEqual([editedTitle]);
+  // Only a different board session can start at an earlier frame.
+  await ui.render(coalesced, { seq: 0 });
+  expect(ui.contents()).toEqual([editedTitle]);
+  await ui.render(
+    { ...coalesced, timeline: { ...coalesced.timeline!, sessionId: 'next' } },
+    { seq: 0 },
+  );
+  expect(ui.contents()).toEqual([oldTitle]);
 });
 
 it('pins a history page and its count until the telling reaches the next write or wipe', async () => {
@@ -196,53 +200,32 @@ it('pins a history page and its count until the telling reaches the next write o
       ],
     },
   };
-  try {
-    await ui.render({ ...stableBoard, pages: [history] });
-    const previousPage = () =>
-      ui.host.querySelector<HTMLButtonElement>('[aria-label="pblV3.board.previous"]')!;
-    await act(() => previousPage().click());
-    const pager = () => ui.host.querySelector('[data-testid="pbl-board-pager"]')!.textContent;
-    expect(pager()).toBe('1/2');
-    await ui.render(erased, { turn: 'reply' });
-    expect(pager()).toBe('1/2');
-    expect(ui.contents()).toEqual([temporary]);
-    await ui.render(erased, { turn: 'reply' }, false);
-    expect(ui.host.querySelector('output')).toBeNull();
-    await ui.render(erased, { turn: 'reply' });
-    expect(pager()).toBe('1/2');
-    expect(ui.contents()).toEqual([temporary]);
-    await ui.render(erased, { turn: 'reply' }, false);
-    await ui.render(erased, { turn: 'reply', seq: 1 });
-    expect(pager()).toBe('2/2');
-    expect(ui.contents()).toEqual([editedTitle]);
-    await ui.render(erased, { turn: 'reply', seq: 2 });
-    expect(pager()).toBe('3/3');
-    await act(() => previousPage().click());
-    expect(ui.contents()).toEqual([editedTitle]);
-    await ui.render(erased, { turn: 'reply', seq: 2 }, false);
-    const nextSession = { ...erased, timeline: { ...erased.timeline!, sessionId: 'next' } };
-    await ui.render(nextSession, { turn: 'next reply', seq: 2 });
-    expect(pager()).toBe('3/3');
-  } finally {
-    await ui.unmount();
-  }
-});
-
-it('keeps an already displayed version when a past reply is retried in the same board session', async () => {
-  const ui = mountBoard();
-  try {
-    await ui.render(coalesced);
-    expect(ui.contents()).toEqual([editedTitle]);
-    await ui.render(coalesced, { turn: 'retry', seq: 0 });
-    expect(ui.contents()).toEqual([editedTitle]);
-    await ui.render(coalesced, { turn: 'retry', seq: 2 });
-    expect(ui.contents()).toEqual([editedTitle]);
-    const next = { ...coalesced, timeline: { ...coalesced.timeline!, sessionId: 'another' } };
-    await ui.render(next, { turn: 'retry', seq: 0 });
-    expect(ui.contents()).toEqual([oldTitle]);
-  } finally {
-    await ui.unmount();
-  }
+  await ui.render({ ...stableBoard, pages: [history] });
+  const previousPage = () =>
+    ui.host.querySelector<HTMLButtonElement>('[aria-label="pblV3.board.previous"]')!;
+  await act(() => previousPage().click());
+  const pager = () => ui.host.querySelector('[data-testid="pbl-board-pager"]')!.textContent;
+  expect(pager()).toBe('1/2');
+  await ui.render(erased, {});
+  expect(pager()).toBe('1/2');
+  expect(ui.contents()).toEqual([temporary]);
+  await ui.render(erased, {}, false);
+  expect(ui.host.querySelector('output')).toBeNull();
+  await ui.render(erased, {});
+  expect(pager()).toBe('1/2');
+  expect(ui.contents()).toEqual([temporary]);
+  await ui.render(erased, {}, false);
+  await ui.render(erased, { seq: 1 });
+  expect(pager()).toBe('2/2');
+  expect(ui.contents()).toEqual([editedTitle]);
+  await ui.render(erased, { seq: 2 });
+  expect(pager()).toBe('3/3');
+  await act(() => previousPage().click());
+  expect(ui.contents()).toEqual([editedTitle]);
+  await ui.render(erased, { seq: 2 }, false);
+  const nextSession = { ...erased, timeline: { ...erased.timeline!, sessionId: 'next' } };
+  await ui.render(nextSession, { seq: 2 });
+  expect(pager()).toBe('3/3');
 });
 
 it('uses its last trusted window during a gap and never carries that picture to another session', async () => {
@@ -252,33 +235,26 @@ it('uses its last trusted window during a gap and never carries that picture to 
     lastSeq: 99,
     timeline: { sessionId: 'current', fromSeq: 98, changes: [{ seq: 99, added: 'later' }] },
   };
-  try {
-    await ui.render(stableBoard);
-    await ui.render(coalesced, { turn: 'reply', seq: 0 });
-    await ui.render(later, { turn: 'reply', seq: 1 });
-    expect(ui.contents()).toEqual([oldTitle, temporary]);
-    await ui.render(later, { turn: 'reply', seq: 25 });
-    expect(ui.contents()).toEqual([oldTitle, temporary]);
-    // An authoritative empty board (e.g. a removed session) revokes any retained window.
-    await ui.render(
-      {
-        whiteboard: null,
-        lastSeq: null,
-        timeline: { sessionId: 'current', fromSeq: null, changes: [] },
-      },
-      { turn: 'reply', seq: 1 },
-    );
-    expect(ui.contents()).toEqual([]);
-    await ui.render(coalesced, { turn: 'reply', seq: 2 });
-    expect(ui.contents()).toEqual([editedTitle, temporary]);
-    await ui.render(
-      { ...later, timeline: { ...later.timeline!, sessionId: 'next' } },
-      { turn: 'new' },
-    );
-    expect(ui.contents()).toEqual([]);
-    await ui.render(later);
-    expect(ui.contents()).toEqual(later.whiteboard!.elements);
-  } finally {
-    await ui.unmount();
-  }
+  await ui.render(stableBoard);
+  await ui.render(coalesced, { seq: 0 });
+  await ui.render(later, { seq: 1 });
+  expect(ui.contents()).toEqual([oldTitle, temporary]);
+  await ui.render(later, { seq: 25 });
+  expect(ui.contents()).toEqual([oldTitle, temporary]);
+  // An authoritative empty board (e.g. a removed session) revokes any retained window.
+  await ui.render(
+    {
+      whiteboard: null,
+      lastSeq: null,
+      timeline: { sessionId: 'current', fromSeq: null, changes: [] },
+    },
+    { seq: 1 },
+  );
+  expect(ui.contents()).toEqual([]);
+  await ui.render(coalesced, { seq: 2 });
+  expect(ui.contents()).toEqual([editedTitle, temporary]);
+  await ui.render({ ...later, timeline: { ...later.timeline!, sessionId: 'next' } }, {});
+  expect(ui.contents()).toEqual([]);
+  await ui.render(later);
+  expect(ui.contents()).toEqual(later.whiteboard!.elements);
 });

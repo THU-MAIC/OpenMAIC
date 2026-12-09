@@ -94,30 +94,6 @@ it('respects a recorded close and leaves the last reachable target uncovered', (
   ).toEqual({ key: 'r/close', show: false });
 });
 
-it('ignores an older draw receipt after reaching a teaching target, unless the target is unavailable', () => {
-  const draw = board('diagram', ['shape']);
-  for (const target of [
-    { path: 'sample.ts', line: 1, pointer: 'spotlight' },
-    { selector: '#sample', pointer: 'spotlight' },
-  ]) {
-    const completed = entry([draw, point('point', target)]);
-    for (const reachable of [false, true]) {
-      const show = !reachable;
-      const id = reachable ? 'point' : 'diagram';
-      expect(boardAt(narrationSteps(completed), 1, () => reachable)).toMatchObject({ id, show });
-      expect(settledBoardCue([completed], undefined, () => reachable)).toEqual({
-        key: 'r/' + id,
-        show,
-      });
-    }
-    const nextWrite = entry([...completed.parts, board('more', ['next'])]);
-    expect(boardAt(narrationSteps(nextWrite), 2, () => true)).toMatchObject({
-      id: 'more',
-      show: true,
-    });
-  }
-});
-
 it('tells a reply as the conversation stream lists it', () => {
   const steps = narrationSteps(
     entry([

@@ -27,7 +27,7 @@ type PlaybackProps = BoardProps & {
   open: boolean;
   playing: boolean;
   /** The active telling's last released write; no cursor displays the settled board. */
-  boardCursor?: { turn: string; seq?: number | null };
+  boardCursor?: { seq?: number };
 };
 
 export function ExplainBoard(props: PlaybackProps) {

@@ -77,18 +77,16 @@ describe('student conversation projection', () => {
       }),
       event(5, 'user_message', { text: 'What does this drawing mean?' }),
     ];
-    for (const history of [false, true]) {
-      const entries = projectConversation(frames, 'planner', false, undefined, history);
-      const old = entries.find((entry) => entry.id === 'turn-1')!;
-      expect(old.parts.map((part) => (part.kind === 'text' ? part.text : part.id))).toEqual([
-        'First.',
-        'tool-1-draw',
-      ]);
-      expect(old.pausedByLearner).toBe(true);
-      expect(entries.find((entry) => entry.id === 'user-5')?.parts).toMatchObject([
-        { text: 'What does this drawing mean?' },
-      ]);
-    }
+    const entries = projectConversation(frames, 'planner', false);
+    const old = entries.find((entry) => entry.id === 'turn-1')!;
+    expect(old.parts.map((part) => (part.kind === 'text' ? part.text : part.id))).toEqual([
+      'First.',
+      'tool-1-draw',
+    ]);
+    expect(old.pausedByLearner).toBe(true);
+    expect(entries.find((entry) => entry.id === 'user-5')?.parts).toMatchObject([
+      { text: 'What does this drawing mean?' },
+    ]);
   });
 
   it('keeps the speech after its own board call, including before the execution receipts arrive', () => {
