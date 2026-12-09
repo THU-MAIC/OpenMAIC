@@ -198,11 +198,7 @@ try {
     [],
   );
 
-  // Compare actual PNG pixels to check that the stylesheet and script ran.
-  const preview = await requestScene(
-    withLibraries,
-    '/preview',
-    `<!doctype html>
+  const hostedHtml = `<!doctype html>
       <link rel="stylesheet" href="/vendor/interactive/${katex}/katex.min.css">
       <script src="/vendor/interactive/${katex}/katex.min.js"></script>
       <body><div id="formula"></div><script>
@@ -211,8 +207,9 @@ try {
         if (target.textContent === 'x^2') {
           document.body.style.backgroundColor = getComputedStyle(document.body).color;
         }
-      </script></body>`,
-  );
+      </script></body>`;
+  // Compare actual PNG pixels to check that the stylesheet and script ran.
+  const preview = await requestScene(withLibraries, '/preview', hostedHtml);
   assert.equal(preview.status, 200);
   assert.equal(preview.headers.get('content-type'), 'image/png');
   assert.deepEqual(firstPixel(Buffer.from(await preview.arrayBuffer())), [1, 2, 3]);
@@ -230,6 +227,11 @@ try {
       interactiveLibraries: new HostedInteractiveLibraries(join(directory, 'missing')),
     }),
   );
+  const missingPreview = await requestScene(missingDirectory, '/preview', hostedHtml);
+  assert.equal(missingPreview.status, 200);
+  assert.equal(missingPreview.headers.get('content-type'), 'image/png');
+  assert.deepEqual(firstPixel(Buffer.from(await missingPreview.arrayBuffer())), [255, 255, 255]);
+
   assert.deepEqual(
     await checkHtml(
       missingDirectory,
