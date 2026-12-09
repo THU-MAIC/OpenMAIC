@@ -194,6 +194,47 @@ describe('Pi Director completion and request cancellation', () => {
       expect(done(events).cueUserReceived).toBe(true);
     },
   );
+  it('hands back after eight successful Native delegations even when the Director keeps calling', async () => {
+    let children = 0;
+    let directors = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') {
+        children++;
+        return speech();
+      }
+      directors++;
+      return result([invoke('repeat-' + directors), finish('tool-calls')]);
+    });
+    const events: StatelessEvent[] = [];
+    await run(events, new AbortController(), 'native');
+    expect(children).toBe(8);
+    expect(directors).toBe(8);
+    expect(done(events)).toMatchObject({
+      totalAgents: 8,
+      cueUserReceived: true,
+      endReason: 'delegation_limit',
+    });
+  });
+
+  it('refuses additional Native delegations in the same tool batch after the budget', async () => {
+    let children = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') {
+        children++;
+        return speech();
+      }
+      return result([
+        ...Array.from({ length: 12 }, (_, i) => invoke('batch-' + i)),
+        finish('tool-calls'),
+      ]);
+    });
+    const events: StatelessEvent[] = [];
+    await run(events, new AbortController(), 'native');
+    expect(children).toBe(8);
+    expect(done(events).endReason).toBe('delegation_limit');
+    expect(events.filter((e) => e.type === 'cue_user')).toHaveLength(1);
+  });
+
   it.each(['cue_user', 'close_session'])(
     'stops after three rejected %s calls without an agent result',
     async (toolName) => {

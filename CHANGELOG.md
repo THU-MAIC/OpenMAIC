@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Classroom
+
+- Native classroom requests hand control back to the learner after a finite delegation budget, including successful child calls. The default budget is eight delegations per request; subsequent learner messages start a fresh budget. Speech playback exposes an optional, failure-isolated lifecycle observer for actual starts, muted/disabled segments, pauses, cancellations and failures.
+
 ### Behavior Changes
 
 - Video: Grok and HappyHorse check video options against the selected model before calling the provider. Grok Imagine Video (`grok-imagine-video`) takes `480p` or `720p`, 1–15 s, and the aspect ratios 16:9, 1:1, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9 and 5:2; the requested aspect ratio and resolution are now sent (previously only the duration was sent, leaving both to Grok's defaults of 16:9 and 480p), and an unset duration stays 6 s, as before (Grok's documented default is 8 s; request `8` for it). HappyHorse 1.0 (`happyhorse-1.0-t2v`) takes `480p`, `720p` or `1080p`, 3–15 s, and the aspect ratios 16:9, 9:16, 1:1, 4:3, 3:4, 4:5, 5:4, 9:21 and 21:9; an unset resolution stays 720P, as before (HappyHorse's documented default is 1080P; request `1080p` for it), and `480p` is now sent as 480P instead of 720P. An explicit value the model does not accept (for example `1080p` on Grok, `adaptive`, or a duration out of range) is rejected locally with the supported values instead of being replaced or ignored. Other Grok and HappyHorse model IDs are checked against these values; newer models such as `grok-imagine-video-1.5` and `happyhorse-1.1-t2v` are not yet listed. `3:2`, `2:3`, `5:2`, `4:5`, `5:4` and `9:21` are new aspect ratio values. Existing tasks continue to be polled without revalidation or resubmission; reported dimensions remain estimates and may change. [#TBD]

@@ -163,6 +163,7 @@ let enabled: boolean;
 let resumableNarration: boolean;
 let agents: AgentConfig[];
 const stateChange = vi.fn();
+const playbackEvent = vi.fn();
 const requests: Array<{
   body: Record<string, unknown>;
   signal: AbortSignal;
@@ -174,6 +175,7 @@ function Probe() {
     enabled,
     agents,
     onAudioStateChange: stateChange,
+    onPlaybackEvent: playbackEvent,
     resumableNarration,
   });
   useEffect(() => {
@@ -238,6 +240,41 @@ afterEach(() => {
   act(() => root.unmount());
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('speech lifecycle observer', () => {
+  it('observes queued, actual start and end with segment identity', async () => {
+    await seal('A');
+    expect(playbackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ messageId: 'message', partId: 'A', state: 'queued' }),
+    );
+    await respond(0);
+    expect(playbackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ state: 'started', audible: true }),
+    );
+    await act(async () => FakeAudio.instances[0].dispatchEvent(new Event('ended')));
+    expect(playbackEvent).toHaveBeenCalledWith(expect.objectContaining({ state: 'ended' }));
+  });
+
+  it('does not allow observer failures to stop speech', async () => {
+    playbackEvent.mockImplementation(() => {
+      throw new Error('observer failed');
+    });
+    await seal('A');
+    await respond(0);
+    expect(FakeAudio.instances[0].play).toHaveBeenCalled();
+    playbackEvent.mockReset();
+  });
+
+  it('observes a muted segment without queuing synthesis', async () => {
+    mocks.settings.ttsMuted = true;
+    act(() => root.render(createElement(Probe)));
+    await seal('A');
+    expect(playbackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ state: 'muted', audible: false }),
+    );
+    expect(requests).toHaveLength(0);
+  });
 });
 
 describe('resumable teaching narration', () => {

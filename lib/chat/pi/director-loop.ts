@@ -56,10 +56,16 @@ export async function runPiDirectorLoop(opts: {
   nativeWhiteboardStageId?: string;
   nativeWhiteboardLearnerKey?: string;
   requestStartManualVisibilityRevision?: number;
+  /** Per-request Native delegation budget; Legacy retains its existing policy. */
+  maxNativeDelegations?: number;
 }): Promise<void> {
   const signal = AbortSignal.any([opts.signal, opts.abortSignal]);
   if (signal.aborted) return;
   const send = createAbortableSend(opts.send, signal);
+  const nativeDelegationBudget = opts.maxNativeDelegations ?? 8;
+  if (!Number.isSafeInteger(nativeDelegationBudget) || nativeDelegationBudget < 1) {
+    throw new Error('maxNativeDelegations must be a positive safe integer');
+  }
   let totalAgents = 0;
   let totalActions = 0;
   let agentHadContent = false;
@@ -278,7 +284,7 @@ export async function runPiDirectorLoop(opts: {
           })
         : compactionRuntime.transformContext,
     convertToLlm,
-    afterToolCall: (context) => {
+    afterToolCall: async (context) => {
       directorToolCalls += 1;
       const evidenceStatus =
         context.toolCall.name === 'read_scene'
@@ -310,6 +316,19 @@ export async function runPiDirectorLoop(opts: {
           lastRejectionAgentTurns === piAgentResponses.length ? rejectedTerminalCalls + 1 : 1;
         lastRejectionAgentTurns = piAgentResponses.length;
         if (rejectedTerminalCalls >= 3) rejectionLimitReached = true;
+      }
+      // Count completed attempts, including successful delegations. A successful
+      // child must not allow a Director to repeat the same request indefinitely.
+      // call_agent already refuses later calls in this batch after cue_user.
+      if (
+        opts.childRuntimeMode === 'native' &&
+        piAgentResponses.length >= nativeDelegationBudget &&
+        !sessionClosed &&
+        !userCued &&
+        childProviderError === undefined
+      ) {
+        endReason = 'delegation_limit';
+        await cueUser({ fromAgentId: piAgentResponses.at(-1)?.agentId });
       }
       // Pi terminates only when every result in the batch requests it. Keep the
       // flag set for later tools/batches once repeated rejection exhausts recovery.
