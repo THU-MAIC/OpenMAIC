@@ -1,3 +1,5 @@
+import 'server-only';
+
 import { searchWithBaidu } from './baidu';
 import { searchWithBocha } from './bocha';
 import { searchWithBrave } from './brave';
