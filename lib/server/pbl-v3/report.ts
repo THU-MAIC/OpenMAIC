@@ -111,6 +111,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
         learnerText = { answer, ...(rationale ? { rationale } : {}) };
         const label = decisionResponseLabel(d, event.chosen ?? '');
         decisionContext = {
+          ...(d && { responseType: d.responseType ?? 'choice' }),
           question: reportTextExcerpt(d?.decisionPrompt ?? event.decisionId, allowance),
           answerLabel: reportTextExcerpt(label, allowance),
         };
