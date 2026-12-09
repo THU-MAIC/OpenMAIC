@@ -1317,6 +1317,22 @@ function PBLV3WorkspaceContent({
         {pendingAction === 'next' && <LoaderCircle size={13} className="shrink-0 animate-spin" />}
       </StageActionButton>
     ) : undefined;
+  const reportButton = (placement: 'header' | 'assistant') =>
+    view?.reportAvailable && (
+      <button
+        type="button"
+        data-pbl-tour={placement === 'header' ? 'report' : undefined}
+        data-pbl-assistant-report={placement === 'assistant' || undefined}
+        aria-label={t('pblV3.report')}
+        className="pbl-report-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+        disabled={view.busy}
+        onClick={() => setReportEntry('workspace')}
+      >
+        <FileText size={14} aria-hidden="true" />
+        {t('pblV3.report')}
+      </button>
+    );
+  const assistantReport = fourStage && reportButton('assistant');
   const coderBuild = codeWithTests && view.evaluation?.purpose === 'compile';
   const showOfficialTest =
     codeWithTests &&
@@ -1547,18 +1563,7 @@ function PBLV3WorkspaceContent({
             </button>
             {view.application && <ApplicationPreviewToggle preview={applicationPreview} />}
             <LearningPanels key={view.id} view={view} modalActive={modalActive} />
-            {view.reportAvailable && (
-              <button
-                data-pbl-tour="report"
-                className="pbl-report-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold"
-                onClick={() => setReportEntry('workspace')}
-                disabled={view.busy}
-                aria-label={t('pblV3.report')}
-              >
-                <FileText size={14} />
-                {t('pblV3.report')}
-              </button>
-            )}
+            {reportButton('header')}
           </>
         )}
         <WorkspaceStatus
@@ -1734,7 +1739,9 @@ function PBLV3WorkspaceContent({
             keepAssistantMounted={fourStage && boardMode}
             assistantWindowKey={`pbl-assistant-window:${view.id}`}
             faceAnchor={faceAnchor}
-            hasFaceFooter={!!compactStageAdvance || (showPaneComposer && !returningLetter)}
+            hasFaceFooter={
+              !!(compactStageAdvance || assistantReport) || (showPaneComposer && !returningLetter)
+            }
             onFacePlaced={rememberFace}
             floatingFace={
               fourStage && boardMode ? (
@@ -1869,7 +1876,7 @@ function PBLV3WorkspaceContent({
                       />
                     )
                   }
-                  compactStageAdvance={compactStageAdvance}
+                  compactStageAdvance={assistantReport || compactStageAdvance}
                   compactTestAction={
                     codeWithTests &&
                     (coderBuild
@@ -2283,6 +2290,11 @@ function PBLV3WorkspaceContent({
                       {!fourStage && quizForm()}
                     </TaskDock>
                   </div>
+                  {assistantReport && (!boardMode || paneOpen) && (
+                    <div className="flex shrink-0 justify-end border-t bg-background px-3 py-2">
+                      {assistantReport}
+                    </div>
+                  )}
                   {showPaneComposer && (
                     <form
                       data-pbl-tour="composer"

@@ -451,6 +451,169 @@ test('keeps compact reply choices inside the work area when the avatar changes c
   }
 });
 
+test('avatar Ask expands beside independent reply and stage controls', async ({
+  page,
+  learningEvents,
+}) => {
+  await page.setViewportSize({ width: 850, height: 640 });
+  const { view, publish, commands } = await project(page, learningEvents, {
+    started: true,
+    fourStage: true,
+    explanationBoard: true,
+    application: false,
+  });
+  const form = page.getByTestId('pbl-avatar-composer');
+  const ask = form.getByRole('textbox');
+  const next = page.getByTestId('pbl-companion-continue');
+  const checkAsk = async () => {
+    const initialWidth = (await form.boundingBox())!.width;
+    const nextX = (await next.count()) ? (await next.boundingBox())?.x : undefined;
+    expect(await form.evaluate((el) => getComputedStyle(el).transitionProperty)).toContain('width');
+    await ask.hover();
+    await expect(form).toHaveAttribute('data-expanded', 'true');
+    await expect
+      .poll(async () => (await form.boundingBox())!.width)
+      .toBeGreaterThan(initialWidth + 20);
+    if (nextX !== undefined) expect((await next.boundingBox())!.x).toBeCloseTo(nextX, 0);
+    await page.mouse.move(0, 0);
+    await expect(form).toHaveAttribute('data-expanded', 'false');
+    await expect.poll(async () => (await form.boundingBox())!.width).toBeCloseTo(initialWidth, 0);
+  };
+  await expect(ask).toBeVisible();
+  await checkAsk();
+  view.actions = ['chat', 'next'];
+  view.revision++;
+  await publish();
+  await expect(next).toBeEnabled();
+  await checkAsk();
+  view.conversation = [
+    {
+      id: 'discussion:2:reply',
+      inputId: 2,
+      speaker: 'discussion',
+      currentStage: true,
+      status: 'running',
+      parts: [
+        {
+          id: 'text',
+          kind: 'text',
+          text: 'Consider the next step together. '.repeat(5),
+          streaming: true,
+        },
+      ],
+    },
+  ];
+  view.busy = true;
+  view.activeTeachingTurn = { sessionId: 'discussion', inputSeq: 2 };
+  view.roleRun = {
+    status: 'running',
+    failure: null,
+    canRetry: false,
+    turn: view.activeTeachingTurn,
+  };
+  view.revision++;
+  await publish();
+  const pause = form.locator('[data-stop]');
+  await expect(pause).toBeVisible();
+  await pause.hover();
+  await expect(form).toHaveAttribute('data-expanded', 'false');
+  await page.mouse.move(0, 0);
+  await checkAsk();
+  view.actions = ['chat'];
+  view.revision++;
+  await publish();
+  await expect(next).toHaveCount(0);
+  await checkAsk();
+  await pause.click();
+  const resume = form.locator('[data-resume-reply]');
+  await expect(resume).toBeVisible();
+  await expect(form).toHaveAttribute('data-expanded', 'false');
+  await checkAsk();
+  await resume.click();
+  await expect(pause).toBeVisible();
+  expect(commands).toEqual([]);
+});
+
+for (const mode of assistantModes) {
+  test(`four-stage report stays reachable from the ${mode} assistant after completion`, async ({
+    page,
+    learningEvents,
+  }) => {
+    if (mode === 'bubble') await page.emulateMedia({ reducedMotion: 'reduce' });
+    const { view, publish } = await project(page, learningEvents, {
+      started: true,
+      fourStage: true,
+      explanationBoard: true,
+      application: false,
+    });
+    await useAssistantMode(page, mode);
+    const entrance = page.locator('[data-pbl-assistant-report]');
+    await expect(entrance).toHaveCount(0);
+    view.state.position.stageIndex = 3;
+    view.state.collected.greeting!.openedStages = [0, 1, 2, 3];
+    view.role = 'mentor';
+    view.stage = {
+      kind: 'mentor_say',
+      agent: 'mentor',
+      say: 'Review',
+      reads: [],
+      studentActions: ['quiz'],
+    };
+    view.conversation = [
+      {
+        id: 'recap',
+        currentStage: true,
+        speaker: 'mentor',
+        status: 'succeeded',
+        parts: [
+          {
+            id: 'recap-text',
+            kind: 'text',
+            text: 'You tested your greeting. Your learning report is ready.',
+          },
+        ],
+      },
+    ];
+    view.state.status = 'completed';
+    view.actions = [];
+    view.reportAvailable = true;
+    view.busy = true;
+    view.revision++;
+    await publish();
+    await expect(entrance).toBeDisabled();
+    view.busy = false;
+    view.revision++;
+    await publish();
+    const dialog = page.locator('[data-pbl-completion-dialog]');
+    await expect(dialog).toBeVisible();
+    if (mode === 'window')
+      await dialog.getByRole('button', { name: 'Stay in the workbench' }).click();
+    else await page.keyboard.press('Escape');
+    await expect(entrance).toBeFocused();
+    await page.route('**/api/pbl/v3/report?**', (route) =>
+      route.fulfill({
+        json: {
+          studyId: view.id,
+          project: { title: view.title },
+          requiredComplete: true,
+          milestones: [],
+          outcomes: [],
+          evidence: [],
+          conversations: [],
+        },
+      }),
+    );
+    await entrance.click();
+    const report = page.getByTestId('pbl-project-report');
+    await expect(report).toBeVisible();
+    await report.getByRole('button', { name: 'View read-only workbench' }).click();
+    await expect(report).toHaveCount(0);
+    await expect(entrance).toBeFocused();
+    await expect(page.locator('[data-pbl-tour="report"]')).toBeEnabled();
+    await expect(dialog).toHaveCount(0);
+  });
+}
+
 for (const layout of [...assistantModes, 'scrolled dock', 'open history', 'embedded'] as const) {
   test(`project completion hands focus to the available report in the ${layout} layout`, async ({
     page,

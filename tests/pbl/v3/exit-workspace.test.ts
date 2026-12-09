@@ -1059,29 +1059,27 @@ it('reveals the shared question field on pointer rest while leaving a crossed st
     }),
   );
   const field = container.querySelector<HTMLElement>('[data-testid="pbl-avatar-composer"]')!;
+  const ask = field.querySelector('textarea')!;
   const next = container.querySelector<HTMLElement>('[data-testid="pbl-companion-continue"]')!;
   const point = (kind: string, target: HTMLElement, related?: HTMLElement) =>
     target.dispatchEvent(new MouseEvent(kind, { bubbles: true, relatedTarget: related }));
   vi.useFakeTimers();
   try {
     await act(async () => {
-      point('pointerover', field);
-      for (let move = 0; move < 8; move++) {
-        vi.advanceTimersByTime(55);
-        point('pointermove', field);
-      }
-      point('pointerout', field, next);
+      point('pointerover', ask);
+      vi.advanceTimersByTime(60);
+      point('pointerout', ask, next);
       vi.advanceTimersByTime(240);
     });
     expect(field.dataset.expanded).toBe('false');
     await act(async () => {
-      point('pointerover', field);
+      point('pointerover', ask);
       vi.advanceTimersByTime(220);
     });
     expect(field.dataset.expanded).toBe('true');
     expect(next.isConnected).toBe(true);
     await act(async () => {
-      point('pointerout', field, next);
+      point('pointerout', ask, next);
     });
     expect(field.dataset.expanded).toBe('false');
   } finally {
