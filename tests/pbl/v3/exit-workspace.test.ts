@@ -2440,9 +2440,11 @@ it('recovers the existing test result from the compact avatar without starting a
   const view = fourStageStudy(2, {
     explainBoard: { whiteboard: null, lastSeq: null },
     actions: ['edit', 'chat'],
+    application: { title: 'Project preview', description: 'Current work' },
     evaluation: { id: 'formal-1', state: 'running', stdout: '', stderr: '' },
   });
   await mount(view);
+  expect(container.querySelector('[data-testid="pbl-application-launching"]')).toBeNull();
   const run = () =>
     container.querySelector<HTMLButtonElement>(
       '[data-testid="pbl-companion"] [data-testid="pbl-run-tests"]',

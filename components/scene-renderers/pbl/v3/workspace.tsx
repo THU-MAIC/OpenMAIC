@@ -983,6 +983,7 @@ function PBLV3WorkspaceContent({
       ? companions
       : boardMode &&
         !!view.application &&
+        !view.evaluation &&
         launchReady === undefined &&
         letter?.studyId !== view.id &&
         !applicationPreview.error &&
