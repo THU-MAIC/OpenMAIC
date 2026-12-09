@@ -3,6 +3,7 @@ import { advertisedVoices } from '@/lib/server/generation/run/narration-voice';
 import { expect, it } from 'vitest';
 import { parseModelConfig } from '@/lib/server/model-config/openmaic-yml';
 import { resolveSlot } from '@/lib/server/model-config/resolve-slot';
+import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import { slotTTSProvidersConfig } from '@/lib/audio/tts-selection';
 import { getEnabledProvidersWithVoices, resolveAgentVoice } from '@/lib/audio/voice-resolver';
 
@@ -465,6 +466,18 @@ it.each([
     expect(configured.modelGroups[0].voices.map((v) => v.id)).toEqual(configuredIds);
   },
 );
+
+it('drives explicit-catalogue saved-voice exclusion and completeness from provider capabilities', () => {
+  expect(TTS_PROVIDERS['elevenlabs-tts']).toMatchObject({
+    supportsAccountVoices: true,
+    accountVoiceCatalogueComplete: true,
+    configuredCatalogueExcludesSavedVoices: true,
+    allowUnverifiedDeploymentRosterVoices: true,
+  });
+  expect(TTS_PROVIDERS['minimax-tts'].accountVoiceCatalogueComplete).toBeFalsy();
+  expect(TTS_PROVIDERS['minimax-tts'].configuredCatalogueExcludesSavedVoices).toBeFalsy();
+  expect(TTS_PROVIDERS['minimax-tts'].allowUnverifiedDeploymentRosterVoices).toBeFalsy();
+});
 
 it.each([42, true, false, '', '   '])(
   'rejects malformed standalone defaultVoice: %j',

@@ -466,12 +466,9 @@ export function getEnabledProvidersWithVoices(
         language: voice.language ?? 'auto',
       }));
       const modelId = providerConfig.modelId ?? config.defaultModelId ?? '';
-      // ElevenLabs uses opaque IDs for both presets and clones. Its explicit
-      // catalogue determines which saved voices narration can select.
-      const extraVoices =
-        providerId === 'elevenlabs-tts'
-          ? []
-          : userVoices.filter((voice) => !voices.some((entry) => entry.id === voice.id));
+      const extraVoices = config.configuredCatalogueExcludesSavedVoices
+        ? []
+        : userVoices.filter((voice) => !voices.some((entry) => entry.id === voice.id));
       const allVoices = [...voices, ...extraVoices];
       result.push({
         providerId,

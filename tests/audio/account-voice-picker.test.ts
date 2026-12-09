@@ -9,7 +9,11 @@ import {
   isVoiceBindingUnavailable,
   markVoiceBindingUnavailable,
 } from '@/lib/audio/unavailable-voice-bindings';
-import { useAccountVoices } from '@/lib/audio/use-account-voices';
+import {
+  refreshAccountVoicesForRoster,
+  refreshActiveAccountVoices,
+  useAccountVoices,
+} from '@/lib/audio/use-account-voices';
 import { useAllVoiceProfiles } from '@/lib/audio/voxcpm-voices';
 import { voiceAccountFor } from '@/lib/audio/voice-account';
 import { getSelectableProvidersWithVoices } from '@/lib/audio/voice-resolver';
@@ -607,4 +611,126 @@ it('does not apply another signed-in owner’s pending local preference on the s
   expect(ttsSelection()?.voice).toBe('female-yujie');
   expect(host.querySelector('[data-voice]')?.getAttribute('data-voice')).toBe('female-yujie');
   expect(useSettingsStore.getState().ttsVoice).toBe(pending);
+});
+
+it('refreshes the personal catalogue and retains a newly bound roster clone until lookup settles', async () => {
+  const providerId = 'elevenlabs-tts';
+  const elevenUrl =
+    '/api/generate/voice?providerId=elevenlabs-tts&expectedServiceId=narration&expectedRevision=1';
+  modelSettingsClient.adopt(settings(1, { registryId: providerId }));
+  const initial = Promise.withResolvers<Response>();
+  const postRegister = Promise.withResolvers<Response>();
+  const thirdLookup = Promise.withResolvers<Response>();
+  const lookups = [initial.promise, postRegister.promise, thirdLookup.promise];
+  let lookupCount = 0;
+  const spoken: string[] = [];
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+    if (input === elevenUrl) return lookups[lookupCount++]!;
+    if (input !== '/api/generate/tts') throw new Error('Unexpected request: ' + input);
+    spoken.push(JSON.parse(String(init?.body)).ttsVoice);
+    return new Promise<Response>((_, reject) =>
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true }),
+    );
+  });
+  function Classroom({ student }: { student: AgentConfig }) {
+    const config = useSlotTTSProvidersConfig();
+    const { handleSegmentSealed, cleanup } = useDiscussionTTS({ enabled: true, agents: [student] });
+    const [provider] = getSelectableProvidersWithVoices(config);
+    return createElement(
+      'button',
+      {
+        onClick: () => {
+          cleanup();
+          handleSegmentSealed('msg', 'line', 'Hello', student.id);
+        },
+      },
+      provider?.voices.map((v) => v.id).join(','),
+    );
+  }
+  const initialStudent = {
+    id: 'student',
+    role: 'student',
+    voiceConfig: { providerId, voiceId: 'old-voice' },
+  } as AgentConfig;
+  const host = mount(createElement(Classroom, { student: initialStudent }));
+  await act(async () => initial.resolve(reply('old-voice')));
+  expect(lookupCount).toBe(1);
+
+  // Preset or already-known roster voices do not trigger a redundant lookup.
+  await act(async () => {
+    void refreshAccountVoicesForRoster([
+      { voiceConfig: { providerId, voiceId: 'EXAVITQu4vr4xnSDxMaL' } },
+      { voiceConfig: { providerId, voiceId: 'old-voice' } },
+    ]);
+  });
+  expect(lookupCount).toBe(1);
+
+  // Agent binds a newly registered clone while the classroom is already open.
+  const bound = {
+    id: 'student',
+    role: 'student',
+    voiceConfig: { providerId, voiceId: 'new-clone' },
+  } as AgentConfig;
+  await act(async () => {
+    root!.render(createElement(Classroom, { student: bound }));
+    void refreshAccountVoicesForRoster([bound]);
+  });
+  expect(lookupCount).toBe(2);
+
+  // Even before the refresh completes, playback retains the newly validated binding.
+  await act(async () => host.querySelector('button')!.click());
+  expect(spoken).toEqual(['new-clone']);
+
+  // Once the refresh returns the clone, it stays selectable and playable.
+  await act(async () => postRegister.resolve(reply('new-clone')));
+  expect(host.textContent).toContain('new-clone');
+  await act(async () => host.querySelector('button')!.click());
+  expect(spoken).toEqual(['new-clone', 'new-clone']);
+
+  // If a subsequent roster update binds a voice that is missing from the refreshed list, it falls back.
+  const missing = {
+    id: 'student',
+    role: 'student',
+    voiceConfig: { providerId, voiceId: 'deleted-clone' },
+  } as AgentConfig;
+  await act(async () => {
+    root!.render(createElement(Classroom, { student: missing }));
+    void refreshAccountVoicesForRoster([missing]);
+  });
+  expect(lookupCount).toBe(3);
+  await act(async () => thirdLookup.resolve(reply('new-clone')));
+  await act(async () => host.querySelector('button')!.click());
+  expect(spoken[2]).not.toBe('deleted-clone');
+});
+
+it('refreshes an observed personal voice list on demand and skips unobserved or curated services', async () => {
+  const providerId = 'elevenlabs-tts';
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(reply('before-register'))
+    .mockResolvedValueOnce(reply('after-register'));
+  vi.stubGlobal('fetch', fetch);
+
+  // Unobserved service: no network call.
+  modelSettingsClient.adopt(settings(1, { registryId: providerId }));
+  expect(refreshActiveAccountVoices()).toBeUndefined();
+  expect(fetch).not.toHaveBeenCalled();
+
+  const host = mount();
+  await act(async () => {});
+  expect(host.textContent).toContain('before-register');
+
+  await act(async () => {
+    await refreshActiveAccountVoices();
+  });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain('after-register');
+
+  // Explicit configured catalogue: no personal list refresh.
+  await act(async () =>
+    modelSettingsClient.adopt(settings(2, { registryId: providerId, configured: true })),
+  );
+  const callsAfterSwitch = fetch.mock.calls.length;
+  expect(refreshActiveAccountVoices()).toBeUndefined();
+  expect(fetch).toHaveBeenCalledTimes(callsAfterSwitch);
 });
