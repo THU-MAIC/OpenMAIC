@@ -148,6 +148,7 @@ export async function teachingRunnerConfig(input: {
   const agents = await getAgentSessionStore();
   const userMessages = await listAgentUserMessages(agents, input.sessionId);
   const latest = userMessages.at(-1);
+  const four = row.state.journey === 'four-stage';
   const retry = latest?.pblContinuation;
   const interrupted =
     retry &&
@@ -683,18 +684,20 @@ export async function teachingRunnerConfig(input: {
         async () => ({ value: { open: false } }),
       ),
     );
-  // Suggested replies are sent as chat, including when the coder helps repair a failed test.
+  // In the four-stage journey only a learner-initiated follow-up can offer a learning path.
   if (
-    boardTeaching &&
+    (four ? latest && !openingTurn && !repairEvaluationId : boardTeaching) &&
     transitions.allowedStudentActions(project.definition, row.state).includes('chat')
   )
     tools.push(
       tool(
         'cue_user',
-        "Offer two to four short, mutually exclusive chat replies in the learner's voice when the question has a few natural answers, such as readiness or clarification. Leave it out for questions that need the learner's own reasoning or an assessment answer. Call it last, after everything you have to say in this turn; the turn ends there." +
-          (stage.kind === 'dialogue'
-            ? ' The learner still chooses and submits their own decision in the form; offered replies never record one.'
-            : ''),
+        four
+          ? "Present a choice of how to learn as clickable chat replies. When the learner asks to choose between learning approaches, or you invite them to choose one, explain the alternatives for their current question and then call this tool as the final action. Give two distinct requests in the learner's language (up to four if useful). Each label is a short, independently sendable action such as “Trace an example” or “Compare two cases”; keep the explanation in the spoken text. For a direct question without a learning-path choice, simply answer. Leave predictions, decisions, rationales and quiz answers to the learner. Keep workbench actions such as submitting, testing or advancing out of the options."
+          : "Offer two to four short, mutually exclusive chat replies in the learner's voice when the question has a few natural answers, such as readiness or clarification. Leave it out for questions that need the learner's own reasoning or an assessment answer. Call it last, after everything you have to say in this turn; the turn ends there." +
+              (stage.kind === 'dialogue'
+                ? ' The learner still chooses and submits their own decision in the form; offered replies never record one.'
+                : ''),
         Type.Object({
           options: Type.Array(Type.String({ minLength: 1, maxLength: 60 }), {
             minItems: 2,
@@ -978,7 +981,6 @@ export async function teachingRunnerConfig(input: {
   });
   const initialPrompt = currentPromptInput();
   const { systemPrompt, initialContext } = renderTeachingPrompt(initialPrompt);
-  const four = row.state.journey === 'four-stage';
   const historyWindow: TeachingHistoryWindow = {
     stageKey: bound.stage_key,
     initialContext,

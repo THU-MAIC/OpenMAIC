@@ -141,7 +141,8 @@ vi.mock('@/components/scene-renderers/pbl/v3/learning-panels', () => ({
   LearningPanels: () => null,
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/conversation-scroll', () => ({
-  ConversationViewport: ({ children }: { children: ReactNode }) => children,
+  ConversationViewport: ({ children }: { children: ReactNode }) =>
+    createElement('div', { role: 'log' }, children),
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/conversation', async (importOriginal) => {
   const { LearningConversation } =
@@ -206,6 +207,7 @@ async function mount(
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/agent/skills') return response([]);
       if (url.startsWith('/api/pbl/v3/report?'))
         return response({
           studyId: view.id,
@@ -692,7 +694,10 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
   'offers guided learning as a normal first follow-up in the %s layout',
   async (layout) => {
     mocks.renderCompanion = layout !== 'without board';
+    mocks.renderTranscript = true;
     const delivered = fourStageStudy(0, {
+      suggestionTurn: { kind: 'guided-start', inputId: 9 },
+      roleRun: { status: 'succeeded', failure: null, canRetry: false },
       stage: {
         kind: 'dialogue',
         agent: 'discussion',
@@ -706,15 +711,22 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
       explainBoard: mocks.renderCompanion ? { whiteboard: null, lastSeq: null } : undefined,
       conversation: [
         { id: 'previous-milestone', speaker: 'user', inputId: 1, parts: [] },
-        { id: 'while-paused', speaker: 'user', inputId: 7, currentStage: true, parts: [] },
-        { id: 'resumed-opening', speaker: 'discussion', inputId: 9, currentStage: true, parts: [] },
+        {
+          id: 'resumed-opening',
+          speaker: 'discussion',
+          inputId: 9,
+          currentStage: true,
+          status: 'succeeded',
+          parts: [{ kind: 'text', id: 'opening', text: 'Here is your project.' }],
+        },
       ],
     });
     const paused = structuredClone(delivered);
     paused.state.collected.first.openedStages = [];
     paused.canResumeOpening = true;
+    delete paused.suggestionTurn;
     const guide = () =>
-      container.querySelector<HTMLButtonElement>('button[aria-label="pblV3.guideFromBeginning"]');
+      container.querySelector<HTMLButtonElement>('[data-testid="pbl-reply-suggestions"] button');
     let accepted!: () => void;
     await mount(paused, undefined, new Promise<void>((resolve) => (accepted = resolve)), 'chat');
     if (layout === 'window' || layout === 'docked') {
@@ -729,7 +741,7 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     expect(guide()).toBeNull();
     await publish({ ...delivered, revision: 2 });
     if (layout === 'avatar') {
-      expect(guide()).toBeNull();
+      expect(guide()).not.toBeNull();
       await act(async () =>
         container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-task"]')!.click(),
       );
@@ -755,21 +767,31 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     const input = container.querySelector<HTMLTextAreaElement>(
       '[data-testid="pbl-learner-composer"] textarea',
     )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-        input,
-        draft,
-      );
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const setDraft = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    expect(guide()!.closest('[data-turn-id]')?.getAttribute('data-turn-id')).toBe(
+      'resumed-opening',
+    );
+    expect(guide()!.closest('[role="log"]')).toBeTruthy();
+    expect(guide()!.textContent).toBe('pblV3.guideFromBeginning');
+    await act(async () => input.focus());
+    await setDraft(draft);
+    expect(guide()).not.toBeNull();
+    expect(document.activeElement).toBe(input);
     const reply = guide()!;
-    expect(reply.disabled).toBe(false);
     await act(async () => {
       reply.click();
       reply.click();
     });
     expect(commands).toMatchObject([{ type: 'chat', text: 'pblV3.guideFromBeginning' }]);
     expect(guide()).toBeNull();
+    expect(input.value).toBe(draft);
     await act(async () => accepted());
     await publish({
       ...delivered,
@@ -784,6 +806,75 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     expect(choiceButton.getAttribute('aria-pressed')).toBe('true');
   },
 );
+
+function recapWithSuggestions() {
+  return fourStageStudy(3, {
+    stage: {
+      kind: 'mentor_say',
+      agent: 'mentor',
+      say: 'Review',
+      reads: [],
+      studentActions: ['chat', 'quiz'],
+    },
+    role: 'mentor',
+    actions: ['chat', 'quiz'],
+    questions: [{ q: 'What did you choose?', options: ['Amber', 'Blue'] }],
+    roleRun: { status: 'succeeded', failure: null, canRetry: false },
+    suggestionTurn: { kind: 'follow-up', inputId: 5 },
+    conversation: [
+      {
+        id: 'question',
+        currentStage: true,
+        inputId: 5,
+        speaker: 'user',
+        parts: [{ kind: 'text', text: 'Can we discuss this?', id: 'question-text' }],
+      },
+      {
+        id: 'recap-answer',
+        currentStage: true,
+        inputId: 5,
+        speaker: 'mentor',
+        status: 'succeeded',
+        parts: [
+          { kind: 'text', id: 'explain', text: 'What should we discuss?' },
+          {
+            kind: 'tool',
+            id: 'cue',
+            name: 'cue_user',
+            action: 'tool',
+            status: 'succeeded',
+            args: { options: ['Give me a hint', 'Compare two examples'] },
+          },
+        ],
+      },
+    ],
+  });
+}
+it('keeps a declined suggestion as an editable chat draft without submitting a quiz', async () => {
+  mocks.renderTranscript = true;
+  await mount(recapWithSuggestions(), 'PROGRESS_CHANGED', undefined, 'chat');
+  const reply = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-reply-suggestions"] button',
+  )!;
+  expect(reply.textContent).toBe('Give me a hint');
+  await act(async () => reply.click());
+  expect(commands).toMatchObject([{ type: 'chat', text: 'Give me a hint' }]);
+  expect(container.querySelector('textarea')!.value).toBe('Give me a hint');
+});
+
+it('keeps the recap suggestions out of the conversation while a quiz answer is in progress', async () => {
+  mocks.renderTranscript = true;
+  await mount(recapWithSuggestions());
+  expect(container.querySelector('[data-testid="pbl-reply-suggestions"]')).not.toBeNull();
+  const drawer = await openTaskDrawer();
+  await act(async () => drawer.querySelector<HTMLInputElement>('input[type=radio]')!.click());
+  await act(async () =>
+    drawer.querySelector<HTMLButtonElement>('[aria-label="pblV3.journey.closeDetails"]')!.click(),
+  );
+  expect(container.querySelector('.pbl-task-drawer')).toBeNull();
+  expect(container.querySelector('[data-testid="pbl-reply-suggestions"]')).toBeNull();
+  expect(commands).toEqual([]);
+});
 
 it('shares the avatar draft with the pane and submits it in place, including during IME composition', async () => {
   mocks.renderCompanion = true;
@@ -2555,6 +2646,67 @@ it.each(['avatar', 'window', 'docked', 'without board'])(
     }
   },
 );
+
+it('offers the final question choices only after the learner resumes and reaches the question', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry, turn } = liveReadingView();
+    const held = Promise.withResolvers<void>();
+    await mount(view, undefined, held.promise, 'chat');
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await readFor(240);
+    await clickPlayback('[data-stop]');
+    const visible = () =>
+      container.querySelector('[data-turn-id="planner:turn-8"] .pbl-teaching-prose')?.textContent;
+    const suggestion = () => playbackButton('[data-testid="pbl-reply-suggestions"] button');
+    const prefix = visible();
+    const question = 'Which example would you like to discuss?';
+    const final = entry.parts[0].text + ' ' + question;
+    await publish({
+      ...view,
+      revision: 2,
+      busy: false,
+      activeTeachingTurn: undefined,
+      roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
+      suggestionTurn: { kind: 'follow-up', inputId: entry.inputId },
+      conversation: [
+        {
+          ...entry,
+          status: 'succeeded',
+          parts: [
+            { ...entry.parts[0], text: final },
+            {
+              kind: 'tool',
+              id: 'cue',
+              name: 'cue_user',
+              action: 'tool',
+              status: 'succeeded',
+              args: { options: ['Trace an example', 'Compare both designs'] },
+            },
+          ],
+        },
+      ],
+    });
+    await readFor(6000);
+    expect(visible()).toBe(prefix);
+    expect(suggestion()).toBeNull();
+    await clickPlayback('[data-resume-reply]');
+    await readFor(120);
+    expect(visible()).not.toContain(question);
+    expect(suggestion()).toBeNull();
+    await readFor(12000);
+    expect(visible()).toContain(question);
+    const draft = 'I also have my own question.';
+    const field = await typeQuestion(draft);
+    expect(suggestion()?.textContent).toBe('Trace an example');
+    await clickPlayback('[data-testid="pbl-reply-suggestions"] button');
+    await act(async () => held.resolve());
+    expect(commands).toMatchObject([{ type: 'chat', text: 'Trace an example' }]);
+    expect(field.value).toBe(draft);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it.each(['resume', 'retry', 'retry while reading', 'ask', 'recover the required opening'] as const)(
   'keeps a paused partial answer when the host fails, then lets the learner %s',

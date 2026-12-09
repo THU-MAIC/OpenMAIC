@@ -565,7 +565,7 @@ export async function queueRole(
     );
     // Annotate the staged input in this same transaction, before either the input
     // or its wakeup becomes visible. No historical events are rewritten.
-    if (commandId || uiLocale)
+    if (commandId || uiLocale || row.state.journey === 'four-stage')
       await db.query(
         `UPDATE agent_session_events SET data=data || $3::jsonb
          WHERE session_id=$1 AND seq=$2`,
@@ -574,6 +574,7 @@ export async function queueRole(
           input.seq,
           JSON.stringify({
             ...(commandId ? { pblCommandId: commandId } : {}),
+            ...(row.state.journey === 'four-stage' && { pblTaskSequence: row.state.lastSequence }),
             ...(uiLocale ? { pblUiLocale: uiLocale } : {}),
           }),
         ],
@@ -1231,9 +1232,12 @@ export async function commandStudy(
             data: reconnectOpening ? { reconnected: true } : {},
           });
         }
-        // A quiz submission proves a score; only an actual learner turn proves that they
-        // participated in the recap conversation. The message and this fact commit together.
-        if (compact && stage.kind === 'mentor_say' && command.type === 'chat') {
+        // Participation belongs to the milestone even if its role session later needs replacing.
+        if (
+          compact &&
+          command.type === 'chat' &&
+          (stage.kind === 'dialogue' || stage.kind === 'mentor_say')
+        ) {
           const milestoneId = row.state.position.milestoneId!;
           const collected = row.state.collected[milestoneId]!;
           transition = {
@@ -1241,7 +1245,12 @@ export async function commandStudy(
               ...row.state,
               collected: {
                 ...row.state.collected,
-                [milestoneId]: { ...collected, recapParticipated: true },
+                [milestoneId]: {
+                  ...collected,
+                  ...(stage.kind === 'dialogue'
+                    ? { discussionParticipated: true }
+                    : { recapParticipated: true }),
+                },
               },
             },
             events: [],
@@ -1670,6 +1679,7 @@ export async function learningView(
     }
   > = [];
   let conversation: LearningView['conversation'] = [];
+  let suggestionTurn: LearningView['suggestionTurn'];
   const conversationHistory = await readConversationSources(
     store.pool,
     id,
@@ -1743,6 +1753,26 @@ export async function learningView(
     ) {
       roleRun.pausedByLearner = true;
       roleRun.pausedTurn = { sessionId: binding.session_id, inputSeq: lastInput.pblPausedTurn };
+    }
+    if (row.state.journey === 'four-stage' && meta?.start != null) {
+      // The latest input survives transcript pagination. feedback_seq counts admitted inputs in
+      // this role and stage (retrying one does not create another); participation survives a rebind.
+      const progress = row.state.collected[milestone.id];
+      const input = events.findLast((event) => event.type === 'user_message');
+      if (input && input.id > meta.start) {
+        const data = input.data as { pblOpening?: boolean; pblTaskSequence?: number };
+        if (
+          data.pblOpening &&
+          stage.kind === 'dialogue' &&
+          binding.feedback_seq === 1 &&
+          !progress?.discussionParticipated &&
+          !progress?.decisions.length
+        ) {
+          suggestionTurn = { kind: 'guided-start', inputId: input.id };
+        } else if (data.pblTaskSequence === row.state.lastSequence) {
+          suggestionTurn = { kind: 'follow-up', inputId: input.id };
+        }
+      }
     }
     conversation = projectConversation(
       events,
@@ -2094,6 +2124,7 @@ export async function learningView(
       .map(({ role, text }) => ({ role, text })),
     conversation,
     conversationHistory,
+    ...(suggestionTurn && { suggestionTurn }),
     activitySequence,
     ...(await studyExplainBoard(row)),
     ...(pblProgressResetEnabled() ? { canReset: true } : {}),

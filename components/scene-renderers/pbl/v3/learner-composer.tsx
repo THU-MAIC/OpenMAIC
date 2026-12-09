@@ -3,7 +3,6 @@ import { ArrowUp, LoaderCircle, Pause, PencilLine, Play, Square } from 'lucide-r
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
 import { SpeechButton } from '@/components/audio/speech-button';
-import { QuickReplyOptions } from '@/components/roundtable/speech-input';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 function fitMessageField(field: HTMLTextAreaElement) {
@@ -22,7 +21,6 @@ export function LearnerComposer({
   speechActive,
   onSpeechActiveChange,
   onSend,
-  offerGuidedStart = false,
   busy = false,
   onStop,
   localPause = false,
@@ -45,7 +43,6 @@ export function LearnerComposer({
   speechActive: boolean;
   onSpeechActiveChange: (active: boolean) => void;
   onSend: (message: string) => void | Promise<boolean>;
-  offerGuidedStart?: boolean;
   /** The current reply offers a pause or cancel action in place of Send. */
   busy?: boolean;
   onStop?: () => void;
@@ -116,16 +113,6 @@ export function LearnerComposer({
     const accepted = await onSend(text);
     if (avatar && accepted) setSubmitted(true);
   };
-  const guidedStart = offerGuidedStart && !busy && !sending && (
-    <div className="mb-1.5">
-      <QuickReplyOptions
-        labels={[t('pblV3.guideFromBeginning')]}
-        disabled={disabled || speechActive}
-        onPick={onSend}
-        full
-      />
-    </div>
-  );
   const voiceButton = voice && (
     <SpeechButton
       size="md"
@@ -260,7 +247,6 @@ export function LearnerComposer({
   if (classic)
     return (
       <>
-        {guidedStart}
         <label className="sr-only" htmlFor={id}>
           {t('pblV3.message')}
         </label>
@@ -295,7 +281,6 @@ export function LearnerComposer({
   // One line to begin with, growing with what is written; speaking and sending sit beside it.
   return (
     <>
-      {guidedStart}
       <label className="sr-only" htmlFor={id}>
         {t('pblV3.message')}
       </label>

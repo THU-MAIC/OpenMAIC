@@ -107,6 +107,8 @@ export interface LearningView {
     role: AgentRole;
     milestoneId?: string;
   }[];
+  /** Current four-stage input whose optional chat suggestions still match the learner's progress. */
+  suggestionTurn?: { kind: 'guided-start' | 'follow-up'; inputId: number };
   activitySequence?: number;
   task?: { title: string; goal: string };
   messages: { role: 'user' | 'assistant'; text: string }[];

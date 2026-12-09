@@ -54,6 +54,7 @@ export function CompanionLayer({
   audioSlot,
   indicatorSlot,
   compactComposer,
+  compactReplySuggestions,
   standaloneOverview,
   faceAnchor,
   compactTaskLabel,
@@ -99,6 +100,7 @@ export function CompanionLayer({
   audioSlot?: HTMLDivElement | null;
   indicatorSlot?: HTMLSpanElement | null;
   compactComposer?: ReactNode;
+  compactReplySuggestions?: ReactNode;
   standaloneOverview?: ReactNode;
   faceAnchor?: CompanionAnchor | null;
   compactTaskLabel?: string;
@@ -306,6 +308,7 @@ export function CompanionLayer({
                 introducing={introducing}
                 indicator={(audio, actions) => renderIndicator(narration, true, audio, actions)}
                 composer={compactComposer}
+                replySuggestions={compactReplySuggestions}
                 standaloneOverview={standaloneOverview}
                 statusId={compactStatusId}
                 taskLabel={decisionLabel ? undefined : compactTaskLabel}

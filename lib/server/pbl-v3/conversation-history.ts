@@ -197,6 +197,7 @@ export async function readConversationHistory(
          'pblContentOmitted',true,'toolName',left(data->>'toolName',100),
          'toolCallId',left(data->>'toolCallId',200),'isError',data->'isError',
          'status',data->'status','pblOpening',data->'pblOpening','pblRepairEvaluationId',data->'pblRepairEvaluationId',
+         'pblTaskSequence',data->'pblTaskSequence',
          'pblRetryCommandId',data->'pblRetryCommandId','previousStatus',data->'previousStatus',
          'pblContinueInputId',data->'pblContinueInputId','pblContinueReplyId',data->'pblContinueReplyId',
          'reason',CASE WHEN type='session_interrupted' AND data->>'reason'='${SESSION_INTERRUPT_REASONS.cleanHandoff}'

@@ -6,6 +6,7 @@ import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Route, Code2, GraduationCap, ListChecks, MessageSquareText } from 'lucide-react';
 import { TextBlock } from '@/components/workbench/chat/text-block';
 import { ThinkingBlock } from '@/components/workbench/chat/thinking-block';
+import { ReplySuggestions } from './reply-suggestions';
 import { ReplyCopyButton } from './reply-copy-button';
 import { WaitingBar } from '@/components/workbench/chat/waiting-bar';
 import { ToolActivity } from './tool-activity';
@@ -55,11 +56,13 @@ function AgentTurn({
   completion,
   persona = false,
   journey,
+  children,
 }: {
   entry: LearningConversationEntry;
   files?: readonly string[];
   completion?: ReturnType<typeof stageCompletionCopy>;
   onOpenReport?: () => void;
+  children?: ReactNode;
   /** Show the role as a named character, with its face, instead of a role label. */
   persona?: boolean;
   journey?: LearningView['state']['journey'];
@@ -191,6 +194,7 @@ function AgentTurn({
           )}
       </div>
       {copyText && <ReplyCopyButton text={copyText} />}
+      {children}
     </article>
   );
 }
@@ -202,6 +206,7 @@ function ConversationEntry({
   completion,
   persona,
   journey,
+  children,
 }: {
   entry: LearningConversationEntry;
   milestones?: LearningView['milestones'];
@@ -210,6 +215,7 @@ function ConversationEntry({
   onOpenReport?: () => void;
   persona?: boolean;
   journey?: LearningView['state']['journey'];
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
   const boundary = entry.boundary;
@@ -255,7 +261,9 @@ function ConversationEntry({
       persona={persona}
       journey={journey}
       completion={completion}
-    />
+    >
+      {children}
+    </AgentTurn>
   );
 }
 export function LearningConversation({
@@ -272,6 +280,8 @@ export function LearningConversation({
   onHistoryOpenChange,
   onOpenTask,
   overview,
+  suggestions,
+  onPickSuggestion,
 }: {
   view: LearningView;
   actionsDisabled: boolean;
@@ -280,6 +290,8 @@ export function LearningConversation({
   onOpenFile?: (reference: FileReference) => void;
   onOpenTask?: () => void;
   overview?: ReactNode;
+  suggestions?: { turnId: string; labels: readonly string[] } | null;
+  onPickSuggestion?: (message: string) => void;
   sent: number;
   requesting?: boolean;
   continuingReplyId?: string;
@@ -392,7 +404,11 @@ export function LearningConversation({
           onOpenReport={onOpenReport}
           journey={view.state.journey}
           persona={persona}
-        />
+        >
+          {suggestions?.turnId === entry.id && onPickSuggestion && (
+            <ReplySuggestions labels={suggestions.labels} onPick={onPickSuggestion} />
+          )}
+        </ConversationEntry>
       ))}
       {pendingMessage && <ConversationEntry entry={pendingMessage} journey={view.state.journey} />}
       {placeholder && (
