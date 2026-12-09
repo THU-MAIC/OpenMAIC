@@ -136,7 +136,12 @@ export function createPBLWhiteboardTools(opts: {
   let executionLastSeq: number | null = null;
   const nativeTools = buildNativeWhiteboardTools({
     ...opts,
-    observation: { lastSeq: () => executionLastSeq, observe: () => {} },
+    observation: {
+      lastSeq: () => executionLastSeq,
+      startRequest: () => {},
+      report: () => {},
+      commit: () => {},
+    },
     send: opts.send ?? (async () => {}),
     requestStartManualVisibilityRevision: 0,
     agent: {

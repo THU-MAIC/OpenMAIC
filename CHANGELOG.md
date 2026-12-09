@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Bug Fixes
 
-- Classroom: Native whiteboard writes that a model issues together in one reply all commit, in order. The host now supplies the board version, so `expectedLastSeq` is no longer a tool argument; a write still returns `STALE_STATE` when someone else changed the board after the model last saw it. [#2536](https://github.com/THU-MAIC/OpenMAIC/issues/2536) (by @LING-6150)
+- Classroom: Native whiteboard writes that a model issues together in one reply all commit, in order. The host now supplies the board version, so `expectedLastSeq` is no longer a tool argument; a write still returns `STALE_STATE` when someone else changed the board after the model last saw it. [#2537](https://github.com/THU-MAIC/OpenMAIC/pull/2537), closes [#2536](https://github.com/THU-MAIC/OpenMAIC/issues/2536) (by @LING-6150)
 
 ## [1.6.1] - 2026-12-04
 

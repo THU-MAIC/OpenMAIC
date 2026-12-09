@@ -1,25 +1,44 @@
 /**
- * The whiteboard sequence a Native Child last saw: the board state appended to its latest model
- * request, a `wb_read` result, or one of its own commits.
+ * The whiteboard sequence a Native Child's pending tool calls are based on.
  *
  * Mutation tools append against this sequence instead of asking the model to copy it. Several
  * tool calls in one model reply are written before the model sees any of their results, so the
- * model cannot supply the sequence that an earlier sibling will produce. Chaining only over the
- * Child's own commits keeps the optimistic check against every other writer: a write that lands
- * after the observed sequence by anyone else turns the next mutation into `STALE_STATE`.
+ * model cannot supply the sequence that an earlier sibling will produce. Within one reply the
+ * sequence advances only over the Child's own commits; a newer board that a tool result reports
+ * (for example `wb_read`) becomes the basis only when the next model request starts, because the
+ * calls already planned in this reply were not written against it. Any other write after the
+ * basis turns the next mutation into `STALE_STATE`.
  */
 export interface NativeWhiteboardObservation {
-  /** `undefined` until a board state has been observed; `null` means no board exists yet. */
+  /** The basis for a mutation now; `undefined` until a board state has been seen. */
   lastSeq(): number | null | undefined;
-  observe(lastSeq: number | null): void;
+  /**
+   * A model request starts. Pass the sequence of the board state appended to it, or `undefined`
+   * when that read failed; then the latest state reported by the previous reply's results applies.
+   */
+  startRequest(tailLastSeq: number | null | undefined): void;
+  /** A tool result shows the model this board state; it applies from the next request. */
+  report(lastSeq: number | null): void;
+  /** This Child committed `lastSeq`; later calls in the same reply build on it. */
+  commit(lastSeq: number): void;
 }
 
 export function createNativeWhiteboardObservation(): NativeWhiteboardObservation {
-  let observed: number | null | undefined;
+  let basis: number | null | undefined;
+  let reported: { lastSeq: number | null } | undefined;
   return {
-    lastSeq: () => observed,
-    observe: (lastSeq) => {
-      observed = lastSeq;
+    lastSeq: () => basis,
+    startRequest: (tailLastSeq) => {
+      if (tailLastSeq !== undefined) basis = tailLastSeq;
+      else if (reported) basis = reported.lastSeq;
+      reported = undefined;
+    },
+    report: (lastSeq) => {
+      reported = { lastSeq };
+    },
+    commit: (lastSeq) => {
+      basis = lastSeq;
+      reported = { lastSeq };
     },
   };
 }

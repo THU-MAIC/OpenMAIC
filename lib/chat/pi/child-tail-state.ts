@@ -74,7 +74,7 @@ export function createChildTailStateTransform(opts: {
   service?: WhiteboardRuntimeService;
   preview?: WhiteboardPreview;
   stageId?: string;
-  /** Receives the sequence of each board state shown to the model. */
+  /** Told the sequence of the board state appended to each model request. */
   observation?: NativeWhiteboardObservation;
 }) {
   let requestIndex = 0;
@@ -103,13 +103,14 @@ export function createChildTailStateTransform(opts: {
           elements,
         };
         snapshot = state;
-        opts.observation?.observe(state.lastSeq);
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof Error && error.name === 'AbortError') throw error;
         board = { status: 'read_failed', stageId: opts.stageId, code: 'WHITEBOARD_READ_FAILED' };
       }
     }
+    // The state appended to this request is what the model plans its next tool calls against.
+    opts.observation?.startRequest(snapshot ? snapshot.lastSeq : undefined);
     const readDurationMs = performance.now() - started;
     const preview = snapshot ? await opts.preview?.(snapshot, signal) : undefined;
     const content = CHILD_STATE_PREFIX + JSON.stringify({ whiteboard: board });

@@ -37,10 +37,7 @@ import {
   type WhiteboardRuntimePayloadV1,
 } from '@/lib/whiteboard/runtime/types';
 import { decodeHtmlEntities } from '@/lib/export/pptx-rich-text';
-import {
-  createNativeWhiteboardObservation,
-  type NativeWhiteboardObservation,
-} from '../whiteboard-observation';
+import type { NativeWhiteboardObservation } from '../whiteboard-observation';
 import { queryWhiteboardVisibility } from '../whiteboard-visibility';
 import type { SendEvent } from '../types';
 
@@ -465,19 +462,16 @@ type NativeWhiteboardToolOptions = {
   learnerKey: string;
   requestStartManualVisibilityRevision: number;
   /**
-   * The board state the model last saw. Pass the instance that also receives the request-tail
-   * reads; when omitted, only wb_read and this tool set's own commits update it.
+   * The board sequence the model's planned calls are based on. Pass the instance that is also told
+   * when each model request starts (the Child's request tail).
    */
-  observation?: NativeWhiteboardObservation;
-};
-type ResolvedNativeWhiteboardToolOptions = NativeWhiteboardToolOptions & {
   observation: NativeWhiteboardObservation;
 };
 
 type MutationAffected = Record<string, unknown>;
 
 async function settleWhiteboardMutation(
-  opts: ResolvedNativeWhiteboardToolOptions,
+  opts: NativeWhiteboardToolOptions,
   payload: WhiteboardRuntimePayloadV1,
   affectedFromCommittedState: (
     state: FoldedWhiteboardRuntimeState,
@@ -508,7 +502,7 @@ async function settleWhiteboardMutation(
     }
     // A sibling call in the same model reply builds on this commit. Advance only when the commit
     // is still the tail: a later write by anyone else must remain unobserved and stay a conflict.
-    if (state.lastSeq === committedSeq) opts.observation.observe(committedSeq);
+    if (state.lastSeq === committedSeq) opts.observation.commit(committedSeq);
     const result = {
       committedSeq,
       lastSeq: state.lastSeq,
@@ -644,7 +638,7 @@ function codeEditAffected(elementId: string, edit: WhiteboardCodeLinesEdit): Mut
 }
 
 function elementMutationTool<TParams>(
-  opts: ResolvedNativeWhiteboardToolOptions,
+  opts: NativeWhiteboardToolOptions,
   config: {
     name: string;
     label: string;
@@ -701,11 +695,7 @@ function isNonEmptyRectangularMatrix(data: readonly (readonly string[])[]): bool
   return columns > 0 && data.every((row) => row.length === columns);
 }
 
-export function buildNativeWhiteboardTools(options: NativeWhiteboardToolOptions): AgentTool[] {
-  const opts: ResolvedNativeWhiteboardToolOptions = {
-    ...options,
-    observation: options.observation ?? createNativeWhiteboardObservation(),
-  };
+export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): AgentTool[] {
   const allowed = new Set(opts.agent.allowedActions);
   if (!hasNativeWhiteboardAction(opts.agent.allowedActions)) return [];
   const hasMutation = hasNativeWhiteboardMutation(opts.agent.allowedActions);
@@ -733,7 +723,8 @@ export function buildNativeWhiteboardTools(options: NativeWhiteboardToolOptions)
                 data: { kind: 'visibility_query', queryId, stageId: opts.stageId },
               }),
           });
-          opts.observation.observe(state.lastSeq);
+          // Calls already planned in this reply did not see this result; it applies next request.
+          opts.observation.report(state.lastSeq);
           const result = {
             durable: durableReadResult(state),
             presentation: { visibility, drawingAllowedWhenVisibilityClosed: true },

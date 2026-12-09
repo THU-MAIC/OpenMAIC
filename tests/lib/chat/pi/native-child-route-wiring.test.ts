@@ -216,7 +216,7 @@ describe('PR2 Native Child route production wiring', () => {
     vi.resetModules();
   });
 
-  it('commits every sibling write in one Child reply without a model-supplied version', async () => {
+  it('commits every sibling write in the first Child reply from the request tail, without wb_read or a model-supplied version', async () => {
     process.env.DATABASE_URL = 'postgres://shared-provider-test';
     const directorResponses = [
       [
@@ -225,14 +225,14 @@ describe('PR2 Native Child route production wiring', () => {
       ],
       [finish('stop')],
     ];
+    // The first reply writes straight away; its only view of the board is the request tail.
     const childResponses = [
-      [toolCall('read', 'wb_read', {}), finish('tool-calls')],
       [
         toolCall('a', 'wb_draw_text', { content: 'A', x: 0, y: 0 }),
         toolCall('b', 'wb_draw_text', { content: 'B', x: 0, y: 50 }),
         finish('tool-calls'),
       ],
-      [{ type: 'text-delta', text: 'One label was added.' }, finish('stop')],
+      [{ type: 'text-delta', text: 'Two labels were added.' }, finish('stop')],
     ];
     const childPayloads: unknown[] = [];
     mocks.streamLLM.mockImplementation((options, source) => {
@@ -299,7 +299,7 @@ describe('PR2 Native Child route production wiring', () => {
         withMaintenanceLock: (work) => work(),
       });
       const observation = createNativeWhiteboardObservation();
-      observation.observe(null);
+      observation.startRequest(null);
       const tools = buildNativeWhiteboardTools({
         agent: { allowedActions: ['wb_draw_text'] } as never,
         messageId: 'seed',

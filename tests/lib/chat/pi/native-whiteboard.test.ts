@@ -55,7 +55,7 @@ function build(
   observedLastSeq: number | null = null,
 ) {
   const observation = createNativeWhiteboardObservation();
-  observation.observe(observedLastSeq);
+  observation.startRequest(observedLastSeq);
   return {
     send,
     observation,
@@ -126,6 +126,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
       stageId: 'stage-1',
       learnerKey: 'learner-1',
       requestStartManualVisibilityRevision: 0,
+      observation: createNativeWhiteboardObservation(),
     });
     expect(readOnly).toEqual([]);
   });
@@ -139,6 +140,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
       stageId: 'stage-1',
       learnerKey: 'learner-1',
       requestStartManualVisibilityRevision: 0,
+      observation: createNativeWhiteboardObservation(),
     });
 
     expect(tools.map((tool) => tool.name)).toEqual(['wb_read', 'wb_open', 'wb_delete', 'wb_close']);
@@ -157,7 +159,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
   });
 
   it.each([null, 0] as const)(
-    'reads lastSeq=%s without falsy coercion, records it as observed, and keeps closed visibility non-blocking',
+    'reads lastSeq=%s without falsy coercion, reports it for the next request, and keeps closed visibility non-blocking',
     async (lastSeq) => {
       const runtime = service({
         read: vi.fn(async () => ({
@@ -197,6 +199,9 @@ describe('Native RuntimeStore whiteboard tools', () => {
       }).find((tool) => tool.name === 'wb_read')!;
       const result = await read.execute('read-1', {});
 
+      // The read reaches the model with its next request, not the calls already planned.
+      expect(observation.lastSeq()).toBeUndefined();
+      observation.startRequest(undefined);
       expect(observation.lastSeq()).toBe(lastSeq);
       expect(result).toMatchObject({
         details: {
@@ -1231,12 +1236,12 @@ describe('Native RuntimeStore whiteboard tools', () => {
         details: { committedSeq: 1, replayed: true, affected: { elementId } },
       });
       // A model that last saw the board before the delete gets a conflict, not a target error.
-      observation.observe(0);
+      observation.startRequest(0);
       await expect(deleteTool.execute('delete-stale-missing', params)).resolves.toMatchObject({
         isError: true,
         details: { code: 'STALE_STATE', actualLastSeq: 1 },
       });
-      observation.observe(1);
+      observation.startRequest(1);
       await expect(deleteTool.execute('delete-fresh-missing', params)).resolves.toMatchObject({
         isError: true,
         details: { code: 'WHITEBOARD_ELEMENT_NOT_FOUND', elementId },
@@ -1490,7 +1495,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
         }),
       ).resolves.toMatchObject({ details: { committedSeq: 0 } });
       // The model's latest view is a board state from before that commit.
-      observation.observe(null);
+      observation.startRequest(null);
       await expect(
         draw.execute('draw-stale', {
           content: 'must not commit',
@@ -1666,7 +1671,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
         messageId: string,
       ) => {
         const observation = createNativeWhiteboardObservation();
-        observation.observe(null);
+        observation.startRequest(null);
         return buildNativeWhiteboardTools({
           agent: teacher,
           messageId,
@@ -2218,7 +2223,16 @@ describe('Host-tracked board version', () => {
     const tools = buildNativeWhiteboardTools({
       agent: teacher,
       messageId,
-      send: vi.fn(async () => {}),
+      send: vi.fn(async (event) => {
+        if (event.type === 'whiteboard' && event.data.kind === 'visibility_query') {
+          settleWhiteboardVisibility({
+            queryId: event.data.queryId,
+            stageId: 'stage-1',
+            learnerKey: 'learner-1',
+            visibility: 'open',
+          });
+        }
+      }),
       service: runtime,
       stageId: 'stage-1',
       learnerKey: 'learner-1',
@@ -2352,7 +2366,37 @@ describe('Host-tracked board version', () => {
     }
   });
 
-  it('observes wb_read, keeps the previous view when a tail read fails, and refuses an unseen board', async () => {
+  it('keeps calls planned before a wb_read result on the old view, so they cannot overwrite unseen writes', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const { runtime } = realRuntime();
+      const teacherChild = child(runtime);
+      const other = child(runtime, 'other-writer');
+      await teacherChild.request();
+      await teacherChild.tool('wb_draw_text').execute('a', { content: 'A', x: 0, y: 0 });
+
+      // One reply: [wb_read, wb_clear]. Another writer adds content before the read runs.
+      await other.request();
+      await other.tool('wb_draw_text').execute('external', { content: 'External', x: 0, y: 80 });
+      const read = await teacherChild.tool('wb_read').execute('read', {});
+      expect(read.details).toMatchObject({ durable: { lastSeq: 1 } });
+      await expect(teacherChild.tool('wb_clear').execute('clear', {})).resolves.toMatchObject({
+        isError: true,
+        details: { code: 'STALE_STATE', expectedLastSeq: 0, actualLastSeq: 1 },
+      });
+      expect((await runtime.read('stage-1')).whiteboard?.elements).toHaveLength(2);
+
+      // The next request shows the read result; only now may a clear apply to it.
+      await teacherChild.request();
+      await expect(teacherChild.tool('wb_clear').execute('clear-2', {})).resolves.toMatchObject({
+        details: { committedSeq: 2, affected: { cleared: true } },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('applies a wb_read result when the next tail read fails, keeps own commits, and refuses an unseen board', async () => {
     let failRead = false;
     const read = vi.fn(async () => {
       if (failRead) throw new Error('read unavailable');
@@ -2385,21 +2429,39 @@ describe('Host-tracked board version', () => {
       observation,
     });
     const draw = tools.find((t) => t.name === 'wb_draw_text')!;
+    const tail = createChildTailStateTransform({
+      service: runtime,
+      stageId: 'stage-1',
+      observation,
+    });
 
+    // The first tail read failed: nothing has been seen, so nothing is written.
+    failRead = true;
+    await tail([]);
+    failRead = false;
     await expect(draw.execute('unseen', { content: 'A', x: 0, y: 0 })).resolves.toMatchObject({
       isError: true,
       details: { code: 'WHITEBOARD_NOT_OBSERVED' },
     });
+    await tools.find((t) => t.name === 'wb_read')!.execute('read', {});
+    await expect(draw.execute('same-reply', { content: 'A', x: 0, y: 0 })).resolves.toMatchObject({
+      details: { code: 'WHITEBOARD_NOT_OBSERVED' },
+    });
     expect(runtime.append).not.toHaveBeenCalled();
 
-    await tools.find((t) => t.name === 'wb_read')!.execute('read', {});
-    expect(observation.lastSeq()).toBe(3);
-
+    // The next tail read fails too; the model now sees the wb_read result, so it applies.
     failRead = true;
-    await createChildTailStateTransform({ service: runtime, stageId: 'stage-1', observation })([]);
+    await tail([]);
     expect(observation.lastSeq()).toBe(3);
     await draw.execute('seen', { content: 'A', x: 0, y: 0 });
     expect(runtime.append).toHaveBeenCalledWith(expect.objectContaining({ expectedLastSeq: 3 }));
+
+    // An own commit reported after an earlier read wins when the following tail read fails.
+    observation.startRequest(3);
+    observation.report(3);
+    observation.commit(4);
+    observation.startRequest(undefined);
+    expect(observation.lastSeq()).toBe(4);
   });
 
   it('allows existing object and code-line IDs from fresh tail observations', () => {
