@@ -363,6 +363,8 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       expect(prompts).toContain('ordinary student-facing language');
       expect(mocks.directorPrompts.join('\n')).toContain('PAGE-REPORTED STATE');
     },
+    // The first case loads the real route and child graph on a cold CI worker.
+    15_000,
   );
 
   it('keeps static references accepted when browser runtime sampling is unsupported', async () => {
