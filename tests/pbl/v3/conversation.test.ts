@@ -2121,6 +2121,75 @@ describe('a reply that is ordinary text', () => {
     step: 'teaching',
     total: 7,
   };
+  const projectBoardPages = (
+    earlier: PersistedAgentSessionEvent[],
+    later: PersistedAgentSessionEvent[],
+  ) => {
+    const project = (events: PersistedAgentSessionEvent[]) =>
+      projectConversation(
+        events.map((e) => ({ ...e, data: { ...(e.data as object), pblSourceReply: 'turn-2' } })),
+        'planner',
+        false,
+      );
+    return [
+      project([...earlier, ...later]),
+      mergeConversationHistory([project(earlier), project(later)]),
+    ];
+  };
+  it.each([
+    { modelMessage: 2, order: ['tool-1-a', 'tool-1-b'] },
+    { modelMessage: 7, order: ['tool-1-b', 'tool-1-a'] },
+  ])(
+    'orders receipts against their first model message ($modelMessage)',
+    ({ modelMessage, order }) => {
+      const receipts = [...ran(3, 'wb_draw_text', 'b', {}), ...ran(5, 'wb_draw_text', 'a', {})];
+      const explanation = event(7, 'message_end', {
+        pblInputId: 2,
+        pblMessageId: modelMessage,
+        message: {
+          role: 'assistant',
+          content: [
+            toolCall('a', 'wb_draw_text'),
+            toolCall('b', 'wb_draw_text'),
+            text('Both boxes.'),
+          ],
+        },
+      });
+      for (const view of projectBoardPages(receipts, [explanation])) {
+        expect(view[0].parts.map((p) => p.id)).toEqual([...order, `text-${modelMessage}-2`]);
+      }
+    },
+  );
+  it.each([true, false])(
+    'keeps a replayed drawing at its first position (followed by text: %s)',
+    (withText) => {
+      const draw = toolCall('box', 'wb_draw_text');
+      const close = toolCall('close', 'wb_close');
+      const receipt = { details: { committedSeq: 0, lastSeq: 0 } };
+      const original = [
+        said(2, withText ? [draw, text('The first box.')] : [draw]),
+        ...ran(3, draw.name, draw.id, {}, receipt),
+        said(5, [close, text('Return to the editor.')]),
+        ...ran(6, close.name, close.id, {}),
+      ];
+      const replay = [
+        said(8, [draw, text('One more remark.')]),
+        ...ran(9, draw.name, draw.id, {}, receipt),
+      ];
+      for (const view of projectBoardPages(original, replay)) {
+        const ids = [
+          'tool-1-box',
+          ...(withText ? ['text-2-1'] : []),
+          'tool-1-close',
+          'text-5-1',
+          'text-8-1',
+        ];
+        expect(view[0].parts.map((p) => p.id)).toEqual(ids);
+        expect(narrationSteps(view[0]).map((step) => step.id)).toEqual(ids);
+        expect(settledBoardCue(view)?.show).toBe(false);
+      }
+    },
+  );
   it.each([{ label: 'Greeting preview' }, { selector: '#greeting' }])(
     'replays a successful preview pointer through speech and clears it on board close (%o)',
     (location) => {

@@ -127,6 +127,8 @@ export interface LearningConversationEntry {
     | {
         kind: 'tool';
         id: string;
+        /** First execution event seen for this board call, in the same session sequence as messageId. */
+        boardEventId?: number;
         action:
           | 'read'
           | 'write'
@@ -164,19 +166,30 @@ export function orderedTeachingParts(
   waitForReceipts = entry.status === 'running',
 ) {
   const parts = entry.parts.map((part, index) => ({ part, index }));
-  const referenced = new Set(
-    entry.parts.flatMap((part) => (part.kind === 'text' ? (part.afterBoardCalls ?? []) : [])),
-  );
-  if (!referenced.size) return parts;
-  const calls = new Map(
-    parts.filter(({ part }) => part.kind === 'tool').map((item) => [item.part.id, item]),
-  );
+  const pending = new Map<string, number>();
+  for (const { part } of parts) {
+    if (part.kind !== 'text') continue;
+    for (const id of part.afterBoardCalls ?? [])
+      if (!pending.has(id)) pending.set(id, part.messageId ?? 0);
+  }
+  if (!pending.size) return parts;
+  const calls = new Map<string, (typeof parts)[number]>();
+  for (const item of parts) {
+    const { part } = item;
+    if (part.kind !== 'tool') continue;
+    const messageId = pending.get(part.id);
+    if (messageId === undefined) continue;
+    // Prose from a later model message cannot move a call that already ran.
+    if (part.boardEventId !== undefined && part.boardEventId < messageId) pending.delete(part.id);
+    else calls.set(part.id, item);
+  }
   const ordered: typeof parts = [];
   for (const item of parts) {
     const { part } = item;
-    if (part.kind === 'tool' && referenced.has(part.id)) continue;
+    if (part.kind === 'tool' && calls.has(part.id)) continue;
     if (part.kind === 'text') {
       for (const id of part.afterBoardCalls ?? []) {
+        if (!pending.delete(id)) continue;
         const call = calls.get(id);
         if (call) ordered.push(call);
         else if (waitForReceipts) return ordered;
@@ -193,7 +206,8 @@ export function withBoardCallOrder(entry: LearningConversationEntry): LearningCo
   if (!entry.parts.some((part) => part.kind === 'text' && part.afterBoardCalls?.length))
     return entry;
   const ordered = orderedTeachingParts(entry, false);
-  if (ordered.every(({ index }, at) => index === at)) return entry;
+  if (ordered.length === entry.parts.length && ordered.every(({ index }, at) => index === at))
+    return entry;
   return { ...entry, parts: ordered.map(({ part }) => part) };
 }
 
@@ -250,7 +264,9 @@ export function joinConversationFragments(entries: readonly LearningConversation
       if (nextAttempt && index === entry.continuationStart) start = merged.parts.length;
       const identity = `${scope}:${entry.inputId}:${part.kind}:${part.id}`;
       const known = parts.get(identity);
-      if (known) Object.assign(known, part);
+      if (known?.kind === 'tool' && known.boardEventId !== undefined)
+        Object.assign(known, part, { boardEventId: known.boardEventId });
+      else if (known) Object.assign(known, part);
       else {
         const copy = { ...part };
         parts.set(identity, copy);

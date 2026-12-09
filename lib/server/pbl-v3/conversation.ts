@@ -545,6 +545,7 @@ export function projectConversation(
           tool = {
             kind: 'tool',
             id: `tool-${event.attempt}-${data.toolCallId}`,
+            ...(action === 'board' && { boardEventId: event.id }),
             name,
             action,
             status: 'running',
