@@ -33,11 +33,21 @@ export function observeCodeLine(
     { threshold: 1 },
   );
   intersection.observe(anchor);
-  // Window drags, resizing and layout switches update the overlay DOM. Coalesce
-  // changes within a frame and stop watching when this pointer leaves the editor.
-  const overlay = new MutationObserver(schedule);
+  // Monaco moves the anchor on scroll and layout. It can move out from under
+  // the floating conversation without changing its viewport intersection.
+  const geometry = new MutationObserver((changes) => {
+    if (changes.some((change) => change.target === anchor)) {
+      // A scroll can also leave only half a line visible. Wait for the new
+      // intersection before hit-testing instead of trusting the previous ratio.
+      inViewport = false;
+      intersection.takeRecords();
+      intersection.unobserve(anchor);
+      intersection.observe(anchor);
+    } else schedule();
+  });
+  geometry.observe(anchor, { attributes: true, attributeFilter: ['style'] });
   if (layers) {
-    overlay.observe(layers, {
+    geometry.observe(layers, {
       childList: true,
       subtree: true,
       attributes: true,
@@ -48,7 +58,7 @@ export function observeCodeLine(
   return () => {
     active = false;
     intersection.disconnect();
-    overlay.disconnect();
+    geometry.disconnect();
     layers?.removeEventListener('transitionend', schedule);
     cancelAnimationFrame(frame);
     report(false);

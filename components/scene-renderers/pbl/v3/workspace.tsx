@@ -768,10 +768,7 @@ function PBLV3WorkspaceContent({
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
 
-  useEffect(() => {
-    if (previewPointReady) setBoardShown(false);
-  }, [previewPointReady]);
-  const boardVisible = !waitingToStart && !boardOff && boardShown && !previewPointReady;
+  const boardVisible = !waitingToStart && !boardOff && boardShown;
   const paneOpen = assistantMode !== 'closed';
   const letterPhase = view && letter?.studyId === view.id ? letter.phase : undefined;
   const returningLetter = !paneOpen && letterPhase === 'returning';

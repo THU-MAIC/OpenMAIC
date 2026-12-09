@@ -305,6 +305,27 @@ async function showRunningPreview(view: LearningView) {
   expect(frame.hasAttribute('inert')).toBe(false);
   return frame;
 }
+function sendPreviewRect(
+  frame: HTMLIFrameElement,
+  requestId: number,
+  rect: { x: number; y: number; width: number; height: number } | null,
+) {
+  return act(async () => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: new URL(frame.src).origin,
+        data: {
+          type: 'openmaic-preview-rect',
+          requestId,
+          rect,
+          viewport: { width: 400, height: 320 },
+        },
+      }),
+    );
+  });
+}
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
@@ -642,7 +663,7 @@ it('lets the learner reopen the board after a code handoff and keeps it for an u
   expectBoard(true);
 });
 
-it('hands off the board only when the open preview locates the current cue', async () => {
+it('reports a preview target only when the open frame locates the current cue', async () => {
   mocks.renderCompanion = true;
   const view = fourStageStudy(2, {
     environmentId: 'environment',
@@ -663,49 +684,30 @@ it('hands off the board only when the open preview locates the current cue', asy
       .at(-1)!.requestId as number;
   await act(async () => mocks.point(target, 'reply/first'));
   const first = currentRequest();
-  const sendRect = (
-    requestId: number,
-    rect: { x: number; y: number; width: number; height: number } | null,
-  ) =>
-    act(async () => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          source: frame.contentWindow,
-          origin: new URL(frame.src).origin,
-          data: {
-            type: 'openmaic-preview-rect',
-            requestId,
-            rect,
-            viewport: { width: 400, height: 320 },
-          },
-        }),
-      );
-    });
   const visibleRect = { x: 20, y: 20, width: 80, height: 30 };
   expect(mocks.canPointAt(target, 'reply/first')).toBe(false);
-  await sendRect(first, null);
+  await sendPreviewRect(frame, first, null);
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
   await act(async () => mocks.point(target, 'reply/second'));
-  await sendRect(first, visibleRect);
+  await sendPreviewRect(frame, first, visibleRect);
   expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
-  await sendRect(currentRequest(), { ...visibleRect, y: 321 });
+  await sendPreviewRect(frame, currentRequest(), { ...visibleRect, y: 321 });
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
-  await sendRect(currentRequest(), visibleRect);
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
   expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
-  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeNull();
   const toggle = container.querySelector<HTMLButtonElement>(
     '[data-testid="pbl-application-open"]',
   )!;
   await act(async () => toggle.click());
   await act(async () => mocks.board(true));
-  await act(async () => mocks.point({ selector: '#demo', pointer: 'spotlight' }));
+  await act(async () => mocks.point(target, 'reply/reopened'));
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
   await act(async () => toggle.click());
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
-  await sendRect(currentRequest(), visibleRect);
-  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeNull();
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/reopened')).toBe(true);
   expect(container.querySelector('iframe')).toBe(frame);
 });
 
@@ -2709,6 +2711,69 @@ it('waits for the current code line after a late file listing and a reading paus
     vi.useRealTimers();
   }
 });
+
+it.each([false, true])(
+  'hands off to the measured preview at the reading position (pause: %s)',
+  async (pause) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry } = liveReadingView();
+      view.environmentId = 'environment';
+      view.application = { title: 'Preview', description: 'Running application' };
+      const idle = {
+        ...view,
+        busy: false,
+        roleRun: null,
+        activeTeachingTurn: undefined,
+        conversation: [],
+      };
+      await mount(idle);
+      const frame = await showRunningPreview(idle);
+      const posts = vi.spyOn(frame.contentWindow!, 'postMessage');
+      view.conversation = [
+        {
+          ...entry,
+          parts: [
+            {
+              kind: 'tool',
+              id: 'open',
+              name: 'wb_open',
+              action: 'board',
+              status: 'succeeded',
+              display: { op: 'open' },
+            },
+            {
+              kind: 'tool',
+              id: 'point',
+              name: 'point_at_preview',
+              action: 'board',
+              status: 'succeeded',
+              display: { op: 'point', target: { selector: '#start', pointer: 'spotlight' } },
+            },
+            { kind: 'text', id: 'explain', text: 'Look at the details. '.repeat(30) },
+          ],
+        },
+      ];
+      await showRunningPreview({ ...view, revision: 2 });
+      const board = () => container.querySelector('[data-testid="pbl-explain-board"]');
+      await readFor(1700);
+      expect(board()).not.toBeNull();
+      if (pause) await clickPlayback('[data-stop]');
+      const request = posts.mock.calls
+        .map(([data]) => data)
+        .findLast((data) => data.type === 'openmaic-preview-measure');
+      expect(request).toBeTruthy();
+      await sendPreviewRect(frame, request.requestId, { x: 20, y: 20, width: 80, height: 30 });
+      if (pause) {
+        expect(board()).not.toBeNull();
+        await clickPlayback('[data-resume-reply]');
+      }
+      expect(board()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 it('offers a reading pause only after a queued reply has an owner', async () => {
   const { view, turn } = liveReadingView();

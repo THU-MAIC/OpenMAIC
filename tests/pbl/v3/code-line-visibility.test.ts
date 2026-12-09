@@ -26,17 +26,24 @@ it('yields through the board only when the line is uncovered during its own cue'
     configurable: true,
     value: () =>
       [boardChild, assistant, anchor].filter(
-        (element) => element.isConnected && !(element === assistant && assistant.style.left),
+        (element) =>
+          element.isConnected &&
+          !(element === assistant && (assistant.style.left || anchor.style.top === '64px')),
       ),
   });
   let notify!: (ratio: number) => void;
+  const observe = vi.fn();
   vi.stubGlobal(
     'IntersectionObserver',
     class {
       constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
         notify = (ratio) => callback([{ isIntersecting: ratio > 0, intersectionRatio: ratio }]);
       }
-      observe() {}
+      observe = observe;
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
       disconnect() {}
     },
   );
@@ -54,6 +61,22 @@ it('yields through the board only when the line is uncovered during its own cue'
     expect(report).toHaveBeenLastCalledWith(true);
 
     layers.append(assistant);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(report).toHaveBeenLastCalledWith(false);
+
+    // Monaco scrolls its line under a stationary window; the intersection stays 1.
+    expect(observe).toHaveBeenCalledTimes(1);
+    anchor.style.top = '64px';
+    await vi.advanceTimersByTimeAsync(32);
+    expect(observe).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenLastCalledWith(anchor);
+    expect(report).toHaveBeenLastCalledWith(false);
+    notify(1);
+    await vi.advanceTimersByTimeAsync(32);
+    expect(report).toHaveBeenLastCalledWith(true);
+    anchor.style.top = '128px';
+    await vi.advanceTimersByTimeAsync(0);
+    notify(1);
     await vi.advanceTimersByTimeAsync(32);
     expect(report).toHaveBeenLastCalledWith(false);
 
