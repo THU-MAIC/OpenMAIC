@@ -49,6 +49,7 @@ export function ApplicationPreview({
   application,
   preview,
   onFrameSettled,
+  onPointReady,
   preparationRecovery,
   inputPaused = false,
   pointer,
@@ -56,6 +57,7 @@ export function ApplicationPreview({
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
   onFrameSettled?: (ready: boolean) => void;
+  onPointReady?: (pointer: PreviewPointer | null) => void;
   preparationRecovery?: PreparationRecovery;
   inputPaused?: boolean;
   /** An element of the running application the role points at while speaking. */
@@ -67,6 +69,7 @@ export function ApplicationPreview({
       application={application}
       preview={preview}
       onFrameSettled={onFrameSettled}
+      onPointReady={onPointReady}
       preparationRecovery={preparationRecovery}
       inputPaused={inputPaused}
       pointer={pointer ?? null}
@@ -78,6 +81,7 @@ function ApplicationPreviewContent({
   application,
   preview,
   onFrameSettled,
+  onPointReady,
   preparationRecovery,
   inputPaused,
   pointer,
@@ -85,6 +89,7 @@ function ApplicationPreviewContent({
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
   onFrameSettled?: (ready: boolean) => void;
+  onPointReady?: (pointer: PreviewPointer | null) => void;
   preparationRecovery?: PreparationRecovery;
   inputPaused: boolean;
   pointer: PreviewPointer | null;
@@ -163,6 +168,12 @@ function ApplicationPreviewContent({
   // Modal presentation pauses input only. Readiness and candidate promotion
   // continue independently; closing a tour must never launch a replacement.
   const inputAvailable = available && !inputPaused;
+  // A live board handoff belongs to this cue and the current usable document.
+  useLayoutEffect(() => {
+    if (!pointer || !preview.open || !inputAvailable) return;
+    onPointReady?.(pointer);
+    return () => onPointReady?.(null);
+  }, [inputAvailable, preview.open, pointer, onPointReady]);
   const runId = standalone ? observation?.runId : undefined;
   const sendInput = useCallback(
     (element: HTMLIFrameElement | null) => {
@@ -398,7 +409,9 @@ function ApplicationPreviewContent({
         <p>
           {t(
             expired
-              ? 'pblV3.application.expired'
+              ? requestPending
+                ? 'common.loading'
+                : 'pblV3.application.expired'
               : disabled || preview.launchPaused
                 ? waitMessage
                 : requestPending || observation?.state === 'starting'

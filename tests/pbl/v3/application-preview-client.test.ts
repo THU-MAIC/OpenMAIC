@@ -1788,7 +1788,12 @@ it('the visible reopen control reinspects changed source after an expired status
     await act(async () => vi.advanceTimersByTimeAsync(1001));
     await act(async () => finish({ state: 'running', observedAt: '', sourceChanged: true }));
     mocks.request
-      .mockResolvedValueOnce({ state: 'running', observedAt: '', sourceChanged: true })
+      .mockImplementationOnce(
+        () =>
+          new Promise<ApplicationObservation>((resolve) => {
+            finish = resolve;
+          }),
+      )
       .mockResolvedValueOnce({
         ...running,
         preview: { ...running.preview, expiresAt: Date.now() + 300000 },
@@ -1798,6 +1803,10 @@ it('the visible reopen control reinspects changed source after an expired status
         .find((b) => b.textContent === 'pblV3.application.reopen')!
         .click(),
     );
+    expect(f.host.textContent).toContain('common.loading');
+    expect(f.host.textContent).not.toContain('pblV3.application.expired');
+    expect(f.host.querySelector('iframe')?.hidden).toBe(true);
+    await act(async () => finish({ state: 'running', observedAt: '', sourceChanged: true }));
     expect(mocks.request.mock.calls.map((c) => c[1].action)).toEqual([
       'open',
       'status',

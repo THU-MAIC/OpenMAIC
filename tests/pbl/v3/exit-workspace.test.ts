@@ -576,7 +576,7 @@ it('offers one local narration retry in the avatar, window and dock without inte
   expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeNull();
 });
 
-it('lets the learner reopen the whiteboard during a code or preview pointer', async () => {
+it('lets the learner reopen the board after a code handoff and keeps it for an unavailable preview', async () => {
   mocks.renderCompanion = true;
   await mount(
     fourStageStudy(2, {
@@ -611,9 +611,9 @@ it('lets the learner reopen the whiteboard during a code or preview pointer', as
   expectBoard(false);
   await act(async () => toggle.click());
   expectBoard(true);
-  await act(async () => mocks.point({ selector: '#todo', pointer: 'spotlight' }));
-  expectBoard(false);
-  await act(async () => toggle.click());
+  const previewTarget = { selector: '#example', pointer: 'spotlight' } as const;
+  await act(async () => mocks.point(previewTarget, 'reply/preview'));
+  expect(mocks.canPointAt(previewTarget, 'reply/preview')).toBe(false);
   expectBoard(true);
 
   // Once the learner switches it off, new writing waits for them to reopen it.
@@ -639,7 +639,13 @@ it('keeps a collapsed preview closed when narration points at the application', 
     explainBoard: { whiteboard: null, lastSeq: null },
   });
   await mount(view);
+  const target = { selector: '#demo', pointer: 'spotlight' } as const;
+  await act(async () => mocks.board(true));
+  await act(async () => mocks.point(target, 'reply/first'));
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
   const frame = await showRunningPreview(view);
+  expect(mocks.canPointAt(target, 'reply/first')).toBe(true);
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeNull();
   const toggle = container.querySelector<HTMLButtonElement>(
     '[data-testid="pbl-application-open"]',
   )!;

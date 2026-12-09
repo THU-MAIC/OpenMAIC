@@ -46,7 +46,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import { useStageStore } from '@/lib/store/stage';
 import type { LearningView, TeachingTurnReference } from '@/lib/pbl/v3/types';
-import type { CodePointer, ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
+import type { CodePointer, PreviewPointer, ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import type { ProjectHeroDetails } from '@/lib/pbl/project-hero';
 import { LearningWorkbenchPanel } from './workbench-panel';
@@ -214,6 +214,7 @@ function PBLV3WorkspaceContent({
   // Lines the role points at while speaking; the whiteboard steps aside so they can be seen.
   const [pointer, setPointer] = useState<(NarrationTarget & { cue?: string }) | null>(null);
   const [visibleCode, setVisibleCode] = useState<CodePointer | null>(null);
+  const [readyPreviewPoint, setReadyPreviewPoint] = useState<PreviewPointer | null>(null);
   const taskDock = useRef<{ open: () => void }>(null);
   const [failedStageCommand, setFailedStageCommand] = useState<{
     type: 'begin' | 'next';
@@ -347,15 +348,29 @@ function PBLV3WorkspaceContent({
   const observeCodeLine = useCallback((point: CodePointer, visible: boolean) => {
     setVisibleCode((previous) => (visible ? point : previous === point ? null : previous));
   }, []);
+  const previewPointer =
+    pointer && !('path' in pointer) && applicationPreview.open ? pointer : null;
+  const previewPointReady = previewPointer !== null && previewPointer === readyPreviewPoint;
   const canPointAt = useCallback(
     (target: NarrationTarget, liveCue?: string) => {
-      if (!('path' in target)) return !!view?.application && applicationPreview.open;
+      if (!('path' in target))
+        return liveCue
+          ? previewPointer?.cue === liveCue && previewPointReady
+          : !!view?.application && applicationPreview.open;
       // Restore a settled board without replaying its pointer. A live handoff
       // requires the editor to have displayed this particular cue's target line.
       if (!liveCue) return !!view?.files.includes(target.path);
       return codePointer?.cue === liveCue && visibleCode === codePointer;
     },
-    [view?.files, view?.application, applicationPreview.open, codePointer, visibleCode],
+    [
+      view?.files,
+      view?.application,
+      applicationPreview.open,
+      previewPointer,
+      previewPointReady,
+      codePointer,
+      visibleCode,
+    ],
   );
   const answerKey = `${view?.id}:${view?.state.position.milestoneId}:${view?.state.position.stageIndex}`;
   const openingKey = view ? `${answerKey}:${view.environmentId}:${view.role}` : '';
@@ -749,12 +764,11 @@ function PBLV3WorkspaceContent({
   const initialStart = !!view && needsInitialStart(view);
   const startingProject = fourStage && initialStart && pendingAction === 'begin';
   const waitingToStart = initialStart && (fourStage || pendingAction !== 'begin');
-  const previewPointer =
-    pointer && !('path' in pointer) && applicationPreview.open ? pointer : null;
+
   useEffect(() => {
-    if (previewPointer) setBoardShown(false);
-  }, [previewPointer]);
-  const boardVisible = !waitingToStart && !boardOff && boardShown && !previewPointer;
+    if (previewPointReady) setBoardShown(false);
+  }, [previewPointReady]);
+  const boardVisible = !waitingToStart && !boardOff && boardShown && !previewPointReady;
   const paneOpen = assistantMode !== 'closed';
   const letterPhase = view && letter?.studyId === view.id ? letter.phase : undefined;
   const returningLetter = !paneOpen && letterPhase === 'returning';
@@ -1747,6 +1761,7 @@ function PBLV3WorkspaceContent({
                       : undefined
                   }
                   onFrameSettled={settleFirstFrame}
+                  onPointReady={setReadyPreviewPoint}
                   inputPaused={modalActive || reportOpen}
                   pointer={previewPointer}
                 />
