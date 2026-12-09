@@ -2130,11 +2130,11 @@ it('retains the same interactive page past thirty minutes and stops renewing whe
       ...running,
       preview: {
         url: 'https://isolated.example/preview#' + body.id,
-        expiresAt: Date.now() + 300_000,
+        expiresAt: Date.now() + 15 * 60_000,
       },
     };
   });
-  const exchange = vi.fn(async () => Response.json({ expiresAt: Date.now() + 300_000 }));
+  const exchange = vi.fn(async () => Response.json({ expiresAt: Date.now() + 15 * 60_000 }));
   vi.stubGlobal('fetch', exchange);
   const f = await fixture();
   try {
@@ -2148,21 +2148,26 @@ it('retains the same interactive page past thirty minutes and stops renewing whe
     const input = project.querySelector('input')!;
     input.value = 'draft';
     input.focus();
-    for (let cycle = 0; cycle < 8; cycle++)
-      await act(async () => vi.advanceTimersByTimeAsync(240_000));
-    expect(exchange).toHaveBeenCalledTimes(8);
+    await act(async () => vi.advanceTimersByTimeAsync(14 * 60_000 - 1));
+    expect(exchange).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(exchange).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(16 * 60_000 + 1));
+    expect(exchange).toHaveBeenCalledTimes(2);
     expect(f.host.querySelector('iframe')).toBe(frame);
     expect(frame.src).toBe(src);
     expect(frame.hidden).toBe(false);
     expect(frame.contentDocument!.activeElement).toBe(input);
     expect(input.value).toBe('draft');
     released = true;
-    await act(async () => vi.advanceTimersByTimeAsync(300_001));
-    expect(exchange).toHaveBeenCalledTimes(8);
+    await act(async () => vi.advanceTimersByTimeAsync(15 * 60_000));
+    expect(exchange).toHaveBeenCalledTimes(2);
     expect(frame.hidden).toBe(true);
     expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual([
       'open',
-      ...Array(9).fill('renew'),
+      'renew',
+      'renew',
+      'renew',
     ]);
   } finally {
     await f.cleanup();
@@ -2535,7 +2540,7 @@ it('retains the unchanged embedded document after collapsing a pending new-tab o
   }
 });
 
-it.each(['foreign-origin', 'other-window'])(
+it.each(['foreign-origin', 'other-window', 'out-of-range deadline'])(
   'does not renew the display deadline from %s',
   async (kind) => {
     vi.useFakeTimers();
@@ -2554,7 +2559,10 @@ it.each(['foreign-origin', 'other-window'])(
             source: kind === 'other-window' ? null : frame.contentWindow,
             origin:
               kind === 'foreign-origin' ? 'https://foreign.example' : 'https://isolated.example',
-            data: { type: 'openmaic-preview-activity', expiresAt: Date.now() + 300_000 },
+            data: {
+              type: 'openmaic-preview-activity',
+              expiresAt: Date.now() + 15 * 60_000 + (kind === 'out-of-range deadline' ? 1 : 0),
+            },
           }),
         ),
       );
@@ -2586,7 +2594,7 @@ it('accepts a confirmed renewal arriving after local expiry without remounting t
         new MessageEvent('message', {
           source,
           origin: 'https://isolated.example',
-          data: { type: 'openmaic-preview-activity', expiresAt: Date.now() + 300_000 },
+          data: { type: 'openmaic-preview-activity', expiresAt: Date.now() + 15 * 60_000 },
         }),
       ),
     );

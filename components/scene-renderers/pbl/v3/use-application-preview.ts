@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { APPLICATION_SOURCE_HEADER, type ApplicationObservation } from '@/lib/pbl/v3/application';
@@ -885,7 +886,7 @@ export function useApplicationPreview(
       if (
         !Number.isFinite(expiresAt) ||
         expiresAt <= Date.now() ||
-        expiresAt > Date.now() + 300_000
+        expiresAt > Date.now() + PREVIEW_GRANT_TTL_MS
       )
         return;
       if (standaloneFrontend) {

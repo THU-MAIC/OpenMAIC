@@ -602,7 +602,7 @@ writer/lifecycle registry but are excluded from one-shot workbench execution pol
 cancel and collect them; file/assessment operations cannot mistake a cancellation request
 for a stopped writer. Idle maintenance stops them rather than granting another retention
 interval. Restarting or recovering an in-memory app can clear its data. Reopen after an
-edit/build/test/checkpoint; access tickets expire after five minutes and can be renewed
+edit/build/test/checkpoint; access tickets last up to fifteen minutes and can be renewed
 without inventing a new learning prerequisite.
 
 All roles receive the declared interface description and can use `inspect_application`

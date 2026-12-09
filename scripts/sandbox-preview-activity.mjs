@@ -1,5 +1,7 @@
+import { PREVIEW_GRANT_TTL_MS } from './sandbox-preview-policy.mjs';
+
 /** Keep the gateway shell separate from course HTML: no response rewriting or learner source edits. */
-export function installPreviewActivity(frame, activityKey, appOrigin, controlled) {
+export function installPreviewActivity(frame, activityKey, appOrigin, controlled, maxGrantAgeMs) {
   'use strict';
   // Capture these before untrusted same-origin app code can replace its parent's
   // fetch/listener methods. Keep the capability in a private Request, not DOM,
@@ -140,7 +142,7 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
         const expiresAt = Number(
           header(responseHeaders(response), 'x-openmaic-preview-expires-at'),
         );
-        if (Number.isFinite(expiresAt) && expiresAt > now() && expiresAt <= now() + 300_000)
+        if (Number.isFinite(expiresAt) && expiresAt > now() && expiresAt <= now() + maxGrantAgeMs)
           notify({ type: 'openmaic-preview-activity', expiresAt }, appOrigin);
       }
       if ((code < 200 || code >= 300) && code !== 403) changed = enabled;
@@ -332,7 +334,7 @@ const scriptSeal=document.createElement('meta');scriptSeal.httpEquiv='Content-Se
 let ticket=location.hash.slice(1);history.replaceState(null,'','/__openmaic_preview');
 fetch('/__openmaic_authorize',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({ticket})})
 .then(async r=>{ticket='';if(!r.ok)throw Error();const {activityKey,appOrigin,standaloneDocument,expiresAt}=await r.json();const documentPath=standaloneDocument===true?'/?__openmaic_document=1':'/';if(window.top===window){location.replace(documentPath);return;}if(typeof activityKey!=='string')throw Error();const frame=document.createElement('iframe');frame.title='Application';
-const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled);
+const prepareDocument=(${installPreviewActivity.toString()})(frame,activityKey,appOrigin,controlled,${PREVIEW_GRANT_TTL_MS});
 if(controlled)frame.style.visibility='hidden';
 (${installPreviewReadiness.toString()})(frame,appOrigin,prepareDocument,expiresAt);frame.src=documentPath;document.getElementById('status').remove();document.body.append(frame);})
 .catch(()=>{document.getElementById('status').textContent='Access expired. Reopen from OpenMAIC.';

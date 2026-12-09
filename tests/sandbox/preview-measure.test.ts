@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installPreviewActivity } from '../../scripts/sandbox-preview-activity.mjs';
+import { PREVIEW_GRANT_TTL_MS } from '../../scripts/sandbox-preview-policy.mjs';
 
 /**
  * The owning workbench may ask the preview shell where one element of the application is, so
@@ -119,7 +120,13 @@ beforeEach(() => {
   ) {
     if (name === 'message') message = listener as unknown as typeof message;
   });
-  installPreviewActivity({ application }, 'test-only-activity-capability', APP_ORIGIN, true);
+  installPreviewActivity(
+    { application },
+    'test-only-activity-capability',
+    APP_ORIGIN,
+    true,
+    PREVIEW_GRANT_TTL_MS,
+  );
   notify.mockClear();
 });
 afterEach(() => {
