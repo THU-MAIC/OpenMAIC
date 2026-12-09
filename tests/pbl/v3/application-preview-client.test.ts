@@ -939,92 +939,136 @@ async function fixture() {
     },
   };
 }
-it.each(['cancelled', 'older host', 'failed', 'different run', 'still running'] as const)(
-  'reconciles an open interrupted by a shared build (%s)',
-  async (outcome) => {
-    const f = await fixture();
-    const opens: string[] = [];
-    const stopped = { state: 'stopped', commandState: 'cancelled', observedAt: '' } as const;
-    let interruptedId = '';
-    let liveRun = 'original';
-    let acknowledge!: (value: ApplicationObservation) => void;
-    mocks.request.mockImplementation(async (_url, input: { action: string; id: string }) => {
-      if (input.action === 'status') {
-        return liveRun ? { ...healthyStatus, runId: liveRun } : stopped;
-      }
-      expect(input.action).toBe('open');
-      opens.push(input.id);
-      if (opens.length === 2) {
-        interruptedId = input.id;
-        return new Promise<ApplicationObservation>((resolve) => {
-          acknowledge = resolve;
-        });
-      }
-      if (input.id === interruptedId) {
-        if (outcome === 'failed')
-          return { state: 'failed', commandState: 'failed', observedAt: '' };
-        if (outcome !== 'still running') {
-          if (outcome === 'older host') return stopped;
-          return {
-            ...stopped,
-            cancelledRunId: outcome === 'different run' ? 'other' : interruptedId,
-          };
-        }
-      }
-      liveRun = opens.length === 1 ? 'original' : input.id;
-      return {
-        ...running,
-        runId: liveRun,
-        preview: { ...running.preview, url: 'https://isolated.example/' + liveRun },
-      };
-    });
-    const render = (runtime: NonNullable<LearningWorkbench['applicationRuntime']>) =>
-      act(async () => f.root.render(createElement(Harness, { automatic: true, runtime })));
-    try {
-      await render({
-        sourceSequence: '0',
-        runId: liveRun,
-        runState: 'running',
-        launchPaused: false,
-      });
-      const oldFrame = f.host.querySelector('iframe')!;
-      await act(async () => oldFrame.dispatchEvent(new Event('load')));
-      liveRun = '';
-      await render({
-        sourceSequence: '1',
-        runId: 'original',
-        runState: 'cancelled',
-        launchPaused: false,
-      });
-      expect(opens).toHaveLength(2);
-      // The workbench may still describe the previous run when the receipt arrives.
-      const snapshot =
-        outcome === 'older host' || outcome === 'different run'
-          ? { runId: interruptedId, runState: 'cancelled' as const }
-          : { runId: 'original', runState: 'cancelled' as const };
-      await render({ ...snapshot, sourceSequence: '1', blockedBy: 'command', launchPaused: true });
-      expect(opens).toHaveLength(2);
-      expect(oldFrame.hasAttribute('inert')).toBe(true);
-      await render({ ...snapshot, sourceSequence: '1', launchPaused: false });
-      const recovered = outcome === 'cancelled' || outcome === 'older host';
-      expect(opens[2]).toBe(interruptedId);
-      expect(opens).toHaveLength(recovered ? 4 : 3);
-      if (recovered) expect(opens[3]).not.toBe(interruptedId);
-      await act(async () => acknowledge({ ...healthyStatus, runId: 'original' }));
-      if (outcome === 'failed' || outcome === 'different run') {
-        expect(f.host.querySelector('[role="alert"]')).not.toBeNull();
-        expect(oldFrame.hasAttribute('inert')).toBe(true);
-      } else {
-        const frame = f.host.querySelector<HTMLIFrameElement>('iframe[src$="' + liveRun + '"]')!;
-        await act(async () => frame.dispatchEvent(new Event('load')));
-        expect(frame.hasAttribute('inert')).toBe(false);
-        expect(f.host.querySelector('[role="alert"]')).toBeNull();
-      }
-    } finally {
-      await f.cleanup();
+it.each([
+  'cancelled',
+  'older host',
+  'failed',
+  'different run',
+  'still running',
+  'receipt first',
+  'failure first',
+] as const)('reconciles an open interrupted by a shared build (%s)', async (outcome) => {
+  const f = await fixture();
+  const opens: string[] = [];
+  const stopped = { state: 'stopped', commandState: 'cancelled', observedAt: '' } as const;
+  let interruptedId = '';
+  let compiling = true;
+  let liveRun = 'original';
+  let acknowledge!: (value: ApplicationObservation) => void;
+  mocks.request.mockImplementation(async (_url, input: { action: string; id: string }) => {
+    if (input.action === 'status') {
+      return liveRun ? { ...healthyStatus, runId: liveRun } : stopped;
     }
-  },
-);
+    expect(input.action).toBe('open');
+    opens.push(input.id);
+    if (opens.length === 2) {
+      interruptedId = input.id;
+      return new Promise<ApplicationObservation>((resolve) => {
+        acknowledge = resolve;
+      });
+    }
+    if (outcome === 'receipt first' && compiling && opens.length > 2) {
+      throw new SandboxRequestError(
+        'Build owns the workspace',
+        409,
+        undefined,
+        'WORKSPACE_COMMAND_ACTIVE',
+      );
+    }
+    if (input.id === interruptedId) {
+      if (outcome === 'failed') return { state: 'failed', commandState: 'failed', observedAt: '' };
+      if (outcome !== 'still running') {
+        if (outcome === 'older host') return stopped;
+        return {
+          ...stopped,
+          cancelledRunId: outcome === 'different run' ? 'other' : interruptedId,
+        };
+      }
+    }
+    liveRun = opens.length === 1 ? 'original' : input.id;
+    return {
+      ...running,
+      runId: liveRun,
+      preview: { ...running.preview, url: 'https://isolated.example/' + liveRun },
+    };
+  });
+  const render = (runtime: NonNullable<LearningWorkbench['applicationRuntime']>) =>
+    act(async () => f.root.render(createElement(Harness, { automatic: true, runtime })));
+  try {
+    await render({
+      sourceSequence: '0',
+      runId: liveRun,
+      runState: 'running',
+      launchPaused: false,
+    });
+    const oldFrame = f.host.querySelector('iframe')!;
+    await act(async () => oldFrame.dispatchEvent(new Event('load')));
+    liveRun = '';
+    await render({
+      sourceSequence: '1',
+      runId: 'original',
+      runState: 'cancelled',
+      launchPaused: false,
+    });
+    expect(opens).toHaveLength(2);
+    if (outcome === 'receipt first' || outcome === 'failure first') {
+      vi.useFakeTimers();
+      await act(async () =>
+        acknowledge(
+          outcome === 'failure first'
+            ? { state: 'failed', commandState: 'failed', observedAt: '' }
+            : { ...stopped, cancelledRunId: interruptedId },
+        ),
+      );
+      if (outcome === 'failure first') {
+        expect(f.host.textContent).toContain('pblV3.application.failed');
+        expect(opens).toHaveLength(2);
+      } else {
+        expect(f.host.querySelector('[role="alert"]')).toBeNull();
+        expect(opens).toHaveLength(3);
+        expect(opens[2]).not.toBe(interruptedId);
+        await act(async () => vi.advanceTimersByTimeAsync(16_000));
+        expect(f.host.textContent).toContain('pblV3.application.updating');
+        expect(f.host.querySelector('[role="alert"]')).toBeNull();
+        compiling = false;
+        await act(async () => vi.advanceTimersByTimeAsync(500));
+        expect(new Set(opens.slice(2))).toEqual(new Set([opens[2]]));
+        expect(oldFrame.hasAttribute('inert')).toBe(true);
+        const replacement = f.host.querySelector<HTMLIFrameElement>(
+          'iframe[src$="' + liveRun + '"]',
+        )!;
+        await act(async () => replacement.dispatchEvent(new Event('load')));
+        expect(replacement.hasAttribute('inert')).toBe(false);
+      }
+      return;
+    }
+    // The workbench may still describe the previous run when the receipt arrives.
+    const snapshot =
+      outcome === 'older host' || outcome === 'different run'
+        ? { runId: interruptedId, runState: 'cancelled' as const }
+        : { runId: 'original', runState: 'cancelled' as const };
+    await render({ ...snapshot, sourceSequence: '1', blockedBy: 'command', launchPaused: true });
+    expect(opens).toHaveLength(2);
+    expect(oldFrame.hasAttribute('inert')).toBe(true);
+    await render({ ...snapshot, sourceSequence: '1', launchPaused: false });
+    const recovered = outcome === 'cancelled' || outcome === 'older host';
+    expect(opens[2]).toBe(interruptedId);
+    expect(opens).toHaveLength(recovered ? 4 : 3);
+    if (recovered) expect(opens[3]).not.toBe(interruptedId);
+    await act(async () => acknowledge({ ...healthyStatus, runId: 'original' }));
+    if (outcome === 'failed' || outcome === 'different run') {
+      expect(f.host.querySelector('[role="alert"]')).not.toBeNull();
+      expect(oldFrame.hasAttribute('inert')).toBe(true);
+    } else {
+      const frame = f.host.querySelector<HTMLIFrameElement>('iframe[src$="' + liveRun + '"]')!;
+      await act(async () => frame.dispatchEvent(new Event('load')));
+      expect(frame.hasAttribute('inert')).toBe(false);
+      expect(f.host.querySelector('[role="alert"]')).toBeNull();
+    }
+  } finally {
+    await f.cleanup();
+  }
+});
 
 it('finishes one automatic launch under StrictMode without consuming an aborted attempt', async () => {
   mocks.request.mockResolvedValue(running);

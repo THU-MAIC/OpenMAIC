@@ -72,15 +72,18 @@ async function waitForApplication(
           await new Promise((resolve) => setTimeout(resolve, 500));
           continue;
         }
+        if (!(error instanceof SandboxRequestError)) throw error;
+        // A workspace owner is an explicit admission hold. Its release or a newer
+        // workbench snapshot ends the wait; elapsed time is not a launch failure.
+        const workspaceHeld =
+          retryStudyContention &&
+          (input.action === 'status' || input.action === 'open') &&
+          error.reason === 'WORKSPACE_COMMAND_ACTIVE';
         if (
-          !(error instanceof SandboxRequestError) ||
-          (error.reason !== 'ENVIRONMENT_BUSY' &&
-            !(
-              retryStudyContention &&
-              (error.reason === 'STUDY_BUSY' ||
-                (input.action === 'status' && error.reason === 'WORKSPACE_COMMAND_ACTIVE'))
-            )) ||
-          contention >= contentionRetries
+          !workspaceHeld &&
+          (contention >= contentionRetries ||
+            (error.reason !== 'ENVIRONMENT_BUSY' &&
+              !(retryStudyContention && error.reason === 'STUDY_BUSY')))
         )
           throw error;
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -667,7 +670,10 @@ export function useApplicationPreview(
           replacementNeeded.current = true;
           embeddedLaunch.current = serial;
         }
-        const dispatch = (launch: { binding: string; request: ApplicationLaunch }) => {
+        const dispatch = (
+          launch: { binding: string; request: ApplicationLaunch },
+          recover = recovery === 'automatic',
+        ) => {
           assertCurrent();
           unresolvedLaunch.current = launch;
           return waitForApplication(
@@ -678,20 +684,23 @@ export function useApplicationPreview(
               // Even a late response acknowledges this exact launch, not a newer one.
               if (unresolvedLaunch.current === launch) unresolvedLaunch.current = null;
             },
-            recovery === 'automatic' || (standaloneFrontend && launch.request.action === 'open'),
+            recover || (standaloneFrontend && launch.request.action === 'open'),
             standaloneFrontend,
           );
         };
         let result = await dispatch(resumable ?? { binding, request });
-        // Replaying the old ID settles its outcome. Only a workspace-interrupted
-        // open whose own run was cancelled gets one fresh open after release.
+        // A matching cancellation settles this open, whether it arrives directly or
+        // on receipt replay. Admission on the fresh open fences active workspace work.
+        // Older hosts need the interrupted workbench snapshot to identify the run.
         const recorded = lastRecordedRun.current;
         const cancelledRunId =
           result.commandState === 'cancelled'
-            ? (result.cancelledRunId ?? (recorded.state === 'cancelled' ? recorded.id : undefined))
+            ? (result.cancelledRunId ??
+              (resumable?.interruptedByWorkspace && recorded.state === 'cancelled'
+                ? recorded.id
+                : undefined))
             : undefined;
         if (
-          resumable?.interruptedByWorkspace &&
           request.action === 'open' &&
           request.sourceSequence !== undefined &&
           result.state === 'stopped' &&
@@ -701,7 +710,10 @@ export function useApplicationPreview(
             setRefreshNeeded('check');
             return;
           }
-          result = await dispatch({ binding, request: { ...request, id: crypto.randomUUID() } });
+          result = await dispatch(
+            { binding, request: { ...request, id: crypto.randomUUID() } },
+            true,
+          );
         }
         const recordedAtProbe = lastRecordedRun.current.id;
         if (
