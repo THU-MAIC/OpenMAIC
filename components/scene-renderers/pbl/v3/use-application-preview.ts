@@ -153,6 +153,7 @@ export function useApplicationPreview(
   const unresolvedLaunch = useRef<{
     binding: string;
     request: ApplicationLaunch;
+    interruptedByWorkspace?: boolean;
   } | null>(null);
   const applicationDeclared = !!view?.application;
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -327,6 +328,7 @@ export function useApplicationPreview(
       // Retain a dispatched receipt for reconciliation after readiness returns;
       // the binding reset above discards it when the environment really changes.
     } else {
+      if (unresolvedLaunch.current) unresolvedLaunch.current.interruptedByWorkspace = true;
       setAwaitingConfirmation(true);
       setRefreshNeeded((intent) => intent ?? 'check');
     }
@@ -681,6 +683,26 @@ export function useApplicationPreview(
           );
         };
         let result = await dispatch(resumable ?? { binding, request });
+        // Replaying the old ID settles its outcome. Only a workspace-interrupted
+        // open whose own run was cancelled gets one fresh open after release.
+        const recorded = lastRecordedRun.current;
+        const cancelledRunId =
+          result.commandState === 'cancelled'
+            ? (result.cancelledRunId ?? (recorded.state === 'cancelled' ? recorded.id : undefined))
+            : undefined;
+        if (
+          resumable?.interruptedByWorkspace &&
+          request.action === 'open' &&
+          request.sourceSequence !== undefined &&
+          result.state === 'stopped' &&
+          cancelledRunId === request.id
+        ) {
+          if (launchPausedRef.current) {
+            setRefreshNeeded('check');
+            return;
+          }
+          result = await dispatch({ binding, request: { ...request, id: crypto.randomUUID() } });
+        }
         const recordedAtProbe = lastRecordedRun.current.id;
         if (
           result.state === 'running' &&

@@ -284,6 +284,10 @@ async function observeCurrentApplication(
       throw sandboxConflict('The application changed during the status check.', 'PROGRESS_CHANGED');
     if (run && (observation.state === 'running' || observation.state === 'starting'))
       await service.assertApplicationObservation(environmentId, run.epoch, run.commandId);
+    // A replay may observe a different run than the one its receipt launched.
+    // Identify the cancelled process even if the workbench snapshot is still behind.
+    if (request.action === 'open' && observation.commandState === 'cancelled' && run)
+      return { ...observation, cancelledRunId: run.commandId };
     return preview ? { ...observation, preview } : observation;
   });
 }

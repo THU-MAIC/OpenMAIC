@@ -746,6 +746,20 @@ it('accepts the source fence on the wire without changing the strict request bod
   expect(mock.receipts.size).toBe(1);
 });
 
+it('identifies the current cancelled process when an older open receipt is replayed', async () => {
+  const first = request();
+  await applicationRequest(owner, first);
+  const replacement = request('restart', study);
+  await applicationRequest(owner, replacement);
+  mock.command.mockResolvedValue({ state: 'cancelled', exitCode: -15, stdout: '', stderr: '' });
+  await expect(applicationRequest(owner, first)).resolves.toMatchObject({
+    state: 'stopped',
+    commandState: 'cancelled',
+    cancelledRunId: replacement.id,
+  });
+  expect(mock.starts).toEqual([first.id, replacement.id]);
+});
+
 it('rejects replay of a source-bound launch receipt with a newer source sequence', async () => {
   const open = request();
   await applicationRequest(owner, open, '0');
