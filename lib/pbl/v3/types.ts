@@ -27,8 +27,8 @@ export interface TeachingTurnReference {
 }
 
 export interface LearningView {
-  /** Exact saved PLAN presented for a learner's approval. */
-  planApprovalHash?: string;
+  /** Exact saved PLAN presented for approval. Null while a saved-file read is inconclusive. */
+  planApprovalHash?: string | null;
   /** Server-owned learner-wide V3 guide receipt, including prior V3 learning progress. */
   onboardingCompleted?: boolean;
   id: string;

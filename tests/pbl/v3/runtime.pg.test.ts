@@ -2876,6 +2876,17 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
         textResponse('I planned the chosen formatting method in PLAN.md.'),
       ]);
+      const planRead = vi.spyOn(SandboxService.prototype, 'readText');
+      try {
+        planRead.mockRejectedValueOnce(new Error('Source read unavailable'));
+        const unverified = await view();
+        expect(unverified.planApprovalHash).toBeNull();
+        expect(unverified.actions).not.toContain('next');
+        planRead.mockResolvedValueOnce('');
+        expect((await view()).planApprovalHash).toBeUndefined();
+      } finally {
+        planRead.mockRestore();
+      }
       const firstHash = (await view()).planApprovalHash;
       expect(firstHash).toBe(digest(GREETING_PLAN));
       const amended = GREETING_PLAN + ' Keep punctuation unchanged.';
@@ -3146,9 +3157,13 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const passedId = collected.tests!.id;
       const idle = vi.spyOn(SandboxService.prototype, 'assertWorkspaceIdle');
       try {
-        idle.mockRejectedValueOnce(new Error('Version observation unavailable'));
-        const unverified = await learningView(principal, study.id, { passive: true });
-        expect(idle).toHaveBeenCalledWith(expect.any(String), undefined, {
+        const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+        const sandbox = await SandboxStore.open();
+        const unverified = await sandbox.exclusive(environmentId, () =>
+          learningView(principal, study.id, { passive: true, checkHealth: false }),
+        );
+        expect(unverified.environment?.ready).toBe(true);
+        expect(idle).toHaveBeenCalledWith(environmentId, undefined, {
           allowApplications: true,
         });
         expect(unverified.testedVersion).toBe('unavailable');

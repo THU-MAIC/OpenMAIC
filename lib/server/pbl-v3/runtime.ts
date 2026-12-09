@@ -2041,8 +2041,13 @@ export async function learningView(
   if (compact && stage.kind === 'produce' && stage.writes === 'plan' && actions.includes('next')) {
     if (!cached && environmentService && row.environment_id && environment?.ready) {
       // Like the workspace probe above, a lost file read must leave the conversation available.
-      const text = await environmentService.readText(row.environment_id, 'PLAN.md').catch(() => '');
-      if (text.trim() && digest(text) !== planBaseline(project, row.state)) {
+      const text = await environmentService
+        .readText(row.environment_id, 'PLAN.md')
+        .catch((error) =>
+          error instanceof SandboxError && error.code === 'SANDBOX_FILE_NOT_FOUND' ? '' : null,
+        );
+      if (text === null) planApprovalHash = null;
+      if (text?.trim() && digest(text) !== planBaseline(project, row.state)) {
         try {
           await assertLearningPlan(store, row, text, true);
           planApprovalHash = digest(text);
@@ -2066,7 +2071,7 @@ export async function learningView(
   return {
     id,
     revision: row.revision,
-    ...(planApprovalHash ? { planApprovalHash } : {}),
+    ...(planApprovalHash !== undefined && { planApprovalHash }),
     onboardingCompleted: await store.hasSeenOnboarding(principal.ownerId),
     title: project.definition.title,
     ...(Object.keys(roleVoices).length ? { roleVoices } : {}),
