@@ -50,7 +50,6 @@ interface NarrationOptions {
   roleVoices?: LearningView['roleVoices'];
   files?: LearningView['files'];
   journey?: LearningView['state']['journey'];
-  resumableNarration?: boolean;
   /** The host's active input, including the time before the first assistant frame. */
   turnRef?: TeachingTurnReference;
   nextInstruction?: string;
@@ -69,7 +68,7 @@ export function useNarration(
   stageKey: string,
   options: NarrationOptions,
 ) {
-  const { roleVoices, journey, resumableNarration = false } = options;
+  const { roleVoices, journey } = options;
   const ttsMuted = useSettingsStore((state) => state.ttsMuted);
   const [audio, setAudio] = useState<AudioIndicatorState>('idle');
   const { tts: target } = useModelCapabilities();
@@ -78,7 +77,7 @@ export function useNarration(
     [roleVoices, target, journey],
   );
   const tts = useDiscussionTTS({
-    resumableNarration,
+    resumableNarration: journey === 'four-stage',
     enabled: !ttsMuted,
     agents,
     onAudioStateChange: (_agent, state) => setAudio(state),

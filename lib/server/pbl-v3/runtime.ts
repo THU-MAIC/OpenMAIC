@@ -593,12 +593,8 @@ function validateCommand(command: LearningCommand) {
     command.revision < 0
   )
     throw sandboxInvalid('A request ID and progress revision are required.');
-  if (
-    command.displayCursor !== undefined &&
-    (command.type !== 'cancel' || command.displayCursor === null) &&
-    !(command.type === 'chat' && command.expectedTurn)
-  )
-    throw sandboxInvalid('A display position belongs to a teaching stop.');
+  if (command.displayCursor !== undefined && (command.type !== 'chat' || !command.expectedTurn))
+    throw sandboxInvalid('A display position requires a question replacing the observed reply.');
   if (
     command.text !== undefined &&
     (typeof command.text !== 'string' || command.text.length > 64_000)

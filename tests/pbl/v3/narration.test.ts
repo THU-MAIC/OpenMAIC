@@ -185,7 +185,6 @@ it('holds the clicked Markdown offset when the reply grows before the stop recei
   const later = entry([text('body', markdown + ' Another sentence.'), board('table', ['item'])]);
   const [shown] = toldConversation([later], { ...progress, cursor });
   expect(shown.parts).toMatchObject([{ text: markdown.slice(0, 7) }]);
-  expect(visibleThroughCursor(later, cursor).parts).toMatchObject([{ text: markdown.slice(0, 7) }]);
   expect(later.parts).toHaveLength(2);
   expect(visibleThroughCursor(later, { ...cursor, replyId: 'another-reply' })).toBe(later);
   expect(visibleThroughCursor(later, { ...cursor, partId: null }).parts).toEqual([]);

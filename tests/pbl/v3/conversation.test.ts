@@ -589,85 +589,35 @@ describe('student conversation projection', () => {
     const retrying = projectConversation(history, 'discussion', true, 'queued');
     expect(retrying.at(-1)).toMatchObject({ status: 'running', parts: [] });
   });
-  it.each(['failed', 'cancelled'] as const)(
-    'continues the proven %s reply across a history page',
-    (status) => {
-      const retry = {
-        pblContinueInputId: 1,
-        pblContinueReplyId: 'turn-1',
-        pblRetryCommandId: 'resume',
-        previousStatus: status,
-      };
-      const retryMetadata = {
-        pblInputId: 1,
-        pblContinuation: { replyId: 'turn-1', commandId: 'resume' },
-      };
-      const before = [
-        event(1, 'user_message', { text: 'Explain this file.' }),
-        event(2, 'message_update', { ...message('First part.'), pblMessageId: 2 }),
-        event(3, 'tool_execution_end', {
-          toolName: 'read_file',
-          toolCallId: 'read-once',
-          result: {},
-        }),
-        ...(status === 'cancelled'
-          ? [event(4, 'pbl_turn_paused', { inputSeq: 1, turnSeq: 1 }, 0)]
-          : []),
-        event(5, 'session_end', { status }),
-      ];
-      const after = [
-        event(6, 'pbl_turn_retried', retry, 0),
-        event(7, 'session_start', {}),
-        event(8, 'message_update', { ...message('Next'), pblMessageId: 8 }),
-        event(9, 'message_end', { ...message('Next part.'), pblMessageId: 8 }),
-        event(10, 'session_end', { status: 'succeeded' }),
-      ];
-      const paused = projectConversation(before, 'planner', false, status).at(-1)!;
-      expect(paused.pausedByLearner).toBe(status === 'cancelled' ? true : undefined);
-      const history = (rows: PersistedAgentSessionEvent[]) =>
-        projectConversation(rows, 'planner', false, undefined, true);
-      const laterPage = history(
-        after
-          .slice(2)
-          .map((row) => ({ ...row, data: { ...(row.data as object), ...retryMetadata } })),
-      );
-      for (const entries of [
-        projectConversation([...before, ...after], 'planner', false),
-        mergeConversationHistory([history(before), laterPage]),
-      ]) {
-        expect(entries).toHaveLength(2);
-        expect(entries[1]).toMatchObject({
-          id: paused.id,
-          retryCommandId: 'resume',
-          continuationStart: 2,
-          status: 'succeeded',
-        });
-        expect(entries[1].pausedByLearner).toBeUndefined();
-        expect(entries[1].parts.map((part) => part.id)).toEqual([
-          'text-2-0',
-          'tool-1-read-once',
-          'text-8-0',
-        ]);
-        expect(entries[1].parts[2]).toMatchObject({ text: 'Next part.' });
-      }
-      const [bounded] = projectConversation([...before, ...after], 'planner', false).slice(-1);
-      boundConversation([bounded], 0);
-      expect(bounded.continuationStart).toBe(0);
-      expect(bounded.parts.map((part) => part.id)).toEqual(['text-8-0']);
-      const unrelated = projectConversation(
-        [
-          ...before,
-          event(6, 'user_message', { text: 'Another input' }),
-          event(7, 'pbl_turn_retried', retry, 0),
-          event(8, 'message_end', message('Elsewhere.')),
-        ],
-        'planner',
-        false,
-      );
-      expect(unrelated.at(-1)?.continuationStart).toBeUndefined();
-      expect(unrelated.at(-1)?.inputId).toBe(6);
-    },
-  );
+  it('keeps the continuation boundary valid after truncation and scopes a retry to its input', () => {
+    const before = [
+      event(1, 'user_message', { text: 'Explain this file.' }),
+      event(2, 'message_end', message('First part.')),
+      event(3, 'session_end', { status: 'failed' }),
+    ];
+    const retry = {
+      pblContinueInputId: 1,
+      pblContinueReplyId: 'turn-1',
+      pblRetryCommandId: 'resume',
+      previousStatus: 'failed',
+    };
+    const after = [
+      event(5, 'pbl_turn_retried', retry, 0),
+      event(6, 'message_end', message('Next part.')),
+    ];
+    const continued = projectConversation([...before, ...after], 'planner', false).at(-1)!;
+    expect(continued).toMatchObject({ id: 'turn-1', continuationStart: 1 });
+    boundConversation([continued], 0);
+    expect(continued.continuationStart).toBe(0);
+    expect(continued.parts).toMatchObject([{ text: 'Next part.' }]);
+
+    const newInput = event(4, 'user_message', { text: 'Another question.' });
+    const unrelated = projectConversation([...before, newInput, ...after], 'planner', false).at(
+      -1,
+    )!;
+    expect(unrelated.inputId).toBe(4);
+    expect(unrelated.continuationStart).toBeUndefined();
+  });
 
   it('requires the learner stop to match both the input and retry token', () => {
     const rows = [

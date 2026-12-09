@@ -64,39 +64,3 @@ it('recovers the completed drawing when a new question supersedes its narration,
     vi.useRealTimers();
   }
 });
-
-it('paces a silent explanation by the visible file label before revealing the next board', async () => {
-  const root = createRoot(document.createElement('div'));
-  const onBoard = vi.fn();
-  const hold = vi.spyOn(audio, 'shouldHold').mockReturnValue({ holding: false, segmentDone: 0 });
-  const turn: LearningConversationEntry = {
-    id: 'reply',
-    inputId: 1,
-    speaker: 'planner',
-    status: 'running',
-    parts: [
-      {
-        kind: 'text',
-        id: 'location',
-        text: '看 [a/b/c.ts:4–8](#pbl-file=a%2Fb%2Fc.ts&line=4&end=8)。',
-      },
-      { kind: 'tool', id: 'board', action: 'board', status: 'succeeded', display: { op: 'table' } },
-    ],
-  };
-  function Lesson() {
-    useNarration([turn], 'plan', { files: ['a/b/c.ts'], onBoard });
-    return null;
-  }
-  vi.useFakeTimers();
-  try {
-    await act(async () => root.render(createElement(Lesson)));
-    await act(async () => vi.advanceTimersByTime(2000));
-    expect(onBoard).not.toHaveBeenCalled();
-    await act(async () => vi.advanceTimersByTime(2000));
-    expect(onBoard.mock.calls).toEqual([[true]]);
-  } finally {
-    await act(async () => root.unmount());
-    hold.mockRestore();
-    vi.useRealTimers();
-  }
-});

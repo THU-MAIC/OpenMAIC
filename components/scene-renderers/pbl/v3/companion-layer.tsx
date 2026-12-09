@@ -384,8 +384,7 @@ export function CompanionLayer({
               }
               historyOpen={assistantMode !== 'closed'}
               notice={
-                (view.roleRun && ['failed', 'missing'].includes(view.roleRun.status)) ||
-                needsOpeningRetry ? (
+                view.roleRun && ['failed', 'missing'].includes(view.roleRun.status) ? (
                   <TeachingRunNotice
                     run={view.roleRun}
                     disabled={disabled}
@@ -400,13 +399,12 @@ export function CompanionLayer({
                 onAssistantMode(assistantMode === 'closed' ? 'window' : 'closed')
               }
               onOpenTask={onOpenTask}
-              // The formal four-stage task owns test/retest; the separate exit only advances.
               continueLabel={
                 view.actions.includes('next')
-                  ? !fourStage && (narration.playing || view.busy)
+                  ? narration.playing || view.busy
                     ? undefined
                     : continueActionLabel(view, t)
-                  : !fourStage && testStage && view.actions.includes('evaluate') && !view.evaluation
+                  : testStage && view.actions.includes('evaluate') && !view.evaluation
                     ? t('pblV3.runTests')
                     : undefined
               }
@@ -416,7 +414,7 @@ export function CompanionLayer({
               exitDisabled={exitDisabled}
               replyWaitReason={replyWaitReason}
               canChat={!waitingToStart && view.actions.includes('chat')}
-              active={(!fourStage && narration.playing) || view.busy || requesting}
+              active={narration.playing || view.busy || requesting}
               stopDisabled={pending}
               onStop={() => {
                 // Cut in: the telling ends here, and so does the run behind it.
@@ -434,13 +432,7 @@ export function CompanionLayer({
               sending={pendingAction === 'chat'}
               showControls={introducing}
               // What the stage asks of the learner comes once the role has said so.
-              task={
-                fourStage
-                  ? task
-                  : awaitingDecisionOpening || narration.playing || view.busy
-                    ? undefined
-                    : task
-              }
+              task={awaitingDecisionOpening || narration.playing || view.busy ? undefined : task}
               suggestions={
                 // What is on offer answers the last reply; once something is sent it is gone
                 // at once, not when the server says so.

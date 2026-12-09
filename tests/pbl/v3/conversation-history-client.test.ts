@@ -173,43 +173,6 @@ it('resolves saved plan labels by milestone in both the live transcript and its 
   }
 });
 
-it('preserves the text of a learner-stopped reply without presenting it as a failed run', async () => {
-  const text = [{ kind: 'text', id: 'first-line', text: 'First inspect the pattern.' }];
-  const view = {
-    id: 'study',
-    state: { journey: 'four-stage', position: { milestoneIndex: 0, stageIndex: 1 } },
-    actions: [],
-    conversation: [
-      {
-        id: 'stopped',
-        speaker: 'planner',
-        // The accepted Stop can reach the screen before the worker has drained.
-        status: 'running',
-        pausedByLearner: true,
-        parts: text,
-      },
-      { id: 'empty', speaker: 'planner', status: 'cancelled', pausedByLearner: true, parts: [] },
-      { id: 'cancelled', speaker: 'planner', status: 'cancelled', parts: [] },
-      { id: 'failed', speaker: 'planner', status: 'failed', failure: 'timeout', parts: [] },
-    ],
-  } as unknown as LearningView;
-  const container = document.createElement('div');
-  const root = createRoot(container);
-  try {
-    await act(async () =>
-      root.render(createElement(LearningConversation, { view, actionsDisabled: false, sent: 0 })),
-    );
-    const entry = (id: string) => container.querySelector(`[data-turn-id="${id}"]`);
-    expect(entry('stopped')?.textContent).toContain('First inspect the pattern.');
-    expect(entry('stopped')?.querySelector('[role="status"]')).toBeNull();
-    expect(entry('empty')).toBeNull();
-    expect(entry('cancelled')?.textContent).toContain('pblV3.run.cancelled');
-    expect(entry('failed')?.textContent).toContain('pblV3.run.timeout');
-  } finally {
-    await act(async () => root.unmount());
-  }
-});
-
 it('loads only on demand, freezes the cursor across SSE changes and preserves earlier pages on errors', async () => {
   const requests: { url: URL; signal: AbortSignal; resolve: (response: Response) => void }[] = [];
   vi.stubGlobal(
@@ -444,7 +407,7 @@ it.each([
   },
 );
 
-it('copies only the stopped Markdown in a paged session and reads a completed continuation in full', async () => {
+it('keeps learner-stopped replies distinct from failures and copies only their visible Markdown across history', async () => {
   const body = 'Read this. The next sentence was still buffered.';
   const shown = 'Read this.';
   const parts = [{ kind: 'text' as const, id: 'body', text: body }];
@@ -468,7 +431,13 @@ it('copies only the stopped Markdown in a paged session and reads a completed co
     id: 'study',
     state: { journey: 'four-stage', position: { milestoneIndex: 0, stageIndex: 1 } },
     actions: [],
-    conversation: [{ ...paused, id: cursor.replyId }],
+    conversation: [
+      // A learner stop can reach the screen while the worker is still draining.
+      { ...paused, id: cursor.replyId, status: 'running' },
+      { id: 'empty', speaker: 'planner', status: 'cancelled', pausedByLearner: true, parts: [] },
+      { id: 'cancelled', speaker: 'planner', status: 'cancelled', parts: [] },
+      { id: 'failed', speaker: 'planner', status: 'failed', failure: 'timeout', parts: [] },
+    ],
     conversationHistory: ['first', 'second'].map((sessionId) => ({
       sessionId,
       through: 10,
@@ -490,6 +459,11 @@ it('copies only the stopped Markdown in a paged session and reads a completed co
     await act(async () =>
       root.render(createElement(LearningConversation, { view, sent: 0, actionsDisabled: false })),
     );
+    const entry = (id: string) => container.querySelector(`[data-turn-id="${id}"]`);
+    expect(entry(cursor.replyId)?.querySelector('[role="status"]')).toBeNull();
+    expect(entry('empty')).toBeNull();
+    expect(entry('cancelled')?.textContent).toContain('pblV3.run.cancelled');
+    expect(entry('failed')?.textContent).toContain('pblV3.run.timeout');
     await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
     const rows = container.querySelectorAll('[data-turn-id="first:turn-3"]');
     expect(rows).toHaveLength(2);

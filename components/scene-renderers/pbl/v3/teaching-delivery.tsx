@@ -69,7 +69,6 @@ export function TeachingDelivery({
       stageKey={`${view.id}:${milestoneId}:${stageIndex}:${view.role ?? ''}`}
       journey={view.state.journey}
       turnRef={fourStage ? view.activeTeachingTurn : undefined}
-      resumableNarration={fourStage}
       speechEnabled={!!view.explainBoard}
       files={view.files}
       roleVoices={view.roleVoices}

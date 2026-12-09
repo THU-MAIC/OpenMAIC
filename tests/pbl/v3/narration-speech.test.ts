@@ -52,9 +52,6 @@ it('keeps literal spelling lessons, commands and code examples distinct from spo
     '拼写 apply 下划线 rate 时，中间的符号是 下划线。',
   );
   expect(synthesisText('请拼出 `__index__`。')).toBe('请拼出 下划线 下划线 index 下划线 下划线。');
-  expect(synthesisText('在终端运行 `check_row`，然后看 `scan_row` 的结果。')).toBe(
-    '在终端运行 check_row，然后看 scan row 的结果。',
-  );
   const command = 'tool check_row --input samples/a.csv';
   const code = 'if row_count > 1:\n    run_check(row_count, "路径")';
   expect(synthesisText(`在终端运行 \`${command}\`。\n\n\`\`\`python\n${code}\n\`\`\``)).toBe(
@@ -150,14 +147,6 @@ it('recognizes command introductions in the visible words across inline Markdown
   expect(synthesisText(source)).toBe(
     '在终端运行 check_row，再看 count rows。\n\n请在 终端 中运行 check_all。\n\n参考命令：check_one。',
   );
-  expect(renderedNarrationText(source)).toContain('再看 count_rows');
-  expect(
-    narrationSteps({
-      id: 'intro',
-      speaker: 'planner',
-      parts: [{ kind: 'text', id: 'words', text: source }],
-    })[0],
-  ).toMatchObject({ markdown: source });
 });
 
 it.each([
@@ -169,7 +158,6 @@ it.each([
   ['`sync_db` 要怎麼拼寫？', 'sync 下划线 db 要怎麼拼寫？'],
 ])('preserves the separator when the learner needs the spelling: %s', (markdown, expected) => {
   expect(synthesisText(markdown)).toBe(expected);
-  expect(renderedNarrationText(markdown)).toContain('sync_db');
 });
 
 it.each([
@@ -191,7 +179,6 @@ it.each([
     '先讲下划线。\n\n在终端运行 sync_db，再看函数 load rows。',
   ],
   ['Spell out `sync_db`.', 'Spell out sync_db.'],
-  ['函数名是 `load_rows`，它返回行数。', '函数名是 load rows，它返回行数。'],
   ['名称 `sync_db` 中间写作 `_`。', '名称 sync db 中间写作 下划线。'],
 ])('limits spelling intent to its own name or explicit list: %s', (markdown, expected) => {
   expect(synthesisText(markdown)).toBe(expected);

@@ -18,7 +18,6 @@ export interface TeachingHistoryWindow {
   interruptedReply?: {
     text: string[];
     tools: { id: string; name: string; result: unknown }[];
-    displayedEnding?: string;
   };
   /** Host-only instruction for a continuation; never a learner frame or durable message. */
   continuationInstruction?: string;
@@ -103,9 +102,6 @@ function withContinuation(
     const receipts = interruptedReply.tools.filter(({ id }) => !retainedTools.has(id)).slice(-8);
     interrupted = JSON.stringify({
       savedTextEnding: missingText.slice(-2048).toWellFormed(),
-      ...(interruptedReply.displayedEnding !== undefined && {
-        displayedEndingAtStop: interruptedReply.displayedEnding,
-      }),
       otherCompletedTools: receipts.map(({ id, name, result }) =>
         result && JSON.stringify(result).length <= 256 ? { id, name, result } : { id, name },
       ),

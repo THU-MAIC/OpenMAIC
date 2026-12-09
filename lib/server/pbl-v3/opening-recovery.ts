@@ -78,7 +78,7 @@ export async function stopFourStageTurn(
   command: LearningCommand,
   db: PoolClient,
 ) {
-  const { expectedTurn: expected, revision, displayCursor: suppliedCursor } = command;
+  const { expectedTurn: expected, revision } = command;
   const replacementCommandId = command.type === 'chat' ? command.id : undefined;
   const {
     rows: [session],
@@ -116,8 +116,8 @@ export async function stopFourStageTurn(
   let cursor: ReplyDisplayCursor | undefined;
   let visiblePartIds: string[] | undefined;
   let hiddenFrom: number | undefined;
-  let target = suppliedCursor;
-  if (replacementCommandId && expected && suppliedCursor === null) {
+  let target = command.type === 'chat' ? command.displayCursor : undefined;
+  if (target === null) {
     // The worker may have finished since the learner paused. Only events after
     // this guarded input (or retry) were still unseen when the question replaced it.
     hiddenFrom = input.token + 1;
@@ -142,15 +142,11 @@ export async function stopFourStageTurn(
     const replies = projectConversation(events, binding.role, live, session.status).filter(
       (entry) => entry.inputId === input.seq && entry.speaker === binding.role && !entry.boundary,
     );
-    const index = replacementCommandId
-      ? replies.findIndex((entry) => target.replyId === `${binding.session_id}:${entry.id}`)
-      : replies.length - 1;
+    const index = replies.findIndex(
+      (entry) => target.replyId === `${binding.session_id}:${entry.id}`,
+    );
     const reply = replies[index];
-    if (
-      reply?.inputId === input.seq &&
-      reply.speaker === binding.role &&
-      target.replyId === `${binding.session_id}:${reply.id}`
-    ) {
+    if (reply) {
       const { replyId, partId, offset } = target;
       const part = reply.parts.find((item) => item.id === partId);
       if ((partId === null || part?.kind === 'tool') && offset === undefined)
@@ -165,7 +161,7 @@ export async function stopFourStageTurn(
         partId !== null
       )
         cursor = { replyId, partId, offset };
-      if (cursor && replacementCommandId) {
+      if (cursor) {
         // Store identities only. An older history page can contain some of the
         // displayed parts without containing this reply's start or its cutoff.
         const end = part ? reply.parts.indexOf(part) + 1 : 0;
@@ -177,7 +173,7 @@ export async function stopFourStageTurn(
         hiddenFrom = Math.min(hiddenFrom ?? Infinity, Number(following.id.slice('turn-'.length)));
     }
   }
-  if (replacementCommandId && target != null && !cursor) return false;
+  if (target != null && !cursor) return false;
   // A replacement and its preceding cutoff commit together. A finished answer
   // keeps its real verdict even if the learner was still reading its prefix.
   if (live || cursor || hiddenFrom !== undefined)

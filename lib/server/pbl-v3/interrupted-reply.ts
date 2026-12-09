@@ -42,20 +42,5 @@ export async function readInterruptedReply(
   // A directly stopped input also owns its pending / thinking-only row. Keep its identity
   // on requeue, even when there is no previous answer to quote to the model.
   if (!text.length && !tools.length && !reply.pausedByLearner) return;
-  const displayCursor = reply.displayCursor;
-  const point = reply.parts.findIndex((part) => part.id === displayCursor?.partId);
-  const displayedEnding =
-    !displayCursor || (displayCursor.partId !== null && point < 0)
-      ? undefined
-      : reply.parts
-          .slice(0, point + 1)
-          .flatMap((part, index) =>
-            part.kind === 'text'
-              ? [index === point ? part.text.slice(0, displayCursor.offset) : part.text]
-              : [],
-          )
-          .join('\n\n')
-          .slice(-512)
-          .toWellFormed();
-  return { inputId: input.id, replyId: reply.id, text, tools, displayCursor, displayedEnding };
+  return { inputId: input.id, replyId: reply.id, text, tools, displayCursor: reply.displayCursor };
 }

@@ -260,36 +260,30 @@ describe('four-stage reading and audio delivery', () => {
   };
   const onTold = vi.fn<NonNullable<Parameters<typeof useNarration>[2]['onTold']>>();
   const onBoard = vi.fn();
-  function Lesson({
-    entries,
-    active,
-    speech,
-  }: {
-    entries: LearningConversationEntry[];
-    active?: typeof host;
-    speech: boolean;
-  }) {
-    const props: Parameters<typeof Narrated>[0] = {
-      conversation: entries,
-      stageKey: 'opening',
-      journey: 'four-stage',
-      turnRef: active,
-      onTold,
-      onBoard,
-      speechEnabled: speech,
-      resumableNarration: true,
-      children: (value) => createElement(ReadingControls, { value }),
-    };
-    return createElement(Narrated, props);
-  }
+  const onPoint = vi.fn();
   function ReadingControls({ value }: { value: ReturnType<typeof useNarration> }) {
     useEffect(() => {
       reader = value;
     });
     return null;
   }
-  const show = (entries: LearningConversationEntry[], active?: typeof host, speech = true) =>
-    act(async () => root.render(createElement(Lesson, { entries, active, speech })));
+  type ReadingProps = Parameters<typeof Narrated>[0];
+  function show(
+    conversation: LearningConversationEntry[],
+    options: Partial<Pick<ReadingProps, 'turnRef' | 'speechEnabled' | 'stageKey' | 'files'>> = {},
+  ) {
+    const props: ReadingProps = {
+      conversation,
+      stageKey: 'opening',
+      journey: 'four-stage',
+      onTold,
+      onBoard,
+      onPoint,
+      children: (value) => createElement(ReadingControls, { value }),
+      ...options,
+    };
+    return act(async () => root.render(createElement(Narrated, props)));
+  }
   const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
   const progress = () => onTold.mock.lastCall?.[0];
   beforeEach(() => vi.useFakeTimers());
@@ -299,7 +293,7 @@ describe('four-stage reading and audio delivery', () => {
     'pauses before the first frame and reads a completed answer on resume (voice enabled=%s)',
     async (speech) => {
       mocks.accountVoices.mockClear();
-      await show([], host, speech);
+      await show([], { turnRef: host, speechEnabled: speech });
       if (!speech) {
         expect(mocks.capabilities).not.toHaveBeenCalled();
         expect(mocks.accountVoices).not.toHaveBeenCalled();
@@ -307,7 +301,7 @@ describe('four-stage reading and audio delivery', () => {
       expect(reader.canPause).toBe(true);
       await act(async () => reader.togglePause());
       const done = { ...answer, status: 'succeeded' as const };
-      await show([done], undefined, speech);
+      await show([done], { speechEnabled: speech });
       await tick(5000);
       expect(reader.paused).toBe(true);
       expect(progress()?.cursor).toMatchObject({ replyId: answer.id, partId: null });
@@ -327,7 +321,7 @@ describe('four-stage reading and audio delivery', () => {
   it.each([true, false])(
     'retains a pre-frame pause on failure only when there is saved text (partial=%s)',
     async (partial) => {
-      await show([], host);
+      await show([], { turnRef: host });
       await act(async () => reader.togglePause());
       await show([{ ...answer, status: 'failed', parts: partial ? answer.parts : [] }]);
       await tick(3000);
@@ -344,7 +338,7 @@ describe('four-stage reading and audio delivery', () => {
   );
 
   it('retires ordinary unpaused failures and leaves their saved history quiet', async () => {
-    await show([answer], host);
+    await show([answer], { turnRef: host });
     await tick(120);
     expect(requests).toHaveLength(1);
     const failed = { ...answer, status: 'failed' as const };
@@ -361,22 +355,42 @@ describe('four-stage reading and audio delivery', () => {
   });
 
   it('holds a completed retry at its saved cursor while its HTTP receipt is pending', async () => {
-    const failed = { ...answer, status: 'failed' as const };
+    const failed: LearningConversationEntry = {
+      ...answer,
+      status: 'failed',
+      parts: [
+        ...answer.parts,
+        {
+          kind: 'tool',
+          id: 'old-board',
+          action: 'board',
+          status: 'succeeded',
+          display: { op: 'open' },
+        },
+        {
+          kind: 'tool',
+          id: 'old-point',
+          action: 'board',
+          status: 'succeeded',
+          display: { op: 'point', target: { path: 'main.py', line: 1, pointer: 'laser' } },
+        },
+      ],
+    };
     await show([failed]);
     let accept!: (accepted: boolean) => void;
     await act(async () => {
       accept = reader.beginRetry('retry-this');
     });
-    await show([failed], { ...host, inputSeq: 8 });
+    await show([failed], { turnRef: { ...host, inputSeq: 8 } });
     await act(async () => reader.togglePause());
     const cursor = { replyId: answer.id, partId: 'start', offset: 4 };
     const finished: LearningConversationEntry = {
       ...answer,
       status: 'succeeded',
       retryCommandId: 'retry-this',
-      continuationStart: 1,
+      continuationStart: failed.parts.length,
       displayCursor: cursor,
-      parts: [...answer.parts, { kind: 'text', id: 'next', text: 'Then compare.' }],
+      parts: [...failed.parts, { kind: 'text', id: 'next', text: 'Then compare.' }],
     };
     await show([finished]);
     expect(reader.paused).toBe(true);
@@ -389,13 +403,19 @@ describe('four-stage reading and audio delivery', () => {
     await act(async () => reader.togglePause());
     await tick(5000);
     expect(reader.playing).toBe(false);
-    expect(requests[0]?.body.text).toBe('at the first part.');
+    expect(requests[0].body.text).toBe('at the first part.');
+    await respond(0);
+    await act(async () => FakeAudio.instances[0].end());
+    await tick(1000);
+    expect(requests.map(({ body }) => body.text)).toEqual(['at the first part.', 'Then compare.']);
+    expect(onBoard).not.toHaveBeenCalled();
+    expect(onPoint.mock.calls.every(([target]) => target === null)).toBe(true);
   });
 
   it('does not admit mounted completed history from a simultaneous stale busy flag', async () => {
     const history = [{ ...answer, status: 'succeeded' as const }];
-    await show(history, host);
-    await show(history, { ...host });
+    await show(history, { turnRef: host });
+    await show(history, { turnRef: { ...host } });
     await tick(4000);
     expect(progress()).toBeNull();
     expect(requests).toHaveLength(0);
@@ -404,10 +424,9 @@ describe('four-stage reading and audio delivery', () => {
 
   it('keeps the visible prefix during pause while the host appends Markdown and finishes', async () => {
     const text = 'Here is the visible prefix.';
-    await show(
-      [{ ...answer, parts: [{ kind: 'text', id: 'start', text, streaming: true }] }],
-      host,
-    );
+    await show([{ ...answer, parts: [{ kind: 'text', id: 'start', text, streaming: true }] }], {
+      turnRef: host,
+    });
     await tick(180);
     const before = progress()?.cursor;
     expect(before?.offset).toBe(6);
@@ -438,7 +457,7 @@ describe('four-stage reading and audio delivery', () => {
   it.each([true, false])(
     'supersedes paused presentation and admits only the locally sent completed answer (matching=%s)',
     async (matching) => {
-      await show([answer], host);
+      await show([answer], { turnRef: host });
       await tick(120);
       expect(requests).toHaveLength(1);
       await act(async () => reader.togglePause());
@@ -476,7 +495,7 @@ describe('four-stage reading and audio delivery', () => {
   );
 
   it('a rejected question leaves the original pause and voice available', async () => {
-    await show([answer], host);
+    await show([answer], { turnRef: host });
     await tick(120);
     const before = progress()?.cursor;
     await act(async () => reader.togglePause());
@@ -494,7 +513,7 @@ describe('four-stage reading and audio delivery', () => {
   });
 
   it('audio pause keeps reading and cannot release a paused presentation', async () => {
-    await show([answer], host);
+    await show([answer], { turnRef: host });
     await tick(90);
     await respond(0);
     await act(async () => reader.toggleAudioPause());
@@ -517,7 +536,7 @@ describe('four-stage reading and audio delivery', () => {
   });
 
   it('a failed clip retried during presentation pause waits for the explicit resume', async () => {
-    await show([answer], host);
+    await show([answer], { turnRef: host });
     await tick(120);
     await act(async () => reader.togglePause());
     const frozen = progress()?.cursor;
@@ -536,13 +555,13 @@ describe('four-stage reading and audio delivery', () => {
   });
 
   it('changes reading speed in place while paused and resumes without replaying a clip', async () => {
-    await show([answer], host);
+    await show([answer], { turnRef: host });
     await tick(90);
     const frozen = progress()?.cursor?.offset;
     expect(frozen).toBe(3);
     await act(async () => reader.togglePause());
     mocks.settings.playbackSpeed = 2;
-    await show([answer], host);
+    await show([answer], { turnRef: host });
     await tick(90);
     expect(progress()?.cursor?.offset).toBe(frozen);
     await act(async () => reader.togglePause());
@@ -565,7 +584,7 @@ describe('four-stage reading and audio delivery', () => {
         },
       ],
     };
-    await show([old], host);
+    await show([old], { turnRef: host });
     await tick(90);
     await act(async () => reader.togglePause());
     await show([
@@ -577,7 +596,7 @@ describe('four-stage reading and audio delivery', () => {
   });
 
   it('reads beyond an unresolved clip and keeps a failed last clip available after reading ends', async () => {
-    await show([answer], host);
+    await show([answer], { turnRef: host });
     await show([{ ...answer, status: 'succeeded' }]);
     await tick(4000);
     expect(reader.playing).toBe(false);
@@ -593,24 +612,19 @@ describe('four-stage reading and audio delivery', () => {
     expect(reader.retryingNarration).toBe(false);
     expect(progress()).toBeNull();
   });
-});
-
-describe('resumable teaching narration', () => {
-  const sentences = ['A', 'B', 'C'].map((letter) => letter.repeat(105) + '!');
-  const ids = () => requests.map((r) => r.body.audioId);
-  beforeEach(() => {
-    resumableNarration = true;
-    act(() => root.render(createElement(Probe)));
-  });
-
   it('keeps a playing lesson through same-stage updates and discards old speech on stage change', async () => {
-    vi.useFakeTimers();
     const plan: LearningConversationEntry = {
       id: 'plan',
       inputId: 1,
       speaker: 'planner',
       status: 'running',
-      parts: [{ kind: 'text', id: 'details', text: sentences.join('') }],
+      parts: [
+        {
+          kind: 'text',
+          id: 'details',
+          text: ['A', 'B', 'C'].map((c) => c.repeat(105) + '!').join(''),
+        },
+      ],
     };
     const code: LearningConversationEntry = {
       id: 'code',
@@ -621,301 +635,81 @@ describe('resumable teaching narration', () => {
         { kind: 'text', id: 'details', text: '现在打开 `lib/curve.py`，调用 `plot_curve`。' },
       ],
     };
-    let narration!: ReturnType<typeof useNarration>;
-    function Lesson({ stageKey, entry }: { stageKey: string; entry: LearningConversationEntry }) {
-      const current = useNarration([entry], stageKey, {
-        journey: 'four-stage',
-        resumableNarration: true,
-        files: ['lib/curve.py'],
-      });
-      useEffect(() => {
-        narration = current;
-      });
-      return null;
-    }
-    const show = (stageKey: string, entry: LearningConversationEntry) =>
-      act(async () => root.render(createElement(Lesson, { stageKey, entry })));
-    const tick = () => act(async () => vi.advanceTimersByTime(250));
-    try {
-      await show('plan-stage', plan);
-      await tick();
-      await respond(0);
-      expect(requests).toHaveLength(2); // A second plan chunk is already being synthesized.
-      const audio = FakeAudio.instances[0];
-      const oldEnd = audio.onended;
-      expect(narration.audio).toBe('playing');
-      // An unrelated view update and even model completion leave the current line intact.
-      await show('plan-stage', { ...plan, status: 'succeeded' });
-      expect(audio.paused).toBe(false);
-      expect(requests[1].signal.aborted).toBe(false);
+    await show([plan]);
+    await tick(250);
+    await respond(0);
+    expect(requests).toHaveLength(2); // A second plan chunk is already being synthesized.
+    const audio = FakeAudio.instances[0];
+    const oldEnd = audio.onended;
+    expect(reader.audio).toBe('playing');
+    // An unrelated view update and even model completion leave the current line intact.
+    await show([{ ...plan, status: 'succeeded' }]);
+    expect(audio.paused).toBe(false);
+    expect(requests[1].signal.aborted).toBe(false);
 
-      await show('code-stage', code);
-      expect(audio.paused).toBe(true);
-      expect(audio.src).toBe('');
-      expect(requests[1].signal.aborted).toBe(true);
-      await tick();
-      expect(requests[2].body.text).toBe('现在打开 lib 目录下的 curve 点 py，调用 plot curve。');
-      await respond(2);
-      const currentSrc = audio.src;
-      await respond(1); // An old transport ignores abort after the next role starts.
-      await act(async () => oldEnd?.());
-      expect(audio.src).toBe(currentSrc);
-      expect(audio.play).toHaveBeenCalledTimes(2);
-      expect(narration.audio).toBe('playing');
-      expect(narration.speaker).toBe('coder');
+    await show([code], { stageKey: 'code-stage', files: ['lib/curve.py'] });
+    expect(audio.paused).toBe(true);
+    expect(audio.src).toBe('');
+    expect(requests[1].signal.aborted).toBe(true);
+    await tick(250);
+    expect(requests[2].body.text).toBe('现在打开 lib 目录下的 curve 点 py，调用 plot curve。');
+    await respond(2);
+    const currentSrc = audio.src;
+    await respond(1); // An old transport ignores abort after the next role starts.
+    await act(async () => oldEnd?.());
+    expect(audio.src).toBe(currentSrc);
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(reader.audio).toBe('playing');
+    expect(reader.speaker).toBe('coder');
 
-      // A remounted lesson opens completed history without issuing any synthesis.
-      await act(async () => root.render(null));
-      expect(audio.paused).toBe(true);
-      await show('code-stage', { ...code, status: 'succeeded' });
-      await tick();
-      expect(requests).toHaveLength(3);
-      expect(audio.play).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    // A remounted lesson opens completed history without issuing any synthesis.
+    await act(async () => root.render(null));
+    expect(audio.paused).toBe(true);
+    await show([{ ...code, status: 'succeeded' }], { stageKey: 'code-stage' });
+    await tick(250);
+    expect(requests).toHaveLength(3);
+    expect(audio.play).toHaveBeenCalledTimes(2);
   });
 
-  it.each([
-    'accepted',
-    'rejected',
-    'stopped again',
-    'stopped before first frame',
-    'next input',
-    'other retry',
-    'other retry after live speech',
-    'next stage',
-    'remounted',
-  ] as const)(
-    'synthesizes a first-seen finished reply only for its local teaching retry (%s)',
-    async (outcome) => {
-      vi.useFakeTimers();
-      let narration!: ReturnType<typeof useNarration>;
-      // Only the seven-step companion stops the teaching run from its reply controls.
-      const fourStage = outcome !== 'stopped again' && outcome !== 'stopped before first frame';
-      function Lesson({ stage, entries }: { stage: string; entries: LearningConversationEntry[] }) {
-        const value = useNarration(entries, stage, {
-          journey: fourStage ? 'four-stage' : undefined,
-          resumableNarration: fourStage,
-        });
-        useEffect(() => {
-          narration = value;
-        });
-        return null;
-      }
-      const show = (stage: string, entries: LearningConversationEntry[]) =>
-        act(async () => root.render(createElement(Lesson, { stage, entries })));
-      const finished: LearningConversationEntry = {
-        id: 'pbl-role-mentor:turn-16',
-        speaker: 'mentor',
-        inputId: 7,
-        status: 'succeeded',
-        retryCommandId: 'request-one',
-        parts: [{ id: 'summary', kind: 'text', text: 'Use the new outline.' }],
-      };
-      try {
-        await show('recap', []);
-        let acknowledge!: (accepted: boolean) => void;
-        await act(async () => {
-          acknowledge = narration.beginRetry('request-one');
-        });
-        if (outcome === 'other retry after live speech') {
-          await show('recap', [{ ...finished, status: 'running' }]);
-          await act(async () => vi.advanceTimersByTime(250));
-          await respond(0);
-          await show('recap', [
-            {
-              ...finished,
-              id: 'pbl-role-mentor:turn-25',
-              retryCommandId: 'request-two',
-              parts: [{ kind: 'text', id: 'other', text: 'Another retry already ended.' }],
-            },
-          ]);
-          await act(async () => FakeAudio.instances[0].end());
-          await act(async () => acknowledge(true));
-          await act(async () => vi.advanceTimersByTime(5000));
-          await act(async () => vi.advanceTimersByTime(350));
-          expect(requests.map(({ body }) => body.text)).toEqual(['Use the new outline.']);
-          return;
-        }
-        if (outcome === 'stopped before first frame') {
-          await act(async () => acknowledge(true));
-          await act(async () => narration.stop());
-          await show('recap', [{ ...finished, status: 'running' }]);
-          await act(async () => vi.advanceTimersByTime(350));
-        }
-        await show('recap', [finished]);
-        if (outcome === 'stopped again') await act(async () => narration.stop());
-        if (outcome === 'next input')
-          await show('recap', [
-            { id: 'pbl-role-mentor:user-19', inputId: 19, speaker: 'user', parts: [] },
-          ]);
-        if (outcome === 'other retry')
-          await show('recap', [
-            { ...finished, id: 'pbl-role-mentor:turn-25', retryCommandId: 'request-two' },
-          ]);
-        if (outcome === 'next stage') await show('review', []);
-        if (outcome === 'remounted') await act(async () => root.render(null));
-        await act(async () => acknowledge(outcome !== 'rejected'));
-        await show('recap', [finished]);
-        await act(async () => vi.advanceTimersByTime(350));
-        if (outcome === 'accepted') {
-          expect(requests.map(({ body }) => body.text)).toEqual(['Use the new outline.']);
-          await respond(0);
-          expect(FakeAudio.instances[0].play).toHaveBeenCalledOnce();
-          await act(async () => FakeAudio.instances[0].end());
-          await act(async () => vi.advanceTimersByTime(5000));
-          await show('recap', [{ ...finished }]);
-          await act(async () => vi.advanceTimersByTime(350));
-          expect(requests).toHaveLength(1);
-          expect(narration.playing).toBe(false);
-        } else expect(requests).toHaveLength(0);
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
-
-  it.each(['running', 'succeeded'] as const)(
-    'keeps the saved part of a reply visible and voices only its %s continuation',
-    async (status) => {
-      vi.useFakeTimers();
-      const onTold = vi.fn();
-      const onPoint = vi.fn();
-      const onBoard = vi.fn();
-      let narration!: ReturnType<typeof useNarration>;
-      function Lesson({ entry }: { entry: LearningConversationEntry }) {
-        const current = useNarration([entry], 'plan', { onPoint, onTold, onBoard });
-        useEffect(() => {
-          narration = current;
-        });
-        return null;
-      }
-      const show = (entry: LearningConversationEntry) =>
-        act(async () => root.render(createElement(Lesson, { entry })));
-      const tick = () => act(async () => vi.advanceTimersByTime(300));
-      const original: LearningConversationEntry = {
-        id: 'planner:turn-5',
-        inputId: 5,
-        speaker: 'planner',
-        status: 'cancelled',
-        parts: [
-          { kind: 'text', id: 'first', text: 'Here is the saved explanation.' },
-          {
-            kind: 'tool',
-            id: 'board-open',
-            action: 'board',
-            status: 'succeeded',
-            display: { op: 'open' },
-          },
-          {
-            kind: 'tool',
-            id: 'point',
-            action: 'board',
-            status: 'succeeded',
-            display: { op: 'point', target: { path: 'main.py', line: 1, pointer: 'laser' } },
-          },
-        ],
-      };
-      try {
-        await show(original);
-        let acknowledge!: (accepted: boolean) => void;
-        await act(async () => {
-          acknowledge = narration.beginRetry('continue');
-        });
-        const answer: LearningConversationEntry = {
-          ...original,
-          status,
-          retryCommandId: 'continue',
-          continuationStart: original.parts.length,
-          parts: [...original.parts, { kind: 'text', id: 'next', text: 'Here is the next step.' }],
-        };
-        await show(answer);
-        await tick();
-        if (status === 'succeeded') expect(requests).toHaveLength(0);
-        await act(async () => acknowledge(true));
-        await tick();
-        await show({ ...answer, status: 'succeeded' });
-        await tick();
-        expect(requests.map(({ body }) => body.text)).toEqual(['Here is the next step.']);
-        expect(onPoint.mock.calls.every(([target]) => target === null)).toBe(true);
-        expect(onBoard).not.toHaveBeenCalled();
-        expect(onTold.mock.calls.every(([progress]) => !progress || progress.part >= 1)).toBe(true);
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
-
-  it('continues with the unseen end of the saved paragraph before the new generation', async () => {
-    vi.useFakeTimers();
-    let narration!: ReturnType<typeof useNarration>;
-    const onTold = vi.fn();
-    const onBoard = vi.fn();
-    function Lesson({ entry }: { entry: LearningConversationEntry }) {
-      const current = useNarration([entry], 'discussion', { onTold, onBoard });
-      useEffect(() => {
-        narration = current;
-      });
-      return null;
-    }
-    const show = (entry: LearningConversationEntry) =>
-      act(async () => root.render(createElement(Lesson, { entry })));
-    const saved: LearningConversationEntry = {
-      id: 'discussion:turn-7',
-      inputId: 6,
-      speaker: 'discussion',
-      status: 'cancelled',
-      pausedByLearner: true,
-      displayCursor: { replyId: 'discussion:turn-7', partId: 'paragraph', offset: 8 },
-      parts: [
-        { kind: 'text', id: 'paragraph', text: 'Visible. The saved ending.' },
-        {
-          kind: 'tool',
-          action: 'board',
-          id: 'old-board',
-          status: 'succeeded',
-          display: { op: 'open' },
-        },
-      ],
-    };
-    try {
-      await show(saved);
-      let accepted!: (ok: boolean) => void;
+  it.each([false, true])(
+    'expires a retry receipt when another attempt answers the same input (already speaking=%s)',
+    async (speaking) => {
+      await show([]);
+      let acknowledge!: (accepted: boolean) => void;
       await act(async () => {
-        accepted = narration.beginRetry('more');
+        acknowledge = reader.beginRetry('local');
       });
-      const resumed: LearningConversationEntry = {
-        ...saved,
-        status: 'running',
-        pausedByLearner: undefined,
-        retryCommandId: 'more',
-        continuationStart: 2,
-      };
-      await act(async () => accepted(true));
-      await show(resumed);
-      expect(onTold.mock.calls.filter(([progress]) => progress).at(-1)?.[0]).toMatchObject({
-        part: 0,
-        cursor: saved.displayCursor,
-      });
-      await show({
-        ...resumed,
-        status: 'succeeded',
-        parts: [...resumed.parts, { kind: 'text', id: 'more', text: 'New explanation.' }],
-      });
-      await act(async () => vi.advanceTimersByTime(400));
-      expect(requests.map(({ body }) => body.text)).toEqual(['The saved ending.']);
-      await respond(0);
-      await act(async () => FakeAudio.instances[0].end());
-      await act(async () => vi.advanceTimersByTime(8000));
-      expect(requests.map(({ body }) => body.text)).toEqual([
-        'The saved ending.',
-        'New explanation.',
+      await show([
+        { ...answer, retryCommandId: 'local', status: speaking ? 'running' : 'succeeded' },
       ]);
-      expect(onBoard).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+      await tick(250);
+      if (speaking) await respond(0);
+      const other: LearningConversationEntry = {
+        ...answer,
+        id: sessionId + ':turn-25',
+        retryCommandId: 'another-tab',
+        status: 'succeeded',
+        parts: [{ kind: 'text', id: 'other', text: 'Another reply.' }],
+      };
+      await show([other]);
+      if (speaking) await act(async () => FakeAudio.instances[0].end());
+      await act(async () => acknowledge(true));
+      // Even the original completed snapshot cannot revive an expired receipt.
+      await show([{ ...answer, retryCommandId: 'local', status: 'succeeded' }]);
+      await tick(5000);
+      expect(requests.map(({ body }) => body.text)).toEqual(
+        speaking ? ['Look at the first part.'] : [],
+      );
+    },
+  );
+});
+
+describe('resumable teaching narration', () => {
+  const sentences = ['A', 'B', 'C'].map((letter) => letter.repeat(105) + '!');
+  const ids = () => requests.map((r) => r.body.audioId);
+  beforeEach(() => {
+    resumableNarration = true;
+    act(() => root.render(createElement(Probe)));
   });
 
   it('holds one playhead through all chunks and retries a failed prefetch from the middle', async () => {

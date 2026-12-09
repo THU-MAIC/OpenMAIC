@@ -102,10 +102,10 @@ vi.mock('@/components/scene-renderers/pbl/v3/use-narration', async (importOrigin
   return {
     Narrated: (props: LessonProps) => {
       if (mocks.useRealNarration) return createElement(original.Narrated, props);
-      const { children, onBoard, onPoint, resumableNarration } = props;
+      const { children, onBoard, onPoint, journey } = props;
       mocks.board = onBoard!;
       mocks.point = onPoint!;
-      const failed = resumableNarration && mocks.narrationFailed;
+      const failed = journey === 'four-stage' && mocks.narrationFailed;
       const render = children as (narration: object) => ReactNode;
       return render({
         beginRetry: () => () => {},
@@ -196,7 +196,6 @@ async function mount(
   refuse?: string,
   hold?: Promise<void>,
   commandType = 'next',
-  commandResult?: { alreadyStarted: true },
 ) {
   commands = [];
   const response = (value: unknown, status = 200) =>
@@ -214,10 +213,7 @@ async function mount(
           { error: { code: 'SANDBOX_CONFLICT', reason: refuse, message: 'Refused.' } },
           409,
         );
-      return response({
-        view,
-        result: body.command.type === commandType ? commandResult : undefined,
-      });
+      return response({ view });
     }),
   );
   container = document.createElement('div');
@@ -1626,72 +1622,28 @@ it.each([
   },
 );
 
-it.each(['retried input', 'next input', 'next stage'] as const)(
-  'keeps narrating the %s when an earlier retry acknowledgement arrives after the stream',
-  async (scope) => {
-    mocks.renderCompanion = true;
-    mocks.useRealNarration = true;
-    const view = fourStageStudy(1, {
-      explainBoard: { whiteboard: null, lastSeq: null },
-      role: 'planner',
-      roleRun: { status: 'failed', failure: null, canRetry: true },
-      conversation: [
-        {
-          id: 'failed',
-          speaker: 'planner',
-          inputId: 7,
-          status: 'failed',
-          currentStage: true,
-          parts: [],
-        },
-      ],
-    });
-    let accept!: () => void;
-    await mount(view, undefined, new Promise<void>((resolve) => (accept = resolve)), 'retry');
-    const retry = container.querySelector<HTMLButtonElement>(
-      '[data-testid="pbl-companion-recovery"]',
-    )!;
-    await act(async () => retry.click());
-    expect(commands).toMatchObject([{ type: 'retry' }]);
-    vi.useFakeTimers();
-    try {
-      await publish({
-        ...(scope === 'next stage'
-          ? fourStageStudy(2, { id: view.id, explainBoard: view.explainBoard, role: 'coder' })
-          : view),
-        revision: 2,
-        busy: true,
-        roleRun: { status: 'running', failure: null, canRetry: false },
-        conversation: [
-          {
-            id: 'new-attempt',
-            speaker: scope === 'next stage' ? 'coder' : 'planner',
-            status: 'running',
-            currentStage: true,
-            inputId: scope === 'next input' ? 8 : 7,
-            parts: [{ kind: 'text', id: 'explanation', text: 'Review the outline.' }],
-          },
-        ],
-      });
-      await act(async () => vi.advanceTimersByTime(250));
-      expect(mocks.speak).toHaveBeenCalledTimes(1);
-      await act(async () => accept());
-      await act(async () => vi.advanceTimersByTime(250));
-      expect(mocks.speak).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  },
-);
-
-// Start at an empty failed opening. Drive the HTTP receipt independently from the stream.
-async function requestTeachingRetry(firstResponse: 'received' | 'lost' | 'refused') {
+// Hold the HTTP receipt while the workspace receives independent stream snapshots.
+async function requestTeachingRetry(
+  firstResponse: 'received' | 'lost' | 'refused' | 'already started',
+  entry: 'retry' | 'resume opening' = 'retry',
+) {
   mocks.renderCompanion = true;
   mocks.useRealNarration = true;
   const view = fourStageStudy(1, {
     role: 'planner',
     explainBoard: { whiteboard: null, lastSeq: null },
-    roleRun: { status: 'failed', failure: null, canRetry: true },
+    roleRun: { status: entry === 'retry' ? 'failed' : 'cancelled', failure: null, canRetry: true },
+    canResumeOpening: entry === 'resume opening',
+    conversation: [
+      {
+        id: 'original',
+        inputId: 7,
+        currentStage: true,
+        speaker: 'planner',
+        status: entry === 'retry' ? 'failed' : 'cancelled',
+        parts: [],
+      },
+    ],
   });
   await mount(view);
   let snapshot = view;
@@ -1713,14 +1665,17 @@ async function requestTeachingRetry(firstResponse: 'received' | 'lost' | 'refuse
     } else if (body.command.id === commands[0].id) {
       await repeated.promise;
     }
-    return Response.json({ view: snapshot });
+    return Response.json({
+      view: snapshot,
+      result: firstResponse === 'already started' ? { alreadyStarted: true } : undefined,
+    });
   });
   const commandButton = () =>
     container.querySelector<HTMLButtonElement>('[data-status-action="command"]');
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-recovery"]')!.click(),
-  );
-  expect(commands).toMatchObject([{ type: 'retry' }]);
+  await clickPlayback('[data-testid="pbl-companion-recovery"]');
+  expect(commands).toMatchObject([
+    entry === 'retry' ? { type: 'retry' } : { type: 'begin', resumeOpening: true },
+  ]);
   const reply = {
     id: 'pbl-role-planning:turn-25',
     speaker: 'planner' as const,
@@ -1903,104 +1858,70 @@ it('discards the refused command at a progress conflict and offers a fresh teach
   }
 });
 
-const openingRetrySnapshots = [
-  'running',
-  'running then done',
-  'finished before ACK',
-  'finished after ACK',
-  'already started',
-] as const;
-it.each(openingRetrySnapshots)(
-  'respects the result of continuing a stopped opening (%s)',
-  async (arrival) => {
-    mocks.renderCompanion = true;
-    mocks.useRealNarration = true;
-    const view = fourStageStudy(1, {
-      explainBoard: { whiteboard: null, lastSeq: null },
-      role: 'planner',
-      busy: true,
-      actions: ['chat'],
-      roleRun: { status: 'running', failure: null, canRetry: false },
-      activeTeachingTurn: { sessionId: 'planner-session', inputSeq: 7 },
-      conversation: [
-        {
-          id: 'opening',
-          inputId: 7,
-          currentStage: true,
-          speaker: 'planner',
-          status: 'running',
-          parts: [{ id: 'before', kind: 'text', text: 'Start here.' }],
-        },
-      ],
-    });
-    let accept!: () => void;
-    await mount(
-      view,
-      undefined,
-      new Promise<void>((resolve) => (accept = resolve)),
-      'begin',
-      arrival === 'already started' ? { alreadyStarted: true } : undefined,
-    );
-    await publish({
-      ...view,
-      revision: 2,
-      busy: false,
-      canResumeOpening: true,
-      roleRun: { status: 'cancelled', failure: null, canRetry: true },
-      conversation: [{ ...view.conversation![0], status: 'cancelled' }],
-    });
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-recovery"]')!.click(),
-    );
-    expect(commands).toMatchObject([{ type: 'begin', resumeOpening: true }]);
-    mocks.speak.mockClear();
+it.each(['next input', 'next stage'] as const)(
+  'keeps narrating the %s when an earlier retry acknowledgement arrives after the stream',
+  async (scope) => {
+    const trial = await requestTeachingRetry('received');
+    const next =
+      scope === 'next stage'
+        ? fourStageStudy(2, {
+            id: trial.running.id,
+            role: 'coder',
+            explainBoard: trial.running.explainBoard,
+          })
+        : trial.running;
     vi.useFakeTimers();
     try {
-      const continued = {
-        ...view.conversation![0],
-        id: 'continued',
-        retryCommandId: commands.at(-1)!.id,
-        parts: [{ id: 'after', kind: 'text' as const, text: 'Continue here.' }],
-      };
-      const completed = { ...continued, status: 'succeeded' as const };
-      if (arrival === 'already started') {
-        // The host did not enqueue this command. Its receipt cannot release a different reply.
-        await publish({
-          ...view,
-          revision: 3,
-          busy: false,
-          activeTeachingTurn: undefined,
-          roleRun: null,
-          conversation: [{ ...completed, retryCommandId: undefined }],
-        });
-        await act(async () => accept());
-        await act(async () => vi.advanceTimersByTime(250));
+      await trial.show({
+        ...next,
+        busy: true,
+        roleRun: trial.running.roleRun,
+        conversation: [
+          {
+            ...trial.running.conversation![0],
+            id: 'next-attempt',
+            inputId: scope === 'next input' ? 8 : 7,
+            speaker: scope === 'next stage' ? 'coder' : 'planner',
+            retryCommandId: undefined,
+          },
+        ],
+      });
+      await readFor(350);
+      expect(mocks.speak).toHaveBeenCalledOnce();
+      await trial.release();
+      await readFor(350);
+      expect(mocks.speak).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(['received', 'already started'] as const)(
+  'voices a completed opening only when the resume command produced it (%s)',
+  async (receipt) => {
+    const trial = await requestTeachingRetry(receipt, 'resume opening');
+    const reply = trial.completed.conversation![0];
+    vi.useFakeTimers();
+    try {
+      await trial.show({
+        ...trial.completed,
+        conversation: [
+          { ...reply, retryCommandId: receipt === 'received' ? reply.retryCommandId : undefined },
+        ],
+      });
+      await readFor(350);
+      expect(mocks.speak).not.toHaveBeenCalled();
+      await trial.release();
+      await readFor(350);
+      if (receipt === 'already started') {
         expect(mocks.speak).not.toHaveBeenCalled();
         return;
       }
-      if (arrival === 'finished after ACK') await act(async () => accept());
-      if (arrival === 'running' || arrival === 'running then done')
-        await publish({ ...view, revision: 3, conversation: [continued] });
-      if (arrival !== 'running')
-        await publish({ ...view, revision: 4, busy: false, conversation: [completed] });
-      if (arrival !== 'finished after ACK') {
-        await act(async () => vi.advanceTimersByTime(250));
-        expect(mocks.speak).toHaveBeenCalledTimes(arrival === 'finished before ACK' ? 0 : 1);
-        await act(async () => accept());
-      }
-      await act(async () => vi.advanceTimersByTime(250));
-      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Continue here.']);
+      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
       expect(container.querySelector('[data-stop]')).not.toBeNull();
       mocks.voiceEnded = true;
-      await publish({
-        ...view,
-        revision: 5,
-        busy: false,
-        activeTeachingTurn: undefined,
-        roleRun: null,
-        conversation: [{ ...continued, status: 'succeeded' }],
-      });
-      await act(async () => vi.advanceTimersByTime(4000));
+      await readFor(4000);
       expect(container.querySelector('[data-stop]')).toBeNull();
       expect(mocks.speak).toHaveBeenCalledOnce();
     } finally {
@@ -2264,70 +2185,32 @@ it('retries a failed collection only once per click and still collects the next 
   ]);
 });
 
-it.each([true, false])(
-  'reads an already completed continuation forward from a saved learner stop (board=%s)',
-  async (board) => {
-    mocks.renderCompanion = board;
-    mocks.renderTranscript = true;
-    mocks.useRealNarration = true;
-    const turn = { sessionId: 'pbl-role-mentor', inputSeq: 2 };
-    const id = turn.sessionId + ':turn-3';
-    const cursor = { replyId: id, partId: 'body', offset: 5 };
-    const entry = {
-      id,
-      inputId: 2,
-      speaker: 'mentor' as const,
-      currentStage: true as const,
-      displayCursor: cursor,
-      parts: [{ kind: 'text' as const, id: 'body', text: 'Ready to review.' }],
-    };
-    const view = fourStageStudy(3, {
-      role: 'mentor',
-      actions: ['chat'],
-      roleRun: {
-        status: 'cancelled',
-        canRetry: true,
-        failure: null,
-        pausedByLearner: true,
-        pausedTurn: turn,
-      },
-      explainBoard: board ? { whiteboard: null, lastSeq: null } : undefined,
-      conversation: [{ ...entry, status: 'cancelled', pausedByLearner: true }],
-    });
-    await mount(view);
-    if (board)
-      await act(async () =>
-        container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!.click(),
-      );
-    const bubble = () => container.querySelector(`[data-turn-id="${id}"]`);
-    const original = bubble()!;
-    const text = () => original.querySelector('.pbl-teaching-prose')?.textContent;
-    expect(text()).toBe('Ready');
-    vi.useFakeTimers();
-    try {
-      await clickPlayback('[data-resume-reply]');
-      expect(commands).toMatchObject([{ type: 'retry', expectedTurn: turn }]);
-      const completed = {
-        ...entry,
-        status: 'succeeded' as const,
-        retryCommandId: commands[0].id,
-        continuationStart: 1,
-      };
-      await publish({ ...view, revision: 2, conversation: [completed], roleRun: null });
-      expect(text()).toBe('Ready');
-      await readFor(180);
-      const middle = text()!;
-      expect(entry.parts[0].text.startsWith(middle)).toBe(true);
-      expect(middle.length).toBeGreaterThan(cursor.offset);
-      expect(middle.length).toBeLessThan(entry.parts[0].text.length);
-      await readFor(4000);
-      expect(text()).toBe(entry.parts[0].text);
-      expect(bubble()).toBe(original);
-    } finally {
-      vi.useRealTimers();
-    }
-  },
-);
+function stoppedReplyView(text: string) {
+  const turn = { sessionId: 'pbl-role-mentor', inputSeq: 2 };
+  const id = turn.sessionId + ':turn-3';
+  const part = { kind: 'text' as const, id: 'body', text };
+  const entry = {
+    id,
+    inputId: turn.inputSeq,
+    speaker: 'mentor' as const,
+    currentStage: true as const,
+    parts: [part],
+  };
+  const view = fourStageStudy(3, {
+    role: entry.speaker,
+    actions: ['chat'],
+    roleRun: {
+      status: 'cancelled',
+      canRetry: true,
+      failure: null,
+      pausedByLearner: true,
+      pausedTurn: turn,
+    },
+    explainBoard: { whiteboard: null, lastSeq: null },
+    conversation: [{ ...entry, status: 'cancelled', pausedByLearner: true }],
+  });
+  return { entry, part, view };
+}
 
 it.each([true, false])(
   'reserves the existing failed bubble only with a recoverable answer=%s',
@@ -2371,39 +2254,12 @@ it.each(['muted text', 'thinking only'])(
     mocks.renderTranscript = true;
     mocks.useRealNarration = true;
     mocks.voiceEnded = true;
-    const sessionId = 'pbl-role-plan';
-    const id = sessionId + ':turn-5';
-    const first = { kind: 'text' as const, id: 'lead', text: 'Consider this.' };
-    const cursor = { replyId: id, partId: first.id, offset: first.text.length };
-    const reply = {
-      id,
-      inputId: 3,
-      speaker: 'planner' as const,
-      currentStage: true as const,
-      displayCursor: cursor,
-    };
-    const paused = fourStageStudy(1, {
-      role: 'planner',
-      actions: ['chat'],
-      explainBoard: { whiteboard: null, lastSeq: null },
-      roleRun: {
-        status: 'cancelled',
-        canRetry: true,
-        failure: null,
-        pausedByLearner: true,
-        pausedTurn: { sessionId, inputSeq: 4 },
-      },
-      conversation: [{ ...reply, status: 'cancelled', pausedByLearner: true, parts: [first] }],
-    });
+    const { view: paused, entry: reply, part: first } = stoppedReplyView('Consider this.');
     await mount(paused);
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!.click(),
-    );
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
     vi.useFakeTimers();
     try {
-      await act(async () =>
-        container.querySelector<HTMLButtonElement>('[data-resume-reply]')!.click(),
-      );
+      await clickPlayback('[data-resume-reply]');
       const part =
         kind === 'muted text'
           ? { kind: 'text' as const, id: 'ending', text: 'The next step.' }
@@ -2422,8 +2278,8 @@ it.each(['muted text', 'thinking only'])(
           },
         ],
       });
-      for (let i = 0; i < 8; i++) await act(async () => vi.advanceTimersByTime(500));
-      const row = container.querySelector(`[data-turn-id="${id}"]`)!;
+      await readFor(4000);
+      const row = container.querySelector(`[data-turn-id="${reply.id}"]`)!;
       expect(row.textContent).toContain(first.text);
       expect(row.textContent).toContain(part.text);
     } finally {
@@ -2432,43 +2288,17 @@ it.each(['muted text', 'thinking only'])(
   },
 );
 
-it.each([0, 1, 2, 3])('discards a pending continuation when leaving stage %i', async (index) => {
+it('discards a pending continuation when the stage changes even if the mentor stays the same', async () => {
   mocks.renderCompanion = true;
   mocks.renderTranscript = true;
-  const sessionId = 'pbl-role-source';
-  const id = sessionId + ':turn-4';
-  const role = (['discussion', 'planner', 'coder', 'mentor'] as const)[index];
-  const part = { kind: 'text' as const, id: 'source', text: 'Start. Still buffered.' };
-  const cursor = { replyId: id, partId: part.id, offset: 6 };
-  const reply = {
-    id,
-    speaker: role,
-    inputId: 3,
-    currentStage: true as const,
-    displayCursor: cursor,
-    parts: [part],
-  };
-  const view = fourStageStudy(index, {
-    role,
-    actions: ['chat'],
-    explainBoard: { whiteboard: null, lastSeq: null },
-    roleRun: {
-      status: 'cancelled',
-      canRetry: true,
-      failure: null,
-      pausedByLearner: true,
-      pausedTurn: { sessionId, inputSeq: 3 },
-    },
-    conversation: [{ ...reply, status: 'cancelled', pausedByLearner: true }],
-  });
+  const { view, entry: reply, part } = stoppedReplyView('Start. Still buffered.');
+  const cursor = { replyId: reply.id, partId: part.id, offset: 'Start.'.length };
   await mount(view);
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!.click(),
-  );
-  await act(async () => container.querySelector<HTMLButtonElement>('[data-resume-reply]')!.click());
+  await clickPlayback('[data-testid="pbl-companion-avatar"]');
+  await clickPlayback('[data-resume-reply]');
   const retryCommandId = commands[0].id;
   const lateProgress = mocks.told;
-  const next = fourStageStudy((index + 1) % 4, {
+  const next = fourStageStudy(0, {
     id: view.id,
     revision: 2,
     role: 'mentor',
@@ -2477,7 +2307,7 @@ it.each([0, 1, 2, 3])('discards a pending continuation when leaving stage %i', a
     actions: ['chat'],
   });
   await publish(next);
-  await act(async () => lateProgress({ id, retryCommandId, part: 0, said: 0, cursor }));
+  await act(async () => lateProgress({ id: reply.id, retryCommandId, part: 0, said: 0, cursor }));
   await publish({
     ...view,
     revision: 3,
