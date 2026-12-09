@@ -136,6 +136,33 @@ it('turns the page with its first valid stroke in a single replayable write', as
   expect(empty.pages).toHaveLength(2);
 });
 
+it('validates the shape geometry independently of its page turn', async () => {
+  const row = study();
+  const board = studyWhiteboard(row);
+  const tools = await board.tools('shape-page');
+  await tool(tools).execute('original', draw);
+  const original = (await board.read()).whiteboard;
+  const shape = {
+    x: 40,
+    y: 50,
+    width: 120,
+    height: 60,
+    viewBox: [120, 60],
+    path: 'M0 0 H120 V60 H0 Z',
+  };
+  const shapes = tool(tools, 'wb_draw_shape');
+  await shapes.execute('replacement', { ...shape, newPage: true });
+  await shapes.execute('another shape', { ...shape, y: 140, newPage: false });
+  await shapes.execute('replacement', { ...shape, newPage: true });
+  const live = (await studyExplainBoard(row, receipts(3))).explainBoard!;
+  expect(live.lastSeq).toBe(2);
+  expect(live.pages?.map((page) => page.whiteboard)).toEqual([original]);
+  expect(live.whiteboard?.elements.map((el) => el.type)).toEqual(['shape', 'shape']);
+  expect(
+    presentBoard(live, { whiteboard: original, lastSeq: 0 }, 1)?.whiteboard?.elements,
+  ).toHaveLength(1);
+});
+
 it('archives the nonempty board before a clear while keeping the latest board separate', async () => {
   const row = study();
   const board = studyWhiteboard(row);

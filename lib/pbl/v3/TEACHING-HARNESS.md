@@ -155,6 +155,8 @@ related elements together, and explains the picture before introducing the next 
 When replacing a page, the tutor keeps the previous diagram during the introduction and sets
 `newPage: true` on the first new drawing. This single write archives the old page and
 shows the new stroke at its receipt. If that stroke fails, the old page is still current.
+Dependent writes in that model response are rejected until a page opener succeeds. The tutor can
+inspect the saved board and retry the drawing with a fresh call ID.
 A learner request to clear the board on its own uses `wb_clear` and takes effect immediately. Corrections to the same picture can be silent. The host validates each write and its receipt
 identity. The request tail contains the saved board for subsequent work.
 

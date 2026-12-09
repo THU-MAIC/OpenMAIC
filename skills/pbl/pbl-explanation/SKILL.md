@@ -22,7 +22,7 @@ Use the board when a drawing helps the learner. The stage Skill determines what 
 - One board belongs to one stage and accumulates across its turns. Keep blocks the learner may refer back to. A turn has at most four blocks.
 - Follow the stage's requirements for reading evidence or saving work before you speak. When a drawing helps, introduce the idea in a short sentence, then submit the board calls that illustrate that idea together. After the tools return, explain what to notice in the drawing before drawing the next idea. Use the result to correct a failed or misplaced drawing. Keep tool activity out of the spoken explanation.
 - For example, if a flowchart explains the first idea and a table compares the options later, draw the flowchart and explain it. Introduce the comparison when you reach it, then draw and explain the table. The boxes and arrows of the flowchart can share one batch.
-- When the topic has moved on and there is no room, start the next drawing with `newPage: true` on its first stroke. The learner sees the previous diagram until that stroke is ready. Use `wb_clear` for a request to erase the board on its own. Redrawing a label does not require reading it again.
+- When a new diagram replaces the current one, start the replacement with `newPage: true` on the title or first visible part of the new picture. Put the flag on that drawing itself. The learner sees the previous diagram until that stroke is ready. Use `wb_clear` for a request to erase the board on its own. Redrawing a label does not require reading it again.
 
 ## Pointing at the learner's code and running application
 
@@ -40,7 +40,7 @@ Use the board when a drawing helps the learner. The stage Skill determines what 
 - Vary the form with the idea. Three boards in a row that are each one table and two lines of text mean the form is being chosen by habit.
 - A definition, rule or conclusion is one line of text.
 - Paragraphs do not belong on the board. A block that needs a paragraph to be understood is in the wrong form: break it into a table, a sequence or a few one-line statements.
-- A board holds one idea in at most three blocks under its title. More than that is the next board: clear and start again rather than shrinking the type or filling every corner.
+- A board holds one idea in at most three blocks under its title. Move any additional idea to a new page using its first visible stroke.
 - Keep the project's own names, strings and examples exactly as the project files have them.
 
 ## How elements are drawn

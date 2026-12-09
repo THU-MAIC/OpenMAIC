@@ -645,6 +645,15 @@ function codeEditAffected(elementId: string, edit: WhiteboardCodeLinesEdit): Mut
   };
 }
 
+// The page flag routes a write. Element builders validate only their own geometry or content.
+function splitPageTurn(args: unknown, allowPageTurns?: boolean) {
+  if (!allowPageTurns || !args || typeof args !== 'object' || !Object.hasOwn(args, 'newPage'))
+    return { stroke: args };
+  const { newPage, ...stroke } = args as Record<string, unknown>;
+  if (typeof newPage !== 'boolean') throw new Error('newPage must be a boolean.');
+  return { stroke, newPage };
+}
+
 function elementMutationTool<TParams>(
   opts: NativeWhiteboardToolOptions,
   config: {
@@ -676,20 +685,14 @@ function elementMutationTool<TParams>(
       : config.parameters,
     executionMode: 'sequential',
     prepareArguments: (args) => {
-      if (
-        !opts.allowPageTurns ||
-        !args ||
-        typeof args !== 'object' ||
-        !Object.hasOwn(args, 'newPage')
-      )
-        return config.prepare(args);
-      const { newPage, ...stroke } = args as Record<string, unknown>;
-      if (typeof newPage !== 'boolean') throw new Error('newPage must be a boolean.');
-      return { ...config.prepare(stroke), newPage };
+      const { stroke, newPage } = splitPageTurn(args, opts.allowPageTurns);
+      const prepared = config.prepare(stroke);
+      return newPage === undefined ? prepared : { ...prepared, newPage };
     },
     execute: async (toolCallId, rawParams, signal) => {
       if (signal?.aborted) throw abortReason(signal);
-      const params = rawParams as TParams & { newPage?: boolean };
+      const { stroke, newPage } = splitPageTurn(rawParams, opts.allowPageTurns);
+      const params = stroke as TParams;
       const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
       let element: PPTElement;
       try {
@@ -706,7 +709,7 @@ function elementMutationTool<TParams>(
         );
       }
       const payload = runtimePayload(invocationDigest, {
-        kind: opts.allowPageTurns && params.newPage === true ? 'page_started' : 'element_added',
+        kind: newPage ? 'page_started' : 'element_added',
         element,
       });
       return settleWhiteboardMutation(

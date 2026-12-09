@@ -304,31 +304,10 @@ it('draws on the combined opening and carries the board into planning without re
   );
 });
 
-it('accepts related strokes and silent corrections without quoting prose; failed IDs keep their original receipt', async () => {
-  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
-  row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
-  const config = await teachingRunnerConfig(request);
-  const draw = (id: string, content: string, y = 32) => ({
-    type: 'toolCall' as const,
-    id,
-    name: 'wb_draw_text',
-    arguments: { x: 32, y, content },
-  });
-  const first = draw('label', 'Input');
-  const script: AssistantMessage['content'][] = [
-    [{ type: 'text', text: 'Read the input.' }, first, draw('unit', 'cm', 100)],
-    [draw('bad', 'Bad', 160), draw('bad', 'Corrected', 165), draw('fixed', 'Corrected', 165)],
-    [
-      { type: 'text', text: 'Now compare the output.' },
-      draw('bad', 'Again'),
-      draw('output', 'Output', 240),
-      first,
-    ],
-    [{ type: 'text', text: 'Compare the two values.' }],
-  ];
-  // The SDK rejects malformed arguments before execution.
-  const invalid = script[1]![0]!;
-  if (invalid.type === 'toolCall') invalid.arguments.content = { invalid: true };
+async function runDrawingScript(
+  config: Awaited<ReturnType<typeof teachingRunnerConfig>>,
+  script: AssistantMessage['content'][],
+) {
   const agent = buildAgent({
     systemPrompt: config.systemPrompt,
     tools: config.tools,
@@ -357,7 +336,36 @@ it('accepts related strokes and silent corrections without quoting prose; failed
     if (event.type === 'tool_execution_end')
       receipts.push([event.toolCallId, event.isError, event.result.details?.committedSeq]);
   });
-  await agent.prompt('Show the input and output.');
+  await agent.prompt('Illustrate the comparison.');
+  return receipts;
+}
+
+it('accepts related strokes and silent corrections without quoting prose; failed IDs keep their original receipt', async () => {
+  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+  row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
+  const config = await teachingRunnerConfig(request);
+  const draw = (id: string, content: string, y = 32) => ({
+    type: 'toolCall' as const,
+    id,
+    name: 'wb_draw_text',
+    arguments: { x: 32, y, content },
+  });
+  const first = draw('label', 'Input');
+  const script: AssistantMessage['content'][] = [
+    [{ type: 'text', text: 'Read the input.' }, first, draw('unit', 'cm', 100)],
+    [draw('bad', 'Bad', 160), draw('bad', 'Corrected', 165), draw('fixed', 'Corrected', 165)],
+    [
+      { type: 'text', text: 'Now compare the output.' },
+      draw('bad', 'Again'),
+      draw('output', 'Output', 240),
+      first,
+    ],
+    [{ type: 'text', text: 'Compare the two values.' }],
+  ];
+  // The SDK rejects malformed arguments before execution.
+  const invalid = script[1]![0]!;
+  if (invalid.type === 'toolCall') invalid.arguments.content = { invalid: true };
+  const receipts = await runDrawingScript(config, script);
   expect(receipts).toEqual([
     ['label', false, 0],
     ['unit', false, 1],
@@ -368,6 +376,57 @@ it('accepts related strokes and silent corrections without quoting prose; failed
     ['output', false, 3],
     ['label', false, 0],
   ]);
+});
+
+it('keeps dependent strokes off the old page when a batch cannot start its replacement', async () => {
+  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+  row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
+  const config = await teachingRunnerConfig(request);
+  const label = (id: string, y = 32, newPage = false) => ({
+    type: 'toolCall' as const,
+    name: 'wb_draw_text',
+    id,
+    arguments: { x: 32, y, content: id, newPage },
+  });
+  const invalidShape = {
+    type: 'toolCall' as const,
+    name: 'wb_draw_shape',
+    id: 'invalid-shape',
+    arguments: {
+      x: 20,
+      y: 20,
+      width: 4,
+      height: 100,
+      viewBox: [4, 4],
+      path: 'M0 X',
+      fillColor: 'transparent',
+      stroke: { width: 1, color: '#fff' },
+      newPage: true,
+    },
+  };
+  const receipts = await runDrawingScript(config, [
+    [label('Original')],
+    [
+      invalidShape,
+      label('Dependent'),
+      { type: 'toolCall', name: 'wb_clear', id: 'dependent-erase', arguments: {} },
+    ],
+    [label('Same-page note', 140)],
+    [label('New heading', 32, true), label('New body', 120)],
+    [{ type: 'text', text: 'Compare the two pages.' }],
+  ]);
+  expect(receipts).toEqual([
+    ['Original', false, 0],
+    ['invalid-shape', true, undefined],
+    ['Dependent', true, undefined],
+    ['dependent-erase', true, undefined],
+    ['Same-page note', false, 1],
+    ['New heading', false, 2],
+    ['New body', false, 3],
+  ]);
+  const board = (await learningView(principal, row.id)).explainBoard!;
+  expect(board.pages?.[0]?.whiteboard.elements).toHaveLength(2);
+  expect(board.whiteboard?.elements).toHaveLength(2);
 });
 
 describe('pointing at the application in a four-stage discussion', () => {
