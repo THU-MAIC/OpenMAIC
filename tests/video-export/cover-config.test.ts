@@ -164,6 +164,12 @@ describe('getVideoExportCoverLabels', () => {
       pblCtaPrompt: '想親自參與專題式學習？',
       ctaVisit: '前往',
     },
+    // Seeded from zh-TW; the Phase-2 copy pass updates this with the zh-HK file.
+    'zh-HK': {
+      quizCtaPrompt: '想親自體驗互動測驗？',
+      pblCtaPrompt: '想親自參與專題式學習？',
+      ctaVisit: '前往',
+    },
     'ja-JP': {
       quizCtaPrompt: 'インタラクティブなクイズを体験しませんか？',
       pblCtaPrompt: 'プロジェクト型学習を体験しませんか？',

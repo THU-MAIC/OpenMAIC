@@ -12,12 +12,17 @@ export const LOCALE_COOKIE = 'locale';
  * Map a language tag onto a supported locale: an exact match (any case),
  * else the first registered locale with the same language subtag
  * (`en-GB` → `en-US`, `zh` → `zh-CN`; see `TRANSLATION_GUIDE.md` on order).
+ * Cantonese (`yue`) and a script tag with no region resolve to the Chinese
+ * locale that matches the tag: `yue*` → `zh-HK`, `zh-Hant*` → `zh-TW`, so a
+ * browser that advertises its region indirectly still lands on the right copy.
  */
 export function matchLocale(tag: string | null | undefined): Locale | undefined {
   const lower = tag?.trim().toLowerCase();
   if (!lower) return undefined;
   const exact = supportedLocales.find((l) => l.code.toLowerCase() === lower);
   if (exact) return exact.code;
+  if (lower.startsWith('yue')) return 'zh-HK';
+  if (lower.startsWith('zh-hant')) return 'zh-TW';
   const language = `${lower.split('-')[0]}-`;
   return supportedLocales.find((l) => l.code.toLowerCase().startsWith(language))?.code;
 }

@@ -10,7 +10,12 @@ i18n
   .use(resourcesToBackend(loadLocaleResource))
   .init({
     lng: defaultLocale,
-    fallbackLng: defaultLocale,
+    // A Hong Kong learner reads Traditional Chinese; the default locale is the
+    // last resort for keys a locale has not translated yet.
+    fallbackLng: {
+      'zh-HK': ['zh-TW', defaultLocale],
+      default: [defaultLocale],
+    },
     supportedLngs: supportedLocales.map((l) => l.code),
     interpolation: {
       escapeValue: false,
