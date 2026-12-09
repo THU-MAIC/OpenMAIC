@@ -809,6 +809,7 @@ export class SandboxService {
     id: string,
     commandId: string,
     signal?: AbortSignal,
+    { settleUnclaimed = false }: { settleUnclaimed?: boolean } = {},
   ): Promise<SandboxCommandResult> {
     signal?.throwIfAborted();
     assertSandboxId(commandId);
@@ -819,10 +820,16 @@ export class SandboxService {
       throw sandboxConflict(
         'The command result was not collected before the sandbox became unavailable.',
       );
-    const result = await checkpointIO(
-      () => this.provider.readCommand(row.resource_id!, row.id, commandId, signal),
-      signal,
-    );
+    const observe = () =>
+      checkpointIO(
+        () => this.provider.readCommand(row.resource_id!, row.id, commandId, signal),
+        signal,
+      );
+    let result = await observe();
+    if (settleUnclaimed && result.state === 'unknown' && this.provider.settleUnclaimedCommand) {
+      await this.provider.settleUnclaimedCommand(row.resource_id, row.id, commandId);
+      result = await observe();
+    }
     signal?.throwIfAborted();
     await this.store.saveCommand(row, result);
     return (await this.store.command(row, commandId)) ?? result;

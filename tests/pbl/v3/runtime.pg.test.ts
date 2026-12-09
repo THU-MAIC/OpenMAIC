@@ -325,6 +325,17 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
     async readCommand(id: string, _operation: string, commandId: string) {
       return JSON.parse(await readFile(join(mocked.root, id, `.command-${commandId}`), 'utf8'));
     }
+    async settleUnclaimedCommand(id: string, _operation: string, commandId: string) {
+      const receipt = {
+        id: commandId,
+        state: 'cancelled',
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+      };
+      await writeFile(join(mocked.root, id, `.command-${commandId}`), JSON.stringify(receipt));
+    }
     async cancelCommand() {}
   },
 }));
@@ -8141,7 +8152,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         const original = pool.query;
         io = vi.spyOn(pool, 'query').mockImplementation((async (...args: unknown[]) => {
           const result = await Reflect.apply(original, pool, args);
-          if (String(args[0]).includes('SELECT 1 FROM sandbox_commands')) await pause();
+          if (String(args[0]).includes('FROM sandbox_commands WHERE environment_id=$1 AND id=$2'))
+            await pause();
           return result;
         }) as typeof pool.query);
       } else {
@@ -8960,6 +8972,61 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(mocked.reportAnalysis.mock.calls[0]![1].truncated).toBe(true);
     await agents.softDeleteSession(started.sessionId, principal.ownerId);
   });
+  it('recovers a never-claimed formal test and lets the learner retest the same source', async () => {
+    const study = await freshStudy();
+    await advanceTo(study.id, 4);
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const start = vi
+      .spyOn(provider, 'startCommand')
+      .mockRejectedValueOnce(new Error('Lost start response'));
+    const settle = vi.spyOn(provider, 'settleUnclaimedCommand');
+    const read = vi.spyOn(provider, 'readCommand');
+    onTestFinished(() => {
+      start.mockRestore();
+      settle.mockRestore();
+      read.mockRestore();
+    });
+    const result = (await study.send('evaluate')) as { id: string; state: string };
+    const unknown = {
+      id: result.id,
+      state: 'unknown' as const,
+      stdout: '',
+      stderr: '',
+      exitCode: null,
+      truncated: false,
+    };
+    expect(result.state).toBe('unknown');
+    read.mockResolvedValueOnce(unknown);
+    expect(await study.send('collect', { evaluationId: result.id })).toMatchObject({
+      pending: true,
+    });
+    expect(settle).not.toHaveBeenCalled();
+    await pool.query(
+      "UPDATE sandbox_commands SET created_at=clock_timestamp()-interval '65 seconds' WHERE id=$1",
+      [result.id],
+    );
+    read.mockResolvedValueOnce({ ...unknown, state: 'running' });
+    expect(await study.send('collect', { evaluationId: result.id })).toMatchObject({
+      pending: true,
+    });
+    expect(settle).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce(unknown);
+    await study.send('collect', { evaluationId: result.id });
+    const interrupted = await store.get(study.id, principal.ownerId);
+    expect(interrupted.evaluation).toBeNull();
+    expect(interrupted.state.collected.greeting?.tests).toMatchObject({
+      status: 'error',
+      failureKind: 'infrastructure',
+    });
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    await study.send('evaluate');
+    await study.send('collect');
+    expect(
+      (await store.get(study.id, principal.ownerId)).state.collected.greeting?.tests?.status,
+    ).toBe('passed');
+  });
+
   it('binds an assessment and preview label to a saved choice through collection and retry', async () => {
     const originalId = studyId;
     const originalApplication = project.application;

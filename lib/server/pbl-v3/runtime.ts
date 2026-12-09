@@ -70,7 +70,13 @@ import {
 import type { EngineTransition } from '@/lib/pbl/v3/domain/orchestration/events';
 import { assertProjectSource, projectFiles } from './workspace-files';
 import { assertLearningPlan } from './plan';
-import { startBuild, collectBuild, executionCommand, executionSnapshot } from './compilation';
+import {
+  startBuild,
+  collectBuild,
+  executionCommand,
+  executionSnapshot,
+  FORMAL_TEST_TIMEOUT_MS,
+} from './compilation';
 import { evaluationCommand, evaluationFor, evaluationOutcome } from './evaluation';
 import {
   lastImplementationTest,
@@ -1516,7 +1522,7 @@ export async function commandStudy(
       const input = {
         requestId: command.id,
         command: testCommand,
-        timeoutMs: 60_000,
+        timeoutMs: FORMAL_TEST_TIMEOUT_MS,
       };
       result = assessmentFile
         ? await service.startAssessmentCommand(environmentId, input)
