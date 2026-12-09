@@ -282,7 +282,7 @@ export async function runPiDirectorLoop(opts: {
             ],
             compaction: compactionRuntime,
           })
-        : compactionRuntime.transformContext,
+        : (messages, signal) => compactionRuntime.transformContext(messages, signal),
     convertToLlm,
     afterToolCall: (context) => {
       directorToolCalls += 1;
