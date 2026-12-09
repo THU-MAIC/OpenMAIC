@@ -3945,6 +3945,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await learningView(principal, study.id)).actions).toEqual(['evaluate']);
     });
     it('gives each producing role only its own files, and records every change it makes', async () => {
+      const plan = `## Format\n\n${GREETING_PLAN}\n\n## Check\n\nVerify the greeting.`;
       const study = await freshStudy();
       onTestFinished(() => releasePreparationFixtures([study.id]));
       await advanceTo(study.id, 2);
@@ -3984,11 +3985,19 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           value(
             await invoke(config, 'write_file', {
               path: 'PLAN.md',
-              text: GREETING_PLAN,
+              text: plan,
               expectedHash: digest(''),
             }),
           ),
-        ).toMatchObject({ written: true, changed: true, hash: digest(GREETING_PLAN) });
+        ).toMatchObject({
+          written: true,
+          changed: true,
+          hash: digest(plan),
+          sectionLinks: [
+            { heading: '## Format', reviewLink: '#pbl-file=PLAN.md&line=1&end=3' },
+            { heading: '## Check', reviewLink: '#pbl-file=PLAN.md&line=5&end=7' },
+          ],
+        });
       });
       // Tool work without a delivered reply opens nothing; the learner's own message is answered next.
       expect((await collectedFor(study.id)).openedStages).toEqual([0]);
@@ -4065,14 +4074,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           invoke(config, 'write_file', {
             path: 'PLAN.md',
             text: 'A different plan.',
-            expectedHash: digest(GREETING_PLAN),
+            expectedHash: digest(plan),
           }),
         ).rejects.toThrow('This role cannot write that file.');
         await expect(
           invoke(config, 'manage_file', {
             action: 'delete',
             path: 'PLAN.md',
-            expectedHash: digest(GREETING_PLAN),
+            expectedHash: digest(plan),
           }),
         ).rejects.toThrow('read-only');
         await invoke(config, 'manage_file', {
@@ -4097,7 +4106,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         ['coder', 3, 'delete', 'src/moved.py'],
       ]);
       expect((await collectedFor(study.id)).plan).toMatchObject({
-        contentHash: digest(GREETING_PLAN),
+        contentHash: digest(plan),
       });
     });
     it('answers a message posted through the generic agent API as a turn, never as progress', async () => {

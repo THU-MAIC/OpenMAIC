@@ -60,7 +60,11 @@ import {
   type TeachingPromptInput,
 } from './teaching-prompt';
 import { currentTeachingContext, type TeachingHistoryWindow } from './teaching-context';
-import { PLAN_TOOL_REFERENCE, preloadInitialPlan } from './plan-tool-context';
+import {
+  PLAN_TOOL_REFERENCE,
+  preloadInitialPlan,
+  savedPlanSectionLinks,
+} from './plan-tool-context';
 import { stageArtifactOnDisk } from './stage-artifact';
 import { savedOpeningEdits } from './opening-recovery';
 import { readOpeningDiscussion } from './opening-discussion';
@@ -515,7 +519,7 @@ export async function teachingRunnerConfig(input: {
     tools.push(
       tool(
         'write_file',
-        'Replace a previously read project file using its observed hash. This is not a durable checkpoint.',
+        'Replace a previously read project file using its observed hash. This is not a durable checkpoint. For PLAN.md, sectionLinks identify passages in the saved version. Use the matching link for each passage you explain. If a passage is missing, read it to verify a narrower range or use the file-level reviewLink.',
         Type.Object({
           path,
           text: Type.String({ maxLength: 64000 }),
@@ -568,6 +572,7 @@ export async function teachingRunnerConfig(input: {
               changed,
               hash: digest(p.text),
               reviewLink: fileReferenceHref(p.path),
+              ...(p.path === 'PLAN.md' && { sectionLinks: savedPlanSectionLinks(p.text) }),
               changes,
             },
             ...(changed
