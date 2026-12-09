@@ -1159,11 +1159,28 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
   height: 24px;
   resize: none;
   overflow: auto;
+  /* The split pane's inherited scrollbar-color overrides WebKit thumb sizing. */
+  scrollbar-color: auto;
   outline: none;
   background: transparent;
   padding: 3px 2px;
   font-size: 13px;
   line-height: 18px;
+}
+/* Leave room for text in the single-line field while keeping wrapped input scrollable. */
+.pbl-avatar-composer textarea::-webkit-scrollbar {
+  width: 5px;
+}
+.pbl-avatar-composer textarea::-webkit-scrollbar-thumb {
+  border-inline: 1px solid transparent;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--foreground) 35%, transparent) content-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .pbl-avatar-composer textarea {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--foreground) 35%, transparent) transparent;
+  }
 }
 .pbl-avatar-compose-buttons {
   display: flex;

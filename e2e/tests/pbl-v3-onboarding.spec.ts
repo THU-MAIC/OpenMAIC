@@ -615,6 +615,9 @@ for (const layout of [...assistantModes, 'covered dock'] as const) {
       const turn = await log.getByTestId('pbl-agent-turn').last().boundingBox();
       const button = await entrance.boundingBox();
       const dock = await page.locator('.pbl-task-dock').boundingBox();
+      const transcriptWidth = (await log.boundingBox())!.width;
+      expect(button!.width).toBeGreaterThan(transcriptWidth * 0.85);
+      expect(button!.height).toBeGreaterThanOrEqual(40);
       expect(button!.y).toBeGreaterThanOrEqual(turn!.y + turn!.height);
       expect(button!.y + button!.height).toBeLessThanOrEqual(dock!.y);
     };

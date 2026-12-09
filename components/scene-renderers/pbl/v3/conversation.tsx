@@ -420,7 +420,11 @@ export function LearningConversation({
           entry={{ id: 'queued', speaker: view.role ?? 'mentor', status: 'running', parts: [] }}
         />
       )}
-      {reportAction && <div className="flex justify-end">{reportAction}</div>}
+      {reportAction && (
+        <div className="pbl-advance-bar min-w-0 rounded-lg" data-ready={!view.busy}>
+          {reportAction}
+        </div>
+      )}
     </ConversationViewport>
   );
 }

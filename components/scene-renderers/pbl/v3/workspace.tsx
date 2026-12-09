@@ -112,6 +112,9 @@ interface WorkspaceProps {
   toolbarControl?: ReactNode;
 }
 
+const actionBarButtonClass =
+  'pbl-stage-action flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-1 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed';
+
 const PREVIEW_LAUNCH_WAIT_MS = 90_000;
 type CommandResponse = { view: LearningView; result?: { stale?: boolean; alreadyStarted?: true } };
 
@@ -1318,22 +1321,29 @@ function PBLV3WorkspaceContent({
         {pendingAction === 'next' && <LoaderCircle size={13} className="shrink-0 animate-spin" />}
       </StageActionButton>
     ) : undefined;
-  const reportButton = (placement: 'header' | 'assistant') =>
+  const reportButton = (placement: 'header' | 'avatar' | 'conversation') =>
     view?.reportAvailable && (
       <button
         type="button"
         data-pbl-tour={placement === 'header' ? 'report' : undefined}
-        data-pbl-assistant-report={placement === 'assistant' || undefined}
+        data-pbl-assistant-report={placement !== 'header' || undefined}
         aria-label={t('pblV3.report')}
-        className="pbl-report-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40"
+        className={
+          placement === 'conversation'
+            ? actionBarButtonClass
+            : 'pbl-report-action inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-40'
+        }
         disabled={view.busy}
         onClick={() => setReportEntry('workspace')}
       >
-        <FileText size={14} aria-hidden="true" />
+        {placement !== 'conversation' && <FileText size={14} aria-hidden="true" />}
         {t('pblV3.report')}
+        {placement === 'conversation' && (
+          <ArrowRight size={15} className="shrink-0 rtl:-scale-x-100" aria-hidden="true" />
+        )}
       </button>
     );
-  const assistantReport = fourStage && reportButton('assistant');
+  const avatarReport = fourStage && reportButton('avatar');
   const coderBuild = codeWithTests && view.evaluation?.purpose === 'compile';
   const showOfficialTest =
     codeWithTests &&
@@ -1741,7 +1751,7 @@ function PBLV3WorkspaceContent({
             assistantWindowKey={`pbl-assistant-window:${view.id}`}
             faceAnchor={faceAnchor}
             hasFaceFooter={
-              !!(compactStageAdvance || assistantReport) || (showPaneComposer && !returningLetter)
+              !!(compactStageAdvance || avatarReport) || (showPaneComposer && !returningLetter)
             }
             onFacePlaced={rememberFace}
             floatingFace={
@@ -1877,7 +1887,7 @@ function PBLV3WorkspaceContent({
                       />
                     )
                   }
-                  compactStageAdvance={assistantReport || compactStageAdvance}
+                  compactStageAdvance={avatarReport || compactStageAdvance}
                   compactTestAction={
                     codeWithTests &&
                     (coderBuild
@@ -2132,7 +2142,9 @@ function PBLV3WorkspaceContent({
                       modalActive={modalActive}
                       view={transcriptView ?? view}
                       onOpenFile={openFile}
-                      reportAction={(!boardMode || paneOpen) && assistantReport}
+                      reportAction={
+                        fourStage && (!boardMode || paneOpen) && reportButton('conversation')
+                      }
                       onOpenReport={
                         view.reportAvailable && !view.busy
                           ? () => setReportEntry('workspace')
@@ -2197,7 +2209,7 @@ function PBLV3WorkspaceContent({
                           : view.actions.includes('next') &&
                             !exitHeld && (
                               <StageActionButton
-                                className="pbl-stage-action flex min-h-10 w-full min-w-0 items-center justify-center gap-2 rounded-lg border px-3 py-1 text-center text-xs font-semibold transition-colors disabled:cursor-not-allowed"
+                                className={actionBarButtonClass}
                                 data-state={exitDisabled ? 'disabled' : 'ready'}
                                 disabled={exitDisabled}
                                 label={advanceLabel}
