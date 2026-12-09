@@ -69,6 +69,10 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
         reveal: Function.prototype.call.bind(Element.prototype.scrollIntoView),
       }
     : null;
+  const visibleTarget = (el) =>
+    el &&
+    !measure.closest(el, '[aria-hidden="true"],[hidden]') &&
+    (!measure.visible || measure.visible(el, { visibilityProperty: true, opacityProperty: true }));
   // Only compare captions on controls, labels and headings. Never send their text, the DOM,
   // or input values to the parent. An ambiguous name cannot identify a teaching target.
   const byLabel = (app, label) => {
@@ -92,12 +96,7 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
         ['aria-label', 'placeholder', 'title'].some(
           (attr) => normalize(measure.attribute(el, attr)) === wanted,
         );
-      if (!matches || measure.closest(el, '[aria-hidden="true"],[hidden]')) continue;
-      if (
-        measure.visible &&
-        !measure.visible(el, { visibilityProperty: true, opacityProperty: true })
-      )
-        continue;
+      if (!matches || !visibleTarget(el)) continue;
       const box = measure.bounds(el);
       if (!box.width || !box.height) continue;
       // A label and its input may both have the same accessible name.
@@ -215,7 +214,7 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
           const app = message.document(frame);
           const element =
             app && (named ? byLabel(app, data.label) : measure.query(app, data.selector));
-          if (element) {
+          if (visibleTarget(element)) {
             if (data.reveal === true)
               measure.reveal(element, { block: 'center', inline: 'nearest' });
             const box = measure.bounds(element);

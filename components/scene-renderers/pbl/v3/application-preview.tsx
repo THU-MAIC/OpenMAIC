@@ -168,12 +168,6 @@ function ApplicationPreviewContent({
   // Modal presentation pauses input only. Readiness and candidate promotion
   // continue independently; closing a tour must never launch a replacement.
   const inputAvailable = available && !inputPaused;
-  // A live board handoff belongs to this cue and the current usable document.
-  useLayoutEffect(() => {
-    if (!pointer || !preview.open || !inputAvailable) return;
-    onPointReady?.(pointer);
-    return () => onPointReady?.(null);
-  }, [inputAvailable, preview.open, pointer, onPointReady]);
   const runId = standalone ? observation?.runId : undefined;
   const sendInput = useCallback(
     (element: HTMLIFrameElement | null) => {
@@ -322,20 +316,39 @@ function ApplicationPreviewContent({
   ]);
   // Where the pointed element sits, as a share of the preview box. The isolated shell
   // measures it; this page never reaches into the application's document.
-  const [spot, setSpot] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const selector = pointer?.selector;
-  const label = pointer?.label;
+  const [measurement, setMeasurement] = useState<{
+    pointer: PreviewPointer;
+    document: typeof displayed;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const measureId = useRef(0);
+  const spot =
+    inputAvailable &&
+    preview.open &&
+    measurement &&
+    measurement.pointer === pointer &&
+    measurement.document === displayed
+      ? measurement
+      : null;
+  const readyPoint = spot?.pointer;
+  useLayoutEffect(() => {
+    if (!readyPoint) return;
+    onPointReady?.(readyPoint);
+    return () => onPointReady?.(null);
+  }, [readyPoint, onPointReady]);
   useEffect(() => {
-    if ((!selector && !label) || !available) return;
-    let requestId = 0;
+    if (!pointer || !inputAvailable || !preview.open) return;
     const ask = (reveal: boolean) => {
       const element = frame.current;
       if (!element || new URL(element.src).pathname !== '/__openmaic_preview') return;
       element.contentWindow?.postMessage(
         {
           type: 'openmaic-preview-measure',
-          ...(label ? { label } : { selector }),
-          requestId: ++requestId,
+          ...(pointer.label ? { label: pointer.label } : { selector: pointer.selector }),
+          requestId: ++measureId.current,
           reveal,
         },
         new URL(element.src).origin,
@@ -348,20 +361,30 @@ function ApplicationPreviewContent({
         event.source !== element.contentWindow ||
         event.origin !== new URL(element.src).origin ||
         event.data?.type !== 'openmaic-preview-rect' ||
-        event.data.requestId !== requestId
+        event.data.requestId !== measureId.current
       )
         return;
       const { rect, viewport } = event.data as {
         rect: { x: number; y: number; width: number; height: number } | null;
         viewport: { width: number; height: number };
       };
-      setSpot(
-        rect && viewport.width > 0 && viewport.height > 0
+      if (!rect || !viewport) {
+        setMeasurement(null);
+        return;
+      }
+      const left = Math.max(0, rect.x);
+      const top = Math.max(0, rect.y);
+      const right = Math.min(viewport.width, rect.x + rect.width);
+      const bottom = Math.min(viewport.height, rect.y + rect.height);
+      setMeasurement(
+        right > left && bottom > top
           ? {
-              x: (rect.x / viewport.width) * 100,
-              y: (rect.y / viewport.height) * 100,
-              w: (rect.width / viewport.width) * 100,
-              h: (rect.height / viewport.height) * 100,
+              pointer,
+              document: displayed,
+              x: (left / viewport.width) * 100,
+              y: (top / viewport.height) * 100,
+              w: ((right - left) / viewport.width) * 100,
+              h: ((bottom - top) / viewport.height) * 100,
             }
           : null,
       );
@@ -373,9 +396,9 @@ function ApplicationPreviewContent({
     return () => {
       clearInterval(timer);
       window.removeEventListener('message', receive);
-      setSpot(null);
+      setMeasurement(null);
     };
-  }, [selector, label, available, displayed]);
+  }, [pointer, inputAvailable, preview.open, displayed]);
   const recoveryNotice = recovery && (
     <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center">
       <TriangleAlert size={20} className="shrink-0 text-amber-600" aria-hidden="true" />

@@ -156,6 +156,14 @@ it('says so when nothing matches, and never throws at its owner', () => {
   );
 });
 
+it('keeps a hidden selector from taking a visible board handoff', () => {
+  const hidden = { ...element, hidden: true };
+  application.found = hidden;
+  ask({ type: 'openmaic-preview-measure', selector: '#details', requestId: 1, reveal: true }, {});
+  expect(notify).toHaveBeenCalledWith(expect.objectContaining({ rect: null }), APP_ORIGIN);
+  expect(hidden.revealed).toBe(0);
+});
+
 it('answers no one but its owner, from its owner origin, through a real event', () => {
   const request = { type: 'openmaic-preview-measure', selector: '#send', requestId: 2 };
   ask(request, { source: {} });

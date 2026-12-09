@@ -232,7 +232,10 @@ async function mount(
       const body = JSON.parse(String(init.body));
       if (url === '/api/pbl/v3/application') {
         const observedAt = new Date().toISOString();
-        const preview = { url: 'https://preview.example/work', expiresAt: Date.now() + 300_000 };
+        const preview = {
+          url: 'https://preview.example/__openmaic_preview#example',
+          expiresAt: Date.now() + 300_000,
+        };
         if (body.action === 'frontend') return response({ state: 'stopped', observedAt, preview });
         return response({
           state: 'running',
@@ -290,7 +293,15 @@ async function showRunningPreview(view: LearningView) {
   const frame = container.querySelector<HTMLIFrameElement>(
     '[data-testid="pbl-application-panel"] iframe',
   )!;
-  await act(async () => frame.dispatchEvent(new Event('load')));
+  await act(async () =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: new URL(frame.src).origin,
+        source: frame.contentWindow,
+        data: { type: 'openmaic-preview-ready' },
+      }),
+    ),
+  );
   expect(frame.hasAttribute('inert')).toBe(false);
   return frame;
 }
@@ -631,7 +642,7 @@ it('lets the learner reopen the board after a code handoff and keeps it for an u
   expectBoard(true);
 });
 
-it('keeps a collapsed preview closed when narration points at the application', async () => {
+it('hands off the board only when the open preview locates the current cue', async () => {
   mocks.renderCompanion = true;
   const view = fourStageStudy(2, {
     environmentId: 'environment',
@@ -641,10 +652,46 @@ it('keeps a collapsed preview closed when narration points at the application', 
   await mount(view);
   const target = { selector: '#demo', pointer: 'spotlight' } as const;
   await act(async () => mocks.board(true));
-  await act(async () => mocks.point(target, 'reply/first'));
+  await act(async () => mocks.point(target, 'reply/initial'));
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
   const frame = await showRunningPreview(view);
-  expect(mocks.canPointAt(target, 'reply/first')).toBe(true);
+  const posts = vi.spyOn(frame.contentWindow!, 'postMessage');
+  const currentRequest = () =>
+    posts.mock.calls
+      .map(([data]) => data)
+      .filter((data) => data.type === 'openmaic-preview-measure')
+      .at(-1)!.requestId as number;
+  await act(async () => mocks.point(target, 'reply/first'));
+  const first = currentRequest();
+  const sendRect = (
+    requestId: number,
+    rect: { x: number; y: number; width: number; height: number } | null,
+  ) =>
+    act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow,
+          origin: new URL(frame.src).origin,
+          data: {
+            type: 'openmaic-preview-rect',
+            requestId,
+            rect,
+            viewport: { width: 400, height: 320 },
+          },
+        }),
+      );
+    });
+  const visibleRect = { x: 20, y: 20, width: 80, height: 30 };
+  expect(mocks.canPointAt(target, 'reply/first')).toBe(false);
+  await sendRect(first, null);
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await act(async () => mocks.point(target, 'reply/second'));
+  await sendRect(first, visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await sendRect(currentRequest(), { ...visibleRect, y: 321 });
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await sendRect(currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeNull();
   const toggle = container.querySelector<HTMLButtonElement>(
     '[data-testid="pbl-application-open"]',
@@ -656,6 +703,8 @@ it('keeps a collapsed preview closed when narration points at the application', 
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
   await act(async () => toggle.click());
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await sendRect(currentRequest(), visibleRect);
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeNull();
   expect(container.querySelector('iframe')).toBe(frame);
 });
