@@ -107,13 +107,18 @@ export type ManifestFetchResult =
  */
 export async function fetchStageManifest(stageId: string): Promise<ManifestFetchResult> {
   try {
-    const response = await fetchWithTimeout(`/api/stages/${encodeURIComponent(stageId)}/manifest`, {
-      credentials: 'include',
-    });
-    if (response.status === 404) return { status: 'missing' };
-    if (!response.ok) return { status: 'transient' };
-    const body = (await response.json()) as StageManifest;
-    return Array.isArray(body.scenes) ? { status: 'ok', manifest: body } : { status: 'transient' };
+    return await fetchWithTimeout(
+      `/api/stages/${encodeURIComponent(stageId)}/manifest`,
+      { credentials: 'include' },
+      async (response) => {
+        if (response.status === 404) return { status: 'missing' };
+        if (!response.ok) return { status: 'transient' };
+        const body = (await response.json()) as StageManifest;
+        return Array.isArray(body.scenes)
+          ? { status: 'ok', manifest: body }
+          : { status: 'transient' };
+      },
+    );
   } catch {
     return { status: 'transient' };
   }
@@ -147,15 +152,28 @@ const SCENE_BATCH_CHUNK_IDS = 200;
  * a baseline. The pass ends, the gate reopens, the clocks keep ticking, and
  * the next pass re-issues the read on a fresh connection. 15 s is far above
  * any real transfer for these tiny JSON reads and far below "stuck".
+ *
+ * The deadline covers the WHOLE read, not just the headers: `fetch()` already
+ * resolves when the response head arrives, so a transfer whose JSON body then
+ * stalls would outlive a deadline cleared at header time and wedge the pass
+ * all the same. Callers therefore hand in the body read, and the timer stays
+ * armed until it settles.
  */
 const STAGE_SYNC_READ_TIMEOUT_MS = 15_000;
 
-/** `fetch`, aborted after {@link STAGE_SYNC_READ_TIMEOUT_MS} so a queued-forever read cannot wedge a pass. */
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+/**
+ * `fetch` + response body read, aborted after {@link STAGE_SYNC_READ_TIMEOUT_MS}
+ * so a queued-forever request (or a stalled body) cannot wedge a pass.
+ */
+async function fetchWithTimeout<T>(
+  url: string,
+  init: RequestInit,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), STAGE_SYNC_READ_TIMEOUT_MS);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await read(await fetch(url, { ...init, signal: controller.signal }));
   } finally {
     clearTimeout(timer);
   }
@@ -181,13 +199,15 @@ export async function fetchScenesByIds(stageId: string, ids: readonly string[]):
 
 async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise<Scene[]> {
   const params = new URLSearchParams({ ids: ids.join(',') });
-  const response = await fetchWithTimeout(
+  return fetchWithTimeout(
     `/api/stages/${encodeURIComponent(stageId)}/scenes?${params.toString()}`,
     { credentials: 'include' },
+    async (response) => {
+      if (!response.ok) return [];
+      const body = (await response.json()) as { scenes?: unknown };
+      return Array.isArray(body.scenes) ? (body.scenes as Scene[]) : [];
+    },
   );
-  if (!response.ok) return [];
-  const body = (await response.json()) as { scenes?: unknown };
-  return Array.isArray(body.scenes) ? (body.scenes as Scene[]) : [];
 }
 
 /**
@@ -269,19 +289,22 @@ export interface StageRoster {
  */
 export async function fetchStageRoster(stageId: string): Promise<StageRoster | null> {
   try {
-    const response = await fetchWithTimeout(`/api/stages/${encodeURIComponent(stageId)}/roster`, {
-      credentials: 'include',
-    });
-    if (response.status === 404) return {};
-    if (!response.ok) return null;
-    const body = (await response.json()) as Record<string, unknown> | null;
-    if (!body || typeof body !== 'object') return null;
-    return {
-      ...(Array.isArray(body.agentIds) ? { agentIds: body.agentIds as string[] } : {}),
-      ...(Array.isArray(body.generatedAgentConfigs)
-        ? { generatedAgentConfigs: body.generatedAgentConfigs as GeneratedAgentConfig[] }
-        : {}),
-    };
+    return await fetchWithTimeout(
+      `/api/stages/${encodeURIComponent(stageId)}/roster`,
+      { credentials: 'include' },
+      async (response) => {
+        if (response.status === 404) return {};
+        if (!response.ok) return null;
+        const body = (await response.json()) as Record<string, unknown> | null;
+        if (!body || typeof body !== 'object') return null;
+        return {
+          ...(Array.isArray(body.agentIds) ? { agentIds: body.agentIds as string[] } : {}),
+          ...(Array.isArray(body.generatedAgentConfigs)
+            ? { generatedAgentConfigs: body.generatedAgentConfigs as GeneratedAgentConfig[] }
+            : {}),
+        };
+      },
+    );
   } catch {
     return null;
   }

@@ -212,6 +212,39 @@ describe('挂起的读请求在有限时间内被中止（连接饿死防护）'
     await expect(promise).rejects.toThrow();
   });
 
+  it('响应头已到但 JSON 体停滞 → 5s 时未定，60s 前中止并归为 transient', async () => {
+    // Headers arrive (fetch resolves 200), then the body read hangs until the
+    // read is aborted — the same way a real body read rejects on abort.
+    stubFetch((_url, init) => {
+      const signal = init?.signal;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(new Error('The operation was aborted.')),
+            );
+          }),
+      });
+    });
+    const promise = fetchStageManifest('stage-a');
+    let settled = false;
+    const probe = promise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(55_000);
+    await probe;
+    expect(await promise).toEqual({ status: 'transient' });
+  });
+
   it('roster 永不响应 → 60s 前中止并返回 null（下一 pass 重读，不推进基线）', async () => {
     hangingFetch();
     const promise = fetchStageRoster('stage-a');
