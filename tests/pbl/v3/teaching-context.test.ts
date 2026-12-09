@@ -51,6 +51,33 @@ const memory = JSON.stringify([
 ]);
 
 describe('the conversation a step sends to the model', () => {
+  it('bounds the interrupted suffix and adds only receipts missing from the current transcript', () => {
+    const retained = 'Already delivered in a complete frame.';
+    const long = 'unneeded beginning' + '文'.repeat(3000) + 'last visible words';
+    const result = currentTeachingContext(
+      {
+        messages: [reflection, assistant([{ type: 'text', text: retained }])],
+      },
+      {
+        ...window,
+        interruptedReply: {
+          text: [retained, long],
+          tools: [
+            { id: 'board', name: 'wb_draw_text', result: { lastSeq: 12 } },
+            { id: 'source', name: 'read_file', result: 'large file body'.repeat(30000) },
+          ],
+        },
+      },
+    );
+    const tail = requestStateTail(result);
+    expect(tail).toContain('last visible words');
+    expect(tail).toContain('"lastSeq":12');
+    expect(tail).toContain('"id":"source"');
+    expect(tail).not.toContain('unneeded beginning');
+    expect(tail).not.toContain('large file body');
+    expect(tail).not.toContain(retained);
+    expect(result.messages).toHaveLength(2);
+  });
   it('keeps the step prompt first and quotes earlier steps after it', () => {
     const context: Context = {
       systemPrompt: 'Current stage: greeting:6, incomplete.',

@@ -3177,6 +3177,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Tạm dừng câu trả lời",
+    "resumeReply": "Tiếp tục trả lời",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",

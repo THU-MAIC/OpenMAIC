@@ -1,5 +1,5 @@
 'use client';
-import { ArrowUp, LoaderCircle, PencilLine, Square } from 'lucide-react';
+import { ArrowUp, LoaderCircle, Pause, PencilLine, Play, Square } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
 import { SpeechButton } from '@/components/audio/speech-button';
@@ -12,8 +12,8 @@ function fitMessageField(field: HTMLTextAreaElement) {
 }
 
 /**
- * Where the learner writes to the role: the same box in the conversation and under the
- * companion's bubble. While the role has the floor its send button stops the reply instead.
+ * Shared by the conversation and the companion. Four-stage lessons pause and
+ * resume the local presentation. Other lessons can cancel an active host reply.
  */
 export function LearnerComposer({
   id,
@@ -25,6 +25,9 @@ export function LearnerComposer({
   offerGuidedStart = false,
   busy = false,
   onStop,
+  localPause = false,
+  resumeDisabled,
+  onResume,
   stopDisabled = false,
   sending = false,
   disabled = false,
@@ -43,9 +46,13 @@ export function LearnerComposer({
   onSpeechActiveChange: (active: boolean) => void;
   onSend: (message: string) => void | Promise<boolean>;
   offerGuidedStart?: boolean;
-  /** The role is replying: the send button becomes the way to stop it. */
+  /** The current reply offers a pause or cancel action in place of Send. */
   busy?: boolean;
   onStop?: () => void;
+  localPause?: boolean;
+  resumeDisabled?: boolean;
+  /** Continue the current reply while the message field is empty. */
+  onResume?: () => void;
   stopDisabled?: boolean;
   /** The learner's message is on its way. */
   sending?: boolean;
@@ -92,7 +99,9 @@ export function LearnerComposer({
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const resume = !busy && !text.trim() && !speechActive ? onResume : undefined;
   const expanded = !!text || speechActive || (!submitted && (hover || focus));
+  const restingAction = !expanded && ((busy && !!onStop) || !!resume);
   const revealQuestion = () => {
     hoverTimer.current = undefined;
     setHover(true);
@@ -132,6 +141,7 @@ export function LearnerComposer({
       }}
     />
   );
+  const StopIcon = localPause ? Pause : Square;
   const action =
     busy && onStop ? (
       <button
@@ -141,12 +151,32 @@ export function LearnerComposer({
           'rounded-full bg-red-600 text-white hover:bg-red-700 disabled:opacity-40',
           classic ? 'p-2' : 'flex size-8 shrink-0 items-center justify-center',
         )}
-        aria-label={t('pblV3.cancel')}
-        title={t('pblV3.cancel')}
+        aria-label={t(localPause ? 'pblV3.pauseReply' : 'pblV3.cancel')}
+        title={t(localPause ? 'pblV3.pauseReply' : 'pblV3.cancel')}
         disabled={stopDisabled}
         onClick={onStop}
       >
-        <Square size={classic ? 15 : 12} className={classic ? undefined : 'fill-current'} />
+        <StopIcon size={classic ? 15 : 12} className={classic ? undefined : 'fill-current'} />
+      </button>
+    ) : resume ? (
+      <button
+        type="button"
+        data-resume-reply
+        className={cn(
+          'rounded-full bg-primary text-primary-foreground disabled:opacity-40',
+          classic ? 'p-2' : 'flex size-8 shrink-0 items-center justify-center',
+        )}
+        aria-label={t('pblV3.resumeReply')}
+        disabled={resumeDisabled ?? (disabled || sending)}
+        title={
+          resumeDisabled === false
+            ? t('pblV3.resumeReply')
+            : (blockedTitle ?? t('pblV3.resumeReply'))
+        }
+        aria-describedby={describedBy}
+        onClick={resume}
+      >
+        <Play size={14} aria-hidden="true" className="fill-current" />
       </button>
     ) : (
       <button
@@ -177,8 +207,9 @@ export function LearnerComposer({
         data-testid="pbl-avatar-composer"
         className="pbl-avatar-composer"
         data-expanded={expanded}
+        data-resting-action={restingAction || undefined}
         onPointerEnter={(event) => {
-          if (event.pointerType === 'touch') return;
+          if (event.pointerType === 'touch' || restingAction) return;
           // When these two targets share the footer, crossing Ask on the way
           // to the stage action must leave the original action under the pointer.
           if (event.currentTarget.parentElement?.hasAttribute('data-has-next'))
@@ -193,7 +224,8 @@ export function LearnerComposer({
           hoverTimer.current = undefined;
           setHover(false);
         }}
-        onFocus={() => {
+        onFocus={(event) => {
+          if (event.target.closest('[data-stop], [data-resume-reply]')) return;
           setFocus(true);
           setSubmitted(false);
         }}
@@ -219,8 +251,8 @@ export function LearnerComposer({
           }}
           onKeyDown={onKeyDown}
         />
-        <div className="pbl-avatar-compose-buttons" inert={!expanded}>
-          {voiceButton}
+        <div className="pbl-avatar-compose-buttons" inert={!expanded && !restingAction}>
+          {!restingAction && voiceButton}
           {action}
         </div>
       </div>

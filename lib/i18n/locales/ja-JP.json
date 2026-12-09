@@ -3177,6 +3177,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "回答を一時停止",
+    "resumeReply": "回答を続ける",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",

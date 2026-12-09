@@ -406,3 +406,82 @@ it.each([
     }
   },
 );
+
+it('keeps learner-stopped replies distinct from failures and copies only their visible Markdown across history', async () => {
+  const body = 'Read this. The next sentence was still buffered.';
+  const shown = 'Read this.';
+  const parts = [{ kind: 'text' as const, id: 'body', text: body }];
+  const cursor = { replyId: 'first:turn-3', partId: 'body', offset: shown.length };
+  const paused = {
+    id: 'turn-3',
+    speaker: 'planner' as const,
+    status: 'cancelled' as const,
+    pausedByLearner: true as const,
+    displayCursor: cursor,
+    parts,
+  };
+  const completed = {
+    ...paused,
+    pausedByLearner: undefined,
+    status: 'succeeded' as const,
+    displayCursor: { ...cursor, replyId: 'second:turn-3' },
+    continuationStart: 1,
+  };
+  const view = {
+    id: 'study',
+    state: { journey: 'four-stage', position: { milestoneIndex: 0, stageIndex: 1 } },
+    actions: [],
+    conversation: [
+      // A learner stop can reach the screen while the worker is still draining.
+      { ...paused, id: cursor.replyId, status: 'running' },
+      { id: 'empty', speaker: 'planner', status: 'cancelled', pausedByLearner: true, parts: [] },
+      { id: 'cancelled', speaker: 'planner', status: 'cancelled', parts: [] },
+      { id: 'failed', speaker: 'planner', status: 'failed', failure: 'timeout', parts: [] },
+    ],
+    conversationHistory: ['first', 'second'].map((sessionId) => ({
+      sessionId,
+      through: 10,
+      role: 'planner',
+    })),
+  } as unknown as LearningView;
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  vi.stubGlobal('fetch', async (url: string) =>
+    Response.json({
+      through: 10,
+      nextBefore: null,
+      conversation: [url.includes('sessionId=first') ? paused : completed],
+    }),
+  );
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(createElement(LearningConversation, { view, sent: 0, actionsDisabled: false })),
+    );
+    const entry = (id: string) => container.querySelector(`[data-turn-id="${id}"]`);
+    expect(entry(cursor.replyId)?.querySelector('[role="status"]')).toBeNull();
+    expect(entry('empty')).toBeNull();
+    expect(entry('cancelled')?.textContent).toContain('pblV3.run.cancelled');
+    expect(entry('failed')?.textContent).toContain('pblV3.run.timeout');
+    await act(async () => container.querySelector<HTMLButtonElement>('button')!.click());
+    const rows = container.querySelectorAll('[data-turn-id="first:turn-3"]');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.querySelector('.pbl-teaching-prose')?.textContent).toBe(shown);
+      await act(async () => row.querySelector<HTMLButtonElement>('button')!.click());
+    }
+    expect(writeText.mock.calls).toEqual([[shown], [shown]]);
+    await act(async () =>
+      container.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[1].click(),
+    );
+    expect(
+      container.querySelector('[data-turn-id="second:turn-3"] .pbl-teaching-prose')?.textContent,
+    ).toBe(body);
+    expect(
+      container.querySelector('[data-turn-id="first:turn-3"] .pbl-teaching-prose')?.textContent,
+    ).toBe(shown);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

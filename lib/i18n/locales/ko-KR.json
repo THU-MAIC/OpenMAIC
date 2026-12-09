@@ -3177,6 +3177,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "답변 일시정지",
+    "resumeReply": "답변 계속하기",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",

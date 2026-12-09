@@ -55,6 +55,13 @@ export type PreviewPointer = { pointer: 'spotlight' | 'laser' } & (
   | { label: string; selector?: never }
 );
 
+/** Where this learner stopped the display. Offsets count UTF-16 units of the source text. */
+export interface ReplyDisplayCursor {
+  replyId: string;
+  partId: string | null;
+  offset?: number;
+}
+
 /** Learner-owned conversation with OpenPBL thinking and full tool activity. */
 export interface LearningConversationEntry {
   id: string;
@@ -65,6 +72,14 @@ export interface LearningConversationEntry {
   quizClosingId?: string;
   /** Learner send command, used to reconcile its local acknowledgement with HTTP/SSE. */
   commandId?: string;
+  /** Explicit teaching retry that produced this reply. Playback requires a matching local request. */
+  retryCommandId?: string;
+  /** First new part of this explicitly continued reply in the returned projection. */
+  continuationStart?: number;
+  /** Only an accepted learner stop for this input and attempt can set this. */
+  pausedByLearner?: true;
+  /** Last verified learner stop on this reply, retained through that stop's continuation. */
+  displayCursor?: ReplyDisplayCursor;
   /** This turn belongs to the active role and step in the live study view. */
   currentStage?: true;
   status?: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
@@ -141,36 +156,87 @@ export interface LearningConversationEntry {
   )[];
 }
 
+export function visibleThroughCursor(
+  entry: LearningConversationEntry,
+  cursor: ReplyDisplayCursor,
+  streaming = false,
+): LearningConversationEntry {
+  if (entry.id !== cursor.replyId) return entry;
+  const at = entry.parts.findIndex((part) => part.id === cursor.partId);
+  const parts = entry.parts.slice(0, at + 1);
+  const last = parts.at(-1);
+  if (last && last.kind !== 'tool' && cursor.offset !== undefined)
+    parts[at] = {
+      ...last,
+      text: last.text.slice(0, cursor.offset),
+      // Keep the same incomplete Markdown formatting at the click boundary.
+      streaming: streaming || (last.kind === 'text' && cursor.offset < last.text.length),
+    };
+  return { ...entry, parts, restingHandoff: undefined };
+}
+
+/** Keep the continuation offset relative to the parts that survived filtering or a byte limit. */
+export function continuationOffset(
+  entry: LearningConversationEntry,
+  parts: LearningConversationEntry['parts'],
+) {
+  if (entry.continuationStart === undefined) return {};
+  const prefix = new Set(entry.parts.slice(0, entry.continuationStart).map((part) => part.id));
+  return { continuationStart: parts.filter((part) => prefix.has(part.id)).length };
+}
+
 export function conversationScope(entry: LearningConversationEntry): string {
   return entry.id.startsWith('pbl-role-') && entry.id.includes(':')
     ? entry.id.slice(0, entry.id.indexOf(':'))
     : entry.speaker;
 }
 
-/** Fold loaded history fragments by durable identity, without altering cached pages. */
-export function mergeConversationHistory(pages: readonly (readonly LearningConversationEntry[])[]) {
+/** Join fragments sharing a host-proven reply ID, retaining the first position of each part. */
+export function joinConversationFragments(entries: readonly LearningConversationEntry[]) {
+  const result: LearningConversationEntry[] = [];
+  const byReply = new Map<string, LearningConversationEntry>();
   const parts = new Map<string, LearningConversationEntry['parts'][number]>();
-  return deduplicateHandoffs(
-    pages.flatMap((page) =>
-      page.flatMap((entry) => {
-        const merged: LearningConversationEntry = { ...entry, parts: [] };
-        for (const part of entry.parts) {
-          const key = `${conversationScope(entry)}:${part.kind}:${part.id}`;
-          const earlier = parts.get(key);
-          if (earlier) {
-            // Pages arrive newest first but are folded chronologically. A later
-            // tool result supplies the verdict while retaining earlier arguments.
-            Object.assign(earlier, part);
-          } else {
-            const copy = { ...part };
-            parts.set(key, copy);
-            merged.parts.push(copy);
-          }
-        }
-        return entry.parts.length && !merged.parts.length ? [] : [merged];
-      }),
-    ),
-  );
+  for (const entry of entries) {
+    const scope = conversationScope(entry);
+    const key = `${scope}:${entry.id}`;
+    const previous = byReply.get(key);
+    const merged = previous ?? { ...entry, parts: [] };
+    let start = previous?.continuationStart;
+    const nextAttempt =
+      entry.continuationStart !== undefined &&
+      (start === undefined || entry.retryCommandId !== previous?.retryCommandId);
+    for (const [index, part] of entry.parts.entries()) {
+      if (nextAttempt && index === entry.continuationStart) start = merged.parts.length;
+      const identity = `${scope}:${entry.inputId}:${part.kind}:${part.id}`;
+      const known = parts.get(identity);
+      if (known) Object.assign(known, part);
+      else {
+        const copy = { ...part };
+        parts.set(identity, copy);
+        merged.parts.push(copy);
+      }
+    }
+    if (nextAttempt && entry.continuationStart === entry.parts.length) start = merged.parts.length;
+    if (!previous && entry.parts.length && !merged.parts.length) continue;
+    if (previous) {
+      merged.status = entry.status;
+      merged.failure = entry.failure;
+      merged.pausedByLearner = entry.pausedByLearner;
+      merged.displayCursor = entry.displayCursor;
+      if (entry.retryCommandId) merged.retryCommandId = entry.retryCommandId;
+      if (entry.omitted) merged.omitted = true;
+    } else {
+      result.push(merged);
+      byReply.set(key, merged);
+    }
+    if (start !== undefined) merged.continuationStart = start;
+  }
+  return result;
+}
+
+/** Pages are fetched newest first and folded chronologically without touching the cached data. */
+export function mergeConversationHistory(pages: readonly (readonly LearningConversationEntry[])[]) {
+  return deduplicateHandoffs(joinConversationFragments(pages.flat()));
 }
 
 /** Only Markdown emphasis may differ. Keep link destinations and literal code significant. */
@@ -507,13 +573,14 @@ export function deduplicateHandoffs(entries: readonly LearningConversationEntry[
       hints && latestText
         ? [...hints, latestText.text].join('\n\n')
         : latestText && resting.get(latestText);
-    if (restingHandoff) return [{ ...entry, parts, restingHandoff }];
+    const visible = { ...entry, ...continuationOffset(entry, parts), parts };
+    if (restingHandoff) return [{ ...visible, restingHandoff }];
     // The durable handoff owns the resting bubble, even when the worker never wrote a tool card.
     const closing =
       entry.status === 'succeeded' && !parts.some((part) => part.kind === 'text')
         ? entry.parts.findLast((part) => duplicates.has(part) && part.id.startsWith('question-'))
         : undefined;
-    if (closing?.kind === 'text') return [{ ...entry, parts, restingHandoff: closing.text }];
+    if (closing?.kind === 'text') return [{ ...visible, restingHandoff: closing.text }];
     if (
       entry.parts.length &&
       !parts.length &&
@@ -522,7 +589,7 @@ export function deduplicateHandoffs(entries: readonly LearningConversationEntry[
       !['running', 'cancelled', 'interrupted'].includes(entry.status ?? '')
     )
       return [];
-    return [{ ...entry, parts }];
+    return [visible];
   });
   // A retry or an older history page can own the tutor's words. Only supply an
   // acknowledgement when the actual input and its silent completion are both in view.
