@@ -13,34 +13,16 @@ describe('model-visible child outcomes', () => {
       'completed 2 classroom action(s)',
     );
   });
-  it.each(['native_timeout', 'native_provider_transport_budget'])(
-    'does not interpret provider message %s as a trusted runtime reason code',
-    (stopReason) => {
-      expect(
-        formatChildResult({
-          agentName: 'Teacher',
-          actionCount: 0,
-          text: '',
-          status: 'failed',
-          stopReason,
-        }).text,
-      ).toContain('execution error');
-    },
-  );
-
-  it('describes trusted Child transport exhaustion while preserving partial text', () => {
+  it('does not interpret provider messages as trusted runtime reason codes', () => {
     expect(
       formatChildResult({
         agentName: 'Teacher',
-        actionCount: 2,
-        text: 'Already visible.',
-        status: 'exhausted',
-        stopReason: 'native_provider_transport_budget',
-      }),
-    ).toEqual({
-      text: 'Teacher: [exhausted: model-call budget exhausted]\nPartial visible response: Already visible.',
-      isError: true,
-    });
+        actionCount: 0,
+        text: '',
+        status: 'failed',
+        stopReason: 'native_timeout',
+      }).text,
+    ).toContain('execution error');
   });
 
   it.each(['completed', 'failed', 'exhausted'] as const)(

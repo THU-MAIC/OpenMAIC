@@ -53,9 +53,6 @@ import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
 import type { ElementReferenceEvidence } from '../element-reference';
 
-// Per-delegation generation requests, separate from the Director delegation budget.
-const NATIVE_CHILD_PROVIDER_TRANSPORT_BUDGET = 16;
-
 const CallAgentParams = Type.Object({
   agentId: Type.String({
     description: 'ID of the classroom agent that should speak next.',
@@ -798,7 +795,6 @@ export function buildCallAgentTool(opts: {
           const availableToolNames = nativeTools.map((tool) => tool.name);
           const sanitizeNativeDelta = createVisibleSpeechDeltaSanitizer();
           const nativeResult = await runNativeChild({
-            maxProviderTransports: NATIVE_CHILD_PROVIDER_TRANSPORT_BUDGET,
             toolObserver: opts.onToolEvent
               ? {
                   identity: { actor: 'child', agentId: agent.id, messageId },

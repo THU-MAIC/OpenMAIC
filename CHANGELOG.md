@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Classroom
 
-- Native classroom requests hand control back to the learner after a finite delegation budget, including successful child calls. The default budget is eight delegations per request, and each Native Child may make at most sixteen model-generation requests. Exhausting either budget preserves output already shown and hands back immediately, without another delegation retry. Subsequent learner messages start fresh budgets. These counts are not a request-wide wall-clock or HTTP retry limit. Speech playback exposes an optional, failure-isolated lifecycle observer for actual starts, muted/disabled segments, pauses, cancellations and failures.
+- Native classroom requests hand control back to the learner after a finite delegation budget, including successful child calls. The default budget is eight delegations per request; subsequent learner messages start a fresh budget. Speech playback exposes an optional, failure-isolated lifecycle observer for actual starts, muted/disabled segments, pauses, cancellations and failures.
 
 ### Behavior Changes
 
