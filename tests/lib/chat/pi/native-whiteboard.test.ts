@@ -2318,9 +2318,12 @@ describe('Mutation receipts as sequence sources', () => {
         }),
       );
       expect(b.nextMutation.expectedLastSeq).toBe(1);
-      const tail = await createChildTailStateTransform({ service: runtime, stageId: 'stage-1' })(
-        [],
-      );
+      const tail = await createChildTailStateTransform({
+        service: runtime,
+        stageId: 'stage-1',
+        agentId: 'agent',
+        messageId: 'message',
+      })([]);
       const tailMessage = tail.at(-1)!;
       if (!('content' in tailMessage)) throw new Error('Missing tail content');
       const tailContent = tailMessage.content;
