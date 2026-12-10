@@ -104,6 +104,7 @@ const mocks = vi.hoisted(() => ({
     sessionPrompt: null as string | null,
   },
   setSessionTitle: vi.fn(),
+  settlePendingStageSave: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('@/lib/generation-run-client/use-owner-runs', () => ({
@@ -141,6 +142,7 @@ vi.mock('@/lib/workbench/session-store', async (importOriginal) => {
 vi.mock('@/lib/store/stage', () => ({
   useStageStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector(mocks.stageStore),
+  settlePendingStageSave: mocks.settlePendingStageSave,
 }));
 vi.mock('@/lib/workbench/use-workbench-session', () => ({
   useStageFreshnessSync: vi.fn(),
@@ -365,6 +367,8 @@ beforeEach(() => {
     elementRefsAccepted: true,
     courseRefsAccepted: true,
   });
+  mocks.settlePendingStageSave.mockReset();
+  mocks.settlePendingStageSave.mockResolvedValue(undefined);
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({ ok: true, json: async () => [] })),
@@ -1309,6 +1313,83 @@ describe('fix with agent while the classroom is full screen', () => {
   });
 });
 
+describe('fix with agent while the editor has a pending save', () => {
+  const fixWithAgent = (prefill: string) =>
+    act(async () =>
+      (
+        mocks.classroomProps!.onAgentFix as (request: { courseId: string; prefill: string }) => void
+      )({ courseId: 'stage-1', prefill }),
+    );
+
+  beforeEach(() => {
+    serve();
+  });
+
+  it('opens the conversation only once the save has settled', async () => {
+    await render();
+    const settled = deferred<void>();
+    mocks.settlePendingStageSave.mockReturnValue(settled.promise);
+
+    await fixWithAgent('Please fix page 3.');
+    await act(async () => {});
+
+    // The save is still on its way: nothing has been opened or pre-filled.
+    expect(mocks.settlePendingStageSave).toHaveBeenCalledTimes(1);
+    const input = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
+    expect(input ? composerText(input) : '').not.toContain('Please fix page 3.');
+
+    await act(async () => {
+      settled.resolve();
+    });
+    await act(async () => {});
+
+    expect(composerText(container!.querySelector<HTMLElement>(COMPOSER_INPUT)!)).toBe(
+      '@stage-1 name Please fix page 3.',
+    );
+    expect(mocks.startFirstMessage).not.toHaveBeenCalled();
+  });
+
+  it('drops the hand-off when the workspace moved on while the save settled', async () => {
+    await render();
+    const settled = deferred<void>();
+    mocks.settlePendingStageSave.mockReturnValue(settled.promise);
+
+    await fixWithAgent('Please fix page 3.');
+    // The teacher opens My courses before the save settles.
+    await act(async () => (mocks.railProps!.onOpenView as (view: string) => void)('courses'));
+    await act(async () => {
+      settled.resolve();
+    });
+    await act(async () => {});
+
+    // Nothing was opened and nothing was pre-filled.
+    const input = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
+    expect(input ? composerText(input) : '').not.toContain('Please fix page 3.');
+    expect(mocks.startFirstMessage).not.toHaveBeenCalled();
+  });
+
+  it('drops the hand-off when the shell unmounted while the save settled', async () => {
+    // A conversation beside the course: starting a new one navigates.
+    mocks.searchParams = new URLSearchParams('course=stage-1&session=session-1');
+    await render();
+    expect(mocks.classroomProps).not.toBeNull();
+    const settled = deferred<void>();
+    mocks.settlePendingStageSave.mockReturnValue(settled.promise);
+
+    await fixWithAgent('Please fix page 3.');
+    await act(async () => root?.unmount());
+    root = null;
+    const pushesBefore = mocks.routerPush.mock.calls.length;
+    await act(async () => {
+      settled.resolve();
+    });
+    await act(async () => {});
+
+    // No navigation happened after the shell was gone.
+    expect(mocks.routerPush.mock.calls.length).toBe(pushesBefore);
+  });
+});
+
 describe('fix with agent: standalone classroom arrival while course is generating', () => {
   afterEach(() => {
     dropStagedAgentFix();
@@ -1358,8 +1439,9 @@ describe('fix with agent: standalone classroom arrival while course is generatin
     await render();
     await act(async () => {});
 
-    // No owner in course list → courseAccess resolves to 'viewer' (or 'unknown'
-    // from meta probe). The important thing: nothing is applied.
+    // No owner in the course list, and the stage-meta probe answers
+    // `isOwner: false` → access 'viewer': the request is dropped, not kept.
+    expect(peekStagedAgentFix()).toBeNull();
     const input = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
     expect(input ? composerText(input) : '').not.toContain('Fix page 3.');
     expect(mocks.startFirstMessage).not.toHaveBeenCalled();

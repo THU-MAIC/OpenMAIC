@@ -145,7 +145,7 @@ import type { ElementRef } from '@/lib/workbench/element-refs';
 import type { CourseRef } from '@/lib/workbench/course-refs';
 import { useStageFreshnessSync, useWorkbenchStream } from '@/lib/workbench/use-workbench-session';
 import { useGeneratedCourseDiscoverySync } from '@/lib/workbench/course-discovery-sync';
-import { useStageStore } from '@/lib/store/stage';
+import { settlePendingStageSave, useStageStore } from '@/lib/store/stage';
 import { useOwnerRuns } from '@/lib/generation-run-client/use-owner-runs';
 import { discardGenerationRun } from '@/lib/generation-run-client/api';
 import { pendingCourseRuns, runsByCourse } from '@/lib/generation-run-client/course-card';
@@ -224,6 +224,18 @@ export function WorkspaceShell() {
   const searchParams = useSearchParams();
   const [initialPanes] = useState(() => readWorkspacePanes(searchParams));
   return <WorkspaceShellController initialPanes={initialPanes} />;
+}
+
+/** A ref that says whether the component is still mounted, for work that finishes later. */
+function useMountedRef() {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
 }
 
 function WorkspaceShellController({ initialPanes }: { readonly initialPanes: WorkspacePanes }) {
@@ -1201,6 +1213,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     startNewConversation();
     setDraftNamesCourse(true);
   };
+  // The panes as last committed, for a hand-off that finishes after later
+  // renders (see `startAgentFix`).
+  const panesRef = useRef(panes);
+  useLayoutEffect(() => {
+    panesRef.current = panes;
+  }, [panes]);
+  // False once the shell is gone, so a hand-off still waiting on the save
+  // never acts on an unmounted workspace.
+  const mountedRef = useMountedRef();
   /**
    * "Fix with agent" (issue #2329): "Edit with AI" for one observed problem —
    * an empty conversation beside the course, naming it, with the problem
@@ -1214,13 +1235,23 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * screen ends first — exactly the pane's own "exit full screen", which keeps
    * the classroom mounted.
    */
-  const startAgentFix = (request: AgentFixRequest) => {
+  const startAgentFix = async (request: AgentFixRequest) => {
     if (request.courseId !== panes.courseId) return;
     useWorkbenchStore.getState().setPlaybackOn(false);
     // Browser fullscreen (presentation mode inside the pane) hides the chat
     // behind the stage and captures keyboard focus; exit it first so the
     // prefilled composer is immediately visible and no key goes to the stage.
     if (document.fullscreenElement) void document.exitFullscreen();
+    // The issues list was drawn from the editor's local state, so a pending
+    // save has to reach the server before the conversation opens: otherwise
+    // the agent's first read can miss a just-created issue or see stale page
+    // numbers. Bounded (3 s) and never rejects.
+    await settlePendingStageSave();
+    // The workspace may have moved on while the save settled: another course,
+    // a conversation or a page opened from the rail, or this shell unmounted.
+    // A hand-off into a changed workspace would land in the wrong
+    // conversation, so it is dropped; the owner can ask again.
+    if (!mountedRef.current || !samePanes(panesRef.current, panes)) return;
     talkAboutCourse();
     setAgentFixSeed({
       key: nextAgentFixSeedKey(),
@@ -1234,9 +1265,9 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   useLayoutEffect(() => {
     startAgentFixRef.current = startAgentFix;
   });
-  const [startAgentFixStable] = useState(
-    () => (request: AgentFixRequest) => startAgentFixRef.current(request),
-  );
+  const [startAgentFixStable] = useState(() => (request: AgentFixRequest): void => {
+    void startAgentFixRef.current(request);
+  });
   // Stable for the memoised classroom pane; always runs the latest render's.
   const talkAboutCourseRef = useRef(talkAboutCourse);
   useLayoutEffect(() => {
@@ -1852,7 +1883,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     // completes and re-triggers this effect. The 2-minute TTL bounds the wait.
     if (courseAccess === 'owner' && courseGenerating) return;
     dropStagedAgentFix();
-    if (!readOnlyCourse) startAgentFixRef.current(staged);
+    if (!readOnlyCourse) void startAgentFixRef.current(staged);
   }, [panes.courseId, courseAccess, readOnlyCourse, courseGenerating]);
   // The names of courses that are not in the list (someone else's), as their
   // documents loaded here: a tab says what it is, not "untitled".
