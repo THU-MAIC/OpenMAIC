@@ -25,7 +25,7 @@ import { modelCapabilities } from '@/lib/model-settings/capabilities';
 import { assignService, entryConfigured } from '@/lib/model-settings/services';
 import { regionalEndpointTemplate } from '@/lib/config/official-endpoints';
 import { QwenVoiceCloneManager, VoxCPMVoiceManager } from './tts-voice-managers';
-import { MiniMaxVoiceManager } from './minimax-voice-manager';
+import { AccountVoiceManager } from './account-voice-manager';
 import { TTSSpeedField } from './tts-speed-field';
 import {
   ApiKeyField,
@@ -390,19 +390,23 @@ export function TTSSettings({ view, apply, entry }: ServicePanelProps) {
       {providerId === 'qwen-tts' && use.inUse && (
         <QwenVoiceCloneManager cloneTarget={entry.provider?.cloneTarget} />
       )}
-      {providerId === 'minimax-tts' && use.inUse && entryConfigured(entry) && (
-        <MiniMaxVoiceManager
-          key={JSON.stringify([entry.id, view.revision])}
-          serviceId={entry.id}
-          settingsRevision={view.revision ?? 0}
-          account={account}
-          selectedVoice={effectiveVoice}
-          configuredVoices={entry.provider?.voices}
-          onPreview={handleTestTTS}
-          previewingVoiceId={previewingVoiceId}
-          canPreview={!!testText.trim()}
-        />
-      )}
+      {(providerId === 'minimax-tts' || providerId === 'elevenlabs-tts') &&
+        use.inUse &&
+        entryConfigured(entry) && (
+          <AccountVoiceManager
+            providerId={providerId}
+            key={JSON.stringify([entry.id, view.revision])}
+            serviceId={entry.id}
+            settingsRevision={view.revision ?? 0}
+            account={account}
+            personalKey={entry.state === 'workspace'}
+            selectedVoice={effectiveVoice}
+            configuredVoices={entry.provider?.voices}
+            onPreview={handleTestTTS}
+            previewingVoiceId={previewingVoiceId}
+            canPreview={!!testText.trim()}
+          />
+        )}
     </div>
   );
 }

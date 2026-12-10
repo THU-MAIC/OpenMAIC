@@ -5,6 +5,7 @@ import {
   boardAt,
   boardWrites,
   continuationSteps,
+  hasUnreadOpeningText,
   narrationSegments,
   narrationSteps,
   pointerAt,
@@ -75,7 +76,7 @@ it('restores the last completed board after a question or re-entry without revea
   expect(settledBoardCue([followup], 'unloaded-attempt')).toBeUndefined();
 });
 
-it('respects a recorded close and keeps quiet about reads, pointers and failed drawings', () => {
+it('respects a recorded close and leaves the last reachable target uncovered', () => {
   const close: Part = {
     kind: 'tool',
     id: 'close',
@@ -85,10 +86,31 @@ it('respects a recorded close and keeps quiet about reads, pointers and failed d
   };
   const readBoard: Part = { ...close, id: 'read', display: { op: 'read' } };
   const failedDraw: Part = { ...close, id: 'error', status: 'failed', display: { op: 'table' } };
-  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toBeUndefined();
+  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toEqual({
+    key: 'r/spot',
+    show: false,
+  });
   expect(
     settledBoardCue([entry([board('example', ['list']), close, readBoard, failedDraw])]),
   ).toEqual({ key: 'r/close', show: false });
+});
+
+it('waits for opening prose after a tool or in a recovered reply, only in the current stage', () => {
+  const opening = {
+    ...entry([text('first', 'Choose a plan.'), read('lookup')]),
+    currentStage: true as const,
+    stageOpening: true as const,
+  };
+  const progress = { id: opening.id, part: 0, said: 1 };
+  const hasUnread = (rows: LearningConversationEntry[]) =>
+    hasUnreadOpeningText(rows, toldConversation(rows, progress));
+  expect(hasUnread([opening])).toBe(false);
+  const tail = text('second', 'You can also refine it together.');
+  const longer = { ...opening, parts: [...opening.parts, tail] };
+  expect(hasUnread([longer])).toBe(true);
+  expect(hasUnread([{ ...longer, currentStage: undefined }])).toBe(false);
+  expect(hasUnread([{ ...longer, stageOpening: undefined }])).toBe(false);
+  expect(hasUnread([opening, { ...opening, id: 'recovered', parts: [tail] }])).toBe(true);
 });
 
 it('tells a reply as the conversation stream lists it', () => {

@@ -56,6 +56,7 @@ export function LearningWorkbenchPanel({
   workbench,
   fileTarget,
   pointer,
+  onPointerVisibility,
   onCloseLastFile,
   onFileTargetConsumed,
   pending,
@@ -68,6 +69,7 @@ export function LearningWorkbenchPanel({
   fileTarget?: (FileReference & { requestId: number }) | null;
   /** Lines the role points at while speaking. */
   pointer?: CodePointer | null;
+  onPointerVisibility?: (pointer: CodePointer, visible: boolean) => void;
   /** Closing the only open file puts the code area away. */
   onCloseLastFile?: () => void;
   onFileTargetConsumed: (requestId: number) => void;
@@ -118,6 +120,16 @@ export function LearningWorkbenchPanel({
     { enabled: !disabled && !!work?.canEdit, canEdit },
   );
   const { path, buffer, stale, savedNotice } = editor;
+  const filePointer =
+    pointer?.path === path && buffer && !stale && !editor.readError ? pointer : null;
+  // Keep an existing highlight on its displayed file during revalidation. A new
+  // cue or a whiteboard handoff still requires the current file to be ready.
+  const lastPointer = useRef<CodePointer | null>(null);
+  const shownPointer = !editor.loading || lastPointer.current === filePointer ? filePointer : null;
+  useEffect(() => {
+    if (lastPointer.current !== shownPointer)
+      lastPointer.current = editor.readCurrent ? shownPointer : null;
+  }, [editor.readCurrent, shownPointer]);
   const tabList = useRef<HTMLDivElement>(null);
   // Fade the strip's edge only where tabs continue, so hidden scrollbars still show there is more.
   const [tabOverflow, setTabOverflow] = useState({ start: false, end: false });
@@ -636,7 +648,8 @@ export function LearningWorkbenchPanel({
                   target={
                     !editor.loading && !stale && fileTarget?.path === path ? fileTarget : null
                   }
-                  pointer={pointer?.path === path ? pointer : null}
+                  pointer={shownPointer}
+                  onPointerVisibility={editor.loading ? undefined : onPointerVisibility}
                   changes={!stale && buffer.text === buffer.saved ? buffer.changes : undefined}
                   readOnly={!canSave}
                   readOnlyReason={editor.readError || editMessage}

@@ -46,6 +46,12 @@ vi.mock('@/lib/store/settings', () => ({
   useSettingsStore: { getState: () => mocks.settingsState },
 }));
 
+vi.mock('@/lib/audio/use-account-voices', () => ({
+  refreshAccountVoicesForRoster: vi.fn(),
+  refreshActiveAccountVoices: vi.fn(),
+}));
+
+import { refreshAccountVoicesForRoster } from '@/lib/audio/use-account-voices';
 import {
   hasUnsavedStageEdit,
   markStagePersistenceDirty,
@@ -149,6 +155,7 @@ async function flushedStage(): Promise<Stage> {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(saveStageDataIncremental).mockClear();
+  vi.mocked(refreshAccountVoicesForRoster).mockClear();
   mocks.manifest = { rev: 1, scenes: [{ id: 'scene-1', order: 0, rev: 1 }] };
   mocks.roster = null;
   mocks.rosterFetchCount = 0;
@@ -244,5 +251,28 @@ describe('roster merge with stage edits pending', () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
     expect(vi.mocked(saveStageDataIncremental)).not.toHaveBeenCalled();
+  });
+
+  it('refreshes personal account voices when a server roster update lands on an open course', async () => {
+    const source = await openCourse();
+    const withClone = {
+      agentIds: ['t1', 's1'],
+      generatedAgentConfigs: [
+        agent('t1', 'Teacher Chen'),
+        {
+          ...agent('s1', 'Student Lin'),
+          role: 'student',
+          voiceConfig: { providerId: 'elevenlabs-tts', voiceId: 'new-clone-voice' },
+        },
+      ],
+    };
+    mocks.roster = withClone;
+    mocks.manifest = { ...mocks.manifest, rev: mocks.manifest.rev + 1 };
+
+    await act(async () => source.emitFreshness());
+
+    expect(vi.mocked(refreshAccountVoicesForRoster)).toHaveBeenCalledWith(
+      withClone.generatedAgentConfigs,
+    );
   });
 });

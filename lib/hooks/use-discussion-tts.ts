@@ -1,5 +1,7 @@
 'use client';
 
+import type { DiscussionPlaybackEvent } from '@/lib/audio/discussion-playback-event';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useTTSSelection } from '@/lib/audio/use-tts-selection';
@@ -41,6 +43,8 @@ interface DiscussionTTSOptions {
   resumableNarration?: boolean;
   enabled: boolean;
   agents: AgentConfig[];
+  /** Optional observer; failures must never affect playback. */
+  onPlaybackEvent?: (event: DiscussionPlaybackEvent) => void;
   onAudioStateChange?: (agentId: string | null, state: AudioIndicatorState) => void;
 }
 
@@ -81,13 +85,14 @@ export function useDiscussionTTS({
   enabled,
   agents,
   onAudioStateChange,
+  onPlaybackEvent,
   resumableNarration = false,
 }: DiscussionTTSOptions) {
   const { locale, t } = useI18n();
   // The tts slot's provider (the only one the server synthesizes with) and
   // the user's voice for it.
   const ttsSelectionValue = useTTSSelection();
-  const { unverifiedProviderId } = useAccountVoices();
+  const { unverifiedProviderId, catalogue } = useAccountVoices();
   const accountScope = ttsSelectionValue?.accountScope;
   const ttsProvidersConfig = useMemo(
     () => ttsSelectionValue?.providersConfig ?? slotTTSProvidersConfig(null),
@@ -106,7 +111,7 @@ export function useDiscussionTTS({
     'browser-native-tts') as TTSProviderId;
   const globalTtsVoice = ttsSelectionValue?.voice ?? 'default';
   const agentVoiceOverrides = useSettingsStore((s) => s.agentVoiceOverrides);
-  const { profiles: voiceProfiles } = useAllVoiceProfiles();
+  const { profiles: voiceProfiles } = useAllVoiceProfiles(catalogue);
 
   const queueRef = useRef<QueueItem[]>([]);
   const isPlayingRef = useRef(false);
@@ -136,6 +141,30 @@ export function useDiscussionTTS({
   const onAudioStateChangeRef = useRef(onAudioStateChange);
   onAudioStateChangeRef.current = onAudioStateChange;
   const processQueueRef = useRef<() => void>(() => {});
+  const playbackObserver = useRef(onPlaybackEvent);
+  playbackObserver.current = onPlaybackEvent;
+  const startedMessage = useRef<string | null>(null);
+  const observePlayback = useCallback(
+    (
+      item: Pick<QueueItem, 'messageId' | 'partId'>,
+      state: DiscussionPlaybackEvent['state'],
+      errorCode?: string,
+    ) => {
+      try {
+        playbackObserver.current?.({
+          messageId: item.messageId,
+          partId: item.partId,
+          state,
+          audible:
+            !playbackSettingsRef.current.ttsMuted && playbackSettingsRef.current.ttsVolume > 0,
+          ...(errorCode ? { errorCode } : {}),
+        });
+      } catch {
+        /* Observability must not interrupt speech. */
+      }
+    },
+    [],
+  );
 
   // A pause can reject an outstanding play(). Its rejection must not retire a clip
   // the learner kept, including when they have already pressed Resume on that clip.
@@ -175,6 +204,10 @@ export function useDiscussionTTS({
 
   const finishChunk = useCallback(
     (item: QueueItem, failed = false) => {
+      const segmentComplete = !item.chunk || item.chunk.chunkIndex + 1 === item.chunk.chunkCount;
+      if (failed) observePlayback(item, 'failed');
+      else if (segmentComplete) observePlayback(item, 'ended');
+      startedMessage.current = null;
       currentItemRef.current = null;
       currentProviderRef.current = null;
       isPlayingRef.current = false;
@@ -184,11 +217,10 @@ export function useDiscussionTTS({
       );
       if (failed && holdFailedChunk(item)) return;
       setRecovery(null);
-      if (!item.chunk || item.chunk.chunkIndex + 1 === item.chunk.chunkCount)
-        segmentDoneCounterRef.current++;
+      if (segmentComplete) segmentDoneCounterRef.current++;
       if (!pausedRef.current) queueMicrotask(() => processQueueRef.current());
     },
-    [holdFailedChunk],
+    [holdFailedChunk, observePlayback],
   );
 
   const finishBrowserLine = useCallback(
@@ -201,11 +233,16 @@ export function useDiscussionTTS({
 
   // A manual retry can spend time synthesizing or waiting for playback permission.
   // Only actual playback clears that indication; prefetch does not change it.
-  const reportPlaying = useCallback((item: QueueItem) => {
-    if (failedRef.current || pausedRef.current) return;
-    setRecovery(null);
-    onAudioStateChangeRef.current?.(item.agentId, 'playing');
-  }, []);
+  const reportPlaying = useCallback(
+    (item: QueueItem) => {
+      if (failedRef.current || pausedRef.current) return;
+      startedMessage.current = item.messageId;
+      observePlayback(item, 'started');
+      setRecovery(null);
+      onAudioStateChangeRef.current?.(item.agentId, 'playing');
+    },
+    [observePlayback],
+  );
 
   const {
     speak: browserSpeak,
@@ -229,8 +266,10 @@ export function useDiscussionTTS({
       const item = currentItemRef.current;
       if (item?.providerId === 'browser-native-tts') reportPlaying(item);
     },
-    onError: () => {
+    onError: (code) => {
+      startedMessage.current = null;
       const item = currentItemRef.current;
+      if (item) observePlayback(item, 'failed', code);
       if (item?.providerId !== 'browser-native-tts') return;
       if (item.chunk) {
         browserCancelRef.current();
@@ -483,6 +522,7 @@ export function useDiscussionTTS({
       const finish = (failure?: 'play' | 'media') => {
         if (token !== playbackTokenRef.current || currentItemRef.current !== item) return;
         // A refused play can use this exact clip during the next user gesture.
+        if (failure) observePlayback(item, 'failed', failure);
         if (failure === 'play' && holdFailedChunk(queued, true)) {
           onAudioStateChangeRef.current?.(item.agentId, 'idle');
           return;
@@ -517,6 +557,7 @@ export function useDiscussionTTS({
         return;
       }
       abortControllerRef.current = null;
+      observePlayback(item, 'failed', (err as { name?: string })?.name ?? 'synthesis');
       const failure = err as { errorCode?: unknown; accountScope?: string } | undefined;
       if (
         failure?.errorCode === 'QWEN_VC_RECLONE_REQUIRED' &&
@@ -557,6 +598,7 @@ export function useDiscussionTTS({
     holdFailedChunk,
     playCurrentAudio,
     reportPlaying,
+    observePlayback,
     playableItem,
   ]);
 
@@ -564,11 +606,20 @@ export function useDiscussionTTS({
 
   const handleSegmentSealed = useCallback(
     (messageId: string, partId: string, fullText: string, agentId: string | null) => {
-      if (!enabled || ttsMuted || !fullText.trim()) return;
+      if (!fullText.trim()) return;
+      const identity = { messageId, partId };
+      if (!enabled || ttsMuted) {
+        observePlayback(identity, ttsMuted ? 'muted' : 'disabled');
+        return;
+      }
 
       // No enabled provider for this agent ⇒ skip TTS (no silent browser-native).
       const resolved = resolveVoiceForAgent(agentId);
-      if (!resolved) return;
+      if (!resolved) {
+        observePlayback(identity, 'disabled');
+        return;
+      }
+      observePlayback(identity, 'queued');
       const { providerId, modelId, voiceId } = resolved;
       const effectiveModelId = resolveTTSModelForVoice(
         providerId,
@@ -596,7 +647,14 @@ export function useDiscussionTTS({
         prefetchNextRef.current();
       }
     },
-    [enabled, ttsMuted, resolveVoiceForAgent, ttsProvidersConfig, resumableNarration],
+    [
+      enabled,
+      ttsMuted,
+      resolveVoiceForAgent,
+      ttsProvidersConfig,
+      resumableNarration,
+      observePlayback,
+    ],
   );
 
   const retryNarration = useCallback(() => {
@@ -613,6 +671,9 @@ export function useDiscussionTTS({
   }, [playCurrentAudio]);
 
   const cleanup = useCallback(() => {
+    if (currentItemRef.current) observePlayback(currentItemRef.current, 'cancelled');
+    for (const item of queueRef.current) observePlayback(item, 'cancelled');
+    startedMessage.current = null;
     failedRef.current = null;
     setRecovery(null);
     pausedRef.current = false;
@@ -636,12 +697,13 @@ export function useDiscussionTTS({
     isPlayingRef.current = false;
     segmentDoneCounterRef.current = 0;
     onAudioStateChangeRef.current?.(null, 'idle');
-  }, []);
+  }, [observePlayback]);
 
   /** Pause TTS audio (browser-native or server). Does NOT stop the SSE stream. */
   const pause = useCallback(() => {
     if (pausedRef.current) return;
     pausedRef.current = true;
+    if (currentItemRef.current) observePlayback(currentItemRef.current, 'paused');
     if (currentItemRef.current)
       onAudioStateChangeRef.current?.(currentItemRef.current.agentId, 'idle');
     if (currentProviderRef.current === 'browser-native-tts') {
@@ -649,12 +711,13 @@ export function useDiscussionTTS({
     } else if (audioRef.current && !audioRef.current.paused) {
       audioRef.current.pause();
     }
-  }, []);
+  }, [observePlayback]);
 
   /** Resume TTS audio. If the previous utterance already ended while paused, advance the queue. */
   const resume = useCallback(() => {
     if (!pausedRef.current) return;
     pausedRef.current = false;
+    if (currentItemRef.current) observePlayback(currentItemRef.current, 'resumed');
     if (failedRef.current) return;
     if (currentProviderRef.current === 'browser-native-tts') {
       browserResumeRef.current();
@@ -665,7 +728,7 @@ export function useDiscussionTTS({
       processQueueRef.current();
     }
     prefetchNextRef.current();
-  }, [playCurrentAudio]);
+  }, [playCurrentAudio, observePlayback]);
 
   // Sync playbackSpeed to currently playing audio in real-time
   useEffect(() => {
@@ -677,10 +740,16 @@ export function useDiscussionTTS({
 
   // Sync volume and mute to currently playing audio in real-time
   useEffect(() => {
+    const item = currentItemRef.current;
+    if (item) {
+      if (ttsMuted || ttsVolume === 0) observePlayback(item, 'muted');
+      else if (startedMessage.current === item.messageId && !pausedRef.current)
+        observePlayback(item, 'started');
+    }
     if (audioRef.current) {
       audioRef.current.volume = ttsMuted ? 0 : ttsVolume;
     }
-  }, [ttsVolume, ttsMuted]);
+  }, [ttsVolume, ttsMuted, observePlayback]);
 
   // Muting keeps the current clip's position (the volume effect silences it).
   // PlaybackChromeRoot also sets enabled=false while muted, so distinguish

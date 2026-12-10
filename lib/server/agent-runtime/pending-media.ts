@@ -34,12 +34,15 @@ export interface PendingMediaTask {
   stage?: PendingMediaStage;
   /** Server-relative src once persisted. */
   src?: string;
+  /** Optional allocated poster asset id for settled video tasks. */
+  poster?: string;
   mime?: string;
   errorCode?: string;
   startedAt: number;
   settledAt?: number;
 }
 
+const SETTLED_RETENTION_MS = 15 * 60_000;
 const tasks = new Map<string, PendingMediaTask>();
 
 /** Register a freshly minted placeholder. A duplicate ref keeps the first entry. */
@@ -52,10 +55,9 @@ export function registerPendingMedia(
     log.warn(`pending media ref ${task.ref} already registered; keeping the first entry`);
     return existing;
   }
-  // Registration is the natural sweep point: settled entries have already
-  // emitted their `media_ready` frame, so dropping them here keeps the map
-  // bounded to in-flight work plus the completions since the last call.
-  pruneSettledPendingMedia();
+  // Sweep settled entries past the retention window while keeping recently
+  // settled tasks available for late slide insertions/patches to reconcile.
+  pruneSettledPendingMedia(SETTLED_RETENTION_MS);
   const entry: PendingMediaTask = {
     ...task,
     status: 'generating',
@@ -73,7 +75,7 @@ export function setPendingMediaStage(ref: string, stage: PendingMediaStage): voi
 }
 
 export type PendingMediaOutcome =
-  | { status: 'done'; src: string; mime?: string }
+  | { status: 'done'; src: string; mime?: string; poster?: string }
   | { status: 'failed'; errorCode: string };
 
 /** Settle a pending task terminally. Unknown refs are ignored. */
@@ -85,6 +87,7 @@ export function settlePendingMedia(ref: string, outcome: PendingMediaOutcome): v
   if (outcome.status === 'done') {
     task.src = outcome.src;
     task.mime = outcome.mime;
+    if (outcome.poster !== undefined) task.poster = outcome.poster;
   } else {
     task.errorCode = outcome.errorCode;
   }
@@ -100,11 +103,12 @@ export function listPendingMediaTasks(): PendingMediaTask[] {
   return [...tasks.values()].map((task) => ({ ...task }));
 }
 
-/** Drop settled entries; pending ones stay. Returns the number removed. */
-export function pruneSettledPendingMedia(): number {
+/** Drop settled entries (or only those older than `minAgeMs`); pending ones stay. */
+export function pruneSettledPendingMedia(minAgeMs = 0): number {
+  const now = Date.now();
   let removed = 0;
   for (const [ref, task] of tasks) {
-    if (task.status !== 'generating') {
+    if (task.status !== 'generating' && now - (task.settledAt ?? task.startedAt) >= minAgeMs) {
       tasks.delete(ref);
       removed += 1;
     }

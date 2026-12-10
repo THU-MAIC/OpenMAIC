@@ -23,12 +23,7 @@ import { makeQuotaHook } from './quota';
 import { hasLengthToolCallProvenance } from './stream-fn';
 import { toolArgumentsError } from './tool-call-arguments';
 import { withAgentToolTimeout } from './tool-timeout';
-import {
-  createToolObserver,
-  type AgentStepKey,
-  type ToolActor,
-  type ToolEventObserver,
-} from './tool-observer';
+import { createToolObserver, type AgentStepKey, type ToolObserverConfig } from './tool-observer';
 
 // pi needs *a* model object on state; the injected StreamFn ignores it and uses
 // OpenMAIC's resolved model, so this is a metadata stub (high contextWindow so
@@ -67,10 +62,12 @@ export interface BuildAgentOptions {
     signal?: AbortSignal,
     stepKey?: AgentStepKey,
   ) => Promise<AgentMessage[]>;
-  /** Optional observer for a single in-process classroom agent run. */
-  toolObserver?: { identity: ToolActor; onEvent: ToolEventObserver };
+  /** Optional observer for run, step and tool events. */
+  toolObserver?: ToolObserverConfig;
   /** Optional Pi message conversion, required when a context transform emits custom roles. */
   convertToLlm?: AgentOptions['convertToLlm'];
+  /** Request-specific prerequisites run after the shared permission and JSON checks. */
+  beforeToolCall?: AgentOptions['beforeToolCall'];
   /** Optional request-scoped hook composed with the shared quota hook. */
   afterToolCall?: (
     context: AfterToolCallContext,
@@ -81,9 +78,7 @@ export interface BuildAgentOptions {
 export function buildAgent(opts: BuildAgentOptions): Agent {
   const quotaHook = makeQuotaHook({ remaining: () => Number.MAX_SAFE_INTEGER });
   const allowlistGate = makeAllowlistGate(opts.allowedToolNames);
-  const observer = opts.toolObserver
-    ? createToolObserver(opts.toolObserver.identity, opts.toolObserver.onEvent)
-    : undefined;
+  const observer = opts.toolObserver ? createToolObserver(opts.toolObserver) : undefined;
   let preparedStep: AgentStepKey | undefined;
   const transformContext = opts.transformContext;
   const agent = new Agent({
@@ -107,7 +102,17 @@ export function buildAgent(opts: BuildAgentOptions): Agent {
       systemPrompt: opts.systemPrompt,
       model: opts.model ?? STUB_MODEL,
       // Caller cancellation always applies; V3 opts out of elapsed-time bounds.
-      tools: opts.tools.map((tool) => withAgentToolTimeout(tool, opts.toolTimeoutMs)),
+      tools: opts.tools.map((tool) => {
+        const bounded = withAgentToolTimeout(tool, opts.toolTimeoutMs);
+        if (!observer) return bounded;
+        return {
+          ...bounded,
+          execute: (toolCallId, ...args) =>
+            observer.runToolExecution(toolCallId, bounded.name, () =>
+              bounded.execute(toolCallId, ...args),
+            ),
+        };
+      }),
       // Seed prior turns so `agent.prompt(newMessage)` runs with the full
       // conversation in context — without this the agent is stateless per turn.
       ...(opts.history && opts.history.length > 0 ? { messages: opts.history } : {}),
@@ -127,6 +132,10 @@ export function buildAgent(opts: BuildAgentOptions): Agent {
         observer?.block(context.toolCall.id, argumentsError);
         return { block: true, reason: argumentsError };
       }
+      const prerequisite = await opts.beforeToolCall?.(context, signal);
+      if (prerequisite?.block && !signal?.aborted)
+        observer?.block(context.toolCall.id, prerequisite.reason ?? 'Tool execution was blocked');
+      return prerequisite;
     },
     afterToolCall: async (context, signal) => {
       const markerIsError =
@@ -151,6 +160,7 @@ export function buildAgent(opts: BuildAgentOptions): Agent {
   let terminalBarrierActive = false;
   agent.subscribe((event, signal) => {
     observer?.onAgentEvent(event, signal);
+    if (event.type === 'turn_end' || event.type === 'agent_end') preparedStep = undefined;
     if (
       event.type === 'turn_end' &&
       event.message.role === 'assistant' &&
@@ -160,7 +170,6 @@ export function buildAgent(opts: BuildAgentOptions): Agent {
       terminalBarrierActive = true;
       agent.clearAllQueues();
     } else if (event.type === 'agent_end') {
-      preparedStep = undefined;
       terminalBarrierActive = false;
     }
   });

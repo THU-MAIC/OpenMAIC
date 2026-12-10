@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installPreviewActivity, previewShell } from '../../scripts/sandbox-preview-activity.mjs';
+import { PREVIEW_GRANT_TTL_MS } from '../../scripts/sandbox-preview-policy.mjs';
 
 const listeners = new Map<string, (event: { isTrusted: boolean }) => void>();
 let loaded: () => void;
@@ -59,6 +60,8 @@ beforeEach(() => {
     },
     'test-only-activity-capability',
     'https://app.example.com',
+    false,
+    PREVIEW_GRANT_TTL_MS,
   );
 });
 afterEach(() => {
@@ -135,6 +138,7 @@ it('keeps new tabs top-level and clears the ticket before redirecting or mountin
   const html = previewShell('test-nonce');
   expect(html).toContain("standaloneDocument===true?'/?__openmaic_document=1':'/'");
   expect(html).toContain('frame.src=documentPath');
+  expect(html).toContain('(frame,activityKey,appOrigin,controlled,900000)');
   expect(html).toContain('nonce="test-nonce"');
   expect(html).toContain('if(window.top===window){location.replace(documentPath);return;}');
   const clearTicket = html.indexOf("ticket=''");
@@ -149,7 +153,7 @@ it('keeps new tabs top-level and clears the ticket before redirecting or mountin
 });
 
 it('notifies only the app origin of a confirmed renewal, without forwarding credentials', async () => {
-  const expiresAt = Date.now() + 300_000;
+  const expiresAt = Date.now() + 15 * 60_000;
   fetchMock.mockResolvedValue(
     new Response(null, {
       status: 204,

@@ -8,6 +8,7 @@ import {
   summarizeChildElement,
 } from '@/lib/chat/pi/child-tail-state';
 
+const child = { agentId: 'agent', messageId: 'message' };
 const decode = (messages: AgentMessage[]) =>
   JSON.parse((messages.at(-1) as { content: string }).content.slice(CHILD_STATE_PREFIX.length))
     .whiteboard;
@@ -139,7 +140,11 @@ describe('Native child board projection', () => {
         lastSeq: 2,
         whiteboard: { id: 'board-a', viewportSize: 800, viewportRatio: 0.75, elements: [] },
       });
-    const transform = createChildTailStateTransform({ service: service(read), stageId: 'stage-a' });
+    const transform = createChildTailStateTransform({
+      ...child,
+      service: service(read),
+      stageId: 'stage-a',
+    });
     const history: AgentMessage[] = [{ role: 'user', content: 'Draw', timestamp: 0 }];
     const original = structuredClone(history);
     expect(decode(await transform(history))).toMatchObject({
@@ -162,13 +167,15 @@ describe('Native child board projection', () => {
   });
 
   it('distinguishes unavailable and failed reads from an empty board', async () => {
-    expect(decode(await createChildTailStateTransform({})([]))).toEqual({
+    expect(decode(await createChildTailStateTransform(child)([]))).toEqual({
       status: 'unavailable',
       stageId: null,
     });
     const read = vi.fn().mockRejectedValue(new Error('private backend detail'));
     const result = decode(
-      await createChildTailStateTransform({ service: service(read), stageId: 'stage-b' })([]),
+      await createChildTailStateTransform({ ...child, service: service(read), stageId: 'stage-b' })(
+        [],
+      ),
     );
     expect(result).toEqual({
       status: 'read_failed',
@@ -182,7 +189,11 @@ describe('Native child board projection', () => {
     const before = new AbortController();
     before.abort();
     const read = vi.fn();
-    const transform = createChildTailStateTransform({ service: service(read), stageId: 'stage-a' });
+    const transform = createChildTailStateTransform({
+      ...child,
+      service: service(read),
+      stageId: 'stage-a',
+    });
     await expect(transform([], before.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(read).not.toHaveBeenCalled();
     const during = new AbortController();

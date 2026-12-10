@@ -3,6 +3,7 @@ import {
   conversationScope,
   visibleThroughCursor,
   newLegacyDirections,
+  orderedTeachingParts,
   type LearningBoardDisplay,
   type LearningConversationEntry,
   type ReplyDisplayCursor,
@@ -200,7 +201,7 @@ export function narrationSteps(
   function holdForSpeech(points: PointStep[]) {
     for (const next of points.slice(1)) next.untilSpeech = points[0];
   }
-  const steps = entry.parts.flatMap((part, index): NarrationStep[] => {
+  const steps = orderedTeachingParts(entry).flatMap(({ part, index }): NarrationStep[] => {
     const at = { id: part.id, part: index };
     if (part.kind === 'text') {
       if (isSpokenReceipt(part)) return [];
@@ -407,10 +408,16 @@ export function learnerTurn(
     : undefined;
 }
 
-/** Whether the role has the whiteboard in view at a step: its last board call decides. */
-export function boardAt(steps: readonly NarrationStep[], index: number) {
+/** The last write, close, or reachable teaching target owns the work area. */
+export function boardAt(
+  steps: readonly NarrationStep[],
+  index: number,
+  canPointAt?: (target: NarrationTarget, id: string) => boolean,
+) {
   for (let at = Math.min(index, steps.length - 1); at >= 0; at--) {
     const step = steps[at];
+    if (step.kind === 'point' && (canPointAt?.(step.target, step.id) ?? true))
+      return { id: step.id, show: false };
     if (step.kind === 'board' && step.show !== undefined && step.tool.status === 'succeeded')
       return step;
   }
@@ -427,6 +434,7 @@ function boardVisibility(op: LearningBoardDisplay['op'] | undefined) {
 export function settledBoardCue(
   conversation: readonly LearningConversationEntry[],
   beforeReply?: string,
+  canPointAt?: (target: NarrationTarget) => boolean,
 ) {
   const boundary = beforeReply
     ? conversation.findIndex((entry) => entry.id === beforeReply)
@@ -435,12 +443,17 @@ export function settledBoardCue(
     const entry = conversation[i];
     if (entry.boundary) break;
     if (entry.speaker === 'user' || (entry.status && entry.status !== 'succeeded')) continue;
-    for (let p = entry.parts.length - 1; p >= 0; p--) {
-      const part = entry.parts[p];
+    const parts = orderedTeachingParts(entry);
+    for (let p = parts.length - 1; p >= 0; p--) {
+      const { part } = parts[p];
       if (part.kind !== 'tool' || part.action !== 'board' || part.status !== 'succeeded') continue;
       const display = part.display as Partial<LearningBoardDisplay> | undefined;
+      // Let the learner keep working at the last teaching target until another board cue.
+      const key = entry.id + '/' + part.id;
+      if (display?.op === 'point' && display.target && (canPointAt?.(display.target) ?? true))
+        return { key, show: false };
       const show = boardVisibility(display?.op);
-      if (show !== undefined) return { key: entry.id + '/' + part.id, show };
+      if (show !== undefined) return { key, show };
     }
   }
 }
@@ -538,6 +551,28 @@ export function replyDisplayCursor(
         part.kind === 'text' ? revealedMarkdown(part.text, progress.said).length : part.text.length,
     }),
   };
+}
+
+/** A stage exit waits only for opening prose still missing from the displayed transcript.
+ * A trailing tool, pause or queued audio can outlive the last visible sentence. */
+export function hasUnreadOpeningText(
+  conversation: readonly LearningConversationEntry[] | undefined,
+  displayed: readonly LearningConversationEntry[] | undefined,
+) {
+  if (!conversation || !displayed || conversation === displayed) return false;
+  return conversation.some((entry, i) => {
+    const shown = displayed[i];
+    if (!entry.currentStage || !entry.stageOpening || entry === shown) return false;
+    return entry.parts.some((part, j) => {
+      if (part.kind !== 'text' || !part.text.trim()) return false;
+      const visible = shown?.parts[j];
+      return (
+        visible?.kind !== 'text' ||
+        visible.id !== part.id ||
+        visible.text.length < part.text.trimEnd().length
+      );
+    });
+  });
 }
 
 /**

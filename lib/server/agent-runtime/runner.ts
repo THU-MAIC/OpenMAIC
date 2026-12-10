@@ -30,6 +30,7 @@ import {
 
 import { abortable } from './abortable';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
+import type { ToolActor, ToolObserverConfig } from '@/lib/agent/runtime/tool-observer';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
 import { modelRequestFailureCode } from '@/lib/agent/runtime/request-failure';
 import {
@@ -91,7 +92,7 @@ import {
   type LoadedSkill,
 } from './skills';
 import { registerSessionUrls } from './session-urls';
-import { buildScenePreviewTools } from './scene-preview';
+import { buildScenePreviewTools, renderScenePreviewPromptBlock } from './scene-preview';
 import { createInteractiveRuntimeClient } from './interactive-runtime';
 import {
   AgentSessionEntryStorage,
@@ -1059,10 +1060,56 @@ export interface RunningSession {
   outcome?: string;
 }
 
+export interface RunnerToolObserverContext {
+  readonly sessionId: string;
+  readonly ownerId: string;
+  readonly workerId: string;
+  readonly attempt: number;
+  readonly kind: 'workbench' | 'pbl';
+  readonly identity: Extract<ToolActor, { actor: 'workbench' | 'pbl' }>;
+}
+
+export type RunnerToolObserverFactory = (
+  context: RunnerToolObserverContext,
+) => Omit<ToolObserverConfig, 'identity'> | undefined;
+
+let defaultRunnerToolObserverFactory: RunnerToolObserverFactory | undefined;
+
+/** Sets the process-wide fallback for runners without an explicit factory. */
+export function setDefaultRunnerToolObserverFactory(
+  factory: RunnerToolObserverFactory | undefined,
+): void {
+  defaultRunnerToolObserverFactory = factory;
+}
+
+function resolveRunnerToolObserver(
+  factory: RunnerToolObserverFactory,
+  meta: ClaimedAgentSession,
+  workerId: string,
+): ToolObserverConfig | undefined {
+  const kind = meta.id.startsWith('pbl-role-') ? 'pbl' : 'workbench';
+  const identity: RunnerToolObserverContext['identity'] = { actor: kind };
+  try {
+    const observerConfig = factory({
+      sessionId: meta.id,
+      ownerId: meta.ownerId,
+      workerId,
+      attempt: meta.attempt,
+      kind,
+      identity,
+    });
+    return observerConfig && { ...observerConfig, identity };
+  } catch {
+    log.warn('Runner tool observer factory failed');
+    return undefined;
+  }
+}
+
 export interface RunContext {
   running: Map<string, RunningSession>;
   shuttingDown: boolean;
   onSchemaRefusal?: (error: unknown) => Promise<void>;
+  createToolObserver?: RunnerToolObserverFactory;
   /** Set once the schema-refusal retirement has been handed to onSchemaRefusal. */
   retiring?: boolean;
   /**
@@ -1974,13 +2021,19 @@ async function executeSession(
           // owner probe (reference semantics) — it is not wrapped by the generic
           // stage authorization of the course toolset, and it refuses a foreign
           // stage with its own message shape. It contributes nothing when the
-          // render service is not configured, and the capability map drops it
-          // when the service fails its health probe.
+          // render service is not configured or when the driver model cannot
+          // inspect tool images (stream-fn drops tool images unless
+          // capabilities.vision === true), and the capability map drops it when
+          // the service fails its health probe.
+          const supportsVision = driver.connection.modelInfo?.capabilities?.vision === true;
           const scenePreviewTools = buildScenePreviewTools({
             store: ownerScopedStore,
             stageAccess,
             ownerId: meta.ownerId,
+            supportsVision,
           });
+          const hasScenePreview =
+            scenePreviewTools.length > 0 && capabilities.isAvailable('render_service');
           // Session-scoped material tools are wired from durable session identity
           // on every start and resume (the tools are always registered alongside
           // the capability-gated web_search). The resolved set is passed into the
@@ -2099,6 +2152,7 @@ async function executeSession(
             basePromptBlocks: () => ({
               availableSkills: availableSkillsPromptBlock(currentSkills()),
               curriculum: CURRICULUM_TOOLS_PROMPT,
+              ...(hasScenePreview ? { scenePreview: renderScenePreviewPromptBlock() } : {}),
               // Always: a conversation with nothing attached can still use the
               // knowledge base.
               materials: materialsPromptBlock(materials),
@@ -2259,7 +2313,9 @@ async function executeSession(
           teachingProjection?.prepare,
         )
       : null;
+    const observerFactory = ctx.createToolObserver ?? defaultRunnerToolObserverFactory;
     const agent = buildAgent({
+      toolObserver: observerFactory && resolveRunnerToolObserver(observerFactory, meta, WORKER_ID),
       // Pi snapshots the system prompt at run start. Rebuild discovery at the
       // provider boundary too, after a fresh steered user frame is consumed.
       // Teaching runs keep their own context handling and a stable prompt.
@@ -2274,7 +2330,9 @@ async function executeSession(
       ...(teaching ? { toolTimeoutMs: 0 } : { transformContext: prepareContext, convertToLlm }),
       allowedToolNames: execution.allowedToolNames,
       ...(plan.kind === 'start' ? {} : { history: modelMessages }),
+      beforeToolCall: teaching?.drawingReceipts?.beforeToolCall,
       afterToolCall: (toolContext) => {
+        teaching?.drawingReceipts?.afterToolCall(toolContext);
         toolCalls += 1;
         // Offered replies are the last thing a tutor does in a turn; the learner answers next.
         // Pi ends a run only when every result of a batch asks for it, so each call that
@@ -2912,7 +2970,7 @@ async function executeSession(
 
 /** Start scanning. Store/schema construction remains lazy behind each scan. */
 export function startAgentRunner(
-  options: Pick<RunContext, 'onSchemaRefusal'> = {},
+  options: Pick<RunContext, 'onSchemaRefusal' | 'createToolObserver'> = {},
 ): AgentRunnerHandle {
   // Run outcomes (end:<status> / interrupted:<reason>), one per run, fed by
   // every session; stop() reports the delta of one shutdown.

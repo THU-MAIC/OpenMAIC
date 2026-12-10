@@ -192,16 +192,19 @@ export async function inspectApplication(
   }
 }
 
-const requestSchema = z
+const requestBase = z
   .object({
     studyId: z.string().uuid(),
     id: z.string().uuid(),
     environmentId: z.string().uuid(),
     revision: z.number().int().nonnegative(),
     epoch: z.number().int().nonnegative(),
-    action: z.enum(['open', 'restart', 'status', 'stop', 'frontend']),
   })
   .strict();
+const requestSchema = z.discriminatedUnion('action', [
+  requestBase.extend({ action: z.enum(['open', 'restart', 'status', 'stop', 'frontend']) }),
+  requestBase.extend({ action: z.literal('renew'), runId: z.string().uuid() }),
+]);
 type ApplicationRequest = z.infer<typeof requestSchema> & { sourceSequence?: string };
 
 async function assertApplicationBinding(
@@ -249,6 +252,8 @@ async function observeCurrentApplication(
   return withLearningWorkspaceAccess(scope, async () => {
     await assertCurrent();
     const run = await lastApplicationRun(store, row);
+    if (request.action === 'renew' && request.runId !== run?.commandId)
+      throw sandboxConflict('The displayed application has changed.', 'PROGRESS_CHANGED');
     const observation = await inspectApplication(store, row, service, undefined, {
       run,
     });
@@ -279,6 +284,10 @@ async function observeCurrentApplication(
       throw sandboxConflict('The application changed during the status check.', 'PROGRESS_CHANGED');
     if (run && (observation.state === 'running' || observation.state === 'starting'))
       await service.assertApplicationObservation(environmentId, run.epoch, run.commandId);
+    // A replay may observe a different run than the one its receipt launched.
+    // Identify the cancelled process even if the workbench snapshot is still behind.
+    if (request.action === 'open' && observation.commandState === 'cancelled' && run)
+      return { ...observation, cancelledRunId: run.commandId };
     return preview ? { ...observation, preview } : observation;
   });
 }
@@ -319,11 +328,20 @@ export async function applicationRequest(
       }),
     );
   }
-  if (request.action === 'status') {
+  if (request.action === 'renew' || request.action === 'status') {
     const row = await store.get(request.studyId, principal.ownerId);
     const application = projectFor(row).application;
     if (!application) throw sandboxInvalid('This project does not declare an application.');
     const service = await SandboxService.forOwner(principal);
+    if (request.action === 'renew') {
+      if (application.frontendPath || request.sourceSequence === undefined)
+        throw sandboxInvalid(
+          'A current process-served application and source version are required.',
+        );
+      // Only replace the displayed run's document grant. The read-only probe and
+      // grant must not extend compute retention or record learner activity.
+      return observeCurrentApplication(store, row, service, request, true);
+    }
     if (!application.frontendPath) {
       // Process-served previews also renew their lease. Neither renewal nor the remote
       // health probe may hold up a teaching command on the study's mutation lock.

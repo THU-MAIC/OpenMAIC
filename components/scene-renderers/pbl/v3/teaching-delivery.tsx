@@ -44,6 +44,7 @@ export function TeachingDelivery({
   onTold,
   onBoard,
   onPoint,
+  canPointAt,
   narrationCommand,
   onReading,
   children,
@@ -53,6 +54,7 @@ export function TeachingDelivery({
   onTold?: (progress: NarrationProgress | null) => void;
   onBoard?: (visible: boolean) => void;
   onPoint?: (target: NarrationTarget | null) => void;
+  canPointAt?: (target: NarrationTarget) => boolean;
   children?: (delivery: Delivery) => ReactNode;
 }) {
   const { t } = useI18n();
@@ -74,6 +76,8 @@ export function TeachingDelivery({
       roleVoices={view.roleVoices}
       onBoard={onBoard}
       onPoint={onPoint}
+      canPointAt={canPointAt}
+      versionedBoard={!!view.explainBoard?.delivery}
       onTold={onTold}
       nextActionLabel={completion.afterMention?.label}
       completionConfirmation={completion.confirmation}

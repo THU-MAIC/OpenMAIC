@@ -26,12 +26,22 @@ it('measures text by what it draws, not by the height it was given', () => {
   expect(whiteboardElementExtent(text('a', '一行')).height).toBe(50);
 });
 
+it('includes the full height of a painted box or wrapped text in collision checks', () => {
+  const first = text('first', 'First step', { top: 50, height: 100, fill: '#fff' });
+  const next = text('next', 'Next step', { top: 100, height: 100 });
+  expect(whiteboardLayoutWarnings(next, [first], canvas)[0]).toContain('overlaps element first');
+  expect(
+    whiteboardLayoutWarnings(next, [text('wrapped', '字'.repeat(40), { top: 50 })], canvas)[0],
+  ).toContain('overlaps element wrapped');
+});
+
 it('tells the role when a change left the canvas or landed on another block', () => {
   expect(whiteboardLayoutWarnings(text('a', '一行'), [], canvas)).toEqual([]);
   const low = whiteboardLayoutWarnings(text('a', '一行', { top: 540 }), [], canvas);
   expect(low[0]).toContain('below the bottom of the canvas');
-  expect(low.at(-1)).toContain('Delete or move');
+  expect(low.at(-1)).toContain('Correct only the affected element');
   const wrapped = whiteboardLayoutWarnings(text('a', '字'.repeat(40)), [], canvas);
+  expect(wrapped).toHaveLength(1);
   expect(wrapped[0]).toContain('needs about 110 of height');
   const over = whiteboardLayoutWarnings(
     text('b', '另一行', { top: 50 }),

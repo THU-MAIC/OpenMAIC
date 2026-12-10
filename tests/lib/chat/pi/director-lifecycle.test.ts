@@ -13,6 +13,7 @@ import { runChildFailureEval } from '@/eval/orchestration/child-failure';
 import { runPiDirectorLoop } from '@/lib/chat/pi/director-loop';
 import {
   getAgentStepKey,
+  type AgentLifecycleObserver,
   type AgentStepKey,
   type ToolEventObserver,
 } from '@/lib/agent/runtime/tool-observer';
@@ -96,6 +97,7 @@ async function run(
   controller = new AbortController(),
   mode: 'native' | 'legacy' = 'legacy',
   onToolEvent?: ToolEventObserver,
+  lifecycle?: Pick<Parameters<typeof runPiDirectorLoop>[0], 'onLifecycleEvent' | 'createRunId'>,
 ) {
   const b = body();
   await runPiDirectorLoop({
@@ -111,6 +113,7 @@ async function run(
     enableWhiteboardTools: true,
     childRuntimeMode: mode,
     onToolEvent,
+    ...lifecycle,
     nativeWebSearchConfig: {
       providerId: 'tavily',
       apiKey: 'offline',
@@ -201,6 +204,47 @@ describe('Pi Director completion and request cancellation', () => {
       expect(done(events).cueUserReceived).toBe(true);
     },
   );
+  it('hands back after eight successful Native delegations even when the Director keeps calling', async () => {
+    let children = 0;
+    let directors = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') {
+        children++;
+        return speech();
+      }
+      directors++;
+      return result([invoke('repeat-' + directors), finish('tool-calls')]);
+    });
+    const events: StatelessEvent[] = [];
+    await run(events, new AbortController(), 'native');
+    expect(children).toBe(8);
+    expect(directors).toBe(8);
+    expect(done(events)).toMatchObject({
+      totalAgents: 8,
+      cueUserReceived: true,
+      endReason: 'delegation_limit',
+    });
+  });
+
+  it('refuses additional Native delegations in the same tool batch after the budget', async () => {
+    let children = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source !== 'pi-chat-director') {
+        children++;
+        return speech();
+      }
+      return result([
+        ...Array.from({ length: 12 }, (_, i) => invoke('batch-' + i)),
+        finish('tool-calls'),
+      ]);
+    });
+    const events: StatelessEvent[] = [];
+    await run(events, new AbortController(), 'native');
+    expect(children).toBe(8);
+    expect(done(events).endReason).toBe('delegation_limit');
+    expect(events.filter((e) => e.type === 'cue_user')).toHaveLength(1);
+  });
+
   it.each(['cue_user', 'close_session'])(
     'stops after three rejected %s calls without an agent result',
     async (toolName) => {
@@ -648,6 +692,45 @@ describe('Pi Director completion and request cancellation', () => {
       expect(events.some((e) => e.type === 'done' || e.type === 'cue_user')).toBe(false);
     },
   );
+  it('links the Native child run to the Director attempt with lifecycle observation alone', async () => {
+    mocks.streamLLM
+      .mockReturnValueOnce(result([invoke('delegate'), finish('tool-calls')]))
+      .mockReturnValueOnce(speech())
+      .mockReturnValueOnce(speech('Director complete'));
+    const onLifecycleEvent = vi.fn<AgentLifecycleObserver>();
+    const createRunId = vi
+      .fn()
+      .mockReturnValueOnce('director-run')
+      .mockReturnValueOnce('child-run');
+
+    await run([], new AbortController(), 'native', undefined, { onLifecycleEvent, createRunId });
+
+    const parentAttempt = {
+      runId: 'director-run',
+      stepSeq: 1,
+      toolCallId: 'delegate',
+      attemptSeq: 1,
+      toolName: 'call_agent',
+    };
+    expect(createRunId).toHaveBeenCalledTimes(2);
+    expect(onLifecycleEvent.mock.calls.map(([event]) => event)).toMatchObject([
+      { type: 'run_start', actor: 'director', runId: 'director-run' },
+      { type: 'step_end', stepKey: { runId: 'director-run', stepSeq: 1 }, toolCallCount: 1 },
+      {
+        type: 'run_start',
+        actor: 'child',
+        agentId: teacher.id,
+        messageId: expect.any(String),
+        runId: 'child-run',
+        parentAttempt,
+      },
+      { type: 'step_end', stepKey: { runId: 'child-run', stepSeq: 1 }, localOnly: false },
+      { type: 'run_end', actor: 'child', runId: 'child-run', parentAttempt, outcome: 'completed' },
+      { type: 'step_end', stepKey: { runId: 'director-run', stepSeq: 2 }, localOnly: false },
+      { type: 'run_end', actor: 'director', runId: 'director-run', outcome: 'completed' },
+    ]);
+  });
+
   it('cancels a Native child during pending web_search with no continuation', async () => {
     const controller = new AbortController();
     const started = deferred();

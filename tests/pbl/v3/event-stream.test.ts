@@ -215,6 +215,31 @@ describe('V3 learning SSE projection', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(await frame(reader)).toContain('"state":"exited"');
   });
+  it.each([
+    [{ testedVersion: 'unavailable' }, { testedVersion: 'current', actions: ['next'] }],
+    [{ testedVersion: 'unavailable' }, { testedVersion: 'changed', actions: ['evaluate'] }],
+    [{ planApprovalHash: null }, { planApprovalHash: 'verified-plan', actions: ['next'] }],
+  ])(
+    'rechecks an inconclusive saved version without another notification: %j',
+    async (missing, verified) => {
+      mocks.view.mockResolvedValue({ ...view, ...missing, actions: [] });
+      const { reader } = await attach();
+      expect(await frame(reader)).toContain('"actions":[]');
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(mocks.view).toHaveBeenCalledTimes(2);
+      expect(mocks.view).toHaveBeenLastCalledWith(principal, 'study', {
+        passive: true,
+        checkHealth: false,
+      });
+      mocks.view.mockResolvedValue({ ...view, ...verified });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(mocks.view).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await frame(reader)).toContain(JSON.stringify(verified.actions));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(mocks.view).toHaveBeenCalledTimes(3);
+    },
+  );
   it('repairs a missed notification on idle reconciliation and stops on disconnect', async () => {
     const { reader } = await attach();
     await frame(reader);

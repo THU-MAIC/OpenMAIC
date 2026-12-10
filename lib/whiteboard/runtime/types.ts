@@ -23,6 +23,11 @@ export interface WhiteboardElementAddedOperation {
   element: PPTElement;
 }
 
+export interface WhiteboardPageStartedOperation {
+  kind: 'page_started';
+  element: PPTElement;
+}
+
 export interface WhiteboardElementDeletedOperation {
   kind: 'element_deleted';
   elementId: string;
@@ -57,6 +62,7 @@ export interface WhiteboardCodeLinesEditedOperation {
 export type WhiteboardRuntimeOperationV1 =
   | LegacySnapshotImportedOperation
   | WhiteboardElementAddedOperation
+  | WhiteboardPageStartedOperation
   | WhiteboardElementDeletedOperation
   | WhiteboardElementsClearedOperation
   | WhiteboardCodeLinesEditedOperation;

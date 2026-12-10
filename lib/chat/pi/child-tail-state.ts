@@ -1,10 +1,12 @@
 import type { FoldedWhiteboardRuntimeState } from '@/lib/whiteboard/runtime/types';
 import type { WhiteboardPreview } from './whiteboard-preview';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import type { AgentStepKey } from '@/lib/agent/runtime/tool-observer';
 import type { PPTElement } from '@openmaic/dsl';
 import { createLogger } from '@/lib/logger';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
 import { summarizeDirectorElement } from './director-tail-state';
+import type { NativeWhiteboardObservation } from './whiteboard-observation';
 
 const log = createLogger('ChildTailState');
 export const CHILD_STATE_PREFIX =
@@ -73,9 +75,18 @@ export function createChildTailStateTransform(opts: {
   service?: WhiteboardRuntimeService;
   preview?: WhiteboardPreview;
   stageId?: string;
+  /** Identifies this Child run in preview observations. */
+  agentId: string;
+  messageId: string;
+  /** Told the sequence of the board state appended to each model request. */
+  observation?: NativeWhiteboardObservation;
 }) {
   let requestIndex = 0;
-  return async (messages: AgentMessage[], signal?: AbortSignal): Promise<AgentMessage[]> => {
+  return async (
+    messages: AgentMessage[],
+    signal?: AbortSignal,
+    stepKey?: AgentStepKey,
+  ): Promise<AgentMessage[]> => {
     signal?.throwIfAborted();
     const started = performance.now();
     let snapshot: FoldedWhiteboardRuntimeState | undefined;
@@ -106,8 +117,24 @@ export function createChildTailStateTransform(opts: {
         board = { status: 'read_failed', stageId: opts.stageId, code: 'WHITEBOARD_READ_FAILED' };
       }
     }
+    // The state appended to this request is what the model plans its next tool calls against.
+    opts.observation?.startRequest(snapshot ? snapshot.lastSeq : undefined);
     const readDurationMs = performance.now() - started;
-    const preview = snapshot ? await opts.preview?.(snapshot, signal) : undefined;
+    // A failed read (no snapshot) is reported too: the model step gets no image.
+    const preview =
+      opts.service && opts.stageId
+        ? await opts.preview?.(
+            snapshot,
+            {
+              actor: 'child',
+              agentId: opts.agentId,
+              messageId: opts.messageId,
+              stepKey,
+              afterCompaction: false,
+            },
+            signal,
+          )
+        : undefined;
     const content = CHILD_STATE_PREFIX + JSON.stringify({ whiteboard: board });
     log.info({
       requestIndex: ++requestIndex,

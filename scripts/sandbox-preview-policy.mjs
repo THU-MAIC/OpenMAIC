@@ -1,3 +1,5 @@
+export const PREVIEW_GRANT_TTL_MS = 15 * 60_000;
+
 /** Preview is cross-site even on localhost. Lax cookies cannot authorize an iframe.
  * Partition by embedding site so third-party-cookie blocking need not break it.
  * Secure is required for None/Partitioned; localhost is a browser-dependent exception

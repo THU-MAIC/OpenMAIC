@@ -32,6 +32,7 @@ import {
 import { WORKSPACE_FILE_RUNNER } from '@/lib/server/sandbox/workspace-archive';
 import { workbenchCommand, workbenchView } from '@/lib/server/pbl-v3/workbench';
 import { issuePreviewGrant, verifyPreviewGrant } from '@/lib/server/sandbox/preview';
+import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import { applicationRequest } from '@/lib/server/pbl-v3/application';
 import type { ModelMessage } from 'ai';
 import { PgAgentSessionStore, ensureAgentSessionSchema } from '@openmaic/storage/agent-session/pg';
@@ -323,6 +324,17 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
     }
     async readCommand(id: string, _operation: string, commandId: string) {
       return JSON.parse(await readFile(join(mocked.root, id, `.command-${commandId}`), 'utf8'));
+    }
+    async settleUnclaimedCommand(id: string, _operation: string, commandId: string) {
+      const receipt = {
+        id: commandId,
+        state: 'cancelled',
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        truncated: false,
+      };
+      await writeFile(join(mocked.root, id, `.command-${commandId}`), JSON.stringify(receipt));
     }
     async cancelCommand() {}
   },
@@ -2876,6 +2888,17 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         toolResponse([await writeCall(study.id, 'PLAN.md', GREETING_PLAN)]),
         textResponse('I planned the chosen formatting method in PLAN.md.'),
       ]);
+      const planRead = vi.spyOn(SandboxService.prototype, 'readText');
+      try {
+        planRead.mockRejectedValueOnce(new Error('Source read unavailable'));
+        const unverified = await view();
+        expect(unverified.planApprovalHash).toBeNull();
+        expect(unverified.actions).not.toContain('next');
+        planRead.mockResolvedValueOnce('');
+        expect((await view()).planApprovalHash).toBeUndefined();
+      } finally {
+        planRead.mockRestore();
+      }
       const firstHash = (await view()).planApprovalHash;
       expect(firstHash).toBe(digest(GREETING_PLAN));
       const amended = GREETING_PLAN + ' Keep punctuation unchanged.';
@@ -3146,9 +3169,13 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const passedId = collected.tests!.id;
       const idle = vi.spyOn(SandboxService.prototype, 'assertWorkspaceIdle');
       try {
-        idle.mockRejectedValueOnce(new Error('Version observation unavailable'));
-        const unverified = await learningView(principal, study.id, { passive: true });
-        expect(idle).toHaveBeenCalledWith(expect.any(String), undefined, {
+        const environmentId = (await store.get(study.id, principal.ownerId)).environment_id!;
+        const sandbox = await SandboxStore.open();
+        const unverified = await sandbox.exclusive(environmentId, () =>
+          learningView(principal, study.id, { passive: true, checkHealth: false }),
+        );
+        expect(unverified.environment?.ready).toBe(true);
+        expect(idle).toHaveBeenCalledWith(environmentId, undefined, {
           allowApplications: true,
         });
         expect(unverified.testedVersion).toBe('unavailable');
@@ -3687,7 +3714,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(requestHostState(opened.requests[0]!)).not.toContain('Runtime continuation:');
       const continued = requestHostState(opened.requests[1]!);
       expect(continued).toContain(
-        'Runtime continuation: your reply above is already visible to the learner, but PLAN.md has not been written in this step yet.',
+        'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
       );
       // What the learner already read is quoted back, so it is not said twice.
       expect(continued).toContain('Already shown to the learner in this same turn');
@@ -3929,6 +3956,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect((await learningView(principal, study.id)).actions).toEqual(['evaluate']);
     });
     it('gives each producing role only its own files, and records every change it makes', async () => {
+      const plan = `## Format\n\n${GREETING_PLAN}\n\n## Check\n\nVerify the greeting.`;
       const study = await freshStudy();
       onTestFinished(() => releasePreparationFixtures([study.id]));
       await advanceTo(study.id, 2);
@@ -3968,11 +3996,19 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           value(
             await invoke(config, 'write_file', {
               path: 'PLAN.md',
-              text: GREETING_PLAN,
+              text: plan,
               expectedHash: digest(''),
             }),
           ),
-        ).toMatchObject({ written: true, changed: true, hash: digest(GREETING_PLAN) });
+        ).toMatchObject({
+          written: true,
+          changed: true,
+          hash: digest(plan),
+          sectionLinks: [
+            { heading: '## Format', reviewLink: '#pbl-file=PLAN.md&line=1&end=3' },
+            { heading: '## Check', reviewLink: '#pbl-file=PLAN.md&line=5&end=7' },
+          ],
+        });
       });
       // Tool work without a delivered reply opens nothing; the learner's own message is answered next.
       expect((await collectedFor(study.id)).openedStages).toEqual([0]);
@@ -4049,14 +4085,14 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           invoke(config, 'write_file', {
             path: 'PLAN.md',
             text: 'A different plan.',
-            expectedHash: digest(GREETING_PLAN),
+            expectedHash: digest(plan),
           }),
         ).rejects.toThrow('This role cannot write that file.');
         await expect(
           invoke(config, 'manage_file', {
             action: 'delete',
             path: 'PLAN.md',
-            expectedHash: digest(GREETING_PLAN),
+            expectedHash: digest(plan),
           }),
         ).rejects.toThrow('read-only');
         await invoke(config, 'manage_file', {
@@ -4081,7 +4117,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         ['coder', 3, 'delete', 'src/moved.py'],
       ]);
       expect((await collectedFor(study.id)).plan).toMatchObject({
-        contentHash: digest(GREETING_PLAN),
+        contentHash: digest(plan),
       });
     });
     it('answers a message posted through the generic agent API as a turn, never as progress', async () => {
@@ -4172,7 +4208,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         expect(requestExit(request)).not.toHaveProperty('appearsWithThisReply');
       expect(requestHostState(opened.requests[1]!)).not.toContain('Runtime continuation');
       expect(requestHostState(opened.requests[2]!)).toContain(
-        'Runtime continuation: your reply above is already visible to the learner, but the source code has not been written in this step yet.',
+        'Runtime continuation: your reply already contains an explanation, but the source code has not been written in this step yet.',
       );
       expect(opened.session.status).toBe('failed');
       expect(opened.session.error).toContain('without recording its progress');
@@ -4282,7 +4318,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(opened.unused).toBe(1);
       expect(requestExit(opened.requests[0]!)).not.toHaveProperty('appearsWithThisReply');
       expect(requestHostState(opened.requests[1]!)).toContain(
-        'Runtime continuation: your reply above is already visible to the learner, but the source code has not been written in this step yet.',
+        'Runtime continuation: your reply already contains an explanation, but the source code has not been written in this step yet.',
       );
       expect(opened.session.status).toBe('failed');
       expect(opened.session.error).toContain('without recording its progress');
@@ -4434,7 +4470,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(opened.requests).toHaveLength(2);
       expect(opened.unused).toBe(1);
       expect(requestHostState(opened.requests[1]!)).toContain(
-        'Runtime continuation: your reply above is already visible to the learner, but PLAN.md has not been written in this step yet.',
+        'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
       );
       expect(requestExit(opened.requests[1]!)).not.toHaveProperty('appearsWithThisReply');
       expect(opened.session.status).toBe('failed');
@@ -4482,7 +4518,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(opened.requests).toHaveLength(2);
       expect(opened.unused).toBe(1);
       expect(requestHostState(opened.requests[1]!)).toContain(
-        'Runtime continuation: your reply above is already visible to the learner, but PLAN.md has not been written in this step yet.',
+        'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
       );
       expect(opened.session.status).toBe('failed');
       expect(opened.session.error).toContain('without recording its progress');
@@ -4780,7 +4816,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         expect(opened.requests).toHaveLength(2);
         expect(opened.unused).toBe(1);
         expect(requestHostState(opened.requests[1]!)).toContain(
-          `Runtime continuation: your reply above is already visible to the learner, but ${owed} has not been written in this step yet.`,
+          `Runtime continuation: your reply already contains an explanation, but ${owed} has not been written in this step yet.`,
         );
         expect(requestExit(opened.requests[1]!)).not.toHaveProperty('appearsWithThisReply');
         expect(opened.session.status).toBe('failed');
@@ -4932,7 +4968,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         expect(requestHostState(opened.requests[0]!)).not.toContain('Runtime continuation');
         // A reply alone does not open it again: the tutor owes the work once more.
         expect(requestHostState(opened.requests[1]!)).toContain(
-          `Runtime continuation: your reply above is already visible to the learner, but ${owed} has not been written in this step yet.`,
+          `Runtime continuation: your reply already contains an explanation, but ${owed} has not been written in this step yet.`,
         );
         expect(requestExit(opened.requests[1]!)).not.toHaveProperty('appearsWithThisReply');
         expect(requestHostState(opened.requests[2]!)).not.toContain('Runtime continuation');
@@ -5097,7 +5133,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
           expect(requestHostState(request)).not.toContain('Runtime continuation');
         // The reply stands, but the plan is not there: the host asks for it once more.
         expect(requestHostState(opened.requests[3]!)).toContain(
-          'Runtime continuation: your reply above is already visible to the learner, but PLAN.md has not been written in this step yet.',
+          'Runtime continuation: your reply already contains an explanation, but PLAN.md has not been written in this step yet.',
         );
         expect(requestExit(opened.requests[3]!)).not.toHaveProperty('appearsWithThisReply');
         // Still nothing saved: the step has no exit, so the turn is not reported as done.
@@ -5145,7 +5181,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       // A write that changed the file is in the transcript. The files are the starter again,
       // so the instruction is sent, and sent again after a call that saved nothing.
       const owed =
-        'Runtime continuation: your reply above is already visible to the learner, but the source code has not been written in this step yet.';
+        'Runtime continuation: your reply already contains an explanation, but the source code has not been written in this step yet.';
       for (const request of opened.requests.slice(3, 5)) {
         expect(requestHostState(request)).toContain(owed);
         expect(requestExit(request)).not.toHaveProperty('appearsWithThisReply');
@@ -5354,13 +5390,11 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       expect(opened.requests).toHaveLength(1);
       expect(opened.unused).toBe(1);
       expect(opened.tools[0]).toEqual(expect.arrayContaining(['cue_user', 'wb_open', 'wb_close']));
-      // With the whiteboard on, its Skill joins the platform layer, ahead of the course's text.
+      // A turn offering replies has no reason to fetch the board teaching guide.
       const system = opened.systems[0]!;
       expect(system.startsWith(baseSkill('pbl-tutor'))).toBe(true);
-      expect(system).toContain(baseSkill('pbl-explanation'));
-      expect(system.indexOf(baseSkill('pbl-explanation'))).toBeLessThan(
-        system.indexOf(project.definition.agents.commonRules!),
-      );
+      expect(system).not.toContain(baseSkill('pbl-explanation'));
+      expect(system).toContain('wb_read({includeGuide: true})');
       expect(system.indexOf(baseSkill('pbl-teach'))).toBeGreaterThan(
         system.indexOf(project.definition.agents.commonRules!),
       );
@@ -8118,7 +8152,8 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
         const original = pool.query;
         io = vi.spyOn(pool, 'query').mockImplementation((async (...args: unknown[]) => {
           const result = await Reflect.apply(original, pool, args);
-          if (String(args[0]).includes('SELECT 1 FROM sandbox_commands')) await pause();
+          if (String(args[0]).includes('FROM sandbox_commands WHERE environment_id=$1 AND id=$2'))
+            await pause();
           return result;
         }) as typeof pool.query);
       } else {
@@ -8937,6 +8972,61 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(mocked.reportAnalysis.mock.calls[0]![1].truncated).toBe(true);
     await agents.softDeleteSession(started.sessionId, principal.ownerId);
   });
+  it('recovers a never-claimed formal test and lets the learner retest the same source', async () => {
+    const study = await freshStudy();
+    await advanceTo(study.id, 4);
+    const provider = E2BCompatibleSandboxProvider.prototype;
+    const start = vi
+      .spyOn(provider, 'startCommand')
+      .mockRejectedValueOnce(new Error('Lost start response'));
+    const settle = vi.spyOn(provider, 'settleUnclaimedCommand');
+    const read = vi.spyOn(provider, 'readCommand');
+    onTestFinished(() => {
+      start.mockRestore();
+      settle.mockRestore();
+      read.mockRestore();
+    });
+    const result = (await study.send('evaluate')) as { id: string; state: string };
+    const unknown = {
+      id: result.id,
+      state: 'unknown' as const,
+      stdout: '',
+      stderr: '',
+      exitCode: null,
+      truncated: false,
+    };
+    expect(result.state).toBe('unknown');
+    read.mockResolvedValueOnce(unknown);
+    expect(await study.send('collect', { evaluationId: result.id })).toMatchObject({
+      pending: true,
+    });
+    expect(settle).not.toHaveBeenCalled();
+    await pool.query(
+      "UPDATE sandbox_commands SET created_at=clock_timestamp()-interval '65 seconds' WHERE id=$1",
+      [result.id],
+    );
+    read.mockResolvedValueOnce({ ...unknown, state: 'running' });
+    expect(await study.send('collect', { evaluationId: result.id })).toMatchObject({
+      pending: true,
+    });
+    expect(settle).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce(unknown);
+    await study.send('collect', { evaluationId: result.id });
+    const interrupted = await store.get(study.id, principal.ownerId);
+    expect(interrupted.evaluation).toBeNull();
+    expect(interrupted.state.collected.greeting?.tests).toMatchObject({
+      status: 'error',
+      failureKind: 'infrastructure',
+    });
+    expect(settle).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    await study.send('evaluate');
+    await study.send('collect');
+    expect(
+      (await store.get(study.id, principal.ownerId)).state.collected.greeting?.tests?.status,
+    ).toBe('passed');
+  });
+
   it('binds an assessment and preview label to a saved choice through collection and retry', async () => {
     const originalId = studyId;
     const originalApplication = project.application;
@@ -15752,7 +15842,10 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       id = fresh.id;
       const row = await store.get(id, principal.ownerId);
       const service = await SandboxService.forOwner(principal);
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 270_000);
+      // Leave 30 seconds on the signed grant, less than the provider's remaining minute.
+      const clock = vi
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.now() - PREVIEW_GRANT_TTL_MS + 30_000);
       let old: URL;
       try {
         old = new URL(
@@ -15768,6 +15861,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       }
       const passive = await SandboxService.previewTarget(old.hash.slice(1), old.host);
       expect(passive.authorization).toBeUndefined();
+      const document = await SandboxService.previewTarget(old.hash.slice(1), old.host, false, true);
+      expect(document).toMatchObject({ renewableDocument: true, expiresAt: passive.expiresAt });
+      expect((await store.get(id, principal.ownerId)).last_used_at).toEqual(row.last_used_at);
       const active = await SandboxService.previewTarget(old.hash.slice(1), old.host, true);
       expect(active.expiresAt).toBeGreaterThan(passive.expiresAt);
       expect(active.authorization?.expiresAt).toBe(active.expiresAt);

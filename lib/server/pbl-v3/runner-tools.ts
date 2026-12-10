@@ -1,4 +1,5 @@
 import { studyWhiteboard } from './whiteboard';
+import { drawingReceiptIds } from './drawing-receipt-ids';
 import { pblWhiteboardEnabled, pblWhiteboardTeachingRole } from './whiteboard-config';
 import { normalizeCueUserOptions } from '@/lib/chat/cue-user-options';
 import { applicationChoices } from '@/lib/pbl/v3/application-choices';
@@ -59,7 +60,12 @@ import {
   type TeachingPromptInput,
 } from './teaching-prompt';
 import { currentTeachingContext, type TeachingHistoryWindow } from './teaching-context';
-import { PLAN_TOOL_REFERENCE, preloadInitialPlan } from './plan-tool-context';
+import { replyLengthInstruction, teachingReplyLength } from './reply-length';
+import {
+  PLAN_TOOL_REFERENCE,
+  preloadInitialPlan,
+  savedPlanSectionLinks,
+} from './plan-tool-context';
 import { stageArtifactOnDisk } from './stage-artifact';
 import { savedOpeningEdits } from './opening-recovery';
 import { readOpeningDiscussion } from './opening-discussion';
@@ -88,7 +94,7 @@ export function teachingTurn(messages: readonly AgentMessage[]) {
   };
 }
 
-/** Opening work is presentable once the learner has heard from the tutor after its last write. */
+/** An opening artifact needs learner-facing text after the last write. */
 export function needsArtifactSummary(messages: readonly AgentMessage[]) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!;
@@ -121,9 +127,9 @@ function beyondSnapshot(cause: unknown) {
 const SETTLE_WAIT_MS = 30_000;
 
 const EMPTY_REPLY =
-  'Runtime continuation: your previous attempt at this turn ended without any text for the learner. Nothing was shown. Reply to the latest input now in ordinary text.';
+  'Runtime continuation: your previous attempt at this turn ended without any text for the learner. Reply to the latest input now in ordinary text, using any completed tool results.';
 const ARTIFACT_NOT_WRITTEN = (file: string) =>
-  `Runtime continuation: your reply above is already visible to the learner, but ${file} has not been written in this step yet. Do the work now with the file tools, then tell the learner in one or two sentences what you wrote and where to look. Do not repeat what you already said.`;
+  `Runtime continuation: your reply already contains an explanation, but ${file} has not been written in this step yet. Do the work now with the file tools, then tell the learner in one or two sentences what you wrote and where to look. Do not repeat what you already said.`;
 
 /** Reserved server-created IDs route to a real role binding; a missing binding fails closed. */
 export async function teachingRunnerConfig(input: {
@@ -514,7 +520,7 @@ export async function teachingRunnerConfig(input: {
     tools.push(
       tool(
         'write_file',
-        'Replace a previously read project file using its observed hash. This is not a durable checkpoint.',
+        'Replace a previously read project file using its observed hash. This is not a durable checkpoint. For PLAN.md, sectionLinks identify passages in the saved version. Use the matching link for each passage you explain. If a passage is missing, read it to verify a narrower range or use the file-level reviewLink.',
         Type.Object({
           path,
           text: Type.String({ maxLength: 64000 }),
@@ -567,6 +573,7 @@ export async function teachingRunnerConfig(input: {
               changed,
               hash: digest(p.text),
               reviewLink: fileReferenceHref(p.path),
+              ...(p.path === 'PLAN.md' && { sectionLinks: savedPlanSectionLinks(p.text) }),
               changes,
             },
             ...(changed
@@ -673,13 +680,13 @@ export async function teachingRunnerConfig(input: {
     tools.push(
       tool(
         'wb_open',
-        'Bring the whiteboard into view for the learner. It starts out of view; drawing on it also brings it into view, so call this only to show a board that is already written.',
+        'Cue the learner to look at an existing whiteboard at this point in the explanation. Drawing a new block already cues its presentation.',
         Type.Object({}),
         async () => ({ value: { open: true } }),
       ),
       tool(
         'wb_close',
-        "Put the whiteboard away, leaving the learner's code and running application in full view. Call it once you have finished explaining what is on the board and the turn moves on to their work.",
+        "Cue the whiteboard to close at this point in the explanation, when the turn moves from the board to the learner's own code or application.",
         Type.Object({}),
         async () => ({ value: { open: false } }),
       ),
@@ -983,6 +990,7 @@ export async function teachingRunnerConfig(input: {
   const { systemPrompt, initialContext } = renderTeachingPrompt(initialPrompt);
   const historyWindow: TeachingHistoryWindow = {
     stageKey: bound.stage_key,
+    ...(four && { replyLength: teachingReplyLength(initialPrompt) }),
     initialContext,
     studentTurns: bound.feedback_seq,
     automaticEntry: openingTurn,
@@ -1017,6 +1025,7 @@ export async function teachingRunnerConfig(input: {
   const spoke = (messages: readonly AgentMessage[]) =>
     teachingTurn(messages).spoke || !!historyWindow.deliveredReply?.trim();
   return {
+    drawingReceipts: boardTeaching && four ? drawingReceiptIds() : undefined,
     tools,
     systemPrompt,
     initialContext,
@@ -1045,7 +1054,7 @@ export async function teachingRunnerConfig(input: {
           return ARTIFACT_NOT_WRITTEN(produces.writes === 'plan' ? 'PLAN.md' : 'the source code');
       }
       if (owesSummary(messages))
-        return 'The files are saved. Summarize what you changed, link the relevant files and explain how the result implements the submitted decision. The learner has already heard your earlier words.';
+        return 'The files are saved. Summarize what you changed, link the relevant files and explain how the result implements the submitted decision. Continue from the words already in this reply.';
       return null;
     },
     /**
@@ -1217,11 +1226,13 @@ export function withTeachingRequest(
     )
       historyWindow.continuationInstruction = undefined;
     const live = await liveContext();
+    const proseLength = replyLengthInstruction(context, historyWindow);
     const currentContext = (state: string) =>
       withRequestStateTail(
         { ...context, messages },
         (historyWindow.initialContext ?? '') +
           teachingLiveSuffix(state) +
+          proseLength +
           (opening
             ? `\nUse ${opening.responseLocale} for every learner-facing sentence, including text alongside tools. Follow the step guidance on when to speak.`
             : ''),
