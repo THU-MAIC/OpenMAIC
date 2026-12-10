@@ -34,8 +34,8 @@ description: Встроенные модели и список провайде�
 | Возможность | Пресеты |
 | --- | --- |
 | Чат | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible` и пресеты Token Plan |
-| TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts` |
-| ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr` |
+| TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts`, `lokutor-tts` |
+| ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr`, `lokutor-asr` |
 | Изображения | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
 | Видео | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
 | Веб-поиск | `tavily`, `exa`, `firecrawl`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
@@ -112,6 +112,7 @@ description: Встроенные модели и список провайде�
 | Lemonade TTS      | `lemonade-tts`       | Kokoro v1 (`kokoro-v1`)                                                                                                                                                                                                                        |
 | Xiaomi MiMo TTS   | `xiaomi-tts`        | MiMo V2.5 TTS (`mimo-v2.5-tts`) — голосовые пресеты 冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean; скорость задаётся стилевой инструкцией — скорость — стилевая подсказка, не точная |
 | DeepSeek TTS   | `deepseek-tts`       | Нет селектора моделей. Голоса `stella` (женский, по умолчанию) и `tide` (мужской); язык определяется по тексту; без регулировки скорости; вывод WAV; до 10 000 тарифицируемых символов (китайский иероглиф считается за 2) и тело запроса до 64 KiB |
+| Lokutor TTS   | `lokutor-tts`        | Lokutor TTS (`tts-1`). Совместим с OpenAI `/audio/speech`; голоса F1–F5 (женские) и M1–M5 (мужские), каждый говорит на английском, испанском, каталанском, галисийском, баскском, португальском, французском, итальянском, немецком, нидерландском, польском, румынском и русском; китайский, японский и корейский не поддерживаются; скорость 0,5–2,0; вывод MP3; до 5 000 символов на запрос |
 | Doubao TTS 2.0 | `doubao-tts`         | Нет селектора моделей, используется ID голосов Doubao TTS 2.0.                                                                                                                                                                                  |
 | ElevenLabs TTS    | `elevenlabs-tts`     | Multilingual v2 (`eleven_multilingual_v2`)<br />Flash v2.5 (`eleven_flash_v2_5`)<br />Flash v2 (`eleven_flash_v2`)                                                                                                                             |
 | Google Gemini TTS | `google-tts`         | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`)<br />Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)<br />Gemini 3.1 Flash TTS Preview (`gemini-3.1-flash-tts-preview`)<br />Gemini 2.5 Flash Preview TTS (`gemini-2.5-flash-preview-tts`)<br />Gemini 2.5 Pro Preview TTS (`gemini-2.5-pro-preview-tts`)                                                |
@@ -138,6 +139,7 @@ description: Встроенные модели и список провайде�
 | Lemonade ASR      | `lemonade-asr`   | Whisper Base (`Whisper-Base`)<br />Whisper Large v3 (`Whisper-Large-v3`)<br />Whisper Large v3 Turbo (`Whisper-Large-v3-Turbo`)<br />Whisper Medium (`Whisper-Medium`)<br />Whisper Small (`Whisper-Small`)<br />Whisper Tiny (`Whisper-Tiny`)             |
 | Xiaomi MiMo ASR   | `xiaomi-asr`        | MiMo V2.5 ASR (`mimo-v2.5-asr`) — wav/mp3, auto/zh/en |
 | DeepSeek ASR   | `deepseek-asr`   | Нет селектора моделей. Только 16-битный PCM WAV или Ogg Opus (записи из браузера конвертируются в WAV), до 8 MiB и 120 секунд на запрос; язык только определяется автоматически; длинные медиафайлы делятся на фрагменты по 110 секунд |
+| Lokutor ASR   | `lokutor-asr`    | Lokutor ASR (`whisper-1`). Совместим с OpenAI `/audio/transcriptions`; MP3, M4A, WebM, WAV или Ogg, до 25 MB на запрос; английский, испанский, каталанский, галисийский, баскский, португальский, французский, итальянский, немецкий, нидерландский, польский, румынский, русский или автоопределение; китайский, японский и корейский не поддерживаются |
 | Браузерный нативный ASR | `browser-native` | Нет селектора моделей, используется браузерный Web Speech API.                                                                                                                                                                                           |
 
 ## Провайдеры парсинга документов

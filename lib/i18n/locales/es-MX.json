@@ -1498,6 +1498,8 @@
     "providerXiaomiASR": "Xiaomi MiMo ASR",
     "providerDeepSeekTTS": "DeepSeek TTS",
     "providerDeepSeekASR": "DeepSeek ASR",
+    "providerLokutorTTS": "Lokutor TTS",
+    "providerLokutorASR": "Lokutor ASR",
     "providerGoogleTTS": "Google Gemini TTS",
     "providerLemonadeTTS": "Lemonade TTS (local)",
     "providerBrowserNativeTTS": "TTS nativo del navegador",

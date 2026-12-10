@@ -34,8 +34,8 @@ description: قائمة النماذج المدمجة ومزودي الخدمة 
 | القدرة | الإعدادات المسبقة |
 | --- | --- |
 | المحادثة | `openai` و`azure` و`atlascloud` و`anthropic` و`bedrock` و`google` و`glm` و`qwen` و`deepseek` و`kimi` و`siliconflow` و`doubao` و`openrouter` و`grok` و`tencent-hunyuan` و`xiaomi` و`ollama` و`lemonade` و`openai-compatible`، وخطط Token Plan |
-| TTS | `openai-tts` و`azure-tts` و`glm-tts` و`qwen-tts` و`minimax-tts` و`xiaomi-tts` و`voxcpm-tts` و`doubao-tts` و`elevenlabs-tts` و`google-tts` و`browser-native-tts` و`lemonade-tts` و`deepseek-tts` |
-| ASR | `openai-whisper` و`qwen-asr` و`azure-asr` و`browser-native` و`funasr-asr` و`lemonade-asr` و`xiaomi-asr` و`deepseek-asr` |
+| TTS | `openai-tts` و`azure-tts` و`glm-tts` و`qwen-tts` و`minimax-tts` و`xiaomi-tts` و`voxcpm-tts` و`doubao-tts` و`elevenlabs-tts` و`google-tts` و`browser-native-tts` و`lemonade-tts` و`deepseek-tts` و`lokutor-tts` |
+| ASR | `openai-whisper` و`qwen-asr` و`azure-asr` و`browser-native` و`funasr-asr` و`lemonade-asr` و`xiaomi-asr` و`deepseek-asr` و`lokutor-asr` |
 | الصور | `seedream` و`openai-image` و`qwen-image` و`nano-banana` و`minimax-image` و`grok-image` و`comfyui-image` و`lemonade-image` و`openrouter-image` |
 | الفيديو | `seedance` و`kling` و`minimax-video` و`grok-video` و`happyhorse` و`openrouter-video` |
 | البحث على الويب | `tavily` و`exa` و`firecrawl` و`bocha` و`brave` و`baidu` و`claude` و`minimax-search` و`doubao-search` و`deepseek` و`deepseek-token-plan` و`kimi` و`kimi-coding-plan` و`searxng` |
@@ -112,6 +112,7 @@ description: قائمة النماذج المدمجة ومزودي الخدمة 
 | Lemonade TTS       | `lemonade-tts`       | Kokoro v1 (`kokoro-v1`)                                                                                                                                                                                                                |
 | Xiaomi MiMo TTS   | `xiaomi-tts`        | MiMo V2.5 TTS (`mimo-v2.5-tts`) — إعدادات الصوت الجاهزة: 冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean؛ السرعة عبر تعليمات الأسلوب — تلميح أسلوبي وليست دقيقة |
 | DeepSeek TTS       | `deepseek-tts`       | لا يوجد محدد نموذج. الصوتان `stella` (أنثوي، افتراضي) و`tide` (ذكوري)؛ تُكتشف اللغة من النص؛ لا يمكن التحكم في السرعة؛ المخرجات WAV؛ حتى 10,000 حرف محتسب لكل طلب (الحرف الصيني يُحتسب بحرفين) وجسم طلب حتى 64 KiB |
+| Lokutor TTS        | `lokutor-tts`        | Lokutor TTS (`tts-1`). متوافق مع `/audio/speech` من OpenAI؛ الأصوات F1–F5 (أنثوية) وM1–M5 (ذكورية)، ويتحدث كل صوت الإنجليزية والإسبانية والكتالونية والجاليكية والباسكية والبرتغالية والفرنسية والإيطالية والألمانية والهولندية والبولندية والرومانية والروسية؛ لا يدعم الصينية واليابانية والكورية؛ السرعة 0.5–2.0؛ المخرجات MP3؛ حتى 5,000 حرف لكل طلب |
 | Doubao TTS 2.0     | `doubao-tts`         | لا يوجد محدد نموذج؛ تُستخدم معرّفات أصوات Doubao TTS 2.0.                                                                                                                                                                                      |
 | ElevenLabs TTS     | `elevenlabs-tts`     | Multilingual v2 (`eleven_multilingual_v2`)<br />Flash v2.5 (`eleven_flash_v2_5`)<br />Flash v2 (`eleven_flash_v2`)                                                                                                                     |
 | Google Gemini TTS  | `google-tts`         | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`)<br />Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)<br />Gemini 3.1 Flash TTS Preview (`gemini-3.1-flash-tts-preview`)<br />Gemini 2.5 Flash Preview TTS (`gemini-2.5-flash-preview-tts`)<br />Gemini 2.5 Pro Preview TTS (`gemini-2.5-pro-preview-tts`)                                        |
@@ -138,6 +139,7 @@ description: قائمة النماذج المدمجة ومزودي الخدمة 
 | Lemonade ASR       | `lemonade-asr`   | Whisper Base (`Whisper-Base`)<br />Whisper Large v3 (`Whisper-Large-v3`)<br />Whisper Large v3 Turbo (`Whisper-Large-v3-Turbo`)<br />Whisper Medium (`Whisper-Medium`)<br />Whisper Small (`Whisper-Small`)<br />Whisper Tiny (`Whisper-Tiny`) |
 | Xiaomi MiMo ASR   | `xiaomi-asr`        | MiMo V2.5 ASR (`mimo-v2.5-asr`) — wav/mp3، auto/zh/en |
 | DeepSeek ASR       | `deepseek-asr`   | لا يوجد محدد نموذج. يقبل 16-bit PCM WAV أو Ogg Opus فقط (تُحوَّل تسجيلات المتصفح إلى WAV)، حتى 8 MiB و120 ثانية لكل طلب؛ اكتشاف اللغة تلقائي فقط؛ تُقسَّم الوسائط الأطول إلى مقاطع مدتها 110 ثوانٍ |
+| Lokutor ASR        | `lokutor-asr`    | Lokutor ASR (`whisper-1`). متوافق مع `/audio/transcriptions` من OpenAI؛ يقبل MP3 وM4A وWebM وWAV وOgg حتى 25 MB لكل طلب؛ اللغات: الإنجليزية والإسبانية والكتالونية والجاليكية والباسكية والبرتغالية والفرنسية والإيطالية والألمانية والهولندية والبولندية والرومانية والروسية أو الاكتشاف التلقائي؛ لا يدعم الصينية واليابانية والكورية |
 | Browser Native ASR | `browser-native` | لا يوجد محدد نموذج؛ تُستخدم Web Speech API للمتصفح.                                                                                                                                                                                            |
 
 ## مزودو تحليل المستندات

@@ -14,6 +14,7 @@
  * - ElevenLabs TTS: https://elevenlabs.io/docs/api-reference/text-to-speech/convert
  * - Google Gemini TTS: https://ai.google.dev/gemini-api/docs/speech-generation
  * - DeepSeek TTS: https://api-docs.deepseek.com/guides/tts
+ * - Lokutor TTS: https://docs.lokutor.com/integrations/openai-compatible
  * - Browser Native: Web Speech API (client-side only)
  *
  * HOW TO ADD A NEW PROVIDER:
@@ -346,6 +347,19 @@ export async function generateTTS(
         return await generateXiaomiTTS(config, text, signal);
       case 'deepseek-tts':
         return await generateDeepSeekTTS(config, text, signal);
+      case 'lokutor-tts':
+        // OpenAI-compatible: the OpenAI request with this registry entry's
+        // endpoint and model.
+        return await generateOpenAITTS(
+          {
+            ...config,
+            baseUrl: config.baseUrl || TTS_PROVIDERS['lokutor-tts'].defaultBaseUrl,
+            modelId: config.modelId || TTS_PROVIDERS['lokutor-tts'].defaultModelId,
+          },
+          text,
+          signal,
+          'Lokutor',
+        );
       case 'doubao-tts':
         return await generateDoubaoTTS(config, text, signal);
       case 'elevenlabs-tts':
@@ -383,12 +397,17 @@ export async function generateTTS(
 }
 
 /**
- * OpenAI TTS implementation (direct API call with explicit UTF-8 encoding)
+ * OpenAI TTS implementation (direct API call with explicit UTF-8 encoding).
+ *
+ * Also serves custom OpenAI-compatible providers, and built-in providers whose
+ * API is OpenAI-compatible: those pass their own endpoint and model in
+ * `config` and name themselves in errors with `label`.
  */
 async function generateOpenAITTS(
   config: TTSModelConfig,
   text: string,
   signal: AbortSignal,
+  label = 'OpenAI',
 ): Promise<TTSGenerationResult> {
   const baseUrl = config.baseUrl || TTS_PROVIDERS['openai-tts'].defaultBaseUrl;
 
@@ -419,14 +438,15 @@ async function generateOpenAITTS(
     const error = await response.json().catch(() => ({ error: response.statusText }));
     // Retain the response without changing the HTTP status used by route retries.
     const options = { cause: { data: error } };
-    throwIfTtsRateLimited('OpenAI', response.status, response.headers?.get('retry-after'), options);
+    throwIfTtsRateLimited(label, response.status, response.headers?.get('retry-after'), options);
+    // Compatible APIs may put the message at the top level instead of under `error`.
     throw new Error(
-      `OpenAI TTS API error: ${error.error?.message || response.statusText}`,
+      `${label} TTS API error: ${error.error?.message || error.message || response.statusText}`,
       options,
     );
   }
 
-  return await validateTTSAudioResponse(response, 'OpenAI');
+  return await validateTTSAudioResponse(response, label);
 }
 
 /**

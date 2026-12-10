@@ -34,8 +34,8 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 | 能力 | 预设 |
 | --- | --- |
 | 对话 | `openai`、`azure`、`atlascloud`、`anthropic`、`bedrock`、`google`、`glm`、`qwen`、`deepseek`、`kimi`、`siliconflow`、`doubao`、`openrouter`、`grok`、`tencent-hunyuan`、`xiaomi`、`ollama`、`lemonade`、`openai-compatible`，以及各 Token Plan |
-| TTS | `openai-tts`、`azure-tts`、`glm-tts`、`qwen-tts`、`minimax-tts`、`xiaomi-tts`、`voxcpm-tts`、`doubao-tts`、`elevenlabs-tts`、`google-tts`、`browser-native-tts`、`lemonade-tts`、`deepseek-tts` |
-| ASR | `openai-whisper`、`qwen-asr`、`azure-asr`、`browser-native`、`funasr-asr`、`lemonade-asr`、`xiaomi-asr`、`deepseek-asr` |
+| TTS | `openai-tts`、`azure-tts`、`glm-tts`、`qwen-tts`、`minimax-tts`、`xiaomi-tts`、`voxcpm-tts`、`doubao-tts`、`elevenlabs-tts`、`google-tts`、`browser-native-tts`、`lemonade-tts`、`deepseek-tts`、`lokutor-tts` |
+| ASR | `openai-whisper`、`qwen-asr`、`azure-asr`、`browser-native`、`funasr-asr`、`lemonade-asr`、`xiaomi-asr`、`deepseek-asr`、`lokutor-asr` |
 | 图像 | `seedream`、`openai-image`、`qwen-image`、`nano-banana`、`minimax-image`、`grok-image`、`comfyui-image`、`lemonade-image`、`openrouter-image` |
 | 视频 | `seedance`、`kling`、`minimax-video`、`grok-video`、`happyhorse`、`openrouter-video` |
 | 联网搜索 | `tavily`、`exa`、`firecrawl`、`bocha`、`brave`、`baidu`、`claude`、`minimax-search`、`doubao-search`、`deepseek`、`deepseek-token-plan`、`kimi`、`kimi-coding-plan`、`searxng` |
@@ -112,6 +112,7 @@ description: 开源版 OpenMAIC 的内置模型与 provider 列表。
 | Lemonade TTS   | `lemonade-tts`       | Kokoro v1 (`kokoro-v1`)                                                                                                                                                                                                                |
 | 小米 MiMo TTS   | `xiaomi-tts`        | MiMo V2.5 TTS (`mimo-v2.5-tts`) — 预设音色：冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean；语速通过风格指令调节，为风格提示、不精确 |
 | DeepSeek TTS   | `deepseek-tts`       | 无模型选择器。音色 `stella`（女声，默认）和 `tide`（男声）；根据文本自动识别语言；不支持语速调节；输出 WAV；每次请求最多 10,000 个计费字符（一个汉字计 2 个）、请求体最大 64 KiB |
+| Lokutor TTS   | `lokutor-tts`        | Lokutor TTS（`tts-1`）。兼容 OpenAI 的 `/audio/speech`；音色 F1–F5（女声）和 M1–M5（男声），每个音色都支持英语、西班牙语、加泰罗尼亚语、加利西亚语、巴斯克语、葡萄牙语、法语、意大利语、德语、荷兰语、波兰语、罗马尼亚语和俄语；不支持中文、日语和韩语；语速 0.5–2.0；输出 MP3；每次请求最多 5,000 个字符 |
 | 豆包 TTS 2.0   | `doubao-tts`         | 无模型选择器，使用豆包 TTS 2.0 音色 ID。                                                                                                                                                                                               |
 | ElevenLabs TTS | `elevenlabs-tts`     | Multilingual v2 (`eleven_multilingual_v2`)<br />Flash v2.5 (`eleven_flash_v2_5`)<br />Flash v2 (`eleven_flash_v2`)                                                                                                                     |
 | Google Gemini TTS | `google-tts`         | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`)<br />Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)<br />Gemini 3.1 Flash TTS Preview (`gemini-3.1-flash-tts-preview`)<br />Gemini 2.5 Flash Preview TTS (`gemini-2.5-flash-preview-tts`)<br />Gemini 2.5 Pro Preview TTS (`gemini-2.5-pro-preview-tts`)                                        |
@@ -148,6 +149,7 @@ Google TTS 默认使用 `gemini-3.8-flash-lite-tts`，已显式选择的模型�
 | Lemonade ASR   | `lemonade-asr`   | Whisper Base (`Whisper-Base`)<br />Whisper Large v3 (`Whisper-Large-v3`)<br />Whisper Large v3 Turbo (`Whisper-Large-v3-Turbo`)<br />Whisper Medium (`Whisper-Medium`)<br />Whisper Small (`Whisper-Small`)<br />Whisper Tiny (`Whisper-Tiny`) |
 | 小米 MiMo ASR   | `xiaomi-asr`        | MiMo V2.5 ASR (`mimo-v2.5-asr`) — wav/mp3，auto/zh/en |
 | DeepSeek ASR   | `deepseek-asr`   | 无模型选择器。仅支持 16 位 PCM WAV 或 Ogg Opus（浏览器录音会先转为 WAV），每次请求最多 8 MiB、120 秒；仅自动识别语言；较长音视频按 110 秒分段 |
+| Lokutor ASR   | `lokutor-asr`    | Lokutor ASR（`whisper-1`）。兼容 OpenAI 的 `/audio/transcriptions`；支持 MP3、M4A、WebM、WAV、Ogg，每次请求最多 25 MB；语言：英语、西班牙语、加泰罗尼亚语、加利西亚语、巴斯克语、葡萄牙语、法语、意大利语、德语、荷兰语、波兰语、罗马尼亚语、俄语或自动识别；不支持中文、日语和韩语 |
 | 浏览器原生 ASR | `browser-native` | 无模型选择器，使用浏览器 Web Speech API。                                                                                                                                                                                                      |
 
 ## 文档解析提供方
