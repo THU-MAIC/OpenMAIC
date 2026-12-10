@@ -204,7 +204,9 @@ export function useDiscussionTTS({
 
   const finishChunk = useCallback(
     (item: QueueItem, failed = false) => {
-      observePlayback(item, failed ? 'failed' : 'ended');
+      const segmentComplete = !item.chunk || item.chunk.chunkIndex + 1 === item.chunk.chunkCount;
+      if (failed) observePlayback(item, 'failed');
+      else if (segmentComplete) observePlayback(item, 'ended');
       startedMessage.current = null;
       currentItemRef.current = null;
       currentProviderRef.current = null;
@@ -215,8 +217,7 @@ export function useDiscussionTTS({
       );
       if (failed && holdFailedChunk(item)) return;
       setRecovery(null);
-      if (!item.chunk || item.chunk.chunkIndex + 1 === item.chunk.chunkCount)
-        segmentDoneCounterRef.current++;
+      if (segmentComplete) segmentDoneCounterRef.current++;
       if (!pausedRef.current) queueMicrotask(() => processQueueRef.current());
     },
     [holdFailedChunk, observePlayback],

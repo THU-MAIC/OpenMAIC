@@ -749,6 +749,27 @@ describe('resumable teaching narration', () => {
     act(() => root.render(createElement(Probe)));
   });
 
+  it('reports segment completion only after its final narration chunk', async () => {
+    await act(async () =>
+      hook.handleSegmentSealed('message', 'long', sentences.join(''), 'teacher'),
+    );
+    const states = () => playbackEvent.mock.calls.map(([event]) => event.state);
+    expect(states()).toEqual(['queued']);
+    await respond(0);
+    await respond(1);
+    await act(async () => FakeAudio.instances[0].end());
+    expect(states()).not.toContain('ended');
+    await respond(2);
+    await act(async () => FakeAudio.instances[0].end());
+    expect(states()).not.toContain('ended');
+    await act(async () => FakeAudio.instances[0].end());
+    expect(states().filter((state) => state === 'ended')).toHaveLength(1);
+    expect(playbackEvent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ messageId: 'message', partId: 'long', state: 'ended' }),
+    );
+    expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 1 });
+  });
+
   it('holds one playhead through all chunks and retries a failed prefetch from the middle', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await act(async () =>
