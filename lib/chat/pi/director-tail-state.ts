@@ -112,8 +112,9 @@ export function createDirectorTailStateTransform(opts: {
     : '';
   let requestIndex = 0;
   const readMessage = async (
-    signal?: AbortSignal,
-    stepKey?: AgentStepKey,
+    signal: AbortSignal | undefined,
+    stepKey: AgentStepKey | undefined,
+    afterCompaction: boolean,
   ): Promise<AgentMessage> => {
     signal?.throwIfAborted();
     const started = performance.now();
@@ -148,7 +149,7 @@ export function createDirectorTailStateTransform(opts: {
     }
     const readDurationMs = performance.now() - started;
     const preview = snapshot
-      ? await opts.preview?.(snapshot, { actor: 'director', stepKey }, signal)
+      ? await opts.preview?.(snapshot, { actor: 'director', stepKey, afterCompaction }, signal)
       : undefined;
     const scene = opts.body.storeState.scenes.find(
       (candidate) => candidate.id === opts.body.storeState.currentSceneId,
@@ -203,7 +204,7 @@ export function createDirectorTailStateTransform(opts: {
     stepKey?: AgentStepKey,
   ): Promise<AgentMessage[]> => {
     requestIndex += 1;
-    let tail = await readMessage(signal, stepKey);
+    let tail = await readMessage(signal, stepKey, false);
     const traceBefore = opts.compaction.getTrace();
     const history = await opts.compaction.transformContext(messages, signal, estimateTokens(tail));
     signal?.throwIfAborted();
@@ -213,7 +214,7 @@ export function createDirectorTailStateTransform(opts: {
       traceAfter.triggerCount !== traceBefore.triggerCount ||
       (traceAfter.failures?.length ?? 0) !== (traceBefore.failures?.length ?? 0)
     )
-      tail = await readMessage(signal, stepKey);
+      tail = await readMessage(signal, stepKey, true);
     return [...history, tail];
   };
 }

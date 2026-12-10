@@ -34,7 +34,7 @@ const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=',
   'base64',
 );
-const director = { actor: 'director' } as const;
+const director = { actor: 'director', afterCompaction: false } as const;
 const child = { agentId: 'agent', messageId: 'message' };
 const empty: FoldedWhiteboardRuntimeState = { sessionId: null, lastSeq: null, whiteboard: null };
 function state(
@@ -213,7 +213,12 @@ describe('request-scoped optional whiteboard preview', () => {
 
   it('refetches text and image after compaction and budgets the transient image without storing it', async () => {
     let triggers = 0;
-    const preview = createWhiteboardPreview('owner', 'stage')!;
+    const outcomes: WhiteboardPreviewOutcome[] = [];
+    const preview = createWhiteboardPreview('owner', 'stage', {
+      onOutcome: (outcome) => {
+        outcomes.push(outcome);
+      },
+    })!;
     const read = vi.fn().mockResolvedValueOnce(state()).mockResolvedValueOnce(state(1));
     const history: AgentMessage[] = [{ role: 'user', content: 'Question', timestamp: 0 }];
     const before = structuredClone(history);
@@ -242,8 +247,21 @@ describe('request-scoped optional whiteboard preview', () => {
         dispose() {},
       },
     });
-    const result = await director(history);
+    const stepKey = Object.freeze({ runId: 'director-run', stepSeq: 1 });
+    const result = await director(history, undefined, stepKey);
     expect(history).toEqual(before);
+    // Both reads belong to one model step; only the refetched one reaches the model.
+    expect(
+      outcomes.map(({ stepKey, afterCompaction, boardLastSeq, status }) => ({
+        stepKey,
+        afterCompaction,
+        boardLastSeq,
+        status,
+      })),
+    ).toEqual([
+      { stepKey, afterCompaction: false, boardLastSeq: 0, status: 'ok' },
+      { stepKey, afterCompaction: true, boardLastSeq: 1, status: 'ok' },
+    ]);
     expect(tailContent(result)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -430,6 +448,7 @@ describe('whiteboard preview outcomes', () => {
         agentId: 'agent',
         messageId: 'message',
         stepKey: steps[0],
+        afterCompaction: false,
         boardLastSeq: 4,
         durationMs: expect.any(Number),
         status: 'ok',
@@ -455,6 +474,7 @@ describe('whiteboard preview outcomes', () => {
     expect(outcomes.at(-1)).toEqual({
       actor: 'director',
       stepKey,
+      afterCompaction: false,
       boardLastSeq: 6,
       durationMs: expect.any(Number),
       status: 'ok',

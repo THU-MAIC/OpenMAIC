@@ -118,7 +118,13 @@ export function createChildTailStateTransform(opts: {
     const preview = snapshot
       ? await opts.preview?.(
           snapshot,
-          { actor: 'child', agentId: opts.agentId, messageId: opts.messageId, stepKey },
+          {
+            actor: 'child',
+            agentId: opts.agentId,
+            messageId: opts.messageId,
+            stepKey,
+            afterCompaction: false,
+          },
           signal,
         )
       : undefined;

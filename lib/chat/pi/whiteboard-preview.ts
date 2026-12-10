@@ -17,6 +17,12 @@ type PreviewResult = { image: ImageContent; bytes: number; notes: string[] };
 export type WhiteboardPreviewContext = ToolActor & {
   /** Present when the agent run assigns step keys (see `buildAgent`'s `toolObserver`). */
   readonly stepKey?: AgentStepKey;
+  /**
+   * True when the whiteboard is read again after context compaction in the same
+   * step. That preview replaces the step's earlier one, which was used only to
+   * budget the compaction, in the context the model receives.
+   */
+  readonly afterCompaction: boolean;
 };
 
 export type WhiteboardPreviewMissReason =
