@@ -35,13 +35,13 @@ export async function POST(req: NextRequest) {
 
     const formData = await req.formData();
     const providerIds = formData.getAll('providerId');
-    const localOnly = providerIds.every(
+    const onlySelfContainedExtractors = providerIds.every(
       (id) => typeof id === 'string' && (!id.trim() || isSelfContainedExtractor(id)),
     );
     const retired = retiredProviderFieldsResponse(formData, [
       'apiKey',
       'baseUrl',
-      ...(!localOnly ? ['providerId'] : []),
+      ...(!onlySelfContainedExtractors ? ['providerId'] : []),
     ]);
     if (retired) return retired;
     const pdfFile = formData.get('pdf') as File | null;
