@@ -1,413 +1,110 @@
 # Playback actions field reference
 
-Actions are the ordered playback verbs at `scene.actions`.
+Actions are the ordered playback verbs at `scene.actions` (separate from
+`scene.content`, which defines static page structure). Derived from the shared
+`@openmaic/dsl` `Action` union, `applyActionEdit`, and the scene validators.
 
-They are separate from `scene.content`: content says what the page contains;
-actions say what happens over time.
+## Root and common fields
 
-This chapter is derived from the shared `@openmaic/dsl` Action union,
-`applyActionEdit`, and the scene validators.
-
-## Root and ordering
-
-```json
-"actions": [
-  { "id": "a1", "type": "speech", "text": "Welcome." }
-]
-```
-
-The array is optional on the shared scene type. An absent array and an empty
-array both mean there are no playback actions available to run.
-
-Array order is playback order.
-
-All variants include:
+`scene.actions` is optional; an absent array and `[]` both mean no playback
+actions run. Array order is playback order. Every action variant carries:
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `id` | string | yes | action identity |
-| `type` | action-type union | yes | selects the variant |
-| `title` | string | no | optional authoring/display metadata |
-| `description` | string | no | optional authoring/display metadata |
+| `id` | `string` | yes | Stable action identity |
+| `type` | action-type union | yes | Variant discriminator |
+| `title` | `string` | no | Authoring/display metadata |
+| `description` | `string` | no | Authoring/display metadata |
 
-The pure runtime validator checks the id, known type, and each variant's
-required fields. The cross-language JSON Schema is stricter about every
-optional field. The app's interactive/PBL write boundary does not currently
-run that full JSON Schema, so preserve known fields and do not treat tolerance
-of an unknown nested member as authorization to invent it.
+The runtime validator checks `id`, known `type`, and each variant's required
+fields. The cross-language JSON Schema is stricter on optional fields, whereas
+the interactive/PBL app write boundary does not currently run that full JSON
+Schema — preserve known fields and do not invent undocumented nested keys.
 
-## Visual pointer actions
+## Slide pointer and video actions (`SLIDE_ONLY_ACTIONS`)
 
-### `spotlight`
-
-| Field | Type | Required | Meaning |
+| `type` | Required fields | Optional fields | Notes |
 | --- | --- | --- | --- |
-| `elementId` | string | yes | slide element to focus |
-| `dimOpacity` | number | no | opacity of the dimmed region |
+| `spotlight` | `elementId: string` | `dimOpacity: number` | Dims surroundings to focus one slide element |
+| `laser` | `elementId: string` | `color: string` | Points at one slide element |
+| `play_video` | `elementId: string` | — | Triggers playback on a slide `video` element |
 
-### `laser`
-
-| Field | Type | Required | Meaning |
-| --- | --- | --- | --- |
-| `elementId` | string | yes | slide element to point at |
-| `color` | string | no | laser color |
-
-### `play_video`
-
-`elementId: string` is required and identifies the slide video element.
-
-The type system does not prove that any referenced element exists or is the
-right slide element type. Cross-check `scene.content.canvas.elements`.
-
-These actions are slide-oriented. The shared `SLIDE_ONLY_ACTIONS` list is the
-runtime's authoritative category; do not attach them to a non-slide scene just
-because the generic scene shape accepts an actions array.
+- Validation does **not** verify that `elementId` exists or names the right slide element type; cross-check `scene.content.canvas.elements`.
+- These variants belong to `SLIDE_ONLY_ACTIONS`; never attach them to non-slide scenes even though `scene.actions` is generically typed.
 
 ## Speech
 
-### `speech`
+| `type` | Field | Type | Required | Meaning |
+| --- | --- | --- | --- | --- |
+| `speech` | `text` | `string` | yes | Narration copy |
+| `speech` | `audioId` | `string` | no | Synthesized TTS asset reference |
+| `speech` | `audioInvalidated` | `boolean` | no | Blocks legacy derived-id audio fallback after invalidation |
+| `speech` | `voice` | `string` | no | Voice hint/binding |
+| `speech` | `speed` | `number` | no | Synthesis/playback speed |
 
-| Field | Type | Required | Meaning |
+- Changing an existing speech action's `text` via `patch_stage` automatically clears stale `audioId` (and historical `audioUrl`). The updated line plays silently until `generate_tts` runs on the scene.
+- If a single atomic `patch_stage` batch writes both new `text` and a known new `audioId`, place the `text` op **first** and the `audioId` op **second** (stale-audio cleanup fires during the `text` op).
+
+## Whiteboard lifecycle, drawing, and code actions
+
+| `type` | Required fields | Optional fields | Contract notes |
 | --- | --- | --- | --- |
-| `text` | string | yes | narration text |
-| `audioId` | asset reference string | no | synthesized narration asset |
-| `audioInvalidated` | boolean | no | prevents legacy derived-id fallback after invalidation |
-| `voice` | string | no | voice hint/binding field |
-| `speed` | number | no | playback/synthesis speed field |
+| `wb_open` | — | — | Opens whiteboard overlay |
+| `wb_close` | — | — | Closes whiteboard overlay |
+| `wb_clear` | — | — | Clears current whiteboard elements |
+| `wb_delete` | `elementId: string` | — | Deletes a whiteboard element by id |
+| `wb_draw_text` | `content: string`, `x: number`, `y: number` | `elementId: string`, `width: number`, `height: number`, `fontSize: number`, `color: string` | Draws text on whiteboard |
+| `wb_draw_shape` | `shape: 'rectangle' \| 'circle' \| 'triangle'`, `x: number`, `y: number`, `width: number`, `height: number` | `elementId: string`, `fillColor: string` | Draws primitive shape |
+| `wb_draw_chart` | `chartType: 'bar' \| 'column' \| 'line' \| 'pie' \| 'ring' \| 'area' \| 'radar' \| 'scatter'`, `x: number`, `y: number`, `width: number`, `height: number`, `data: { labels: string[], legends: string[], series: number[][] }` | `elementId: string`, `themeColors: string[]` | Series/label dimensions are not validated |
+| `wb_draw_latex` | `latex: string`, `x: number`, `y: number` | `elementId: string`, `width: number`, `height: number`, `color: string` | LaTeX syntax is not parsed at write time |
+| `wb_draw_table` | `x: number`, `y: number`, `width: number`, `height: number`, `data: string[][]` | `elementId: string`, `outline: { width: number, style: string, color: string }`, `theme: { color: string }` | When `outline` is present, all three keys are required (`style` is an open `string`, not slide table's closed union); when `theme` is present, `color` is required |
+| `wb_draw_line` | `startX: number`, `startY: number`, `endX: number`, `endY: number` | `elementId: string`, `color: string`, `width: number`, `style: 'solid' \| 'dashed'`, `points: ['', 'arrow'] \| ['arrow', ''] \| ['arrow', 'arrow'] \| ['', '']` | Endpoints are flat numeric coordinates |
+| `wb_draw_code` | `language: string`, `code: string`, `x: number`, `y: number` | `elementId: string`, `width: number`, `height: number`, `fileName: string` | `language` is an open string; highlighting depends on consumer |
+| `wb_edit_code` | `elementId: string`, `operation: 'insert_after' \| 'insert_before' \| 'delete_lines' \| 'replace_lines'` | `lineId: string`, `lineIds: string[]`, `content: string` | Persisted union does not encode per-operation required optionals; inspect a working action or whiteboard runtime before constructing |
 
-When a generic pointer changes an existing speech action's `text`,
-`patch_stage` preserves the retired `set_speech` op's safety behavior and
-removes stale `audioId` (and historical `audioUrl`) in that op.
+The data contract does not enforce whiteboard lifecycle sequence — opening before drawing, deleting only existing `elementId`s, and closing afterward are authoring responsibilities.
 
-The new line is silent until `generate_tts` synthesizes it. `generate_tts`
-remains available.
+## Discussion and widget actions
 
-If one atomic batch deliberately sets new text and a known new audio id, put
-the text op first and the audio-id op second. Stale-audio cleanup happens when
-the text op is applied.
-
-## Whiteboard lifecycle
-
-### `wb_open`
-
-No variant-specific fields.
-
-### `wb_close`
-
-No variant-specific fields.
-
-### `wb_clear`
-
-No variant-specific fields.
-
-### `wb_delete`
-
-Requires `elementId: string` naming a whiteboard element.
-
-The data contract does not enforce lifecycle order. Opening before drawing,
-deleting only existing ids, and closing after work are runtime/procedure
-responsibilities.
-
-## Whiteboard drawing
-
-### `wb_draw_text`
-
-Required:
-
-- `content: string`
-- `x: number`
-- `y: number`
-
-Optional:
-
-- `elementId: string`
-- `width: number`
-- `height: number`
-- `fontSize: number`
-- `color: string`
-
-### `wb_draw_shape`
-
-Required:
-
-- `shape: "rectangle" | "circle" | "triangle"`
-- `x`, `y`, `width`, `height`: numbers
-
-Optional `elementId` and `fillColor` are strings.
-
-### `wb_draw_chart`
-
-Required:
-
-- `chartType`: `bar` / `column` / `line` / `pie` / `ring` / `area` / `radar` / `scatter`
-- `x`, `y`, `width`, `height`: numbers
-- `data.labels: string[]`
-- `data.legends: string[]`
-- `data.series: number[][]`
-
-Optional `elementId: string` and `themeColors: string[]`.
-
-The action type does not verify series/label dimensions.
-
-### `wb_draw_latex`
-
-Required `latex: string`, `x: number`, and `y: number`.
-
-Optional `elementId`, `width`, `height`, and `color`.
-
-The contract does not parse LaTeX.
-
-### `wb_draw_table`
-
-Required `x`, `y`, `width`, `height`, and `data: string[][]`.
-
-Optional `elementId`.
-
-Optional `outline` has required `width:number`, `style:string`, and
-`color:string` when the object is present.
-
-Optional `theme` has required `color:string` when present.
-
-The action contract leaves outline `style` open as a string; do not copy the
-slide table's closed line-style assumption here without renderer evidence.
-
-### `wb_draw_line`
-
-Required numeric fields:
-
-```text
-startX | startY | endX | endY
-```
-
-Optional:
-
-- `elementId: string`
-- `color: string`
-- `width: number`
-- `style: "solid" | "dashed"`
-- `points`: one of `['','arrow']`, `['arrow','']`,
-  `['arrow','arrow']`, or `['','']`
-
-### `wb_draw_code`
-
-Required:
-
-- `language: string`
-- `code: string`
-- `x: number`
-- `y: number`
-
-Optional `elementId`, `width`, `height`, and `fileName`.
-
-The language string is open. Syntax support depends on the consumer and is not
-validated here.
-
-### `wb_edit_code`
-
-Required:
-
-- `elementId: string`
-- `operation`: `insert_after` / `insert_before` / `delete_lines` / `replace_lines`
-
-Optional:
-
-- `lineId: string`
-- `lineIds: string[]`
-- `content: string`
-
-Which optional fields are required for each operation is not expressed by the
-persisted union. Read a working action or the whiteboard runtime before
-constructing one.
-
-## Discussion
-
-### `discussion`
-
-| Field | Type | Required | Meaning |
+| `type` | Required fields | Optional fields | Contract notes |
 | --- | --- | --- | --- |
-| `topic` | string | yes | discussion topic |
-| `prompt` | string | no | additional discussion instruction |
-| `agentId` | string | no | selected agent identity |
+| `discussion` | `topic: string` | `prompt: string`, `agentId: string` | Does not verify `agentId` belongs to the stage roster |
+| `widget_highlight` | `target: string` | `content: string` | `target` selector/id grammar is widget-owned |
+| `widget_setState` | `state: Record<string, unknown>` | `content: string` | `state` payload is open and owned by the widget |
+| `widget_annotation` | `target: string` | `content: string` | `target` is widget-owned and unvalidated by stage schema |
+| `widget_reveal` | `target: string` | `content: string` | `target` is widget-owned and unvalidated by stage schema |
 
-The contract does not prove that `agentId` belongs to the stage roster.
+## Scheduling categories and visible-text projection
 
-## Widget actions
-
-### `widget_highlight`
-
-Requires `target: string`; optional `content: string`.
-
-### `widget_setState`
-
-Requires `state: Record<string, unknown>`; optional `content: string`.
-
-The state payload is intentionally open because each widget owns its state
-shape.
-
-### `widget_annotation`
-
-Requires `target: string`; optional `content: string`.
-
-### `widget_reveal`
-
-Requires `target: string`; optional `content: string`.
-
-The target selector/id language and its existence are widget-owned and are not
-validated by the course document.
-
-## Synchronous categories
-
-The shared contract exports three runtime lists:
-
-- `FIRE_AND_FORGET_ACTIONS`
-- `SLIDE_ONLY_ACTIONS`
-- `SYNC_ACTIONS`
-
-Those lists, not guesses based on names, determine scheduling categories.
-
-This reference does not duplicate their current members because the runtime
-values are authoritative and may evolve with the contract package.
-
-## Visible text projection
-
-`read_stage detail:"text"` includes established user-facing strings:
-
-- common action `title` and `description`
-- speech `text`
-- discussion `topic` and `prompt`
-- whiteboard text `content`
-- whiteboard code `code` and `fileName`
-- widget target/content strings for highlight, annotation, and reveal
-- widget set-state `content`, but not its open state JSON
-
-Geometry, ids, answer-like state, audio ids, and colors are source-only.
+- **Authoritative scheduling lists**: `@openmaic/dsl` exports `FIRE_AND_FORGET_ACTIONS`, `SLIDE_ONLY_ACTIONS`, and `SYNC_ACTIONS`. Scheduling behavior follows those runtime lists rather than action-name heuristics.
+- **`read_stage detail:"text"` includes**: common `title` and `description`; `speech.text`; `discussion.topic` and `prompt`; `wb_draw_text.content`; `wb_draw_code.code` and `fileName`; `widget_highlight` / `widget_annotation` / `widget_reveal` `target` and `content`; and `widget_setState.content` (excluding open `state` JSON). Geometry, ids, answer-like `state`, `audioId`, and colors are `detail:"source"`-only.
 
 ## Generic pointer behavior
 
-Action paths are rooted at the scene:
+Action pointers are rooted at the scene (`/actions/0/text`, `/actions/1/elementId`, `/actions/2/dimOpacity`). Array indices are positional, not stable identity — locate the target action by `id` in fresh `detail:"source"` before writing.
 
-```text
-/actions/0/text
-/actions/1/elementId
-/actions/2/dimOpacity
-```
+- `set` updates a leaf or adds an optional key; `remove` deletes an optional key or splices an action at `/actions/N`.
+- `patch_stage` has no dedicated action-insert op: inserting or reordering actions requires `set`ting the complete `/actions` array, preserving existing `id`s and assigning unique non-colliding `id`s to new actions.
 
-An array index is not a stable identity. Find it from fresh source by matching
-the action `id`.
+## Common rejection reasons and semantic pitfalls
 
-`set` replaces a field; `remove` deletes or splices. There is no action-specific
-insert op in `patch_stage`. Inserting means setting the complete resulting
-`/actions` array with ids chosen by the caller.
+**Rejected by `patch_stage`**:
+- Path starts with `/content/actions` instead of `/actions`.
+- Stale array index or path crossing a scalar / missing intermediate object.
+- Removing a required variant field, or changing `type` without supplying its required fields.
+- `set` missing `value` or `remove` carrying `value`.
 
-The retired `insert_speech` op minted `act-...` ids. The generic pointer
-does not. Preserve existing ids and ensure any caller-created id is unique.
-
-## Common rejection reasons
-
-- Path begins `/content/actions` instead of `/actions`.
-- Index no longer points to the action id read earlier.
-- A required variant field is removed.
-- `type` is unknown or changed without supplying its new required fields.
-- `set` omits value or `remove` carries value.
-- A path crosses a scalar or missing intermediate object.
-
-## Common semantic mistakes not fully caught
-
-- Element-targeting action points to a missing element.
-- Speech text changes but TTS is not regenerated.
-- A whiteboard edit runs before its draw/open action.
-- Duplicate action ids are introduced in a whole-array rewrite.
-- Widget target names do not exist in widget state/DOM.
-- Discussion `agentId` is not in the course roster.
-- Array reordering changes narration timing unintentionally.
-
-## Worked example 1: reword speech safely
-
-Read source:
-
-```json
-read_stage({
-  "path": "/scenes/1",
-  "detail": "source"
-})
-```
-
-Locate the speech by id and note its index:
-
-```text
-/actions/2 = { "id":"act-intro", "type":"speech", ... }
-```
-
-Patch:
-
-```json
-patch_stage({
-  "target": "/scenes/1",
-  "intent": "Make the opening narration more direct",
-  "ops": [
-    {
-      "op": "set",
-      "path": "/actions/2/text",
-      "value": "We will test this idea with one concrete example."
-    }
-  ]
-})
-```
-
-Read source again. Verify the new text and the absence of the old `audioId`.
-Then call `generate_tts` for this scene and read back once more.
-
-## Worked example 2: retarget a spotlight
-
-Read the slide source and verify both ids:
-
-```text
-/content/canvas/elements/4/id = "el-result"
-/actions/3 = { "id":"act-focus", "type":"spotlight", ... }
-```
-
-Patch only the reference:
-
-```json
-patch_stage({
-  "target": "/scenes/scene_slide",
-  "intent": "Move the spotlight to the result label",
-  "ops": [
-    {
-      "op": "set",
-      "path": "/actions/3/elementId",
-      "value": "el-result"
-    }
-  ]
-})
-```
-
-Read source again and confirm no action ordering changed.
-
-## Worked example 3: remove an optional discussion prompt
-
-Read `/scenes/4/actions` with `detail:"source"` and locate the discussion index.
-
-```json
-patch_stage({
-  "target": "/scenes/4",
-  "intent": "Let the discussion topic stand without an extra prompt",
-  "ops": [
-    {
-      "op": "remove",
-      "path": "/actions/1/prompt"
-    }
-  ]
-})
-```
-
-Read `/scenes/4/actions` again and verify `topic`, `id`, and position remain.
+**Accepted by schema but broken at runtime**:
+- `elementId` missing from `canvas.elements` or whiteboard state; widget `target` missing from widget DOM/state; `discussion.agentId` missing from stage roster.
+- Speech `text` edited without running `generate_tts`.
+- Whiteboard draw/edit ordered before `wb_open`.
+- Duplicate action `id`s or unintended narration timing shifts after whole-array `/actions` rewrites.
 
 ## Hard rules
 
-- Locate actions by id in fresh source, then use the current array index.
-- Preserve ids when editing or reordering.
-- Re-synthesize narration after speech text changes.
-- Cross-check every elementId/agentId/target against its owning structure.
-- Write complete arrays only when a leaf cannot express the change.
-- Read back after every write.
+- Match actions by `id` in fresh `detail:"source"`, then address by current array index.
+- Preserve existing action `id`s when editing or reordering, and ensure new `id`s are unique.
+- Run `generate_tts` after modifying speech `text`.
+- Cross-check every `elementId`, `agentId`, and widget `target` against its owning structure.
+- Rewrite `/actions` whole only when a leaf `set`/`remove` cannot express the change.
+- Read `detail:"source"` back after every write.
