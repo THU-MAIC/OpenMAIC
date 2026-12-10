@@ -95,7 +95,7 @@ export function teachingReads(
  * The system prompt, in the order a request sends it:
  *
  * 1. Platform — the same for every project, role and step: the tutor Skill, language and
- *    product rules, and the whiteboard Skill when the whiteboard is on.
+ *    product rules, and where to find board guidance when the whiteboard is on.
  * 2. Course — the package's role prompt, this step's data and the package's common rules.
  * 3. Step — the platform Skill for this kind of step, then the package's guidance for it.
  *
@@ -119,7 +119,6 @@ function buildTeachingPrompt(input: TeachingPromptInput) {
     workspace,
     communication = { uiLocale: 'en-US', responseLanguage: null },
   } = input;
-  // The role teaches at a whiteboard: it gets the explanation Skill and the companion layout.
   const boardTeaching = pblWhiteboardEnabled() && pblWhiteboardTeachingRole(role);
   const repair = isTeachingRepair(input);
   const four = isFourStageMilestone(milestone);
@@ -147,7 +146,7 @@ function buildTeachingPrompt(input: TeachingPromptInput) {
     communicationRules,
     productHelpRules.trim(),
     HOST_STATE_TAIL_RULES,
-    ...(boardTeaching ? [baseSkill('pbl-explanation'), pblWhiteboardLayout] : []),
+    ...(boardTeaching ? [pblWhiteboardLayout] : []),
   ];
   const course = buildSystemPrompt({
     role: role,
@@ -279,7 +278,7 @@ function buildTeachingPrompt(input: TeachingPromptInput) {
       : []),
     ...(returningMentor && recapping
       ? [
-          'Ground an ordinary recap in the recorded decisions, saved work and formal results. When referring to what someone said during the opening, check the original words with read_opening_discussion. Attribute each excerpt to its speaker and this milestone only. An earlier suggestion or habit can differ from the submitted decision and the tested implementation. Another milestone’s recap, a summary or your own suggestion cannot establish that the learner said or mastered something. If the words cannot be found, say so.',
+          'Ground an ordinary recap in the recorded decisions, saved work and formal results. When referring to what someone said during the opening, check the original words with read_opening_discussion. Attribute each excerpt to its speaker and this milestone only. An earlier suggestion or habit can differ from the submitted decision and the tested implementation. Another milestone’s recap, a summary or your own suggestion cannot establish that the learner said or mastered something. If an excerpt is unavailable, leave the attribution out. Mention that limit only if the learner asks about those words.',
         ]
       : []),
     ...(guidance.length

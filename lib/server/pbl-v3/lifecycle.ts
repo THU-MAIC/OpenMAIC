@@ -1,5 +1,6 @@
 import 'server-only';
 import { LearningStore, type Study } from './store';
+import { FORMAL_TEST_TIMEOUT_MS } from './compilation';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { SandboxStore } from '@/lib/server/sandbox/store';
 import { recordExpiredWorkspace } from './environment';
@@ -387,7 +388,12 @@ export async function maintainStudy(
               continue;
             }
             const observed = await service
-              .command(environmentId, command.id)
+              .command(environmentId, command.id, undefined, {
+                settleUnclaimed:
+                  command.id === row.evaluation?.id &&
+                  row.evaluation.purpose !== 'compile' &&
+                  commandNow.getTime() - command.created_at.getTime() >= FORMAL_TEST_TIMEOUT_MS,
+              })
               .catch(() => ({ state: 'unknown' }));
             if (['starting', 'running', 'unknown'].includes(observed.state)) {
               commandsBusy++;

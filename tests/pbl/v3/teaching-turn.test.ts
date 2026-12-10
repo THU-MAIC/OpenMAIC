@@ -384,6 +384,58 @@ const live = (facts: Record<string, unknown>) =>
   JSON.stringify({ stageKey: 'greeting:2', ...facts });
 
 describe('the request a teaching turn sends', () => {
+  it('budgets rendered headings, link labels, diagram descriptions and visible code across a tool call', async () => {
+    const markdown = [
+      '## 两条路径',
+      '查看[计划](#pbl-file=PLAN.md)：**先检查**。',
+      '```mermaid\nflowchart LR\naccDescr: 检查之后保存\nA --> B\n```',
+      '```python\nsave(item)\n```',
+    ].join('\n\n');
+    const plain = '两条路径\n\n查看计划：先检查。\n\n检查之后保存\n\nsave(item)';
+    const stream = vi.fn<StreamFn>();
+    const send = withTeachingRequest(
+      stream,
+      window({ replyLength: { target: 80, ceiling: 120 } }),
+      () => '',
+    );
+    for (const text of [markdown, plain]) {
+      await send(model, {
+        messages: [user('question'), call('read_file', 'file', text), result('read_file')],
+      });
+    }
+    const tails = stream.mock.calls.map(([, request]) => requestStateTail(request));
+    expect(tails[0]).toEqual(tails[1]);
+    expect(tails[0]).toContain('93 remaining');
+  });
+
+  it('counts learner-facing prose once across tools, retry and continuation; a fresh question starts over', async () => {
+    const history = window({
+      replyLength: { target: 80, ceiling: 120 },
+      interruptedReply: { text: ['看[计划](pbl-file:PLAN.md)', '旧句'], tools: [] },
+      deliveredReply: '续句',
+    });
+    const stream = vi.fn<StreamFn>();
+    const send = withTeachingRequest(stream, history, () => '');
+    const context: Context = {
+      messages: [
+        user('earlier'),
+        say('前'.repeat(120)),
+        user('question'),
+        call('read_file', 'file', '看[计划](pbl-file:PLAN.md)'),
+        result('read_file'),
+        assistant([{ type: 'thinking', thinking: 'unseen'.repeat(200) }]),
+      ],
+    };
+    await send(model, context);
+    expect(requestStateTail(stream.mock.calls[0]![1])).toContain('113 remaining');
+    await withTeachingRequest(
+      stream,
+      window({ replyLength: history.replyLength }),
+      () => '',
+    )(model, { ...context, messages: [...context.messages, user('new question')] });
+    expect(requestStateTail(stream.mock.calls[1]![1])).toContain('120 remaining');
+    expect(stream.mock.calls[0]![2]).toBeUndefined();
+  });
   it('narrows the transcript to the step and puts the changing facts in the tail', async () => {
     const earlier = [user('I chose a formatted string.', 0), say('Good, that is recorded.')];
     const input = user('Please write the plan.', 5);
@@ -951,7 +1003,7 @@ describe('what the host records when a teaching turn ends', () => {
         expect(instruction).toMatch(/^Runtime continuation: /);
         expect(instruction).toContain(`${file} has not been written in this step yet`);
         // The reply stands; the instruction is to do the work, not to say it again.
-        expect(instruction).toContain('already visible to the learner');
+        expect(instruction).toContain('already contains an explanation');
         // The files decide, not what the transcript shows.
         for (const transcript of [
           [entered, say('Let me check.'), call('read_file'), result('read_file')],

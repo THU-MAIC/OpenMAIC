@@ -104,9 +104,9 @@ export function LearnerComposer({
     setHover(true);
     setSubmitted(false);
   };
-  const waitForPointerRest = () => {
+  const cancelHover = () => {
     clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(revealQuestion, 160);
+    hoverTimer.current = undefined;
   };
   const send = async () => {
     if (disabled || busy || sending || speechActive || !text.trim()) return;
@@ -195,20 +195,8 @@ export function LearnerComposer({
         className="pbl-avatar-composer"
         data-expanded={expanded}
         data-resting-action={restingAction || undefined}
-        onPointerEnter={(event) => {
-          if (event.pointerType === 'touch' || restingAction) return;
-          // When these two targets share the footer, crossing Ask on the way
-          // to the stage action must leave the original action under the pointer.
-          if (event.currentTarget.parentElement?.hasAttribute('data-has-next'))
-            waitForPointerRest();
-          else revealQuestion();
-        }}
-        onPointerMove={() => {
-          if (hoverTimer.current !== undefined) waitForPointerRest();
-        }}
         onPointerLeave={() => {
-          clearTimeout(hoverTimer.current);
-          hoverTimer.current = undefined;
+          cancelHover();
           setHover(false);
         }}
         onFocus={(event) => {
@@ -231,6 +219,14 @@ export function LearnerComposer({
           aria-label={t('pblV3.message')}
           placeholder={t('pblV3.ide.messagePlaceholder')}
           value={text}
+          onPointerEnter={(event) => {
+            if (event.pointerType === 'touch') return;
+            // Allow moving across Ask to a neighboring action without opening the field.
+            if (event.currentTarget.closest('[data-has-next], [data-resting-action]'))
+              hoverTimer.current = setTimeout(revealQuestion, 160);
+            else revealQuestion();
+          }}
+          onPointerLeave={cancelHover}
           onPointerDown={() => setSubmitted(false)}
           onChange={(event) => {
             setSubmitted(false);

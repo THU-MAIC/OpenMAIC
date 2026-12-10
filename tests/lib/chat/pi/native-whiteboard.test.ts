@@ -279,6 +279,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
     };
 
     expect(draw.prepareArguments?.(params)).toBe(params);
+    expect(() => draw.prepareArguments?.({ ...params, newPage: true })).toThrow('strict schema');
     const result = await draw.execute('draw-1', params);
 
     expect(runtime.append).toHaveBeenCalledWith({
@@ -2241,6 +2242,8 @@ describe('Host-tracked board version', () => {
       observation,
     });
     const tail = createChildTailStateTransform({
+      agentId: 'agent',
+      messageId: 'message',
       service: runtime,
       stageId: 'stage-1',
       observation,
@@ -2431,6 +2434,8 @@ describe('Host-tracked board version', () => {
     });
     const draw = tools.find((t) => t.name === 'wb_draw_text')!;
     const tail = createChildTailStateTransform({
+      agentId: 'agent',
+      messageId: 'message',
       service: runtime,
       stageId: 'stage-1',
       observation,

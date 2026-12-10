@@ -13,7 +13,13 @@ import { SandboxStore } from '@/lib/server/sandbox/store';
 import type { Study, RoleBinding } from '@/lib/server/pbl-v3/store';
 import { fourStageProject } from '@/lib/pbl/v3/domain/project/project-schema';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import type { AssistantMessage, Message, UserMessage } from '@earendil-works/pi-ai';
+import {
+  createAssistantMessageEventStream,
+  type AssistantMessage,
+  type Message,
+  type UserMessage,
+} from '@earendil-works/pi-ai';
+import { buildAgent } from '@/lib/agent/runtime/build-agent';
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 
 vi.mock('server-only', () => ({}));
@@ -162,14 +168,12 @@ it('disabled registration, prompt and LearningView are byte-identical to the uns
   expect(mocks.provider).not.toHaveBeenCalled();
 });
 
-it('enabling adds the explanation Skill, the layout line, the board tools and the board tail, and changes nothing else', async () => {
+it('enabling adds the board guidance, the board tools and the board tail, and changes nothing else', async () => {
   const disabled = await teachingRunnerConfig(request);
   const off = JSON.parse(await disabled.liveContext());
   vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
   const enabled = await teachingRunnerConfig(request);
-  const board = [baseSkill('pbl-explanation'), pblWhiteboardLayout]
-    .map((part) => `\n\n${part}`)
-    .join('');
+  const board = `\n\n${pblWhiteboardLayout}`;
   expect(enabled.systemPrompt.split(board)).toHaveLength(2);
   expect(enabled.systemPrompt.replace(board, () => '')).toBe(disabled.systemPrompt);
   expect(enabled.initialContext).toBe(disabled.initialContext);
@@ -204,7 +208,8 @@ it.each(['mentor', 'discussion', 'planner', 'coder'] as const)(
     expect(tools).toHaveLength(13);
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(['wb_open', 'wb_close']));
     expect(JSON.stringify(tools.map((t) => t.parameters))).not.toContain('expectedLastSeq');
-    expect(config.systemPrompt).toContain('# Project explanation board');
+    expect(config.systemPrompt).toContain('wb_read({includeGuide: true})');
+    expect(config.systemPrompt).not.toContain(baseSkill('pbl-explanation'));
   },
 );
 
@@ -215,6 +220,7 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
     whiteboard: null,
     lastSeq: null,
     pages: [],
+    delivery: { sessionId: expect.any(String), writes: [] },
   });
   const draw = config.tools.find((t) => t.name === 'wb_draw_text')!;
   const results = await Promise.all([
@@ -256,6 +262,7 @@ it('LearningView reads the current stage on every snapshot; running tools wake i
   expect((await learningView(principal, row.id)).explainBoard).toEqual({
     whiteboard: null,
     lastSeq: null,
+    delivery: { sessionId: expect.any(String), writes: [] },
     pages: [
       {
         id: `${row.project!.definition.milestones[0].id}:0:final`,
@@ -295,6 +302,131 @@ it('draws on the combined opening and carries the board into planning without re
   await expect(draw.execute('wrong-stage', { x: 0, y: 0, content: 'Expired' })).rejects.toThrow(
     'stage changed',
   );
+});
+
+async function runDrawingScript(
+  config: Awaited<ReturnType<typeof teachingRunnerConfig>>,
+  script: AssistantMessage['content'][],
+) {
+  const agent = buildAgent({
+    systemPrompt: config.systemPrompt,
+    tools: config.tools,
+    allowedToolNames: new Set(config.tools.map((tool) => tool.name)),
+    beforeToolCall: config.drawingReceipts!.beforeToolCall,
+    afterToolCall: (ctx) => {
+      config.drawingReceipts!.afterToolCall(ctx);
+      return undefined;
+    },
+    streamFn: () => {
+      const frame = script.shift()!;
+      const toolUse = frame.some((part) => part.type === 'toolCall');
+      const events = createAssistantMessageEventStream();
+      queueMicrotask(() =>
+        events.push({
+          type: 'done',
+          reason: toolUse ? 'toolUse' : 'stop',
+          message: assistant(frame),
+        }),
+      );
+      return events;
+    },
+  });
+  const receipts: unknown[] = [];
+  agent.subscribe((event) => {
+    if (event.type === 'tool_execution_end')
+      receipts.push([event.toolCallId, event.isError, event.result.details?.committedSeq]);
+  });
+  await agent.prompt('Illustrate the comparison.');
+  return receipts;
+}
+
+it('accepts related strokes and silent corrections without quoting prose; failed IDs keep their original receipt', async () => {
+  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+  row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
+  const config = await teachingRunnerConfig(request);
+  const draw = (id: string, content: string, y = 32) => ({
+    type: 'toolCall' as const,
+    id,
+    name: 'wb_draw_text',
+    arguments: { x: 32, y, content },
+  });
+  const first = draw('label', 'Input');
+  const script: AssistantMessage['content'][] = [
+    [{ type: 'text', text: 'Read the input.' }, first, draw('unit', 'cm', 100)],
+    [draw('bad', 'Bad', 160), draw('bad', 'Corrected', 165), draw('fixed', 'Corrected', 165)],
+    [
+      { type: 'text', text: 'Now compare the output.' },
+      draw('bad', 'Again'),
+      draw('output', 'Output', 240),
+      first,
+    ],
+    [{ type: 'text', text: 'Compare the two values.' }],
+  ];
+  // The SDK rejects malformed arguments before execution.
+  const invalid = script[1]![0]!;
+  if (invalid.type === 'toolCall') invalid.arguments.content = { invalid: true };
+  const receipts = await runDrawingScript(config, script);
+  expect(receipts).toEqual([
+    ['label', false, 0],
+    ['unit', false, 1],
+    ['bad', true, undefined],
+    ['bad', true, undefined],
+    ['fixed', false, 2],
+    ['bad', true, undefined],
+    ['output', false, 3],
+    ['label', false, 0],
+  ]);
+});
+
+it('keeps dependent strokes off the old page when a batch cannot start its replacement', async () => {
+  vi.stubEnv('OPENMAIC_PBL_V3_WHITEBOARD', 'true');
+  row.state = startOrchestration(fourStageProject(row.project!.definition)).state;
+  const config = await teachingRunnerConfig(request);
+  const label = (id: string, y = 32, newPage = false) => ({
+    type: 'toolCall' as const,
+    name: 'wb_draw_text',
+    id,
+    arguments: { x: 32, y, content: id, newPage },
+  });
+  const invalidShape = {
+    type: 'toolCall' as const,
+    name: 'wb_draw_shape',
+    id: 'invalid-shape',
+    arguments: {
+      x: 20,
+      y: 20,
+      width: 4,
+      height: 100,
+      viewBox: [4, 4],
+      path: 'M0 X',
+      fillColor: 'transparent',
+      stroke: { width: 1, color: '#fff' },
+      newPage: true,
+    },
+  };
+  const receipts = await runDrawingScript(config, [
+    [label('Original')],
+    [
+      invalidShape,
+      label('Dependent'),
+      { type: 'toolCall', name: 'wb_clear', id: 'dependent-erase', arguments: {} },
+    ],
+    [label('Same-page note', 140)],
+    [label('New heading', 32, true), label('New body', 120)],
+    [{ type: 'text', text: 'Compare the two pages.' }],
+  ]);
+  expect(receipts).toEqual([
+    ['Original', false, 0],
+    ['invalid-shape', true, undefined],
+    ['Dependent', true, undefined],
+    ['dependent-erase', true, undefined],
+    ['Same-page note', false, 1],
+    ['New heading', false, 2],
+    ['New body', false, 3],
+  ]);
+  const board = (await learningView(principal, row.id)).explainBoard!;
+  expect(board.pages?.[0]?.whiteboard.elements).toHaveLength(2);
+  expect(board.whiteboard?.elements).toHaveLength(2);
 });
 
 describe('pointing at the application in a four-stage discussion', () => {
@@ -394,15 +526,42 @@ it('refreshes board state at every model request tail while preserving system pr
     contextWindow: 128000,
   } as Parameters<StreamFn>[0];
   const messages: UserMessage[] = [{ role: 'user', content: 'Please explain.', timestamp: 1 }];
-  const context = { systemPrompt: config.systemPrompt, messages };
+  const context = { systemPrompt: config.systemPrompt, messages, tools: config.tools };
   await boundary(model, context);
-  expect(requestStateTail(streamFn.mock.calls[0][1])).toContain('"lastSeq":null');
-  await config.tools
-    .find((t) => t.name === 'wb_draw_text')!
-    .execute('write', { x: 32, y: 32, content: 'CURRENT_BOARD_SENTINEL' });
-  await boundary(model, context);
+  const first = streamFn.mock.calls[0][1];
+  expect(requestStateTail(first)).toContain('"lastSeq":null');
+  const guide = baseSkill('pbl-explanation');
+  expect(first.systemPrompt).not.toContain(guide);
+  expect(first.systemPrompt).toContain('wb_read({includeGuide: true})');
+  const read = config.tools.find((tool) => tool.name === 'wb_read')!;
+  const ordinary = await read.execute('read', {});
+  const guided = await read.execute('guide', { includeGuide: true });
+  expect(guided.details).toEqual(ordinary.details);
+  expect(guided.content).toEqual([...ordinary.content, { type: 'text', text: guide }]);
+  expect(JSON.stringify(ordinary)).not.toContain(guide);
+  const draw = config.tools.find((t) => t.name === 'wb_draw_text')!;
+  expect(draw.description).toContain('one teaching block');
+  const args = { x: 32, y: 32, content: 'CURRENT_BOARD_SENTINEL' };
+  const result = await draw.execute('write', args);
+  const afterTool: Message[] = [
+    ...messages,
+    assistant([
+      { type: 'text', text: 'Look at the first group.' },
+      { type: 'toolCall', id: 'write', name: draw.name, arguments: args },
+    ]),
+    {
+      role: 'toolResult',
+      toolName: draw.name,
+      toolCallId: 'write',
+      content: result.content,
+      isError: false,
+      timestamp: 3,
+    },
+  ];
+  await boundary(model, { ...context, messages: afterTool });
   const sent = streamFn.mock.calls[1][1];
-  expect(sent.systemPrompt).toBe(config.systemPrompt);
+  expect(sent.systemPrompt).toBe(first.systemPrompt);
+  expect(sent.messages).toEqual(afterTool);
   expect(sent.systemPrompt).not.toContain('CURRENT_BOARD_SENTINEL');
   expect(requestStateTail(sent)).toContain('CURRENT_BOARD_SENTINEL');
   expect(requestStateTail(sent)).toContain('"lastSeq":0');

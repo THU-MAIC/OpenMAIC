@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as route from '@/app/api/generate/voice/route';
+import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import {
   setDeploymentConfigForTests,
   setWorkspaceLayerLoaderForTests,
@@ -10,6 +11,7 @@ import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   delete: vi.fn(),
+  register: vi.fn(),
   workspaceId: vi.fn(async () => 'user:one'),
 }));
 
@@ -22,11 +24,12 @@ vi.mock('@/lib/audio/voice-registration', async (original) => {
   return {
     ...actual,
     getVoiceRegistrationAdapter: (id: string) =>
-      id === 'minimax-tts'
+      id === 'minimax-tts' || id === 'elevenlabs-tts'
         ? {
             ...actual.getVoiceRegistrationAdapter(id),
             listVoices: mocks.list,
             deleteVoice: mocks.delete,
+            registerVoice: mocks.register,
           }
         : actual.getVoiceRegistrationAdapter(id),
   };
@@ -115,6 +118,79 @@ describe('account voice management on the active workspace speech service', () =
       expect(mocks.delete).not.toHaveBeenCalled();
     },
   );
+
+  it('returns the created ElevenLabs ID without marking a voice awaiting verification as registered', async () => {
+    setWorkspaceLayerLoaderForTests(async () => ({
+      source: 'workspace',
+      config: {
+        providers: {
+          speech: {
+            preset: 'elevenlabs-tts',
+            apiKey: 'personal',
+            models: ['eleven_multilingual_v2'],
+          },
+        },
+        slots: { tts: 'speech:eleven_multilingual_v2' },
+      },
+    }));
+    mocks.register.mockRejectedValueOnce(new VoiceVerificationRequiredError('created-id'));
+    const response = await route.POST(
+      new NextRequest(url, {
+        method: 'POST',
+        body: JSON.stringify({
+          expectedProviderId: 'elevenlabs-tts',
+          voiceId: 'Narrator',
+          referenceAudioBase64: 'fixture',
+        }),
+      }),
+    );
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({
+      success: true,
+      registered: false,
+      requiresVerification: true,
+      voiceId: 'created-id',
+    });
+  });
+
+  it('keeps an ElevenLabs deployment account private even when a workspace selects it', async () => {
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: {
+            speech: {
+              preset: 'elevenlabs-tts',
+              apiKey: 'shared',
+              models: ['eleven_multilingual_v2'],
+            },
+          },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+    setWorkspaceLayerLoaderForTests(async () => ({
+      source: 'workspace',
+      config: { slots: { tts: 'speech:eleven_multilingual_v2' } },
+    }));
+    expect(await (await list('elevenlabs-tts')).json()).toMatchObject({
+      voices: [],
+      canDeleteRemote: false,
+    });
+    expect(
+      (
+        await route.DELETE(
+          new NextRequest(url, {
+            method: 'DELETE',
+            body: JSON.stringify({ providerId: 'elevenlabs-tts', voiceId: 'voice', kind: 'clone' }),
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(mocks.list).not.toHaveBeenCalled();
+    expect(mocks.delete).not.toHaveBeenCalled();
+  });
 
   it('never fetches an account list when there is an explicit catalogue', async () => {
     setWorkspaceLayerLoaderForTests(async () => ({

@@ -75,6 +75,15 @@ Every model request is assembled by `withTeachingRequest`: the conversation is n
 to the current step, and the facts that change between requests are appended as the
 request tail (see [Where instructions come from](#where-instructions-come-from)).
 
+For four-stage studies the request tail also gives the model a reading-length target
+for the whole reply (`reply-length.ts`). An opening has room for all the points its
+stage requires. More decisions and milestones give the project introduction more
+space. An ordinary follow-up starts shorter and can expand to answer a detailed or
+multipart question. A tool call or continuation leaves the same reply in progress.
+Previously displayed prose counts toward its remaining space. The plan, source files
+and tool results are outside this prose budget. The target guides generation and the
+learner receives the full reply.
+
 The reply to a host wake-up runs with thinking disabled so it starts at once, except in
 the plan and code steps, where producing the artifact needs thought. Every other request
 uses low thinking effort (`thinkingConfig`).
@@ -88,15 +97,16 @@ continuation (`historyWindow.deliveredReply`).
 
 No tool marks a turn, a review or a step as done.
 
-### Two automatic continuations
+### Automatic continuations
 
 When the model stops, the runner asks `continuation` what the run still owes its input.
 It grants at most one extra model pass per run (`continueTeachingTurn`).
 
 | Case | Condition | Instruction given to the model |
 | --- | --- | --- |
+| Saved work still needs an explanation | In a four-stage plan or implementation opening, or an explicitly requested implementation repair, a successful `write_file` or `manage_file` follows the last learner-facing text in this turn. | Summarize the saved change, link to the relevant file and connect it to the learner's decision. The earlier words have already been delivered. |
 | Empty reply | The turn has no reply text. | `EMPTY_REPLY`: nothing was shown; reply to the latest input now in ordinary text. |
-| Artifact not written | The run is the host wake-up of a plan or code step, the reply has text, the step is not opened yet, and the saved files were read and do not hold the step's work yet (`stageArtifactOnDisk`; rewriting what was already there changes nothing). Files that could not be read do not trigger it. | `ARTIFACT_NOT_WRITTEN`: the reply is already visible; do the work with the file tools now, then say in a sentence or two what was written and where. |
+| Artifact not written | The run is the host wake-up of a plan or code step, the reply has text, the step is not opened yet, and the saved files were read and do not hold the step's work yet (`stageArtifactOnDisk`; rewriting what was already there changes nothing). Files that could not be read do not trigger it. | `ARTIFACT_NOT_WRITTEN`: the reply contains an explanation; do the work with the file tools now, then say in a sentence or two what was written and where. |
 
 `prepareTeachingContinuation` gives the model the instruction through the request tail
 only. It is never a learner message and is not stored in the conversation. Because the
@@ -149,6 +159,21 @@ file, build and application tools also need the study to have an environment.
 `write_file`, `manage_file` and `inspect_application` are refused while a build or test
 result is pending. Every tool call rechecks that the study is still on the step the run
 was started for and that the run still holds its lease.
+
+One learner reply can span several model requests. The tutor introduces an idea, draws its
+related elements together, and explains the picture before introducing the next idea.
+When replacing a page, the tutor keeps the previous diagram during the introduction and sets
+`newPage: true` on the first new drawing. This single write archives the old page and
+shows the new stroke at its receipt. If that stroke fails, the old page is still current.
+Dependent writes in that model response are rejected until a page opener succeeds. The tutor can
+inspect the saved board and retry the drawing with a fresh call ID.
+A learner request to clear the board on its own uses `wb_clear` and takes effect immediately. Corrections to the same picture can be silent. The host validates each write and its receipt
+identity. The request tail contains the saved board for subsequent work.
+
+Each successful write has a stage-scoped sequence. The learning view supplies forward changes
+for receipts in the current reply. The reader applies them as it reaches those receipts.
+If a tab lacks an earlier frame or a change exceeds the inline payload budget, it can read
+that specific canvas and its history pages from the same owner's study. Speech runs independently.
 
 ### Why there is no progression tool
 
@@ -286,7 +311,7 @@ moment, and is not recomputed between the model requests of that run.
 
 | Layer | Contents, in order | Varies with |
 | --- | --- | --- |
-| 1. Platform | The `pbl-tutor` Skill. `communicationRules` (reply language, exact interface labels, file links). `productHelpRules` (what the workbench can do and how to direct the learner to it). `HOST_STATE_TAIL_RULES` (how to read the host block at the end of a request). With the whiteboard enabled: the `pbl-explanation` Skill and `pblWhiteboardLayout`. | The whiteboard switch only. |
+| 1. Platform | The `pbl-tutor` Skill. `communicationRules` (reply language, exact interface labels, file links). `productHelpRules` (what the workbench can do and how to direct the learner to it). `HOST_STATE_TAIL_RULES` (how to read the host block at the end of a request). With the whiteboard enabled: the short board instructions in `pblWhiteboardLayout`, including how to obtain the layout and teaching guide. | The whiteboard switch only. |
 | 2. Course | The package's role prompt, `definition.agents[role].systemPrompt`, with the step data placed at `{{seed}}` (appended when the template has no placeholder), followed by `definition.agents.commonRules`. | Project, role and step. |
 | 3. Step | The platform Skill for this step, then the package's guidance for this step. | Step. |
 
@@ -341,14 +366,14 @@ The platform's Skills are Markdown files, `skills/pbl/<name>/SKILL.md`, loaded b
 body is placed in the system prompt. A server process reads each file once, on first
 use.
 
-A model never fetches a Skill. Every Skill a run needs is in its system prompt from the
-first request, so "when a Skill is read" always means "at the start of each run": each
-host wake-up, each learner message and each retry.
+The tutor and step Skills are supplied at the start of every run, including a host wake-up,
+learner message or retry. A role preparing an illustration requests the detailed board guide
+with `wb_read({includeGuide: true})`. Its tool result is available on the next model request.
 
 | Skill | Layer | Step | Role | In the prompt when |
 | --- | --- | --- | --- | --- |
 | `pbl-tutor` | Platform | every step | every role | always |
-| `pbl-explanation` | Platform | every step | every role | the whiteboard is enabled |
+| `pbl-explanation` | Board read tool result | every step | every role | the role requests the guide before drawing |
 | `pbl-teach` | Step | 1 teaching | `discussion` | the stage is `mentor_say` with `agent: 'discussion'` |
 | `pbl-decide` | Step | 2 decision | `discussion` | the stage is `dialogue` |
 | `pbl-plan` | Step | 3 plan | `planner` | the stage is `produce` with `writes: 'plan'` |

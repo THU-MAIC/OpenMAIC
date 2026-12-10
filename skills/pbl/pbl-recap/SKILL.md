@@ -10,16 +10,16 @@ This step looks back at the milestone the learner just finished.
 
 ## Opening
 
-When the learner enters, review what is recorded for this milestone: the decisions and their reasons, the plan, the implementation, the test runs and the quiz. Separate the current result from earlier versions, and an infrastructure failure from a learner mistake. Say plainly when something is not recorded; do not invent achievements or judgements of character.
+Before speaking, check this milestone’s decisions and reasons, accepted plan, saved implementation and available test or quiz results. Distinguish versions and distinguish infrastructure failures from learner mistakes. Use those checks to choose an example the learner can recognise. Title each section for the behavior or outcome it explains.
 
-Use the submitted decisions, accepted plan and recorded test result to choose a concrete example. Inspect the relevant saved source with the file tools before describing how a choice was implemented. Give the learner a link to the file or line you actually checked.
+Show what happened in that example and why. Connect the submitted choice and reason to the plan and the code where they agree. Attribute a reason to the learner only when their submitted `rationale` or their own words support it. The course's option label and summary describe what the choice means. Use them to explain its effect without inferring a motive. If the final implementation differs from the choice, explain the concrete difference. Link the source lines you checked. Use the code to identify the technique and the test results to describe the behavior actually checked. Explain a trade-off, or a correction and its effect when you have an actual before-and-after. Leave unsupported details and accounts of your searches out of the recap. If the learner specifically asks about a fact you cannot verify, say so briefly. When it helps, use the whiteboard for a trade-off or `point_at_code` for the relevant lines. A verbal recap can stand on its own.
 
 If the project declares an application and its tests passed, invite the learner to open it and try what they built. This is optional.
 
-Explain one real trade-off or correction from their work and its visible effect. In the combined recap and quiz, close the opening by inviting the learner to check their understanding using the quiz that follows. The quiz has not been taken yet. No reflection message or extra permission is required. In an earlier journey where a recorded quiz precedes recap, use its actual result.
+In the combined recap and quiz, close by inviting the learner to complete the quiz, without stating how many questions it contains. They may discuss the example with you first. They can also go straight to the quiz without writing a reflection. At this point the quiz has not been taken. In an earlier journey where a recorded quiz precedes recap, use its actual result.
 
 ## After that
 
 - If the learner reflects, connect what they said to the record and to one practical next step. Do not supply a reflection for them or ask for an essay.
-- In a combined recap and quiz, the learner answers every question before submitting. A partial score keeps the learner here with feedback and a chance to revise. The host records the score and delivers your congratulations on a fully correct submission. In an intermediate milestone, the result stays on screen and the learner chooses when to start the next milestone. The final full score immediately makes the learning report available. Use the recorded result when discussing it.
+- In a combined recap and quiz, the learner answers every question before submitting. After a partial score they stay here and can revise. If asked for help, explain the concept behind the feedback while leaving the next answer to them. On a fully correct submission the host delivers the mentor's closing message. In an intermediate milestone the learner chooses when to start the next one. A final full score makes the learning report available. Answer subsequent questions about the result from the recorded score.
 - Do not add another milestone or exploration task.

@@ -14,6 +14,7 @@ import {
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { ApplicationPreviewController } from './use-application-preview';
+import { visibleAfterBoardYields } from './target-visibility';
 import { DismissibleDetails } from './dismissible-details';
 
 export function ApplicationPreviewToggle({ preview }: { preview: ApplicationPreviewController }) {
@@ -49,6 +50,7 @@ export function ApplicationPreview({
   application,
   preview,
   onFrameSettled,
+  onPointReady,
   preparationRecovery,
   inputPaused = false,
   pointer,
@@ -56,6 +58,7 @@ export function ApplicationPreview({
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
   onFrameSettled?: (ready: boolean) => void;
+  onPointReady?: (pointer: PreviewPointer | null) => void;
   preparationRecovery?: PreparationRecovery;
   inputPaused?: boolean;
   /** An element of the running application the role points at while speaking. */
@@ -67,6 +70,7 @@ export function ApplicationPreview({
       application={application}
       preview={preview}
       onFrameSettled={onFrameSettled}
+      onPointReady={onPointReady}
       preparationRecovery={preparationRecovery}
       inputPaused={inputPaused}
       pointer={pointer ?? null}
@@ -78,6 +82,7 @@ function ApplicationPreviewContent({
   application,
   preview,
   onFrameSettled,
+  onPointReady,
   preparationRecovery,
   inputPaused,
   pointer,
@@ -85,6 +90,7 @@ function ApplicationPreviewContent({
   application: NonNullable<LearningView['application']>;
   preview: ApplicationPreviewController;
   onFrameSettled?: (ready: boolean) => void;
+  onPointReady?: (pointer: PreviewPointer | null) => void;
   preparationRecovery?: PreparationRecovery;
   inputPaused: boolean;
   pointer: PreviewPointer | null;
@@ -108,7 +114,9 @@ function ApplicationPreviewContent({
     null,
   );
   const readinessError =
-    readinessFailure?.url === url && readinessFailure?.version === preview.frameVersion;
+    preview.documentFailureApplies &&
+    readinessFailure?.url === url &&
+    readinessFailure?.version === preview.frameVersion;
   const documentError = preview.error || (readinessError ? t('pblV3.application.unavailable') : '');
   const error = documentError || preview.applicationError;
   const recoverDocument = standalone && !!documentError;
@@ -163,6 +171,12 @@ function ApplicationPreviewContent({
   // Modal presentation pauses input only. Readiness and candidate promotion
   // continue independently; closing a tour must never launch a replacement.
   const inputAvailable = available && !inputPaused;
+  const { setVisibleProcessFrame, frameVersion } = preview;
+  useLayoutEffect(() => {
+    if (standalone || !inputAvailable || !preview.open) return;
+    setVisibleProcessFrame(frameVersion);
+    return () => setVisibleProcessFrame(null);
+  }, [standalone, inputAvailable, preview.open, frameVersion, setVisibleProcessFrame]);
   const runId = standalone ? observation?.runId : undefined;
   const sendInput = useCallback(
     (element: HTMLIFrameElement | null) => {
@@ -284,7 +298,11 @@ function ApplicationPreviewContent({
         if (event.data?.type === 'openmaic-preview-ready') {
           setReadinessFailure(null);
           setDisplayed({ url, version: preview.frameVersion });
-          documentReady(preview.frameVersion, event.data.canReconnect === true);
+          documentReady(
+            preview.frameVersion,
+            event.data.canReconnect === true,
+            event.data.expiresAt,
+          );
         } else if (event.data?.type === 'openmaic-preview-error') {
           if (!standalone || !retryFrontendOnce())
             setReadinessFailure({ url, version: preview.frameVersion });
@@ -311,20 +329,40 @@ function ApplicationPreviewContent({
   ]);
   // Where the pointed element sits, as a share of the preview box. The isolated shell
   // measures it; this page never reaches into the application's document.
-  const [spot, setSpot] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const selector = pointer?.selector;
-  const label = pointer?.label;
+  const [measurement, setMeasurement] = useState<{
+    pointer: PreviewPointer;
+    document: typeof displayed;
+    visibleInWorkbench: boolean;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const measureId = useRef(0);
+  const spot =
+    inputAvailable &&
+    preview.open &&
+    measurement &&
+    measurement.pointer === pointer &&
+    measurement.document === displayed
+      ? measurement
+      : null;
+  const readyPoint = spot?.visibleInWorkbench ? spot.pointer : undefined;
+  useLayoutEffect(() => {
+    if (!readyPoint) return;
+    onPointReady?.(readyPoint);
+    return () => onPointReady?.(null);
+  }, [readyPoint, onPointReady]);
   useEffect(() => {
-    if ((!selector && !label) || !available) return;
-    let requestId = 0;
+    if (!pointer || !inputAvailable || !preview.open) return;
     const ask = (reveal: boolean) => {
       const element = frame.current;
       if (!element || new URL(element.src).pathname !== '/__openmaic_preview') return;
       element.contentWindow?.postMessage(
         {
           type: 'openmaic-preview-measure',
-          ...(label ? { label } : { selector }),
-          requestId: ++requestId,
+          ...(pointer.label ? { label: pointer.label } : { selector: pointer.selector }),
+          requestId: ++measureId.current,
           reveal,
         },
         new URL(element.src).origin,
@@ -337,20 +375,39 @@ function ApplicationPreviewContent({
         event.source !== element.contentWindow ||
         event.origin !== new URL(element.src).origin ||
         event.data?.type !== 'openmaic-preview-rect' ||
-        event.data.requestId !== requestId
+        event.data.requestId !== measureId.current
       )
         return;
       const { rect, viewport } = event.data as {
         rect: { x: number; y: number; width: number; height: number } | null;
         viewport: { width: number; height: number };
       };
-      setSpot(
-        rect && viewport.width > 0 && viewport.height > 0
+      if (!rect || !viewport) {
+        setMeasurement(null);
+        return;
+      }
+      const left = Math.max(0, rect.x);
+      const top = Math.max(0, rect.y);
+      const right = Math.min(viewport.width, rect.x + rect.width);
+      const bottom = Math.min(viewport.height, rect.y + rect.height);
+      const bounds = element.getBoundingClientRect();
+      setMeasurement(
+        right > left && bottom > top
           ? {
-              x: (rect.x / viewport.width) * 100,
-              y: (rect.y / viewport.height) * 100,
-              w: (rect.width / viewport.width) * 100,
-              h: (rect.height / viewport.height) * 100,
+              pointer,
+              document: displayed,
+              visibleInWorkbench:
+                bounds.width > 0 &&
+                bounds.height > 0 &&
+                visibleAfterBoardYields(
+                  element,
+                  bounds.left + ((left + right) / (2 * viewport.width)) * bounds.width,
+                  bounds.top + ((top + bottom) / (2 * viewport.height)) * bounds.height,
+                ),
+              x: (left / viewport.width) * 100,
+              y: (top / viewport.height) * 100,
+              w: ((right - left) / viewport.width) * 100,
+              h: ((bottom - top) / viewport.height) * 100,
             }
           : null,
       );
@@ -362,9 +419,9 @@ function ApplicationPreviewContent({
     return () => {
       clearInterval(timer);
       window.removeEventListener('message', receive);
-      setSpot(null);
+      setMeasurement(null);
     };
-  }, [selector, label, available, displayed]);
+  }, [pointer, inputAvailable, preview.open, displayed]);
   const recoveryNotice = recovery && (
     <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 overflow-auto p-4 text-center">
       <TriangleAlert size={20} className="shrink-0 text-amber-600" aria-hidden="true" />
@@ -398,7 +455,9 @@ function ApplicationPreviewContent({
         <p>
           {t(
             expired
-              ? 'pblV3.application.expired'
+              ? requestPending
+                ? 'common.loading'
+                : 'pblV3.application.expired'
               : disabled || preview.launchPaused
                 ? waitMessage
                 : requestPending || observation?.state === 'starting'

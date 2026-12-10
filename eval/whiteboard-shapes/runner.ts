@@ -181,6 +181,8 @@ async function runCase(modelString: string, scenario: Scenario, options: RunOpti
     }),
     tools,
     transformContext: createChildTailStateTransform({
+      agentId: teacher.id,
+      messageId: `${modelString}:${scenario.id}`,
       service,
       stageId: 'shape-eval',
       observation,

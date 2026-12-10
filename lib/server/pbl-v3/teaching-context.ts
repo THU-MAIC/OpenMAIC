@@ -1,8 +1,10 @@
 import type { Context } from '@earendil-works/pi-ai';
 import { appendRequestStateTail } from '@/lib/agent/runtime/request-state-tail';
 import { withPlanToolContext, type InitialPlanContext } from './plan-tool-context';
+import type { ReplyLength } from './reply-length';
 
 export interface TeachingHistoryWindow {
+  replyLength?: ReplyLength;
   stageKey: string;
   /** Frozen host facts anchoring this run's learner reply, sent only in the request tail. */
   initialContext?: string;

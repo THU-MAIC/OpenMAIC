@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { onTestFinished, afterEach, expect, it, vi } from 'vitest';
 import type { NarrationProgress, NarrationTarget } from '@/lib/pbl/v3/narration';
 import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
@@ -26,7 +26,9 @@ const mocks = vi.hoisted(() => ({
   dirty: (_dirty: boolean) => {},
   receive: (_snapshot: LearningSnapshot) => {},
   board: (_show: boolean) => {},
-  point: (_target: NarrationTarget | null) => {},
+  point: (_target: NarrationTarget | null, _cue?: string) => {},
+  canPointAt: (_target: NarrationTarget, _cue: string): boolean => false,
+  showCodeLine: (_visible: boolean) => {},
   // The companion reports how far the telling of the live reply has got.
   told: (_told: NarrationProgress | null) => {},
 }));
@@ -108,6 +110,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/use-narration', async (importOrigin
       const { children, onBoard, onPoint, journey } = props;
       mocks.board = onBoard!;
       mocks.point = onPoint!;
+      mocks.canPointAt = props.canPointAt!;
       const failed = journey === 'four-stage' && mocks.narrationFailed;
       const render = children as (narration: object) => ReactNode;
       return render({
@@ -132,8 +135,17 @@ vi.mock('@/components/scene-renderers/pbl/v3/narration-bubble', () => ({
 }));
 vi.mock('@/components/whiteboard/whiteboard-canvas', () => ({ WhiteboardCanvas: () => null }));
 vi.mock('@/components/scene-renderers/pbl/v3/workbench-panel', () => ({
-  LearningWorkbenchPanel: ({ onDirtyChange }: { onDirtyChange: typeof mocks.dirty }) => {
+  LearningWorkbenchPanel: ({
+    onDirtyChange,
+    pointer,
+    onPointerVisibility,
+  }: Parameters<
+    typeof import('@/components/scene-renderers/pbl/v3/workbench-panel').LearningWorkbenchPanel
+  >[0]) => {
     mocks.dirty = onDirtyChange;
+    mocks.showCodeLine = (visible) => {
+      if (pointer) onPointerVisibility?.(pointer, visible);
+    };
     return null;
   },
 }));
@@ -220,7 +232,10 @@ async function mount(
       const body = JSON.parse(String(init.body));
       if (url === '/api/pbl/v3/application') {
         const observedAt = new Date().toISOString();
-        const preview = { url: 'https://preview.example/work', expiresAt: Date.now() + 300_000 };
+        const preview = {
+          url: 'https://preview.example/__openmaic_preview#example',
+          expiresAt: Date.now() + 300_000,
+        };
         if (body.action === 'frontend') return response({ state: 'stopped', observedAt, preview });
         return response({
           state: 'running',
@@ -278,10 +293,50 @@ async function showRunningPreview(view: LearningView) {
   const frame = container.querySelector<HTMLIFrameElement>(
     '[data-testid="pbl-application-panel"] iframe',
   )!;
-  await act(async () => frame.dispatchEvent(new Event('load')));
+  await act(async () =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: new URL(frame.src).origin,
+        source: frame.contentWindow,
+        data: { type: 'openmaic-preview-ready' },
+      }),
+    ),
+  );
+  // jsdom has no hit-testing or layout. This preview occupies the measured 400 x 320 box.
+  vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 320));
+  const previousHitTest = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+  Object.defineProperty(document, 'elementsFromPoint', {
+    configurable: true,
+    value: vi.fn(() => [frame]),
+  });
+  onTestFinished(() => {
+    if (previousHitTest) Object.defineProperty(document, 'elementsFromPoint', previousHitTest);
+    else Reflect.deleteProperty(document, 'elementsFromPoint');
+  });
   expect(frame.hasAttribute('inert')).toBe(false);
   return frame;
 }
+function sendPreviewRect(
+  frame: HTMLIFrameElement,
+  requestId: number,
+  rect: { x: number; y: number; width: number; height: number } | null,
+) {
+  return act(async () => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: new URL(frame.src).origin,
+        data: {
+          type: 'openmaic-preview-rect',
+          requestId,
+          rect,
+          viewport: { width: 400, height: 320 },
+        },
+      }),
+    );
+  });
+}
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
@@ -564,7 +619,7 @@ it('offers one local narration retry in the avatar, window and dock without inte
   expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeNull();
 });
 
-it('lets the learner reopen the whiteboard during a code or preview pointer', async () => {
+it('lets the learner reopen the board after a code handoff and keeps it for an unavailable preview', async () => {
   mocks.renderCompanion = true;
   await mount(
     fourStageStudy(2, {
@@ -582,13 +637,26 @@ it('lets the learner reopen the whiteboard during a code or preview pointer', as
   await act(async () => mocks.board(true));
   expectBoard(true);
 
-  await act(async () => mocks.point({ path: 'src/app.ts', line: 1, pointer: 'laser' }));
+  const target = { path: 'src/app.ts', line: 1, pointer: 'laser' } as const;
+  await act(async () => mocks.point(target, 'reply/first'));
+  expectBoard(true);
+  expect(mocks.canPointAt(target, 'reply/first')).toBe(false);
+  const firstLine = mocks.showCodeLine;
+  await act(async () => mocks.point(target, 'reply/second'));
+  await act(async () => firstLine(true));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await act(async () => mocks.showCodeLine(true));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
+  await act(async () => mocks.showCodeLine(false));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await act(async () => mocks.showCodeLine(true));
+  await act(async () => mocks.board(false));
   expectBoard(false);
   await act(async () => toggle.click());
   expectBoard(true);
-  await act(async () => mocks.point({ selector: '#todo', pointer: 'spotlight' }));
-  expectBoard(false);
-  await act(async () => toggle.click());
+  const previewTarget = { selector: '#example', pointer: 'spotlight' } as const;
+  await act(async () => mocks.point(previewTarget, 'reply/preview'));
+  expect(mocks.canPointAt(previewTarget, 'reply/preview')).toBe(false);
   expectBoard(true);
 
   // Once the learner switches it off, new writing waits for them to reopen it.
@@ -606,7 +674,7 @@ it('lets the learner reopen the whiteboard during a code or preview pointer', as
   expectBoard(true);
 });
 
-it('keeps a collapsed preview closed when narration points at the application', async () => {
+it('reports a preview target only when the open frame locates the current cue', async () => {
   mocks.renderCompanion = true;
   const view = fourStageStudy(2, {
     environmentId: 'environment',
@@ -614,18 +682,50 @@ it('keeps a collapsed preview closed when narration points at the application', 
     explainBoard: { whiteboard: null, lastSeq: null },
   });
   await mount(view);
+  const target = { selector: '#demo', pointer: 'spotlight' } as const;
+  await act(async () => mocks.board(true));
+  await act(async () => mocks.point(target, 'reply/initial'));
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
   const frame = await showRunningPreview(view);
+  const posts = vi.spyOn(frame.contentWindow!, 'postMessage');
+  const currentRequest = () =>
+    posts.mock.calls
+      .map(([data]) => data)
+      .filter((data) => data.type === 'openmaic-preview-measure')
+      .at(-1)!.requestId as number;
+  await act(async () => mocks.point(target, 'reply/first'));
+  const first = currentRequest();
+  const visibleRect = { x: 20, y: 20, width: 80, height: 30 };
+  expect(mocks.canPointAt(target, 'reply/first')).toBe(false);
+  await sendPreviewRect(frame, first, null);
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await act(async () => mocks.point(target, 'reply/second'));
+  await sendPreviewRect(frame, first, visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await sendPreviewRect(frame, currentRequest(), { ...visibleRect, y: 321 });
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  const cover = document.createElement('aside');
+  vi.mocked(document.elementsFromPoint).mockReturnValueOnce([cover, frame]);
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  const boardWindow = document.createElement('div');
+  boardWindow.className = 'pbl-explain-board';
+  vi.mocked(document.elementsFromPoint).mockReturnValueOnce([boardWindow, frame]);
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
   const toggle = container.querySelector<HTMLButtonElement>(
     '[data-testid="pbl-application-open"]',
   )!;
   await act(async () => toggle.click());
   await act(async () => mocks.board(true));
-  await act(async () => mocks.point({ selector: '#demo', pointer: 'spotlight' }));
+  await act(async () => mocks.point(target, 'reply/reopened'));
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
   expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
   await act(async () => toggle.click());
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeNull();
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/reopened')).toBe(true);
   expect(container.querySelector('iframe')).toBe(frame);
 });
 
@@ -1028,29 +1128,27 @@ it('reveals the shared question field on pointer rest while leaving a crossed st
     }),
   );
   const field = container.querySelector<HTMLElement>('[data-testid="pbl-avatar-composer"]')!;
+  const ask = field.querySelector('textarea')!;
   const next = container.querySelector<HTMLElement>('[data-testid="pbl-companion-continue"]')!;
   const point = (kind: string, target: HTMLElement, related?: HTMLElement) =>
     target.dispatchEvent(new MouseEvent(kind, { bubbles: true, relatedTarget: related }));
   vi.useFakeTimers();
   try {
     await act(async () => {
-      point('pointerover', field);
-      for (let move = 0; move < 8; move++) {
-        vi.advanceTimersByTime(55);
-        point('pointermove', field);
-      }
-      point('pointerout', field, next);
+      point('pointerover', ask);
+      vi.advanceTimersByTime(60);
+      point('pointerout', ask, next);
       vi.advanceTimersByTime(240);
     });
     expect(field.dataset.expanded).toBe('false');
     await act(async () => {
-      point('pointerover', field);
+      point('pointerover', ask);
       vi.advanceTimersByTime(220);
     });
     expect(field.dataset.expanded).toBe('true');
     expect(next.isConnected).toBe(true);
     await act(async () => {
-      point('pointerout', field, next);
+      point('pointerout', ask, next);
     });
     expect(field.dataset.expanded).toBe('false');
   } finally {
@@ -1071,6 +1169,15 @@ it('keeps the plan exit visible while a question is being answered, then accepts
     },
     role: 'planner',
     planApprovalHash: hash,
+    conversation: [
+      {
+        id: 'follow-up',
+        speaker: 'planner',
+        currentStage: true,
+        status: 'succeeded',
+        parts: [{ kind: 'text', id: 'answer', text: 'Both designs use a list.' }],
+      },
+    ],
     explainBoard: { whiteboard: null, lastSeq: null },
   });
   let acknowledgeChat = () => {};
@@ -1082,7 +1189,7 @@ it('keeps the plan exit visible while a question is being answered, then accepts
     }),
     'chat',
   );
-  await act(async () => mocks.told({ id: 'opening', part: 0, said: 0.1 }));
+  await act(async () => mocks.told({ id: 'follow-up', part: 0, said: 0.1 }));
   expect(exit()?.disabled).toBe(false);
   const input = container.querySelector('textarea')!;
   await act(async () => {
@@ -2342,9 +2449,11 @@ it('recovers the existing test result from the compact avatar without starting a
   const view = fourStageStudy(2, {
     explainBoard: { whiteboard: null, lastSeq: null },
     actions: ['edit', 'chat'],
+    application: { title: 'Project preview', description: 'Current work' },
     evaluation: { id: 'formal-1', state: 'running', stdout: '', stderr: '' },
   });
   await mount(view);
+  expect(container.querySelector('[data-testid="pbl-application-launching"]')).toBeNull();
   const run = () =>
     container.querySelector<HTMLButtonElement>(
       '[data-testid="pbl-companion"] [data-testid="pbl-run-tests"]',
@@ -2582,6 +2691,119 @@ function liveReadingView(board = true) {
   return { turn, entry, view };
 }
 
+it('waits for the current code line after a late file listing and a reading pause', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry } = liveReadingView();
+    const target = { path: 'example.ts', line: 2, pointer: 'spotlight' } as const;
+    view.files = ['PLAN.md'];
+    view.conversation = [
+      {
+        ...entry,
+        parts: [
+          {
+            kind: 'tool',
+            id: 'open',
+            name: 'wb_open',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'open' },
+          },
+          {
+            kind: 'tool',
+            id: 'point',
+            name: 'point_at_code',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'point', target },
+          },
+          { kind: 'text', id: 'explain', text: 'Follow the next line. '.repeat(10) },
+        ],
+      },
+    ];
+    await mount(view);
+    const board = () => container.querySelector('[data-testid="pbl-explain-board"]');
+    await readFor(1700);
+    expect(board()).not.toBeNull();
+    await publish({ ...view, revision: 2, files: [...view.files, target.path] });
+    expect(board()).not.toBeNull();
+    await clickPlayback('[data-stop]');
+    await act(async () => mocks.showCodeLine(true));
+    expect(board()).not.toBeNull();
+    // The learner scrolls back to the preview while reading is paused.
+    await act(async () => mocks.showCodeLine(false));
+    await clickPlayback('[data-resume-reply]');
+    expect(board()).not.toBeNull();
+    await act(async () => mocks.showCodeLine(true));
+    expect(board()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])(
+  'hands off to the measured preview at the reading position (pause: %s)',
+  async (pause) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry } = liveReadingView();
+      view.environmentId = 'environment';
+      view.application = { title: 'Preview', description: 'Running application' };
+      const idle = {
+        ...view,
+        busy: false,
+        roleRun: null,
+        activeTeachingTurn: undefined,
+        conversation: [],
+      };
+      await mount(idle);
+      const frame = await showRunningPreview(idle);
+      const posts = vi.spyOn(frame.contentWindow!, 'postMessage');
+      view.conversation = [
+        {
+          ...entry,
+          parts: [
+            {
+              kind: 'tool',
+              id: 'open',
+              name: 'wb_open',
+              action: 'board',
+              status: 'succeeded',
+              display: { op: 'open' },
+            },
+            {
+              kind: 'tool',
+              id: 'point',
+              name: 'point_at_preview',
+              action: 'board',
+              status: 'succeeded',
+              display: { op: 'point', target: { selector: '#start', pointer: 'spotlight' } },
+            },
+            { kind: 'text', id: 'explain', text: 'Look at the details. '.repeat(30) },
+          ],
+        },
+      ];
+      await showRunningPreview({ ...view, revision: 2 });
+      const board = () => container.querySelector('[data-testid="pbl-explain-board"]');
+      await readFor(1700);
+      expect(board()).not.toBeNull();
+      if (pause) await clickPlayback('[data-stop]');
+      const request = posts.mock.calls
+        .map(([data]) => data)
+        .findLast((data) => data.type === 'openmaic-preview-measure');
+      expect(request).toBeTruthy();
+      await sendPreviewRect(frame, request.requestId, { x: 20, y: 20, width: 80, height: 30 });
+      if (pause) {
+        expect(board()).not.toBeNull();
+        await clickPlayback('[data-resume-reply]');
+      }
+      expect(board()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
 it('offers a reading pause only after a queued reply has an owner', async () => {
   const { view, turn } = liveReadingView();
   view.conversation = [];
@@ -2601,11 +2823,12 @@ it('offers a reading pause only after a queued reply has an owner', async () => 
 });
 
 it.each(['avatar', 'window', 'docked', 'without board'])(
-  'holds the actual reading position through host completion and resumes in the same reply (%s)',
+  'holds only stage advance until the paused opening is displayed after host completion (%s)',
   async (mode) => {
     vi.useFakeTimers();
     try {
       const { view, entry, turn } = liveReadingView(mode !== 'without board');
+      view.conversation = [{ ...entry, stageOpening: true }];
       await mount(view);
       if (mode === 'window' || mode === 'docked')
         await clickPlayback('[data-testid="pbl-companion-avatar"]');
@@ -2614,31 +2837,46 @@ it.each(['avatar', 'window', 'docked', 'without board'])(
       const stop = playbackButton('[data-stop]')!;
       if (mode === 'avatar') expect(stop.closest('[inert]')).toBeNull();
       await clickPlayback('[data-stop]');
-      if (mode === 'avatar') await clickPlayback('[data-testid="pbl-companion-avatar"]');
-      const row = container.querySelector('[data-turn-id="planner:turn-8"]')!;
-      const prose = () => row.querySelector('.pbl-teaching-prose')?.textContent;
-      const prefix = prose();
-      expect(prefix?.length).toBeGreaterThan(0);
-      expect(prefix!.length).toBeLessThan(entry.parts[0].text.length);
       const final = entry.parts[0].text + ' Then explain your choice.';
       await publish({
         ...view,
         revision: 2,
         busy: false,
+        actions: ['chat', 'next'],
         activeTeachingTurn: undefined,
         roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
         conversation: [
-          { ...entry, status: 'succeeded', parts: [{ ...entry.parts[0], text: final }] },
+          {
+            ...entry,
+            stageOpening: true,
+            status: 'succeeded',
+            parts: [{ ...entry.parts[0], text: final }],
+          },
         ],
       });
+      if (mode === 'avatar') {
+        expect(playbackButton('[data-testid="pbl-companion-continue"]')).toBeNull();
+        await clickPlayback('[data-testid="pbl-companion-avatar"]');
+      }
+      const row = container.querySelector('[data-turn-id="planner:turn-8"]')!;
+      const prose = () => row.querySelector('.pbl-teaching-prose')?.textContent;
+      const prefix = prose();
+      expect(prefix?.length).toBeGreaterThan(0);
+      expect(prefix!.length).toBeLessThan(entry.parts[0].text.length);
       await readFor(6000);
       expect(prose()).toBe(prefix);
+      expect(exit()).toBeNull();
       expect(container.querySelector('.pbl-recovery-notice')).toBeNull();
       await clickPlayback('[data-resume-reply]');
       await readFor(8000);
       expect(prose()).toBe(final);
+      expect(exit()?.disabled).toBe(false);
       expect(container.querySelector('[data-turn-id="planner:turn-8"]')).toBe(row);
       expect(container.querySelector('[data-stop], [data-resume-reply]')).toBeNull();
+      if (mode === 'avatar') {
+        await clickPlayback('[data-testid="pbl-assistant-close"]');
+        expect(playbackButton('[data-testid="pbl-companion-continue"]')?.disabled).toBe(false);
+      }
       expect(commands).toEqual([]);
       if (mode === 'without board') expect(mocks.speak).not.toHaveBeenCalled();
     } finally {
@@ -2646,6 +2884,37 @@ it.each(['avatar', 'window', 'docked', 'without board'])(
     }
   },
 );
+
+it('offers stage advance once the opening text is visible even with a trailing tool and a failed voice', async () => {
+  mocks.renderCompanion = true;
+  mocks.narrationFailed = true;
+  const text = 'Both designs use a list.';
+  const view = fourStageStudy(1, {
+    role: 'planner',
+    explainBoard: { whiteboard: null, lastSeq: null },
+    conversation: [
+      {
+        id: 'opening',
+        speaker: 'planner',
+        stageOpening: true,
+        currentStage: true,
+        status: 'succeeded',
+        parts: [
+          { kind: 'text', id: 'explain', text },
+          { kind: 'tool', id: 'read', action: 'read', name: 'read_file', status: 'succeeded' },
+        ],
+      },
+    ],
+  });
+  await mount(view);
+  const advance = () => playbackButton('[data-testid="pbl-companion-continue"]');
+  expect(advance()?.disabled).toBe(false); // Restored history is fully displayed.
+  await act(async () => mocks.told({ id: 'opening', part: 0, said: 0.2 }));
+  expect(advance()).toBeNull();
+  await act(async () => mocks.told({ id: 'opening', part: 0, said: 1 }));
+  expect(playbackButton('[data-testid="pbl-narration-retry"]')).not.toBeNull();
+  expect(advance()?.disabled).toBe(false);
+});
 
 it('offers the final question choices only after the learner resumes and reaches the question', async () => {
   vi.useFakeTimers();

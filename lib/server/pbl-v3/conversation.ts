@@ -12,6 +12,7 @@ import {
   deduplicateHandoffs,
   joinConversationFragments,
   visibleThroughCursor,
+  withBoardCallOrder,
 } from '@/lib/pbl/v3/conversation';
 import {
   LEARNER_HANDOFF_EVENT,
@@ -100,6 +101,7 @@ function boardDisplay(
             : name === 'point_at_preview'
               ? text(input.selector) || text(input.label)
               : '';
+  const seq = Object.hasOwn(details, 'committedSeq') ? details.committedSeq : details.lastSeq;
   const ids = Array.isArray(details.elements)
     ? details.elements.flatMap((element) => {
         const id = record(element).id;
@@ -133,10 +135,7 @@ function boardDisplay(
       : {}),
     op: boardOps[name],
     label: name === 'wb_draw_text' ? Array.from(label).slice(0, 24).join('') : label,
-    seq:
-      !failed && details.ok !== false && typeof details.lastSeq === 'number'
-        ? details.lastSeq
-        : null,
+    seq: !failed && details.ok !== false && typeof seq === 'number' ? seq : null,
   };
 }
 const runEvents = new Set([
@@ -194,6 +193,7 @@ export function projectConversation(
   let attempt: number | undefined;
   let messageId: number | undefined;
   let inputId: number | undefined;
+  let openingInput: number | undefined;
   let retryCommandId: string | undefined;
   let continuation: string | undefined;
   let awaitingContinuation = false;
@@ -231,6 +231,7 @@ export function projectConversation(
         id: continuation ?? sourceReply ?? `turn-${event.id}`,
         at: event.ts,
         inputId,
+        ...(openingInput !== undefined && inputId === openingInput && { stageOpening: true }),
         ...(retryCommandId && { retryCommandId }),
         ...(continuation && { continuationStart: 0 }),
         ...(pausedByLearner && { pausedByLearner: true }),
@@ -374,6 +375,7 @@ export function projectConversation(
     }
     if (event.type === 'user_message') {
       inputId = event.id;
+      openingInput = data.pblOpening === true ? event.id : undefined;
       turnSeq = event.id;
       continuation = undefined;
       awaitingContinuation = false;
@@ -472,8 +474,17 @@ export function projectConversation(
         event.type === 'message_end' &&
         message.stopReason === 'stop' &&
         !content.some((block) => block?.type === 'toolCall');
+      let precedingBoardCalls: string[] = [];
       for (const [index, raw] of content.entries()) {
         const block = record(raw);
+        if (
+          block.type === 'toolCall' &&
+          typeof block.id === 'string' &&
+          typeof block.name === 'string' &&
+          Object.hasOwn(boardOps, block.name)
+        ) {
+          precedingBoardCalls.push(`tool-${event.attempt}-${block.id}`);
+        }
         if (block.type !== 'text' && block.type !== 'thinking') continue;
         const text = block.type === 'thinking' ? block.thinking : block.text;
         if (typeof text !== 'string' || !text) continue;
@@ -492,6 +503,10 @@ export function projectConversation(
               : { kind: 'text', id: `text-${messageId}-${index}`, messageId, text };
           blocks.set(index, part);
           getAssistant(event).parts.push(part);
+        }
+        if (part.kind === 'text' && precedingBoardCalls.length) {
+          part.afterBoardCalls = precedingBoardCalls;
+          precedingBoardCalls = [];
         }
         if (part.kind === 'thinking') {
           const timing = record(record(data.pblThinkingTimings)[index]);
@@ -533,6 +548,7 @@ export function projectConversation(
           tool = {
             kind: 'tool',
             id: `tool-${event.attempt}-${data.toolCallId}`,
+            ...(action === 'board' && { boardEventId: event.id }),
             name,
             action,
             status: 'running',
@@ -550,7 +566,13 @@ export function projectConversation(
               ? record(data.progress)
               : { kind: 'custom', data: data.partialResult };
         } else if (event.type === 'tool_execution_end') {
-          tool.result = data.result;
+          // A board read may also deliver the platform's layout guide to the model.
+          // The learner-facing tool card shows the saved board data.
+          const result = record(data.result);
+          tool.result =
+            name === 'wb_read' && !data.isError && record(result.details).ok === true
+              ? result.details
+              : data.result;
           tool.display = boardOps[name]
             ? boardDisplay(name, tool.args, data.result, !!data.isError)
             : (data.display ?? record(data.result).details);
@@ -599,7 +621,10 @@ export function projectConversation(
   const joined = entries.some((entry) => entry.continuationStart !== undefined)
     ? joinConversationFragments(entries)
     : entries;
-  const presented = joined.flatMap((entry): LearningConversationEntry[] => {
+  // Display cursors refer to the board call's place in the explanation. Its tool
+  // receipt can arrive after later prose, even when both share a single snapshot.
+  const ordered = joined.map(withBoardCallOrder);
+  const presented = ordered.flatMap((entry): LearningConversationEntry[] => {
     if (entry.inputId === undefined || !entry.id.startsWith('turn-')) return [entry];
     const cursor = supersededCursors.get(entry.inputId);
     if (!cursor) return [entry];

@@ -35,7 +35,9 @@ export function projectTourSteps({
       ? { id: 'learningPath', target: [['[data-pbl-tour="learning-path"]']] }
       : {
           id: fourStage ? 'compactProgress' : 'progress',
-          target: [[fourStage ? '[data-testid="pbl-companion-progress"]' : avatar]],
+          target: fourStage
+            ? [['[data-testid="pbl-companion-progress"]', '[data-pbl-tour="stage-name"]']]
+            : [[avatar]],
         },
     paneOpen
       ? showPaneComposer

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import type { AssistantMessage, Context, Message } from '@earendil-works/pi-ai';
 import { currentTeachingContext } from '@/lib/server/pbl-v3/teaching-context';
-import { preloadInitialPlan, withPlanToolContext } from '@/lib/server/pbl-v3/plan-tool-context';
+import {
+  preloadInitialPlan,
+  savedPlanSectionLinks,
+  withPlanToolContext,
+} from '@/lib/server/pbl-v3/plan-tool-context';
 import {
   withRequestStateTail,
   requestStateTail,
@@ -18,6 +22,51 @@ const plan = (s = text) => ({
 });
 const user: Message = { role: 'user', content: 'Please review this version.', timestamp: 1 };
 const model = { api: 'openai-completions' as const, provider: 'test', id: 'test' };
+
+it('links only populated plan sections at their current one-based lines', () => {
+  const source = [
+    '# Plan',
+    '## Measure',
+    '',
+    'Collect a sample.',
+    '```python',
+    '# Only a code comment',
+    '```',
+    '',
+    '## Measure',
+    'Compare a second sample.',
+    '',
+    '## Empty',
+  ].join('\r\n');
+  expect(savedPlanSectionLinks(source)).toEqual([
+    {
+      heading: '## Measure',
+      firstLine: 'Collect a sample.',
+      reviewLink: '#pbl-file=PLAN.md&line=2&end=7',
+    },
+    {
+      heading: '## Measure',
+      firstLine: 'Compare a second sample.',
+      reviewLink: '#pbl-file=PLAN.md&line=9&end=10',
+    },
+  ]);
+  expect(savedPlanSectionLinks('New preamble.\n\n' + source)[1]?.reviewLink).toBe(
+    '#pbl-file=PLAN.md&line=11&end=12',
+  );
+  expect(savedPlanSectionLinks('A plan in plain prose.')).toEqual([]);
+});
+
+it('bounds the section references in cumulative plans and retains the new chapter', () => {
+  const source = Array.from(
+    { length: 40 },
+    (_, i) => `## Stage ${i} ${'x'.repeat(160)}\nBody`,
+  ).join('\n');
+  const links = savedPlanSectionLinks(source);
+  expect(links).toHaveLength(16);
+  expect(links.at(-1)?.heading).toHaveLength(96);
+  expect(links.at(-1)?.reviewLink).toBe('#pbl-file=PLAN.md&line=79&end=80');
+});
+
 function read(s = text, extra: Record<string, unknown> = {}): Message {
   return {
     role: 'toolResult',

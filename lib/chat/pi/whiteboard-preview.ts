@@ -1,4 +1,5 @@
 import type { ImageContent } from '@earendil-works/pi-ai';
+import type { AgentStepKey, ToolActor } from '@/lib/agent/runtime/tool-observer';
 import { createLogger } from '@/lib/logger';
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { prepareScenePreview } from '@/lib/server/agent-runtime/scene-preview-content';
@@ -12,24 +13,85 @@ const log = createLogger('WhiteboardPreview');
 
 type PreviewResult = { image: ImageContent; bytes: number; notes: string[] };
 
+/** The agent model step whose context a preview is prepared for. */
+export type WhiteboardPreviewContext = ToolActor & {
+  /** Present when the agent run assigns step keys (see `buildAgent`'s `toolObserver`). */
+  readonly stepKey?: AgentStepKey;
+  /**
+   * True when the whiteboard is read again after context compaction in the same
+   * step. That preview replaces the step's earlier one, which was used only to
+   * budget the compaction, in the context the model receives.
+   */
+  readonly afterCompaction: boolean;
+};
+
+export type WhiteboardPreviewMissReason =
+  /** The whiteboard could not be read, so the model step has no board image. */
+  | 'read_failed'
+  | 'timeout'
+  | 'aborted'
+  | 'http_error'
+  | 'render_failed'
+  /** An earlier preview in this request failed, so later previews are skipped. */
+  | 'disabled_after_failure';
+
+type WhiteboardPreviewStatus =
+  | { status: 'ok' }
+  /** The board has no elements, so there is nothing to preview. */
+  | { status: 'skipped_empty' }
+  /** The model step continues without an image. */
+  | { status: 'miss'; reason: WhiteboardPreviewMissReason };
+
+export type WhiteboardPreviewOutcome = WhiteboardPreviewContext & {
+  /** Whiteboard version of the snapshot the preview was requested for. */
+  boardLastSeq: number | null;
+  durationMs: number;
+} & WhiteboardPreviewStatus;
+
+/**
+ * Observes each preview request after it settles. A request cancelled by its
+ * caller reports nothing, matching an interrupted tool attempt.
+ */
+export type WhiteboardPreviewObserver = (outcome: WhiteboardPreviewOutcome) => void | Promise<void>;
+
 export type WhiteboardPreview = (
-  state: FoldedWhiteboardRuntimeState,
+  /** The board snapshot, or `undefined` when reading the board failed. */
+  state: FoldedWhiteboardRuntimeState | undefined,
+  context: WhiteboardPreviewContext,
   signal?: AbortSignal,
 ) => Promise<PreviewResult | undefined>;
+
+type RenderOutcome =
+  | { ok: true; preview: PreviewResult }
+  | {
+      ok: false;
+      reason: Exclude<WhiteboardPreviewMissReason, 'read_failed' | 'disabled_after_failure'>;
+    };
+
+function notify(onOutcome: WhiteboardPreviewObserver, outcome: WhiteboardPreviewOutcome) {
+  // Observation must never change what the model receives or fail the step.
+  const warn = () => log.warn('Whiteboard preview observer failed');
+  try {
+    void Promise.resolve(onOutcome(Object.freeze(outcome))).catch(warn);
+  } catch {
+    warn();
+  }
+}
 
 /** One chat request owns this cache and failure state, shared by Director and Children. */
 export function createWhiteboardPreview(
   ownerId: string,
   stageId: string,
+  opts: { onOutcome?: WhiteboardPreviewObserver } = {},
 ): WhiteboardPreview | undefined {
   const service = resolveRenderServiceUrl();
   if ('error' in service) return undefined;
   let failed = false;
-  let cached: { key: string; result: Promise<PreviewResult | undefined> } | undefined;
+  let cached: { key: string; result: Promise<RenderOutcome> } | undefined;
   const render = async (
     state: FoldedWhiteboardRuntimeState,
     signal?: AbortSignal,
-  ): Promise<PreviewResult | undefined> => {
+  ): Promise<RenderOutcome> => {
     const started = performance.now();
     const deadline = new AbortController();
     const timer = setTimeout(
@@ -97,9 +159,12 @@ export function createWhiteboardPreview(
         throw new Error('Preview did not return a PNG');
       }
       return {
-        image: { type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' },
-        bytes: bytes.length,
-        notes: prepared.notes,
+        ok: true,
+        preview: {
+          image: { type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' },
+          bytes: bytes.length,
+          notes: prepared.notes,
+        },
       };
     } catch (error) {
       cached = undefined;
@@ -124,23 +189,51 @@ export function createWhiteboardPreview(
         });
       }
       signal?.throwIfAborted();
-      return undefined;
+      return { ok: false, reason: category };
     } finally {
       clearTimeout(timer);
     }
   };
-  return async (state, signal) => {
+  return async (state, context, signal) => {
     signal?.throwIfAborted();
-    if (failed) return undefined;
+    const started = performance.now();
+    const report = (outcome: WhiteboardPreviewStatus) => {
+      if (!opts.onOutcome) return;
+      notify(opts.onOutcome, {
+        ...context,
+        boardLastSeq: state?.lastSeq ?? null,
+        durationMs: performance.now() - started,
+        ...outcome,
+      });
+    };
+    // Reported so a failed read after compaction replaces the step's budget preview.
+    if (!state) {
+      report({ status: 'miss', reason: 'read_failed' });
+      return undefined;
+    }
     if (state.lastSeq === null || !state.whiteboard?.elements.length) {
       cached = undefined;
+      report({ status: 'skipped_empty' });
+      return undefined;
+    }
+    if (failed) {
+      report({ status: 'miss', reason: 'disabled_after_failure' });
       return undefined;
     }
     const key = JSON.stringify([stageId, state.sessionId, state.whiteboard.id, state.lastSeq]);
     if (cached?.key !== key) cached = { key, result: render(state, signal) };
     const result = await cached.result;
     signal?.throwIfAborted();
+    if (!result.ok) {
+      report({ status: 'miss', reason: result.reason });
+      return undefined;
+    }
     // A concurrent failure also disables observations for the rest of this request.
-    return failed ? undefined : result;
+    if (failed) {
+      report({ status: 'miss', reason: 'disabled_after_failure' });
+      return undefined;
+    }
+    report({ status: 'ok' });
+    return result.preview;
   };
 }

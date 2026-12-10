@@ -809,6 +809,7 @@ export class SandboxService {
     id: string,
     commandId: string,
     signal?: AbortSignal,
+    { settleUnclaimed = false }: { settleUnclaimed?: boolean } = {},
   ): Promise<SandboxCommandResult> {
     signal?.throwIfAborted();
     assertSandboxId(commandId);
@@ -819,10 +820,16 @@ export class SandboxService {
       throw sandboxConflict(
         'The command result was not collected before the sandbox became unavailable.',
       );
-    const result = await checkpointIO(
-      () => this.provider.readCommand(row.resource_id!, row.id, commandId, signal),
-      signal,
-    );
+    const observe = () =>
+      checkpointIO(
+        () => this.provider.readCommand(row.resource_id!, row.id, commandId, signal),
+        signal,
+      );
+    let result = await observe();
+    if (settleUnclaimed && result.state === 'unknown' && this.provider.settleUnclaimedCommand) {
+      await this.provider.settleUnclaimedCommand(row.resource_id, row.id, commandId);
+      result = await observe();
+    }
     signal?.throwIfAborted();
     await this.store.saveCommand(row, result);
     return (await this.store.command(row, commandId)) ?? result;
@@ -1359,7 +1366,14 @@ export class SandboxService {
     const authorization = renewal
       ? { ticket: new URL(renewal.url).hash.slice(1), expiresAt }
       : undefined;
-    const common = { expiresAt, authorization, appOrigin: previewConfig().appOrigin };
+    const common = {
+      expiresAt,
+      authorization,
+      appOrigin: previewConfig().appOrigin,
+      ...(document && !bootstrap && !resolved.frontend && isLearningWorkspace(row.workspace_id)
+        ? { renewableDocument: true }
+        : {}),
+    };
     if (document && resolved.frontend)
       return { transport: 'document', html: resolved.frontend, ...common };
     if (previewConfig().transport === 'sdk')

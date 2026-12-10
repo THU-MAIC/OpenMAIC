@@ -1,6 +1,7 @@
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { getDomain } from 'tldts';
+import { PREVIEW_GRANT_TTL_MS } from '@/scripts/sandbox-preview-policy.mjs';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 
 export interface PreviewGrant {
@@ -72,7 +73,7 @@ export function issuePreviewGrant(input: Omit<PreviewGrant, 'id' | 'expiresAt'>)
     .update('sandbox-preview-origin-v1:' + JSON.stringify(input))
     .digest('hex');
   const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
-  const grant = { ...input, id, expiresAt: Date.now() + 5 * 60_000 };
+  const grant = { ...input, id, expiresAt: Date.now() + PREVIEW_GRANT_TTL_MS };
   const payload = Buffer.from(JSON.stringify(grant)).toString('base64url');
   const ticket = payload + '.' + signature(payload);
   const origin = previewConfig().pattern.replace('{id}', grant.id);
@@ -106,7 +107,7 @@ export function verifyPreviewGrant(ticket: string, host: string): PreviewGrant {
     typeof g.ownerId !== 'string' ||
     !Number.isSafeInteger(g.expiresAt) ||
     g.expiresAt <= Date.now() ||
-    g.expiresAt > Date.now() + 5 * 60_000 ||
+    g.expiresAt > Date.now() + PREVIEW_GRANT_TTL_MS ||
     !Number.isInteger(g.port) ||
     g.port < 1024 ||
     g.port > 65535 ||

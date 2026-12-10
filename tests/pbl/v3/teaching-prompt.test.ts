@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 import { HOST_STATE_TAIL_RULES } from '@/lib/ai/request-state-tail';
+import { teachingReplyLength } from '@/lib/server/pbl-v3/reply-length';
 import { baseSkill, type BaseSkill } from '@/lib/server/pbl-v3/base-skills';
 import { installedProject, type InstalledProject } from '@/lib/server/pbl-v3/catalog';
 import { communicationRules } from '@/lib/server/pbl-v3/communication';
@@ -126,6 +127,26 @@ const STEPS: Step[] = [
 const step = (name: string) => STEPS.find((item) => item.name === name)!;
 const STEP_SKILLS = [...new Set(STEPS.map((item) => item.skill))];
 
+it('budgets each four-stage opening for its work and ordinary questions for the question itself', () => {
+  const project = greetingWithDecisionForms();
+  const opening = (index: number) => ({
+    ...turn(project, { ...step('teaching'), index }),
+    automaticEntry: true,
+  });
+  const targets = [0, 1, 2, 3].map((index) => teachingReplyLength(opening(index)).target);
+  const question = { ...opening(0), automaticEntry: false };
+  expect(targets[0]).toBeGreaterThan(targets[3]!);
+  expect(targets.every((n) => n > teachingReplyLength(question).target)).toBe(true);
+  const more = structuredClone(opening(0));
+  more.milestone.decisions.push('another-required-decision');
+  expect(teachingReplyLength(more).ceiling).toBeGreaterThan(
+    teachingReplyLength(opening(0)).ceiling,
+  );
+  expect(teachingReplyLength({ ...question, resumingOpening: true })).toEqual(
+    teachingReplyLength(opening(0)),
+  );
+});
+
 type Turn = TeachingPromptInput & { workspace: TeachingWorkspaceFacts };
 
 function testRun(milestoneId: string, status: 'passed' | 'failed'): EvaluationResult {
@@ -221,7 +242,7 @@ const PLATFORM = [
   productHelpRules.trim(),
   HOST_STATE_TAIL_RULES,
 ];
-const BOARD = [baseSkill('pbl-explanation'), pblWhiteboardLayout];
+const BOARD = [pblWhiteboardLayout];
 
 /** Split a system prompt where the course's role prompt and the step Skill begin. */
 function layers(input: TeachingPromptInput, skill: BaseSkill) {
@@ -303,7 +324,7 @@ describe.each(projects)('system prompt layers for %s', (_name, project) => {
   });
 
   it.each(STEPS)(
-    'adds the explanation Skill and layout to the platform layer when the whiteboard is on, in the $name step',
+    'adds board guidance to the platform layer when the whiteboard is on, in the $name step',
     (item) => {
       const input = turn(project, item);
       const off = prompt(input);
