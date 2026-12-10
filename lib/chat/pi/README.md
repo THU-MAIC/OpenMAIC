@@ -31,7 +31,7 @@ only when the other conditions hold. Otherwise requests retain text-only state.
 Director and Child tails contain at most one whole-board PNG alongside the text
 state. A nonempty existing board is visible on the first model round. Empty
 boards (`lastSeq` is null or there are no elements) send no image. Mutation tool
-results remain text-only, including `nextMutation.expectedLastSeq`; images are
+results remain text-only; images are
 not saved in tool history. User image transport is opt-in for this classroom
 path and leaves authoring callers unchanged.
 

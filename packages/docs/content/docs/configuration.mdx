@@ -202,6 +202,25 @@ The fallback belongs to the assignment and is inherited with it: `course.content
 
 Write `null` on its slot. `video: null` turns video generation off by default, and users may still turn it on in the model settings; add `lock: [video]` to keep it off for everyone. `course.content.pbl: null` turns off project-based learning scene generation while the rest of `course.content` keeps working. A call on a slot that is off fails immediately, and the media routes answer `403` instead of choosing another vendor.
 
+### Turning a provider off
+
+`openmaic.yml` turns capabilities off, not vendors. To make one built-in provider unavailable on the whole deployment while the capability keeps working with other providers, set its variable to `false` (in `.env.local` with Docker Compose):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+The provider then stays off whoever assigns it: Model Settings no longer offers it, and a slot assigned to it in `openmaic.yml` or a workspace fails like a slot that is off (the media routes answer `403`). An unset or empty variable turns nothing off by itself; an `enabled: false` entry still left in a retired `server-providers.yml` keeps applying. When migrating from that file, move every entry in it to its variable first, then delete the file. Variables are read at startup. Chat and document providers have no such switch.
+
+| Capability | Variable (`server-providers.yml` id) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| Image | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Video | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Web search | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (the same ids in lower case), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### Defaults, locks and the model settings
 
 What `openmaic.yml` writes under `slots` is the server's **default**: users may change it in the model settings, where the card says **Server default**, and **Reset to server default** removes their change. What it names under `lock` is **fixed by the administrator** for everyone, together with its whole subtree:
@@ -318,7 +337,7 @@ Providers from `openmaic.yml` can be anything the schema accepts. Providers a wo
 - A custom `baseUrl` is allowed only for presets that offer chat, and a provider with one serves chat slots only. The URL must not contain credentials, a query string or a fragment, and must resolve to a public address unless the server sets `ALLOW_LOCAL_NETWORKS=true`. Requests to it do not follow redirects.
 - Local model servers (Ollama, Lemonade) must name their own endpoint rather than use the preset's `localhost` default.
 - Self-hosted media, search and document services (VoxCPM2, FunASR, Lemonade speech and images, ComfyUI, SearXNG, self-hosted MinerU) run on the server's own network and are deployment-only.
-- Providers the operator switched off with a legacy `<CAP>_<VENDOR>_ENABLED=false` variable are not offered.
+- Providers the operator switched off with `<CAP>_<VENDOR>_ENABLED=false` ([Turning a provider off](#turning-a-provider-off)) are not offered.
 - A workspace cannot declare a provider id that `openmaic.yml` already declares.
 
 A deployment that wants users to reach internal services declares those providers in `openmaic.yml`.
@@ -341,9 +360,10 @@ Starting in 1.6.0, startup logs the names of detected legacy provider settings a
 | `MODEL_FALLBACK` | Set `slots.llm.fallback` when declaring the primary model in `slots.llm.model`. |
 | The first configured TTS, ASR, image, video and document provider, and web search in the old priority order | Assign each provider explicitly under `slots`. Use `slots.image` for the provider previously chosen by `DEFAULT_IMAGE_PROVIDER`. |
 | `MODEL_ROUTES` | Rewrite the per-stage selections as slots (see below) |
-| `<CAP>_<VENDOR>_ENABLED=false` | Still honoured: the provider stays off whatever assigns it |
+| `<CAP>_<VENDOR>_ENABLED=false` | Unchanged: the supported switch, see [Turning a provider off](#turning-a-provider-off) |
+| `server-providers.yml` `<section>.<id>.enabled: false` | Retired in 1.7.0. Set the variable for each provider from [Turning a provider off](#turning-a-provider-off), e.g. `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Move every entry in the file first, then delete the file. An entry left in place still applies and is logged at error level at startup. With the file still in place, a provider it turns off comes back only with an explicit `…_ENABLED=true` |
 
-Provider variables and `server-providers.yml` no longer assign models or supply credentials automatically. Keep environment variables referenced as `${VAR}` in the new file. Existing operator force-off settings still apply.
+Provider variables and `server-providers.yml` no longer assign models or supply credentials automatically. Keep environment variables referenced as `${VAR}` in the new file. `<CAP>_<VENDOR>_ENABLED=false` still applies; `enabled: false` in `server-providers.yml` is retired (see the table).
 
 **Environment variables.** Before:
 
@@ -854,7 +874,7 @@ Brave and SearXNG do not require an API key. Web search has no per-generation sw
 
 ### server-providers.yml
 
-Starting in 1.6.0, the server reads this file only for operator force-off entries (`enabled: false` in supported capability sections). Move providers and slot assignments to `openmaic.yml`. The example below shows the old file for migration reference.
+Retired. Providers moved to `openmaic.yml` in 1.6.0, and in 1.7.0 its `enabled: false` entries are retired too: replace every one with the variable in [Turning a provider off](#turning-a-provider-off), then delete the file. Until then they still apply, and startup logs each at error level. The example below shows the old file for migration reference.
 
 ```yaml title="server-providers.yml"
 providers:

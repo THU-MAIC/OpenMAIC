@@ -216,7 +216,7 @@ describe('PR2 Native Child route production wiring', () => {
     vi.resetModules();
   });
 
-  it('does not advance the sequence of sibling writes in one Child reply', async () => {
+  it('commits every sibling write in the first Child reply from the request tail, without wb_read or a model-supplied version', async () => {
     process.env.DATABASE_URL = 'postgres://shared-provider-test';
     const directorResponses = [
       [
@@ -225,14 +225,14 @@ describe('PR2 Native Child route production wiring', () => {
       ],
       [finish('stop')],
     ];
+    // The first reply writes straight away; its only view of the board is the request tail.
     const childResponses = [
-      [toolCall('read', 'wb_read', {}), finish('tool-calls')],
       [
-        toolCall('a', 'wb_draw_text', { expectedLastSeq: null, content: 'A', x: 0, y: 0 }),
-        toolCall('b', 'wb_draw_text', { expectedLastSeq: null, content: 'B', x: 0, y: 50 }),
+        toolCall('a', 'wb_draw_text', { content: 'A', x: 0, y: 0 }),
+        toolCall('b', 'wb_draw_text', { content: 'B', x: 0, y: 50 }),
         finish('tool-calls'),
       ],
-      [{ type: 'text-delta', text: 'One label was added.' }, finish('stop')],
+      [{ type: 'text-delta', text: 'Two labels were added.' }, finish('stop')],
     ];
     const childPayloads: unknown[] = [];
     mocks.streamLLM.mockImplementation((options, source) => {
@@ -265,14 +265,13 @@ describe('PR2 Native Child route production wiring', () => {
       }),
     );
     const events = await readSseEvents(response);
-    expect(events.find((e) => e.type === 'done')).toMatchObject({ data: { totalActions: 1 } });
+    expect(events.find((e) => e.type === 'done')).toMatchObject({ data: { totalActions: 2 } });
     const feedback = JSON.stringify(childPayloads.at(-1));
-    expect(feedback).toContain('Whiteboard state changed.');
-    expect(feedback).toContain('Call wb_read');
+    expect(feedback).not.toContain('STALE_STATE');
     const provider = await mocks.getServerPersistenceProvider.mock.results[0]?.value;
     const sessions = await provider.runtimeStore.listSessions('stage-1', LEARNER_KEY);
     const records = await provider.runtimeStore.listRecords(sessions[0].id);
-    expect(records).toHaveLength(1);
+    expect(records).toHaveLength(2);
   }, 15000);
 
   it.each([
@@ -291,12 +290,16 @@ describe('PR2 Native Child route production wiring', () => {
       if (configured) process.env.RENDER_SERVICE_URL = 'http://render.test';
       const { createWhiteboardRuntimeService } = await import('@/lib/whiteboard/runtime/store');
       const { buildNativeWhiteboardTools } = await import('@/lib/chat/pi/tools/native-whiteboard');
+      const { createNativeWhiteboardObservation } =
+        await import('@/lib/chat/pi/whiteboard-observation');
       const provider = await mocks.getServerPersistenceProvider();
       const service = createWhiteboardRuntimeService({
         store: provider.runtimeStore,
         resolveLearnerKey: () => LEARNER_KEY,
         withMaintenanceLock: (work) => work(),
       });
+      const observation = createNativeWhiteboardObservation();
+      observation.startRequest(null);
       const tools = buildNativeWhiteboardTools({
         agent: { allowedActions: ['wb_draw_text'] } as never,
         messageId: 'seed',
@@ -305,10 +308,11 @@ describe('PR2 Native Child route production wiring', () => {
         stageId: 'stage-1',
         learnerKey: LEARNER_KEY,
         requestStartManualVisibilityRevision: 0,
+        observation,
       });
       await tools
         .find((t) => t.name === 'wb_draw_text')!
-        .execute('seed', { expectedLastSeq: null, content: 'Existing label', x: 20, y: 20 });
+        .execute('seed', { content: 'Existing label', x: 20, y: 20 });
       const png =
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=';
       const snapshots: Array<{ elements: Array<{ content: string }> }> = [];
@@ -344,11 +348,11 @@ describe('PR2 Native Child route production wiring', () => {
       const child = [
         {
           name: 'wb_draw_text',
-          arguments: { expectedLastSeq: 0, content: 'First > label', x: 80, y: 100 },
+          arguments: { content: 'First > label', x: 80, y: 100 },
         },
         {
           name: 'wb_draw_text',
-          arguments: { expectedLastSeq: 1, content: 'Second label', x: 80, y: 180 },
+          arguments: { content: 'Second label', x: 80, y: 180 },
         },
       ];
       const model = createOpenAI({
@@ -568,7 +572,6 @@ describe('PR2 Native Child route production wiring', () => {
       [toolCall('wb-read-1', 'wb_read', {}), finish('tool-calls')],
       [
         toolCall('wb-draw-1', 'wb_draw_text', {
-          expectedLastSeq: null,
           content: 'Runtime authority',
           x: 80,
           y: 100,
@@ -648,17 +651,11 @@ describe('PR2 Native Child route production wiring', () => {
     const providerDrawTool = providerTools?.wb_draw_text;
     const providerEditTool = providerTools?.wb_edit_code;
     expect(providerEditTool?.inputSchema?.jsonSchema?.anyOf).toHaveLength(4);
-    expect(providerDrawTool?.inputSchema?.jsonSchema?.required).toContain('expectedLastSeq');
-    expect(
-      providerDrawTool?.inputSchema?.jsonSchema?.properties?.expectedLastSeq?.description,
-    ).toContain('Copy nextMutation.expectedLastSeq exactly');
-    expect(providerDrawTool?.inputSchema?.jsonSchema?.properties?.expectedLastSeq).toMatchObject({
-      type: ['integer', 'null'],
-      minimum: 0,
-    });
-    expect(JSON.stringify(childPayloads[1]?.options.messages)).toContain(
-      'nextMutation\\\":{\\\"expectedLastSeq\\\":null',
+    expect(providerDrawTool?.inputSchema?.jsonSchema?.required).not.toContain('expectedLastSeq');
+    expect(providerDrawTool?.inputSchema?.jsonSchema?.properties).not.toHaveProperty(
+      'expectedLastSeq',
     );
+    expect(JSON.stringify(childPayloads[1]?.options.messages)).not.toContain('nextMutation');
     expect(JSON.stringify(childPayloads[2]?.options.messages)).toContain('committedSeq');
 
     expect(events).toContainEqual({
@@ -714,7 +711,6 @@ describe('PR2 Native Child route production wiring', () => {
     const childResponses = [
       [
         toolCall('wb-draw-1', 'wb_draw_text', {
-          expectedLastSeq: null,
           content: 'Should not persist',
           x: 80,
           y: 100,
@@ -785,7 +781,6 @@ describe('PR2 Native Child route production wiring', () => {
       if (childTransport === 2) {
         return resultFrom([
           toolCall('wb-draw-1', 'wb_draw_text', {
-            expectedLastSeq: null,
             content: 'Temporary Runtime label',
             x: 80,
             y: 100,
@@ -800,7 +795,6 @@ describe('PR2 Native Child route production wiring', () => {
         expect(elementId).toBeDefined();
         return resultFrom([
           toolCall('wb-delete-1', 'wb_delete', {
-            expectedLastSeq: 0,
             elementId,
           }),
           finish('tool-calls'),
@@ -888,7 +882,6 @@ describe('PR2 Native Child route production wiring', () => {
       [toolCall('wb-read-1', 'wb_read', {}), finish('tool-calls')],
       [
         toolCall('wb-draw-1', 'wb_draw_text', {
-          expectedLastSeq: null,
           content: 'Step one',
           x: 80,
           y: 100,
@@ -898,7 +891,8 @@ describe('PR2 Native Child route production wiring', () => {
       [toolCall('wb-read-2', 'wb_read', {}), finish('tool-calls')],
       [
         toolCall('wb-draw-invalid', 'wb_draw_text', {
-          content: 'Missing the required sequence',
+          content: 'Supplies a model-owned element ID',
+          elementId: 'model-owned',
           x: 80,
           y: 160,
         }),
@@ -907,7 +901,6 @@ describe('PR2 Native Child route production wiring', () => {
       [toolCall('wb-read-3', 'wb_read', {}), finish('tool-calls')],
       [
         toolCall('wb-draw-2', 'wb_draw_text', {
-          expectedLastSeq: 0,
           content: 'Step two',
           x: 80,
           y: 160,
@@ -917,7 +910,6 @@ describe('PR2 Native Child route production wiring', () => {
       [toolCall('wb-read-4', 'wb_read', {}), finish('tool-calls')],
       [
         toolCall('wb-draw-3', 'wb_draw_text', {
-          expectedLastSeq: 1,
           content: 'Step three',
           x: 80,
           y: 220,
@@ -927,7 +919,6 @@ describe('PR2 Native Child route production wiring', () => {
       [toolCall('wb-read-5', 'wb_read', {}), finish('tool-calls')],
       [
         toolCall('wb-draw-4', 'wb_draw_text', {
-          expectedLastSeq: 2,
           content: 'Step four',
           x: 80,
           y: 280,

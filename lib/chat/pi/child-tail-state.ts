@@ -6,6 +6,7 @@ import type { PPTElement } from '@openmaic/dsl';
 import { createLogger } from '@/lib/logger';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
 import { summarizeDirectorElement } from './director-tail-state';
+import type { NativeWhiteboardObservation } from './whiteboard-observation';
 
 const log = createLogger('ChildTailState');
 export const CHILD_STATE_PREFIX =
@@ -77,6 +78,8 @@ export function createChildTailStateTransform(opts: {
   /** Identifies this Child run in preview observations. */
   agentId: string;
   messageId: string;
+  /** Told the sequence of the board state appended to each model request. */
+  observation?: NativeWhiteboardObservation;
 }) {
   let requestIndex = 0;
   return async (
@@ -114,6 +117,8 @@ export function createChildTailStateTransform(opts: {
         board = { status: 'read_failed', stageId: opts.stageId, code: 'WHITEBOARD_READ_FAILED' };
       }
     }
+    // The state appended to this request is what the model plans its next tool calls against.
+    opts.observation?.startRequest(snapshot ? snapshot.lastSeq : undefined);
     const readDurationMs = performance.now() - started;
     // A failed read (no snapshot) is reported too: the model step gets no image.
     const preview =

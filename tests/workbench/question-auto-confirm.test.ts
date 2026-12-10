@@ -511,6 +511,34 @@ describe('the answer form', () => {
     expect(answers).toEqual(['Go ahead']);
   });
 
+  it('a countdown that starts on a hidden surface starts paused (#2283)', async () => {
+    container.setAttribute('aria-hidden', 'true');
+    await mount();
+    expect(form()?.getAttribute('data-auto-confirm')).toBe('paused');
+    await advance(DURATION * 3);
+    expect(answers).toEqual([]);
+    container.removeAttribute('aria-hidden');
+    // The surface poll is on the countdown's own cadence; then the rest runs.
+    await advance(250);
+    expect(form()?.getAttribute('data-auto-confirm')).toBe('running');
+    await advance(DURATION);
+    expect(answers).toEqual(['Go ahead']);
+  });
+
+  it('pauses when the workspace hides the surface mid-countdown, and resumes with the time left (#2283)', async () => {
+    await mount();
+    await advance(2000);
+    // Another tab in the strip, the pane folded, another page: the pane says so.
+    container.setAttribute('aria-hidden', 'true');
+    await advance(300);
+    expect(form()?.getAttribute('data-auto-confirm')).toBe('paused');
+    await advance(DURATION * 3);
+    expect(answers).toEqual([]);
+    container.removeAttribute('aria-hidden');
+    await advance(250 + DURATION - 2000);
+    expect(answers).toEqual(['Go ahead']);
+  });
+
   it('switching off cancels the countdown at once and persists the preference', async () => {
     await mount();
     await advance(3000);
