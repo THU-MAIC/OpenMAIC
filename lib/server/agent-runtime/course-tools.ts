@@ -278,7 +278,7 @@ export const DSL_TOOLS_PROMPT = [
   'A course is one deck. Before writing its first slide, settle one design style for the whole course: background treatment, palette with a role for each colour, type scale, title placement, and the recurring layout grammar (panel and card treatment, column patterns, spacing). Each slide is generated on its own and sees only its own call, so restate that same style in every slide design and vary only the layout the page content calls for. When editing a course that already has pages, keep its established style, read from its existing pages, unless the user asks to change it.',
   'Use duplicate_scene to copy a layout and edit_deck for retitle/insert/delete/reorder. Page-list writers keep the saved outline numbering aligned with the real pages.',
   'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material + generate_scene for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',
-  'Use use_material_media before placing session image, video, or audio bytes into a page. Use render_scene_preview selectively to inspect a persisted page when the render capability is available.',
+  'Use use_material_media before placing session image, video, or audio bytes into a page.',
 ].join(' ');
 
 /** Base runner identity/environment lines, shared by every runner prompt. */
@@ -336,6 +336,8 @@ export interface CoursePromptBlocks {
   video?: string;
   /** TTS narration guidance; present only when tts capability is available. */
   tts?: string;
+  /** Page preview guidance; present only when render_scene_preview is registered. */
+  scenePreview?: string;
 }
 
 /**
@@ -353,6 +355,7 @@ export function courseSystemPrompt(blocks: CoursePromptBlocks): string {
   if (blocks.image) parts.push('', blocks.image);
   if (blocks.video) parts.push('', blocks.video);
   if (blocks.tts) parts.push('', blocks.tts);
+  if (blocks.scenePreview) parts.push('', blocks.scenePreview);
   if (blocks.fetch) parts.push('', blocks.fetch);
   if (blocks.untrustedContent) parts.push('', blocks.untrustedContent);
   if (blocks.materials) parts.push('', blocks.materials);

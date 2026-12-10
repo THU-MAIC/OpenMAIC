@@ -91,7 +91,7 @@ import {
   type LoadedSkill,
 } from './skills';
 import { registerSessionUrls } from './session-urls';
-import { buildScenePreviewTools } from './scene-preview';
+import { buildScenePreviewTools, renderScenePreviewPromptBlock } from './scene-preview';
 import { createInteractiveRuntimeClient } from './interactive-runtime';
 import {
   AgentSessionEntryStorage,
@@ -1974,13 +1974,19 @@ async function executeSession(
           // owner probe (reference semantics) — it is not wrapped by the generic
           // stage authorization of the course toolset, and it refuses a foreign
           // stage with its own message shape. It contributes nothing when the
-          // render service is not configured, and the capability map drops it
-          // when the service fails its health probe.
+          // render service is not configured or when the driver model cannot
+          // inspect tool images (stream-fn drops tool images unless
+          // capabilities.vision === true), and the capability map drops it when
+          // the service fails its health probe.
+          const supportsVision = driver.connection.modelInfo?.capabilities?.vision === true;
           const scenePreviewTools = buildScenePreviewTools({
             store: ownerScopedStore,
             stageAccess,
             ownerId: meta.ownerId,
+            supportsVision,
           });
+          const hasScenePreview =
+            scenePreviewTools.length > 0 && capabilities.isAvailable('render_service');
           // Session-scoped material tools are wired from durable session identity
           // on every start and resume (the tools are always registered alongside
           // the capability-gated web_search). The resolved set is passed into the
@@ -2099,6 +2105,7 @@ async function executeSession(
             basePromptBlocks: () => ({
               availableSkills: availableSkillsPromptBlock(currentSkills()),
               curriculum: CURRICULUM_TOOLS_PROMPT,
+              ...(hasScenePreview ? { scenePreview: renderScenePreviewPromptBlock() } : {}),
               // Always: a conversation with nothing attached can still use the
               // knowledge base.
               materials: materialsPromptBlock(materials),

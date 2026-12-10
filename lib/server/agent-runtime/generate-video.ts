@@ -54,7 +54,12 @@ import type { CourseStore, CourseToolDeps } from './course-tools';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { errorResult, MEDIA_TOOL_ERROR_REASONS } from './media-tool-result';
 import { runStageMutation } from './mutation-fence';
-import { registerPendingMedia, setPendingMediaStage, settlePendingMedia } from './pending-media';
+import {
+  getPendingMediaTask,
+  registerPendingMedia,
+  setPendingMediaStage,
+  settlePendingMedia,
+} from './pending-media';
 import { getAgentSessionStore } from './store';
 
 const log = createLogger('AgentGenerateVideo');
@@ -583,15 +588,17 @@ async function emitMediaReadyFrame(
  * rather than the candidate-list snapshot. The residual read→write window
  * matches the stage edit API's own read-modify-write discipline.
  */
-export async function patchStageVideoPlaceholder(
-  store: CourseStore,
+function rewriteVideoElementPlaceholder<
+  T extends { type: string; src?: string; mediaRef?: string; poster?: string },
+>(
   stageId: string,
+  element: T,
   ref: string,
   media: PersistedMedia,
-  signal?: AbortSignal,
-): Promise<number> {
-  const doc = await store.loadDocument(stageId);
-  if (!doc) return 0;
+): { element: T; changed: boolean } {
+  if (element.type !== 'video') return { element, changed: false };
+  if (element.mediaRef !== ref && element.src !== ref) return { element, changed: false };
+
   // A `src` this patch may overwrite: the placeholder itself, nothing at all,
   // or a previously generated src of THIS stage (regeneration through the
   // legacy local-disk shape, in both the relative form that flow wrote and the
@@ -623,6 +630,92 @@ export async function patchStageVideoPlaceholder(
     if (value === undefined || value === '' || value === ref) return true;
     return typeof value === 'string' && isGeneratedMediaPlaceholder(value);
   };
+
+  // RULE 1 — every replaceable slot takes the new id (see the two
+  // policies above for what that means per slot). The `mediaRef` rewrite
+  // is safe even when the user has swapped in their own concrete `src`: a
+  // concrete src still wins in `resolveVideoMediaForElement`, so their
+  // pick renders and `mediaRef` merely stops being a dangling placeholder.
+  let nextMediaRef = element.mediaRef === ref ? media.src : element.mediaRef;
+  const nextSrc = isReplaceableSrc(element.src) ? media.src : element.src;
+  const nextPoster =
+    media.poster && isReplaceablePoster(element.poster) ? media.poster : element.poster;
+
+  // RULE 2 — nothing may shadow the id we just wrote into `src`. Once
+  // `src` holds this job's allocated id, `mediaRef` holds that same id or
+  // nothing at all: whatever else sits there wins in `sourceRef` and would
+  // render the previous video, another job's skeleton, or an imported URL
+  // forever. It applies whether or not that value is a generated
+  // reference — a concrete URL reaches `mediaRef` through the importer and
+  // through `patch_stage`, and hid the finished job just as effectively.
+  // The element was bound to THIS job on purpose, so its result is what
+  // has to resolve. This is the classic chain's
+  // `normalizeGeneratedVideoRefs`
+  // (`packages/@openmaic/generation/src/scene-generator.ts:437-440`, which
+  // deletes `mediaRef` whenever a non-generated `src` is set) expressed for
+  // the one transition this patch performs; that function is private to the
+  // generation package and keyed on outline vocabulary, so the rule is
+  // mirrored rather than imported.
+  if (nextSrc === media.src && nextMediaRef !== media.src) {
+    nextMediaRef = undefined;
+  }
+
+  if (
+    nextMediaRef === element.mediaRef &&
+    nextSrc === element.src &&
+    nextPoster === element.poster
+  ) {
+    return { element, changed: false };
+  }
+  const next = { ...element } as Record<string, unknown>;
+  if (nextMediaRef === undefined) delete next.mediaRef;
+  else next.mediaRef = nextMediaRef;
+  if (nextSrc !== undefined) next.src = nextSrc;
+  if (nextPoster !== undefined) next.poster = nextPoster;
+  return { element: next as unknown as T, changed: true };
+}
+
+/**
+ * Reconcile any video elements on a newly authored or patched slide canvas
+ * against background `generate_video` tasks that already settled for `stageId`
+ * before the element was written to the document.
+ */
+export function reconcileSettledSlideVideoPlaceholders<
+  TCanvas extends {
+    elements: Array<{ type: string; src?: string; mediaRef?: string; poster?: string }>;
+  },
+>(stageId: string, canvas: TCanvas): TCanvas {
+  let touched = false;
+  const elements = canvas.elements.map((element) => {
+    if (element.type !== 'video') return element;
+    let current = element;
+    for (const candidateRef of [element.mediaRef, element.src]) {
+      if (typeof candidateRef !== 'string' || !isGeneratedMediaPlaceholder(candidateRef)) continue;
+      const task = getPendingMediaTask(candidateRef);
+      if (!task || task.status !== 'done' || task.stageId !== stageId || !task.src) continue;
+      const rewritten = rewriteVideoElementPlaceholder(stageId, current, candidateRef, {
+        src: task.src,
+        ...(task.poster ? { poster: task.poster } : {}),
+      });
+      if (rewritten.changed) {
+        current = rewritten.element;
+        touched = true;
+      }
+    }
+    return current;
+  });
+  return touched ? { ...canvas, elements } : canvas;
+}
+
+export async function patchStageVideoPlaceholder(
+  store: CourseStore,
+  stageId: string,
+  ref: string,
+  media: PersistedMedia,
+  signal?: AbortSignal,
+): Promise<number> {
+  const doc = await store.loadDocument(stageId);
+  if (!doc) return 0;
   let patched = 0;
   for (const candidate of doc.scenes) {
     if (candidate.type !== 'slide') continue;
@@ -631,55 +724,12 @@ export async function patchStageVideoPlaceholder(
     const canvas = scene.content.canvas;
     let touched = false;
     const elements = canvas.elements.map((element) => {
-      if (element.type !== 'video') return element;
-      if (element.mediaRef !== ref && element.src !== ref) return element;
-
-      // RULE 1 — every replaceable slot takes the new id (see the two
-      // policies above for what that means per slot). The `mediaRef` rewrite
-      // is safe even when the user has swapped in their own concrete `src`: a
-      // concrete src still wins in `resolveVideoMediaForElement`, so their
-      // pick renders and `mediaRef` merely stops being a dangling placeholder.
-      let nextMediaRef = element.mediaRef === ref ? media.src : element.mediaRef;
-      const nextSrc = isReplaceableSrc(element.src) ? media.src : element.src;
-      const nextPoster =
-        media.poster && isReplaceablePoster(element.poster) ? media.poster : element.poster;
-
-      // RULE 2 — nothing may shadow the id we just wrote into `src`. Once
-      // `src` holds this job's allocated id, `mediaRef` holds that same id or
-      // nothing at all: whatever else sits there wins in `sourceRef` and would
-      // render the previous video, another job's skeleton, or an imported URL
-      // forever. It applies whether or not that value is a generated
-      // reference — a concrete URL reaches `mediaRef` through the importer and
-      // through `patch_stage`, and hid the finished job just as effectively.
-      // The element was bound to THIS job on purpose, so its result is what
-      // has to resolve. This is the classic chain's
-      // `normalizeGeneratedVideoRefs`
-      // (`packages/@openmaic/generation/src/scene-generator.ts:437-440`, which
-      // deletes `mediaRef` whenever a non-generated `src` is set) expressed for
-      // the one transition this patch performs; that function is private to the
-      // generation package and keyed on outline vocabulary, so the rule is
-      // mirrored rather than imported.
-      if (nextSrc === media.src && nextMediaRef !== media.src) {
-        nextMediaRef = undefined;
-      }
-
-      if (
-        nextMediaRef === element.mediaRef &&
-        nextSrc === element.src &&
-        nextPoster === element.poster
-      ) {
-        return element;
-      }
-      touched = true;
       // Every id lands in the one write: `putScene` is what commits a freshly
       // allocated entry, so an id named by a second write would be a second
       // chance to lose it.
-      const next = { ...element } as Record<string, unknown>;
-      if (nextMediaRef === undefined) delete next.mediaRef;
-      else next.mediaRef = nextMediaRef;
-      if (nextSrc !== undefined) next.src = nextSrc;
-      if (nextPoster !== undefined) next.poster = nextPoster;
-      return next as unknown as typeof element;
+      const rewritten = rewriteVideoElementPlaceholder(stageId, element, ref, media);
+      if (rewritten.changed) touched = true;
+      return rewritten.element;
     });
     if (!touched) continue;
     const next = {
@@ -770,7 +820,12 @@ async function runVideoGenerationJob(input: VideoJobInput): Promise<void> {
       }
     }
 
-    settlePendingMedia(ref, { status: 'done', src: stored.src, mime: stored.mime });
+    settlePendingMedia(ref, {
+      status: 'done',
+      src: stored.src,
+      mime: stored.mime,
+      ...(stored.poster ? { poster: stored.poster } : {}),
+    });
     await emit({
       ref,
       stageId,
