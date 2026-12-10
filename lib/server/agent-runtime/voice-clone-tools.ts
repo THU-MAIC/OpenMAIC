@@ -372,7 +372,7 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
     label: 'Register cloned voice',
     description:
       'Register a reference audio clip as a named cloned voice on this deployment. Returns the ' +
-      'provider and voice id that can be bound to a teacher with set_roster.',
+      'provider and voice id. Check list_voices before binding the clone with set_roster.',
     parameters: REGISTER_VOICE_SCHEMA,
     execute: async (
       _callId: string,
@@ -508,7 +508,7 @@ export function buildVoiceCloneTools(deps: VoiceCloneToolDependencies): AgentToo
 export const VOICE_CLONE_TOOL_NAMES = ['clip_audio', 'register_voice'] as const;
 
 export function voiceRegistrationPromptBlock(): string {
-  return 'After clipping, register_voice the returned clipId with a display name. A transcript is optional metadata and is not needed for registration. The returned `providerId::voiceId` pair can be bound with set_roster.';
+  return 'After clipping, register_voice the returned clipId with a display name. A transcript is optional metadata and is not needed for registration. Bind the returned `providerId::voiceId` pair with set_roster only if list_voices includes it.';
 }
 
 /** Voice-cloning guidance layered into every runner prompt. */
