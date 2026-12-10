@@ -279,6 +279,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
     };
 
     expect(draw.prepareArguments?.(params)).toBe(params);
+    expect(() => draw.prepareArguments?.({ ...params, newPage: true })).toThrow('strict schema');
     const result = await draw.execute('draw-1', params);
 
     expect(runtime.append).toHaveBeenCalledWith({

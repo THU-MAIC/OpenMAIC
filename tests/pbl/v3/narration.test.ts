@@ -75,7 +75,7 @@ it('restores the last completed board after a question or re-entry without revea
   expect(settledBoardCue([followup], 'unloaded-attempt')).toBeUndefined();
 });
 
-it('respects a recorded close and keeps quiet about reads, pointers and failed drawings', () => {
+it('respects a recorded close and leaves the last reachable target uncovered', () => {
   const close: Part = {
     kind: 'tool',
     id: 'close',
@@ -85,7 +85,10 @@ it('respects a recorded close and keeps quiet about reads, pointers and failed d
   };
   const readBoard: Part = { ...close, id: 'read', display: { op: 'read' } };
   const failedDraw: Part = { ...close, id: 'error', status: 'failed', display: { op: 'table' } };
-  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toBeUndefined();
+  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toEqual({
+    key: 'r/spot',
+    show: false,
+  });
   expect(
     settledBoardCue([entry([board('example', ['list']), close, readBoard, failedDraw])]),
   ).toEqual({ key: 'r/close', show: false });

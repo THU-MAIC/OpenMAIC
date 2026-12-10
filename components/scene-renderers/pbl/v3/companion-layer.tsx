@@ -41,6 +41,7 @@ export function CompanionLayer({
   boardOpen,
   onBoard,
   onPoint,
+  canPointAt,
   onTold,
   waitingToStart,
   startAction,
@@ -65,6 +66,7 @@ export function CompanionLayer({
   onReading,
   onAssistantMode,
   introducing,
+  showProgressExample,
   pendingAction,
   pendingMessage,
   pending,
@@ -83,7 +85,8 @@ export function CompanionLayer({
   boardOpen: boolean;
   /** The role, or the learner, brings the whiteboard into view or puts it away. */
   onBoard: (show: boolean) => void;
-  onPoint: (point: NarrationTarget | null) => void;
+  onPoint: (point: NarrationTarget | null, liveCue?: string) => void;
+  canPointAt?: (target: NarrationTarget, liveCue?: string) => boolean;
   onTold?: (told: NarrationProgress | null) => void;
   /** Nothing has started yet: the role greets the learner and offers the way to begin. */
   waitingToStart: boolean;
@@ -112,6 +115,7 @@ export function CompanionLayer({
   onAssistantMode: (mode: AssistantMode) => void;
   /** The controls around the avatar are being introduced and stay out. */
   introducing: boolean;
+  showProgressExample?: boolean;
   pendingAction: string | null;
   pendingMessage: LearningConversationEntry | null;
   /** A request is on its way. */
@@ -266,6 +270,7 @@ export function CompanionLayer({
     <TeachingDelivery
       view={view}
       exitDisabled={exitDisabled ?? disabled}
+      canPointAt={canPointAt}
       onBoard={onBoard}
       onPoint={onPoint}
       onTold={onTold}
@@ -276,8 +281,10 @@ export function CompanionLayer({
         <>
           <ExplainBoard
             key={stageKey}
+            studyId={view.id}
             open={boardOpen && !waitingToStart}
             playing={narration.playing}
+            boardCursor={narration.boardCursor}
             board={board}
             hidden={narration.hidden}
             clears={narration.clears}
@@ -306,6 +313,7 @@ export function CompanionLayer({
                 initialAnchor={faceAnchor}
                 view={view}
                 introducing={introducing}
+                showProgressExample={showProgressExample}
                 indicator={(audio, actions) => renderIndicator(narration, true, audio, actions)}
                 composer={compactComposer}
                 replySuggestions={compactReplySuggestions}

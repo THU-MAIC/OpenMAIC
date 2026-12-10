@@ -2274,7 +2274,9 @@ async function executeSession(
       ...(teaching ? { toolTimeoutMs: 0 } : { transformContext: prepareContext, convertToLlm }),
       allowedToolNames: execution.allowedToolNames,
       ...(plan.kind === 'start' ? {} : { history: modelMessages }),
+      beforeToolCall: teaching?.drawingReceipts?.beforeToolCall,
       afterToolCall: (toolContext) => {
+        teaching?.drawingReceipts?.afterToolCall(toolContext);
         toolCalls += 1;
         // Offered replies are the last thing a tutor does in a turn; the learner answers next.
         // Pi ends a run only when every result of a batch asks for it, so each call that

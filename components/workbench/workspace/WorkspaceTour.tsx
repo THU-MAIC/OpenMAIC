@@ -135,6 +135,7 @@ export function WorkspaceTour({
   doneLabel = 'workspace.tour.done',
   exitBackdropClassName,
   onStart,
+  onStepChange,
   copy = 'workspace.tour',
 }: {
   readonly steps: readonly TourStep[];
@@ -149,6 +150,8 @@ export function WorkspaceTour({
   readonly exitBackdropClassName?: string;
   /** The tour is on screen (the host keeps it up while it moves the workspace). */
   readonly onStart?: () => void;
+  /** The visible step, cleared when the tour yields, leaves or unmounts. */
+  readonly onStepChange?: (step: string | null) => void;
   /** Where each step's `<id>.title` and `<id>.body` live, for a tour of another surface. */
   readonly copy?: string;
 }) {
@@ -175,6 +178,11 @@ export function WorkspaceTour({
 
   const step = steps[index];
   const last = index === steps.length - 1;
+  useLayoutEffect(() => {
+    if (yielded || leaving || !onStepChange) return;
+    onStepChange(step.id);
+    return () => onStepChange(null);
+  }, [step.id, yielded, leaving, onStepChange]);
 
   // Playing: hints that would open under the tour wait; focus comes back after.
   useLayoutEffect(() => {

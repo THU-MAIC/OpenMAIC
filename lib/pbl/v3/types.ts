@@ -27,8 +27,8 @@ export interface TeachingTurnReference {
 }
 
 export interface LearningView {
-  /** Exact saved PLAN presented for a learner's approval. */
-  planApprovalHash?: string;
+  /** Exact saved PLAN presented for approval. Null while a saved-file read is inconclusive. */
+  planApprovalHash?: string | null;
   /** Server-owned learner-wide V3 guide receipt, including prior V3 learning progress. */
   onboardingCompleted?: boolean;
   id: string;
@@ -75,6 +75,8 @@ export interface LearningView {
   explainBoard?: {
     whiteboard: import('@openmaic/dsl').Whiteboard | null;
     lastSeq: number | null;
+    /** Display history for the current stage's board, when supplied by the host. */
+    delivery?: import('./board-presentation').BoardDelivery;
     /** Oldest first, excluding the current board's latest state; at most 24 pages. */
     pages?: {
       id: string;

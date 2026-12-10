@@ -11,6 +11,9 @@ import {
 } from '@/lib/whiteboard/runtime/store';
 import { foldWhiteboardRuntimeRecordsWithHistory } from '@/lib/whiteboard/runtime/fold';
 import { PBL_WHITEBOARD_RUNTIME_KIND } from '@/lib/whiteboard/runtime/types';
+import { BOARD_HISTORY_PAGES, type BoardWrite } from '@/lib/pbl/v3/board-presentation';
+import { writeSeq } from '@/lib/pbl/v3/narration-board';
+import { SandboxError } from '@/lib/sandbox/errors';
 import { createPBLWhiteboardTools, pblWhiteboardTail } from '@/lib/pbl/v3/whiteboard-tools';
 import { stageStep } from '@/lib/pbl/v3/presentation';
 import type { LearningView } from '@/lib/pbl/v3/types';
@@ -18,6 +21,7 @@ import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify
 import { currentMilestone } from '@/lib/pbl/v3/domain/orchestration/state';
 import { projectFor } from './runtime';
 import type { Study } from './store';
+import { baseSkill } from './base-skills';
 import { pblWhiteboardEnabled } from './whiteboard-config';
 
 export interface StudyWhiteboardIds {
@@ -28,14 +32,18 @@ export interface StudyWhiteboardIds {
   stageIndex: number;
 }
 
-const HISTORY_PAGE_LIMIT = 24;
 const CACHED_BOARD_LIMIT = 128;
+// A replacement learning snapshot preloads only a modest amount of optional drawing data.
+// Any individual cursor position is readable from the durable log, including a very large write.
+const INLINE_BYTES = 256 * 1024;
 type ExplainBoard = NonNullable<LearningView['explainBoard']>;
 type BoardHistory = Awaited<ReturnType<typeof foldWhiteboardRuntimeRecordsWithHistory>>;
 interface CachedBoard {
   lastSeq: number | null;
   whiteboard: ExplainBoard['whiteboard'];
   pages: BoardHistory['pages'];
+  writes?: BoardWrite[];
+  requested?: string;
   historical: boolean;
 }
 // A provider replacement starts a fresh cache. Owner + classroom partitioning
@@ -55,7 +63,7 @@ function boardCacheKey(ids: StudyWhiteboardIds, sessionId: string) {
   return JSON.stringify([ids.ownerId, ids.stageId, sessionId]);
 }
 
-function boardSessionId(ids: StudyWhiteboardIds) {
+function boardSessionId(ids: Pick<StudyWhiteboardIds, 'studyId' | 'milestoneId' | 'stageIndex'>) {
   return `pbl-whiteboard:${ids.studyId}:${ids.milestoneId}:${ids.stageIndex}`;
 }
 
@@ -90,6 +98,7 @@ export function studyWhiteboard(row: Study | StudyWhiteboardIds) {
       const { provider, runtime } = await service;
       return createPBLWhiteboardTools({
         service: runtime,
+        readGuide: () => baseSkill('pbl-explanation'),
         stageId: ids.stageId,
         learnerKey: ids.ownerId,
         sessionId,
@@ -111,6 +120,9 @@ async function readBoardHistory(
   provider: ServerPersistenceProvider,
   ids: StudyWhiteboardIds,
   historical: boolean,
+  metadata: Omit<NonNullable<ExplainBoard['pages']>[number], 'whiteboard' | 'id'>,
+  requested: ReadonlySet<number>,
+  through?: number | null,
 ): Promise<CachedBoard> {
   const sessionId = boardSessionId(ids);
   const store = guardedServerRuntimeStore(provider.runtimeStore, provider.pool);
@@ -140,27 +152,92 @@ async function readBoardHistory(
     cache.set(key, cached);
     return cached;
   }
-  const records = await store.listRecords(sessionId);
+  const log = await store.listRecords(sessionId);
+  const records = through === undefined ? log : log.slice(0, (through ?? -1) + 1);
+  const requestKey = Array.from(requested).join(',');
   const lastSeq = records.at(-1)?.seq ?? null;
   let result: CachedBoard;
-  if (cached && cached.lastSeq === lastSeq) {
+  if (cached && cached.lastSeq === lastSeq && (historical || cached.requested === requestKey)) {
     result = { ...cached, historical };
   } else {
-    const { state, pages } = await foldWhiteboardRuntimeRecordsWithHistory(sessionId, records);
+    const writes: BoardWrite[] = [];
+    const currentPuts = new Map<string, BoardWrite>();
+    const { state, pages } = await foldWhiteboardRuntimeRecordsWithHistory(
+      sessionId,
+      records,
+      requested.size
+        ? (seq, op, current) => {
+            if (
+              op.kind === 'elements_cleared' ||
+              op.kind === 'page_started' ||
+              op.kind === 'legacy_snapshot_imported'
+            )
+              currentPuts.clear();
+            else currentPuts.delete(op.kind === 'element_added' ? op.element.id : op.elementId);
+            if (!requested.has(seq)) return;
+            let patch: BoardWrite;
+            switch (op.kind) {
+              case 'element_added':
+                patch = { seq, put: op.element };
+                break;
+              case 'code_lines_edited':
+                patch = { seq, put: current.elements.find((el) => el.id === op.elementId)! };
+                break;
+              case 'elements_cleared':
+              case 'page_started':
+                patch = {
+                  seq,
+                  clear: { ...metadata, id: `${ids.milestoneId}:${ids.stageIndex}:${seq - 1}` },
+                  ...(op.kind === 'page_started' && { import: current }),
+                };
+                break;
+              case 'element_deleted':
+                patch = { seq, remove: op.elementId };
+                break;
+              case 'legacy_snapshot_imported':
+                patch = { seq, import: current };
+                break;
+            }
+            writes.push(patch);
+            if ('put' in patch) currentPuts.set(patch.put.id, patch);
+          }
+        : undefined,
+    );
+    // Most teaching strokes are additions still present in the final canvas. Send
+    // their IDs; only edited or removed versions need separate content.
+    let bytes = 0;
+    const inline = writes.flatMap((write): BoardWrite[] => {
+      const patch =
+        'put' in write && currentPuts.get(write.put.id) === write
+          ? { seq: write.seq, currentElement: write.put.id }
+          : write;
+      const size = Buffer.byteLength(JSON.stringify(patch)) + 1;
+      if (size + bytes > INLINE_BYTES) return [];
+      bytes += size;
+      return [patch];
+    });
     result = {
       whiteboard: state.whiteboard,
       lastSeq: state.lastSeq,
-      pages: pages.slice(-HISTORY_PAGE_LIMIT),
+      pages: pages.slice(-BOARD_HISTORY_PAGES),
+      writes: inline,
+      requested: requestKey,
       historical,
     };
   }
+  // A reader's historical cursor must never replace the cache of the live board.
+  if (through !== undefined) return result;
   cache.delete(key);
   cache.set(key, result);
   if (cache.size > CACHED_BOARD_LIMIT) cache.delete(cache.keys().next().value!);
   return result;
 }
 
-export async function studyExplainBoard(row: Study): Promise<{ explainBoard?: ExplainBoard }> {
+export async function studyExplainBoard(
+  row: Study,
+  conversation: LearningView['conversation'] = [],
+  at?: { sessionId: string; seq: number | null },
+): Promise<{ explainBoard?: ExplainBoard }> {
   if (!pblWhiteboardEnabled()) return {};
   const definition = projectFor(row).definition;
   const position = row.state.position;
@@ -168,6 +245,18 @@ export async function studyExplainBoard(row: Study): Promise<{ explainBoard?: Ex
   const pages: NonNullable<ExplainBoard['pages']> = [];
   let whiteboard: ExplainBoard['whiteboard'] = null;
   let lastSeq: number | null = null;
+  let delivery: ExplainBoard['delivery'];
+  const reply = conversation.findLast((entry) => entry.currentStage && entry.speaker !== 'user');
+  const requested = new Set(
+    reply?.parts.map(writeSeq).filter((seq): seq is number => seq !== undefined),
+  );
+  const currentSession = boardSessionId({
+    studyId: row.id,
+    milestoneId: definition.milestones[position.milestoneIndex]!.id,
+    stageIndex: position.stageIndex,
+  });
+  if (at && (position.stageIndex < 0 || at.sessionId !== currentSession))
+    throw new SandboxError('PBL_NOT_FOUND', 404, 'This board is unavailable.');
   for (let milestoneIndex = 0; milestoneIndex <= position.milestoneIndex; milestoneIndex++) {
     const milestone = definition.milestones[milestoneIndex]!;
     const stageCount =
@@ -177,6 +266,11 @@ export async function studyExplainBoard(row: Study): Promise<{ explainBoard?: Ex
     for (let stageIndex = 0; stageIndex < stageCount; stageIndex++) {
       const historical =
         milestoneIndex < position.milestoneIndex || stageIndex < position.stageIndex;
+      const metadata = {
+        milestoneIndex,
+        stageIndex,
+        step: stageStep(milestone.stages[stageIndex]!, isFourStageMilestone(milestone)),
+      };
       const board = await readBoardHistory(
         provider,
         {
@@ -187,12 +281,10 @@ export async function studyExplainBoard(row: Study): Promise<{ explainBoard?: Ex
           stageIndex,
         },
         historical,
+        metadata,
+        historical ? new Set() : requested,
+        historical ? undefined : at?.seq,
       );
-      const metadata = {
-        milestoneIndex,
-        stageIndex,
-        step: stageStep(milestone.stages[stageIndex]!, isFourStageMilestone(milestone)),
-      };
       const prefix = `${milestone.id}:${stageIndex}`;
       pages.push(
         ...board.pages.map((page) => ({
@@ -204,9 +296,14 @@ export async function studyExplainBoard(row: Study): Promise<{ explainBoard?: Ex
       if (historical && board.whiteboard?.elements.length) {
         pages.push({ ...metadata, id: `${prefix}:final`, whiteboard: board.whiteboard });
       }
-      if (!historical) ({ whiteboard, lastSeq } = board);
-      if (pages.length > HISTORY_PAGE_LIMIT) pages.splice(0, pages.length - HISTORY_PAGE_LIMIT);
+      if (!historical) {
+        ({ whiteboard, lastSeq } = board);
+        if (at && lastSeq !== at.seq)
+          throw new SandboxError('PBL_NOT_FOUND', 404, 'This board version is unavailable.');
+        delivery = { sessionId: currentSession, writes: board.writes ?? [] };
+      }
+      if (pages.length > BOARD_HISTORY_PAGES) pages.splice(0, pages.length - BOARD_HISTORY_PAGES);
     }
   }
-  return { explainBoard: { whiteboard, lastSeq, pages } };
+  return { explainBoard: { whiteboard, lastSeq, pages, ...(at ? {} : { delivery }) } };
 }

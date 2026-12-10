@@ -989,9 +989,6 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
   border-radius: 8px;
   box-shadow: none;
   background: transparent;
-  /* The route label gives its space to the field in the same layout pass.
-     A delayed width here would move the hovered question out from under the pointer. */
-  transition: none;
 }
 .pbl-avatar-footer[data-has-next] .pbl-avatar-composer[data-expanded='true'] {
   width: calc(var(--pbl-compose-width) - 43px);
@@ -1008,6 +1005,8 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
   height: 100%;
 }
 .pbl-stage-shortcut:has(+ .pbl-avatar-composer) {
+  flex-shrink: 0;
+  max-width: calc(var(--pbl-compose-width) - var(--pbl-face-size));
   border-inline-start: 1px solid var(--border);
   padding-inline-start: 3px;
 }
@@ -1057,12 +1056,12 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
     display: inline;
   }
 }
-.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action > span {
-  display: none;
+/* Keep the stage control anchored while the neighboring field grows under the pointer. */
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-resting-label {
+  display: inline;
 }
-.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action {
-  width: 30px;
-  padding: 2px 5px 2px 7px;
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-full-label {
+  display: none;
 }
 .pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true'])
   .pbl-stage-action[aria-busy='true']
@@ -1118,9 +1117,6 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
     height: 40px;
     padding: 1px;
   }
-  .pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action {
-    width: 40px;
-  }
   .pbl-avatar-footer[data-has-next] .pbl-avatar-composer[data-expanded='true'] {
     width: calc(var(--pbl-compose-width) - 50px);
   }
@@ -1163,11 +1159,28 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
   height: 24px;
   resize: none;
   overflow: auto;
+  /* The split pane's inherited scrollbar-color overrides WebKit thumb sizing. */
+  scrollbar-color: auto;
   outline: none;
   background: transparent;
   padding: 3px 2px;
   font-size: 13px;
   line-height: 18px;
+}
+/* Leave room for text in the single-line field while keeping wrapped input scrollable. */
+.pbl-avatar-composer textarea::-webkit-scrollbar {
+  width: 5px;
+}
+.pbl-avatar-composer textarea::-webkit-scrollbar-thumb {
+  border-inline: 1px solid transparent;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--foreground) 35%, transparent) content-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .pbl-avatar-composer textarea {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--foreground) 35%, transparent) transparent;
+  }
 }
 .pbl-avatar-compose-buttons {
   display: flex;
@@ -1190,7 +1203,7 @@ body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
   opacity: 0;
 }
 .pbl-avatar-composer[data-resting-action] {
-  width: max-content;
+  width: calc(var(--pbl-face-size) + 38px);
 }
 .pbl-avatar-composer[data-resting-action] textarea {
   flex: 0 1 var(--pbl-face-size);

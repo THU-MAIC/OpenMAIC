@@ -1,6 +1,7 @@
 /** Pick the report entrance the learner could click in the current layout. */
 export function reportHandoffTarget(root: HTMLElement | null): HTMLButtonElement | null {
   if (!root) return null;
+  const assistant = root.querySelector<HTMLButtonElement>('[data-pbl-assistant-report]');
   const receipts = root.querySelectorAll<HTMLButtonElement>(
     '.pbl-conversation-scroll [data-pbl-report-handoff]',
   );
@@ -10,7 +11,7 @@ export function reportHandoffTarget(root: HTMLElement | null): HTMLButtonElement
   const previous = root.style.pointerEvents;
   root.style.pointerEvents = 'auto';
   try {
-    for (const button of [receipts[receipts.length - 1], header]) {
+    for (const button of [assistant, receipts[receipts.length - 1], header]) {
       if (!button || button.disabled) continue;
       const rect = button.getBoundingClientRect();
       if (!rect.width || !rect.height) continue;

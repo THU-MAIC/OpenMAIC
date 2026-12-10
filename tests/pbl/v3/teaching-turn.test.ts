@@ -951,7 +951,7 @@ describe('what the host records when a teaching turn ends', () => {
         expect(instruction).toMatch(/^Runtime continuation: /);
         expect(instruction).toContain(`${file} has not been written in this step yet`);
         // The reply stands; the instruction is to do the work, not to say it again.
-        expect(instruction).toContain('already visible to the learner');
+        expect(instruction).toContain('already contains an explanation');
         // The files decide, not what the transcript shows.
         for (const transcript of [
           [entered, say('Let me check.'), call('read_file'), result('read_file')],
