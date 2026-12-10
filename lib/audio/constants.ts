@@ -974,7 +974,8 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
       { id: 'M5', name: 'Noah', language: LOKUTOR_VOICE_LANGUAGES, gender: 'male' },
     ],
     supportedFormats: ['mp3', 'opus', 'wav', 'pcm'],
-    speedRange: { min: 0.5, max: 2.0, default: 1.0 },
+    // Lokutor accepts speed, but its current voice model speaks at its own pace.
+    supportsSpeed: false,
   },
 
   'voxcpm-tts': {
