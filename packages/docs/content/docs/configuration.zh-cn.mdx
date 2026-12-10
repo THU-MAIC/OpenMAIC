@@ -950,3 +950,13 @@ DeepSeek 也通过 `deepseek` 预设提供托管 Markdown 提取，复用对话�
 `INTERACTIVE_ASSET_BASE_URL` 是公开的构建时配置。如需从自己的 CDN 或对象存储提供这些文件，请复制 `public/vendor/interactive` 并保留其中的包名/版本路径，把该变量设为新的基础地址（例如 `https://assets.example.com/interactive`）后重新构建；Docker 构建通过 `--build-arg` 传入。交互场景运行在沙箱 iframe 中，因此该主机必须以正确的 MIME 类型提供 JavaScript、CSS 和字体文件，并返回 `Access-Control-Allow-Origin: *`。
 
 已保存的交互 HTML 会在课堂中打开时，以及导出独立 HTML 或视频之前重新处理，因此指向这些库的兼容公共 CDN 引用会被改写，无需重新生成课程。指向其他库、不兼容版本、旧版 Tailwind v3 Play CDN（`cdn.tailwindcss.com`）和 Google Fonts 的引用保持不变，仍需要能访问对应主机。
+
+## 用量存储
+
+用量仅保存在 `DATABASE_URL` 指定的 PostgreSQL 中，连接同一数据库的节点读取相同记录。可通过运行时可选变量 `OPENMAIC_NODE_ID` 指定稳定且不同的节点标识，默认使用主机名。不再读写本地 JSONL；旧文件保持原样，不自动导入。这不改变其他功能的共享数据目录要求。
+
+记录保留原有分类、token 和数量字段，增加 `nodeId` 与可选的服务端 `ownerId`。存储可保留 `runId`、`materialId`，以对齐 Discussion #2444；运行及素材上下文的填充和 `onUsage` hook 由该独立贡献实现。无法确认身份的记录保持无归属，不将历史数据分配给个人。
+
+数据库写入失败只记录警告，不影响生成；没有持久化 outbox、自动重放或历史迁移，失败或中断的写入可能导致漏统计。读取失败会返回错误，不回退本地或空汇总。本功能不保证账单级完整性。
+
+本次仅修改存储，保留 `/api/usage` 和面板现有的全局汇总行为，不新增授权或公开用户/运行筛选参数。权限报告和部署方授权 hook 留待 #2308 的第二个 PR；现有全局报告访问限制仍然存在。部署方应管理用量数据保留，owner 认领和删除不会自动迁移或清除记录。

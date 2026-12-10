@@ -6,6 +6,7 @@
  * which keeps resolving the slot (with the request's deprecated provider
  * headers) and mapping failures to its responses.
  */
+import { usageOwner } from '@/lib/server/usage-context';
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import {
@@ -117,6 +118,7 @@ export async function generateVideoStep(
   input: VideoInput,
   ctx: StepContext,
 ): Promise<VideoGenerationResult> {
+  const ownerId = await usageOwner();
   const { connection } = input;
   const providerId = connection.providerId as VideoProviderId;
   const { apiKey, baseUrl, managed } = connection;
@@ -171,6 +173,7 @@ export async function generateVideoStep(
   );
 
   void recordGenerationUsage({
+    ownerId,
     kind: 'video',
     unit: 'second',
     providerId,

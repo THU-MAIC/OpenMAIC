@@ -5,6 +5,7 @@
  * claims, lease generations, event ordering, cancellation, and conversation
  * recovery. A client connection is never part of the execution lifetime.
  */
+import { withUsageOwner } from '@/lib/server/usage-context';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import {
   assertRuntimeSchemaCompatibility,
@@ -1167,7 +1168,9 @@ export async function runSession(ctx: RunContext, meta: ClaimedAgentSession): Pr
   ctx.running.set(meta.id, running);
   try {
     await abortable(
-      executeSession(ctx, meta, running, () => retired.abort(), cleanup),
+      withUsageOwner(meta.ownerId, () =>
+        executeSession(ctx, meta, running, () => retired.abort(), cleanup),
+      ),
       retired.signal,
     );
   } catch (error) {

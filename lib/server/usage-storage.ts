@@ -1,21 +1,11 @@
-import { promises as fs } from 'fs';
-import path from 'path';
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import { usageOwner } from './usage-context';
+import type { UsageFilter } from '@/lib/persistence/usage-records';
 import { createLogger } from '@/lib/logger';
 import { hasBillableTokens, type NormalizedUsage } from '@/lib/usage/normalize';
 
 const log = createLogger('UsageStorage');
-
-/** Base directory for usage logs; lands in the openmaic-data volume in Docker. */
-function usageDir(baseDir?: string): string {
-  return baseDir ?? path.join(process.cwd(), 'data', 'usage');
-}
-
-/** Current month's jsonl file name, e.g. usage/2026-06.jsonl. */
-function monthlyFile(dir: string, now: Date): string {
-  const y = now.getUTCFullYear();
-  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
-  return path.join(dir, `${y}-${m}.jsonl`);
-}
 
 /** What kind of generation produced this usage. */
 export type UsageKind = 'llm' | 'image' | 'video' | 'tts' | 'asr';
@@ -24,6 +14,10 @@ export type UsageUnit = 'token' | 'image' | 'second' | 'character';
 
 /** Input to record one generation's usage. */
 export interface UsageRecordInput {
+  /** Server-resolved owner; never accept this from client input. */
+  ownerId?: string;
+  runId?: string;
+  materialId?: string;
   /** Modality. Defaults to 'llm'. */
   kind?: UsageKind;
   source: string;
@@ -41,6 +35,11 @@ export interface UsageRecordInput {
 /** A persisted usage row — pure usage, no cost. */
 export interface UsageRecord {
   id: string;
+  /** Missing on historical/unattributed records. */
+  ownerId?: string;
+  runId?: string;
+  materialId?: string;
+  nodeId?: string;
   createdAt: number;
   kind: UsageKind;
   source: string;
@@ -58,18 +57,6 @@ export interface UsageRecord {
   unit?: UsageUnit;
 }
 
-interface RecordOptions {
-  baseDir?: string;
-  /** Injected clock for deterministic tests. */
-  now?: Date;
-}
-
-let counter = 0;
-function makeId(now: Date): string {
-  counter = (counter + 1) % 1_000_000;
-  return `${now.getTime()}-${counter.toString(36)}`;
-}
-
 const ZERO_USAGE: NormalizedUsage = {
   inputTokens: 0,
   outputTokens: 0,
@@ -79,25 +66,16 @@ const ZERO_USAGE: NormalizedUsage = {
 };
 
 /**
- * Records one generation's usage as a jsonl line. Fire-and-forget: never throws —
+ * Records one generation's usage in PostgreSQL. Fire-and-forget: never throws —
  * a logging failure must not break generation.
  *
  * - LLM rows: require billable tokens (skips empty usage, e.g. a streamed
  *   OpenAI-compatible response that omitted usage).
  * - Non-LLM rows (image/video/tts/asr): require quantity > 0.
  */
-export async function recordUsage(
-  input: UsageRecordInput,
-  opts: RecordOptions = {},
-): Promise<void> {
-  // A test run must never append to the app's real usage log. Any test that
-  // exercises callLLM / streamLLM reaches this through `recordUsageSafe` without
-  // asking for it, and used to write rows into the live `data/usage/` file —
-  // `minimax-auth-test`, `serialization-test` and friends were sitting in there
-  // next to production traffic, corrupting any real usage analysis. Tests that
-  // mean to exercise storage pass an explicit `baseDir` (or mock this module),
-  // so both of those keep working.
-  if (!opts.baseDir && (process.env.VITEST || process.env.NODE_ENV === 'test')) return;
+export async function recordUsage(input: UsageRecordInput): Promise<void> {
+  // Unmocked model tests must not write into a deployment database.
+  if (process.env.VITEST || process.env.NODE_ENV === 'test') return;
 
   try {
     const kind: UsageKind = input.kind ?? 'llm';
@@ -109,9 +87,13 @@ export async function recordUsage(
       return;
     }
 
-    const now = opts.now ?? new Date();
+    const now = new Date();
     const record: UsageRecord = {
-      id: makeId(now),
+      id: randomUUID(),
+      nodeId: process.env.OPENMAIC_NODE_ID?.trim() || hostname(),
+      ownerId: input.ownerId ?? (await usageOwner()),
+      ...(input.runId ? { runId: input.runId } : {}),
+      ...(input.materialId ? { materialId: input.materialId } : {}),
       createdAt: now.getTime(),
       kind,
       source: input.source,
@@ -127,9 +109,9 @@ export async function recordUsage(
       ...(input.unit ? { unit: input.unit } : {}),
     };
 
-    const dir = usageDir(opts.baseDir);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.appendFile(monthlyFile(dir, now), JSON.stringify(record) + '\n', 'utf-8');
+    const { pool } = await usagePersistence();
+    const { insertUsageRecord } = await import('@/lib/persistence/usage-records');
+    await insertUsageRecord(pool, record);
   } catch (err) {
     log.warn('Failed to record usage (ignored):', err);
   }
@@ -137,6 +119,9 @@ export async function recordUsage(
 
 /** A non-LLM modality usage event (image / video / tts / asr). */
 export interface GenerationUsageInput {
+  ownerId?: string;
+  runId?: string;
+  materialId?: string;
   kind: Exclude<UsageKind, 'llm'>;
   unit: UsageUnit;
   providerId: string;
@@ -155,6 +140,9 @@ export function recordGenerationUsage(input: GenerationUsageInput): Promise<void
   const modelId = input.modelId || input.providerId;
   return recordUsage({
     kind: input.kind,
+    ownerId: input.ownerId,
+    runId: input.runId,
+    materialId: input.materialId,
     unit: input.unit,
     source: input.kind,
     providerId: input.providerId,
@@ -164,48 +152,16 @@ export function recordGenerationUsage(input: GenerationUsageInput): Promise<void
   });
 }
 
-interface ReadOptions {
-  baseDir?: string;
-  /** Limit to specific YYYY-MM month files; defaults to all files in the dir. */
-  months?: string[];
+/** Use the same shared reporting source on every replica; never fall back to local files. */
+export async function readUsageRecords(opts: UsageFilter = {}): Promise<UsageRecord[]> {
+  const { pool } = await usagePersistence();
+  const { queryUsageRecords } = await import('@/lib/persistence/usage-records');
+  return queryUsageRecords(pool, opts);
 }
 
-/**
- * Reads all usage records (across monthly files). Returns [] when the dir is
- * absent. Malformed lines are skipped. Legacy rows without `kind` are treated as
- * 'llm'; any legacy cost fields are simply ignored.
- */
-export async function readUsageRecords(opts: ReadOptions = {}): Promise<UsageRecord[]> {
-  const dir = usageDir(opts.baseDir);
-  let files: string[];
-  try {
-    files = (await fs.readdir(/* turbopackIgnore: true */ dir)).filter((f) => f.endsWith('.jsonl'));
-  } catch {
-    return [];
-  }
-  if (opts.months?.length) {
-    files = files.filter((f) => opts.months!.some((m) => f.startsWith(m)));
-  }
-
-  const records: UsageRecord[] = [];
-  for (const file of files.sort()) {
-    let content: string;
-    try {
-      content = await fs.readFile(path.join(/* turbopackIgnore: true */ dir, file), 'utf-8');
-    } catch {
-      continue;
-    }
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (!trimmed) continue;
-      try {
-        const row = JSON.parse(trimmed) as UsageRecord;
-        if (!row.kind) row.kind = 'llm'; // backward-compat
-        records.push(row);
-      } catch {
-        // skip malformed line
-      }
-    }
-  }
-  return records;
+async function usagePersistence() {
+  const connectionString = process.env.DATABASE_URL?.trim();
+  if (!connectionString) throw new Error('DATABASE_URL is required for usage storage');
+  const { getServerPersistenceProvider } = await import('@/lib/persistence/server-provider');
+  return getServerPersistenceProvider(connectionString);
 }

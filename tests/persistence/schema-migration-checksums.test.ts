@@ -438,6 +438,20 @@ const SHIPPED: readonly (readonly [
     true,
     'd47e3610f9b09b887fbf0d11ed6cb39f9254df599fb8a51d9a1ec5cd4d90988e',
   ],
+  [
+    'usage-records',
+    1,
+    'baseline',
+    true,
+    '7449e9a370c19d3aeef7c606ae688dddec121a9bc44897aca3fd9deefb03c3d3',
+  ],
+  [
+    'usage-records',
+    2,
+    'owner-attribution',
+    true,
+    '7dcccf12e8c0a5694d56fc85f690550aaca200bd3b3f2f2890d9026cdc362742',
+  ],
 ];
 
 /**

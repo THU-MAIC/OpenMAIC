@@ -1,3 +1,4 @@
+import { withUsageOwner } from '@/lib/server/usage-context';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
 import { LEGACY_IMPORT_HEADER } from '@/lib/persistence/legacy-import-bindings';
 
@@ -189,7 +190,9 @@ export async function withRequestOwner(
   try {
     // A response that clears the anonymous cookie (a claim, a retired owner)
     // must not also renew it, whatever order the handler merged them in.
-    return resolveResponseSetCookies(await handler(principal, responseHeaders));
+    return resolveResponseSetCookies(
+      await withUsageOwner(principal.ownerId, () => handler(principal, responseHeaders)),
+    );
   } catch (error) {
     const authorization = modelAuthorizationResponse(error);
     if (authorization) {

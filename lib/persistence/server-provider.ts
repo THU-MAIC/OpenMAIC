@@ -1,3 +1,4 @@
+import { ensureUsageRecordSchema } from './usage-records';
 import { PgAssetStore, ensureAssetSchema } from '@openmaic/storage/asset/pg';
 import {
   PgDocumentStore,
@@ -104,6 +105,7 @@ async function createServerPersistenceProvider(
       await ensureLegacyClassroomImportSchema(locked);
       await ensureWorkspaceModelConfigSchema(locked);
       await ensureOwnerAgentSchema(locked);
+      await ensureUsageRecordSchema(locked);
     });
     const withTransaction = nodePostgresTransaction(queryable);
     const byteStore = configuredLazyAssetByteStore(queryable);
