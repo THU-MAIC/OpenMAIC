@@ -4,6 +4,7 @@ import type { LanguageModel } from 'ai';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
 import type { ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
+import type { NativeChildRunResult } from '@/lib/agent/runtime/run-native-child';
 import { providerActionRequired } from '@/lib/server/llm-error-response';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import type { AgentTurnSummary, WhiteboardActionRecord } from '@/lib/orchestration/types';
@@ -311,7 +312,13 @@ export async function runPiDirectorLoop(opts: {
         resultPreview,
         details: context.result.details,
       });
-      const details = context.result.details as { skipped?: boolean; reason?: string } | undefined;
+      const details = context.result.details as
+        | { skipped?: boolean; reason?: string; nativeChildRun?: NativeChildRunResult }
+        | undefined;
+      const childTransportLimitReached =
+        context.toolCall.name === 'call_agent' &&
+        details?.nativeChildRun?.status === 'exhausted' &&
+        details.nativeChildRun.stopReason === 'native_provider_transport_budget';
       if (
         ((context.toolCall.name === 'cue_user' &&
           details?.reason === 'no_substantive_teaching_turn') ||
@@ -324,17 +331,17 @@ export async function runPiDirectorLoop(opts: {
         lastRejectionAgentTurns = piAgentResponses.length;
         if (rejectedTerminalCalls >= 3) rejectionLimitReached = true;
       }
-      // Count completed attempts, including successful delegations. A successful
-      // child must not allow a Director to repeat the same request indefinitely.
+      // Hand back on an exhausted Child budget before the Director can retry it.
+      // Also count completed attempts, including successful delegations.
       // call_agent already refuses later calls in this batch after cue_user.
       if (
         opts.childRuntimeMode === 'native' &&
-        piAgentResponses.length >= nativeDelegationBudget &&
+        (childTransportLimitReached || piAgentResponses.length >= nativeDelegationBudget) &&
         !sessionClosed &&
         !userCued &&
         childProviderError === undefined
       ) {
-        endReason = 'delegation_limit';
+        endReason = childTransportLimitReached ? 'child_transport_limit' : 'delegation_limit';
         await cueUser({ fromAgentId: piAgentResponses.at(-1)?.agentId });
       }
       // Pi terminates only when every result in the batch requests it. Keep the

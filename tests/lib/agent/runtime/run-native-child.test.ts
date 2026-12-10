@@ -151,6 +151,47 @@ function run(options: Partial<Parameters<typeof runNativeChild>[0]> = {}) {
 }
 
 describe('runNativeChild', () => {
+  it('stops before another transport after successful tool rounds and retains visible output', async () => {
+    const contexts: Context[] = [];
+    const execute = vi.fn(async () => ({
+      content: [{ type: 'text' as const, text: 'accepted' }],
+      details: { dispatchedAction: true },
+    }));
+    const first = call('budget-1');
+    first.content.unshift({ type: 'text', text: 'Already visible.' });
+    const controller = new AbortController();
+    const result = await run({
+      maxProviderTransports: 2,
+      streamFn: scriptedStream([first, call('budget-2'), text('must not run')], contexts, true),
+      tools: [demoTool(execute)],
+      abortSignal: controller.signal,
+      onVisibleTextDelta: (delta) => delta,
+    });
+    expect(result).toMatchObject({
+      status: 'exhausted',
+      stopReason: 'native_provider_transport_budget',
+      providerTransportCount: 2,
+      executionCount: 2,
+      dispatchedActionCount: 2,
+      visibleOutput: 'Already visible.',
+    });
+    expect(contexts).toHaveLength(2);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(controller.signal.aborted).toBe(false);
+  });
+
+  it('allows the final permitted transport to complete normally and resets on the next run', async () => {
+    for (let request = 0; request < 2; request++) {
+      const contexts: Context[] = [];
+      const result = await run({
+        maxProviderTransports: 2,
+        streamFn: scriptedStream([call('tool-' + request), text('finished')], contexts),
+      });
+      expect(result).toMatchObject({ status: 'completed', providerTransportCount: 2 });
+      expect(contexts).toHaveLength(2);
+    }
+  });
+
   it('keeps the tool result in the same Child history and tracks all three counters', async () => {
     const contexts: Context[] = [];
     const onDispatchedAction = vi.fn();

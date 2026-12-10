@@ -23,6 +23,7 @@ export function formatChildResult(opts: {
     // can contain arbitrary text, including a string that resembles such a code.
     const reasons: Record<string, string> = {
       native_duplicate_tool_call: 'duplicate tool call',
+      native_provider_transport_budget: 'model-call budget exhausted',
       output_token_limit: 'output token limit reached',
     };
     const reason =
