@@ -45,7 +45,7 @@ import {
 
 export { adapterOptions } from './adapter-options';
 
-/** The server-providers section whose force-off switch covers a slot. */
+/** The force-off section (`<CAP>_<VENDOR>_ENABLED=false`) that covers a slot's capability. */
 const FORCE_OFF_SECTION = {
   tts: 'tts',
   asr: 'asr',
@@ -55,8 +55,8 @@ const FORCE_OFF_SECTION = {
 } as const;
 
 /**
- * Whether the operator switched this provider off for the capability (the
- * legacy `<CAP>_<VENDOR>_ENABLED=false` switches), whoever assigns it.
+ * Whether the operator switched this provider off for the capability
+ * (`<CAP>_<VENDOR>_ENABLED=false`, see DISABLE_ENV_MAPS), whoever assigns it.
  */
 export function isForceDisabled(capability: string, registryId: string): boolean {
   const section = FORCE_OFF_SECTION[capability as keyof typeof FORCE_OFF_SECTION];
@@ -152,8 +152,8 @@ async function fromTarget(
   target: ResolvedModelTarget,
   origin: MediaConnection['origin'],
 ): Promise<MediaConnection> {
-  // While the legacy <CAP>_<VENDOR>_ENABLED=false switches are in effect, a
-  // provider the operator switched off stays off whoever assigns it.
+  // A provider the operator switched off with <CAP>_<VENDOR>_ENABLED=false
+  // stays off whoever assigns it.
   if (isForceDisabled(slot, target.registryId)) {
     throw new SlotDisabledError(slot);
   }

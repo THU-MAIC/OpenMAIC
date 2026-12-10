@@ -97,14 +97,14 @@ export const toPoints = (d: string) => {
         type,
       });
     } else if (item.type === 512) {
-      const lastPoint = points[points.length - 1];
+      const lastPoint: { type: string; x?: number; y?: number } | undefined = points.at(-1);
       // An arc may appear before any anchor point (e.g. a path that starts with
       // "A", or one whose leading commands push no point). Without `lastPoint`
       // there is nothing to arc from, so skip it instead of throwing — this keeps
       // the documented "malformed path returns []" contract.
       if (!lastPoint || !['M', 'L', 'Q', 'C'].includes(lastPoint.type)) continue;
 
-      const cubicBezierPoints = arcToBezier({
+      const cubicBezierPoints: ReturnType<typeof arcToBezier> = arcToBezier({
         px: lastPoint.x as number,
         py: lastPoint.y as number,
         cx: item.x,

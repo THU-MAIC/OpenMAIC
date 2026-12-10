@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Classroom
+
+- Native classroom requests hand control back to the learner after a finite delegation budget, including successful child calls. The default budget is eight delegations per request; subsequent learner messages start a fresh budget. Speech playback exposes an optional, failure-isolated lifecycle observer for actual starts, muted/disabled segments, pauses, cancellations and failures.
+
 ### Behavior Changes
 
 - Video: Grok and HappyHorse check video options against the selected model before calling the provider. Grok Imagine Video (`grok-imagine-video`) takes `480p` or `720p`, 1–15 s, and the aspect ratios 16:9, 1:1, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9 and 5:2; the requested aspect ratio and resolution are now sent (previously only the duration was sent, leaving both to Grok's defaults of 16:9 and 480p), and an unset duration stays 6 s, as before (Grok's documented default is 8 s; request `8` for it). HappyHorse 1.0 (`happyhorse-1.0-t2v`) takes `480p`, `720p` or `1080p`, 3–15 s, and the aspect ratios 16:9, 9:16, 1:1, 4:3, 3:4, 4:5, 5:4, 9:21 and 21:9; an unset resolution stays 720P, as before (HappyHorse's documented default is 1080P; request `1080p` for it), and `480p` is now sent as 480P instead of 720P. An explicit value the model does not accept (for example `1080p` on Grok, `adaptive`, or a duration out of range) is rejected locally with the supported values instead of being replaced or ignored. Other Grok and HappyHorse model IDs are checked against these values; newer models such as `grok-imagine-video-1.5` and `happyhorse-1.1-t2v` are not yet listed. `3:2`, `2:3`, `5:2`, `4:5`, `5:4` and `9:21` are new aspect ratio values. Existing tasks continue to be polled without revalidation or resubmission; reported dimensions remain estimates and may change. [#2506](https://github.com/THU-MAIC/OpenMAIC/pull/2506)
@@ -18,10 +22,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - For a request that names only an aspect ratio, Seedream, Nano Banana and MiniMax report the catalog's size for that ratio, and Grok still reports an estimate in the ratio. Sizes are not read back from the generated image.
   - A request with neither an aspect ratio nor a size is unchanged.
 - Images: remove the `IMAGE_MIN_PIXELS` environment variable. It scaled every image request up to a minimum area before sending it; each image model's own size rules now decide the size, with no implicit upscaling. A deployment that set it now gets the same sizes as one that did not. [#2508](https://github.com/THU-MAIC/OpenMAIC/pull/2508) (by @LING-6150)
+- Provider configuration: `<CAP>_<VENDOR>_ENABLED=false` is the supported way to turn one built-in TTS, ASR, image, video or web search provider off for the whole deployment ([Turning a provider off](packages/docs/content/docs/configuration.mdx#turning-a-provider-off)). `enabled: false` entries in `server-providers.yml` are retired: an entry left in place still turns its provider off, and startup logs each one at error level with the variable that replaces it, for example `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Set the variable for every entry in the file, then delete the file; deleting the file without setting the variables turns those providers back on. [#2520](https://github.com/THU-MAIC/OpenMAIC/pull/2520) (by @LING-6150)
 
 ### Bug Fixes
 
 - Workbench: a hung freshness read no longer wedges a course's canvas sync permanently. The workspace's freshness sync reads the course manifest, batch scenes and roster with plain `fetch`, which on an HTTP/1.1 origin (the dev server, a self-hosted deployment without HTTP/2) can queue forever behind the page's held server-sent-event streams once the browser's six-connections-per-origin limit is reached — Chromium has no fetch timeout, and one read that never settled held the sync pass's in-flight gate shut: every later freshness frame, tab focus and save settlement piled up behind it, the fallback clock was never re-armed (it is only re-armed in the pass's `finally`), and the classroom stopped picking up pages an agent run was writing until a reload (for example, the page counter staying at `1/1` while the run persisted more pages, and pressing next then opening the course-end card over one page). Each of the three reads is now aborted after 15 seconds into its existing failure path — manifest `transient` (into the retry budget), batch scenes `[]` (the pass-abort guard), roster `null` (re-read on the next pass) — none of which advances a baseline, so the pass always settles, the gate reopens and the clocks keep ticking. [#2529](https://github.com/THU-MAIC/OpenMAIC/pull/2529)
+
+### Bug Fixes
+
+- Classroom: Native whiteboard writes that a model issues together in one reply all commit, in order. The host now supplies the board version, so `expectedLastSeq` is no longer a tool argument; a write still returns `STALE_STATE` when someone else changed the board after the model last saw it. [#2537](https://github.com/THU-MAIC/OpenMAIC/pull/2537), closes [#2536](https://github.com/THU-MAIC/OpenMAIC/issues/2536) (by @LING-6150)
 
 ## [1.6.1] - 2026-12-04
 

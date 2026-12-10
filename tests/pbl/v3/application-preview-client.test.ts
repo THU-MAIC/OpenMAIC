@@ -374,6 +374,53 @@ it.each(['recovered', 'unavailable'])(
   },
 );
 
+it.each([true, false])(
+  'reuses the replacement receipt after a temporary process preview failure (recovers: %s)',
+  async (recovers) => {
+    vi.useFakeTimers();
+    const temporary = new SandboxRequestError('Temporary failure', 503);
+    mocks.request
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce({ ...healthyStatus, sourceChanged: true })
+      .mockRejectedValueOnce(temporary)
+      .mockRejectedValueOnce(temporary);
+    if (recovers) mocks.request.mockResolvedValueOnce({ ...running, runId: 'replacement' });
+    else mocks.request.mockRejectedValueOnce(temporary);
+    const f = await fixture();
+    const render = (sourceSequence: string) =>
+      f.root.render(createElement(Harness, { runtime: { sourceSequence, launchPaused: false } }));
+    try {
+      await act(async () => render('1'));
+      await f.click();
+      const old = f.host.querySelector('iframe')!;
+      await act(async () => render('2'));
+      await act(async () => vi.advanceTimersByTimeAsync(2_249));
+      expect(f.host.querySelector('[role="alert"]')).toBeNull();
+      expect(f.host.querySelector('iframe')).toBe(old);
+      expect(old.hasAttribute('inert')).toBe(true);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      const launches = mocks.request.mock.calls.slice(2);
+      expect(launches).toHaveLength(3);
+      for (const [, request, , headers] of launches) {
+        expect(request.action).toBe('open');
+        expect(request).toBe(launches[0][1]);
+        expect(headers).toEqual({ [APPLICATION_SOURCE_HEADER]: '2' });
+      }
+      if (recovers) {
+        const candidate = f.host.querySelectorAll('iframe')[1];
+        await act(async () => candidate.dispatchEvent(new Event('load')));
+        expect(f.host.querySelector('iframe')).toBe(candidate);
+        expect(candidate.hasAttribute('inert')).toBe(false);
+      } else {
+        expect(f.host.querySelector('[role="alert"]')?.textContent).toBe('Temporary failure');
+        expect(old.hasAttribute('inert')).toBe(true);
+      }
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
 it('keeps a running standalone preview usable during a revision status check that hits the study lock', async () => {
   vi.useFakeTimers();
   const current: LearningView = {
@@ -892,6 +939,137 @@ async function fixture() {
     },
   };
 }
+it.each([
+  'cancelled',
+  'older host',
+  'failed',
+  'different run',
+  'still running',
+  'receipt first',
+  'failure first',
+] as const)('reconciles an open interrupted by a shared build (%s)', async (outcome) => {
+  const f = await fixture();
+  const opens: string[] = [];
+  const stopped = { state: 'stopped', commandState: 'cancelled', observedAt: '' } as const;
+  let interruptedId = '';
+  let compiling = true;
+  let liveRun = 'original';
+  let acknowledge!: (value: ApplicationObservation) => void;
+  mocks.request.mockImplementation(async (_url, input: { action: string; id: string }) => {
+    if (input.action === 'status') {
+      return liveRun ? { ...healthyStatus, runId: liveRun } : stopped;
+    }
+    expect(input.action).toBe('open');
+    opens.push(input.id);
+    if (opens.length === 2) {
+      interruptedId = input.id;
+      return new Promise<ApplicationObservation>((resolve) => {
+        acknowledge = resolve;
+      });
+    }
+    if (outcome === 'receipt first' && compiling && opens.length > 2) {
+      throw new SandboxRequestError(
+        'Build owns the workspace',
+        409,
+        undefined,
+        'WORKSPACE_COMMAND_ACTIVE',
+      );
+    }
+    if (input.id === interruptedId) {
+      if (outcome === 'failed') return { state: 'failed', commandState: 'failed', observedAt: '' };
+      if (outcome !== 'still running') {
+        if (outcome === 'older host') return stopped;
+        return {
+          ...stopped,
+          cancelledRunId: outcome === 'different run' ? 'other' : interruptedId,
+        };
+      }
+    }
+    liveRun = opens.length === 1 ? 'original' : input.id;
+    return {
+      ...running,
+      runId: liveRun,
+      preview: { ...running.preview, url: 'https://isolated.example/' + liveRun },
+    };
+  });
+  const render = (runtime: NonNullable<LearningWorkbench['applicationRuntime']>) =>
+    act(async () => f.root.render(createElement(Harness, { automatic: true, runtime })));
+  try {
+    await render({
+      sourceSequence: '0',
+      runId: liveRun,
+      runState: 'running',
+      launchPaused: false,
+    });
+    const oldFrame = f.host.querySelector('iframe')!;
+    await act(async () => oldFrame.dispatchEvent(new Event('load')));
+    liveRun = '';
+    await render({
+      sourceSequence: '1',
+      runId: 'original',
+      runState: 'cancelled',
+      launchPaused: false,
+    });
+    expect(opens).toHaveLength(2);
+    if (outcome === 'receipt first' || outcome === 'failure first') {
+      vi.useFakeTimers();
+      await act(async () =>
+        acknowledge(
+          outcome === 'failure first'
+            ? { state: 'failed', commandState: 'failed', observedAt: '' }
+            : { ...stopped, cancelledRunId: interruptedId },
+        ),
+      );
+      if (outcome === 'failure first') {
+        expect(f.host.textContent).toContain('pblV3.application.failed');
+        expect(opens).toHaveLength(2);
+      } else {
+        expect(f.host.querySelector('[role="alert"]')).toBeNull();
+        expect(opens).toHaveLength(3);
+        expect(opens[2]).not.toBe(interruptedId);
+        await act(async () => vi.advanceTimersByTimeAsync(16_000));
+        expect(f.host.textContent).toContain('pblV3.application.updating');
+        expect(f.host.querySelector('[role="alert"]')).toBeNull();
+        compiling = false;
+        await act(async () => vi.advanceTimersByTimeAsync(500));
+        expect(new Set(opens.slice(2))).toEqual(new Set([opens[2]]));
+        expect(oldFrame.hasAttribute('inert')).toBe(true);
+        const replacement = f.host.querySelector<HTMLIFrameElement>(
+          'iframe[src$="' + liveRun + '"]',
+        )!;
+        await act(async () => replacement.dispatchEvent(new Event('load')));
+        expect(replacement.hasAttribute('inert')).toBe(false);
+      }
+      return;
+    }
+    // The workbench may still describe the previous run when the receipt arrives.
+    const snapshot =
+      outcome === 'older host' || outcome === 'different run'
+        ? { runId: interruptedId, runState: 'cancelled' as const }
+        : { runId: 'original', runState: 'cancelled' as const };
+    await render({ ...snapshot, sourceSequence: '1', blockedBy: 'command', launchPaused: true });
+    expect(opens).toHaveLength(2);
+    expect(oldFrame.hasAttribute('inert')).toBe(true);
+    await render({ ...snapshot, sourceSequence: '1', launchPaused: false });
+    const recovered = outcome === 'cancelled' || outcome === 'older host';
+    expect(opens[2]).toBe(interruptedId);
+    expect(opens).toHaveLength(recovered ? 4 : 3);
+    if (recovered) expect(opens[3]).not.toBe(interruptedId);
+    await act(async () => acknowledge({ ...healthyStatus, runId: 'original' }));
+    if (outcome === 'failed' || outcome === 'different run') {
+      expect(f.host.querySelector('[role="alert"]')).not.toBeNull();
+      expect(oldFrame.hasAttribute('inert')).toBe(true);
+    } else {
+      const frame = f.host.querySelector<HTMLIFrameElement>('iframe[src$="' + liveRun + '"]')!;
+      await act(async () => frame.dispatchEvent(new Event('load')));
+      expect(frame.hasAttribute('inert')).toBe(false);
+      expect(f.host.querySelector('[role="alert"]')).toBeNull();
+    }
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it('finishes one automatic launch under StrictMode without consuming an aborted attempt', async () => {
   mocks.request.mockResolvedValue(running);
   const f = await fixture();
@@ -1497,6 +1675,27 @@ it.each(['ready', 'error', 'timeout'])(
             (b) => b.textContent === 'pblV3.application.reopen',
           )?.disabled,
         ).toBe(false);
+
+        // The shared assessment stops the candidate before its replacement grant arrives.
+        let replace!: (result: ApplicationObservation) => void;
+        mocks.request
+          .mockResolvedValueOnce({ state: 'stopped', observedAt: '' })
+          .mockImplementationOnce(() => new Promise((resolve) => (replace = resolve)));
+        const current = { ...view, revision: 2 };
+        await act(async () =>
+          f.root.render(createElement(Harness, { current, blockedBy: 'assessment' })),
+        );
+        await act(async () => f.root.render(createElement(Harness, { current })));
+        await post(next.contentWindow, 'https://isolated.example', 'openmaic-preview-error');
+        expect(f.host.querySelector('[role="alert"]')).toBeNull();
+        expect(f.host.querySelector('iframe')).toBe(old);
+        expect(old.hasAttribute('inert')).toBe(true);
+        await act(async () => replace({ ...gateway('replacement'), runId: 'replacement' }));
+        const replacement = f.host.querySelectorAll('iframe')[1];
+        await post(replacement.contentWindow, 'https://isolated.example', 'openmaic-preview-error');
+        expect(f.host.querySelector('[role="alert"]')?.textContent).toBe(
+          'pblV3.application.unavailable',
+        );
       }
     } finally {
       await f.cleanup();
@@ -1788,7 +1987,12 @@ it('the visible reopen control reinspects changed source after an expired status
     await act(async () => vi.advanceTimersByTimeAsync(1001));
     await act(async () => finish({ state: 'running', observedAt: '', sourceChanged: true }));
     mocks.request
-      .mockResolvedValueOnce({ state: 'running', observedAt: '', sourceChanged: true })
+      .mockImplementationOnce(
+        () =>
+          new Promise<ApplicationObservation>((resolve) => {
+            finish = resolve;
+          }),
+      )
       .mockResolvedValueOnce({
         ...running,
         preview: { ...running.preview, expiresAt: Date.now() + 300000 },
@@ -1798,6 +2002,10 @@ it('the visible reopen control reinspects changed source after an expired status
         .find((b) => b.textContent === 'pblV3.application.reopen')!
         .click(),
     );
+    expect(f.host.textContent).toContain('common.loading');
+    expect(f.host.textContent).not.toContain('pblV3.application.expired');
+    expect(f.host.querySelector('iframe')?.hidden).toBe(true);
+    await act(async () => finish({ state: 'running', observedAt: '', sourceChanged: true }));
     expect(mocks.request.mock.calls.map((c) => c[1].action)).toEqual([
       'open',
       'status',
@@ -2045,6 +2253,233 @@ it('checks the latest saved revision even when a short write finishes between bu
     await f.cleanup();
   }
 });
+const displayedRuntime = {
+  runId: running.runId,
+  runState: 'running' as const,
+  sourceSequence: '18',
+  launchPaused: false,
+};
+
+it.each(['confirmed', 'old-host', 'replaced-run', 'collapsed', 'covered', 'expired'] as const)(
+  'refreshes only the current visible process document (%s)',
+  async (outcome) => {
+    vi.useFakeTimers();
+    const deadline = Date.now() + 300_000;
+    const grant = { url: 'https://isolated.example/preview#initial', expiresAt: deadline };
+    mocks.request.mockResolvedValueOnce({ ...running, preview: grant });
+    const exchange = vi.fn(async () => Response.json({ expiresAt: Date.now() + 300_000 }));
+    vi.stubGlobal('fetch', exchange);
+    const f = await fixture();
+    try {
+      await act(async () => f.root.render(createElement(Harness, { runtime: displayedRuntime })));
+      await f.click();
+      const frame = f.host.querySelector('iframe')!;
+      const result = Promise.withResolvers<ApplicationObservation>();
+      mocks.request.mockImplementationOnce(() => result.promise);
+      await act(async () => vi.advanceTimersByTimeAsync(240_000));
+      expect(mocks.request.mock.calls[1]).toEqual([
+        '/api/pbl/v3/application',
+        expect.objectContaining({ action: 'renew', runId: running.runId }),
+        expect.any(AbortSignal),
+        { [APPLICATION_SOURCE_HEADER]: '18' },
+      ]);
+      if (outcome === 'collapsed') await f.click();
+      if (outcome === 'covered')
+        await act(async () =>
+          f.root.render(createElement(Harness, { runtime: displayedRuntime, inputPaused: true })),
+        );
+      if (outcome === 'expired') await act(async () => vi.advanceTimersByTimeAsync(60_001));
+      await act(async () => {
+        if (outcome === 'old-host')
+          result.reject(new SandboxRequestError('unsupported action', 400));
+        else
+          result.resolve({
+            ...running,
+            runId: outcome === 'replaced-run' ? 'replacement' : running.runId,
+            preview: {
+              url: 'https://isolated.example/preview#fresh',
+              expiresAt: Date.now() + 300_000,
+            },
+          });
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(60_001));
+      expect(exchange).toHaveBeenCalledTimes(outcome === 'confirmed' ? 1 : 0);
+      expect(f.host.querySelector('iframe')).toBe(frame);
+      expect(frame.src).toBe(grant.url);
+      expect(frame.hidden).toBe(outcome !== 'confirmed');
+      expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual(['open', 'renew']);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('retains the same interactive page past thirty minutes and stops renewing when its environment is released', async () => {
+  vi.useFakeTimers();
+  let released = false;
+  mocks.request.mockImplementation(async (_url, body) => {
+    if (released)
+      throw new SandboxRequestError(
+        'Released environment',
+        409,
+        undefined,
+        'ENVIRONMENT_UNAVAILABLE',
+      );
+    return {
+      ...running,
+      preview: {
+        url: 'https://isolated.example/preview#' + body.id,
+        expiresAt: Date.now() + 15 * 60_000,
+      },
+    };
+  });
+  const exchange = vi.fn(async () => Response.json({ expiresAt: Date.now() + 15 * 60_000 }));
+  vi.stubGlobal('fetch', exchange);
+  const f = await fixture();
+  try {
+    await act(async () => f.root.render(createElement(Harness, { runtime: displayedRuntime })));
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    const src = frame.src;
+    const project = frame.contentDocument!;
+    project.write('<!doctype html><input>');
+    project.close();
+    const input = project.querySelector('input')!;
+    input.value = 'draft';
+    input.focus();
+    await act(async () => vi.advanceTimersByTimeAsync(14 * 60_000 - 1));
+    expect(exchange).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(exchange).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(16 * 60_000 + 1));
+    expect(exchange).toHaveBeenCalledTimes(2);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.src).toBe(src);
+    expect(frame.hidden).toBe(false);
+    expect(frame.contentDocument!.activeElement).toBe(input);
+    expect(input.value).toBe('draft');
+    released = true;
+    await act(async () => vi.advanceTimersByTimeAsync(15 * 60_000));
+    expect(exchange).toHaveBeenCalledTimes(2);
+    expect(frame.hidden).toBe(true);
+    expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual([
+      'open',
+      'renew',
+      'renew',
+      'renew',
+    ]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('schedules from the effective gateway deadline and ignores the old readiness deadline after renewal', async () => {
+  vi.useFakeTimers();
+  const origin = 'https://isolated.example';
+  const grant = { url: origin + '/__openmaic_preview#initial', expiresAt: Date.now() + 300_000 };
+  const firstDeadline = Date.now() + 100_000;
+  mocks.request.mockResolvedValueOnce({ ...running, preview: grant });
+  mocks.request.mockImplementationOnce(async () => ({
+    ...running,
+    preview: {
+      ...grant,
+      url: origin + '/__openmaic_preview#fresh',
+      expiresAt: Date.now() + 300_000,
+    },
+  }));
+  const exchange = vi.fn(async () => Response.json({ expiresAt: Date.now() + 300_000 }));
+  vi.stubGlobal('fetch', exchange);
+  const f = await fixture();
+  try {
+    await act(async () => f.root.render(createElement(Harness, { runtime: displayedRuntime })));
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    const ready = () =>
+      act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            source: frame.contentWindow,
+            origin,
+            data: { type: 'openmaic-preview-ready', expiresAt: firstDeadline },
+          }),
+        );
+      });
+    await ready();
+    await act(async () => vi.advanceTimersByTimeAsync(40_000));
+    expect(exchange).toHaveBeenCalledOnce();
+    await ready();
+    await act(async () => vi.advanceTimersByTimeAsync(60_001));
+    expect(frame.hidden).toBe(false);
+    expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual(['open', 'renew']);
+  } finally {
+    await f.cleanup();
+  }
+});
+it('refreshes an uncovered process page before its remaining ten seconds expire', async () => {
+  vi.useFakeTimers();
+  const deadline = Date.now() + 300_000;
+  const grant = { ...running.preview, expiresAt: deadline };
+  mocks.request
+    .mockResolvedValueOnce({ ...running, preview: grant })
+    .mockImplementation(async () => ({
+      ...running,
+      preview: { ...grant, expiresAt: Date.now() + 300_000 },
+    }));
+  // The environment can cap a new grant well below the requested lifetime.
+  let effectiveDeadline = deadline + 20_000;
+  const exchange = vi.fn(async () => Response.json({ expiresAt: ++effectiveDeadline }));
+  vi.stubGlobal('fetch', exchange);
+  const f = await fixture();
+  const render = (inputPaused: boolean) =>
+    act(async () =>
+      f.root.render(createElement(Harness, { runtime: displayedRuntime, inputPaused })),
+    );
+  try {
+    await render(false);
+    await f.click();
+    const frame = f.host.querySelector('iframe')!;
+    await render(true);
+    await act(async () => vi.advanceTimersByTimeAsync(290_000));
+    expect(exchange).not.toHaveBeenCalled();
+    await render(false);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(exchange).toHaveBeenCalledOnce();
+    expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual(['open', 'renew']);
+    expect(f.host.querySelector('iframe')).toBe(frame);
+    expect(frame.hidden).toBe(false);
+    // A millisecond of extra gateway access must not trigger back-to-back renewals.
+    await act(async () => vi.advanceTimersByTimeAsync(4999));
+    expect(exchange).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(exchange).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(exchange).toHaveBeenCalledTimes(2);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it('does not refresh a process document that never confirmed readiness', async () => {
+  vi.useFakeTimers();
+  mocks.request.mockResolvedValue({
+    ...running,
+    preview: {
+      url: 'https://isolated.example/__openmaic_preview#initial',
+      expiresAt: Date.now() + 300_000,
+    },
+  });
+  const f = await fixture();
+  try {
+    await act(async () => f.root.render(createElement(Harness, { runtime: displayedRuntime })));
+    await f.click();
+    await act(async () => vi.advanceTimersByTimeAsync(300_001));
+    expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual(['open']);
+    expect(f.host.querySelector('iframe')?.hidden).toBe(true);
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it('expires access even while collapsed and renews only through an explicit open', async () => {
   vi.useFakeTimers();
   mocks.request.mockResolvedValue({
@@ -2348,7 +2783,7 @@ it('retains the unchanged embedded document after collapsing a pending new-tab o
   }
 });
 
-it.each(['foreign-origin', 'other-window'])(
+it.each(['foreign-origin', 'other-window', 'out-of-range deadline'])(
   'does not renew the display deadline from %s',
   async (kind) => {
     vi.useFakeTimers();
@@ -2367,7 +2802,10 @@ it.each(['foreign-origin', 'other-window'])(
             source: kind === 'other-window' ? null : frame.contentWindow,
             origin:
               kind === 'foreign-origin' ? 'https://foreign.example' : 'https://isolated.example',
-            data: { type: 'openmaic-preview-activity', expiresAt: Date.now() + 300_000 },
+            data: {
+              type: 'openmaic-preview-activity',
+              expiresAt: Date.now() + 15 * 60_000 + (kind === 'out-of-range deadline' ? 1 : 0),
+            },
           }),
         ),
       );
@@ -2399,7 +2837,7 @@ it('accepts a confirmed renewal arriving after local expiry without remounting t
         new MessageEvent('message', {
           source,
           origin: 'https://isolated.example',
-          data: { type: 'openmaic-preview-activity', expiresAt: Date.now() + 300_000 },
+          data: { type: 'openmaic-preview-activity', expiresAt: Date.now() + 15 * 60_000 },
         }),
       ),
     );

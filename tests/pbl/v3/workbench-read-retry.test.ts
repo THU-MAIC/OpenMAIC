@@ -3,20 +3,27 @@ import { act, createElement, useRef, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import en from '@/lib/i18n/locales/en-US.json';
+import type { CodePointer } from '@/lib/pbl/v3/conversation';
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('next/dynamic', () => ({
   default: () =>
     function Editor({
       value,
+      pointer,
+      onPointerVisibility,
       onChange,
       readOnly,
     }: {
       value: string;
+      pointer?: CodePointer | null;
+      onPointerVisibility?: (pointer: CodePointer, visible: boolean) => void;
       onChange: (value: string) => void;
       readOnly: boolean;
     }) {
       return createElement('textarea', {
         'aria-label': 'source',
+        'data-pointer-line': pointer?.line,
+        'data-can-report': !!onPointerVisibility,
         value,
         readOnly,
         onInput: (event: { currentTarget: HTMLTextAreaElement }) =>
@@ -110,20 +117,25 @@ async function fixture({ conflict = false, discussion = false, canManageFiles = 
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  await act(async () =>
-    root!.render(
-      createElement(LearningWorkbenchPanel, {
-        view,
-        workbench,
-        onFileTargetConsumed: () => {},
-        pending: false,
-        pendingAction: null,
-        onRefresh: async () => {},
-        onSave,
-        onDirtyChange,
-      }),
-    ),
-  );
+  const render = (revision: number, pointer?: CodePointer) =>
+    act(async () =>
+      root!.render(
+        createElement(LearningWorkbenchPanel, {
+          view: { ...view, revision },
+          workbench: { ...workbench, revision },
+          pointer,
+          onPointerVisibility: vi.fn(),
+          onFileTargetConsumed: () => {},
+          pending: false,
+          pendingAction: null,
+          onRefresh: async () => {},
+          onSave,
+          onDirtyChange,
+        }),
+      ),
+    );
+  await render(1);
+  return render;
 }
 function button(text: string) {
   const result = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === text);
@@ -336,4 +348,29 @@ it('loads the updated file after discarding a draft without showing a save confi
   await act(async () => vi.advanceTimersByTimeAsync(750));
   expect(onSave).not.toHaveBeenCalled();
   expect(host.textContent).not.toContain('pblV3.ide.saved');
+});
+
+it('keeps a displayed code cue through revalidation but waits to hand off to a new cue', async () => {
+  const render = await fixture();
+  const pointer = { path: 'PLAN.md', line: 1, pointer: 'spotlight' } as const;
+  const source = () => host.querySelector('textarea')!;
+  await render(1, pointer);
+  expect(source().dataset.pointerLine).toBe('1');
+  const pending = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockReturnValueOnce(pending.promise);
+  await render(2, pointer);
+  expect(source().dataset.pointerLine).toBe('1');
+  expect(source().dataset.canReport).toBe('false');
+  expect(source().readOnly).toBe(true);
+  const next = { ...pointer, line: 2 };
+  await render(2, next);
+  expect(source().dataset.pointerLine).toBeUndefined();
+  await act(async () =>
+    pending.resolve(Response.json({ text: 'Saved source', hash: 'a'.repeat(64) })),
+  );
+  expect(source().dataset.pointerLine).toBe('2');
+  expect(source().dataset.canReport).toBe('true');
+  failRead = true;
+  await render(3, next);
+  expect(source().dataset.pointerLine).toBeUndefined();
 });

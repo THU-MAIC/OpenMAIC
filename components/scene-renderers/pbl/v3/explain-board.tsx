@@ -1,8 +1,9 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Whiteboard } from '@openmaic/dsl';
 import { WhiteboardWindow } from '@/components/whiteboard/whiteboard-window';
+import { presentBoard, type BoardFrame } from '@/lib/pbl/v3/board-presentation';
 import { wbClearMs } from '@/lib/choreography/timing';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCanvasStore } from '@/lib/store/canvas';
@@ -20,14 +21,94 @@ type BoardProps = {
 };
 
 type BoardElements = ReadonlyMap<string, Whiteboard['elements'][number]>;
+type Board = BoardProps['board'];
 
-/** Observe the stage's projections even while the window is closed. A live reply can draw
- * and remove an element on the server before the learner has finished hearing its introduction. */
-export function ExplainBoard({
-  open,
-  playing,
-  ...props
-}: BoardProps & { open: boolean; playing: boolean }) {
+type PlaybackProps = BoardProps & {
+  studyId?: string;
+  open: boolean;
+  playing: boolean;
+  /** The active telling's last released write; no cursor displays the settled board. */
+  boardCursor?: { seq?: number };
+};
+
+export function ExplainBoard(props: PlaybackProps) {
+  return props.board.delivery ? (
+    <PresentedBoard key={props.board.delivery.sessionId} {...props} />
+  ) : (
+    <LegacyBoard {...props} />
+  );
+}
+
+const emptyBoard: Board = { whiteboard: null, lastSeq: null };
+
+/** Observe the projection while minimized too. The host can finish writing a whole
+ * explanation while this learner is still reading its first paragraph. */
+function PresentedBoard({ board, studyId, boardCursor, open, onClose }: PlaybackProps) {
+  const [shown, setShown] = useState<BoardFrame>();
+  const [loaded, setLoaded] = useState<BoardFrame>();
+  const active = boardCursor !== undefined;
+  const reached = Math.max(shown?.lastSeq ?? -1, boardCursor?.seq ?? -1);
+  const seq = reached < 0 ? null : reached;
+  const base = shown ?? (board.pages?.length ? undefined : emptyBoard);
+  const available = useMemo(
+    () => (active && board.lastSeq !== null ? presentBoard(board, base, seq) : board),
+    [active, board, base, seq],
+  );
+  const recovered = loaded?.lastSeq === seq ? loaded : undefined;
+  const frame = available ?? recovered;
+  if (frame && shown !== frame) setShown(frame);
+  if (loaded && (available || loaded.lastSeq !== seq)) setLoaded(undefined);
+
+  // A new tab, a truncated transcript or an oversized write may lack its base or
+  // an intervening patch. Ask for exactly what this reader reached, never the tail.
+  const session = board.delivery!.sessionId;
+  const missing = !frame && reached < (board.lastSeq ?? -1);
+  useEffect(() => {
+    if (!missing || !studyId) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const params = new URLSearchParams({
+      id: studyId,
+      boardSession: session,
+      seq: String(reached),
+    });
+    const read = async () => {
+      try {
+        const response = await fetch(`/api/pbl/v3?${params}`, {
+          signal: abort.signal,
+          headers: { 'x-openmaic-sandbox': '1' },
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          if (response.status >= 500 || response.status === 429)
+            throw new Error('Board read unavailable');
+          return;
+        }
+        const exact: BoardFrame = await response.json();
+        if (!abort.signal.aborted && exact.lastSeq === seq) setLoaded(exact);
+      } catch {
+        if (!abort.signal.aborted) timer = setTimeout(read, 2000);
+      }
+    };
+    void read();
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [missing, studyId, session, reached, seq]);
+  return (
+    <ExplainBoardWindow
+      open={open}
+      board={frame ?? shown ?? emptyBoard}
+      animateClear={active}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Older hosts only supply the final board. Retain observed elements through their
+ * deletion cue when that intermediate state was available to this client. */
+function LegacyBoard({ open, playing, ...props }: PlaybackProps) {
   const live = props.board.whiteboard?.elements ?? [];
   const [known, setKnown] = useState<BoardElements>(() => new Map());
   if (
@@ -38,34 +119,54 @@ export function ExplainBoard({
     for (const element of live) next.set(element.id, element);
     setKnown(next);
   }
-  return open ? <ExplainBoardWindow {...props} known={known} /> : null;
+  return <ExplainBoardWindow open={open} {...props} known={known} />;
 }
 
-/** Boards the role has since wiped, and those of earlier steps, stay one page turn away. */
-function ExplainBoardWindow({
+type WindowProps = BoardProps & { known?: BoardElements; animateClear?: boolean };
+
+/** A manual page turn belongs to the presented board version, even while minimized. */
+function ExplainBoardWindow({ open, ...props }: WindowProps & { open: boolean }) {
+  const [pinned, setPinned] = useState<{ seq: number | null; index: number } | null>(null);
+  if (!open) return null;
+  const seq = props.board.lastSeq;
+  const count = props.board.pages?.length ?? 0;
+  const index = pinned?.seq === seq ? Math.min(pinned.index, count) : count;
+  return (
+    <VisibleBoardWindow {...props} index={index} turn={(index) => setPinned({ seq, index })} />
+  );
+}
+
+function VisibleBoardWindow({
   board,
   hidden,
   clears = 0,
   kept,
   known,
   onClose,
-}: BoardProps & { known: BoardElements }) {
+  animateClear = false,
+  index,
+  turn,
+}: WindowProps & { index: number; turn: (index: number) => void }) {
   const { t } = useI18n();
   const pages = board.pages ?? [];
-  // A page is pinned only against the board version it was opened from: when the role
-  // writes again, the window returns to the live board the reply points at.
-  const [pinned, setPinned] = useState<{ seq: number | null; index: number } | null>(null);
-  const index = pinned?.seq === board.lastSeq ? Math.min(pinned.index, pages.length) : pages.length;
   const page = index < pages.length ? pages[index] : undefined;
   // Until the telling reaches a wipe, the board is the one that was wiped. When it does, that
   // board is swept away as the classroom sweeps its own, and only then is the next one written.
   const before = (count: number) =>
     count > 0 ? (pages.at(-count)?.whiteboard ?? board.whiteboard) : board.whiteboard;
-  const [seen, setSeen] = useState(clears);
+  const lastPage = pages.at(-1);
+  const [seen, setSeen] = useState({ clears, archived: lastPage?.id });
   const [swept, setSwept] = useState<Whiteboard | null>(null);
-  if (clears !== seen) {
-    setSeen(clears);
-    if (clears < seen) setSwept(before(seen) ?? null);
+  if (clears !== seen.clears || lastPage?.id !== seen.archived) {
+    setSeen({ clears, archived: lastPage?.id });
+    if (clears < seen.clears) setSwept(before(seen.clears) ?? null);
+    else if (
+      animateClear &&
+      lastPage &&
+      lastPage.id !== seen.archived &&
+      board.whiteboard?.elements.length === 0
+    )
+      setSwept(lastPage.whiteboard);
   }
   useEffect(() => {
     if (!swept) return;
@@ -83,11 +184,11 @@ function ExplainBoardWindow({
       canvas.setWhiteboardClearing(false);
     };
   }, [swept]);
-  const shown = swept ?? before(clears);
+  const shown = board.whiteboard || clears ? (swept ?? before(clears)) : null;
   const restored =
     kept?.size && shown
       ? [...kept].flatMap((id) => {
-          const element = known.get(id);
+          const element = known?.get(id);
           return element && !shown.elements.some((now) => now.id === id) ? [element] : [];
         })
       : [];
@@ -98,13 +199,12 @@ function ExplainBoardWindow({
           elements: [...shown.elements, ...restored].filter((element) => !hidden?.has(element.id)),
         }
       : shown;
-  const turn = (to: number) => setPinned({ seq: board.lastSeq, index: to });
   const button =
     'grid size-7 place-items-center rounded-full text-gray-500 transition-colors hover:bg-white hover:text-purple-600 hover:shadow-sm disabled:pointer-events-none disabled:opacity-30 dark:text-gray-400 dark:hover:bg-gray-700';
   return (
     <WhiteboardWindow
       testId="pbl-explain-board"
-      className="z-[30]"
+      className="pbl-explain-board z-[30]"
       // A 16:9 sheet under a 56px title bar, clear of the companion at the end edge.
       initial={({ width, height }) => {
         const w = Math.min(Math.max(width - 480, 520), 1000, width - 32);

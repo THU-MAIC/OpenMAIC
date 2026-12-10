@@ -541,7 +541,9 @@ export function createApp(deps: AppDeps): Hono {
       }
       const unpreviewable = previewabilityError(
         payload.scene,
-        checkScene ? (url) => hostedInteractiveLibraries.match(url) !== undefined : undefined,
+        payload.scene.type === 'interactive'
+          ? (url) => hostedInteractiveLibraries.match(url) !== undefined
+          : undefined,
       );
       if (unpreviewable) throw new UnprocessablePreviewError(unpreviewable);
       const remainingMs = Math.ceil(expiresAt - performance.now());

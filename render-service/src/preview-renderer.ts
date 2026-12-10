@@ -456,7 +456,7 @@ function settleRequest(request: HTTPRequest, allow: boolean): void {
  * its own preview resources (slide images and the client bundle are
  * deliberately untouched), while every request from the untrusted interactive
  * frame and anything nested inside it is aborted unless it is a local scheme
- * or can be answered from the runtime check's hosted library directory.
+ * or can be answered from the hosted library directory.
  * Main-frame navigation away from the `setContent` document is blocked too.
  *
  * Returns a disposer to detach the handler.
@@ -602,10 +602,12 @@ export class ChromiumPreviewRenderer implements PreviewRenderer {
   }
 
   async render(request: PreviewRequest): Promise<Uint8Array> {
-    return this.withPreviewPage(request, async (page) => {
-      await page.setContent(buildPreviewHtml(request.scene, request.stage, request.viewport), {
-        waitUntil: 'domcontentloaded',
-      });
+    const libraries = request.scene.type === 'interactive' ? this.interactiveLibraries : undefined;
+    const renderPage = async (page: Page) => {
+      await page.setContent(
+        buildPreviewHtml(request.scene, request.stage, request.viewport, libraries),
+        { waitUntil: 'domcontentloaded' },
+      );
 
       if (request.scene.type === 'slide') {
         await page.evaluate(
@@ -633,7 +635,8 @@ export class ChromiumPreviewRenderer implements PreviewRenderer {
 
       const png = await page.screenshot({ type: 'png', optimizeForSpeed: true });
       return new Uint8Array(png);
-    });
+    };
+    return this.withPreviewPage(request, renderPage, libraries);
   }
 
   async checkInteractiveRuntime(

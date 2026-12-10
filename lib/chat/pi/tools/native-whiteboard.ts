@@ -11,7 +11,7 @@ import type {
 } from '@openmaic/dsl';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { RuntimeAppendConflictError } from '@openmaic/storage';
-import { Type, type Static, type TSchema } from 'typebox';
+import { Type, type Static, type TObject, type TSchema } from 'typebox';
 import { Value } from 'typebox/value';
 import { createHash } from 'node:crypto';
 import katex from 'katex';
@@ -37,19 +37,13 @@ import {
   type WhiteboardRuntimePayloadV1,
 } from '@/lib/whiteboard/runtime/types';
 import { decodeHtmlEntities } from '@/lib/export/pptx-rich-text';
+import type { NativeWhiteboardObservation } from '../whiteboard-observation';
 import { queryWhiteboardVisibility } from '../whiteboard-visibility';
 import type { SendEvent } from '../types';
 
 const EmptyParams = Type.Object({}, { additionalProperties: false });
-const ExpectedLastSeq = Type.Unsafe<number | null>({
-  type: ['integer', 'null'],
-  minimum: 0,
-  description:
-    'Copy nextMutation.expectedLastSeq exactly from the latest successful wb_read or mutation result. Use null only when that value is null.',
-});
 const NativeWhiteboardDrawTextParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     content: Type.String({
       minLength: 1,
       pattern: '\\S',
@@ -66,7 +60,6 @@ const NativeWhiteboardDrawTextParams = Type.Object(
 );
 const NativeWhiteboardDrawShapeParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     x: Type.Number(),
     y: Type.Number(),
     width: Type.Number({ exclusiveMinimum: 0 }),
@@ -112,7 +105,6 @@ const NativeWhiteboardDrawShapeParams = Type.Object(
 );
 const NativeWhiteboardDrawChartParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     chartType: Type.Union(
       [
         Type.Literal('bar'),
@@ -147,7 +139,6 @@ const NativeWhiteboardDrawChartParams = Type.Object(
 );
 const NativeWhiteboardDrawLatexParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     latex: Type.String({ minLength: 1, pattern: '\\S' }),
     x: Type.Number(),
     y: Type.Number(),
@@ -159,7 +150,6 @@ const NativeWhiteboardDrawLatexParams = Type.Object(
 );
 const NativeWhiteboardDrawTableParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     x: Type.Number(),
     y: Type.Number(),
     width: Type.Number({ exclusiveMinimum: 0 }),
@@ -188,7 +178,6 @@ const NativeWhiteboardDrawTableParams = Type.Object(
 const LineMarker = Type.Union([Type.Literal(''), Type.Literal('arrow')]);
 const NativeWhiteboardDrawLineParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     startX: Type.Number(),
     startY: Type.Number(),
     endX: Type.Number(),
@@ -202,7 +191,6 @@ const NativeWhiteboardDrawLineParams = Type.Object(
 );
 const NativeWhiteboardDrawCodeParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     language: Type.String({ minLength: 1, pattern: '\\S' }),
     code: Type.String({ minLength: 1, pattern: '\\S' }),
     x: Type.Number(),
@@ -223,20 +211,14 @@ const SafeWhiteboardIdentifier = Type.String({
 const ExistingWhiteboardCodeLineId = Type.String();
 const NativeWhiteboardDeleteParams = Type.Object(
   {
-    expectedLastSeq: ExpectedLastSeq,
     elementId: SafeWhiteboardIdentifier,
   },
-  { additionalProperties: false },
-);
-const NativeWhiteboardClearParams = Type.Object(
-  { expectedLastSeq: ExpectedLastSeq },
   { additionalProperties: false },
 );
 const NativeWhiteboardEditCodeParams = Type.Union(
   [
     Type.Object(
       {
-        expectedLastSeq: ExpectedLastSeq,
         elementId: SafeWhiteboardIdentifier,
         operation: Type.Literal('insert_after'),
         lineId: ExistingWhiteboardCodeLineId,
@@ -246,7 +228,6 @@ const NativeWhiteboardEditCodeParams = Type.Union(
     ),
     Type.Object(
       {
-        expectedLastSeq: ExpectedLastSeq,
         elementId: SafeWhiteboardIdentifier,
         operation: Type.Literal('insert_before'),
         lineId: ExistingWhiteboardCodeLineId,
@@ -256,7 +237,6 @@ const NativeWhiteboardEditCodeParams = Type.Union(
     ),
     Type.Object(
       {
-        expectedLastSeq: ExpectedLastSeq,
         elementId: SafeWhiteboardIdentifier,
         operation: Type.Literal('delete_lines'),
         lineIds: Type.Array(ExistingWhiteboardCodeLineId, { minItems: 1, uniqueItems: true }),
@@ -265,7 +245,6 @@ const NativeWhiteboardEditCodeParams = Type.Union(
     ),
     Type.Object(
       {
-        expectedLastSeq: ExpectedLastSeq,
         elementId: SafeWhiteboardIdentifier,
         operation: Type.Literal('replace_lines'),
         lineIds: Type.Array(ExistingWhiteboardCodeLineId, { minItems: 1, uniqueItems: true }),
@@ -286,21 +265,10 @@ type NativeWhiteboardDrawTableParams = Static<typeof NativeWhiteboardDrawTablePa
 type NativeWhiteboardDrawLineParams = Static<typeof NativeWhiteboardDrawLineParams>;
 type NativeWhiteboardDrawCodeParams = Static<typeof NativeWhiteboardDrawCodeParams>;
 type NativeWhiteboardDeleteParams = Static<typeof NativeWhiteboardDeleteParams>;
-type NativeWhiteboardClearParams = Static<typeof NativeWhiteboardClearParams>;
 type NativeWhiteboardEditCodeParams = Static<typeof NativeWhiteboardEditCodeParams>;
 
-const DRAW_TEXT_KEYS = new Set([
-  'expectedLastSeq',
-  'content',
-  'x',
-  'y',
-  'width',
-  'height',
-  'fontSize',
-  'color',
-]);
+const DRAW_TEXT_KEYS = new Set(['content', 'x', 'y', 'width', 'height', 'fontSize', 'color']);
 const DRAW_SHAPE_KEYS = new Set([
-  'expectedLastSeq',
   'x',
   'y',
   'width',
@@ -311,29 +279,10 @@ const DRAW_SHAPE_KEYS = new Set([
   'viewBox',
   'stroke',
 ]);
-const DRAW_CHART_KEYS = new Set([
-  'expectedLastSeq',
-  'chartType',
-  'x',
-  'y',
-  'width',
-  'height',
-  'data',
-  'themeColors',
-]);
-const DRAW_LATEX_KEYS = new Set(['expectedLastSeq', 'latex', 'x', 'y', 'width', 'height', 'color']);
-const DRAW_TABLE_KEYS = new Set([
-  'expectedLastSeq',
-  'x',
-  'y',
-  'width',
-  'height',
-  'data',
-  'outline',
-  'theme',
-]);
+const DRAW_CHART_KEYS = new Set(['chartType', 'x', 'y', 'width', 'height', 'data', 'themeColors']);
+const DRAW_LATEX_KEYS = new Set(['latex', 'x', 'y', 'width', 'height', 'color']);
+const DRAW_TABLE_KEYS = new Set(['x', 'y', 'width', 'height', 'data', 'outline', 'theme']);
 const DRAW_LINE_KEYS = new Set([
-  'expectedLastSeq',
   'startX',
   'startY',
   'endX',
@@ -343,26 +292,9 @@ const DRAW_LINE_KEYS = new Set([
   'style',
   'points',
 ]);
-const DRAW_CODE_KEYS = new Set([
-  'expectedLastSeq',
-  'language',
-  'code',
-  'x',
-  'y',
-  'width',
-  'height',
-  'fileName',
-]);
-const DELETE_KEYS = new Set(['expectedLastSeq', 'elementId']);
-const CLEAR_KEYS = new Set(['expectedLastSeq']);
-const EDIT_CODE_KEYS = new Set([
-  'expectedLastSeq',
-  'elementId',
-  'operation',
-  'lineId',
-  'lineIds',
-  'content',
-]);
+const DRAW_CODE_KEYS = new Set(['language', 'code', 'x', 'y', 'width', 'height', 'fileName']);
+const DELETE_KEYS = new Set(['elementId']);
+const EDIT_CODE_KEYS = new Set(['elementId', 'operation', 'lineId', 'lineIds', 'content']);
 
 class WhiteboardShapeInputError extends Error {
   constructor(
@@ -398,7 +330,7 @@ function prepareShapeArguments(args: unknown): NativeWhiteboardDrawShapeParams {
       code: 'invalid_arguments',
       field: 'params',
       message:
-        'Native whiteboard arguments must match the strict schema. Every shape requires a non-empty SVG path and positive [width, height] viewBox; omit the removed shape field. Copy nextMutation.expectedLastSeq from the latest successful wb_read or mutation result; x/y/rotate must be finite, width/height positive, and stroke requires color and positive width. No extra fields are allowed.',
+        'Native whiteboard arguments must match the strict schema. Every shape requires a non-empty SVG path and positive [width, height] viewBox; omit the removed shape field. x/y/rotate must be finite, width/height positive, and stroke requires color and positive width. No extra fields are allowed.',
     });
   }
   const geometry = validateShapeGeometry({
@@ -522,6 +454,8 @@ function durableReadResult(state: Awaited<ReturnType<WhiteboardRuntimeService['r
 }
 
 type NativeWhiteboardToolOptions = {
+  /** PBL teaching boards can archive the current page with the first stroke of the next. */
+  allowPageTurns?: boolean;
   agent: AgentConfig;
   messageId: string;
   send: SendEvent;
@@ -529,14 +463,17 @@ type NativeWhiteboardToolOptions = {
   stageId: string;
   learnerKey: string;
   requestStartManualVisibilityRevision: number;
+  /**
+   * The board sequence the model's planned calls are based on. Pass the instance that is also told
+   * when each model request starts (the Child's request tail).
+   */
+  observation: NativeWhiteboardObservation;
 };
 
-type ElementMutationParams = { expectedLastSeq: number | null };
 type MutationAffected = Record<string, unknown>;
 
 async function settleWhiteboardMutation(
   opts: NativeWhiteboardToolOptions,
-  expectedLastSeq: number | null,
   payload: WhiteboardRuntimePayloadV1,
   affectedFromCommittedState: (
     state: FoldedWhiteboardRuntimeState,
@@ -567,9 +504,11 @@ async function settleWhiteboardMutation(
     } catch {
       // Projection is best-effort and cannot change durable settlement.
     }
+    // A sibling call in the same model reply builds on this commit. Advance only when the commit
+    // is still the tail: a later write by anyone else must remain unobserved and stay a conflict.
+    if (state.lastSeq === committedSeq) opts.observation.commit(committedSeq);
     const result = {
       committedSeq,
-      nextMutation: { expectedLastSeq: state.lastSeq },
       lastSeq: state.lastSeq,
       replayed,
       affected,
@@ -581,6 +520,13 @@ async function settleWhiteboardMutation(
     });
   };
 
+  const expectedLastSeq = opts.observation.lastSeq();
+  if (expectedLastSeq === undefined) {
+    return failedResult(
+      'WHITEBOARD_NOT_OBSERVED',
+      'No whiteboard state has been observed yet, so nothing was written. Call wb_read, then retry.',
+    );
+  }
   try {
     const appended = await opts.service.append({
       stageId: opts.stageId,
@@ -593,8 +539,8 @@ async function settleWhiteboardMutation(
     if (error instanceof RuntimeAppendConflictError) {
       return failedMutation(
         'STALE_STATE',
-        'Whiteboard state changed. Call wb_read, then copy nextMutation.expectedLastSeq exactly; any JSON number, including 0, must remain a number and must not become null.',
-        { actualLastSeq: error.actualLastSeq },
+        'The whiteboard changed after the state this call was based on, so nothing was written. Check the current board in the refreshed whiteboard state or with wb_read, then retry only if the change is still needed.',
+        { expectedLastSeq, actualLastSeq: error.actualLastSeq },
       );
     }
     if (error instanceof WhiteboardRuntimeSessionAmbiguousError) {
@@ -638,7 +584,6 @@ async function settleWhiteboardMutation(
       const result = {
         noOp: true,
         lastSeq,
-        nextMutation: { expectedLastSeq: lastSeq },
         affected: { cleared: false },
       };
       return textResult(JSON.stringify(result), { ...result, operationId: payload.operationId });
@@ -700,13 +645,22 @@ function codeEditAffected(elementId: string, edit: WhiteboardCodeLinesEdit): Mut
   };
 }
 
-function elementMutationTool<TParams extends ElementMutationParams>(
+// The page flag routes a write. Element builders validate only their own geometry or content.
+function splitPageTurn(args: unknown, allowPageTurns?: boolean) {
+  if (!allowPageTurns || !args || typeof args !== 'object' || !Object.hasOwn(args, 'newPage'))
+    return { stroke: args };
+  const { newPage, ...stroke } = args as Record<string, unknown>;
+  if (typeof newPage !== 'boolean') throw new Error('newPage must be a boolean.');
+  return { stroke, newPage };
+}
+
+function elementMutationTool<TParams>(
   opts: NativeWhiteboardToolOptions,
   config: {
     name: string;
     label: string;
     description: string;
-    parameters: TSchema;
+    parameters: TObject;
     prepare: (args: unknown) => TParams;
     createElement: (params: TParams, invocationDigest: string) => PPTElement;
   },
@@ -715,12 +669,30 @@ function elementMutationTool<TParams extends ElementMutationParams>(
     name: config.name,
     label: config.label,
     description: `${config.description} For a user-visible drawing request, call wb_open before this tool even if Browser visibility is unknown. Drawing remains allowed when visibility is closed, and this mutation tool never changes visibility itself.`,
-    parameters: config.parameters,
+    parameters: opts.allowPageTurns
+      ? Type.Object(
+          {
+            ...config.parameters.properties,
+            newPage: Type.Optional(
+              Type.Boolean({
+                description:
+                  'Set true only on the first stroke of a replacement page. This stroke and the page turn are saved together.',
+              }),
+            ),
+          },
+          { additionalProperties: false },
+        )
+      : config.parameters,
     executionMode: 'sequential',
-    prepareArguments: config.prepare,
+    prepareArguments: (args) => {
+      const { stroke, newPage } = splitPageTurn(args, opts.allowPageTurns);
+      const prepared = config.prepare(stroke);
+      return newPage === undefined ? prepared : { ...prepared, newPage };
+    },
     execute: async (toolCallId, rawParams, signal) => {
       if (signal?.aborted) throw abortReason(signal);
-      const params = rawParams as TParams;
+      const { stroke, newPage } = splitPageTurn(rawParams, opts.allowPageTurns);
+      const params = stroke as TParams;
       const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
       let element: PPTElement;
       try {
@@ -736,10 +708,12 @@ function elementMutationTool<TParams extends ElementMutationParams>(
           'Whiteboard element construction failed; no mutation was accepted.',
         );
       }
-      const payload = runtimePayload(invocationDigest, { kind: 'element_added', element });
+      const payload = runtimePayload(invocationDigest, {
+        kind: newPage ? 'page_started' : 'element_added',
+        element,
+      });
       return settleWhiteboardMutation(
         opts,
-        params.expectedLastSeq,
         payload,
         (state, replayed) => {
           if (replayed) return { element };
@@ -769,7 +743,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       name: 'wb_read',
       label: 'Read whiteboard',
       description:
-        'Read the authoritative learner whiteboard and current best-effort Browser visibility. Copy nextMutation.expectedLastSeq exactly into the next mutation. Closed visibility never blocks durable drawing and does not require wb_open first.',
+        'Read the authoritative learner whiteboard and current best-effort Browser visibility. Closed visibility never blocks durable drawing and does not require wb_open first.',
       parameters: EmptyParams,
       executionMode: 'sequential',
       prepareArguments: (args) => strictArguments<EmptyParams>(EmptyParams, args, new Set()),
@@ -787,17 +761,11 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
                 data: { kind: 'visibility_query', queryId, stageId: opts.stageId },
               }),
           });
+          // Calls already planned in this reply did not see this result; it applies next request.
+          opts.observation.report(state.lastSeq);
           const result = {
-            nextMutation: {
-              expectedLastSeq: state.lastSeq,
-              expectedLastSeqInstruction:
-                state.lastSeq === null
-                  ? 'Set expectedLastSeq to JSON null exactly.'
-                  : `Set expectedLastSeq to the JSON number ${state.lastSeq} exactly; do not use null.`,
-              drawingAllowedWhenVisibilityClosed: true,
-            },
             durable: durableReadResult(state),
-            presentation: { visibility },
+            presentation: { visibility, drawingAllowedWhenVisibilityClosed: true },
           };
           return textResult(JSON.stringify(result), result);
         } catch (error) {
@@ -846,7 +814,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         name: 'wb_draw_text',
         label: 'Draw whiteboard text',
         description:
-          'Append one plain-text element to the authoritative learner whiteboard using nextMutation.expectedLastSeq from the latest successful wb_read or mutation result. Supply plain text, not HTML markup or HTML entities.',
+          'Append one plain-text element to the authoritative learner whiteboard. Supply plain text, not HTML markup or HTML entities.',
         parameters: NativeWhiteboardDrawTextParams,
         prepare: (args) =>
           strictArguments<NativeWhiteboardDrawTextParams>(
@@ -876,7 +844,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         name: 'wb_draw_shape',
         label: 'Draw whiteboard shape',
         description:
-          'Append an SVG path to the authoritative learner whiteboard. Copy nextMutation.expectedLastSeq from the latest successful wb_read or mutation result. rotate is a finite angle in degrees about the box center (default 0); x/y locate the unrotated upper-left corner. Every shape requires path d data and positive viewBox [w,h]; width/height scale path coordinates. Default fill is #5b9bd5 with no stroke; use fillColor:"transparent" and stroke:{color,width,style?} for open curves. Close filled polygons with Z. Invalid paths return a field, code and optional character position; correct the input and retry.',
+          'Append an SVG path to the authoritative learner whiteboard. rotate is a finite angle in degrees about the box center (default 0); x/y locate the unrotated upper-left corner. Every shape requires path d data and positive viewBox [w,h]; width/height scale path coordinates. Default fill is #5b9bd5 with no stroke; use fillColor:"transparent" and stroke:{color,width,style?} for open curves. Close filled polygons with Z. Invalid paths return a field, code and optional character position; correct the input and retry.',
         parameters: NativeWhiteboardDrawShapeParams,
         prepare: prepareShapeArguments,
         createElement: (args, invocationDigest): PPTShapeElement => {
@@ -908,8 +876,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawChartParams>(opts, {
         name: 'wb_draw_chart',
         label: 'Draw whiteboard chart',
-        description:
-          'Append one chart to the authoritative learner whiteboard using nextMutation.expectedLastSeq from the latest successful wb_read or mutation result.',
+        description: 'Append one chart to the authoritative learner whiteboard.',
         parameters: NativeWhiteboardDrawChartParams,
         prepare: (args) => {
           const params = strictArguments<NativeWhiteboardDrawChartParams>(
@@ -943,8 +910,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawLatexParams>(opts, {
         name: 'wb_draw_latex',
         label: 'Draw whiteboard LaTeX',
-        description:
-          'Append one rendered LaTeX formula to the authoritative learner whiteboard using nextMutation.expectedLastSeq from the latest successful wb_read or mutation result.',
+        description: 'Append one rendered LaTeX formula to the authoritative learner whiteboard.',
         parameters: NativeWhiteboardDrawLatexParams,
         prepare: (args) =>
           strictArguments<NativeWhiteboardDrawLatexParams>(
@@ -982,7 +948,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         name: 'wb_draw_table',
         label: 'Draw whiteboard table',
         description:
-          'Append one non-empty rectangular table to the authoritative learner whiteboard using nextMutation.expectedLastSeq from the latest successful wb_read or mutation result.',
+          'Append one non-empty rectangular table to the authoritative learner whiteboard.',
         parameters: NativeWhiteboardDrawTableParams,
         prepare: (args) => {
           const params = strictArguments<NativeWhiteboardDrawTableParams>(
@@ -1038,8 +1004,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       elementMutationTool<NativeWhiteboardDrawLineParams>(opts, {
         name: 'wb_draw_line',
         label: 'Draw whiteboard line',
-        description:
-          'Append one line or arrow to the authoritative learner whiteboard using nextMutation.expectedLastSeq from the latest successful wb_read or mutation result.',
+        description: 'Append one line or arrow to the authoritative learner whiteboard.',
         parameters: NativeWhiteboardDrawLineParams,
         prepare: (args) => {
           const params = strictArguments<NativeWhiteboardDrawLineParams>(
@@ -1078,7 +1043,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         name: 'wb_draw_code',
         label: 'Draw whiteboard code',
         description:
-          'Append one syntax-highlighted code block to the authoritative learner whiteboard using nextMutation.expectedLastSeq from the latest successful wb_read or mutation result.',
+          'Append one syntax-highlighted code block to the authoritative learner whiteboard.',
         parameters: NativeWhiteboardDrawCodeParams,
         prepare: (args) =>
           strictArguments<NativeWhiteboardDrawCodeParams>(
@@ -1112,7 +1077,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       name: 'wb_delete',
       label: 'Delete whiteboard element',
       description:
-        'Delete exactly one element selected by elementId from the latest wb_read or fresh whiteboard tail state. Copy nextMutation.expectedLastSeq exactly. This durable mutation works while the whiteboard is closed and never changes visibility.',
+        'Delete exactly one element selected by elementId from the latest wb_read or fresh whiteboard tail state. This durable mutation works while the whiteboard is closed and never changes visibility.',
       parameters: NativeWhiteboardDeleteParams,
       executionMode: 'sequential',
       prepareArguments: (args) =>
@@ -1127,7 +1092,6 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
         return settleWhiteboardMutation(
           opts,
-          params.expectedLastSeq,
           runtimePayload(invocationDigest, {
             kind: 'element_deleted',
             elementId: params.elementId,
@@ -1144,18 +1108,15 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       name: 'wb_clear',
       label: 'Clear whiteboard elements',
       description:
-        'Remove all elements while preserving the authoritative whiteboard and its metadata. Copy nextMutation.expectedLastSeq exactly. A missing or already-empty board is a successful no-op with no projection, and this tool never changes visibility.',
-      parameters: NativeWhiteboardClearParams,
+        'Remove all elements while preserving the authoritative whiteboard and its metadata. A missing or already-empty board is a successful no-op with no projection, and this tool never changes visibility.',
+      parameters: EmptyParams,
       executionMode: 'sequential',
-      prepareArguments: (args) =>
-        strictArguments<NativeWhiteboardClearParams>(NativeWhiteboardClearParams, args, CLEAR_KEYS),
-      execute: async (toolCallId, rawParams, signal) => {
+      prepareArguments: (args) => strictArguments<EmptyParams>(EmptyParams, args, new Set()),
+      execute: async (toolCallId, _params, signal) => {
         if (signal?.aborted) throw abortReason(signal);
-        const params = rawParams as NativeWhiteboardClearParams;
         const invocationDigest = logicalInvocationDigest(opts.messageId, toolCallId);
         return settleWhiteboardMutation(
           opts,
-          params.expectedLastSeq,
           runtimePayload(invocationDigest, { kind: 'elements_cleared' }),
           () => ({ cleared: true }),
           signal,
@@ -1169,7 +1130,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       name: 'wb_edit_code',
       label: 'Edit whiteboard code lines',
       description:
-        'Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Copy nextMutation.expectedLastSeq exactly. Content may contain blank lines. This durable mutation works while closed and never changes visibility.',
+        'Insert, delete, or replace lines in one code element using element and line IDs from the latest wb_read or fresh whiteboard tail state. Content may contain blank lines. This durable mutation works while closed and never changes visibility.',
       parameters: NativeWhiteboardEditCodeParams,
       executionMode: 'sequential',
       prepareArguments: (args) =>
@@ -1200,7 +1161,6 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         }
         return settleWhiteboardMutation(
           opts,
-          params.expectedLastSeq,
           runtimePayload(invocationDigest, {
             kind: 'code_lines_edited',
             elementId: params.elementId,

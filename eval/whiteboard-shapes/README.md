@@ -37,9 +37,8 @@ For a 3–4–5 triangle, use `path: "M0 0 L4 0 L0 3 Z"`, `viewBox: [4, 3]`,
 and `width:height = 4:3` to preserve its proportions.
 For a curve, use `path: "M0 1 C1 0 2 0 3 1"`, `viewBox: [3, 1]`,
 `fillColor: "transparent"`, `stroke: { color: "#333333", width: 2 }`.
-In **every actual call**, copy `nextMutation.expectedLastSeq` exactly from the
-latest `wb_read`. Read again between successful mutations. These examples
-omit the sequence deliberately; `null` is valid only when the read returns null.
+Calls carry no board version: the host appends each mutation against the board
+the model last saw, and calls in one reply apply in order on top of each other.
 
 ## Validation and persistence
 
@@ -68,7 +67,7 @@ stroke. Existing worker tests bound malformed historical rendering.
 
 | Entry | Behavior |
 | --- | --- |
-| Native tool | Requires path/viewBox and persists full shape elements. Rejects the removed `shape` discriminator, Legacy `elementId`, or missing `expectedLastSeq`. |
+| Native tool | Requires path/viewBox and persists full shape elements. Rejects the removed `shape` discriminator, Legacy `elementId`, or a model-supplied `expectedLastSeq`. |
 | Legacy child action tool (`classroom-actions.ts`) | Preset-only schema with `additionalProperties: false`; execution also explicitly rejects Native fields before emitting an action. |
 | Legacy JSON action parser (`call-agent.ts`) | Rejects custom mode, rotation, path/viewBox, stroke and Native sequence fields, returning an action warning. |
 | ActionEngine (including persisted playback/eval actions) | Rejects unsupported shape extensions and unknown shape names **before opening/creating a board**. Keeps supported preset playback unchanged. |

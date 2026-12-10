@@ -70,7 +70,13 @@ import {
 import type { EngineTransition } from '@/lib/pbl/v3/domain/orchestration/events';
 import { assertProjectSource, projectFiles } from './workspace-files';
 import { assertLearningPlan } from './plan';
-import { startBuild, collectBuild, executionCommand, executionSnapshot } from './compilation';
+import {
+  startBuild,
+  collectBuild,
+  executionCommand,
+  executionSnapshot,
+  FORMAL_TEST_TIMEOUT_MS,
+} from './compilation';
 import { evaluationCommand, evaluationFor, evaluationOutcome } from './evaluation';
 import {
   lastImplementationTest,
@@ -1516,7 +1522,7 @@ export async function commandStudy(
       const input = {
         requestId: command.id,
         command: testCommand,
-        timeoutMs: 60_000,
+        timeoutMs: FORMAL_TEST_TIMEOUT_MS,
       };
       result = assessmentFile
         ? await service.startAssessmentCommand(environmentId, input)
@@ -2041,8 +2047,13 @@ export async function learningView(
   if (compact && stage.kind === 'produce' && stage.writes === 'plan' && actions.includes('next')) {
     if (!cached && environmentService && row.environment_id && environment?.ready) {
       // Like the workspace probe above, a lost file read must leave the conversation available.
-      const text = await environmentService.readText(row.environment_id, 'PLAN.md').catch(() => '');
-      if (text.trim() && digest(text) !== planBaseline(project, row.state)) {
+      const text = await environmentService
+        .readText(row.environment_id, 'PLAN.md')
+        .catch((error) =>
+          error instanceof SandboxError && error.code === 'SANDBOX_FILE_NOT_FOUND' ? '' : null,
+        );
+      if (text === null) planApprovalHash = null;
+      if (text?.trim() && digest(text) !== planBaseline(project, row.state)) {
         try {
           await assertLearningPlan(store, row, text, true);
           planApprovalHash = digest(text);
@@ -2066,7 +2077,7 @@ export async function learningView(
   return {
     id,
     revision: row.revision,
-    ...(planApprovalHash ? { planApprovalHash } : {}),
+    ...(planApprovalHash !== undefined && { planApprovalHash }),
     onboardingCompleted: await store.hasSeenOnboarding(principal.ownerId),
     title: project.definition.title,
     ...(Object.keys(roleVoices).length ? { roleVoices } : {}),
@@ -2126,7 +2137,7 @@ export async function learningView(
     conversationHistory,
     ...(suggestionTurn && { suggestionTurn }),
     activitySequence,
-    ...(await studyExplainBoard(row)),
+    ...(await studyExplainBoard(row, conversation)),
     ...(pblProgressResetEnabled() ? { canReset: true } : {}),
     task: { title: milestone.title, goal: milestone.goal ?? milestone.title },
     roleRun,

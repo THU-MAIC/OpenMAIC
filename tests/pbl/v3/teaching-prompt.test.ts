@@ -242,7 +242,7 @@ const PLATFORM = [
   productHelpRules.trim(),
   HOST_STATE_TAIL_RULES,
 ];
-const BOARD = [baseSkill('pbl-explanation'), pblWhiteboardLayout];
+const BOARD = [pblWhiteboardLayout];
 
 /** Split a system prompt where the course's role prompt and the step Skill begin. */
 function layers(input: TeachingPromptInput, skill: BaseSkill) {
@@ -324,7 +324,7 @@ describe.each(projects)('system prompt layers for %s', (_name, project) => {
   });
 
   it.each(STEPS)(
-    'adds the explanation Skill and layout to the platform layer when the whiteboard is on, in the $name step',
+    'adds board guidance to the platform layer when the whiteboard is on, in the $name step',
     (item) => {
       const input = turn(project, item);
       const off = prompt(input);

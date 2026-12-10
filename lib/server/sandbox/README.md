@@ -564,7 +564,7 @@ same-origin requests, WebSockets, new-tab access and revocation. SDK/HTTP client
 that manually replay Set-Cookie do not enforce browser cookie rules and cannot
 establish embedded-preview correctness.
 
-`POST …/:id/preview {port}` issues a five-minute, owner/environment/port-bound signed
+`POST …/:id/preview {port}` issues a fifteen-minute, owner/environment/port-bound signed
 URL on an origin unique to that environment/port and revocation epoch. Renewed access
 keeps application cookies/storage; revocation changes the origin. Service-worker registration
 is disabled so project code cannot intercept future authorization bootstrap requests. Its fragment is exchanged for an HttpOnly cookie and removed

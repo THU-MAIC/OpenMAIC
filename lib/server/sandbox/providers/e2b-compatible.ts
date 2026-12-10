@@ -495,6 +495,18 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
     };
   }
 
+  async settleUnclaimedCommand(resourceId: string, operationId: string, id: string) {
+    const sandbox = await this.connect(resourceId, operationId);
+    // The supervisor publishes cancellation only if it wins the original
+    // exclusive claim. A late upload observes the same marker before launch.
+    const spec = Buffer.from(JSON.stringify({ id, onlyIfUnclaimed: true })).toString('base64');
+    const marker = shellQuote(`/tmp/openmaic-commands/${id}/cancel`);
+    await sandbox.commands.run(
+      `python3 -c ${shellQuote(COMMAND_RUNNER)} ${shellQuote(spec)} && if [ -e ${marker} ]; then rm -f -- ${shellQuote(assessmentPrefix(id))}*.sh; fi`,
+      { timeoutMs: 5000, requestTimeoutMs: REQUEST_TIMEOUT_MS },
+    );
+  }
+
   async cancelCommand(resourceId: string, operationId: string, id: string) {
     const sandbox = await this.connect(resourceId, operationId);
     // Creating the cancellation marker is idempotent. The supervisor consumes it.

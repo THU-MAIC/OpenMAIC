@@ -502,6 +502,40 @@ describe('declared project applications', () => {
     expect(mock.starts).toHaveLength(count);
     expect(mock.activity).toHaveBeenCalledTimes(1);
   });
+  it('renews the embedded grant only for the displayed run and saved sources without touching the learner or compute lease', async () => {
+    const runId = request().id;
+    await applicationRequest(owner, request());
+    vi.clearAllMocks();
+    const renew = { ...request('renew', study), runId };
+    await expect(applicationRequest(owner, renew, '0')).resolves.toMatchObject({
+      state: 'running',
+      runId,
+      preview: expect.any(Object),
+    });
+    expect(mock.assertObservation).toHaveBeenCalledWith(env, 0, runId);
+    mock.grant.mockClear();
+    await expect(applicationRequest(owner, { ...renew, runId: env }, '0')).rejects.toMatchObject({
+      reason: 'PROGRESS_CHANGED',
+    });
+    await expect(applicationRequest(owner, renew, '1')).rejects.toMatchObject({
+      reason: 'PROGRESS_CHANGED',
+    });
+    mock.files['app.py'] += '# changed';
+    await expect(applicationRequest(owner, renew, '0')).rejects.toMatchObject({
+      reason: 'PROGRESS_CHANGED',
+    });
+    mock.epoch++;
+    await expect(applicationRequest(owner, renew, '0')).rejects.toMatchObject({
+      reason: 'WORKSPACE_STOPPED',
+    });
+    mock.row.released = true;
+    await expect(applicationRequest(owner, renew, '0')).rejects.toThrow('Environment released');
+    expect(mock.grant).not.toHaveBeenCalled();
+    expect(mock.starts).toEqual([runId]);
+    expect(mock.stop).not.toHaveBeenCalled();
+    expect(mock.activity).not.toHaveBeenCalled();
+    expect(mock.touchEnvironment).not.toHaveBeenCalled();
+  });
   it('binds document grants and status to the actual run across reopens and a same-source restart', async () => {
     const first = request();
     const running = { state: 'running', runId: first.id };
@@ -710,6 +744,20 @@ it('accepts the source fence on the wire without changing the strict request bod
   expect((await post('invalid')).status).toBe(400);
   expect((await post('2')).status).toBe(409);
   expect(mock.receipts.size).toBe(1);
+});
+
+it('identifies the current cancelled process when an older open receipt is replayed', async () => {
+  const first = request();
+  await applicationRequest(owner, first);
+  const replacement = request('restart', study);
+  await applicationRequest(owner, replacement);
+  mock.command.mockResolvedValue({ state: 'cancelled', exitCode: -15, stdout: '', stderr: '' });
+  await expect(applicationRequest(owner, first)).resolves.toMatchObject({
+    state: 'stopped',
+    commandState: 'cancelled',
+    cancelledRunId: replacement.id,
+  });
+  expect(mock.starts).toEqual([first.id, replacement.id]);
 });
 
 it('rejects replay of a source-bound launch receipt with a newer source sequence', async () => {

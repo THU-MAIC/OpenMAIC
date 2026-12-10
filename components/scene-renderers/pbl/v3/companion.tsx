@@ -53,7 +53,7 @@ function ProgressRing({
   total: number;
   current: number;
   color: string;
-  /** The segment under the pointer: it lifts off the ring while its stage is named. */
+  /** The segment to lift and name on hover or during the progress demonstration. */
   hovered: number | null;
   onHover: (index: number | null) => void;
   /** The legacy companion also uses the ring to open the current task. */
@@ -768,6 +768,7 @@ export function Companion({
 export function CompanionFace({
   view,
   expanded = false,
+  showProgressExample = false,
   showLayoutHint = false,
   onToggle,
   onPointerDown,
@@ -777,6 +778,7 @@ export function CompanionFace({
 }: {
   view: LearningView;
   expanded?: boolean;
+  showProgressExample?: boolean;
   showLayoutHint?: boolean;
   children?: ReactNode;
   indicatorRef?: React.Ref<HTMLSpanElement>;
@@ -788,14 +790,15 @@ export function CompanionFace({
   const role = learnerFacingRole(view.role ?? 'mentor', view.state.journey);
   const persona = ROLE_PERSONAS[role];
   const progress = learningProgress(view);
-  const [hovered, onHover] = useSettledHover();
+  const [hoveredStage, onHover] = useSettledHover();
+  const shownStage = showProgressExample && progress.steps[1] ? 1 : hoveredStage;
   const currentStep = progress.steps[progress.current - 1];
   const stageTip = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const tip = stageTip.current;
     const face = tip?.parentElement?.querySelector<HTMLElement>('.pbl-avatar-face');
-    if (tip && face) placeCompanionTooltip(face, tip);
-  }, [hovered]);
+    if (tip && face) placeCompanionTooltip(face, tip, showProgressExample ? 12 : undefined);
+  }, [shownStage, showProgressExample]);
   const toggleLabel = expanded
     ? t('pblV3.board.collapse')
     : t('pblV3.assistant.open', { name: t(`pblV3.personas.${role}`) });
@@ -805,7 +808,7 @@ export function CompanionFace({
       total={progress.total}
       current={progress.current}
       color={persona.color}
-      hovered={hovered}
+      hovered={shownStage}
       onHover={onHover}
       description={
         currentStep
@@ -823,14 +826,14 @@ export function CompanionFace({
         aria-describedby={statusId}
         aria-expanded={expanded}
         title={
-          hovered === null && !expanded
+          shownStage === null && !expanded
             ? showLayoutHint
               ? t('pblV3.assistant.avatarHint')
               : toggleLabel
             : undefined
         }
         data-window-drag-avatar={expanded ? '' : undefined}
-        data-ring-hover={hovered !== null || undefined}
+        data-ring-hover={shownStage !== null || undefined}
         className="pbl-avatar-face block relative size-[var(--pbl-face-size,76px)] cursor-grab active:cursor-grabbing touch-none select-none rounded-full bg-background shadow-lg focus-visible:ring-2"
         onPointerDown={onPointerDown}
         onDragStart={(event) => event.preventDefault()}
@@ -843,14 +846,15 @@ export function CompanionFace({
       </button>
       {ring}
       {indicatorRef && <span ref={indicatorRef} className="pbl-floating-indicator" />}
-      {hovered !== null && progress.steps[hovered] && (
+      {shownStage !== null && progress.steps[shownStage] && (
         <span
           role="tooltip"
           ref={stageTip}
+          data-pbl-tour="stage-name"
           className="pbl-stage-ring-tip pointer-events-none absolute w-max rounded border bg-background px-2 py-1 text-xs"
         >
-          {`${hovered + 1}/${progress.total} · `}
-          {t(`pblV3.journey.steps.${progress.steps[hovered].label}`)}
+          {`${shownStage + 1}/${progress.total} · `}
+          {t(`pblV3.journey.steps.${progress.steps[shownStage].label}`)}
         </span>
       )}
     </>
@@ -932,6 +936,7 @@ export function CompactCompanion({
   replySuggestions,
   standaloneOverview,
   introducing,
+  showProgressExample,
   initialAnchor,
 }: {
   view: LearningView;
@@ -948,6 +953,7 @@ export function CompactCompanion({
   replySuggestions?: ReactNode;
   standaloneOverview?: ReactNode;
   introducing: boolean;
+  showProgressExample?: boolean;
   initialAnchor?: Placement | null;
 }) {
   const next = !standaloneOverview && stageAdvance;
@@ -975,6 +981,7 @@ export function CompactCompanion({
         <CompanionFace
           view={view}
           statusId={statusId}
+          showProgressExample={showProgressExample}
           showLayoutHint={!!standaloneOverview}
           onToggle={onOpen}
           onPointerDown={placement.onPointerDown}

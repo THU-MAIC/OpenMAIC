@@ -71,6 +71,8 @@ export interface BuildAgentOptions {
   toolObserver?: { identity: ToolActor; onEvent: ToolEventObserver };
   /** Optional Pi message conversion, required when a context transform emits custom roles. */
   convertToLlm?: AgentOptions['convertToLlm'];
+  /** Request-specific prerequisites run after the shared permission and JSON checks. */
+  beforeToolCall?: AgentOptions['beforeToolCall'];
   /** Optional request-scoped hook composed with the shared quota hook. */
   afterToolCall?: (
     context: AfterToolCallContext,
@@ -127,6 +129,10 @@ export function buildAgent(opts: BuildAgentOptions): Agent {
         observer?.block(context.toolCall.id, argumentsError);
         return { block: true, reason: argumentsError };
       }
+      const prerequisite = await opts.beforeToolCall?.(context, signal);
+      if (prerequisite?.block && !signal?.aborted)
+        observer?.block(context.toolCall.id, prerequisite.reason ?? 'Tool execution was blocked');
+      return prerequisite;
     },
     afterToolCall: async (context, signal) => {
       const markerIsError =
