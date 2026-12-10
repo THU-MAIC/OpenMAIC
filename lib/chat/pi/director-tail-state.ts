@@ -148,9 +148,11 @@ export function createDirectorTailStateTransform(opts: {
       }
     }
     const readDurationMs = performance.now() - started;
-    const preview = snapshot
-      ? await opts.preview?.(snapshot, { actor: 'director', stepKey, afterCompaction }, signal)
-      : undefined;
+    // A failed read (no snapshot) is reported too: the model step gets no image.
+    const preview =
+      opts.service && opts.stageId
+        ? await opts.preview?.(snapshot, { actor: 'director', stepKey, afterCompaction }, signal)
+        : undefined;
     const scene = opts.body.storeState.scenes.find(
       (candidate) => candidate.id === opts.body.storeState.currentSceneId,
     );

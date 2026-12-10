@@ -115,19 +115,21 @@ export function createChildTailStateTransform(opts: {
       }
     }
     const readDurationMs = performance.now() - started;
-    const preview = snapshot
-      ? await opts.preview?.(
-          snapshot,
-          {
-            actor: 'child',
-            agentId: opts.agentId,
-            messageId: opts.messageId,
-            stepKey,
-            afterCompaction: false,
-          },
-          signal,
-        )
-      : undefined;
+    // A failed read (no snapshot) is reported too: the model step gets no image.
+    const preview =
+      opts.service && opts.stageId
+        ? await opts.preview?.(
+            snapshot,
+            {
+              actor: 'child',
+              agentId: opts.agentId,
+              messageId: opts.messageId,
+              stepKey,
+              afterCompaction: false,
+            },
+            signal,
+          )
+        : undefined;
     const content = CHILD_STATE_PREFIX + JSON.stringify({ whiteboard: board });
     log.info({
       requestIndex: ++requestIndex,

@@ -26,6 +26,8 @@ export type WhiteboardPreviewContext = ToolActor & {
 };
 
 export type WhiteboardPreviewMissReason =
+  /** The whiteboard could not be read, so the model step has no board image. */
+  | 'read_failed'
   | 'timeout'
   | 'aborted'
   | 'http_error'
@@ -53,14 +55,18 @@ export type WhiteboardPreviewOutcome = WhiteboardPreviewContext & {
 export type WhiteboardPreviewObserver = (outcome: WhiteboardPreviewOutcome) => void | Promise<void>;
 
 export type WhiteboardPreview = (
-  state: FoldedWhiteboardRuntimeState,
+  /** The board snapshot, or `undefined` when reading the board failed. */
+  state: FoldedWhiteboardRuntimeState | undefined,
   context: WhiteboardPreviewContext,
   signal?: AbortSignal,
 ) => Promise<PreviewResult | undefined>;
 
 type RenderOutcome =
   | { ok: true; preview: PreviewResult }
-  | { ok: false; reason: Exclude<WhiteboardPreviewMissReason, 'disabled_after_failure'> };
+  | {
+      ok: false;
+      reason: Exclude<WhiteboardPreviewMissReason, 'read_failed' | 'disabled_after_failure'>;
+    };
 
 function notify(onOutcome: WhiteboardPreviewObserver, outcome: WhiteboardPreviewOutcome) {
   // Observation must never change what the model receives or fail the step.
@@ -195,11 +201,16 @@ export function createWhiteboardPreview(
       if (!opts.onOutcome) return;
       notify(opts.onOutcome, {
         ...context,
-        boardLastSeq: state.lastSeq,
+        boardLastSeq: state?.lastSeq ?? null,
         durationMs: performance.now() - started,
         ...outcome,
       });
     };
+    // Reported so a failed read after compaction replaces the step's budget preview.
+    if (!state) {
+      report({ status: 'miss', reason: 'read_failed' });
+      return undefined;
+    }
     if (state.lastSeq === null || !state.whiteboard?.elements.length) {
       cached = undefined;
       report({ status: 'skipped_empty' });

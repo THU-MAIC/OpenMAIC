@@ -525,6 +525,66 @@ describe('whiteboard preview outcomes', () => {
     },
   );
 
+  it('reports a failed board read, so a failed refetch replaces the budget preview', async () => {
+    let triggers = 0;
+    const { preview, outcomes } = observed();
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(state())
+      .mockRejectedValueOnce(new Error('storage unavailable'));
+    const transform = createDirectorTailStateTransform({
+      preview,
+      service: service(read),
+      stageId: 'stage',
+      body,
+      getAgentResponses: () => [],
+      compaction: {
+        transformContext: async (messages) => {
+          triggers++;
+          return messages;
+        },
+        getTrace: () => ({ triggerCount: triggers }) as never,
+        dispose() {},
+      },
+    });
+    const stepKey = Object.freeze({ runId: 'director-run', stepSeq: 1 });
+    const result = await transform([], undefined, stepKey);
+
+    // The model receives only the read failure, with no image.
+    expect(typeof tailContent(result)).toBe('string');
+    expect(tailText(result)).toContain('read_failed');
+    expect(
+      outcomes.map(({ stepKey, afterCompaction, boardLastSeq, status, ...rest }) => ({
+        stepKey,
+        afterCompaction,
+        boardLastSeq,
+        status,
+        reason: 'reason' in rest ? rest.reason : undefined,
+      })),
+    ).toEqual([
+      { stepKey, afterCompaction: false, boardLastSeq: 0, status: 'ok', reason: undefined },
+      { stepKey, afterCompaction: true, boardLastSeq: null, status: 'miss', reason: 'read_failed' },
+    ]);
+
+    // A Child read failure is reported the same way and does not disable previews.
+    const childRead = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('storage unavailable'))
+      .mockResolvedValueOnce(state(2));
+    const childTransform = createChildTailStateTransform({
+      ...child,
+      preview,
+      service: service(childRead),
+      stageId: 'stage',
+    });
+    expect(tailText(await childTransform([]))).toContain('read_failed');
+    expect(Array.isArray(tailContent(await childTransform([])))).toBe(true);
+    expect(outcomes.slice(2)).toEqual([
+      expect.objectContaining({ actor: 'child', status: 'miss', reason: 'read_failed' }),
+      expect.objectContaining({ actor: 'child', status: 'ok', boardLastSeq: 2 }),
+    ]);
+  });
+
   it('reports nothing for a preview cancelled by its caller', async () => {
     vi.useFakeTimers();
     stalledFetch();
