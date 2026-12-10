@@ -508,8 +508,6 @@
       "deckLabel": "Scenes",
       "moreActions": "More actions",
       "rename": "Rename",
-      "sceneIncomplete": "This page has incomplete content",
-      "sceneHasErrors": "This page has errors",
       "addPage": "Add page",
       "nextPage": "Next page",
       "prevPage": "Previous page"
@@ -796,7 +794,6 @@
       "summary_one": "{{count}} issue",
       "summary_other": "{{count}} issues",
       "empty": "No issues found in this course.",
-      "goTo": "Go to",
       "goToPage": "Go to {{page}}",
       "fixWithAgent": "Fix with AI",
       "fixPageWithAgent": "Fix issues on {{page}} with AI",
