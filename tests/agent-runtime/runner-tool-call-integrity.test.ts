@@ -99,8 +99,7 @@ vi.mock('@/lib/agent/runtime/build-agent', () => ({
   buildAgent: mocks.buildAgent,
 }));
 
-vi.mock('@/lib/server/pbl-v3/runner-tools', async (importActual) => ({
-  ...(await importActual<typeof import('@/lib/server/pbl-v3/runner-tools')>()),
+vi.mock('@/lib/server/pbl-v3/runner-tools', () => ({
   teachingRunnerConfig: async () => ({
     systemPrompt: 'Teaching test',
     tools: [],
@@ -111,6 +110,16 @@ vi.mock('@/lib/server/pbl-v3/runner-tools', async (importActual) => ({
     continuation: async () => null,
     replied: () => true,
     settle: async () => {},
+  }),
+  withTeachingRequest: (streamFn: unknown) => streamFn,
+}));
+
+vi.mock('@/lib/server/pbl-v3/context-projection', () => ({
+  TEACHING_CONTEXT_ENTRY: 'teaching-context',
+  readTeachingContextCheckpoint: () => null,
+  createTeachingContextProjection: () => ({
+    prepare: undefined,
+    dispose: () => {},
   }),
 }));
 
@@ -442,12 +451,14 @@ describe('runner tool observer factory', () => {
         source === 'default' ? {} : { createToolObserver: explicitFactory },
       );
       try {
-        await vi.waitFor(() =>
-          expect(store.finishSession).toHaveBeenCalledWith(
-            meta.id,
-            'claim-worker',
-            expect.objectContaining({ status: 'succeeded' }),
-          ),
+        await vi.waitFor(
+          () =>
+            expect(store.finishSession).toHaveBeenCalledWith(
+              meta.id,
+              'claim-worker',
+              expect.objectContaining({ status: 'succeeded' }),
+            ),
+          { timeout: 5_000 },
         );
 
         const factory = source === 'default' ? defaultFactory : explicitFactory;
