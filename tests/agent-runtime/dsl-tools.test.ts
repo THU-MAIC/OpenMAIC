@@ -621,6 +621,20 @@ describe('patch_stage', () => {
     const added = (current.get().scenes[0]!.content as SlideContent).canvas.elements[1]!;
     expect(added).toMatchObject({ type: 'text', content: '<p>Added</p>' });
     expect(added.id).toMatch(/^el-/);
+    expect(textOf(add)).toContain(
+      `Notes: op 1: added text element ${JSON.stringify(added.id)} at index 1 ("Added")`,
+    );
+    expect(add.details).toMatchObject({
+      ops: [
+        {
+          op: 'add_element',
+          assignedElementId: added.id,
+          elementType: 'text',
+          index: 1,
+          preview: 'Added',
+        },
+      ],
+    });
 
     const remove = await patch.execute('remove', {
       target: '/scenes/1',
@@ -629,6 +643,99 @@ describe('patch_stage', () => {
     } as never);
     expect(remove).not.toHaveProperty('isError');
     expect((current.get().scenes[0]!.content as SlideContent).canvas.elements).toHaveLength(1);
+  });
+
+  it('echoes final indices, stripped text previews, and non-text element ids across multi-op add_element batches', async () => {
+    const current = state();
+    const patch = tool(dslTools(current.store), 'patch_stage');
+    const batch = await patch.execute('add-batch', {
+      target: '/scenes/1',
+      intent: 'Add callout, figure, and top badge',
+      ops: [
+        {
+          op: 'add_element',
+          afterId: 'el-title',
+          element: {
+            type: 'text',
+            left: 20,
+            top: 120,
+            width: 500,
+            height: 60,
+            content:
+              '<p><strong>Lesson</strong> &nbsp; overview\nwith extra description past thirty-two characters</p>',
+          },
+        },
+        {
+          // Inferred add_element with no visible text preview.
+          element: {
+            type: 'image',
+            left: 540,
+            top: 120,
+            width: 300,
+            height: 200,
+            src: 'https://cdn.example.com/figure.png',
+          },
+        },
+        {
+          op: 'add_element',
+          index: 0,
+          element: {
+            type: 'shape',
+            left: 20,
+            top: 4,
+            width: 140,
+            height: 32,
+            text: { content: '<p>Part 1</p>' },
+          },
+        },
+      ],
+    } as never);
+
+    expect(batch).not.toHaveProperty('isError');
+    const persisted = (current.get().scenes[0]!.content as SlideContent).canvas.elements;
+    expect(persisted).toHaveLength(4);
+    const [badge, existingTitle, callout, figure] = persisted;
+    expect(existingTitle!.id).toBe('el-title');
+
+    const expectedPreview = 'Lesson overview with extra descr…';
+    const out = textOf(batch);
+    expect(out).toContain(
+      `op 1: added text element ${JSON.stringify(callout!.id)} at index 2 (${JSON.stringify(expectedPreview)})`,
+    );
+    expect(out).toContain('op 2: op inferred as add_element');
+    expect(out).toContain(`op 2: added image element ${JSON.stringify(figure!.id)} at index 3`);
+    expect(out).not.toContain(`added image element ${JSON.stringify(figure!.id)} at index 3 (`);
+    expect(out).toContain(
+      `op 3: added shape element ${JSON.stringify(badge!.id)} at index 0 ("Part 1")`,
+    );
+
+    expect(batch.details).toMatchObject({
+      ops: [
+        {
+          op: 'add_element',
+          assignedElementId: callout!.id,
+          elementType: 'text',
+          index: 2,
+          preview: expectedPreview,
+        },
+        {
+          op: 'add_element',
+          assignedElementId: figure!.id,
+          elementType: 'image',
+          index: 3,
+        },
+        {
+          op: 'add_element',
+          assignedElementId: badge!.id,
+          elementType: 'shape',
+          index: 0,
+          preview: 'Part 1',
+        },
+      ],
+    });
+    expect((batch.details as { ops: Array<Record<string, unknown>> }).ops[1]).not.toHaveProperty(
+      'preview',
+    );
   });
 
   it('patches quiz, widget and PBL through the same scene-root pointers', async () => {

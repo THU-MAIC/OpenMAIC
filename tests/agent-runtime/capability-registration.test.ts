@@ -35,7 +35,10 @@ import {
 } from '@/lib/server/agent-runtime/fetch-url';
 import { searchPromptBlock } from '@/lib/server/agent-runtime/web-search';
 import { generateTtsPromptBlock } from '@/lib/server/agent-runtime/course-edit/tools';
-import { buildScenePreviewTools } from '@/lib/server/agent-runtime/scene-preview';
+import {
+  buildScenePreviewTools,
+  renderScenePreviewPromptBlock,
+} from '@/lib/server/agent-runtime/scene-preview';
 import type { CourseStore } from '@/lib/server/agent-runtime/course-tools';
 import * as renderServiceModule from '@/lib/server/render-service';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
@@ -84,10 +87,11 @@ describe('capability-dependent tool registration (#2102)', () => {
   const allCandidateTools = [...baseTools, ...capabilityTools];
 
   describe('DSL_TOOLS_PROMPT cleanup', () => {
-    it('contains no unconditional image, video, or TTS descriptions', () => {
+    it('contains no unconditional image, video, TTS, or scene-preview descriptions', () => {
       expect(DSL_TOOLS_PROMPT).not.toContain('generate_image');
       expect(DSL_TOOLS_PROMPT).not.toContain('generate_video');
       expect(DSL_TOOLS_PROMPT).not.toContain('generate_tts');
+      expect(DSL_TOOLS_PROMPT).not.toContain('render_scene_preview');
     });
   });
 
@@ -607,11 +611,21 @@ describe('capability-dependent tool registration (#2102)', () => {
       vi.unstubAllEnvs();
     });
 
-    it('render_scene_preview declares the render_service capability', () => {
+    it('render_scene_preview declares the render_service capability and gates on supportsVision', () => {
       const [preview] = previewTools();
       expect(preview?.name).toBe('render_scene_preview');
       expect(isCapabilityTool(preview)).toBe(true);
       expect((preview as unknown as CapabilityDependentTool).capability).toBe('render_service');
+      expect(renderScenePreviewPromptBlock()).toContain('render_scene_preview');
+
+      const omittedForTextModel = buildScenePreviewTools({
+        store: {} as CourseStore,
+        stageAccess: async () => ({ kind: 'owned' as const }),
+        ownerId: 'user:u1',
+        renderService: { url: 'http://render-service:9000' },
+        supportsVision: false,
+      });
+      expect(omittedForTextModel).toEqual([]);
     });
 
     it('is unavailable when RENDER_SERVICE_URL is not set', async () => {

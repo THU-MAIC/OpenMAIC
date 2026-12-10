@@ -14,6 +14,19 @@ import {
 
 export type ApplyResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+export interface AddedSlideElementSummary {
+  id: string;
+  type: string;
+  index: number;
+  preview?: string;
+}
+
+export type SlideEditResult =
+  | { ok: true; value: SlideContent; addedElement?: AddedSlideElementSummary }
+  | { ok: false; error: string };
+
+const ELEMENT_PREVIEW_CHARS = 32;
+
 function ok<T>(value: T): ApplyResult<T> {
   return { ok: true, value };
 }
@@ -26,6 +39,43 @@ export function stripTags(html: string): string {
     .replace(/<[^>]*>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function elementTextPreview(
+  element: PPTElement,
+  maxChars = ELEMENT_PREVIEW_CHARS,
+): string | undefined {
+  const rec = element as PPTElement & {
+    content?: string;
+    text?: { content?: string };
+    latex?: string;
+    lines?: { content?: string }[];
+    data?: { text?: string }[][];
+  };
+  let raw = '';
+  if (rec.type === 'text') raw = stripTags(rec.content ?? '');
+  else if (rec.type === 'shape') raw = stripTags(rec.text?.content ?? '');
+  else if (rec.type === 'latex') raw = rec.latex ?? '';
+  else if (rec.type === 'code')
+    raw = (rec.lines ?? []).map((line) => line?.content ?? '').join(' ');
+  else if (rec.type === 'table') {
+    raw = (rec.data ?? [])
+      .flat()
+      .map((cell) => cell?.text ?? '')
+      .filter(Boolean)
+      .join(' | ');
+  }
+  const visible = raw
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!visible) return undefined;
+  return visible.length > maxChars ? `${visible.slice(0, maxChars)}…` : visible;
+}
+
+export function formatAddedElementNote(added: AddedSlideElementSummary): string {
+  const preview = added.preview ? ` (${JSON.stringify(added.preview)})` : '';
+  return `added ${added.type} element ${JSON.stringify(added.id)} at index ${added.index}${preview}`;
 }
 
 function findElement(content: SlideContent, elementId: string): PPTElement | undefined {
@@ -621,10 +671,11 @@ function keepElementIdentity(
 
 /**
  * Fill structural renderer defaults (`normalizeElement`'s required-field
- * defaults and `rotate: 0`) on a new element before validation. Visible text
- * bodies are never invented: a missing `content` is still reported.
+ * defaults, `rotate: 0`, `video.autoplay: false`, and KaTeX HTML on new latex
+ * elements) before validation. Visible text bodies are never invented: a
+ * missing `content` is still reported.
  */
-function withRendererDefaults(element: Record<string, unknown>): Record<string, unknown> {
+export function normalizeElementInput(element: Record<string, unknown>): Record<string, unknown> {
   let normalized: Record<string, unknown>;
   try {
     normalized = normalizeElement(element) as unknown as Record<string, unknown>;
@@ -644,8 +695,15 @@ function withRendererDefaults(element: Record<string, unknown>): Record<string, 
     if (!('viewBox' in element)) delete normalized.viewBox;
   }
   if (element.type !== 'line' && !('rotate' in element)) normalized.rotate = 0;
+  if (element.type === 'video' && !('autoplay' in element)) normalized.autoplay = false;
+  if (element.type === 'latex' && typeof element.latex === 'string' && !('html' in element)) {
+    const html = renderLatexElementHtml(element.latex);
+    if (html !== null) normalized = { ...normalized, html };
+  }
   return normalized;
 }
+
+export const withRendererDefaults = normalizeElementInput;
 
 function applyJsonPointerPatch(
   content: SlideContent,
@@ -708,10 +766,7 @@ export function finalizeSlideContent(
   return ok(after);
 }
 
-export function applySlideEdit(
-  content: SlideContent,
-  input: SlideEditOp,
-): ApplyResult<SlideContent> {
+export function applySlideEdit(content: SlideContent, input: SlideEditOp): SlideEditResult {
   switch (input.op) {
     case 'patch':
       return applyJsonPointerPatch(content, input);
@@ -722,7 +777,7 @@ export function applySlideEdit(
           'add_element element must not include id (the server assigns element identity)',
         );
       }
-      const candidate = withRendererDefaults(input.element);
+      const candidate = normalizeElementInput(input.element);
       const issues = validateElementInput(candidate);
       if (issues.length > 0) return fail(`add_element rejected: ${issues.join('; ')}`);
       if (input.afterId !== undefined && input.index !== undefined) {
@@ -749,8 +804,19 @@ export function applySlideEdit(
       while (findElement(content, id)) id = `el-${nanoid(8)}`;
       const element = { ...structuredClone(candidate), id } as unknown as PPTElement;
       const next = structuredClone(content);
-      next.canvas.elements.splice(index ?? next.canvas.elements.length, 0, element);
-      return ok(next);
+      const insertionIndex = index ?? next.canvas.elements.length;
+      next.canvas.elements.splice(insertionIndex, 0, element);
+      const preview = elementTextPreview(element);
+      return {
+        ok: true,
+        value: next,
+        addedElement: {
+          id,
+          type: String(element.type),
+          index: insertionIndex,
+          ...(preview ? { preview } : {}),
+        },
+      };
     }
     case 'delete_element': {
       if (!findElement(content, input.elementId)) return fail(`no element ${input.elementId}`);
