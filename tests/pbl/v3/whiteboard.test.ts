@@ -107,6 +107,9 @@ it('turns the page with its first valid stroke in a single replayable write', as
   await tool(tools).execute('first', draw);
   const original = (await studyExplainBoard(row)).explainBoard!;
   await expect(tool(tools, 'wb_draw_line').execute('bad', { newPage: true })).rejects.toThrow();
+  await expect(
+    tool(tools).execute('supplied-version', { ...draw, newPage: true, expectedLastSeq: 0 }),
+  ).rejects.toThrow();
   expect((await studyExplainBoard(row)).explainBoard).toEqual(original);
 
   const stroke = { ...draw, content: 'New diagram', newPage: true };
