@@ -30,25 +30,6 @@ function serial<T>(key: string, work: () => Promise<T>): Promise<T> {
   return pending;
 }
 
-/** Includes edit-code's union branches. Native validation follows host injection. */
-function withoutExpectedLastSeq<T>(schema: T): T {
-  const copy = structuredClone(schema);
-  function visit(value: unknown) {
-    if (!value || typeof value !== 'object') return;
-    const node = value as Record<string, unknown>;
-    if (node.properties && typeof node.properties === 'object')
-      delete (node.properties as Record<string, unknown>).expectedLastSeq;
-    if (Array.isArray(node.required))
-      node.required = node.required.filter((key) => key !== 'expectedLastSeq');
-    for (const child of Object.values(node)) {
-      if (Array.isArray(child)) child.forEach(visit);
-      else visit(child);
-    }
-  }
-  visit(copy);
-  return copy;
-}
-
 function whiteboardElementBounds(e: PPTElement) {
   let x = e.left,
     y = e.top;
@@ -151,8 +132,16 @@ export function createPBLWhiteboardTools(opts: {
     committedLastSeq: number | null;
   }) => void;
 }): AgentTool[] {
+  // The board is read inside the serial slot just before each call; writes apply to that state.
+  let executionLastSeq: number | null = null;
   const nativeTools = buildNativeWhiteboardTools({
     ...opts,
+    observation: {
+      lastSeq: () => executionLastSeq,
+      startRequest: () => {},
+      report: () => {},
+      commit: () => {},
+    },
     send: opts.send ?? (async () => {}),
     requestStartManualVisibilityRevision: 0,
     agent: {
@@ -175,15 +164,8 @@ export function createPBLWhiteboardTools(opts: {
     .map((native) => ({
       ...native,
       executionMode: 'sequential',
-      parameters: withoutExpectedLastSeq(native.parameters),
       description:
-        native.description
-          .replace(
-            / using nextMutation\.expectedLastSeq from the latest successful wb_read or mutation result/g,
-            '',
-          )
-          .replace(/ Copy nextMutation\.expectedLastSeq[^.]*\./g, '')
-          .replace(/ For a user-visible drawing request,[\s\S]*$/, '') +
+        native.description.replace(/ For a user-visible drawing request,[\s\S]*$/, '') +
         ' The complete current board is supplied at the request tail; no preliminary wb_read is needed. Submit independent board calls together; the host executes them in listed order and supplies the current version.',
       prepareArguments: (args: unknown) => args,
       execute: (callId, raw, signal) =>
@@ -204,10 +186,8 @@ export function createPBLWhiteboardTools(opts: {
               };
             }
             try {
-              const injected = { ...(raw as object), expectedLastSeq: before.lastSeq };
-              const prepared = native.prepareArguments
-                ? await native.prepareArguments(injected)
-                : injected;
+              executionLastSeq = before.lastSeq;
+              const prepared = native.prepareArguments ? await native.prepareArguments(raw) : raw;
               const result = (await native.execute(callId, prepared, signal)) as Awaited<
                 ReturnType<typeof native.execute>
               > & { isError?: boolean };

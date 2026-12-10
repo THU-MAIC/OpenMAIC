@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Workbench: a hung freshness read no longer wedges a course's canvas sync permanently. The workspace's freshness sync reads the course manifest, batch scenes and roster with plain `fetch`, which on an HTTP/1.1 origin (the dev server, a self-hosted deployment without HTTP/2) can queue forever behind the page's held server-sent-event streams once the browser's six-connections-per-origin limit is reached — Chromium has no fetch timeout, and one read that never settled held the sync pass's in-flight gate shut: every later freshness frame, tab focus and save settlement piled up behind it, the fallback clock was never re-armed (it is only re-armed in the pass's `finally`), and the classroom stopped picking up pages an agent run was writing until a reload (for example, the page counter staying at `1/1` while the run persisted more pages, and pressing next then opening the course-end card over one page). Each of the three reads is now aborted after 15 seconds into its existing failure path — manifest `transient` (into the retry budget), batch scenes `[]` (the pass-abort guard), roster `null` (re-read on the next pass) — none of which advances a baseline, so the pass always settles, the gate reopens and the clocks keep ticking. [#2529](https://github.com/THU-MAIC/OpenMAIC/pull/2529)
 
+### Bug Fixes
+
+- Classroom: Native whiteboard writes that a model issues together in one reply all commit, in order. The host now supplies the board version, so `expectedLastSeq` is no longer a tool argument; a write still returns `STALE_STATE` when someone else changed the board after the model last saw it. [#2537](https://github.com/THU-MAIC/OpenMAIC/pull/2537), closes [#2536](https://github.com/THU-MAIC/OpenMAIC/issues/2536) (by @LING-6150)
+
 ## [1.6.1] - 2026-12-04
 
 1.6.1 brings **workbench file attachments with thumbnails, context-limit new-chat recovery, per-model video option validation for Seedance and Kling, and classroom/runtime stability fixes**, alongside GLM-5.4 and MiniMax Flash effort controls and the removal of retired image models from built-in catalogs.
