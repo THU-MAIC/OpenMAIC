@@ -1451,8 +1451,8 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
 
   /**
    * The course's current problems, derived by the same `collectCourseIssues`
-   * the editor's issues list and page markers use (RFC #1899), so a fixed cause
-   * is gone from both. Read-only.
+   * the editor's issues list uses (RFC #1899), so a fixed cause is gone from
+   * both. Read-only.
    *
    * What the server cannot see is said, not guessed: narration a browser may
    * still hold on the owner's device is listed and marked "possibly local

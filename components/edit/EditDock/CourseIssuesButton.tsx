@@ -10,9 +10,9 @@
  * It shows what the current document says, so an entry disappears the moment
  * its cause is fixed — the same derivation, never bookkeeping. Narration
  * issues whose device-local audio evidence has not been checked yet stay
- * hidden, exactly as the thumbnail marker hides them, so the list never
- * guesses. An interactive page's runtime errors are not listed here: they are
- * reported to the agent by the tool that wrote the page.
+ * hidden, so the list never guesses. An interactive page's runtime errors are
+ * not listed here: they are reported to the agent by the tool that wrote the
+ * page.
  */
 import { useMemo, useState } from 'react';
 import { CheckCircle, TriangleAlert } from 'lucide-react';
