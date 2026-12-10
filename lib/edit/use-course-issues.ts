@@ -4,19 +4,36 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { collectCourseIssues, type CourseIssue } from '@openmaic/dsl';
 import { observeLegacyCourseAudio } from '@/lib/device-storage/observe-legacy-speech-audio';
 import { useStageStore } from '@/lib/store/stage';
-import { legacySpeechEvidenceKey } from '@/lib/edit/use-scene-issues';
+import type { Scene } from '@/lib/types/stage';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
 import { serverTTSAvailable } from '@/lib/audio/tts-selection';
 
 /**
- * Every issue in the current course, derived the same way the scene thumbnails
- * derive theirs (`collectCourseIssues` over the live document plus the same
- * browser context), so an issue disappears the moment its cause is fixed.
+ * Identity of the narration inputs the device-local audio evidence was checked
+ * against: reuse evidence across unrelated edits, never across different
+ * narration inputs.
+ */
+function legacySpeechEvidenceKey(scene: Pick<Scene, 'stageId' | 'id' | 'order' | 'actions'>) {
+  return JSON.stringify([
+    scene.stageId,
+    scene.id,
+    scene.order,
+    (scene.actions ?? [])
+      .filter((action) => action.type === 'speech')
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, text, audioId, audioInvalidated }) => [id, text, audioId, audioInvalidated]),
+  ]);
+}
+
+/**
+ * Every issue in the current course, derived by `collectCourseIssues` over the
+ * live document plus this browser's context, so an issue disappears the moment
+ * its cause is fixed.
  *
  * Narration issues wait on this device's audio cache. The list checks the
  * whole course against one key, so after a narration edit on any page every
  * page's narration issues are held back until the cache answers again (a
- * moment); the thumbnails, keyed per page, keep the untouched pages' markers.
+ * moment).
  */
 export function useCourseIssues(): CourseIssue[] {
   const scenes = useStageStore((s) => s.scenes);

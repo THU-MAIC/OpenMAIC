@@ -4,8 +4,9 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { db } from '@/lib/device-storage/database';
-import { observeLegacySpeechAudio } from '@/lib/device-storage/observe-legacy-speech-audio';
-import { useSceneIssues } from '@/lib/edit/use-scene-issues';
+import { observeLegacyCourseAudio } from '@/lib/device-storage/observe-legacy-speech-audio';
+import { useCourseIssues } from '@/lib/edit/use-course-issues';
+import { useStageStore } from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
 import { modelSettingsClient } from '@/lib/model-settings/client';
 import { modelSettingsViewFor, setModelSettingsViewForTests } from '../helpers/model-settings-view';
@@ -32,11 +33,23 @@ const scene = (audioId?: string): Scene =>
     },
     actions: [{ id: 'a', type: 'speech', text: 'Hello', audioId }],
   }) as Scene;
-function Probe({ scene, onRender }: { scene: Scene; onRender?: (kinds: string[]) => void }) {
-  const kinds = useSceneIssues(scene).map((i) => i.kind);
+/**
+ * The course hook over the store's scenes: the raw issues, before the list
+ * hides narration whose device cache has not answered yet.
+ */
+function Probe({ onRender }: { onRender?: (kinds: string[]) => void }) {
+  const kinds = useCourseIssues().map((i) => i.kind);
   onRender?.(kinds);
   return createElement('div', null, kinds.join(','));
 }
+/** Put `scenes` in the store and render the probe over them. */
+const show = async (scenes: Scene | Scene[], onRender?: (kinds: string[]) => void) => {
+  await act(async () => {
+    useStageStore.setState({ scenes: Array.isArray(scenes) ? scenes : [scenes] });
+    root.render(createElement(Probe, { onRender }));
+  });
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 beforeEach(() => setModelSettingsViewForTests({ tts: { registryId: 'openai-tts' } }));
 afterEach(async () => {
   await act(async () => root.render(null));
@@ -44,8 +57,7 @@ afterEach(async () => {
   setModelSettingsViewForTests(null);
 });
 it('updates from current document and live legacy audio writes/deletes', async () => {
-  const s = scene();
-  await act(async () => root.render(createElement(Probe, { scene: s })));
+  await show(scene());
   expect(host.textContent).toContain('speech-without-audio');
   await act(async () => {
     await db.audioFiles.put({
@@ -56,7 +68,7 @@ it('updates from current document and live legacy audio writes/deletes', async (
       format: 'mp3',
       createdAt: Date.now(),
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
   });
   expect(host.textContent).toContain('speech-without-audio');
   await act(async () => {
@@ -67,15 +79,15 @@ it('updates from current document and live legacy audio writes/deletes', async (
       format: 'mp3',
       createdAt: Date.now(),
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
   });
   expect(host.textContent).toBe('');
   await act(async () => {
     await db.audioFiles.clear();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
   });
   expect(host.textContent).toContain('speech-without-audio');
-  await act(async () => root.render(createElement(Probe, { scene: scene('allocated-audio') })));
+  await show(scene('allocated-audio'));
   expect(host.textContent).toBe('');
 });
 
@@ -109,11 +121,11 @@ it.each([
       createdAt: Date.now(),
     });
     const audio = await new Promise<Set<string>>((resolve, reject) => {
-      const stop = observeLegacySpeechAudio(
-        s,
-        (ids) => {
+      const stop = observeLegacyCourseAudio(
+        [s],
+        (byScene) => {
           stop();
-          resolve(ids);
+          resolve(byScene.get(s.id) ?? new Set());
         },
         () => {
           stop();
@@ -139,7 +151,7 @@ it.each(['disabled', 'unassigned', 'browser-native-tts'])(
       };
     }
     modelSettingsClient.adopt(view);
-    await act(async () => root.render(createElement(Probe, { scene: scene() })));
+    await show(scene());
     expect(host.textContent).toBe('');
     await act(async () => setModelSettingsViewForTests({ tts: { registryId: 'openai-tts' } }));
     expect(host.textContent).toContain('speech-without-audio');
@@ -147,7 +159,7 @@ it.each(['disabled', 'unassigned', 'browser-native-tts'])(
     expect(host.textContent).toBe('');
     const lint = scene();
     Object.assign(lint.actions![0], { text: '' });
-    await act(async () => root.render(createElement(Probe, { scene: lint })));
+    await show(lint);
     expect(host.textContent).toBe('empty-speech');
   },
 );
@@ -166,9 +178,9 @@ it('keeps cached narration clear on every render during unrelated edits and acti
   );
   const renders: string[][] = [];
   const onRender = (kinds: string[]) => renders.push(kinds);
-  await act(async () => root.render(createElement(Probe, { scene: s, onRender })));
+  await show(s, onRender);
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
   });
   expect(host.textContent).toBe('');
   const edits = [
@@ -178,13 +190,13 @@ it('keeps cached narration clear on every render during unrelated edits and acti
   ];
   for (const edited of edits) {
     renders.length = 0;
-    await act(async () => root.render(createElement(Probe, { scene: edited, onRender })));
+    await show(edited, onRender);
     expect(renders.length).toBeGreaterThan(0);
     expect(renders.flat()).not.toContain('speech-without-audio');
   }
   await act(async () => {
     await db.audioFiles.clear();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
   });
   expect(host.textContent).toContain('speech-without-audio');
 });
@@ -222,19 +234,12 @@ it.each([
     format: 'mp3',
     createdAt: Date.now(),
   });
-  await act(async () => root.render(createElement(Probe, { scene: s })));
+  await show(s);
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settle();
   });
   expect(host.textContent).toBe('');
   const renders: string[][] = [];
-  await act(async () =>
-    root.render(
-      createElement(Probe, {
-        scene: edit(s),
-        onRender: (kinds) => renders.push(kinds),
-      }),
-    ),
-  );
+  await show(edit(s), (kinds) => renders.push(kinds));
   expect(renders[0]).toContain('speech-without-audio');
 });

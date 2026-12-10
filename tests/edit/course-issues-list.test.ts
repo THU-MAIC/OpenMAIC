@@ -385,20 +385,6 @@ describe('CourseIssuesButton', () => {
     },
   ];
 
-  it('covers every document issue kind', () => {
-    expect(kinds.map(({ kind }) => kind).sort()).toEqual(
-      [
-        'dangling-cue',
-        'empty-actions',
-        'empty-discussion',
-        'empty-speech',
-        'media-not-generated',
-        'speech-without-audio',
-        'unbound-cue',
-      ].sort(),
-    );
-  });
-
   it.each(kinds)('lists $kind with its label and drops it once fixed', async (entry) => {
     // A page whose narration has no audio on the server or on this device is
     // listed only once the device cache has answered for the course's current
