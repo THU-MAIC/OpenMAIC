@@ -2241,6 +2241,8 @@ describe('Host-tracked board version', () => {
       observation,
     });
     const tail = createChildTailStateTransform({
+      agentId: 'agent',
+      messageId: 'message',
       service: runtime,
       stageId: 'stage-1',
       observation,
@@ -2431,6 +2433,8 @@ describe('Host-tracked board version', () => {
     });
     const draw = tools.find((t) => t.name === 'wb_draw_text')!;
     const tail = createChildTailStateTransform({
+      agentId: 'agent',
+      messageId: 'message',
       service: runtime,
       stageId: 'stage-1',
       observation,

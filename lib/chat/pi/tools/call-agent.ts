@@ -837,6 +837,8 @@ export function buildCallAgentTool(opts: {
                   preview: opts.whiteboardPreview,
                   service: opts.nativeWhiteboardService,
                   stageId: opts.nativeWhiteboardStageId,
+                  agentId: agent.id,
+                  messageId,
                   observation: whiteboardObservation,
                 })
               : undefined,
