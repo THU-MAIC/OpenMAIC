@@ -106,7 +106,7 @@ allowUserKeys: false               # ユーザーはこれらのプロバイダ�
 
 ほとんどのプリセットは組み込みレジストリに対応し、1 つの機能だけをカバーします。`openai` プリセットはチャットのみで、OpenAI の画像・音声合成・文字起こしはそれぞれ `openai-image`、`openai-tts`、`openai-whisper` プリセットです。機能ごとにプロバイダーを 1 つ宣言し、1 つのキーで複数の機能を使う場合は同じ `${VAR}` を参照してください。**Token Plan プリセット**（`minimax`、`tokendance`、`volcengine-ark`、`kimi-coding-plan`）は 1 つのキーで複数の機能をカバーし、各機能はプラン独自のエンドポイントを使います。プロバイダーに設定した `baseUrl` は、そのプロバイダーがカバーするすべての機能のエンドポイントを置き換えるため、Token Plan に `baseUrl` を設定するのは全機能が一緒に移る場合だけにしてください。
 
-Amazon Bedrock（`preset: bedrock`）はサーバーの AWS 認証情報チェーン（環境変数、プロファイル、ロール）でリクエストに署名し、リージョンは `BEDROCK_REGION`、`AWS_REGION`、`AWS_DEFAULT_REGION` から読み取ります。宣言済みの Bedrock プロバイダーでは `AWS_BEARER_TOKEN_BEDROCK` を使うか、`apiKey` を明示的に設定します。`bedrock:<model>` を指定する既存のリクエストボディを引き続き受け付けるには、デプロイのプロバイダーを `providers.bedrock` として宣言し、そのモデルを許可してください。
+Amazon Bedrock（`preset: bedrock`）はサーバーの AWS 認証情報チェーン（環境変数、プロファイル、ロール）でリクエストに署名し、リージョンは `BEDROCK_REGION`、`AWS_REGION`、`AWS_DEFAULT_REGION` から読み取ります。宣言済みの Bedrock プロバイダーでは `AWS_BEARER_TOKEN_BEDROCK` を使うか、`apiKey` を明示的に設定します。 リクエストで `bedrock:<model>` は指定できません。Bedrock はスロットに割り当ててください。
 
 ### スロット
 
@@ -246,7 +246,7 @@ Web アプリのモデル設定は、現在のワークスペースについて�
 allowUserKeys: false
 ```
 
-`allowUserKeys`（既定値 `true`）は、ユーザーが独自のプロバイダー、キー、Token Plan を追加できるかどうかを決めます。`false` の場合、ユーザーは `openmaic.yml` が宣言したプロバイダーの中から、ロックされていないスロットについてのみ選択できます。Token Plan とサービスの追加は表示されず、ワークスペースが以前に追加したプロバイダーも使われなくなります。メディアリクエストの本文で指定したプロバイダー項目は無視されます。すべての利用料を負担するマルチユーザー環境では、通常これを設定し、固定したいスロットをロックします。
+`allowUserKeys`（既定値 `true`）は、ユーザーが独自のプロバイダー、キー、Token Plan を追加できるかどうかを決めます。`false` の場合、ユーザーは `openmaic.yml` が宣言したプロバイダーの中から、ロックされていないスロットについてのみ選択できます。Token Plan とサービスの追加は表示されず、ワークスペースが以前に追加したプロバイダーも使われなくなります。この設定にかかわらず、廃止されたヘッダーと接続フィールドは HTTP 400 を返します。すべての利用料を負担するマルチユーザー環境では、通常これを設定し、固定したいスロットをロックします。
 
 ### シークレットと OPENMAIC_SECRET_KEY
 
@@ -278,6 +278,20 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 任意：openmaic.yml の別の�
 ユーザーに内部サービスを使わせたい場合は、そのプロバイダーを `openmaic.yml` で宣言してください。
 
 ### API クライアントと非推奨のリクエストフィールド
+
+1.7.0 以降、以下の接続フィールドは `allowUserKeys` の設定にかかわらず、移行方法を示す HTTP 400 を返します。通常の呼び出しにはスロットを、保存済みプロバイダーのテストには `provider` を、プレビューには `previewProvider` / `previewModel` を使用してください。PDF では `unpdf` などのローカルパーサーを引き続き指定できます。リクエストごとの思考設定と Baidu のサブソース指定は無視されます。
+
+| ルート | 廃止フィールド |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (保存済みプロバイダーの指定がない場合) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (リモートのみ) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | POST エンドポイント全体 |
 
 生成リクエストでキーやモデルの選択を送る必要はなくなりました。`/api/generate-classroom` のようなブラウザーを使わない API 呼び出しも、呼び出し元のワークスペースについて Web アプリと同じスロットで解決されます。
 

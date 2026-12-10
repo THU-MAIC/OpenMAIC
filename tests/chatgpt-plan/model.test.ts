@@ -3,7 +3,7 @@
  * on the wire, and how failures surface. No network, no database.
  */
 import { APICallError, generateText, jsonSchema, streamText, tool } from 'ai';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
@@ -52,7 +52,7 @@ import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
 import { callLLM } from '@/lib/ai/llm';
 import { attachedModelFallback } from '@/lib/ai/model-fallbacks';
 import { slotLanguageModel } from '@/lib/server/model-config/llm';
-import { lookupFromLayers } from '@/lib/server/model-config/runtime';
+import { lookupFromLayers, setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 vi.mock('@/lib/server/chatgpt-plan/availability', () => ({
   chatGPTPlanAvailability: () => ({ available: true }),
   chatGPTPlanAvailabilityError: () => undefined,
@@ -116,9 +116,26 @@ const makeSlide = tool({
 beforeEach(() => {
   tokenNumber++;
   sent.length = 0;
-  accessToken.mockClear();
+  accessToken
+    .mockReset()
+    .mockImplementation(async (rejected?: string) =>
+      rejected ? 'renewed-token' : `token-${tokenNumber}`,
+    );
+  setDeploymentConfigForTests({
+    layer: {
+      source: 'deployment',
+      config: {
+        providers: { 'chatgpt-plan': { preset: 'chatgpt-plan' } },
+        slots: { classroom: 'chatgpt-plan:plan-model' },
+      },
+    },
+    legacy: false,
+    notices: [],
+  });
   answer = () => sse(textEvents('Hello'));
 });
+
+afterEach(() => setDeploymentConfigForTests());
 
 describe('ChatGPT plan requests', () => {
   it('stream every call, store nothing, and send only what plan usage accepts', async () => {
@@ -609,6 +626,19 @@ describe('ChatGPT plan models', () => {
   });
 
   it('resolves an eval model only when the current account lists it', async () => {
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: {
+            'chatgpt-plan': { preset: 'chatgpt-plan', models: ['plan-model', 'hidden'] },
+          },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+
     answer = ({ url }) =>
       url.endsWith('/models')
         ? json(200, { models: [{ slug: 'plan-model', visibility: 'list' }] })
@@ -657,8 +687,8 @@ describe('ChatGPT plan models', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          model: 'chatgpt-plan:plan-model',
-          ...(entry === 'probe' ? { provider: 'plan' } : {}),
+          ...(!classroom ? { provider: entry === 'probe' ? 'plan' : 'chatgpt-plan' } : {}),
+          ...(!classroom && entry !== 'probe' ? { model: 'plan-model' } : {}),
           ...(classroom
             ? {
                 messages: [{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'hello' }] }],
@@ -692,7 +722,9 @@ describe('ChatGPT plan models', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(
-          entry === 'verify' ? { model: 'chatgpt-plan:plan-model' } : { provider: 'plan' },
+          entry === 'verify'
+            ? { provider: 'chatgpt-plan', model: 'plan-model' }
+            : { provider: 'plan' },
         ),
       });
       const res = await POST(req);

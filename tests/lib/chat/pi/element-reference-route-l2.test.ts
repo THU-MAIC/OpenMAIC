@@ -103,7 +103,6 @@ function makeBody() {
       elementId: 'text-1',
     },
     apiKey: '',
-    model: 'test:model',
   };
 }
 

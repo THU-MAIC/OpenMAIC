@@ -16,7 +16,7 @@ import type { SlotCapability } from '@/lib/config/model-slots';
 /**
  * Server-side Provider Configuration
  *
- * Compatibility helpers for request-body settings and operator force-off policy.
+ * Operator force-off policy and compatibility helpers for server configuration.
  */
 
 import fs from 'fs';
@@ -420,24 +420,6 @@ export function resolveManagedAliDocMindCredentials():
   return undefined;
 }
 
-/** Provider-neutral extraction input populated from server-managed media credentials. */
-export function resolveServerMediaExtractorConfig(): {
-  providerId: string;
-  accessKeyId?: string;
-  accessKeySecret?: string;
-  baseUrl?: string;
-  allowEnvFallback: boolean;
-} {
-  const credentials = resolveManagedAliDocMindCredentials();
-  return {
-    providerId: '',
-    accessKeyId: credentials?.accessKeyId,
-    accessKeySecret: credentials?.accessKeySecret,
-    baseUrl: credentials?.baseUrl,
-    allowEnvFallback: false,
-  };
-}
-
 function getConfig(): ServerConfig {
   // server-providers.yml is retired; its `enabled: false` entries still apply
   // until the operator deletes the file, and startup logs each (see
@@ -526,49 +508,6 @@ function resolveSectionBaseUrl(
 }
 
 // ---------------------------------------------------------------------------
-// Public API — LLM
-// ---------------------------------------------------------------------------
-
-/**
- * The resolved server provider configuration (YAML plus environment, with the
- * operator's force-off switches), for translating it into the model
- * configuration of RFC #1701. Read-only: callers must not mutate it.
- */
-export function getServerProviderConfig(): Readonly<ServerConfig> {
-  return getConfig();
-}
-
-/**
- * Returns server-configured LLM providers. Exposes only the allowed model list
- * and the "managed" flag (presence in this map) — never the API key or the
- * base URL, which can reveal internal gateway/proxy infrastructure.
- */
-export function getServerProviders(): Record<string, { models?: string[] }> {
-  const cfg = getConfig();
-  const result: Record<string, { models?: string[] }> = {};
-  for (const [id, entry] of Object.entries(cfg.providers)) {
-    result[id] = {};
-    if (entry.models && entry.models.length > 0) result[id].models = entry.models;
-  }
-  return result;
-}
-
-/** Resolve API key. Managed provider ⇒ server key; otherwise client key. */
-export function resolveApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('providers', providerId, clientKey);
-}
-
-/** Resolve base URL. Managed provider ⇒ server URL; otherwise client URL. */
-export function resolveBaseUrl(providerId: string, clientBaseUrl?: string): string | undefined {
-  return resolveSectionBaseUrl('providers', providerId, clientBaseUrl);
-}
-
-/** Resolve proxy URL for a provider (server config only) */
-export function resolveProxy(providerId: string): string | undefined {
-  return serverEntry('providers', providerId)?.proxy;
-}
-
-// ---------------------------------------------------------------------------
 // Public API — TTS
 // ---------------------------------------------------------------------------
 
@@ -597,20 +536,9 @@ export function enabledServerTTSProviderIds(): string[] {
     .map(([id]) => id);
 }
 
-export function resolveTTSApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('tts', providerId, clientKey);
-}
-
 /** Whether the operator force-disabled this TTS provider (server precedence, #665). */
 export function isServerTTSProviderDisabled(providerId: string): boolean {
   return isServerProviderDisabled('tts', providerId);
-}
-
-export function resolveTTSBaseUrl(providerId: string, clientBaseUrl?: string): string | undefined {
-  return (
-    resolveSectionBaseUrl('tts', providerId, clientBaseUrl) ||
-    TTS_PROVIDERS[providerId as keyof typeof TTS_PROVIDERS]?.defaultBaseUrl
-  );
 }
 
 /** Resolve the server-only Qwen VC model override without exposing env values to clients. */
@@ -724,25 +652,6 @@ export function getServerASRProviders(): Record<string, { disabled?: boolean }> 
   return result;
 }
 
-export function resolveASRApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('asr', providerId, clientKey);
-}
-
-export function resolveASRBaseUrl(providerId: string, clientBaseUrl?: string): string | undefined {
-  return resolveSectionBaseUrl('asr', providerId, clientBaseUrl);
-}
-
-/** First operator-configured ASR provider that is not force-disabled. */
-export function resolveServerASRProviderId(): string | undefined {
-  const cfg = getConfig();
-  return Object.keys(cfg.asr).find((id) => !cfg.disabled.asr.has(id));
-}
-
-/** Resolve the asr model, refusing unlisted models on server-managed credentials. */
-export function resolveASRModel(providerId: string, clientModel?: string): string | undefined {
-  return resolveManagedMediaModel('asr', providerId, clientModel);
-}
-
 // ---------------------------------------------------------------------------
 // Public API — PDF
 // ---------------------------------------------------------------------------
@@ -783,28 +692,6 @@ export function getServerImageProviders(): Record<
   return result;
 }
 
-export function resolveImageApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('image', providerId, clientKey);
-}
-
-export function resolveImageBaseUrl(
-  providerId: string,
-  clientBaseUrl?: string,
-): string | undefined {
-  return resolveSectionBaseUrl('image', providerId, clientBaseUrl);
-}
-
-/**
- * Resolve the server-side default image provider, used when the client sends
- * no provider preference: the first operator-configured image provider that is
- * not force-disabled. Returns undefined when no image provider is enabled at
- * all (callers fail loud).
- */
-export function resolveServerImageProviderId(): string | undefined {
-  const disabled = getConfig().disabled.image;
-  return Object.keys(getConfig().image).find((id) => !disabled.has(id));
-}
-
 /** Resolve the image model, refusing unlisted models on server-managed credentials. */
 export function resolveImageModel(providerId: string, clientModel?: string): string | undefined {
   return resolveManagedMediaModel('image', providerId, clientModel);
@@ -833,28 +720,6 @@ export function getServerVideoProviders(): Record<
   return result;
 }
 
-export function resolveVideoApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('video', providerId, clientKey);
-}
-
-export function resolveVideoBaseUrl(
-  providerId: string,
-  clientBaseUrl?: string,
-): string | undefined {
-  return resolveSectionBaseUrl('video', providerId, clientBaseUrl);
-}
-
-/**
- * Resolve the server-side default video provider, used when the client sends
- * no provider preference: the first operator-configured video provider that is
- * not force-disabled. Returns undefined when no video provider is enabled at
- * all (callers fail loud).
- */
-export function resolveServerVideoProviderId(): string | undefined {
-  const disabled = getConfig().disabled.video;
-  return Object.keys(getConfig().video).find((id) => !disabled.has(id));
-}
-
 /** Resolve the video model, refusing unlisted models on server-managed credentials. */
 export function resolveVideoModel(providerId: string, clientModel?: string): string | undefined {
   return resolveManagedMediaModel('video', providerId, clientModel);
@@ -875,58 +740,6 @@ export function getServerWebSearchProviders(): Record<string, { disabled?: boole
   for (const id of Object.keys(cfg.webSearch)) result[id] = {};
   for (const id of cfg.disabled.webSearch) result[id] = { disabled: true };
   return result;
-}
-
-/**
- * Resolve web search API key.
- *
- * Backward-compatible call shapes:
- * - resolveWebSearchApiKey(clientKey) -> Tavily key resolution
- * - resolveWebSearchApiKey(providerId, clientKey) -> provider-specific resolution
- */
-export function resolveWebSearchApiKey(clientKey?: string): string;
-export function resolveWebSearchApiKey(providerId: string, clientKey?: string): string;
-export function resolveWebSearchApiKey(providerIdOrClientKey?: string, clientKey?: string): string {
-  const hasProviderId = arguments.length >= 2;
-  const providerId = hasProviderId ? providerIdOrClientKey || 'tavily' : 'tavily';
-  const effectiveClientKey = hasProviderId ? clientKey : providerIdOrClientKey;
-  return resolveSectionApiKey('webSearch', providerId, effectiveClientKey);
-}
-
-export function resolveWebSearchBaseUrl(
-  providerId: string,
-  clientBaseUrl?: string,
-): string | undefined {
-  return resolveSectionBaseUrl('webSearch', providerId, clientBaseUrl);
-}
-
-/** Resolve a model-based search provider's authorized model, or the BYOK client's choice. */
-export function resolveWebSearchModel(
-  providerId: string,
-  clientModel?: string,
-): string | undefined {
-  return resolveManagedMediaModel('webSearch', providerId, clientModel);
-}
-
-export function resolveServerWebSearchProviderId(preferredProviderId?: string): string | undefined {
-  const webSearch = getConfig().webSearch;
-  const disabled = getConfig().disabled.webSearch;
-  const enabled = (id: string) => !disabled.has(id);
-  if (
-    preferredProviderId &&
-    enabled(preferredProviderId) &&
-    webSearch[preferredProviderId]?.apiKey
-  ) {
-    return preferredProviderId;
-  }
-  if (enabled('tavily') && webSearch.tavily?.apiKey) return 'tavily';
-  if (enabled('exa') && webSearch.exa?.apiKey) return 'exa';
-  if (enabled('bocha') && webSearch.bocha?.apiKey) return 'bocha';
-  if (enabled('baidu') && webSearch.baidu?.apiKey) return 'baidu';
-  if (enabled('minimax') && webSearch.minimax?.apiKey) return 'minimax';
-  if (enabled('claude') && webSearch.claude?.apiKey) return 'claude';
-  if (enabled('firecrawl') && webSearch.firecrawl?.apiKey) return 'firecrawl';
-  return Object.keys(webSearch).find(enabled);
 }
 
 /**

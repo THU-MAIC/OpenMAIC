@@ -14,7 +14,7 @@ import { createRunDir } from '../shared/run-dir';
 // ==================== CLI Args ====================
 //
 // Required env:
-//   EVAL_CHAT_MODEL (or DEFAULT_MODEL)  Model for chat generation
+//   EVAL_CHAT_MODEL  Optional report label, supplied by the runner operator
 //   EVAL_SCORER_MODEL                   Model for VLM scoring
 //
 // Usage:
@@ -26,7 +26,6 @@ export interface RunConfig {
   baseUrl: string;
   chatModel: string;
   scorerModel: string;
-  enableThinking: boolean;
 }
 
 function readCli() {
@@ -40,14 +39,10 @@ function readCli() {
     },
   });
 
-  const chatModel = process.env.EVAL_CHAT_MODEL || process.env.DEFAULT_MODEL;
+  const chatModel = process.env.EVAL_CHAT_MODEL
+    ? `operator label: ${process.env.EVAL_CHAT_MODEL}`
+    : 'chat-adapter slot';
   const scorerModel = process.env.EVAL_SCORER_MODEL;
-  if (!chatModel) {
-    console.error(
-      'Error: EVAL_CHAT_MODEL (or DEFAULT_MODEL) must be set. Example: EVAL_CHAT_MODEL=openai:gpt-4.1',
-    );
-    process.exit(1);
-  }
   if (!scorerModel) {
     console.error(
       'Error: EVAL_SCORER_MODEL must be set. Example: EVAL_SCORER_MODEL=google:gemini-2.5-flash',
@@ -58,8 +53,6 @@ function readCli() {
     baseUrl: args['base-url']!,
     chatModel,
     scorerModel,
-    enableThinking:
-      process.env.EVAL_ENABLE_THINKING === '1' || process.env.EVAL_ENABLE_THINKING === 'true',
   };
   return {
     config,
@@ -145,7 +138,7 @@ export async function runScenario(
   runDir: string,
   config: RunConfig,
 ): Promise<ScenarioRunResult> {
-  const model = scenario.model || config.chatModel;
+  const model = config.chatModel;
   const checkpoints: CheckpointResult[] = [];
 
   console.log(`  [run ${runIndex + 1}] Starting...`);
@@ -162,8 +155,7 @@ export async function runScenario(
     metadata?: unknown;
   }> = [];
 
-  // Per-turn wall-clock latency around the Pi request. Used to compare cost
-  // when toggling EVAL_ENABLE_THINKING.
+  // Per-turn wall-clock latency around the Pi request.
   const turnDurationsMs: number[] = [];
 
   // Carried from each turn's done event into the next request, as the app
@@ -206,12 +198,6 @@ export async function runScenario(
             // this flag Pi offers only spotlight/laser and the board stays empty.
             config: { ...scenario.config, piEnableWhiteboardTools: true },
             directorState,
-            // The server resolves the key from its configuration.
-            model,
-            // Inject thinking config when EVAL_ENABLE_THINKING is set. The chat
-            // route defaults to disabled; this opt-in lets us measure latency /
-            // quality tradeoff without changing prod.
-            ...(config.enableThinking ? { thinking: { enabled: true } } : {}),
           }),
         });
         if (!response.ok) {
@@ -420,7 +406,6 @@ async function main() {
 
   console.log('=== Whiteboard Layout Eval ===');
   console.log(`Chat: ${config.chatModel} | Scorer: ${config.scorerModel} | Repeats: ${repeat}`);
-  console.log(`Thinking: ${config.enableThinking ? 'ON' : 'OFF'}`);
   console.log('');
 
   const scenarios = loadScenarios(scenarioFilter);

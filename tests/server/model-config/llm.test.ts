@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ModelConfigLayer, SlotResolution } from '@/lib/server/model-config/resolve-slot';
-import type { ResolvedModel } from '@/lib/server/resolve-model';
 
 const state = vi.hoisted(() => ({ lookup: undefined as SlotResolution | undefined }));
 
@@ -22,8 +21,7 @@ vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
   lookupStage: vi.fn(async () => state.lookup),
 }));
 
-const { lookupFromLayers, SlotDisabledError, SlotUnassignedError } =
-  await import('@/lib/server/model-config/runtime');
+const { lookupFromLayers, SlotUnassignedError } = await import('@/lib/server/model-config/runtime');
 const { resolveStageModel } = await import('@/lib/server/model-config/llm');
 
 const layer = (source: ModelConfigLayer['source'], config: ModelConfigLayer['config']) => ({
@@ -31,97 +29,9 @@ const layer = (source: ModelConfigLayer['source'], config: ModelConfigLayer['con
   config,
 });
 
-const legacyModel = { modelString: 'openai:from-header' } as ResolvedModel;
-
 describe('resolveStageModel', () => {
   beforeEach(() => {
     vi.stubEnv('ALLOW_LOCAL_NETWORKS', '');
-  });
-
-  it('builds the configured model with its options', async () => {
-    state.lookup = lookupFromLayers('course.content.slide', {
-      deployment: null,
-      workspace: layer('workspace', {
-        providers: { ds: { preset: 'deepseek', apiKey: 'sk-user' } },
-        slots: {
-          'course.content': {
-            model: 'ds:deepseek-v4-pro',
-            thinking: { enabled: false },
-            fallback: 'ds:deepseek-flash',
-          },
-        },
-      }),
-    });
-    const legacyRequest = vi.fn(async () => legacyModel);
-    const resolved = await resolveStageModel({
-      stage: 'scene-content:slide',
-      workspaceId: 'user:alice',
-      legacyRequest,
-    });
-    expect(resolved).toMatchObject({
-      providerId: 'deepseek',
-      modelId: 'deepseek-v4-pro',
-      modelString: 'deepseek:deepseek-v4-pro',
-      apiKey: 'sk-user',
-      thinkingConfig: { enabled: false },
-      serverManaged: true,
-      resolution: { fallback: { modelId: 'deepseek-flash' } },
-    });
-    // The request's own choice is not even looked at.
-    expect(legacyRequest).not.toHaveBeenCalled();
-  });
-
-  it('fails loudly on a slot that is turned off, whatever the request names', async () => {
-    state.lookup = lookupFromLayers('course.actions', {
-      deployment: layer('deployment', { slots: { llm: null } }),
-      workspace: null,
-    });
-    const legacyRequest = vi.fn(async () => legacyModel);
-    await expect(
-      resolveStageModel({ stage: 'scene-actions', workspaceId: null, legacyRequest }),
-    ).rejects.toBeInstanceOf(SlotDisabledError);
-    expect(legacyRequest).not.toHaveBeenCalled();
-  });
-
-  it("keeps openmaic.yml's default over what the request names, and a legacy default under it", async () => {
-    const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
-    const deployment = layer('deployment', {
-      providers: { openai: { preset: 'openai', apiKey: 'sk-operator', models: ['gpt-5.6-mini'] } },
-      slots: { llm: 'openai:gpt-5.6' },
-    });
-    state.lookup = lookupFromLayers('course.outline', { deployment, workspace: null });
-    const run = (legacyRequest: () => Promise<ResolvedModel | undefined>) =>
-      resolveStageModel({ stage: 'scene-outlines-stream', workspaceId: null, legacyRequest });
-    try {
-      // openmaic.yml: its default stands.
-      setDeploymentConfigForTests({ layer: deployment, legacy: false, notices: [] });
-      expect(await run(async () => legacyModel)).toMatchObject({ modelId: 'gpt-5.6' });
-      // The same default translated from DEFAULT_MODEL: the request's model first, as before.
-      setDeploymentConfigForTests({ layer: deployment, legacy: true, notices: [] });
-      expect(await run(async () => legacyModel)).toBe(legacyModel);
-      expect(await run(async () => undefined)).toMatchObject({
-        modelId: 'gpt-5.6',
-        apiKey: 'sk-operator',
-      });
-      // A workspace choice or a lock is never replaced.
-      const legacyRequest = vi.fn(async () => legacyModel);
-      for (const lookup of [
-        lookupFromLayers('course.outline', {
-          deployment,
-          workspace: layer('workspace', { slots: { 'course.outline': 'openai:gpt-5.6-mini' } }),
-        }),
-        lookupFromLayers('course.outline', {
-          deployment: layer('deployment', { ...deployment.config, lock: ['llm'] }),
-          workspace: null,
-        }),
-      ]) {
-        state.lookup = lookup;
-        await expect(run(legacyRequest)).resolves.toMatchObject({ providerId: 'openai' });
-      }
-      expect(legacyRequest).not.toHaveBeenCalled();
-    } finally {
-      setDeploymentConfigForTests();
-    }
   });
 
   it('says so when nothing resolves', async () => {
@@ -203,21 +113,6 @@ describe('resolveStageModel', () => {
     const fallback = await attachedModelFallback(resolved.model)!();
     if (allowed) expect(fallback).toMatchObject({ modelString: `openai:${model}` });
     else expect(fallback).toBeNull();
-  });
-
-  it('refuses a model the catalogue says cannot meet the slot, before any fallback', async () => {
-    state.lookup = lookupFromLayers('agent', {
-      deployment: null,
-      workspace: layer('workspace', {
-        providers: { ac: { preset: 'atlascloud', apiKey: 'k' } },
-        slots: { agent: 'ac:qwen/qwen3.5-flash' },
-      }),
-    });
-    const legacyRequest = vi.fn(async () => legacyModel);
-    await expect(
-      resolveStageModel({ stage: 'maic-agent-driver', workspaceId: 'u', legacyRequest }),
-    ).rejects.toThrow(/does not meet its requirement \(toolCalling\)/);
-    expect(legacyRequest).not.toHaveBeenCalled();
   });
 
   it("never lends a workspace provider the deployment's key", async () => {

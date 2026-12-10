@@ -14,7 +14,6 @@ function deleteRequest(apiKey?: string): NextRequest {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      providerId: 'qwen-tts',
       voiceId: 'exported-vendor-id',
       action: 'delete',
       ...(apiKey ? { ttsApiKey: apiKey } : {}),
@@ -31,7 +30,18 @@ describe('Qwen voice deletion authorization', () => {
   });
 
   it('is local-only when the provider uses a server-managed key', async () => {
-    vi.stubEnv('TTS_QWEN_API_KEY', 'server-managed-key');
+    const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: { qwen: { preset: 'qwen-tts', apiKey: 'server-managed-key' } },
+          slots: { tts: 'qwen:qwen3-tts-flash' },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
     const fetchSpy = fetchMock;
     const { POST } = await import('@/app/api/generate/voice/route');
 
@@ -46,20 +56,11 @@ describe('Qwen voice deletion authorization', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('deletes provider-side only with the caller-owned key', async () => {
-    vi.stubEnv('TTS_QWEN_API_KEY', '');
-    const fetchSpy = fetchMock.mockResolvedValue(new Response(JSON.stringify({ output: {} })));
+  it('refuses a caller-owned key before provider deletion', async () => {
     const { POST } = await import('@/app/api/generate/voice/route');
-
     const response = await POST(deleteRequest('caller-owned-key'));
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      deleted: true,
-      vendorDeleted: true,
-      localOnly: false,
-    });
-    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
-      input: { action: 'delete_voice', voice_id: 'exported-vendor-id' },
-    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ errorCode: 'INVALID_REQUEST' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

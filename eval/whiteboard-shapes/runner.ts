@@ -15,7 +15,8 @@ import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import type { StatelessChatRequest } from '@/lib/types/chat';
 import { createWhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
-import { resolveModel } from '@/lib/server/resolve-model';
+import { languageModelFor } from '@/lib/server/model-config/llm';
+import { savedProviderTarget } from '@/lib/server/model-config/runtime';
 import {
   areBasicShapes,
   assessComposition,
@@ -57,7 +58,6 @@ const teacher: AgentConfig = {
   isDefault: true,
 };
 const body: StatelessChatRequest = {
-  apiKey: '',
   messages: [],
   storeState: {
     stage: null,
@@ -109,7 +109,7 @@ const cases: Scenario[] = [
 
 async function runCase(modelString: string, scenario: Scenario, options: RunOptions) {
   const started = Date.now();
-  const resolved = await resolveModel({ modelString });
+  const resolved = await languageModelFor(await savedProviderTarget(modelString, 'chat', null));
   const store = new BrowserRuntimeStore({
     indexedDB: new IDBFactory(),
     payloadValidators: APP_RUNTIME_PAYLOAD_VALIDATORS,

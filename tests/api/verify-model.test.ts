@@ -3,12 +3,7 @@ import type { NextRequest } from 'next/server';
 import { APICallError } from 'ai';
 
 const mocks = vi.hoisted(() => ({
-  resolveModel: vi.fn(),
   callLLM: vi.fn(),
-}));
-
-vi.mock('@/lib/server/resolve-model', () => ({
-  resolveModel: mocks.resolveModel,
 }));
 
 vi.mock('@/lib/ai/llm', () => ({
@@ -35,11 +30,20 @@ async function postVerifyModel(body: Record<string, unknown>) {
 }
 
 describe('POST /api/verify-model', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
-    mocks.resolveModel.mockReset();
+    const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: { operator: { preset: 'openai', apiKey: 'test-key', models: ['gpt-5'] } },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
     mocks.callLLM.mockReset();
-    mocks.resolveModel.mockResolvedValue({ model: { id: 'language-model' } });
     mocks.callLLM.mockResolvedValue({ text: 'OK' });
   });
 
@@ -52,16 +56,13 @@ describe('POST /api/verify-model', () => {
       success: false,
       errorCode: 'MISSING_REQUIRED_FIELD',
     });
-    expect(mocks.resolveModel).not.toHaveBeenCalled();
     expect(mocks.callLLM).not.toHaveBeenCalled();
   });
 
   it('uses the unified LLM wrapper with thinking disabled for connection checks', async () => {
     const res = await postVerifyModel({
-      model: 'xiaomi:mimo-v2.5-pro',
-      apiKey: 'tp-test',
-      baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
-      providerType: 'openai',
+      provider: 'operator',
+      model: 'gpt-5',
     });
     const json = await res.json();
 
@@ -71,15 +72,9 @@ describe('POST /api/verify-model', () => {
       message: 'Connection successful',
       response: 'OK',
     });
-    expect(mocks.resolveModel).toHaveBeenCalledWith({
-      modelString: 'xiaomi:mimo-v2.5-pro',
-      apiKey: 'tp-test',
-      baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
-      providerType: 'openai',
-    });
     expect(mocks.callLLM).toHaveBeenCalledWith(
       {
-        model: { id: 'language-model' },
+        model: expect.objectContaining({ modelId: 'gpt-5' }),
         prompt: 'Say "OK" if you can hear me.',
         maxOutputTokens: 64,
       },
@@ -109,7 +104,7 @@ describe('POST /api/verify-model', () => {
   ])('maps an upstream %i by status and never echoes the body', async (status, message) => {
     mocks.callLLM.mockRejectedValue(apiCallError(status));
 
-    const res = await postVerifyModel({ model: 'openai:gpt-4o-mini', apiKey: 'k' });
+    const res = await postVerifyModel({ provider: 'operator', model: 'gpt-5' });
     const json = await res.json();
 
     expect(res.status).toBe(500);
@@ -124,7 +119,7 @@ describe('POST /api/verify-model', () => {
   ])('answers a transport or parse failure with one fixed message (%s)', async (error) => {
     mocks.callLLM.mockRejectedValue(error);
 
-    const res = await postVerifyModel({ model: 'openai:gpt-4o-mini', apiKey: 'k' });
+    const res = await postVerifyModel({ provider: 'operator', model: 'gpt-5' });
 
     expect(await res.json()).toEqual({
       success: false,
