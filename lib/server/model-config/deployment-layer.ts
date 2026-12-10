@@ -3,7 +3,7 @@ import {
   PROVIDER_MIGRATION_NOTICE,
   PROVIDER_MIGRATION_URL,
 } from '@/lib/config/provider-migration';
-import { deprecatedProviderSettings } from '@/lib/server/provider-config';
+import { deprecatedProviderSettings, legacyForceOffSettings } from '@/lib/server/provider-config';
 import type { ModelConfigFile } from './openmaic-yml';
 import {
   sandboxConfigurationSchema,
@@ -40,6 +40,20 @@ function retiredVariableNotices(): string[] {
     ['API_KEY', 'BASE_URL', 'MODELS'].some((s) => process.env[`${envPrefix}_${s}`]?.trim())
       ? [`${envPrefix}_* is set but no longer used: ${reason}`]
       : [],
+  );
+}
+
+/**
+ * One startup notice per `enabled: false` entry still left in the retired
+ * server-providers.yml. The entry keeps applying until the file is deleted, so
+ * the notice names the switch that replaces it. The migration prefix makes the
+ * startup log print it at error level.
+ */
+function legacyForceOffNotices(): string[] {
+  return legacyForceOffSettings().map(({ section, id, setting, replacement }) =>
+    replacement
+      ? `${PROVIDER_MIGRATION_NOTICE} server-providers.yml ${setting}. Set ${replacement}=false instead, then delete server-providers.yml once every entry in it is migrated; until then this entry still turns the provider off unless ${replacement} is set to a value that turns it on (non-empty and not false, 0, no or off). Migration: ${PROVIDER_MIGRATION_URL}`
+      : `${PROVIDER_MIGRATION_NOTICE} server-providers.yml ${setting}. No environment variable replaces it: ${id} is not a built-in ${section} provider with an off switch. It still applies until server-providers.yml is deleted. Migration: ${PROVIDER_MIGRATION_URL}`,
   );
 }
 
@@ -86,6 +100,7 @@ export function loadDeploymentLayer(): DeploymentLayer {
           `${PROVIDER_MIGRATION_NOTICE} ${deprecated.join(', ')}. Provider configuration comes from openmaic.yml or Model Settings. Migration: ${PROVIDER_MIGRATION_URL}`,
         ]
       : []),
+    ...legacyForceOffNotices(),
   ];
   if (loaded) {
     const { config: file, notices: retiredNotices } = withoutRetiredAssignments(loaded);

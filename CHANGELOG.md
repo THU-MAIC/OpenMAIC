@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - For a request that names only an aspect ratio, Seedream, Nano Banana and MiniMax report the catalog's size for that ratio, and Grok still reports an estimate in the ratio. Sizes are not read back from the generated image.
   - A request with neither an aspect ratio nor a size is unchanged.
 - Images: remove the `IMAGE_MIN_PIXELS` environment variable. It scaled every image request up to a minimum area before sending it; each image model's own size rules now decide the size, with no implicit upscaling. A deployment that set it now gets the same sizes as one that did not. [#2508](https://github.com/THU-MAIC/OpenMAIC/pull/2508) (by @LING-6150)
+- Provider configuration: `<CAP>_<VENDOR>_ENABLED=false` is the supported way to turn one built-in TTS, ASR, image, video or web search provider off for the whole deployment ([Turning a provider off](packages/docs/content/docs/configuration.mdx#turning-a-provider-off)). `enabled: false` entries in `server-providers.yml` are retired: an entry left in place still turns its provider off, and startup logs each one at error level with the variable that replaces it, for example `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Set the variable for every entry in the file, then delete the file; deleting the file without setting the variables turns those providers back on. [#2520](https://github.com/THU-MAIC/OpenMAIC/pull/2520) (by @LING-6150)
 
 ### Bug Fixes
 

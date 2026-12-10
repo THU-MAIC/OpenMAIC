@@ -121,6 +121,30 @@ describe('model configuration at boot', () => {
     expect(startAssetCollectorSchedule).toHaveBeenCalledOnce();
   });
 
+  it('reports an un-migrated server-providers.yml force-off entry at error level and completes startup', async () => {
+    vi.stubEnv('OPENMAIC_CONFIG', '');
+    vi.stubEnv('TTS_AZURE_ENABLED', '');
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    // The retired file is looked up in the working directory, not via OPENMAIC_CONFIG.
+    fs.writeFileSync(
+      path.join(dir, 'server-providers.yml'),
+      'tts:\n  azure-tts: { enabled: false }\n',
+    );
+    const { register } = await import('@/instrumentation');
+
+    vi.stubEnv('LOG_LEVEL', 'error');
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(register()).resolves.toBeUndefined();
+
+    expect(exit).not.toHaveBeenCalled();
+    const logged = logError.mock.calls.flat().join(' ');
+    expect(logged).toContain(
+      'Deprecated provider settings detected: server-providers.yml tts.azure-tts.enabled: false.',
+    );
+    expect(logged).toContain('Set TTS_AZURE_ENABLED=false instead');
+    expect(startAssetCollectorSchedule).toHaveBeenCalledOnce();
+  });
+
   it('boots with MODEL_ROUTES left over next to a configuration file', async () => {
     vi.stubEnv('MODEL_ROUTES', '{"scene-content":"openai:gpt-5.6"}');
     vi.stubEnv('OPENMAIC_CONFIG', configFile('slots:\n  video: null\n'));
