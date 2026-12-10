@@ -12,7 +12,11 @@ import { Type, type Static } from 'typebox';
 import type { LanguageModel } from 'ai';
 import { nanoid } from 'nanoid';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
-import type { ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
+import {
+  getAgentToolAttemptKey,
+  type AgentLifecycleObserver,
+  type ToolEventObserver,
+} from '@/lib/agent/runtime/tool-observer';
 import { runNativeChild } from '@/lib/agent/runtime/run-native-child';
 import { AgentToolTimeoutError } from '@/lib/agent/runtime/tool-timeout';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
@@ -568,6 +572,8 @@ export function buildCallAgentTool(opts: {
   supportsToolImages?: boolean;
   whiteboardPreview?: WhiteboardPreview;
   onToolEvent?: ToolEventObserver;
+  onLifecycleEvent?: AgentLifecycleObserver;
+  createRunId?: () => string;
   streamFnFactory?: PiStreamFnFactory;
   onAgentDone: (summary: AgentTurnSummary, outcome?: AgentTurnOutcome) => void;
   onActionDone: (record?: WhiteboardActionRecord) => void;
@@ -611,6 +617,7 @@ export function buildCallAgentTool(opts: {
     executionMode: 'sequential',
     awaitAbortCleanup: true,
     execute: async (_toolCallId: string, params: CallAgentParams, signal?: AbortSignal) => {
+      const parentAttempt = getAgentToolAttemptKey();
       if (opts.isSessionClosed?.()) {
         return {
           content: [
@@ -798,12 +805,17 @@ export function buildCallAgentTool(opts: {
           const availableToolNames = nativeTools.map((tool) => tool.name);
           const sanitizeNativeDelta = createVisibleSpeechDeltaSanitizer();
           const nativeResult = await runNativeChild({
-            toolObserver: opts.onToolEvent
-              ? {
-                  identity: { actor: 'child', agentId: agent.id, messageId },
-                  onEvent: opts.onToolEvent,
-                }
-              : undefined,
+            toolObserver:
+              opts.onToolEvent || opts.onLifecycleEvent
+                ? {
+                    identity: { actor: 'child', agentId: agent.id, messageId },
+                    runId: opts.createRunId?.(),
+                    createRunId: opts.createRunId,
+                    parentAttempt,
+                    onEvent: opts.onToolEvent,
+                    onLifecycleEvent: opts.onLifecycleEvent,
+                  }
+                : undefined,
             streamFn: (opts.streamFnFactory ?? createCallLlmStreamFn)(
               {
                 languageModel: opts.languageModel,

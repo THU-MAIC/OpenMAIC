@@ -2,7 +2,7 @@ import type { WhiteboardPreview } from '@/lib/chat/pi/whiteboard-preview';
 import { convertToLlm, type AgentTool } from '@earendil-works/pi-agent-core';
 import type { LanguageModel } from 'ai';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
-import type { ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
+import type { AgentLifecycleObserver, ToolEventObserver } from '@/lib/agent/runtime/tool-observer';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
 import { providerActionRequired } from '@/lib/server/llm-error-response';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
@@ -43,6 +43,8 @@ export async function runPiDirectorLoop(opts: {
   supportsToolImages?: boolean;
   whiteboardPreview?: WhiteboardPreview;
   onToolEvent?: ToolEventObserver;
+  onLifecycleEvent?: AgentLifecycleObserver;
+  createRunId?: () => string;
   streamFnFactory?: PiStreamFnFactory;
   thinkingConfig: ThinkingConfig;
   maxOutputTokens?: number;
@@ -178,6 +180,8 @@ export async function runPiDirectorLoop(opts: {
       supportsToolImages: opts.supportsToolImages,
       whiteboardPreview: opts.whiteboardPreview,
       onToolEvent: opts.onToolEvent,
+      onLifecycleEvent: opts.onLifecycleEvent,
+      createRunId: opts.createRunId,
       streamFnFactory: (options, agent) =>
         factory(
           {
@@ -260,9 +264,16 @@ export async function runPiDirectorLoop(opts: {
 
   const director = buildAgent({
     streamFn,
-    toolObserver: opts.onToolEvent
-      ? { identity: { actor: 'director' }, onEvent: opts.onToolEvent }
-      : undefined,
+    toolObserver:
+      opts.onToolEvent || opts.onLifecycleEvent
+        ? {
+            identity: { actor: 'director' },
+            runId: opts.createRunId?.(),
+            createRunId: opts.createRunId,
+            onEvent: opts.onToolEvent,
+            onLifecycleEvent: opts.onLifecycleEvent,
+          }
+        : undefined,
     systemPrompt: buildDirectorPrompt(
       opts.body,
       opts.agentConfigs,
