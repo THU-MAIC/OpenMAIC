@@ -190,6 +190,15 @@ export function WorkspaceTour({
   const current = Math.min(index, steps.length - 1);
   const step = steps[current];
   const last = current === steps.length - 1;
+  // Move the stored index with the list, so Prev and the arrow keys count from
+  // the step on screen rather than from one the list no longer has: shrinking
+  // past the last step would otherwise make the first Prev a no-op. Adjusted
+  // while rendering, the way a component follows a prop it cannot derive from.
+  const [listLength, setListLength] = useState(steps.length);
+  if (steps.length !== listLength) {
+    setListLength(steps.length);
+    if (index > steps.length - 1) setIndex(steps.length - 1);
+  }
   useLayoutEffect(() => {
     if (yielded || leaving || !onStepChange) return;
     onStepChange(step.id);

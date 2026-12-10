@@ -343,6 +343,25 @@ describe('the Edit guide (?) in the pane header', () => {
     expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.learn');
     expect(onRevealChat).not.toHaveBeenCalled();
   });
+
+  it('steps back from where it stands when the window shrinks the list under it', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 6; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.chat');
+    // The window narrows past the split while the last step is up: the list is
+    // six steps now, and the card stands on the sixth.
+    await renderPane({ singlePane: true, onRevealChat });
+    expect(document.querySelector('.ws-tour-badge')!.textContent).toBe('6');
+    expect(byTestId('workspace-tour-done')).not.toBeNull();
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.learn');
+    // One Prev reaches the fifth step; it does not spend itself on the seventh.
+    await act(async () => byTestId('workspace-tour-prev')!.click());
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.dock');
+  });
 });
 
 describe('the standalone editor', () => {
