@@ -51,6 +51,29 @@ const message = (text: string) => ({
   },
 });
 describe('student conversation projection', () => {
+  it('marks stage-opening replies and their retries separately from questions and repairs', () => {
+    const replies = projectConversation(
+      [
+        event(1, 'user_message', { pblOpening: true, text: 'Open' }),
+        event(2, 'message_end', message('The first plan.')),
+        event(3, 'pbl_turn_retried', { pblRetryCommandId: 'retry' }),
+        event(4, 'message_end', message('The saved plan.')),
+        event(5, 'user_message', { text: 'How does it work?' }),
+        event(6, 'message_end', message('Here is an example.')),
+        event(7, 'user_message', { pblRepairEvaluationId: 'check' }),
+        event(8, 'message_end', message('The saved repair.')),
+      ],
+      'planner',
+      false,
+    ).filter((entry) => entry.speaker !== 'user');
+    expect(replies.map((entry) => [entry.inputId, !!entry.stageOpening])).toEqual([
+      [1, true],
+      [1, true],
+      [5, false],
+      [7, false],
+    ]);
+  });
+
   it('keeps exactly the displayed prefix when a fresh question replaces a reply at its late board receipt', () => {
     const frames = [
       event(1, 'user_message', { text: 'Show me the steps.' }),

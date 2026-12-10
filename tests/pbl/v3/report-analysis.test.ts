@@ -52,6 +52,30 @@ const finding = {
 };
 
 describe('grounded report analysis', () => {
+  it('allows feedback about a submitted choice without attributing the option ID to the learner', () => {
+    const direct: LearningReport = {
+      ...report,
+      conversations: [],
+      evidence: [
+        {
+          sequence: 9,
+          at: 9,
+          kind: 'decision.recorded',
+          detail: 'The learner chose append.',
+          learnerText: { answer: 'append', rationale: 'I want the oldest item first.' },
+          decisionContext: {
+            question: 'What order?',
+            answerLabel: 'append',
+            responseType: 'choice',
+          },
+        },
+      ],
+    };
+    const make = (quote: string) =>
+      JSON.stringify({ findings: [{ ...finding, evidence: ['event:9'], quote }] });
+    expect(() => validateReportFindings(make('append'), direct)).toThrow('No supported');
+    expect(validateReportFindings(make('oldest item first'), direct)).toHaveLength(1);
+  });
   it('requires literal learner quotes without joining or rewriting whitespace', () => {
     const literal: LearningReport = {
       ...report,

@@ -3254,7 +3254,7 @@
       "eachStage": "Como seguir cada etapa",
       "yourRole": "Você decide e revisa; a IA ajuda a escrever o plano e o código.",
       "preview": "Use seu aplicativo na prévia e confira o que foi construído.",
-      "advance": "Você decide quando avançar: quando o botão da próxima etapa aparecer, clique nele para continuar. Nas etapas de plano e de código, esse clique aceita a versão salva naquele momento.",
+      "advance": "Quando o botão da próxima etapa aparecer, você decide quando avançar.",
       "startBlocked": {
         "guide": "Conclua ou feche o guia do espaço de trabalho para começar a aprender.",
         "connecting": "Conectando as atualizações ao vivo antes de começar…",
@@ -3266,6 +3266,9 @@
         "unsaved": "Os arquivos do projeto têm alterações não salvas. Salve ou descarte as alterações antes de começar.",
         "preparing": "Preparando o espaço de trabalho. Aguarde antes de começar."
       },
+      "readFull": "Ler na íntegra",
+      "milestoneCount": "Etapas do projeto: {{count}}",
+      "firstDecision": "Ao iniciar o projeto, seu tutor vai apresentar as decisões que você precisa tomar. Você pode registrar suas escolhas ou conversar com ele primeiro.",
       "singleFlow": "Etapas do projeto",
       "concepts": "Conceitos de engenharia",
       "deliverables": "Resultados funcionais"

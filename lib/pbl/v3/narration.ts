@@ -553,6 +553,28 @@ export function replyDisplayCursor(
   };
 }
 
+/** A stage exit waits only for opening prose still missing from the displayed transcript.
+ * A trailing tool, pause or queued audio can outlive the last visible sentence. */
+export function hasUnreadOpeningText(
+  conversation: readonly LearningConversationEntry[] | undefined,
+  displayed: readonly LearningConversationEntry[] | undefined,
+) {
+  if (!conversation || !displayed || conversation === displayed) return false;
+  return conversation.some((entry, i) => {
+    const shown = displayed[i];
+    if (!entry.currentStage || !entry.stageOpening || entry === shown) return false;
+    return entry.parts.some((part, j) => {
+      if (part.kind !== 'text' || !part.text.trim()) return false;
+      const visible = shown?.parts[j];
+      return (
+        visible?.kind !== 'text' ||
+        visible.id !== part.id ||
+        visible.text.length < part.text.trimEnd().length
+      );
+    });
+  });
+}
+
 /**
  * The conversation as far as it has been told: the reply being told stops at the playhead,
  * with the text under it out as far as it has been said. Whatever shows the conversation

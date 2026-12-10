@@ -3254,7 +3254,7 @@
       "eachStage": "Déroulement de chaque étape",
       "yourRole": "Vous prenez les décisions et vérifiez ; l’IA aide à écrire le plan et le code.",
       "preview": "Essayez votre application dans l’aperçu et vérifiez le résultat.",
-      "advance": "C’est vous qui décidez quand avancer : dès que le bouton de l’étape suivante apparaît, cliquez dessus pour continuer. Aux étapes du plan et du code, ce clic accepte la version actuellement enregistrée.",
+      "advance": "Lorsque le bouton de l’étape suivante apparaît, vous pouvez avancer à votre rythme.",
       "startBlocked": {
         "guide": "Terminez ou fermez le guide de l’espace de travail pour commencer à apprendre.",
         "connecting": "Connexion aux mises à jour en direct avant de commencer…",
@@ -3266,6 +3266,9 @@
         "unsaved": "Les fichiers du projet contiennent des modifications non enregistrées. Enregistrez-les ou annulez-les avant de commencer.",
         "preparing": "Préparation de l’espace de travail. Patientez avant de commencer."
       },
+      "readFull": "Lire en entier",
+      "milestoneCount": "Étapes du projet : {{count}}",
+      "firstDecision": "Au début du projet, votre tuteur vous présentera les décisions à prendre. Vous pourrez saisir vos choix ou en discuter d’abord avec lui.",
       "singleFlow": "Déroulement du projet",
       "concepts": "Notions d’ingénierie",
       "deliverables": "Résultats fonctionnels"

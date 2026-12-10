@@ -3254,7 +3254,7 @@
       "eachStage": "In each stage",
       "yourRole": "You make decisions and review; AI helps write the plan and code.",
       "preview": "Try your application in the preview pane and check what you built.",
-      "advance": "You decide when to move on: once the button for the next step appears, click it to continue. In the plan and code steps, that click accepts the version currently saved.",
+      "advance": "When the button for the next step appears, you can move on whenever you’re ready.",
       "startBlocked": {
         "guide": "Finish or close the workspace guide to start learning.",
         "connecting": "Connecting live updates before learning can start…",
@@ -3266,6 +3266,9 @@
         "unsaved": "Project files have unsaved changes. Save them or discard the changes before starting.",
         "preparing": "Preparing the workspace. Please wait before starting."
       },
+      "readFull": "Read in full",
+      "milestoneCount": "Project milestones: {{count}}",
+      "firstDecision": "Once you start the project, your tutor will introduce the decisions ahead. You can write down your choices or talk them through with your tutor first.",
       "singleFlow": "Project workflow",
       "concepts": "Engineering concepts",
       "deliverables": "Functional outcomes"

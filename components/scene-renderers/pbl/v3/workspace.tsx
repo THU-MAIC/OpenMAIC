@@ -87,6 +87,7 @@ import { TeachingDelivery, type NarrationCommands, type ReadingState } from './t
 import { LearnerComposer } from './learner-composer';
 import { QuizForm } from './quiz-form';
 import {
+  hasUnreadOpeningText,
   toldConversation,
   type NarrationProgress,
   type NarrationTarget,
@@ -432,6 +433,8 @@ function PBLV3WorkspaceContent({
       return view;
     return { ...view, conversation: [...toldConversation(view.conversation, told)] };
   }, [view, told]);
+  const unreadOpening =
+    fourStage && hasUnreadOpeningText(view?.conversation, transcriptView?.conversation);
   const studyId = view?.id;
   const firstOpening = useRef<AbortController | null>(null);
   useEffect(() => () => firstOpening.current?.abort(), [studyId, sceneId, view?.environmentId]);
@@ -499,6 +502,7 @@ function PBLV3WorkspaceContent({
       { repeat, fromSuggestion }: { repeat?: boolean; fromSuggestion?: boolean } = {},
     ) => {
       if (!view || commandInFlight.current) return false;
+      if (unreadOpening && (repeat ? retry.current?.type : type) === 'next') return false;
       commandInFlight.current = true;
       setPending(true);
       setError('');
@@ -675,6 +679,7 @@ function PBLV3WorkspaceContent({
       finishMessage,
       latestView,
       storageError,
+      unreadOpening,
       openingKey,
       fourStage,
       reply,
@@ -938,7 +943,8 @@ function PBLV3WorkspaceContent({
       : undefined;
   const retryWaitReason =
     retry.current && ['next', 'evaluate', 'quiz'].includes(retry.current.type)
-      ? replyWaitReason
+      ? (replyWaitReason ??
+        (retry.current.type === 'next' && unreadOpening ? t('pblV3.waitForReply') : undefined))
       : undefined;
   const editingQuiz =
     canSubmitQuiz &&
@@ -1066,10 +1072,7 @@ function PBLV3WorkspaceContent({
       quizAnswers.values.some((answer) => answer !== null) ||
       Object.values(decisionDrafts).some((draft) => !!draft.chosen || !!draft.rationale),
   });
-  // The server allows the exit as soon as the tutor's reply is recorded. Where that reply is
-  // told at the playhead's pace, the exit waits until the role has finished telling it, as
-  // the task card by the avatar does.
-  const exitHeld = !fourStage && boardMode && (!!told || !!view?.busy);
+  const exitHeld = fourStage ? unreadOpening : boardMode && (!!told || !!view?.busy);
   const changedDecision =
     fourStage &&
     view.decisions.some(({ id }) => {
@@ -1301,7 +1304,11 @@ function PBLV3WorkspaceContent({
     ) : null;
   const advanceLabel = view ? continueActionLabel(view, t) : '';
   const compactStageAdvance =
-    fourStage && !waitingToStart && !returningLetter && view?.actions.includes('next') ? (
+    fourStage &&
+    !exitHeld &&
+    !waitingToStart &&
+    !returningLetter &&
+    view?.actions.includes('next') ? (
       <StageActionButton
         data-testid="pbl-companion-continue"
         className="pbl-stage-action"
