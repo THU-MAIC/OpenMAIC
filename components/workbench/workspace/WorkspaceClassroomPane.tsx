@@ -62,9 +62,11 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   readOnlyKnown = true,
   fullscreen,
   hidden,
+  singlePane = false,
   onCollapse,
   onMobileExit,
   onTalkAboutCourse,
+  onRevealChat,
 }: {
   /**
    * The tab strip's state and callbacks. The pane owns no tab state: the
@@ -110,6 +112,12 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
    */
   readonly hidden: boolean;
   /**
+   * The window is too narrow for both columns, so the conversation is not
+   * beside the course — it folds to its reopen tab. The shell resolves this
+   * (it owns the layout); the pane only needs to know where the chat is.
+   */
+  readonly singlePane?: boolean;
+  /**
    * Minimise this pane, leaving its reopen tab and this chat's remembered set
    * intact. Rendered at the end of the pane's own header — see `PaneFoldButton`
    * for why it is not a grip on the seam any more.
@@ -121,6 +129,12 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
    * one about it ("Edit with AI"). Absent otherwise.
    */
   readonly onTalkAboutCourse?: () => void;
+  /**
+   * Bring the conversation into view beside this course: unfold it, or start
+   * an empty one about the course. The Edit tour asks as its last step is
+   * entered, so the step has the chat on screen to point at.
+   */
+  readonly onRevealChat?: () => void;
 }) {
   const courseId = browser.activeCourseId;
   const { t } = useI18n();
@@ -211,6 +225,10 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
   // the viewer on leaving full screen).
   const showEditTour =
     editTourPending && !learning && editingAllowed && !hidden && loadedCourseId === courseId;
+  // Where the conversation is while the tour plays, which decides whether its
+  // last step is played at all: beside the course (the tour asks the shell to
+  // show it first), or folded to a 30px tab by the window's width.
+  const chatBeside = !singlePane && !fullscreen;
   // Replaying the Edit tour lives where it applies: in Edit mode, on a course
   // the viewer can edit. Clearing the mark is enough; `showEditTour` picks it up.
   const editGuideButton =
@@ -387,12 +405,16 @@ export const WorkspaceClassroomPane = memo(function WorkspaceClassroomPane({
       {showHint ? <PaneHint /> : null}
       {showEditTour ? (
         <WorkspaceTour
-          // Its steps differ by layout: a switch restarts it rather than skip a step.
+          // Full screen and a window too narrow for both columns have a step
+          // fewer: a switch restarts the tour rather than skip a step.
           key={fullscreen ? 'fullscreen' : 'split'}
-          steps={editTourSteps(fullscreen)}
+          steps={editTourSteps(chatBeside)}
           doneLabel="workspace.tour.editDone"
           onNavigate={noop}
           onSendExample={noop}
+          onEnterStep={(step) => {
+            if (step.id === 'edit.chat' && chatBeside) onRevealChat?.();
+          }}
           onEnd={() => {
             markOnboardingSeen('edit');
             markOnboardingSeen('pane');
