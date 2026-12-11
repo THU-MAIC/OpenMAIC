@@ -119,6 +119,7 @@ export interface LearningConversationEntry {
       }
     | {
         kind: 'thinking';
+        headline?: { text: string; locale: string };
         id: string;
         messageId?: number;
         text: string;

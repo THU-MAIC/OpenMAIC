@@ -19,6 +19,7 @@ export function ThinkingBlock({
   streaming = false,
   startedAt,
   endedAt,
+  headline,
   stackPosition = 'single',
   t = defaultWorkbenchTranslator,
 }: {
@@ -26,6 +27,8 @@ export function ThinkingBlock({
   streaming?: boolean;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
+  /** PBL supplies null for an untitled card. Other callers keep their live preview. */
+  headline?: string | null;
   stackPosition?: ToolStackPosition;
   t?: WorkbenchTranslator;
 }) {
@@ -40,7 +43,7 @@ export function ThinkingBlock({
     },
     t,
   );
-  const preview = thinkingBarPreview(text);
+  const preview = headline === undefined ? thinkingBarPreview(text) : streaming ? null : headline;
 
   return (
     <div

@@ -67,7 +67,7 @@ function AgentTurn({
   persona?: boolean;
   journey?: LearningView['state']['journey'];
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const role = learnerFacingRole(entry.speaker === 'user' ? 'mentor' : entry.speaker, journey);
   const Icon = icons[role];
   // Keep the turn visibly alive between text blocks and after completed tools.
@@ -161,6 +161,7 @@ function AgentTurn({
           ) : part.kind === 'thinking' ? (
             <ThinkingBlock
               key={part.id}
+              headline={part.headline?.locale === locale ? part.headline.text : null}
               text={part.text}
               streaming={part.streaming}
               startedAt={part.startedAt}

@@ -37,6 +37,68 @@ function emptyPartial(): AssistantMessage {
 }
 
 describe('createPartMapper — reasoning/thinking channel', () => {
+  it('closes each card with its own public topic before emitting any answer text', () => {
+    const partial = emptyPartial();
+    const closed: unknown[] = [];
+    const spoken: string[] = [];
+    const mapper = createPartMapper(
+      partial,
+      (event) => {
+        if (event.type === 'thinking_end')
+          closed.push(structuredClone(partial.content[event.contentIndex]));
+        if (event.type === 'text_delta') spoken.push(event.delta);
+      },
+      { headlineLocale: 'zh-CN' },
+    );
+    for (const topic of ['空列表的平均值', '保留原次序']) {
+      mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
+      mapper.handle({ type: 'reasoning-end' });
+      const before = closed.length;
+      mapper.handle({ type: 'text-delta', text: '[[to' });
+      mapper.handle({ type: 'text-delta', text: 'pic:' + topic + ']' });
+      expect(closed).toHaveLength(before);
+      mapper.handle({ type: 'text-delta', text: ']' });
+      expect(closed.at(-1)).toMatchObject({
+        headline: { text: topic, locale: 'zh-CN' },
+        headlineEndedAt: expect.any(Number),
+      });
+      mapper.handle({ type: 'text-delta', text: '正文。' });
+    }
+    mapper.finalize();
+    expect(spoken).toEqual(['正文。', '正文。']);
+  });
+
+  it.each([
+    { chunks: ['A plain answer.'], body: 'A plain answer.' },
+    { chunks: ['[[topic:中文]]', 'Answer'], body: 'Answer' },
+    { chunks: ['[[topic:' + 'x'.repeat(150), 'hidden tail]', ']    code'], body: '    code' },
+    { chunks: ['[[topic:unfinished'], body: '' },
+    { chunks: ['[[topic:broken\nAnswer'], body: 'Answer' },
+  ])('preserves the reply when a topic is absent or invalid: $body', ({ chunks, body }) => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {}, { headlineLocale: 'en-US' });
+    mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
+    for (const text of chunks) mapper.handle({ type: 'text-delta', text });
+    mapper.finalize();
+    expect(partial.content[0]).not.toHaveProperty('headline');
+    expect(
+      partial.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
+    ).toBe(body);
+  });
+
+  it('finishes a tool-only card without borrowing a later title', () => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {}, { headlineLocale: 'en-US' });
+    mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
+    mapper.handle({ type: 'tool-call', toolCallId: 'ex', toolName: 'example', input: {} });
+    mapper.finalize();
+    expect(partial.content).toMatchObject([
+      { type: 'thinking', headlineEndedAt: expect.any(Number) },
+      { type: 'toolCall' },
+    ]);
+    expect(partial.content[0]).not.toHaveProperty('headline');
+  });
+
   it('maps reasoning-delta parts to thinking_start + thinking_delta and accumulates a thinking content block', () => {
     const partial = emptyPartial();
     const events: AssistantMessageEvent[] = [];
@@ -377,6 +439,7 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   async function driveDeepseekTurn(
     thinkingConfig?: { enabled?: boolean },
     messages: PiMessage[] = priorTurnMessages(),
+    headlineLocale?: string,
   ) {
     const requestBodies: Array<Record<string, unknown>> = [];
     const originalFetch = globalThis.fetch;
@@ -394,6 +457,7 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
       const streamFn = createCallLlmStreamFn({
         languageModel: model,
         thinkingConfig,
+        headlineLocale,
         omitMaxOutputTokens: true,
       });
       const stream = streamFn(
@@ -418,6 +482,17 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
       (message) => message.role === 'assistant',
     );
     expect(assistant?.reasoning_content).toBe('use the lookup tool');
+  });
+
+  it('requests a localized public topic only on thinking-enabled teaching calls', async () => {
+    for (const enabled of [true, false]) {
+      const bodies = await driveDeepseekTurn({ enabled }, priorTurnMessages(), 'en-US');
+      expect(bodies).toHaveLength(1);
+      const system = (bodies[0]!.messages as { role: string; content: string }[]).find(
+        (m) => m.role === 'system',
+      )!;
+      expect(system.content.includes('[[topic:TITLE]]')).toBe(enabled);
+    }
   });
 
   it('strips the private marker instead of shipping it on a disabled turn', async () => {

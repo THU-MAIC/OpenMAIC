@@ -1,4 +1,5 @@
 import { llmExecutionContext } from '@/lib/ai/thinking-context';
+import { headlineInstruction, readHeadline, type ThinkingHeadline } from './thinking-headline';
 import { MODEL_REQUEST_IDLE_TIMEOUT, modelRequestFailure } from './request-failure';
 /**
  * MAIC Agent — pi StreamFn adapter (promoted from PoC).
@@ -37,6 +38,7 @@ import {
   type ToolSet,
 } from 'ai';
 import { streamLLM } from '@/lib/ai/llm';
+import { getThinkingMode } from '@/lib/ai/thinking-config';
 import { mapStreamPart, readStreamDelta } from '@/lib/ai/stream-parts';
 import { preservesReasoningForModel } from '@/lib/ai/providers';
 import { normalizeUsage } from '@/lib/usage/normalize';
@@ -50,7 +52,12 @@ import { replayToolCallArguments, toolCallArguments } from './tool-call-argument
 import { requestStateTail } from './request-state-tail';
 import { hostStateTailMessage } from '@/lib/ai/request-state-tail';
 
-type ReasoningBlock = ThinkingContent & { providerMetadata?: ToolCallProviderMetadata };
+type ReasoningBlock = ThinkingContent & {
+  providerMetadata?: ToolCallProviderMetadata;
+  headline?: ThinkingHeadline;
+  /** Null while this card awaits its own closing frame. */
+  headlineEndedAt?: number | null;
+};
 
 /**
  * Local re-implementation of pi-ai's `AssistantMessageEventStream` queue. pi
@@ -169,6 +176,8 @@ export interface CallLlmStreamFnOptions {
   thinkingConfig?: ThinkingConfig | (() => ThinkingConfig);
   /** No application-level header/body deadline for this conversation. */
   unbounded?: boolean;
+  /** Interface language for optional same-response teaching card headlines. */
+  headlineLocale?: string;
   /** Per-request silence guard, reset by upstream stream parts; never a total turn deadline. */
   responseIdleTimeoutMs?: number;
   /** Upstream execution feedback, before presentation throttling; never a local heartbeat. */
@@ -199,7 +208,10 @@ export function createPartMapper(
    * Keep each reasoning item's provider metadata on its block, for a model
    * whose next request carries the reasoning back (`preservesReasoning`).
    */
-  { keepReasoningMetadata = false }: { keepReasoningMetadata?: boolean } = {},
+  {
+    keepReasoningMetadata = false,
+    headlineLocale,
+  }: { keepReasoningMetadata?: boolean; headlineLocale?: string } = {},
 ) {
   // A single "active" content block (text or thinking). Switching delta type, a
   // tool call, an explicit reasoning-end, or finalize closes it — so interleaved
@@ -207,37 +219,84 @@ export function createPartMapper(
   // in arrival order instead of merging later text back into an earlier block.
   let active: { kind: 'text' | 'thinking'; index: number; buf: string } | null = null;
 
+  let prefixBuffer: string | undefined = headlineLocale ? '' : undefined;
+  let closing: Extract<AssistantMessageEvent, { type: 'thinking_end' }> | undefined;
+  let endedAt = 0;
+
+  const publishEnd = (headline?: ThinkingHeadline) => {
+    if (!closing) return;
+    const block = partial.content[closing.contentIndex] as ReasoningBlock;
+    block.headlineEndedAt = endedAt;
+    if (headline) block.headline = headline;
+    push(closing);
+    closing = undefined;
+  };
   const closeActive = () => {
     if (!active) return;
     if (active.kind === 'text') {
       push({ type: 'text_end', contentIndex: active.index, content: active.buf, partial });
     } else {
-      push({ type: 'thinking_end', contentIndex: active.index, content: active.buf, partial });
+      const end = {
+        type: 'thinking_end' as const,
+        contentIndex: active.index,
+        content: active.buf,
+        partial,
+      };
+      if (headlineLocale) {
+        closing = end;
+        endedAt = Date.now();
+        prefixBuffer = '';
+      } else push(end);
     }
     active = null;
   };
 
+  const appendText = (delta: string) => {
+    if (!delta) return;
+    if (active?.kind !== 'text') {
+      closeActive();
+      const index = partial.content.length;
+      partial.content.push({ type: 'text', text: '' } satisfies TextContent);
+      active = { kind: 'text', index, buf: '' };
+      push({ type: 'text_start', contentIndex: index, partial });
+    }
+    active.buf += delta;
+    (partial.content[active.index] as TextContent).text = active.buf;
+    push({ type: 'text_delta', contentIndex: active.index, delta, partial });
+  };
+  const readText = (delta: string, final = false) => {
+    if (!headlineLocale || prefixBuffer === undefined) return appendText(delta);
+    prefixBuffer += delta;
+    const parsed = readHeadline(prefixBuffer, headlineLocale, final);
+    if (parsed.pending) {
+      prefixBuffer = parsed.buffer;
+      return;
+    }
+    prefixBuffer = undefined;
+    publishEnd(parsed.headline);
+    appendText(parsed.rest);
+  };
+  const finishBoundary = () => {
+    closeActive();
+    readText('', true);
+    closeActive();
+  };
   const handle = (part: Record<string, unknown>): void => {
     const mapped = mapStreamPart(part);
     if (mapped?.type === 'text-delta' || mapped?.type === 'text') {
-      const { delta } = mapped;
-      if (active?.kind !== 'text') {
-        closeActive();
-        const index = partial.content.length;
-        partial.content.push({ type: 'text', text: '' } satisfies TextContent);
-        active = { kind: 'text', index, buf: '' };
-        push({ type: 'text_start', contentIndex: index, partial });
-      }
-      active.buf += delta;
-      (partial.content[active.index] as TextContent).text = active.buf;
-      push({ type: 'text_delta', contentIndex: active.index, delta, partial });
+      if (active?.kind === 'thinking') closeActive();
+      readText(mapped.delta);
     } else if (part.type === 'reasoning-delta' || part.type === 'reasoning') {
       const delta = (part.text ?? part.delta ?? '') as string;
       if (!delta) return;
       if (active?.kind !== 'thinking') {
-        closeActive();
+        finishBoundary();
         const index = partial.content.length;
-        partial.content.push({ type: 'thinking', thinking: '' } as ThinkingContent);
+        partial.content.push({
+          type: 'thinking',
+          thinking: '',
+          ...(headlineLocale && { headlineEndedAt: null }),
+        } satisfies ReasoningBlock);
         active = { kind: 'thinking', index, buf: '' };
         push({ type: 'thinking_start', contentIndex: index, partial });
       }
@@ -258,7 +317,7 @@ export function createPartMapper(
       }
       if (active?.kind === 'thinking') closeActive();
     } else if (mapped?.type === 'tool-call') {
-      closeActive();
+      finishBoundary();
       const idx = partial.content.length;
       const toolCall: ToolCall = {
         type: 'toolCall',
@@ -282,8 +341,7 @@ export function createPartMapper(
   };
 
   const finalize = (): void => {
-    // Close whatever block is still open (the stream may omit a trailing end).
-    closeActive();
+    finishBoundary();
   };
 
   return { handle, finalize };
@@ -321,8 +379,15 @@ async function pump(
   stream.push({ type: 'start', partial });
 
   const replaysReasoning = preservesReasoningForModel(opts.languageModel);
+  const thinkingConfig =
+    typeof opts.thinkingConfig === 'function' ? opts.thinkingConfig() : opts.thinkingConfig;
+  const headlineLocale =
+    getThinkingMode(thinkingConfig) === 'disabled' || thinkingConfig?.excludeReasoningOutput
+      ? undefined
+      : opts.headlineLocale;
   const mapper = createPartMapper(partial, (event) => stream.push(event), {
     keepReasoningMetadata: replaysReasoning,
+    headlineLocale,
   });
   let settled = false;
   let cleanupAbortListeners = () => {};
@@ -479,7 +544,9 @@ async function pump(
     const result = await streamLLM(
       {
         model: opts.languageModel,
-        system: context.systemPrompt,
+        system: headlineLocale
+          ? [context.systemPrompt, headlineInstruction(headlineLocale)].filter(Boolean).join('\n\n')
+          : context.systemPrompt,
         messages: [
           ...toModelMessages(context.messages, {
             includeReasoning: replaysReasoning,
@@ -496,7 +563,7 @@ async function pump(
         abortSignal: combinedAbort.signal,
       },
       opts.source ?? 'maic-agent',
-      typeof opts.thinkingConfig === 'function' ? opts.thinkingConfig() : opts.thinkingConfig,
+      thinkingConfig,
     );
 
     for await (const part of result.fullStream as AsyncIterable<Record<string, unknown>>) {

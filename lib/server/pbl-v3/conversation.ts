@@ -206,9 +206,10 @@ export function projectConversation(
   const supersededCursors = new Map<number, ReplyDisplayCursor>();
   const visiblePartIds = new Map<number, Set<string>>();
   const questions = reviewQuestions(events);
-  const settleThinking = (ts: number) => {
+  const pendingHeadline = new WeakSet<Part>();
+  const settleThinking = (ts: number, legacySignal = false) => {
     for (const part of blocks.values())
-      if (part.kind === 'thinking') {
+      if (part.kind === 'thinking' && !(legacySignal && pendingHeadline.has(part))) {
         part.streaming = false;
         part.endedAt ??= ts;
       }
@@ -444,7 +445,7 @@ export function projectConversation(
       continue;
     }
     if (event.type === 'thinking_end') {
-      settleThinking(event.ts);
+      settleThinking(event.ts, true);
       continue;
     }
     const message = record(data.message);
@@ -509,9 +510,16 @@ export function projectConversation(
           precedingBoardCalls = [];
         }
         if (part.kind === 'thinking') {
+          if (block.headlineEndedAt === null) pendingHeadline.add(part);
+          else pendingHeadline.delete(part);
+          const headline = record(block.headline);
+          if (typeof headline.text === 'string' && typeof headline.locale === 'string') {
+            part.headline = { text: headline.text, locale: headline.locale };
+          }
           const timing = record(record(data.pblThinkingTimings)[index]);
           if (typeof timing.startedAt === 'number') part.startedAt = timing.startedAt;
-          if (typeof timing.endedAt === 'number') part.endedAt = timing.endedAt;
+          if (typeof block.headlineEndedAt === 'number') part.endedAt = block.headlineEndedAt;
+          else if (typeof timing.endedAt === 'number') part.endedAt = timing.endedAt;
         }
         if (part.kind === 'text' && typeof message.timestamp === 'number')
           part.spokenAt = message.timestamp;
