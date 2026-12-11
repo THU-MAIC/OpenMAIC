@@ -542,9 +542,21 @@ async function pump(
         : (requestedMaxTokens ?? opts.maxOutputTokens);
     armIdleTimer();
     const state = requestStateTail(context);
-    const topicFormat = headlineLocale ? headlineInstruction(headlineLocale, directReply) : '';
-    // Teaching turns end with host state after the course material and conversation.
-    // Give the wire format at that boundary, including on follow-ups and tool passes.
+    const resumesTools = context.messages.at(-1)?.role === 'toolResult';
+    const precedingStep =
+      headlineLocale && resumesTools
+        ? context.messages.findLast(
+            (message) => message.role === 'assistant' || message.role === 'user',
+          )
+        : undefined;
+    // A direct opening can span several calls. Once its provider actually emits
+    // thinking, give the continuation an explicit format without changing thinking mode.
+    const continuesThinking =
+      precedingStep?.role === 'assistant' &&
+      precedingStep.content.some((part) => part.type === 'thinking' && part.thinking);
+    const topicFormat = headlineLocale
+      ? headlineInstruction(headlineLocale, directReply && !continuesThinking)
+      : '';
     const tail = state && [state, topicFormat].filter(Boolean).join('\n');
     const result = await streamLLM(
       {
@@ -557,6 +569,7 @@ async function pump(
             includeReasoning: replaysReasoning,
             includeToolImages: opts.supportsToolImages,
             includeUserImages: opts.includeUserImages,
+            headlineLocale: resumesTools ? headlineLocale : undefined,
           }),
           ...(tail ? [hostStateTailMessage(tail)] : []),
         ],
@@ -649,6 +662,7 @@ export function toModelMessages(
     includeReasoning?: boolean;
     includeToolImages?: boolean;
     includeUserImages?: boolean;
+    headlineLocale?: string;
   } = {},
 ): ModelMessage[] {
   const out: ModelMessage[] = [];
@@ -659,7 +673,10 @@ export function toModelMessages(
     if (pendingImages.length) out.push({ role: 'user', content: pendingImages });
     pendingImages = [];
   };
-  for (const m of messages) {
+  const topicStart = options.headlineLocale
+    ? messages.findLastIndex((message) => message.role === 'user') + 1
+    : messages.length;
+  for (const [index, m] of messages.entries()) {
     // OpenAI-compatible tool receipts are text-only. Emit visual observations
     // as user image parts, but only AFTER the contiguous group of tool results:
     // inserting a user turn between parallel tool receipts breaks their pairing.
@@ -689,13 +706,18 @@ export function toModelMessages(
       const parts: Array<Record<string, unknown>> = [];
       for (const c of m.content) {
         if (c.type === 'text') parts.push({ type: 'text', text: c.text });
-        else if (c.type === 'thinking' && options.includeReasoning) {
-          const metadata = (c as ReasoningBlock).providerMetadata;
-          parts.push({
-            type: 'reasoning',
-            text: c.thinking,
-            ...(metadata ? { providerOptions: metadata } : {}),
-          });
+        else if (c.type === 'thinking') {
+          const { providerMetadata, headline } = c as ReasoningBlock;
+          if (options.includeReasoning)
+            parts.push({
+              type: 'reasoning',
+              text: c.thinking,
+              ...(providerMetadata ? { providerOptions: providerMetadata } : {}),
+            });
+          // Restore the public wire header before its original prose or tool calls.
+          // Keep it out of durable answer text, speech and earlier learner turns.
+          if (index >= topicStart && headline && headline.locale === options.headlineLocale)
+            parts.push({ type: 'text', text: `[[topic:${headline.text}]]` });
         } else if (c.type === 'toolCall') {
           const part: Record<string, unknown> = {
             type: 'tool-call',

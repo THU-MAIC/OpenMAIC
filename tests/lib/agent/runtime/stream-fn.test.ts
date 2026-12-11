@@ -509,6 +509,52 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
     }
   });
 
+  it('restores the public topic before speech and tools on the next teaching pass', async () => {
+    const messages = priorTurnMessages();
+    const preceding = messages[1] as AssistantMessage;
+    Object.assign(preceding.content[0]!, { headline: { text: 'Input shape', locale: 'en-US' } });
+    preceding.content.splice(1, 0, { type: 'text', text: 'Compare these inputs.' });
+    const { requestBodies, final } = await driveDeepseekTurn(
+      { enabled: false },
+      messages,
+      'en-US',
+      [
+        chunk({ reasoning_content: 'Sample' }),
+        chunk({ content: '[[topic:Output shape]]Now compare their outputs.' }),
+        chunk({
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call-2',
+              type: 'function',
+              function: { name: 'lookup', arguments: '{}' },
+            },
+          ],
+        }),
+        chunk({}, 'tool_calls'),
+      ],
+    );
+    const wire = requestBodies[0]!.messages as { role: string; content: string }[];
+    const history = wire.find((m) => m.role === 'assistant');
+    expect(history?.content).toMatch(/\[\[topic:Input shape\]\]\s*Compare these inputs\./);
+    expect(history).not.toHaveProperty('reasoning_content');
+    expect(wire.at(-1)?.content).toContain('full speech, then native tools');
+    expect(wire.at(-1)?.content).not.toContain('A direct reply with no thinking block');
+    expect(wire[0]!.content).not.toContain('A direct reply with no thinking block');
+    expect(final?.content).toMatchObject([
+      { type: 'thinking', headline: { text: 'Output shape', locale: 'en-US' } },
+      { type: 'text', text: 'Now compare their outputs.' },
+      { type: 'toolCall', id: 'call-2' },
+    ]);
+    const nextTurn = [...messages, messages[0]!];
+    for (const view of [
+      toModelMessages(messages),
+      toModelMessages(messages, { headlineLocale: 'zh-CN' }),
+      toModelMessages(nextTurn, { headlineLocale: 'en-US' }),
+    ])
+      expect(JSON.stringify(view)).not.toContain('[[topic:');
+  });
+
   it('strips the private marker instead of shipping it on a disabled turn', async () => {
     const { requestBodies } = await driveDeepseekTurn({ enabled: false });
 

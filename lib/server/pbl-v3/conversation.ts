@@ -488,7 +488,15 @@ export function projectConversation(
         }
         if (block.type !== 'text' && block.type !== 'thinking') continue;
         const text = block.type === 'thinking' ? block.thinking : block.text;
-        if (typeof text !== 'string' || !text) continue;
+        const rawHeadline = record(block.headline);
+        const headline =
+          block.type === 'thinking' &&
+          typeof rawHeadline.text === 'string' &&
+          rawHeadline.text.trim() &&
+          typeof rawHeadline.locale === 'string'
+            ? { text: rawHeadline.text, locale: rawHeadline.locale }
+            : undefined;
+        if (typeof text !== 'string' || (!text && !headline)) continue;
         let part = blocks.get(index);
         if (!part) {
           if (block.type === 'text') settleThinking(event.ts);
@@ -512,10 +520,7 @@ export function projectConversation(
         if (part.kind === 'thinking') {
           if (block.headlineEndedAt === null) pendingHeadline.add(part);
           else pendingHeadline.delete(part);
-          const headline = record(block.headline);
-          if (typeof headline.text === 'string' && typeof headline.locale === 'string') {
-            part.headline = { text: headline.text, locale: headline.locale };
-          }
+          if (headline) part.headline = headline;
           const timing = record(record(data.pblThinkingTimings)[index]);
           if (typeof timing.startedAt === 'number') part.startedAt = timing.startedAt;
           if (typeof block.headlineEndedAt === 'number') part.endedAt = block.headlineEndedAt;

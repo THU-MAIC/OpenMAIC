@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 import { ThinkingBlock } from '@/components/workbench/chat/thinking-block';
@@ -9,6 +10,16 @@ import { createThinkingTimingTracker } from '@/lib/server/pbl-v3/thinking-timing
 import type { PersistedAgentSessionEvent } from '@openmaic/storage';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it('hides a blank PBL card but retains either its public topic or its expandable text', () => {
+  const card = (text: string, headline: string | null) =>
+    renderToStaticMarkup(createElement(ThinkingBlock, { text, headline }));
+  expect(card(' \n ', null)).toBe('');
+  expect(card(' \n ', 'Return values')).toContain('Return values');
+  expect(card('', 'Return values')).toContain('disabled');
+  for (const text of ['OK', '#', 'Next', 'A short note.'])
+    expect(card(text, null)).toContain('aria-expanded="false"');
+});
 
 it('preserves each card boundary in compacted snapshots and legacy end events', () => {
   const frame = (

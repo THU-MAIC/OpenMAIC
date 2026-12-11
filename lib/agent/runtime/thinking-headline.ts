@@ -7,8 +7,11 @@ const discarded = prefix + '\u0000';
 export type ThinkingHeadline = { text: string; locale: string };
 
 export function headlineInstruction(locale: string, directReply: boolean): string {
-  const when = directReply ? 'If a thinking block is emitted, start' : 'Start';
-  return `${when} the public assistant output with [[topic:TITLE]], including before a tool-only call. Replace TITLE with a short, student-facing teaching topic in ${locale} specific to this step. This is card metadata. Only subsequent prose is spoken. Keep the usual lesson and tool order.`;
+  const language = locale === 'zh-CN' ? 'Simplified Chinese (zh-CN)' : locale;
+  const instruction = `Begin every assistant response, including tool continuations, with ${prefix}TITLE]]. Replace TITLE with a short topic for this specific step in ${language}. Then give the normal teaching response. The UI removes this header. It does not count as an introduction or replace any spoken text. For speech followed by drawing, emit header, full speech, then native tools. For a silent tool step, emit header then native tools.`;
+  return directReply
+    ? `${instruction} A direct reply with no thinking block needs no header.`
+    : instruction;
 }
 
 /** Buffer only a possible title at a segment boundary. Pass ordinary prose immediately. */
