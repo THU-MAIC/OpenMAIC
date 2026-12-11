@@ -17,6 +17,7 @@ import {
   collectStringFields,
   describeStringFieldsNear,
   finalizeSlideContent,
+  formatAddedElementNote,
   inventoryScene,
   textSlide,
   type SlideEditOp,
@@ -27,6 +28,7 @@ import {
 } from './course-edit/media-byte-omission';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
+import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
 
 const READ_PAGE_CHARS = 12_000;
@@ -453,7 +455,7 @@ function pagedResult(value: unknown, path: string, detail: 'tree' | 'source' | '
   });
 }
 
-function validationError(scene: Scene): string | null {
+export function validationError(scene: Scene): string | null {
   const validation = validateAppScene(scene);
   if (!validation.valid) {
     return validation.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
@@ -627,10 +629,14 @@ function slideOperation(op: ResolvedPatchOp): SlideEditOp | string {
   };
 }
 
-interface PatchOpDetails {
+export interface PatchOpDetails {
   op: string;
   path?: string;
   occurrences?: number;
+  assignedElementId?: string;
+  elementType?: string;
+  index?: number;
+  preview?: string;
   /** Human-readable notes about how the op was interpreted. */
   notes?: string[];
 }
@@ -780,13 +786,23 @@ function applyPatchOp(scene: Scene, raw: RawPatchOp): PatchOpResult {
     const parsed = slideOperation(op);
     if (typeof parsed === 'string') return { ok: false as const, error: parsed };
     const applied = applySlideEdit(scene.content, parsed);
-    return applied.ok
-      ? withNotes({
-          ok: true as const,
-          value: { ...scene, content: applied.value } as Scene,
-          details: baseDetails,
-        })
-      : applied;
+    if (!applied.ok) return applied;
+    const added = applied.addedElement;
+    const details: PatchOpDetails = added
+      ? {
+          ...baseDetails,
+          assignedElementId: added.id,
+          elementType: added.type,
+          index: added.index,
+          ...(added.preview ? { preview: added.preview } : {}),
+          notes: [formatAddedElementNote(added)],
+        }
+      : baseDetails;
+    return withNotes({
+      ok: true as const,
+      value: { ...scene, content: applied.value } as Scene,
+      details,
+    });
   }
   if (op.op === 'str_replace') return withNotes(applyStrReplaceOp(scene, op));
   if (!op.path) return { ok: false as const, error: `${op.op} needs path` };
@@ -915,7 +931,7 @@ function currentIndexListing(scene: Scene, path: string | undefined): string {
  * audioId/audioUrl, since that audio was not generated for the current text.
  * Runs before missing ids are minted.
  */
-function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
+export function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
   if (!Array.isArray(after.actions)) return;
   const startById = new Map(
     ((start.actions ?? []) as Array<Action | null>).map((action) => [action?.id, action]),
@@ -931,7 +947,7 @@ function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
 }
 
 /** Actions are server-identified like elements: fill a missing id. */
-function assignMissingActionIds(scene: Scene): void {
+export function assignMissingActionIds(scene: Scene): void {
   if (!Array.isArray(scene.actions)) return;
   for (const action of scene.actions as unknown[]) {
     if (!action || typeof action !== 'object' || Array.isArray(action)) continue;
@@ -943,6 +959,22 @@ function assignMissingActionIds(scene: Scene): void {
     }
     record.id = id;
   }
+}
+
+export function findDuplicateActionIds(scene: Scene): string[] {
+  const actionIds = (Array.isArray(scene.actions) ? (scene.actions as Array<Action | null>) : [])
+    .map((action) => action?.id)
+    .filter((id): id is string => typeof id === 'string');
+  return [...new Set(actionIds.filter((id, index) => actionIds.indexOf(id) !== index))];
+}
+
+export function isIncompleteInteractiveContent(content: { html?: string; url?: string }): boolean {
+  const html = content.html?.trim() ?? '';
+  return (
+    (!html && !content.url?.trim()) ||
+    /^__[A-Za-z0-9_]+__$/.test(html) ||
+    /^<!doctype\s+html\s*>$/i.test(html)
+  );
 }
 
 interface FoldedText {
@@ -1125,12 +1157,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       clearUnverifiedSpeechAudio(resolved.scene, next);
       assignMissingActionIds(next);
       // Non-array actions are reported by the structure validation below.
-      const actionIds = (Array.isArray(next.actions) ? (next.actions as Array<Action | null>) : [])
-        .map((action) => action?.id)
-        .filter((id): id is string => typeof id === 'string');
-      const duplicateIds = [
-        ...new Set(actionIds.filter((id, index) => actionIds.indexOf(id) !== index)),
-      ];
+      const duplicateIds = findDuplicateActionIds(next);
       if (duplicateIds.length > 0) {
         return toolResult(
           `patch_stage rejected after op ${params.ops.length}: duplicate action ids ${duplicateIds.map((id) => JSON.stringify(id)).join(', ')}; every action needs a unique id (omit id on a new action and the server assigns one)`,
@@ -1152,6 +1179,40 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
             { intent: params.intent, failedOp: params.ops.length },
             true,
           );
+        }
+        const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
+          loaded.stageId,
+          next.content.canvas,
+        );
+        if (reconciledCanvas !== next.content.canvas) {
+          next = { ...next, content: { ...next.content, canvas: reconciledCanvas } } as Scene;
+        }
+        const finalElements = reconciledCanvas.elements;
+        for (const detail of opDetails) {
+          if (!detail.assignedElementId || detail.elementType === undefined) continue;
+          const finalIndex = finalElements.findIndex(
+            (element) => element.id === detail.assignedElementId,
+          );
+          if (finalIndex >= 0 && finalIndex !== detail.index) {
+            const previousNote = formatAddedElementNote({
+              id: detail.assignedElementId,
+              type: detail.elementType,
+              index: detail.index ?? finalIndex,
+              preview: detail.preview,
+            });
+            const updatedNote = formatAddedElementNote({
+              id: detail.assignedElementId,
+              type: detail.elementType,
+              index: finalIndex,
+              preview: detail.preview,
+            });
+            detail.index = finalIndex;
+            if (detail.notes) {
+              detail.notes = detail.notes.map((note) =>
+                note === previousNote ? updatedNote : note,
+              );
+            }
+          }
         }
       }
       // Final-state placeholder guard. The per-op checks above are the friendly
@@ -1184,13 +1245,8 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         resolved.scene.content.html?.trim() &&
         next.content.html !== resolved.scene.content.html
       ) {
-        const html = next.content.html?.trim() ?? '';
         // Inspect the final batch, so temporary markers within one atomic edit are allowed.
-        if (
-          (!html && !next.content.url?.trim()) ||
-          /^__[A-Za-z0-9_]+__$/.test(html) ||
-          /^<!doctype\s+html\s*>$/i.test(html)
-        ) {
+        if (isIncompleteInteractiveContent(next.content)) {
           return toolResult(
             'patch_stage rejected: do not replace an existing interactive page with an empty value, placeholder, or DOCTYPE alone. Submit the complete replacement in one patch_stage call, or edit exact anchors in the existing HTML. The original page was unchanged.',
             { intent: params.intent, failedOp: params.ops.length },

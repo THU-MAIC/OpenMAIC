@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { generateTTS, TTSInvalidResponseError } from '@/lib/audio/tts-providers';
+import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 
 const mockFetch = vi.hoisted(() => vi.fn() as Mock);
 // The provider adapters now issue requests through undici's fetch (with a
@@ -309,7 +310,20 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
   beforeEach(() => {
     mockFetch.mockReset();
     mockRecordGenerationUsage.mockClear();
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: { speech: { preset: 'openai-tts', apiKey: 'test-key' } },
+          slots: { tts: 'speech:tts-1' },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
   });
+
+  afterEach(() => setDeploymentConfigForTests());
 
   it('surfaces 502 TTS_INVALID_RESPONSE and never records billing usage on invalid response', async () => {
     const { NextRequest } = await import('next/server');
@@ -328,9 +342,7 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
       body: JSON.stringify({
         text: 'Hello world',
         audioId: 'audio-test-123',
-        ttsProviderId: 'openai-tts',
         ttsVoice: 'alloy',
-        ttsApiKey: 'sk-test',
       }),
     });
 
@@ -368,10 +380,7 @@ describe('POST /api/generate/tts route handling of invalid responses (#1395)', (
         text: 'Hello world',
         audioId: 'audio-test-456',
         resumableNarration: reconnect,
-        ttsProviderId: 'openai-tts',
-        ttsModelId: 'tts-1',
         ttsVoice: 'alloy',
-        ttsApiKey: 'sk-test',
       }),
     });
 

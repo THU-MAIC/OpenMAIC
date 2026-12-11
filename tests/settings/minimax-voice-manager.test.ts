@@ -12,11 +12,11 @@ import type { ServiceEntry } from '@/lib/model-settings/services';
 import { useSettingsStore } from '@/lib/store/settings';
 import { TTSSettings } from '@/components/settings/tts-settings';
 import * as accountVoices from '@/lib/audio/use-account-voices';
-import type { ConfiguredTTSVoice } from '@/lib/audio/types';
+import type { AccountVoice, ConfiguredTTSVoice } from '@/lib/audio/types';
 import { makeView, withSlots, workspaceProvider } from '../model-settings/fixtures';
 
 const account = {
-  voices: [] as { id: string; name: string; kind: 'system' | 'clone' | 'designed' }[],
+  voices: [] as AccountVoice[],
   canDeleteRemote: true,
   loading: false,
   error: null,
@@ -31,8 +31,8 @@ vi.mock('@/lib/hooks/use-i18n', () => {
 const providerId = 'minimax-tts';
 const voiceId = 'openmaic-28b05b33-f6f7-49a9-b60c-06561006229a';
 const friendlyName = 'Ms. Lin';
-const deleteLabel = 'settings.minimaxDeleteRemote';
-const unsaveLabel = 'settings.minimaxRemoveLocal';
+const deleteLabel = 'settings.accountVoiceDeleteRemote MiniMax';
+const unsaveLabel = 'settings.accountVoiceRemoveLocal';
 const fetchRequest = vi.fn<typeof fetch>();
 const play = vi.fn(async () => {});
 const pause = vi.fn();
@@ -105,28 +105,34 @@ afterEach(async () => {
 });
 
 async function render({
+  registryId = providerId,
   alias = 'my-minimax',
   active = true,
   keySet = true,
+  source = 'workspace',
   revision = 1,
   configuredVoices,
   sibling,
 }: {
+  registryId?: 'minimax-tts' | 'elevenlabs-tts';
   alias?: string;
   active?: boolean;
   keySet?: boolean;
+  source?: 'workspace' | 'deployment';
   revision?: number;
   configuredVoices?: ConfiguredTTSVoice[];
   sibling?: ReactNode;
 } = {}) {
+  const preset = registryId === 'elevenlabs-tts' ? 'elevenlabs' : 'minimax';
   const provider = {
     ...workspaceProvider(alias),
-    preset: 'minimax',
+    source,
+    preset,
     key: { set: keySet, mask: '…abcd' },
     voices: configuredVoices,
-    capabilities: { tts: { registryId: providerId, models: [] } },
+    capabilities: { tts: { registryId, models: [] } },
   };
-  const entry: ServiceEntry = { id: alias, registryId: providerId, state: 'workspace', provider };
+  const entry: ServiceEntry = { id: alias, registryId, state: source, provider };
   const base = makeView({ providers: [provider], revision });
   const view = active
     ? withSlots(base, {
@@ -136,10 +142,10 @@ async function render({
             resolvedAt: 'tts',
             source: 'workspace',
             requirements: [],
-            providerSource: 'workspace',
+            providerSource: source,
             providerId: alias,
-            presetId: 'minimax',
-            registryId: providerId,
+            presetId: preset,
+            registryId,
             voices: configuredVoices,
           },
         },
@@ -205,7 +211,7 @@ async function createVoice() {
     expect(host.querySelector<HTMLInputElement>('input[type=file]')?.disabled).toBe(false);
   });
   const file = host.querySelector<HTMLInputElement>('input[type=file]')!;
-  const name = host.querySelector<HTMLInputElement>('#minimax-voice-name')!;
+  const name = host.querySelector<HTMLInputElement>('section input:not([type=file])')!;
   await act(async () => {
     Object.defineProperty(file, 'files', {
       configurable: true,
@@ -296,7 +302,9 @@ it('switches and stops row previews independently of the selected narrator', asy
   ];
   fetchRequest.mockImplementation(async () => Response.json({ base64: 'AQI=', format: 'mp3' }));
   await render();
-  await waitForUI(() => expect(host.querySelector('#minimax-reference:enabled')).not.toBeNull());
+  await waitForUI(() =>
+    expect(host.querySelector('#account-voice-reference:enabled')).not.toBeNull(),
+  );
   const narrator = row('Class narrator');
   const guide = row('Museum guide');
   const preview = 'settings.voxcpmPreviewVoice';
@@ -577,7 +585,7 @@ it('retains a pending clone until MiniMax confirms deletion, then clears its sel
   await click(deleteLabel, dialog());
   await waitForUI(() =>
     expect(host.querySelector('[role=alert]')?.textContent).toContain(
-      'settings.minimaxDeleteFailed',
+      'settings.accountVoiceDeleteFailed',
     ),
   );
   expect(await db.voiceProfiles.get(voiceId)).toBeDefined();
@@ -646,4 +654,190 @@ it('hides saved voices and dismisses deletion when the browser signs into anothe
     window.dispatchEvent(new Event('auth-change'));
   });
   await waitForUI(() => row(friendlyName));
+});
+
+const elevenLabs = { registryId: 'elevenlabs-tts', alias: 'my-elevenlabs' } as const;
+
+it('keeps a new ElevenLabs clone playable until a complete personal list rules it out', async () => {
+  vi.mocked(accountVoices.useAccountVoices).mockRestore();
+  const id = 'registered-voice';
+  const requests: Array<ReturnType<typeof Promise.withResolvers<Response>>> = [];
+  fetchRequest.mockImplementation(async (input, init) => {
+    if (String(input).startsWith('/api/generate/voice?')) {
+      const request = Promise.withResolvers<Response>();
+      requests.push(request);
+      return request.promise;
+    }
+    if (input === '/api/generate/voice' && init?.method === 'POST')
+      return Response.json({ success: true, voiceId: id });
+    throw new Error(`Unexpected request: ${input}`);
+  });
+  const listed = (voices: AccountVoice[]) =>
+    Response.json({ success: true, voices, canDeleteRemote: true });
+  const selectable = () => button('settings.serverConfig.useForNarration', row(friendlyName));
+  await render(elevenLabs);
+  await act(async () => requests[0]!.resolve(listed([])));
+  await createVoice();
+  await waitForUI(() => expect(requests).toHaveLength(2));
+  expect(selectable().disabled).toBe(false);
+  await act(async () =>
+    requests[1]!.resolve(listed([{ id, name: 'Remote label', kind: 'clone' }])),
+  );
+  expect(selectable().disabled).toBe(false);
+
+  await render({ ...elevenLabs, revision: 2 });
+  await waitForUI(() => expect(selectable().disabled).toBe(false));
+  await act(async () => requests[2]!.resolve(new Response(null, { status: 503 })));
+  expect(selectable().disabled).toBe(false);
+  await click('common.retry');
+  await act(async () => requests[3]!.resolve(listed([])));
+  expect(selectable().disabled).toBe(true);
+  expect(button('settings.voxcpmPreviewVoice', row(friendlyName)).disabled).toBe(true);
+  const menu = await openVoiceMenu(row(friendlyName));
+  expect(menu.textContent).toContain(unsaveLabel);
+  expect(menu.textContent).not.toContain('settings.accountVoiceDeleteRemote');
+  expect(fetchRequest.mock.calls.some(([url]) => url === '/api/generate/tts')).toBe(false);
+});
+
+it('enrolls an ElevenLabs clone and restricts provider deletion to confirmed owned voices', async () => {
+  const id = 'twentyCharacterVoice';
+  account.voices = [
+    { id, name: 'Account name', kind: 'clone', canDeleteRemote: true },
+    { id: 'shared', name: 'Shared clone', kind: 'clone', canDeleteRemote: false },
+    { id: 'library', name: 'Saved library voice', kind: 'system', canDeleteRemote: false },
+  ];
+  await render({ ...elevenLabs, active: false });
+  expect(host.querySelector('input[type=file]')).toBeNull();
+  await render(elevenLabs);
+  expect(row('Shared clone').querySelector('[aria-label="settings.more"]')).toBeNull();
+  expect(row('Saved library voice').querySelector('[aria-label="settings.more"]')).toBeNull();
+  expect(button('settings.serverConfig.useForNarration', row('Saved library voice')).disabled).toBe(
+    false,
+  );
+  fetchRequest.mockResolvedValueOnce(
+    Response.json({ success: true, registered: true, voiceId: id }),
+  );
+  duration = 2;
+  await createVoice();
+  await waitForUI(() => row(friendlyName));
+  const wire = JSON.parse(String(fetchRequest.mock.calls[0]?.[1]?.body));
+  expect(wire).toMatchObject({
+    expectedProviderId: elevenLabs.registryId,
+    expectedServiceId: elevenLabs.alias,
+    expectedRevision: 1,
+  });
+  await click('settings.serverConfig.useForNarration', row(friendlyName));
+  expect(useSettingsStore.getState().ttsVoice).toBe(id);
+  account.canDeleteRemote = false;
+  await render(elevenLabs);
+  const menu = await openVoiceMenu(row(friendlyName));
+  expect(menu.textContent).toContain(unsaveLabel);
+  expect(menu.textContent).not.toContain('settings.accountVoiceDeleteRemote');
+  await act(async () => menu.querySelector<HTMLElement>('[role=menuitem]')!.click());
+  await waitForUI(() => row('Account name'));
+  expect(fetchRequest).toHaveBeenCalledTimes(1);
+  account.canDeleteRemote = true;
+  await render(elevenLabs);
+  const deleteRemote = 'settings.accountVoiceDeleteRemote ElevenLabs';
+  await chooseVoiceAction(deleteRemote, row('Account name'));
+  expect(dialog().textContent).toContain('Account name');
+  fetchRequest.mockResolvedValueOnce(Response.json({ success: true, vendorDeleted: true }));
+  await click(deleteRemote, dialog());
+  await waitForUI(() => expect(fetchRequest).toHaveBeenCalledTimes(2));
+  const [, init] = fetchRequest.mock.calls[1]!;
+  expect(init?.method).toBe('DELETE');
+  expect(JSON.parse(String(init?.body))).toMatchObject({
+    providerId: elevenLabs.registryId,
+    voiceId: id,
+    kind: 'clone',
+  });
+});
+
+it.each([
+  { source: 'workspace', configuredVoices: undefined, discoverable: true },
+  {
+    source: 'workspace',
+    configuredVoices: [{ id: 'allowed', name: 'Allowed narrator' }],
+    discoverable: false,
+  },
+  { source: 'deployment', configuredVoices: undefined, discoverable: false },
+] as const)(
+  'provides a recovery path after verification (source=$source discoverable=$discoverable)',
+  async ({ source, configuredVoices, discoverable }) => {
+    const pending = 'unverifiedVoiceId';
+    fetchRequest.mockResolvedValueOnce(
+      Response.json(
+        { success: true, registered: false, requiresVerification: true, voiceId: pending },
+        { status: 202 },
+      ),
+    );
+    await render({
+      ...elevenLabs,
+      source,
+      configuredVoices: configuredVoices ? [...configuredVoices] : undefined,
+    });
+    await createVoice();
+    await waitForUI(() =>
+      expect(host.textContent).toContain('settings.elevenLabsVoiceVerification'),
+    );
+    expect(host.querySelector('code')?.textContent).toBe(pending);
+    expect(button('settings.voxcpmAddClone').disabled).toBe(true);
+    expect(await db.voiceProfiles.count()).toBe(0);
+    expect(fetchRequest).toHaveBeenCalledTimes(1);
+    if (discoverable) {
+      expect(host.textContent).not.toContain('settings.elevenLabsVerifiedVoiceCatalogue');
+      await click('settings.usage.refresh');
+      expect(account.refresh).toHaveBeenCalled();
+    } else {
+      expect(host.textContent).toContain('settings.elevenLabsVerifiedVoiceCatalogue');
+      expect(host.textContent).not.toContain('settings.usage.refresh');
+    }
+  },
+);
+
+it.each(['workspace', 'deployment'] as const)(
+  'explains catalogue enrollment in advance and respects %s deletion authority for a local ElevenLabs clone',
+  async (source) => {
+    const configuredVoices = [{ id: 'allowed', name: 'Allowed narrator' }];
+    await render({ ...elevenLabs, source, configuredVoices });
+    expect(host.textContent).toContain('settings.elevenLabsVoiceCatalogueHint');
+    fetchRequest.mockResolvedValueOnce(Response.json({ success: true, voiceId: 'own-clone' }));
+    await createVoice();
+    await waitForUI(() => row(friendlyName));
+    const saved = row(friendlyName);
+    expect(saved.textContent).toContain('own-clone');
+    expect(button('settings.serverConfig.useForNarration', saved).disabled).toBe(true);
+    expect(button('settings.voxcpmPreviewVoice', saved).disabled).toBe(true);
+    const menu = await openVoiceMenu(saved);
+    expect(menu.textContent).toContain(unsaveLabel);
+    if (source === 'deployment') {
+      expect(menu.textContent).not.toContain('settings.accountVoiceDeleteRemote');
+      return;
+    }
+    const remove = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')].find(
+      (item) => item.textContent === 'settings.accountVoiceDeleteRemote ElevenLabs',
+    );
+    expect(remove).toBeDefined();
+    await act(async () => remove!.click());
+    fetchRequest.mockResolvedValueOnce(Response.json({ success: true, vendorDeleted: true }));
+    await click('settings.accountVoiceDeleteRemote ElevenLabs', dialog());
+    await waitForUI(() => expect(host.textContent).not.toContain(friendlyName));
+    expect(fetchRequest.mock.calls[1]?.[1]?.method).toBe('DELETE');
+  },
+);
+
+it('does not offer to re-enroll a created ElevenLabs voice when saving locally fails', async () => {
+  await render(elevenLabs);
+  const put = vi
+    .spyOn(db.voiceProfiles, 'put')
+    .mockRejectedValueOnce(new Error('Storage unavailable'));
+  fetchRequest.mockResolvedValueOnce(Response.json({ success: true, voiceId: 'created-voice' }));
+  await createVoice();
+  await waitForUI(() =>
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('Storage unavailable'),
+  );
+  expect(put).toHaveBeenCalled();
+  expect(button('settings.voxcpmAddClone').disabled).toBe(true);
+  expect(account.refresh).toHaveBeenCalled();
+  expect(fetchRequest).toHaveBeenCalledTimes(1);
 });

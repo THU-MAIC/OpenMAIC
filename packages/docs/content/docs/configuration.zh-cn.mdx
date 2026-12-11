@@ -106,7 +106,7 @@ allowUserKeys: false               # 用户只能在这些服务商中选择，�
 
 大多数预设只覆盖一种能力，与内置 registry 一一对应：`openai` 预设只有对话，OpenAI 的图像、语音合成和语音识别分别是 `openai-image`、`openai-tts` 和 `openai-whisper` 预设。每种能力声明一个服务商；同一个 key 覆盖多种能力时，引用同一个 `${VAR}` 即可。**Token Plan 预设**（`minimax`、`tokendance`、`volcengine-ark`、`kimi-coding-plan`）用一个 key 覆盖多种能力，每种能力使用该套餐自己的端点。服务商上的 `baseUrl` 会替换它覆盖的所有能力的端点，因此只有当 Token Plan 的全部能力都一起迁移时，才给它设置 `baseUrl`。
 
-Amazon Bedrock（`preset: bedrock`）使用服务端的 AWS 凭证链（环境变量、profile 或 role）签名请求，区域取自 `BEDROCK_REGION`、`AWS_REGION` 或 `AWS_DEFAULT_REGION`；已声明的 Bedrock 服务商可使用 `AWS_BEARER_TOKEN_BEDROCK`，或显式设置其 `apiKey`。如需继续接受请求体中写明 `bedrock:<model>` 的现有请求，请把部署服务商声明为 `providers.bedrock`，并授权该模型。
+Amazon Bedrock（`preset: bedrock`）使用服务端的 AWS 凭证链（环境变量、profile 或 role）签名请求，区域取自 `BEDROCK_REGION`、`AWS_REGION` 或 `AWS_DEFAULT_REGION`；已声明的 Bedrock 服务商可使用 `AWS_BEARER_TOKEN_BEDROCK`，或显式设置其 `apiKey`。 请求不能直接选择 `bedrock:<model>`，请通过槽位分配 Bedrock。
 
 ### 槽位
 
@@ -246,7 +246,7 @@ Web 端的模型设置读写当前工作区的同一棵树：
 allowUserKeys: false
 ```
 
-`allowUserKeys`（默认 `true`）决定用户能否添加自己的服务商、Key 和 Token Plan。设为 `false` 时，用户只能在 `openmaic.yml` 声明的服务商中，为未锁定的槽位选择模型：不显示 Token Plan 和添加服务入口，工作区之前添加的服务商也不再使用。媒体请求体中的服务商字段会被忽略。由部署方承担全部费用的多用户部署通常会设置它，并锁定需要固定的槽位。
+`allowUserKeys`（默认 `true`）决定用户能否添加自己的服务商、Key 和 Token Plan。设为 `false` 时，用户只能在 `openmaic.yml` 声明的服务商中，为未锁定的槽位选择模型：不显示 Token Plan 和添加服务入口，工作区之前添加的服务商也不再使用。无论此设置如何，退役的请求头和连接字段均返回 HTTP 400。由部署方承担全部费用的多用户部署通常会设置它，并锁定需要固定的槽位。
 
 ### 密钥与 OPENMAIC_SECRET_KEY
 
@@ -278,6 +278,20 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 可选：openmaic.yml 的其他�
 如果希望用户访问内网服务，请在 `openmaic.yml` 中声明这些服务商。
 
 ### API 调用方与已弃用的请求字段
+
+从 1.7.0 起，下列连接字段均返回带迁移说明的 HTTP 400，不受 `allowUserKeys` 影响。普通调用使用槽位，测试已保存的服务商使用 `provider`，预览使用 `previewProvider` / `previewModel`。PDF 请求仍可以选择 `unpdf` 等本地解析器。逐次请求的思考设置和百度子来源会被忽略。
+
+| 路由 | 退役字段 |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (未指定已保存服务商时) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (仅远程) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | 整个 POST 接口 |
 
 生成请求不再需要携带 key 或模型选择：`/api/generate-classroom` 等无浏览器 API 调用会按调用方所在的工作区，通过与 Web 端相同的槽位解析模型。
 

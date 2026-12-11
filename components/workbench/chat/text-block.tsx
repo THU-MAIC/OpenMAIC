@@ -27,6 +27,7 @@
 import { Fragment, useMemo } from 'react';
 import type { fromMarkdown } from 'mdast-util-from-markdown';
 import { fileReferenceHref, parseFileReference } from '@/lib/pbl/v3/file-reference';
+import { remarkTeachingParagraphs } from '@/lib/pbl/v3/teaching-paragraphs';
 import { Streamdown, defaultRemarkPlugins, parseMarkdownIntoBlocks } from 'streamdown';
 import remend from 'remend';
 import remarkCjkFriendly from 'remark-cjk-friendly';
@@ -55,6 +56,7 @@ const LESSON_PLUGINS = {
   ...STREAMDOWN_PLUGINS,
   renderers: [{ language: 'mermaid', component: LessonDiagram }],
 };
+const LESSON_ALLOWED_TAGS = { u: [] };
 
 // remark-math already accepts an unterminated flow fence through EOF. Generic
 // dollar completion can instead turn a delimiter inside fenced code into math.
@@ -96,6 +98,9 @@ const COMPONENTS = {
 
 const LESSON_COMPONENTS = {
   ...COMPONENTS,
+  // Only the underline and its contents belong in the lesson, even when
+  // the sanitizer permits a global attribute such as title.
+  u: ({ children }: React.HTMLAttributes<HTMLElement>) => <u>{children}</u>,
   p: ({
     children,
     node,
@@ -142,12 +147,14 @@ export function TextBlock({
   excludeCourseCards = NO_EXCLUSIONS,
   variant = 'default',
   lessonFiles,
+  teachingParagraphs = false,
   paced = false,
 }: {
   text: string;
   streaming?: boolean;
   variant?: 'default' | 'lesson';
   lessonFiles?: readonly string[];
+  teachingParagraphs?: boolean;
   /** Commit each supplied lesson text update in the same render. */
   paced?: boolean;
   /**
@@ -157,13 +164,14 @@ export function TextBlock({
   excludeCourseCards?: ReadonlySet<string>;
 }) {
   const navigation = useWorkbenchCourseNavigation();
-  const plugins = useMemo(
-    () =>
-      variant === 'lesson' && lessonFiles
-        ? [...REMARK_PLUGINS, lessonFileLinks(lessonFiles)]
-        : REMARK_PLUGINS,
-    [variant, lessonFiles],
-  );
+  const plugins = useMemo(() => {
+    if (variant !== 'lesson') return REMARK_PLUGINS;
+    return [
+      ...REMARK_PLUGINS,
+      ...(lessonFiles ? [lessonFileLinks(lessonFiles)] : []),
+      ...(teachingParagraphs ? [remarkTeachingParagraphs] : []),
+    ];
+  }, [variant, lessonFiles, teachingParagraphs]);
   const segments = useMemo(() => {
     if (navigation) return segmentCourseMentions(parseMarkdownIntoBlocks(text), excludeCourseCards);
     // The diagram renderer tracks its open fence and waits for the closing one.
@@ -190,6 +198,7 @@ export function TextBlock({
                 remend={REMEND}
                 controls={CONTROLS}
                 components={variant === 'lesson' ? LESSON_COMPONENTS : COMPONENTS}
+                allowedTags={variant === 'lesson' ? LESSON_ALLOWED_TAGS : undefined}
                 parseIncompleteMarkdown={streaming && index === segments.length - 1}
               >
                 {synchronous && streaming && index === segments.length - 1

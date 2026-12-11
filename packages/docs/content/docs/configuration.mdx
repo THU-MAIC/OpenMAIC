@@ -121,7 +121,7 @@ providers:
 
 Most presets cover one capability, following the built-in registries: the `openai` preset is chat only, and OpenAI images and speech are the `openai-image`, `openai-tts` and `openai-whisper` presets. Declare one provider per capability, and reference the same `${VAR}` when one key covers several. **Token plan presets** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) cover several capabilities with one key, each at the plan's own endpoint. A `baseUrl` on a provider replaces the endpoint for every capability that provider covers, so give a token plan a `baseUrl` only when all of its capabilities move with it.
 
-Amazon Bedrock (`preset: bedrock`) signs requests with the AWS credential chain of the server (environment, profile or role) and reads the region from `BEDROCK_REGION`, `AWS_REGION` or `AWS_DEFAULT_REGION`; use `AWS_BEARER_TOKEN_BEDROCK` for a declared Bedrock provider or set its `apiKey` explicitly. To keep accepting an existing request body that names `bedrock:<model>`, declare the deployment provider as `providers.bedrock` and authorize that model.
+Amazon Bedrock (`preset: bedrock`) signs requests with the AWS credential chain of the server (environment, profile or role) and reads the region from `BEDROCK_REGION`, `AWS_REGION` or `AWS_DEFAULT_REGION`; use `AWS_BEARER_TOKEN_BEDROCK` for a declared Bedrock provider or set its `apiKey` explicitly. Clients cannot select `bedrock:<model>` in a request. Assign Bedrock through a slot.
 
 ### Slots
 
@@ -311,7 +311,7 @@ sign-in, keep the caps and `lifetimeMs` low, and set a budget at the sandbox pro
 allowUserKeys: false
 ```
 
-`allowUserKeys` (default `true`) decides whether users may add providers, keys and token plans of their own. With `false`, users only choose among the providers `openmaic.yml` declares, for the slots it does not lock: Token Plan and adding services are not shown, and providers a workspace added earlier are no longer used. Provider fields in media request bodies are ignored under this setting. Deprecated provider headers return HTTP 400 regardless of this setting. A multi-user deployment that pays for all usage typically sets it and locks the slots it wants fixed.
+`allowUserKeys` (default `true`) decides whether users may add providers, keys and token plans of their own. With `false`, users only choose among the providers `openmaic.yml` declares, for the slots it does not lock: Token Plan and adding services are not shown, and providers a workspace added earlier are no longer used. Deprecated provider headers and request fields return HTTP 400 regardless of this setting. A multi-user deployment that pays for all usage typically sets it and locks the slots it wants fixed.
 
 ### Secrets and OPENMAIC_SECRET_KEY
 
@@ -343,6 +343,20 @@ Providers from `openmaic.yml` can be anything the schema accepts. Providers a wo
 A deployment that wants users to reach internal services declares those providers in `openmaic.yml`.
 
 ### API clients and deprecated request fields
+
+In 1.7.0, the connection fields below return HTTP 400 with migration instructions, regardless of `allowUserKeys`. Use slots for normal calls, `provider` for saved-provider tests, and `previewProvider` / `previewModel` for previews. A PDF request may still select a local parser such as `unpdf`. Per-request thinking and Baidu sub-source selections are ignored.
+
+| Route | Retired fields |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (without a saved provider) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (remote only) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | entire POST endpoint |
 
 Generation requests no longer need to carry keys or model choices: browserless API calls such as `/api/generate-classroom` resolve through the same slots as the web app, for the workspace of the caller.
 

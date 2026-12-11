@@ -193,6 +193,7 @@ export function projectConversation(
   let attempt: number | undefined;
   let messageId: number | undefined;
   let inputId: number | undefined;
+  let openingInput: number | undefined;
   let retryCommandId: string | undefined;
   let continuation: string | undefined;
   let awaitingContinuation = false;
@@ -230,6 +231,7 @@ export function projectConversation(
         id: continuation ?? sourceReply ?? `turn-${event.id}`,
         at: event.ts,
         inputId,
+        ...(openingInput !== undefined && inputId === openingInput && { stageOpening: true }),
         ...(retryCommandId && { retryCommandId }),
         ...(continuation && { continuationStart: 0 }),
         ...(pausedByLearner && { pausedByLearner: true }),
@@ -373,6 +375,7 @@ export function projectConversation(
     }
     if (event.type === 'user_message') {
       inputId = event.id;
+      openingInput = data.pblOpening === true ? event.id : undefined;
       turnSeq = event.id;
       continuation = undefined;
       awaitingContinuation = false;

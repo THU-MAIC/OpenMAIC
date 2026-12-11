@@ -99,6 +99,30 @@ vi.mock('@/lib/agent/runtime/build-agent', () => ({
   buildAgent: mocks.buildAgent,
 }));
 
+vi.mock('@/lib/server/pbl-v3/runner-tools', () => ({
+  teachingRunnerConfig: async () => ({
+    systemPrompt: 'Teaching test',
+    tools: [],
+    allowedToolNames: new Set(),
+    historyWindow: { stageKey: 'intro:0', studentTurns: 1 },
+    liveContext: () => '',
+    preloadMessages: () => [],
+    continuation: async () => null,
+    replied: () => true,
+    settle: async () => {},
+  }),
+  withTeachingRequest: (streamFn: unknown) => streamFn,
+}));
+
+vi.mock('@/lib/server/pbl-v3/context-projection', () => ({
+  TEACHING_CONTEXT_ENTRY: 'teaching-context',
+  readTeachingContextCheckpoint: () => null,
+  createTeachingContextProjection: () => ({
+    prepare: undefined,
+    dispose: () => {},
+  }),
+}));
+
 // Skills are orthogonal to the behaviour under test; pin the runner to a
 // deployment with NO installed skills so no user-skill store is touched.
 vi.mock('@/lib/server/agent-runtime/skills', async (importActual) => {
@@ -130,8 +154,10 @@ vi.mock('@/lib/server/agent-runtime/skill-preload', async (importActual) => {
 import {
   handOffRunningSessions,
   runSession,
+  setDefaultRunnerToolObserverFactory,
   startAgentRunner,
 } from '@/lib/server/agent-runtime/runner';
+import type { RunnerToolObserverFactory } from '@/lib/server/agent-runtime/runner';
 
 const SESSION_ID = 'session-1';
 const TOOL_CALL_ID = 'call_1';
@@ -398,6 +424,64 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe('runner tool observer factory', () => {
+  it.each(['default', 'explicit', 'throwing'] as const)(
+    'settles a claimed run with the %s observer factory',
+    async (source) => {
+      const kind = source === 'default' ? 'pbl' : 'workbench';
+      const meta = makeMeta({
+        id: kind === 'pbl' ? 'pbl-role-test' : SESSION_ID,
+        attempt: 2,
+        lease: { workerId: 'claim-worker', workerPid: process.pid, heartbeatAt: 1 },
+      });
+      const store = claimingStore(meta);
+      store.getSession.mockResolvedValue({ ...meta, lease: { workerId: 'claim-worker' } });
+      const options = { runId: 'observed-run', onLifecycleEvent: vi.fn() };
+      const defaultFactory = vi.fn<RunnerToolObserverFactory>(() => options);
+      const explicitFactory = vi.fn<RunnerToolObserverFactory>(() => {
+        if (source === 'throwing') throw new Error('observer factory failed');
+        return options;
+      });
+      mocks.getAgentSessionStore.mockResolvedValue(store);
+      mocks.openEntryStorage.mockResolvedValue((await makeEntryTree()).getStorage());
+      mocks.buildAgent.mockReturnValue(makeFakeAgent({ onPrompt: emitTextTurn }));
+      setDefaultRunnerToolObserverFactory(defaultFactory);
+      const runner = startAgentRunner(
+        source === 'default' ? {} : { createToolObserver: explicitFactory },
+      );
+      try {
+        await vi.waitFor(
+          () =>
+            expect(store.finishSession).toHaveBeenCalledWith(
+              meta.id,
+              'claim-worker',
+              expect.objectContaining({ status: 'succeeded' }),
+            ),
+          { timeout: 5_000 },
+        );
+
+        const factory = source === 'default' ? defaultFactory : explicitFactory;
+        expect(factory).toHaveBeenCalledExactlyOnceWith({
+          sessionId: meta.id,
+          ownerId: meta.ownerId,
+          workerId: 'claim-worker',
+          attempt: 2,
+          kind,
+          identity: { actor: kind },
+        });
+        if (source !== 'default') expect(defaultFactory).not.toHaveBeenCalled();
+        expect(mocks.buildAgent).toHaveBeenCalledOnce();
+        expect(mocks.buildAgent.mock.lastCall?.[0].toolObserver).toEqual(
+          source === 'throwing' ? undefined : { ...options, identity: { actor: kind } },
+        );
+      } finally {
+        setDefaultRunnerToolObserverFactory(undefined);
+        await runner.stop();
+      }
+    },
+  );
+});
 
 describe('runner claim drain', () => {
   it('still executes and settles a normal claim before shutdown', async () => {

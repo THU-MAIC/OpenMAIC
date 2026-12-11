@@ -9,7 +9,10 @@ vi.mock('@/lib/ai/llm', () => ({ streamLLM: mocks.streamLLM }));
 import { buildAgent, type BuildAgentOptions } from '@/lib/agent/runtime/build-agent';
 import {
   getAgentStepKey,
+  getAgentToolAttemptKey,
+  type AgentLifecycleEvent,
   type AgentStepKey,
+  type AgentToolAttemptKey,
   type AgentToolEvent,
 } from '@/lib/agent/runtime/tool-observer';
 import { createCallLlmStreamFn, hasLengthToolCallProvenance } from '@/lib/agent/runtime/stream-fn';
@@ -78,6 +81,7 @@ function makeAgent(options: {
   allowedToolNames?: ReadonlySet<string>;
   toolObserver?: BuildAgentOptions['toolObserver'];
   transformContext?: BuildAgentOptions['transformContext'];
+  convertToLlm?: BuildAgentOptions['convertToLlm'];
 }) {
   return buildAgent({
     streamFn: createCallLlmStreamFn({ languageModel: {} as never }),
@@ -87,6 +91,7 @@ function makeAgent(options: {
     afterToolCall: options.afterToolCall,
     toolObserver: options.toolObserver,
     transformContext: options.transformContext,
+    convertToLlm: options.convertToLlm,
   });
 }
 
@@ -156,23 +161,36 @@ describe('buildAgent shared transport lifecycle', () => {
   it('shares one step key across context preparation, transport and each tool in the batch', async () => {
     const steps: (AgentStepKey | undefined)[] = [];
     const transforms: (AgentStepKey | undefined)[] = [];
-    const events: AgentToolEvent[] = [];
+    const attempts: (AgentToolAttemptKey | undefined)[] = [];
+    const events: (AgentToolEvent | AgentLifecycleEvent)[] = [];
+    const createRunId = vi.fn(() => 'second-run');
     const responses = [
       [toolCall(), toolCall(), finish('tool-calls')],
       [{ type: 'text-delta', text: 'complete' }, finish('stop')],
+      [finish('stop')],
     ];
     mocks.streamLLM.mockImplementation(() => {
       steps.push(getAgentStepKey());
       return resultFrom(responses.shift()!);
     });
     const agent = makeAgent({
+      tool: makeTool(async () => {
+        await Promise.resolve();
+        attempts.push(getAgentToolAttemptKey());
+        return { content: [{ type: 'text', text: 'ok' }], details: { source: 'tool' } };
+      }),
       transformContext: async (messages, _signal, stepKey) => {
         transforms.push(stepKey);
         return messages;
       },
       toolObserver: {
         identity: { actor: 'director' },
+        runId: 'first-run',
+        createRunId,
         onEvent: (event) => {
+          events.push(event);
+        },
+        onLifecycleEvent: (event) => {
           events.push(event);
         },
       },
@@ -180,10 +198,13 @@ describe('buildAgent shared transport lifecycle', () => {
 
     await agent.prompt('start');
 
-    const key = { runId: expect.any(String), stepSeq: 1 };
-    expect(steps).toEqual([key, { runId: steps[0]?.runId, stepSeq: 2 }]);
+    const key = { runId: 'first-run', stepSeq: 1 };
+    const followUpStep = { runId: 'first-run', stepSeq: 2 };
+    expect(steps).toEqual([key, followUpStep]);
     expect(transforms).toEqual(steps);
     expect(events).toMatchObject([
+      { type: 'run_start', actor: 'director', runId: 'first-run', startedAt: expect.any(Number) },
+      { type: 'step_end', stepKey: key, stopReason: 'toolUse', toolCallCount: 2, localOnly: false },
       {
         type: 'tool_start',
         actor: 'director',
@@ -202,8 +223,217 @@ describe('buildAgent shared transport lifecycle', () => {
       },
       { type: 'tool_start', stepKey: key, toolCallId: 'call-1', attemptSeq: 2 },
       { type: 'tool_end', stepKey: key, toolCallId: 'call-1', attemptSeq: 2, outcome: 'ok' },
+      {
+        type: 'step_end',
+        stepKey: followUpStep,
+        stopReason: 'stop',
+        toolCallCount: 0,
+        localOnly: false,
+      },
+      {
+        type: 'run_end',
+        actor: 'director',
+        runId: 'first-run',
+        outcome: 'completed',
+        stepCount: 2,
+      },
     ]);
+    expect(attempts).toEqual(
+      [1, 2].map((attemptSeq) => ({ ...key, toolCallId: 'call-1', attemptSeq, toolName: 'demo' })),
+    );
+    expect(attempts.every(Object.isFrozen)).toBe(true);
     expect(getAgentStepKey()).toBeUndefined();
+    expect(getAgentToolAttemptKey()).toBeUndefined();
+    expect(createRunId).not.toHaveBeenCalled();
+
+    events.length = 0;
+    agent.followUp(userMessage('next cycle'));
+    await agent.continue();
+
+    expect(createRunId).toHaveBeenCalledOnce();
+    expect(events).toMatchObject([
+      { type: 'run_start', runId: 'second-run' },
+      { type: 'step_end', stepKey: { runId: 'second-run', stepSeq: 1 } },
+      { type: 'run_end', runId: 'second-run', outcome: 'completed', stepCount: 1 },
+    ]);
+  });
+
+  it('links nested runs and restores the enclosing tool context', async () => {
+    useResponses([
+      [toolCall(), finish('tool-calls')],
+      [toolCall(), finish('tool-calls')],
+      [finish('stop')],
+      [finish('stop')],
+    ]);
+    const events: AgentLifecycleEvent[] = [];
+    const contexts: [AgentStepKey | undefined, AgentToolAttemptKey | undefined][] = [];
+    const onLifecycleEvent = (event: AgentLifecycleEvent) => {
+      events.push(event);
+    };
+    const captureContext = () => contexts.push([getAgentStepKey(), getAgentToolAttemptKey()]);
+    const parent = makeAgent({
+      toolObserver: { identity: { actor: 'director' }, runId: 'parent', onLifecycleEvent },
+      tool: makeTool(async () => {
+        const parentAttempt = getAgentToolAttemptKey();
+        captureContext();
+        const child = makeAgent({
+          toolObserver: {
+            identity: { actor: 'child', agentId: 'teacher', messageId: 'message' },
+            runId: 'child',
+            parentAttempt,
+            onLifecycleEvent,
+          },
+          tool: makeTool(async () => {
+            await Promise.resolve();
+            captureContext();
+            return { content: [], details: {} };
+          }),
+        });
+        await child.prompt('child input');
+        captureContext();
+        return { content: [], details: {} };
+      }),
+    });
+
+    await parent.prompt('parent input');
+
+    const parentStep = { runId: 'parent', stepSeq: 1 };
+    const childStep = { runId: 'child', stepSeq: 1 };
+    const attempt = { toolCallId: 'call-1', attemptSeq: 1, toolName: 'demo' };
+    const parentAttempt = { ...parentStep, ...attempt };
+    expect(contexts).toEqual([
+      [parentStep, parentAttempt],
+      [childStep, { ...childStep, ...attempt }],
+      [parentStep, parentAttempt],
+    ]);
+    expect(getAgentToolAttemptKey()).toBeUndefined();
+    expect(events).toMatchObject([
+      { type: 'run_start', runId: 'parent' },
+      { type: 'step_end', stepKey: parentStep },
+      { type: 'run_start', runId: 'child', actor: 'child', parentAttempt },
+      { type: 'step_end', stepKey: childStep },
+      { type: 'step_end', stepKey: { runId: 'child', stepSeq: 2 } },
+      { type: 'run_end', runId: 'child', actor: 'child', parentAttempt },
+      { type: 'step_end', stepKey: { runId: 'parent', stepSeq: 2 } },
+      { type: 'run_end', runId: 'parent' },
+    ]);
+  });
+
+  it('reports an interrupted attempt only through the lifecycle observer', async () => {
+    useResponses([[toolCall(), finish('tool-calls')]]);
+    const entered = Promise.withResolvers<void>();
+    const onEvent = vi.fn();
+    const onLifecycleEvent = vi.fn();
+    const agent = makeAgent({
+      tool: makeTool(async () => {
+        entered.resolve();
+        return new Promise(() => {});
+      }),
+      toolObserver: {
+        identity: { actor: 'director' },
+        runId: 'cancelled',
+        onEvent,
+        onLifecycleEvent,
+      },
+    });
+
+    const prompting = agent.prompt('start');
+    await entered.promise;
+    agent.abort();
+    await prompting;
+
+    expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(['tool_start']);
+    expect(onLifecycleEvent.mock.calls.map(([event]) => event)).toContainEqual({
+      type: 'tool_aborted',
+      stepKey: { runId: 'cancelled', stepSeq: 1 },
+      toolCallId: 'call-1',
+      attemptSeq: 1,
+      toolName: 'demo',
+      durationMs: expect.any(Number),
+      endedAt: expect.any(Number),
+    });
+    expect(onLifecycleEvent.mock.lastCall?.[0]).toMatchObject({
+      type: 'run_end',
+      outcome: 'aborted',
+    });
+  });
+
+  it('reports an unsettled tool attempt when Pi ends the run early', async () => {
+    useResponses([[toolCall(), finish('tool-calls')]]);
+    const onLifecycleEvent = vi.fn();
+    const tool = makeTool(vi.fn());
+    const agent = makeAgent({
+      tool,
+      toolObserver: { identity: { actor: 'director' }, runId: 'failed', onLifecycleEvent },
+    });
+    agent.subscribe((event) => {
+      if (event.type === 'tool_execution_start') throw new Error('Pi listener failed');
+    });
+
+    await agent.prompt('start');
+
+    expect(tool.execute).not.toHaveBeenCalled();
+    expect(onLifecycleEvent.mock.calls.map(([event]) => event)).toMatchObject([
+      { type: 'run_start', runId: 'failed' },
+      { type: 'step_end', stepKey: { runId: 'failed', stepSeq: 1 } },
+      { type: 'tool_aborted', toolCallId: 'call-1', attemptSeq: 1, toolName: 'demo' },
+      { type: 'run_end', outcome: 'error', errorMessage: 'Pi listener failed', stepCount: 1 },
+    ]);
+  });
+
+  it.each([false, true])(
+    'observes local failures with a context transform enabled %s',
+    async (transform) => {
+      const onLifecycleEvent = vi.fn();
+      const agent = makeAgent({
+        transformContext: transform ? async (messages) => messages : undefined,
+        convertToLlm: () => {
+          throw new Error('local failure');
+        },
+        toolObserver: { identity: { actor: 'director' }, runId: 'local', onLifecycleEvent },
+      });
+
+      await agent.prompt('start');
+
+      expect(mocks.streamLLM).not.toHaveBeenCalled();
+      expect(onLifecycleEvent.mock.calls.map(([event]) => event)).toMatchObject([
+        { type: 'run_start', runId: 'local' },
+        {
+          type: 'step_end',
+          stepKey: { runId: 'local', stepSeq: 1 },
+          localOnly: true,
+          toolCallCount: 0,
+          stopReason: 'error',
+          errorMessage: 'local failure',
+        },
+        { type: 'run_end', runId: 'local', outcome: 'error', stepCount: 1 },
+      ]);
+    },
+  );
+
+  it('isolates lifecycle observer mutations, throws and rejected promises', async () => {
+    useResponses([[{ type: 'text-delta', text: 'private assistant text' }, finish('stop')]]);
+    const onLifecycleEvent = vi.fn((event: AgentLifecycleEvent) => {
+      if (event.type === 'run_start') {
+        event.runId = 'mutated';
+        throw new Error('observer failed');
+      }
+      if (event.type === 'step_end') {
+        Object.assign(event.stepKey, { runId: 'mutated' });
+        return Promise.reject(new Error('observer failed'));
+      }
+    });
+    const identity = { actor: 'director' as const, extra: 'private identity data' };
+    const agent = makeAgent({ toolObserver: { identity, runId: 'original', onLifecycleEvent } });
+
+    await agent.prompt('private input');
+
+    expect(onLifecycleEvent.mock.lastCall?.[0]).toMatchObject({
+      type: 'run_end',
+      runId: 'original',
+      outcome: 'completed',
+    });
+    expect(JSON.stringify(onLifecycleEvent.mock.calls)).not.toContain('private');
   });
 
   it.each([
@@ -281,8 +511,14 @@ describe('buildAgent shared transport lifecycle', () => {
     const allowlistHas = vi.fn(() => true);
     const allowedToolNames = { has: allowlistHas } as unknown as ReadonlySet<string>;
     const afterToolCall = vi.fn();
-    useResponses([[toolCall(), finish('length')]]);
-    const agent = makeAgent({ tool: makeTool(execute), afterToolCall, allowedToolNames });
+    const onLifecycleEvent = vi.fn();
+    useResponses([[toolCall(), toolCall(), finish('length')]]);
+    const agent = makeAgent({
+      tool: makeTool(execute),
+      afterToolCall,
+      allowedToolNames,
+      toolObserver: { identity: { actor: 'director' }, onLifecycleEvent },
+    });
 
     await agent.prompt('start');
 
@@ -298,6 +534,11 @@ describe('buildAgent shared transport lifecycle', () => {
     expect(final.content.some((content) => content.type === 'toolCall')).toBe(false);
     expect(hasLengthToolCallProvenance(final)).toBe(true);
     expect(JSON.stringify(final)).not.toContain('provenance');
+    expect(onLifecycleEvent.mock.calls.map(([event]) => event)).toMatchObject([
+      { type: 'run_start' },
+      { type: 'step_end', stopReason: 'length', localOnly: false, toolCallCount: 2 },
+      { type: 'run_end', outcome: 'length_truncated', stopReason: 'length', stepCount: 1 },
+    ]);
   });
 
   it('clears undrained queues and silently suppresses terminal-window queue calls', async () => {

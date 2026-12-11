@@ -134,8 +134,14 @@ async function run(userText: string, options: { webFetchSlot?: string | null } =
     layer: {
       source: 'deployment',
       config: {
-        providers: { reader: { preset: 'kimi', apiKey: 'fixture-key' } },
-        slots: { webFetch: options.webFetchSlot === undefined ? 'reader' : options.webFetchSlot },
+        providers: {
+          reader: { preset: 'kimi', apiKey: 'fixture-key' },
+          search: { preset: 'tavily', apiKey: 'fixture-search-key' },
+        },
+        slots: {
+          webSearch: 'search',
+          webFetch: options.webFetchSlot === undefined ? 'reader' : options.webFetchSlot,
+        },
       },
     },
   });
@@ -172,9 +178,6 @@ async function run(userText: string, options: { webFetchSlot?: string | null } =
         ],
       },
       apiKey: '',
-      model: 'fixture',
-      webSearchProviderId: 'tavily',
-      webSearchApiKey: 'fixture-search-key',
     }),
   });
   const response = await POST(request as NextRequest);

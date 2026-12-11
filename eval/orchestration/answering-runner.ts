@@ -166,7 +166,6 @@ export function buildRequest(scenario: AnsweringScenario): StatelessChatRequest 
       agentResponses: scenario.agentResponses,
       whiteboardLedger: [],
     },
-    apiKey: '',
   };
 }
 

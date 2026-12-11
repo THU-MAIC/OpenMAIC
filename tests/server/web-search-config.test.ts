@@ -81,26 +81,6 @@ describe('server web search config', () => {
     ).toThrow('Unsupported Bocha base URL');
   });
 
-  it('allows official Exa client base URLs and resolves client credentials', async () => {
-    const { resolveClassroomWebSearchConfig, resolveSafeClientWebSearchBaseUrl } =
-      await import('@/lib/server/web-search-config');
-
-    expect(resolveSafeClientWebSearchBaseUrl('exa', 'https://api.exa.ai/search')).toBe(
-      'https://api.exa.ai/search',
-    );
-    expect(
-      await resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'exa',
-        webSearchApiKey: 'exa-client-key',
-        webSearchBaseUrl: 'https://api.exa.ai',
-      }),
-    ).toEqual({
-      providerId: 'exa',
-      apiKey: 'exa-client-key',
-      baseUrl: 'https://api.exa.ai',
-    });
-  });
-
   it.each([
     ['exa', 'exa', 'https://proxy.example.com/exa', 'exa-server-key'],
     ['firecrawl', 'firecrawl', 'https://firecrawl.example.com', 'fc-server-key'],
@@ -122,29 +102,6 @@ describe('server web search config', () => {
     },
   );
 
-  it('allows official Firecrawl client base URLs and resolves client credentials', async () => {
-    const { resolveClassroomWebSearchConfig, resolveSafeClientWebSearchBaseUrl } =
-      await import('@/lib/server/web-search-config');
-
-    expect(
-      resolveSafeClientWebSearchBaseUrl('firecrawl', 'https://api.firecrawl.dev/v2/search'),
-    ).toBe('https://api.firecrawl.dev/v2/search');
-    expect(() => resolveSafeClientWebSearchBaseUrl('firecrawl', 'http://127.0.0.1:3002')).toThrow(
-      'Unsupported Firecrawl base URL',
-    );
-    expect(
-      await resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'firecrawl',
-        webSearchApiKey: 'fc-client-key',
-        webSearchBaseUrl: 'https://api.firecrawl.dev',
-      }),
-    ).toEqual({
-      providerId: 'firecrawl',
-      apiKey: 'fc-client-key',
-      baseUrl: 'https://api.firecrawl.dev',
-    });
-  });
-
   it('allows official MiniMax client base URLs', async () => {
     const { resolveSafeClientWebSearchBaseUrl } = await import('@/lib/server/web-search-config');
 
@@ -154,92 +111,6 @@ describe('server web search config', () => {
         'https://api.minimaxi.com/v1/coding_plan/search',
       ),
     ).toBe('https://api.minimaxi.com/v1/coding_plan/search');
-  });
-
-  it('resolves classroom web search config from selected provider and client key', async () => {
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-
-    expect(
-      await resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'bocha',
-        webSearchApiKey: 'bocha-client-key',
-        webSearchBaseUrl: 'https://api.bochaai.com/v1',
-      }),
-    ).toEqual({
-      providerId: 'bocha',
-      apiKey: 'bocha-client-key',
-      baseUrl: 'https://api.bochaai.com/v1',
-    });
-  });
-
-  it('keeps the request body usable until the webSearch slot is assigned', async () => {
-    const { resolveClassroomWebSearchConfig, resolveWebSearchConnection } =
-      await import('@/lib/server/web-search-config');
-    const requested = { webSearchProviderId: 'exa' as const, webSearchApiKey: 'exa-client-key' };
-    expect(await resolveClassroomWebSearchConfig(null, requested)).toMatchObject({
-      providerId: 'exa',
-      apiKey: 'exa-client-key',
-    });
-    await deployment({
-      providers: { search: { preset: 'tavily', apiKey: 'server-tavily' } },
-      slots: { webSearch: 'search' },
-    });
-    expect(await resolveClassroomWebSearchConfig(null, requested)).toMatchObject({
-      providerId: 'tavily',
-      apiKey: 'server-tavily',
-    });
-    expect(
-      await resolveWebSearchConnection(null, requested, { preferServerProvider: true }),
-    ).toMatchObject({ providerId: 'tavily', apiKey: 'server-tavily' });
-  });
-
-  it('rejects unsupported client base URLs at the classroom server boundary', async () => {
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-
-    await expect(
-      resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'bocha',
-        webSearchApiKey: 'bocha-client-key',
-        webSearchBaseUrl: 'https://evil.example.com/steal-key',
-      }),
-    ).rejects.toThrow('Unsupported Bocha base URL');
-  });
-
-  it('uses server base URL for classroom web search config instead of client-controlled URLs', async () => {
-    await deployment({
-      providers: {
-        search: {
-          preset: 'bocha',
-          apiKey: 'bocha-server-key',
-          baseUrl: 'http://bocha.example.com/v1',
-        },
-      },
-      slots: { webSearch: 'search' },
-    });
-
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-
-    expect(
-      await resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'bocha',
-        webSearchApiKey: 'stale-client-key',
-        webSearchBaseUrl: 'https://api.bochaai.com/v1',
-      }),
-    ).toEqual({
-      providerId: 'bocha',
-      apiKey: 'bocha-server-key',
-      baseUrl: 'http://bocha.example.com/v1',
-    });
-  });
-
-  it('resolves Brave classroom web search config without an API key', async () => {
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-
-    expect(await resolveClassroomWebSearchConfig(null, { webSearchProviderId: 'brave' })).toEqual({
-      providerId: 'brave',
-      apiKey: '',
-      baseUrl: undefined,
-    });
   });
 
   it('allows official Claude client base URLs and rejects others', async () => {
@@ -256,39 +127,6 @@ describe('server web search config', () => {
     ).toThrow('Unsupported Claude base URL');
   });
 
-  it('resolves Claude classroom web search config with the client-selected model', async () => {
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-
-    expect(
-      await resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'claude',
-        webSearchApiKey: 'sk-client-key',
-        webSearchModelId: 'claude-opus-5',
-      }),
-    ).toEqual({
-      providerId: 'claude',
-      apiKey: 'sk-client-key',
-      baseUrl: undefined,
-      claudeModelId: 'claude-opus-5',
-    });
-  });
-
-  it('uses the configured Claude model even if an old request body names another model', async () => {
-    await deployment({
-      providers: {
-        search: { preset: 'claude', apiKey: 'sk-server-key', models: ['claude-opus-5'] },
-      },
-      slots: { webSearch: 'search:claude-opus-5' },
-    });
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-    expect(
-      await resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'claude',
-        webSearchModelId: 'claude-haiku-4-5',
-      }),
-    ).toMatchObject({ providerId: 'claude', claudeModelId: 'claude-opus-5' });
-  });
-
   it.each([
     'http://127.0.0.1:6060',
     'http://localhost:6060',
@@ -300,31 +138,6 @@ describe('server web search config', () => {
     expect(() => resolveSafeClientWebSearchBaseUrl('searxng', baseUrl)).toThrow(
       'Unsupported SearXNG base URL',
     );
-  });
-
-  it('returns undefined for SearXNG classroom config without a base URL', async () => {
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-
-    expect(
-      await resolveClassroomWebSearchConfig(null, { webSearchProviderId: 'searxng' }),
-    ).toBeUndefined();
-  });
-
-  it('keeps Baidu sub-source toggles in classroom web search config', async () => {
-    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
-
-    expect(
-      await resolveClassroomWebSearchConfig(null, {
-        webSearchProviderId: 'baidu',
-        webSearchApiKey: 'request-baidu-key',
-        baiduSubSources: { webSearch: false, baike: true, scholar: false },
-      }),
-    ).toEqual({
-      providerId: 'baidu',
-      apiKey: 'request-baidu-key',
-      baseUrl: undefined,
-      baiduSubSources: { webSearch: false, baike: true, scholar: false },
-    });
   });
 });
 
@@ -356,19 +169,8 @@ describe('chat-only Kimi search requests', () => {
     vi.stubEnv('SEARXNG_BASE_URL', '');
   });
 
-  it('does not redirect a user Tavily request to the operator chat account', async () => {
-    const { resolveWebSearchConnection, resolveClassroomWebSearchConfig } =
-      await import('@/lib/server/web-search-config');
+  it('does not select the operator chat account when no search slot is assigned', async () => {
+    const { resolveClassroomWebSearchConfig } = await import('@/lib/server/web-search-config');
     expect(await resolveClassroomWebSearchConfig(null)).toBeUndefined();
-    expect(
-      await resolveWebSearchConnection(
-        null,
-        {
-          webSearchProviderId: 'tavily',
-          webSearchApiKey: 'user-search-key',
-        },
-        { preferServerProvider: true },
-      ),
-    ).toMatchObject({ providerId: 'tavily', apiKey: 'user-search-key' });
   });
 });
