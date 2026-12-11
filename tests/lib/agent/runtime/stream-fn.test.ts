@@ -8,6 +8,7 @@ import {
   createCallLlmStreamFn,
 } from '@/lib/agent/runtime/stream-fn';
 import { getModel } from '@/lib/ai/providers';
+import { withRequestStateTail } from '@/lib/agent/runtime/request-state-tail';
 import type { ToolCallProviderMetadata } from '@/lib/agent/runtime/provider-metadata';
 import type {
   AssistantMessage,
@@ -440,12 +441,13 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
     thinkingConfig?: { enabled?: boolean },
     messages: PiMessage[] = priorTurnMessages(),
     headlineLocale?: string,
+    chunks = [chunk({ content: 'done' }), chunk({}, 'stop')],
   ) {
     const requestBodies: Array<Record<string, unknown>> = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return sseBody([chunk({ content: 'done' }), chunk({}, 'stop')]);
+      return sseBody(chunks);
     }) as typeof globalThis.fetch;
 
     try {
@@ -462,20 +464,20 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
       });
       const stream = streamFn(
         { id: 'maic-connector' } as never,
-        { systemPrompt: 'sys', messages },
+        withRequestStateTail({ systemPrompt: 'sys', messages }, 'Sample host state.'),
         undefined,
       );
-      for await (const _event of stream as unknown as AsyncIterable<unknown>) {
-        void _event;
-      }
-      return requestBodies;
+      let final: AssistantMessage | undefined;
+      for await (const event of stream as AsyncIterable<AssistantMessageEvent>)
+        if (event.type === 'done') final = event.message;
+      return { requestBodies, final };
     } finally {
       globalThis.fetch = originalFetch;
     }
   }
 
   it('carries the prior thinking block as reasoning_content when thinking is on', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: true });
+    const { requestBodies } = await driveDeepseekTurn({ enabled: true });
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -484,19 +486,31 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
     expect(assistant?.reasoning_content).toBe('use the lookup tool');
   });
 
-  it('requests a localized public topic only on thinking-enabled teaching calls', async () => {
+  it('handles actual thinking blocks even when a teaching call requests a direct reply', async () => {
     for (const enabled of [true, false]) {
-      const bodies = await driveDeepseekTurn({ enabled }, priorTurnMessages(), 'en-US');
-      expect(bodies).toHaveLength(1);
-      const system = (bodies[0]!.messages as { role: string; content: string }[]).find(
-        (m) => m.role === 'system',
-      )!;
-      expect(system.content.includes('[[topic:TITLE]]')).toBe(enabled);
+      const { requestBodies, final } = await driveDeepseekTurn(
+        { enabled },
+        priorTurnMessages(),
+        'en-US',
+        [
+          chunk({ reasoning_content: 'Sample' }),
+          chunk({ content: '[[topic:Default names]]Hello!' }),
+          chunk({}, 'stop'),
+        ],
+      );
+      expect(requestBodies).toHaveLength(1);
+      const wire = requestBodies[0]!.messages as { role: string; content: string }[];
+      expect(wire.at(-1)?.content).toContain('[[topic:TITLE]]');
+      expect(wire.at(-1)?.content).toContain('en-US');
+      expect(final?.content).toMatchObject([
+        { type: 'thinking', headline: { text: 'Default names', locale: 'en-US' } },
+        { type: 'text', text: 'Hello!' },
+      ]);
     }
   });
 
   it('strips the private marker instead of shipping it on a disabled turn', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: false });
+    const { requestBodies } = await driveDeepseekTurn({ enabled: false });
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -507,7 +521,10 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   });
 
   it('round-trips an empty prior thinking block as an empty field without the marker', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: true }, emptyThinkingTurnMessages());
+    const { requestBodies } = await driveDeepseekTurn(
+      { enabled: true },
+      emptyThinkingTurnMessages(),
+    );
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -518,7 +535,10 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   });
 
   it('drops an empty prior thinking block without a trace on a disabled turn', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: false }, emptyThinkingTurnMessages());
+    const { requestBodies } = await driveDeepseekTurn(
+      { enabled: false },
+      emptyThinkingTurnMessages(),
+    );
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(

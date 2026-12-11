@@ -1016,7 +1016,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(thinking).toHaveAttribute('data-streaming', 'true');
   await expect(thinking.getByRole('button')).toHaveAttribute('aria-expanded', 'false');
   await expect(thinking.getByRole('button')).toBeEnabled();
-  await expect(thinking.getByRole('button')).toContainText('Consider the return value.');
+  await expect(thinking.getByRole('button')).toHaveAccessibleName('Thinking…');
   await expect(thinking.locator('pre')).toHaveCount(0);
   await thinking.getByRole('button').click();
   await expect(thinking.locator('pre')).toContainText(
@@ -1027,6 +1027,7 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
       kind: 'thinking',
       id: 'thought',
       text: 'Inspect the input.\nConsider the return value and output.',
+      headline: { text: 'Return values', locale: 'en-US' },
       streaming: false,
       startedAt: 1000,
       endedAt: 3000,
@@ -1056,6 +1057,9 @@ test('PBL conversation stays in the host classroom through expansion, scene navi
   await expect(thinking).not.toHaveAttribute('data-streaming', 'true');
   await thinking.getByRole('button').click();
   const tools = conversation.getByTestId('workbench-tool-group');
+  await expect(thinking.getByRole('button')).toHaveAccessibleName(
+    /Thought for 2\.0s\s*Return values/,
+  );
   await expect(tools).toBeVisible();
   await expect(tools.getByTestId('workbench-tool-card')).toHaveCount(2);
   await tools.getByTestId('workbench-tool-card').first().getByRole('button').click();

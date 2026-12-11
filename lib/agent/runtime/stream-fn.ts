@@ -381,10 +381,10 @@ async function pump(
   const replaysReasoning = preservesReasoningForModel(opts.languageModel);
   const thinkingConfig =
     typeof opts.thinkingConfig === 'function' ? opts.thinkingConfig() : opts.thinkingConfig;
-  const headlineLocale =
-    getThinkingMode(thinkingConfig) === 'disabled' || thinkingConfig?.excludeReasoningOutput
-      ? undefined
-      : opts.headlineLocale;
+  // A provider may still emit a thinking block after an explicit disable request.
+  const headlineLocale = opts.headlineLocale;
+  const directReply =
+    getThinkingMode(thinkingConfig) === 'disabled' || !!thinkingConfig?.excludeReasoningOutput;
   const mapper = createPartMapper(partial, (event) => stream.push(event), {
     keepReasoningMetadata: replaysReasoning,
     headlineLocale,
@@ -541,11 +541,16 @@ async function pump(
         ? Math.min(opts.maxOutputTokens, requestedMaxTokens)
         : (requestedMaxTokens ?? opts.maxOutputTokens);
     armIdleTimer();
+    const state = requestStateTail(context);
+    const topicFormat = headlineLocale ? headlineInstruction(headlineLocale, directReply) : '';
+    // Teaching turns end with host state after the course material and conversation.
+    // Give the wire format at that boundary, including on follow-ups and tool passes.
+    const tail = state && [state, topicFormat].filter(Boolean).join('\n');
     const result = await streamLLM(
       {
         model: opts.languageModel,
-        system: headlineLocale
-          ? [context.systemPrompt, headlineInstruction(headlineLocale)].filter(Boolean).join('\n\n')
+        system: topicFormat
+          ? [context.systemPrompt, topicFormat].filter(Boolean).join('\n\n')
           : context.systemPrompt,
         messages: [
           ...toModelMessages(context.messages, {
@@ -553,7 +558,7 @@ async function pump(
             includeToolImages: opts.supportsToolImages,
             includeUserImages: opts.includeUserImages,
           }),
-          ...(requestStateTail(context) ? [hostStateTailMessage(requestStateTail(context))] : []),
+          ...(tail ? [hostStateTailMessage(tail)] : []),
         ],
         tools: toAiTools(context.tools ?? []),
         toolChoice: 'auto',

@@ -6,8 +6,9 @@ const discarded = prefix + '\u0000';
 
 export type ThinkingHeadline = { text: string; locale: string };
 
-export function headlineInstruction(locale: string): string {
-  return `After thinking, prefix the reply or tool call with [[topic:TITLE]]. TITLE names this step’s public teaching topic in ${locale}, in a few words. Use only learner-visible material. Skip the prefix for replies without thinking.`;
+export function headlineInstruction(locale: string, directReply: boolean): string {
+  const when = directReply ? 'If a thinking block is emitted, start' : 'Start';
+  return `${when} the public assistant output with [[topic:TITLE]], including before a tool-only call. Replace TITLE with a short, student-facing teaching topic in ${locale} specific to this step. This is card metadata. Only subsequent prose is spoken. Keep the usual lesson and tool order.`;
 }
 
 /** Buffer only a possible title at a segment boundary. Pass ordinary prose immediately. */

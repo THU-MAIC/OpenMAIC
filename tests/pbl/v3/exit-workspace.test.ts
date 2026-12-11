@@ -2599,6 +2599,14 @@ it.each(['muted text', 'thinking only'])(
       await readFor(4000);
       const row = container.querySelector(`[data-turn-id="${reply.id}"]`)!;
       expect(row.textContent).toContain(first.text);
+      if (part.kind === 'thinking') {
+        const button = row.querySelector<HTMLButtonElement>(
+          '[data-testid="workbench-thinking-bar"] button',
+        )!;
+        expect(button.getAttribute('aria-expanded')).toBe('false');
+        expect(button.textContent).not.toContain(part.text);
+        await act(async () => button.click());
+      }
       expect(row.textContent).toContain(part.text);
     } finally {
       vi.useRealTimers();
