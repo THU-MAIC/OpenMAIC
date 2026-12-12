@@ -101,6 +101,32 @@ describe('callLLM retryable-failure fallback', () => {
     expect(aiMock.generateText.mock.calls[1]?.[0]?.model).toBe('slot-fallback');
   });
 
+  it('caps an unknown fallback model at the conservative output budget', async () => {
+    fallbackMock.shouldFallbackFor.mockReturnValue(true);
+    const primary = { provider: 'deepseek', modelId: 'deepseek-v4-pro' } as never;
+    // No outputWindow: the fallback model is not in the catalogue.
+    attachModelFallback(primary, async () => ({
+      model: 'slot-fallback' as never,
+      modelString: 'deepseek:deepseek-flash',
+    }));
+    aiMock.generateText
+      .mockRejectedValueOnce(Object.assign(new Error('quota exceeded'), { statusCode: 429 }))
+      .mockResolvedValueOnce(okResult());
+
+    await callLLM(
+      { model: primary, prompt: 'hi', maxOutputTokens: 128_000 } as never,
+      'scene-content',
+      undefined,
+      undefined,
+      { serverManaged: true },
+    );
+    expect(aiMock.generateText).toHaveBeenCalledTimes(2);
+    expect(aiMock.generateText.mock.calls[0]?.[0]?.maxOutputTokens).toBe(128_000);
+    // The unknown fallback must not inherit the primary's window: a long
+    // tool-calling turn would be truncated at its real (smaller) limit.
+    expect(aiMock.generateText.mock.calls[1]?.[0]?.maxOutputTokens).toBe(8_192);
+  });
+
   it('arms a slot fallback without the serverManaged stamp (PBL callers pass none)', async () => {
     fallbackMock.shouldFallbackFor.mockReturnValue(true);
     const primary = { provider: 'deepseek', modelId: 'deepseek-v4-pro' } as never;

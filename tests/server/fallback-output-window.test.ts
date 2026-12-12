@@ -138,11 +138,13 @@ describe('fallback output window at the provider boundary', () => {
     ]);
   });
 
+  // Unknown-window fallback rows reserve the conservative 8192-token budget
+  // (#2450) instead of inheriting the caller's limit (or no limit).
   it.each([
     ['smaller caller limit', 'gemini-3.8-flash', 1024, 1024],
     ['no caller limit', 'gemini-3.8-flash', undefined, 65536],
-    ['unknown fallback limit', 'custom-model', 128000, 128000],
-    ['both limits unknown', 'custom-model', undefined, undefined],
+    ['unknown fallback limit', 'custom-model', 128000, 8192],
+    ['both limits unknown', 'custom-model', undefined, 8192],
   ] as const)(
     'preserves %s for generated and streamed text',
     async (_case, fallback, requested, expected) => {
@@ -160,8 +162,10 @@ describe('fallback output window at the provider boundary', () => {
     },
   );
 
+  // The 'omitted' endpoint must accept the 8192-token reservation the
+  // fallback now sends even when the caller asked for no limit (#2450).
   it.each([
-    ['omitted', undefined, 4096],
+    ['omitted', undefined, 8192],
     ['explicit', 200000, 262144],
   ] as const)(
     'preserves an %s limit on a compatible endpoint with an OpenAI model name',
@@ -220,11 +224,13 @@ describe('fallback output window at the provider boundary', () => {
       );
       expect(result.text).toBe(outlineText);
       expect(await streamed(primary.model, requested)).toBe(outlineText);
+      // An unknown-window fallback reserves the conservative 8192-token
+      // budget (#2450); only the primary keeps the caller's limit.
       expect(requests).toEqual([
         { primary: true, maxOutputTokens: requested },
-        { primary: false, maxOutputTokens: requested },
+        { primary: false, maxOutputTokens: 8192 },
         { primary: true, maxOutputTokens: requested },
-        { primary: false, maxOutputTokens: requested },
+        { primary: false, maxOutputTokens: 8192 },
       ]);
     },
   );

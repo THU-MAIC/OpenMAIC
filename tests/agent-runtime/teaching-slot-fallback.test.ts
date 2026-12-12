@@ -99,7 +99,9 @@ it.each([8192, undefined])(
     expect(result.stopReason).toBe('stop');
     expect(result.content).toContainEqual({ type: 'text', text: 'Recovered on backup.' });
     expect(fallback.doStreamCalls).toHaveLength(1);
-    expect(fallback.doStreamCalls[0]!.maxOutputTokens).toBe(fallbackOutput);
+    // The attached fallback has no known window, so it reserves the
+    // conservative 8192-token budget (#2450) instead of passing no cap.
+    expect(fallback.doStreamCalls[0]!.maxOutputTokens).toBe(fallbackOutput ?? 8192);
     expect(target.piModel.contextWindow).toBe(64_000);
 
     // Projection uses that same smaller window, even before a primary outage.
