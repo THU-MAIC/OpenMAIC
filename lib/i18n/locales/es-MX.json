@@ -508,8 +508,6 @@
       "deckLabel": "Escenas",
       "moreActions": "Más acciones",
       "rename": "Renombrar",
-      "sceneIncomplete": "Esta página tiene contenido incompleto",
-      "sceneHasErrors": "Esta página contiene errores",
       "addPage": "Agregar página",
       "nextPage": "Página siguiente",
       "prevPage": "Página anterior"
@@ -788,6 +786,30 @@
     "dock": {
       "elementRefHint": "Referencias de elementos: elige elementos para enviar con tu próximo mensaje",
       "globalTools": "Herramientas globales"
+    },
+    "issues": {
+      "buttonLabel": "Problemas del curso",
+      "buttonLabelWithCount": "Problemas del curso ({{count}})",
+      "summary": "{{count}} problemas",
+      "summary_one": "{{count}} problema",
+      "summary_other": "{{count}} problemas",
+      "empty": "No se encontraron problemas en este curso.",
+      "goToPage": "Ver {{page}}",
+      "fixPageWithAgent": "Corregir problemas en {{page}} con IA",
+      "fixWithAgent": "Corregir con IA",
+      "pageLabel": "Página {{index}} · {{title}}",
+      "untitledPage": "Página sin título",
+      "fixPrefillIssue": "Corrige este problema en \"{{page}}\": {{issue}}.",
+      "fixPrefillCourse": "Revisa los problemas de este curso y corrígelos.",
+      "kind": {
+        "speechWithoutAudio": "La narración no tiene audio",
+        "mediaNotGenerated": "La imagen o el video no se generó",
+        "danglingCue": "Una acción apunta a un elemento que ya no existe",
+        "emptyActions": "La página no tiene acciones",
+        "emptySpeech": "El texto de la narración está vacío",
+        "unboundCue": "Una acción no está vinculada a ningún elemento",
+        "emptyDiscussion": "La discusión no tiene tema"
+      }
     }
   },
   "whiteboard": {

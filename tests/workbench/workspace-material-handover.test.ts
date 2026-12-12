@@ -21,6 +21,11 @@ import {
 } from './_composer-driver';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  dropStagedAgentFix,
+  peekStagedAgentFix,
+  stageAgentFixForWorkspace,
+} from '@/lib/workbench/agent-fix-handoff';
 
 interface MockSessionRow {
   readonly id: string;
@@ -71,6 +76,7 @@ const mocks = vi.hoisted(() => ({
   coursesPageProps: null as Record<string, unknown> | null,
   homeProps: null as Record<string, unknown> | null,
   libraryProps: null as Record<string, unknown> | null,
+  stageStore: { isOwner: true, courseGenerating: false } as Record<string, unknown>,
   store: {
     playbackOn: false,
     sessionId: null as string | null,
@@ -98,6 +104,7 @@ const mocks = vi.hoisted(() => ({
     sessionPrompt: null as string | null,
   },
   setSessionTitle: vi.fn(),
+  settlePendingStageSave: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('@/lib/generation-run-client/use-owner-runs', () => ({
@@ -134,7 +141,8 @@ vi.mock('@/lib/workbench/session-store', async (importOriginal) => {
 });
 vi.mock('@/lib/store/stage', () => ({
   useStageStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({ isOwner: true }),
+    selector(mocks.stageStore),
+  settlePendingStageSave: mocks.settlePendingStageSave,
 }));
 vi.mock('@/lib/workbench/use-workbench-session', () => ({
   useStageFreshnessSync: vi.fn(),
@@ -341,6 +349,7 @@ beforeEach(() => {
   mocks.store.stageLinkStageIds = [];
   mocks.store.replayedStageLinkCount = 0;
   mocks.store.touchedStageIds = [];
+  mocks.stageStore = { isOwner: true, courseGenerating: false };
   mocks.routerPush.mockClear();
   mocks.routerReplace.mockClear();
   mocks.requestFullFetch.mockClear();
@@ -358,6 +367,8 @@ beforeEach(() => {
     elementRefsAccepted: true,
     courseRefsAccepted: true,
   });
+  mocks.settlePendingStageSave.mockReset();
+  mocks.settlePendingStageSave.mockResolvedValue(undefined);
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({ ok: true, json: async () => [] })),
@@ -1255,5 +1266,184 @@ describe('an empty conversation opened for a course', () => {
     await render();
     await act(async () => (mocks.railProps!.onNewSession as () => void)());
     expect(composerText(textarea())).toBe('');
+  });
+});
+
+describe('fix with agent while the classroom is full screen', () => {
+  const chatPane = () => container!.querySelector('[data-testid="workspace-chat-pane"]');
+  const fixWithAgent = (prefill: string) =>
+    act(async () =>
+      (
+        mocks.classroomProps!.onAgentFix as (request: { courseId: string; prefill: string }) => void
+      )({ courseId: 'stage-1', prefill }),
+    );
+
+  beforeEach(() => {
+    serve();
+    mocks.store.playbackOn = true;
+    // The real store re-renders the shell; this one is read on its next render.
+    mocks.setPlaybackOn.mockReset();
+    mocks.setPlaybackOn.mockImplementation((on: boolean) => {
+      mocks.store.playbackOn = on;
+    });
+  });
+
+  afterEach(() => {
+    mocks.store.playbackOn = false;
+    mocks.setPlaybackOn.mockReset();
+  });
+
+  it('ends full screen, so the conversation it opens is on screen, pre-filled and unsent', async () => {
+    await render();
+    expect(mocks.classroomProps!.fullscreen).toBe(true);
+
+    await fixWithAgent('Please fix page 3.');
+    await act(async () => {});
+
+    // Exactly the pane's own "exit full screen": the classroom stays mounted.
+    expect(mocks.setPlaybackOn).toHaveBeenCalledWith(false);
+    expect(mocks.classroomProps!.fullscreen).toBe(false);
+    expect(mocks.classroomMounts).toBe(1);
+    expect(chatPane()).not.toBeNull();
+    expect(chatPane()!.getAttribute('aria-hidden')).toBeNull();
+    expect(composerText(container!.querySelector<HTMLElement>(COMPOSER_INPUT)!)).toBe(
+      '@stage-1 name Please fix page 3.',
+    );
+    expect(mocks.startFirstMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('fix with agent while the editor has a pending save', () => {
+  const fixWithAgent = (prefill: string) =>
+    act(async () =>
+      (
+        mocks.classroomProps!.onAgentFix as (request: { courseId: string; prefill: string }) => void
+      )({ courseId: 'stage-1', prefill }),
+    );
+
+  beforeEach(() => {
+    serve();
+  });
+
+  it('opens the conversation only once the save has settled', async () => {
+    await render();
+    const settled = deferred<void>();
+    mocks.settlePendingStageSave.mockReturnValue(settled.promise);
+
+    await fixWithAgent('Please fix page 3.');
+    await act(async () => {});
+
+    // The save is still on its way: nothing has been opened or pre-filled.
+    expect(mocks.settlePendingStageSave).toHaveBeenCalledTimes(1);
+    const input = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
+    expect(input ? composerText(input) : '').not.toContain('Please fix page 3.');
+
+    await act(async () => {
+      settled.resolve();
+    });
+    await act(async () => {});
+
+    expect(composerText(container!.querySelector<HTMLElement>(COMPOSER_INPUT)!)).toBe(
+      '@stage-1 name Please fix page 3.',
+    );
+    expect(mocks.startFirstMessage).not.toHaveBeenCalled();
+  });
+
+  it('drops the hand-off when the workspace moved on while the save settled', async () => {
+    await render();
+    const settled = deferred<void>();
+    mocks.settlePendingStageSave.mockReturnValue(settled.promise);
+
+    await fixWithAgent('Please fix page 3.');
+    // The teacher opens My courses before the save settles.
+    await act(async () => (mocks.railProps!.onOpenView as (view: string) => void)('courses'));
+    await act(async () => {
+      settled.resolve();
+    });
+    await act(async () => {});
+
+    // Nothing was opened and nothing was pre-filled.
+    const input = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
+    expect(input ? composerText(input) : '').not.toContain('Please fix page 3.');
+    expect(mocks.startFirstMessage).not.toHaveBeenCalled();
+  });
+
+  it('drops the hand-off when the shell unmounted while the save settled', async () => {
+    // A conversation beside the course: starting a new one navigates.
+    mocks.searchParams = new URLSearchParams('course=stage-1&session=session-1');
+    await render();
+    expect(mocks.classroomProps).not.toBeNull();
+    const settled = deferred<void>();
+    mocks.settlePendingStageSave.mockReturnValue(settled.promise);
+
+    await fixWithAgent('Please fix page 3.');
+    await act(async () => root?.unmount());
+    root = null;
+    const pushesBefore = mocks.routerPush.mock.calls.length;
+    await act(async () => {
+      settled.resolve();
+    });
+    await act(async () => {});
+
+    // No navigation happened after the shell was gone.
+    expect(mocks.routerPush.mock.calls.length).toBe(pushesBefore);
+  });
+});
+
+describe('fix with agent: standalone classroom arrival while course is generating', () => {
+  afterEach(() => {
+    dropStagedAgentFix();
+    mocks.stageStore = { isOwner: true, courseGenerating: false };
+  });
+
+  it('holds the staged request until courseGenerating clears, then applies it', async () => {
+    // Simulate: access is owner, but the run-course read hasn't finished yet.
+    mocks.stageStore = { isOwner: true, courseGenerating: true };
+    stageAgentFixForWorkspace({ courseId: 'stage-1', prefill: 'Fix page 3.' }, Date.now());
+    serve();
+    await render();
+    await act(async () => {});
+
+    // The request must still be in sessionStorage: not consumed yet.
+    expect(peekStagedAgentFix()).not.toBeNull();
+    // Composer must be empty.
+    const input = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
+    expect(input ? composerText(input) : '').not.toContain('Fix page 3.');
+
+    // Run finishes: courseGenerating → false. Shell re-renders and re-runs the effect.
+    await act(async () => {
+      mocks.stageStore = { isOwner: true, courseGenerating: false };
+    });
+    await render();
+    await act(async () => {});
+
+    // Now the request is consumed and the prefill appears in the composer.
+    expect(peekStagedAgentFix()).toBeNull();
+    const inputAfter = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
+    expect(inputAfter ? composerText(inputAfter) : '').toContain('Fix page 3.');
+    expect(mocks.startFirstMessage).not.toHaveBeenCalled();
+  });
+
+  it('drops the staged request when the viewer is not the owner', async () => {
+    mocks.courses = {
+      classrooms: [],
+      folders: [],
+      state: 'ready',
+      reload: vi.fn(() => Promise.resolve()),
+      importInput: null,
+      moveCourse: vi.fn(),
+      deleteCourse: vi.fn(),
+    };
+    stageAgentFixForWorkspace({ courseId: 'stage-1', prefill: 'Fix page 3.' }, Date.now());
+    serve();
+    await render();
+    await act(async () => {});
+
+    // No owner in the course list, and the stage-meta probe answers
+    // `isOwner: false` → access 'viewer': the request is dropped, not kept.
+    expect(peekStagedAgentFix()).toBeNull();
+    const input = container!.querySelector<HTMLElement>(COMPOSER_INPUT);
+    expect(input ? composerText(input) : '').not.toContain('Fix page 3.');
+    expect(mocks.startFirstMessage).not.toHaveBeenCalled();
   });
 });

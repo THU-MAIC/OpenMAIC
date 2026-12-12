@@ -125,6 +125,7 @@ vi.mock('@/lib/workbench/session-store', async (importOriginal) => {
 vi.mock('@/lib/store/stage', () => ({
   useStageStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({ isOwner: true }),
+  settlePendingStageSave: () => Promise.resolve(),
 }));
 vi.mock('@/lib/workbench/use-workbench-session', () => ({
   useStageFreshnessSync: vi.fn(),
