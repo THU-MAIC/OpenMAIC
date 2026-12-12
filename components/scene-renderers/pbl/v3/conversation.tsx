@@ -40,7 +40,12 @@ function groupParts(parts: Part[]) {
   for (const part of parts) {
     // Streaming can reserve an empty prose slot between cards. It has no
     // visible content and must not introduce an extra pair of flex gaps.
-    if (part.kind !== 'tool' && !part.text.trim()) continue;
+    if (
+      part.kind !== 'tool' &&
+      !part.text.trim() &&
+      !(part.kind === 'thinking' && part.headline?.text.trim())
+    )
+      continue;
     const previous = groups.at(-1);
     if (part.kind === 'tool') {
       if (Array.isArray(previous)) previous.push(part);
@@ -67,7 +72,7 @@ function AgentTurn({
   persona?: boolean;
   journey?: LearningView['state']['journey'];
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const role = learnerFacingRole(entry.speaker === 'user' ? 'mentor' : entry.speaker, journey);
   const Icon = icons[role];
   // Keep the turn visibly alive between text blocks and after completed tools.
@@ -161,7 +166,12 @@ function AgentTurn({
           ) : part.kind === 'thinking' ? (
             <ThinkingBlock
               key={part.id}
-              text={part.text}
+              headline={part.headline?.locale === locale ? part.headline.text : null}
+              text={
+                part.headline && part.headline.locale !== locale && !part.text.trim()
+                  ? part.headline.text
+                  : part.text
+              }
               streaming={part.streaming}
               startedAt={part.startedAt}
               endedAt={part.endedAt}

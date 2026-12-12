@@ -19,6 +19,7 @@ export function ThinkingBlock({
   streaming = false,
   startedAt,
   endedAt,
+  headline,
   stackPosition = 'single',
   t = defaultWorkbenchTranslator,
 }: {
@@ -26,12 +27,16 @@ export function ThinkingBlock({
   streaming?: boolean;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
+  /** PBL supplies null for an untitled card. Other callers keep their live preview. */
+  headline?: string | null;
   stackPosition?: ToolStackPosition;
   t?: WorkbenchTranslator;
 }) {
   const { expanded, toggle } = useThinkingBar();
 
-  if (!text) return null;
+  const canExpand = headline === undefined ? !!text : !!text.trim();
+  if (!canExpand && !headline) return null;
+  const open = canExpand && expanded;
 
   const summary = thinkingBarSummary(
     {
@@ -40,12 +45,12 @@ export function ThinkingBlock({
     },
     t,
   );
-  const preview = thinkingBarPreview(text);
+  const preview = headline === undefined ? thinkingBarPreview(text) : streaming ? null : headline;
 
   return (
     <div
       className={styles.thinking.box}
-      data-open={expanded}
+      data-open={open}
       data-stack={stackPosition}
       data-streaming={streaming || undefined}
       data-testid="workbench-thinking-bar"
@@ -53,7 +58,8 @@ export function ThinkingBlock({
       <button
         type="button"
         className={styles.thinking.head}
-        aria-expanded={expanded}
+        aria-expanded={canExpand ? open : undefined}
+        disabled={!canExpand}
         onClick={toggle}
       >
         <span className={styles.thinking.icon} aria-hidden="true">
@@ -61,17 +67,19 @@ export function ThinkingBlock({
         </span>
         <span className={styles.thinking.text}>
           <span className={styles.thinking.name}>{summary}</span>
-          {!expanded && preview ? (
+          {!open && preview ? (
             <span className={styles.thinking.arg} title={preview}>
               {preview}
             </span>
           ) : null}
         </span>
-        <span className={styles.thinking.car} aria-hidden="true">
-          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-        </span>
+        {canExpand && (
+          <span className={styles.thinking.car} aria-hidden="true">
+            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </span>
+        )}
       </button>
-      {expanded ? (
+      {open ? (
         <div className={styles.thinking.body}>
           <pre className={styles.thinking.detail}>{text}</pre>
         </div>
