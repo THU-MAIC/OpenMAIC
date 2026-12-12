@@ -964,3 +964,9 @@ DeepSeek 也通过 `deepseek` 预设提供托管 Markdown 提取，复用对话�
 `INTERACTIVE_ASSET_BASE_URL` 是公开的构建时配置。如需从自己的 CDN 或对象存储提供这些文件，请复制 `public/vendor/interactive` 并保留其中的包名/版本路径，把该变量设为新的基础地址（例如 `https://assets.example.com/interactive`）后重新构建；Docker 构建通过 `--build-arg` 传入。交互场景运行在沙箱 iframe 中，因此该主机必须以正确的 MIME 类型提供 JavaScript、CSS 和字体文件，并返回 `Access-Control-Allow-Origin: *`。
 
 已保存的交互 HTML 会在课堂中打开时，以及导出独立 HTML 或视频之前重新处理，因此指向这些库的兼容公共 CDN 引用会被改写，无需重新生成课程。指向其他库、不兼容版本、旧版 Tailwind v3 Play CDN（`cdn.tailwindcss.com`）和 Google Fonts 的引用保持不变，仍需要能访问对应主机。
+
+## 课程素材附件数量
+
+通过 `OPENMAIC_MAX_CLASSROOM_MATERIALS` 设置一次 Classic 课程生成可选择的附件数量上限，值须为正整数。默认 **5**；未设置或留空时使用默认值，非法值会被拒绝。数量包含分多次选择的全部附件。服务端将上限提供给前端，并在提交素材 ID 时再次校验。
+
+这是服务端运行时配置：修改后重启应用即可，无需重新构建镜像。负载均衡后的所有应用实例应设置相同值。单文件上传大小和每次生成合计 **150 MiB** 的限制保持独立。提高数量不会增加提示词预算，也不会新增部署级全局解析并发控制、有界队列或队列满／等待超时提示，请根据解析容量设置。

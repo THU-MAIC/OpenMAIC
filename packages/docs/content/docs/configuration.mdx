@@ -1037,3 +1037,9 @@ Interactive scenes load KaTeX, Three.js (with its addons), Chart.js and the Tail
 `INTERACTIVE_ASSET_BASE_URL` is a public, build-time setting. To serve these files from your own CDN or object storage, copy `public/vendor/interactive` with its package/version paths intact, set the variable to the new base URL (for example `https://assets.example.com/interactive`) and rebuild; for Docker, pass it with `--build-arg`. Because interactive scenes run in sandboxed iframes, the host must serve JavaScript, CSS and fonts with their correct MIME types and send `Access-Control-Allow-Origin: *`.
 
 Stored interactive HTML is reprocessed when it opens in the classroom and before standalone HTML or video export, so compatible public CDN references to these libraries are rewritten without regenerating the course. References to other libraries, incompatible versions, the legacy Tailwind v3 Play CDN (`cdn.tailwindcss.com`) and Google Fonts are left unchanged and still need network access to those hosts.
+
+## Course material attachment count
+
+Set `OPENMAIC_MAX_CLASSROOM_MATERIALS` to a positive integer to change the maximum number of attachments selected for one Classic course generation. The default is **5**; an unset or blank value uses the default, and an invalid value is rejected. This counts all attached materials, including files added in separate selections. The server advertises the limit to the client and enforces it again on submitted material IDs.
+
+This is a server runtime setting: restart the application after changing it; no image rebuild is needed. Use the same value on every application instance behind a load balancer. The per-file upload caps and **150 MiB** total per course remain independent. Raising this count does not increase the prompt budget or add deployment-wide extraction concurrency control, a bounded queue, or queue-full/timeout feedback. Size the limit for your extraction capacity.
