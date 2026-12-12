@@ -93,7 +93,8 @@ export function buildAgent(opts: BuildAgentOptions): Agent {
       observer && transformContext
         ? (messages, signal) => {
             preparedStep = observer.nextStep();
-            return transformContext(messages, signal, preparedStep);
+            const stepKey = preparedStep;
+            return observer.runContext(stepKey, () => transformContext(messages, signal, stepKey));
           }
         : transformContext,
     convertToLlm: opts.convertToLlm,
