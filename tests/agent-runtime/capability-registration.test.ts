@@ -6,8 +6,10 @@ import {
   isCapabilityTool,
   NO_TTS_PROMPT_BLOCK,
   NO_IMAGE_PROMPT_BLOCK,
+  NO_RENDER_SERVICE_PROMPT_BLOCK,
   noTtsPromptBlock,
   noImagePromptBlock,
+  noRenderServicePromptBlock,
   resolveRunnerCapabilities,
   unavailableCapabilitiesPromptBlock,
   type CapabilityDependentTool,
@@ -129,8 +131,9 @@ describe('capability-dependent tool registration (#2102)', () => {
       expect(prompt).not.toContain('## TTS prompt');
       expect(prompt).toContain(NO_TTS_PROMPT_BLOCK);
       expect(prompt).toContain(NO_IMAGE_PROMPT_BLOCK);
+      expect(prompt).toContain(NO_RENDER_SERVICE_PROMPT_BLOCK);
       expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(
-        `${NO_IMAGE_PROMPT_BLOCK} ${NO_TTS_PROMPT_BLOCK}`,
+        `${NO_IMAGE_PROMPT_BLOCK} ${NO_TTS_PROMPT_BLOCK} ${NO_RENDER_SERVICE_PROMPT_BLOCK}`,
       );
       expect(prompt).not.toContain('## Voice registration prompt');
     });
@@ -208,7 +211,9 @@ describe('capability-dependent tool registration (#2102)', () => {
       expect(prompt).not.toContain('## TTS prompt');
       expect(prompt).toContain(NO_TTS_PROMPT_BLOCK);
       expect(prompt).not.toContain(NO_IMAGE_PROMPT_BLOCK);
-      expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(NO_TTS_PROMPT_BLOCK);
+      expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(
+        `${NO_TTS_PROMPT_BLOCK} ${NO_RENDER_SERVICE_PROMPT_BLOCK}`,
+      );
       expect(prompt).not.toContain('## Voice registration prompt');
     });
 
@@ -220,7 +225,9 @@ describe('capability-dependent tool registration (#2102)', () => {
 
       expect(runtime.tools.some((t) => t.name === 'generate_tts')).toBe(false);
       expect(runtime.allowedToolNames.has('generate_tts')).toBe(false);
-      expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(NO_TTS_PROMPT_BLOCK);
+      expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(
+        `${NO_TTS_PROMPT_BLOCK} ${NO_RENDER_SERVICE_PROMPT_BLOCK}`,
+      );
       expect(noTtsPromptBlock()).toBe(NO_TTS_PROMPT_BLOCK);
       const prompt = runtime.buildSystemPrompt();
       expect(prompt).toContain(NO_TTS_PROMPT_BLOCK);
@@ -238,7 +245,9 @@ describe('capability-dependent tool registration (#2102)', () => {
 
       expect(runtime.tools.some((t) => t.name === 'generate_image')).toBe(false);
       expect(runtime.allowedToolNames.has('generate_image')).toBe(false);
-      expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(NO_IMAGE_PROMPT_BLOCK);
+      expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(
+        `${NO_IMAGE_PROMPT_BLOCK} ${NO_RENDER_SERVICE_PROMPT_BLOCK}`,
+      );
       expect(noImagePromptBlock()).toBe(NO_IMAGE_PROMPT_BLOCK);
       const prompt = runtime.buildSystemPrompt();
       expect(prompt).toContain(NO_IMAGE_PROMPT_BLOCK);
@@ -267,7 +276,7 @@ describe('capability-dependent tool registration (#2102)', () => {
     it('combines unavailable instructions when both image generation and TTS are unavailable', () => {
       const caps = createCapabilityMap({ image: false, tts: false });
       expect(unavailableCapabilitiesPromptBlock(caps)).toBe(
-        `${NO_IMAGE_PROMPT_BLOCK} ${NO_TTS_PROMPT_BLOCK}`,
+        `${NO_IMAGE_PROMPT_BLOCK} ${NO_TTS_PROMPT_BLOCK} ${NO_RENDER_SERVICE_PROMPT_BLOCK}`,
       );
       const runtime = assembleCapabilityRuntime({
         capabilities: caps,
@@ -277,11 +286,12 @@ describe('capability-dependent tool registration (#2102)', () => {
       expect(runtime.tools.some((t) => t.name === 'generate_image')).toBe(false);
       expect(runtime.tools.some((t) => t.name === 'generate_tts')).toBe(false);
       expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(
-        `${NO_IMAGE_PROMPT_BLOCK} ${NO_TTS_PROMPT_BLOCK}`,
+        `${NO_IMAGE_PROMPT_BLOCK} ${NO_TTS_PROMPT_BLOCK} ${NO_RENDER_SERVICE_PROMPT_BLOCK}`,
       );
       const prompt = runtime.buildSystemPrompt();
       expect(prompt).toContain(NO_IMAGE_PROMPT_BLOCK);
       expect(prompt).toContain(NO_TTS_PROMPT_BLOCK);
+      expect(prompt).toContain(NO_RENDER_SERVICE_PROMPT_BLOCK);
       expect(prompt).toContain('generate_image must not be called');
       expect(prompt).toContain('generate_tts must not be called');
     });
@@ -633,6 +643,28 @@ describe('capability-dependent tool registration (#2102)', () => {
       const capabilities = await resolveRunnerCapabilities({ workspaceId: null });
       expect(capabilities.isAvailable('render_service')).toBe(false);
       expect(capabilities.isAvailable('interactive_runtime_check')).toBe(false);
+    });
+
+    it('tells the agent why page preview is unavailable when the render service is not reachable', () => {
+      const runtime = assembleCapabilityRuntime({
+        capabilities: createCapabilityMap({ render_service: false, image: true, tts: true }),
+        candidateTools: [baseTools, previewTools()],
+      });
+
+      expect(runtime.tools.some((t) => t.name === 'render_scene_preview')).toBe(false);
+      expect(runtime.allowedToolNames.has('render_scene_preview')).toBe(false);
+      expect(runtime.systemPromptBlocks.unavailableCapabilities).toBe(
+        NO_RENDER_SERVICE_PROMPT_BLOCK,
+      );
+      expect(noRenderServicePromptBlock()).toBe(NO_RENDER_SERVICE_PROMPT_BLOCK);
+      const prompt = runtime.buildSystemPrompt();
+      expect(prompt).toContain(NO_RENDER_SERVICE_PROMPT_BLOCK);
+      expect(prompt).toContain('render_scene_preview must not be called');
+      expect(prompt).toContain('continue without a rendered preview');
+      expect(prompt).not.toContain('is not enabled');
+      expect(prompt).toContain('docker compose --profile video-export up --build');
+      expect(prompt).not.toContain(NO_IMAGE_PROMPT_BLOCK);
+      expect(prompt).not.toContain(NO_TTS_PROMPT_BLOCK);
     });
 
     it('drops render_scene_preview when the URL is set but the health probe fails', async () => {
