@@ -200,8 +200,8 @@ IMAGE_COMFYUI_ENABLED=false
 
 | 能力 | 变量（`server-providers.yml` 中的 ID） |
 | --- | --- |
-| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
-| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_LOKUTOR_ENABLED` (lokutor-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_LOKUTOR_ENABLED` (lokutor-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
 | 图像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
 | 视频 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
 | 联网搜索 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小写）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
@@ -624,6 +624,10 @@ TTS_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
 TTS_DEEPSEEK_API_KEY=
 TTS_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
 
+# Lokutor TTS
+TTS_LOKUTOR_API_KEY=
+TTS_LOKUTOR_BASE_URL=https://api.lokutor.com/v1
+
 # 任何 OpenAI 兼容的 TTS 端点
 TTS_OPENAI_API_KEY=
 TTS_OPENAI_BASE_URL=
@@ -632,7 +636,7 @@ TTS_OPENAI_BASE_URL=
 TTS_VOXCPM_BASE_URL=http://localhost:8000
 ```
 
-支持的 TTS 前缀包括 `TTS_OPENAI_`、`TTS_AZURE_`、`TTS_GLM_`、`TTS_QWEN_`、`TTS_MINIMAX_`、`TTS_DOUBAO_`、`TTS_ELEVENLABS_`、`TTS_GOOGLE_`、`TTS_VOXCPM_`、`TTS_XIAOMI_`、`TTS_DEEPSEEK_` 和 `TTS_LEMONADE_`。本地 Lemonade TTS 和 VoxCPM2 不需要 API key。浏览器原生 TTS 不需要服务端配置。
+支持的 TTS 前缀包括 `TTS_OPENAI_`、`TTS_AZURE_`、`TTS_GLM_`、`TTS_QWEN_`、`TTS_MINIMAX_`、`TTS_DOUBAO_`、`TTS_ELEVENLABS_`、`TTS_GOOGLE_`、`TTS_VOXCPM_`、`TTS_XIAOMI_`、`TTS_DEEPSEEK_`、`TTS_LOKUTOR_` 和 `TTS_LEMONADE_`。本地 Lemonade TTS 和 VoxCPM2 不需要 API key。浏览器原生 TTS 不需要服务端配置。
 
 管理员可以使用 `TTS_<PROVIDER>_ENABLED=false` 在服务端强制关闭某个 TTS 提供方。VoxCPM2（自托管 TTS + 声音克隆）请见单独的 [VoxCPM2](./voxcpm.mdx) 章节。
 
@@ -658,6 +662,10 @@ ASR_XIAOMI_BASE_URL=https://api.xiaomimimo.com/v1
 # DeepSeek ASR
 ASR_DEEPSEEK_API_KEY=
 ASR_DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+
+# Lokutor ASR
+ASR_LOKUTOR_API_KEY=
+ASR_LOKUTOR_BASE_URL=https://api.lokutor.com/v1
 
 # Azure ASR
 ASR_AZURE_API_KEY=

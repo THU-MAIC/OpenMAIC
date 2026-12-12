@@ -103,6 +103,7 @@ const TTS_ENV_MAP: Record<string, string> = {
   TTS_MINIMAX: 'minimax-tts',
   TTS_XIAOMI: 'xiaomi-tts',
   TTS_DEEPSEEK: 'deepseek-tts',
+  TTS_LOKUTOR: 'lokutor-tts',
   TTS_GOOGLE: 'google-tts',
   TTS_LEMONADE: 'lemonade-tts',
 };
@@ -115,6 +116,7 @@ const ASR_ENV_MAP: Record<string, string> = {
   ASR_LEMONADE: 'lemonade-asr',
   ASR_XIAOMI: 'xiaomi-asr',
   ASR_DEEPSEEK: 'deepseek-asr',
+  ASR_LOKUTOR: 'lokutor-asr',
 };
 
 /** PDF providers declaring legacy env variables, in registry order. */

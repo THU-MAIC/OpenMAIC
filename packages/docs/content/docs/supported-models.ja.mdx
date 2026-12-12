@@ -34,8 +34,8 @@ description: オープンソース版 OpenMAIC の組み込みモデルと provi
 | 機能 | プリセット |
 | --- | --- |
 | チャット | `openai`、`azure`、`atlascloud`、`anthropic`、`bedrock`、`google`、`glm`、`qwen`、`deepseek`、`kimi`、`siliconflow`、`doubao`、`openrouter`、`grok`、`tencent-hunyuan`、`xiaomi`、`ollama`、`lemonade`、`openai-compatible`、および各 Token Plan |
-| TTS | `openai-tts`、`azure-tts`、`glm-tts`、`qwen-tts`、`minimax-tts`、`xiaomi-tts`、`voxcpm-tts`、`doubao-tts`、`elevenlabs-tts`、`google-tts`、`browser-native-tts`、`lemonade-tts`、`deepseek-tts` |
-| ASR | `openai-whisper`、`qwen-asr`、`azure-asr`、`browser-native`、`funasr-asr`、`lemonade-asr`、`xiaomi-asr`、`deepseek-asr` |
+| TTS | `openai-tts`、`azure-tts`、`glm-tts`、`qwen-tts`、`minimax-tts`、`xiaomi-tts`、`voxcpm-tts`、`doubao-tts`、`elevenlabs-tts`、`google-tts`、`browser-native-tts`、`lemonade-tts`、`deepseek-tts`、`lokutor-tts` |
+| ASR | `openai-whisper`、`qwen-asr`、`azure-asr`、`browser-native`、`funasr-asr`、`lemonade-asr`、`xiaomi-asr`、`deepseek-asr`、`lokutor-asr` |
 | 画像 | `seedream`、`openai-image`、`qwen-image`、`nano-banana`、`minimax-image`、`grok-image`、`comfyui-image`、`lemonade-image`、`openrouter-image` |
 | 動画 | `seedance`、`kling`、`minimax-video`、`grok-video`、`happyhorse`、`openrouter-video` |
 | Web 検索 | `tavily`、`exa`、`firecrawl`、`bocha`、`brave`、`baidu`、`claude`、`minimax-search`、`doubao-search`、`deepseek`、`deepseek-token-plan`、`kimi`、`kimi-coding-plan`、`searxng` |
@@ -112,6 +112,7 @@ description: オープンソース版 OpenMAIC の組み込みモデルと provi
 | Lemonade TTS   | `lemonade-tts`       | Kokoro v1 (`kokoro-v1`)                                                                                                                                                                                                                |
 | Xiaomi MiMo TTS   | `xiaomi-tts`        | MiMo V2.5 TTS (`mimo-v2.5-tts`) — ボイスプリセット：冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean、速度はスタイル指示で調整 — あくまでヒントであり厳密ではない |
 | DeepSeek TTS   | `deepseek-tts`       | モデルセレクターはありません。音声は `stella`（女性、既定）と `tide`（男性）。言語はテキストから自動判定。話速の調整は不可。WAV 出力。1 リクエストあたり課金文字数 10,000 文字まで（中国語の漢字は 2 文字として計算）、リクエスト本文は 64 KiB まで |
+| Lokutor TTS   | `lokutor-tts`        | Lokutor TTS（`tts-1`）。OpenAI 互換の `/audio/speech`。音声は F1–F5（女性）と M1–M5（男性）で、いずれも英語、スペイン語、カタルーニャ語、ガリシア語、バスク語、ポルトガル語、フランス語、イタリア語、ドイツ語、オランダ語、ポーランド語、ルーマニア語、ロシア語に対応。中国語・日本語・韓国語には非対応。MP3 出力。1 リクエストあたり 5,000 文字まで |
 | Doubao TTS 2.0 | `doubao-tts`         | モデルセレクターはなく、Doubao TTS 2.0 の音声 ID を使用します。                                                                                                                                                                                            |
 | ElevenLabs TTS | `elevenlabs-tts`     | Multilingual v2 (`eleven_multilingual_v2`)<br />Flash v2.5 (`eleven_flash_v2_5`)<br />Flash v2 (`eleven_flash_v2`)                                                                                                                     |
 | Google Gemini TTS | `google-tts`         | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`)<br />Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)<br />Gemini 3.1 Flash TTS Preview (`gemini-3.1-flash-tts-preview`)<br />Gemini 2.5 Flash Preview TTS (`gemini-2.5-flash-preview-tts`)<br />Gemini 2.5 Pro Preview TTS (`gemini-2.5-pro-preview-tts`)                                        |
@@ -138,6 +139,7 @@ Google TTS の既定モデルは `gemini-3.8-flash-lite-tts` です。明示的�
 | Lemonade ASR   | `lemonade-asr`   | Whisper Base (`Whisper-Base`)<br />Whisper Large v3 (`Whisper-Large-v3`)<br />Whisper Large v3 Turbo (`Whisper-Large-v3-Turbo`)<br />Whisper Medium (`Whisper-Medium`)<br />Whisper Small (`Whisper-Small`)<br />Whisper Tiny (`Whisper-Tiny`) |
 | Xiaomi MiMo ASR   | `xiaomi-asr`        | MiMo V2.5 ASR (`mimo-v2.5-asr`) — wav/mp3、auto/zh/en |
 | DeepSeek ASR   | `deepseek-asr`   | モデルセレクターはありません。16 ビット PCM WAV または Ogg Opus のみ（ブラウザの録音は WAV に変換してからアップロード）、1 リクエストあたり 8 MiB・120 秒まで。言語は自動判定のみ。長い音声・動画は 110 秒ごとに分割 |
+| Lokutor ASR   | `lokutor-asr`    | Lokutor ASR（`whisper-1`）。OpenAI 互換の `/audio/transcriptions`。MP3、M4A、WebM、WAV、Ogg に対応し、1 リクエストあたり 25 MB まで。言語は英語、スペイン語、カタルーニャ語、ガリシア語、バスク語、ポルトガル語、フランス語、イタリア語、ドイツ語、オランダ語、ポーランド語、ルーマニア語、ロシア語、または自動判定。中国語・日本語・韓国語には非対応 |
 | ブラウザネイティブ ASR | `browser-native` | モデルセレクターはなく、ブラウザの Web Speech API を使用します。                                                                                                                                                                                                      |
 
 ## ドキュメント解析プロバイダー

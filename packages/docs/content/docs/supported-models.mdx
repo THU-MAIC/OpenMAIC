@@ -34,8 +34,8 @@ All preset IDs:
 | Capability | Presets |
 | --- | --- |
 | Chat | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible`, and the token plans |
-| TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts` |
-| ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr` |
+| TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts`, `lokutor-tts` |
+| ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr`, `lokutor-asr` |
 | Image | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
 | Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
 | Web search | `tavily`, `exa`, `firecrawl`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
@@ -112,6 +112,7 @@ This table lists model selectors and self-hosted backends. It does not enumerate
 | Lemonade TTS       | `lemonade-tts`       | Kokoro v1 (`kokoro-v1`)                                                                                                                                                                                                                |
 | Xiaomi MiMo TTS   | `xiaomi-tts`        | MiMo V2.5 TTS (`mimo-v2.5-tts`) — voice presets 冰糖 / 茉莉 / 苏打 / 白桦 / Mia / Chloe / Milo / Dean; speed via pacing instruction — speed is a style hint, not exact |
 | DeepSeek TTS       | `deepseek-tts`       | No model selector. Voices `stella` (female, default) and `tide` (male); language detected from the text; no speed control; WAV output; up to 10,000 billed characters (a Chinese character counts as 2) and a 64 KiB body per request |
+| Lokutor TTS        | `lokutor-tts`        | Lokutor TTS (`tts-1`). OpenAI-compatible `/audio/speech`; voices F1–F5 (female) and M1–M5 (male), each speaking English, Spanish, Catalan, Galician, Basque, Portuguese, French, Italian, German, Dutch, Polish, Romanian and Russian; no Chinese, Japanese or Korean; MP3 output; up to 5,000 characters per request |
 | Doubao TTS 2.0     | `doubao-tts`         | No model selector. Uses Doubao TTS 2.0 voice IDs.                                                                                                                                                                                      |
 | ElevenLabs TTS     | `elevenlabs-tts`     | Multilingual v2 (`eleven_multilingual_v2`)<br />Flash v2.5 (`eleven_flash_v2_5`)<br />Flash v2 (`eleven_flash_v2`)                                                                                                                     |
 | Google Gemini TTS  | `google-tts`         | Gemini 3.8 Flash-Lite TTS (`gemini-3.8-flash-lite-tts`)<br />Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts`)<br />Gemini 3.1 Flash TTS Preview (`gemini-3.1-flash-tts-preview`)<br />Gemini 2.5 Flash Preview TTS (`gemini-2.5-flash-preview-tts`)<br />Gemini 2.5 Pro Preview TTS (`gemini-2.5-pro-preview-tts`)                                        |
@@ -148,6 +149,7 @@ With your own MiniMax key, the picker also shows your account’s voices. An exp
 | Lemonade ASR       | `lemonade-asr`   | Whisper Base (`Whisper-Base`)<br />Whisper Large v3 (`Whisper-Large-v3`)<br />Whisper Large v3 Turbo (`Whisper-Large-v3-Turbo`)<br />Whisper Medium (`Whisper-Medium`)<br />Whisper Small (`Whisper-Small`)<br />Whisper Tiny (`Whisper-Tiny`) |
 | Xiaomi MiMo ASR   | `xiaomi-asr`        | MiMo V2.5 ASR (`mimo-v2.5-asr`) — wav/mp3, auto/zh/en |
 | DeepSeek ASR       | `deepseek-asr`   | No model selector. 16-bit PCM WAV or Ogg Opus (browser recordings are converted to WAV), up to 8 MiB and 120 seconds per request; language auto-detected only; longer media is split into 110-second chunks |
+| Lokutor ASR        | `lokutor-asr`    | Lokutor ASR (`whisper-1`). OpenAI-compatible `/audio/transcriptions`; MP3, M4A, WebM, WAV or Ogg, up to 25 MB per request; English, Spanish, Catalan, Galician, Basque, Portuguese, French, Italian, German, Dutch, Polish, Romanian, Russian or auto-detect; no Chinese, Japanese or Korean |
 | Browser Native ASR | `browser-native` | No model selector. Uses the browser Web Speech API.                                                                                                                                                                                            |
 
 ## Document parsing providers

@@ -66,6 +66,29 @@ export const CUSTOM_ASR_DEFAULT_LANGUAGES = [
 ];
 
 /**
+ * The languages Lokutor speaks and transcribes (ISO 639-1). Chinese, Japanese
+ * and Korean are not among them.
+ */
+const LOKUTOR_SPEECH_LANGUAGES = [
+  'en',
+  'es',
+  'ca',
+  'gl',
+  'eu',
+  'pt',
+  'fr',
+  'it',
+  'de',
+  'nl',
+  'pl',
+  'ro',
+  'ru',
+];
+
+/** A Lokutor voice's `language`: every voice speaks all of them. */
+const LOKUTOR_VOICE_LANGUAGES = LOKUTOR_SPEECH_LANGUAGES.join(', ');
+
+/**
  * TTS Provider Registry
  *
  * Central registry for all TTS providers.
@@ -926,6 +949,35 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     supportsSpeed: false,
   },
 
+  'lokutor-tts': {
+    id: 'lokutor-tts',
+    name: 'Lokutor TTS',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.lokutor.com/v1',
+    // OpenAI-compatible: served by the same request code as `openai-tts`.
+    endpointPath: '/audio/speech',
+    // The API accepts any model string; there is one model.
+    models: [{ id: 'tts-1', name: 'Lokutor TTS' }],
+    defaultModelId: 'tts-1',
+    // Every voice speaks every language in LOKUTOR_SPEECH_LANGUAGES (no
+    // Chinese, Japanese or Korean).
+    voices: [
+      { id: 'F1', name: 'Claire', language: LOKUTOR_VOICE_LANGUAGES, gender: 'female' },
+      { id: 'F2', name: 'Sophie', language: LOKUTOR_VOICE_LANGUAGES, gender: 'female' },
+      { id: 'F3', name: 'Emma', language: LOKUTOR_VOICE_LANGUAGES, gender: 'female' },
+      { id: 'F4', name: 'Maria', language: LOKUTOR_VOICE_LANGUAGES, gender: 'female' },
+      { id: 'F5', name: 'Isabella', language: LOKUTOR_VOICE_LANGUAGES, gender: 'female' },
+      { id: 'M1', name: 'James', language: LOKUTOR_VOICE_LANGUAGES, gender: 'male' },
+      { id: 'M2', name: 'Oliver', language: LOKUTOR_VOICE_LANGUAGES, gender: 'male' },
+      { id: 'M3', name: 'Lucas', language: LOKUTOR_VOICE_LANGUAGES, gender: 'male' },
+      { id: 'M4', name: 'Ethan', language: LOKUTOR_VOICE_LANGUAGES, gender: 'male' },
+      { id: 'M5', name: 'Noah', language: LOKUTOR_VOICE_LANGUAGES, gender: 'male' },
+    ],
+    supportedFormats: ['mp3', 'opus', 'wav', 'pcm'],
+    // Lokutor accepts speed, but its current voice model speaks at its own pace.
+    supportsSpeed: false,
+  },
+
   'voxcpm-tts': {
     id: VOXCPM_TTS_PROVIDER_ID,
     name: 'VoxCPM2',
@@ -1711,6 +1763,23 @@ export const ASR_PROVIDERS: Record<BuiltInASRProviderId, ASRProviderConfig> = {
     // stays under the duration cap with headroom for segment rounding.
     maxChunkSeconds: 110,
   },
+
+  'lokutor-asr': {
+    id: 'lokutor-asr',
+    name: 'Lokutor ASR',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.lokutor.com/v1',
+    // OpenAI-compatible: served by the same request code as custom endpoints.
+    endpointPath: '/audio/transcriptions',
+    // The API accepts OpenAI's model id; there is one model.
+    models: [{ id: 'whisper-1', name: 'Lokutor ASR' }],
+    defaultModelId: 'whisper-1',
+    // No Chinese, Japanese or Korean.
+    supportedLanguages: ['auto', ...LOKUTOR_SPEECH_LANGUAGES],
+    // Up to 25 MB a request. Browser recordings (WebM) are sent as they are;
+    // the default 600 s media chunks are ~19 MB of 16 kHz mono WAV.
+    supportedFormats: ['mp3', 'm4a', 'webm', 'wav', 'ogg'],
+  },
 };
 
 /**
@@ -1728,6 +1797,7 @@ export const DEFAULT_TTS_VOICES: Record<BuiltInTTSProviderId, string> = {
   'minimax-tts': 'female-yujie',
   'xiaomi-tts': 'mimo_default',
   'deepseek-tts': 'stella',
+  'lokutor-tts': 'F1',
   'google-tts': 'Kore',
   'lemonade-tts': 'af_heart',
   'browser-native-tts': 'default',
@@ -1744,6 +1814,7 @@ export const DEFAULT_TTS_MODELS: Record<BuiltInTTSProviderId, string> = {
   'minimax-tts': 'speech-2.8-hd',
   'xiaomi-tts': 'mimo-v2.5-tts',
   'deepseek-tts': '',
+  'lokutor-tts': 'tts-1',
   'google-tts': 'gemini-3.8-flash-lite-tts',
   'lemonade-tts': 'kokoro-v1',
   'browser-native-tts': '',
