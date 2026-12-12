@@ -1,4 +1,5 @@
-import { resolveModel } from '@/lib/server/resolve-model';
+import { languageModelFor } from '@/lib/server/model-config/llm';
+import { savedProviderTarget } from '@/lib/server/model-config/runtime';
 
 /**
  * Resolve a model for an eval runner. Reads `process.env[envVar]`, falls back
@@ -14,5 +15,5 @@ export async function resolveEvalModel(envVar: string, fallback?: string) {
       `Eval model not configured: set ${envVar} in the environment (or pass an explicit fallback).`,
     );
   }
-  return resolveModel({ modelString });
+  return languageModelFor(await savedProviderTarget(modelString, 'chat', null));
 }

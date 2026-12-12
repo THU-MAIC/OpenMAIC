@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- API clients: legacy provider connection fields in chat, model verification, speech generation and transcription, PDF parsing and verification, and model probing now return HTTP 400 with migration instructions. This includes the raw Bedrock request form and POST /api/azure-voices. Use slots or saved-provider tests and previews. Explicit local PDF parsing and operator-configured Bedrock still work. Per-request thinking and Baidu sub-source options are ignored. [Migration guide](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) [#TBD]
+
 ### Classroom
 
 - Native classroom requests hand control back to the learner after a finite delegation budget, including successful child calls. The default budget is eight delegations per request; subsequent learner messages start a fresh budget. Speech playback exposes an optional, failure-isolated lifecycle observer for actual starts, muted/disabled segments, pauses, cancellations and failures.

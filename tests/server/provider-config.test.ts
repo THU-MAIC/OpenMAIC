@@ -116,29 +116,6 @@ describe('provider-config', () => {
     yamlOverride = null;
   });
 
-  describe('resolveApiKey', () => {
-    it('returns client key when provided', async () => {
-      const { resolveApiKey } = await import('@/lib/server/provider-config');
-      expect(resolveApiKey('openai', 'sk-client')).toBe('sk-client');
-    });
-
-    it('returns empty string when neither client nor server key exists', async () => {
-      const { resolveApiKey } = await import('@/lib/server/provider-config');
-      expect(resolveApiKey('openai')).toBe('');
-    });
-
-    it('uses the client key for an unmanaged provider', async () => {
-      // No env key for openai ⇒ not managed ⇒ client key flows through.
-      const { resolveApiKey } = await import('@/lib/server/provider-config');
-      expect(resolveApiKey('openai', 'sk-client')).toBe('sk-client');
-    });
-
-    it('returns empty string for unknown provider with no env var', async () => {
-      const { resolveApiKey } = await import('@/lib/server/provider-config');
-      expect(resolveApiKey('nonexistent-provider')).toBe('');
-    });
-  });
-
   describe('getParallelSceneConcurrency', () => {
     beforeEach(() => {
       delete process.env.PARALLEL_SCENE_CONCURRENCY;
@@ -174,39 +151,6 @@ describe('provider-config', () => {
     });
   });
 
-  describe('resolveBaseUrl', () => {
-    it('returns client URL for an unmanaged provider', async () => {
-      const { resolveBaseUrl } = await import('@/lib/server/provider-config');
-      expect(resolveBaseUrl('openai', 'https://custom.api.com')).toBe('https://custom.api.com');
-    });
-
-    it('returns undefined when neither client nor server URL exists', async () => {
-      const { resolveBaseUrl } = await import('@/lib/server/provider-config');
-      expect(resolveBaseUrl('openai')).toBeUndefined();
-    });
-  });
-
-  describe('resolveProxy', () => {
-    it('returns undefined when no proxy configured', async () => {
-      const { resolveProxy } = await import('@/lib/server/provider-config');
-      expect(resolveProxy('openai')).toBeUndefined();
-    });
-  });
-
-  describe('resolveWebSearchApiKey', () => {
-    it('returns client key first', async () => {
-      const { resolveWebSearchApiKey } = await import('@/lib/server/provider-config');
-      expect(resolveWebSearchApiKey('client-key')).toBe('client-key');
-    });
-
-    it('lets the client model win when no Claude model is pinned server-side', async () => {
-      const { resolveWebSearchModel } = await import('@/lib/server/provider-config');
-
-      expect(resolveWebSearchModel('claude', 'claude-opus-5')).toBe('claude-opus-5');
-      expect(resolveWebSearchModel('claude')).toBeUndefined();
-    });
-  });
-
   describe('media model resolution', () => {
     it('lets the client image model win when nothing is pinned server-side', async () => {
       const { resolveImageModel } = await import('@/lib/server/provider-config');
@@ -218,11 +162,6 @@ describe('provider-config', () => {
       expect(resolveImageModel('seedream')).toBeUndefined();
     });
 
-    it('returns undefined for the default image provider when none is configured', async () => {
-      const { resolveServerImageProviderId } = await import('@/lib/server/provider-config');
-      expect(resolveServerImageProviderId()).toBeUndefined();
-    });
-
     it('lets the client video model win when nothing is pinned server-side', async () => {
       const { resolveVideoModel } = await import('@/lib/server/provider-config');
       expect(resolveVideoModel('seedance', 'client-model')).toBe('client-model');
@@ -232,56 +171,6 @@ describe('provider-config', () => {
       const { resolveVideoModel } = await import('@/lib/server/provider-config');
       expect(resolveVideoModel('seedance')).toBeUndefined();
     });
-
-    it('returns undefined for the default video provider when none is configured', async () => {
-      const { resolveServerVideoProviderId } = await import('@/lib/server/provider-config');
-      expect(resolveServerVideoProviderId()).toBeUndefined();
-    });
-
-    it('lets the client ASR model win when nothing is pinned server-side', async () => {
-      const { resolveASRModel } = await import('@/lib/server/provider-config');
-      expect(resolveASRModel('openai-whisper', 'client-model')).toBe('client-model');
-    });
-
-    it('returns undefined for the ASR model when neither client nor server provides one', async () => {
-      const { resolveASRModel } = await import('@/lib/server/provider-config');
-      expect(resolveASRModel('openai-whisper')).toBeUndefined();
-    });
-  });
-
-  describe('isServerConfiguredProvider', () => {
-    it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
-      'does not treat the inherited property name %s as a configured provider',
-      async (providerId) => {
-        vi.stubEnv('OPENAI_API_KEY', 'sk-openai');
-        const {
-          isServerConfiguredProvider,
-          resolveApiKey,
-          resolveBaseUrl,
-          resolveProxy,
-          resolveTTSApiKey,
-          resolveASRModel,
-          resolveImageModel,
-          resolveVideoModel,
-          resolveWebSearchModel,
-        } = await import('@/lib/server/provider-config');
-
-        for (const section of ['providers', 'tts', 'asr', 'pdf', 'image', 'video'] as const) {
-          expect(isServerConfiguredProvider(section, providerId)).toBe(false);
-        }
-        // Unmanaged: the client's values are used, not an inherited property.
-        expect(resolveApiKey(providerId, 'client-key')).toBe('client-key');
-        expect(resolveTTSApiKey(providerId, 'client-key')).toBe('client-key');
-        expect(resolveBaseUrl(providerId, 'https://client.example/v1')).toBe(
-          'https://client.example/v1',
-        );
-        expect(resolveProxy(providerId)).toBeUndefined();
-        expect(resolveASRModel(providerId, 'm')).toBe('m');
-        expect(resolveImageModel(providerId, 'm')).toBe('m');
-        expect(resolveVideoModel(providerId, 'm')).toBe('m');
-        expect(resolveWebSearchModel(providerId, 'm')).toBe('m');
-      },
-    );
   });
 
   describe('getServerTTSProviders force-disable (#665)', () => {
@@ -394,16 +283,6 @@ describe('provider-config', () => {
       vi.stubEnv('IMAGE_COMFYUI_ENABLED', 'false');
       const { getServerImageProviders } = await import('@/lib/server/provider-config');
       expect(getServerImageProviders()['comfyui-image']).toEqual({ disabled: true });
-    });
-
-    it('image: an _ENABLED=true value does NOT force-enable an unconfigured keyless provider', async () => {
-      vi.stubEnv('IMAGE_COMFYUI_ENABLED', 'true');
-      const { getServerImageProviders, resolveServerImageProviderId } =
-        await import('@/lib/server/provider-config');
-      // ComfyUI has no credential env, so a truthy _ENABLED must not conjure a
-      // configured/enabled entry out of thin air — it can only disable (#665).
-      expect(getServerImageProviders()['comfyui-image']).toBeUndefined();
-      expect(resolveServerImageProviderId()).toBeUndefined();
     });
 
     it('image: force-disables via YAML image.<id>.enabled: false', async () => {
@@ -555,11 +434,6 @@ describe('provider-config', () => {
       },
     );
 
-    it('uses the provider default base URL when none is configured or supplied', async () => {
-      const { resolveTTSBaseUrl } = await import('@/lib/server/provider-config');
-      expect(resolveTTSBaseUrl('qwen-tts')).toBe('https://dashscope.aliyuncs.com/api/v1');
-    });
-
     it('reads the VC override only from server-side resolution', async () => {
       vi.stubEnv('TTS_QWEN_VOICE_CLONE_MODEL', 'operator-vc-model');
       const { resolveQwenVoiceCloneModel } = await import('@/lib/server/provider-config');
@@ -599,21 +473,5 @@ it.each(['KIMI', 'DEEPSEEK'])('retains the %s search force-off switch', async (p
     expect(isServerProviderDisabled('webSearch', provider.toLowerCase())).toBe(true);
   } finally {
     vi.unstubAllEnvs();
-  }
-});
-
-it('does not read retired YAML or env credentials into provider settings', async () => {
-  vi.resetModules();
-  vi.stubEnv('OPENAI_API_KEY', 'env-provider-key');
-  yamlOverride = 'providers:\n  openai:\n    apiKey: yaml-provider-key\n';
-  try {
-    const { resolveApiKey, isServerConfiguredProvider } =
-      await import('@/lib/server/provider-config');
-    expect(resolveApiKey('openai')).toBe('');
-    expect(resolveApiKey('openai', 'body-key')).toBe('body-key');
-    expect(isServerConfiguredProvider('providers', 'openai')).toBe(false);
-  } finally {
-    vi.unstubAllEnvs();
-    yamlOverride = null;
   }
 });

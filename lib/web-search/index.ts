@@ -13,7 +13,7 @@ import { searchWithMiniMax } from './minimax';
 import { searchWithSearxng } from './searxng';
 import { searchWithTavily } from './tavily';
 import type { WebSearchResult } from '@/lib/types/web-search';
-import type { BaiduSubSources, WebSearchProviderId } from './types';
+import type { WebSearchProviderId } from './types';
 
 export { formatSearchResultsAsContext } from './format';
 
@@ -23,20 +23,10 @@ export async function searchWeb(params: {
   apiKey?: string;
   maxResults?: number;
   baseUrl?: string;
-  baiduSubSources?: BaiduSubSources;
   claudeModelId?: string;
   signal?: AbortSignal;
 }): Promise<WebSearchResult> {
-  const {
-    providerId,
-    query,
-    apiKey = '',
-    maxResults,
-    baseUrl,
-    baiduSubSources,
-    claudeModelId,
-    signal,
-  } = params;
+  const { providerId, query, apiKey = '', maxResults, baseUrl, claudeModelId, signal } = params;
 
   const abortOptions = signal ? { signal } : {};
 
@@ -47,7 +37,6 @@ export async function searchWeb(params: {
         apiKey,
         maxResults,
         baseUrl,
-        subSources: baiduSubSources,
         ...abortOptions,
       });
     case 'bocha':
