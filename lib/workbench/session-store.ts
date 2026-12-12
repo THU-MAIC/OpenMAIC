@@ -938,9 +938,11 @@ function hasLiveQuestion(chat: readonly ChatNode[], candidate: ChatNode): boolea
 /**
  * Settle tool cards that will never see their own `tool_execution_end`.
  *
- * Two run outcomes leave cards mid-flight: a worker dying (the resuming runner
- * names the orphans in `repairedToolCalls`) and a cancel (the loop leaves
- * whatever was in flight behind). Without this they pulse "running" forever,
+ * Three run outcomes leave cards mid-flight: a worker dying (the resuming runner
+ * names the orphans in `repairedToolCalls`), a cancel (the loop leaves
+ * whatever was in flight behind), and a failure that arrives without
+ * `tool_execution_end` for its in-flight calls (the worker died, or a deploy
+ * cut the stream). Without this they pulse "running" forever,
  * which is the one state a settled run must not still be claiming.
  *
  * Only STILL-RUNNING cards are touched, ever. A card can already carry a real
@@ -950,7 +952,8 @@ function hasLiveQuestion(chat: readonly ChatNode[], candidate: ChatNode): boolea
  *
  * `onlyCallIds` narrows to named calls (the resume repair, which knows exactly
  * which calls were orphaned); omitting it settles every running card, which is
- * what a cancel means — the run is over, so nothing in it is still running.
+ * what a cancel or a failure means — the run is over, so nothing in it is
+ * still running.
  */
 /**
  * A skill load, drawn from the DURABLE MESSAGES rather than from tool events.
@@ -1867,8 +1870,27 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         const budgetHintCopyKey = budgetCopyKey
           ? contextBudgetHintKey(cause)
           : 'workbench.system.retryHint';
+        // A failure that arrives without `tool_execution_end` for its
+        // in-flight calls (worker died, deploy cut the stream) would otherwise
+        // leave those cards spinning forever — live, and again on every cold
+        // replay of the durable log, where the spinning cards hide the run's
+        // terminal state. The cancel branch settles them the same way; a late
+        // `tool_execution_end` still overwrites the card with its real
+        // result, so settling early can never hide a real outcome.
+        const cardReason = cause || defaultWorkbenchTranslator('workbench.system.runFailed');
+        const cardReasonCopyKey: WorkbenchCopyKey | undefined = cause
+          ? undefined
+          : 'workbench.system.runFailed';
+        const failedCards = settleRunningToolCards(settled, {
+          ts: event.ts,
+          reason: cardReason,
+          ...(cardReasonCopyKey ? { reasonCopyKey: cardReasonCopyKey } : {}),
+          onGeneratingCardSettled: () => {
+            next.generatingOrder = null;
+          },
+        });
         next.chat = [
-          ...settled,
+          ...failedCards,
           {
             key,
             kind: 'system',

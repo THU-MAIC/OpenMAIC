@@ -314,6 +314,53 @@ describe('lifecycle events', () => {
     expect(end.text).not.toContain('provider 502');
   });
 
+  it('session_end failed settles running tool cards with the honest cause', () => {
+    const state = foldAll([
+      ev('session_start', { prompt: 'p' }),
+      ev('tool_execution_start', {
+        toolCallId: 'tc1',
+        toolName: 'generate_scene',
+        args: { order: 2 },
+      }),
+      ev('session_end', { status: 'failed', error: 'provider 502' }),
+    ]);
+    expect(state.status).toBe('failed');
+    const card = state.chat.find((n) => n.kind === 'tool');
+    expect(card).toMatchObject({ toolState: 'failed', toolResultText: 'provider 502' });
+    // The card was the one writing a page: its generating marker is cleared.
+    expect(state.generatingOrder).toBeNull();
+    // The failure notice still lands last.
+    const end = state.chat[state.chat.length - 1];
+    expect(end).toMatchObject({ kind: 'system', tone: 'error' });
+  });
+
+  it('session_end failed leaves finished cards alone', () => {
+    const state = foldAll([
+      ev('session_start', { prompt: 'p' }),
+      ev('tool_execution_start', { toolCallId: 'tc1', toolName: 'read', args: {} }),
+      ev('tool_execution_end', {
+        toolCallId: 'tc1',
+        toolName: 'read',
+        result: { content: [{ type: 'text', text: 'ok' }] },
+        isError: false,
+      }),
+      ev('session_end', { status: 'failed', error: 'provider 502' }),
+    ]);
+    expect(state.chat.find((n) => n.kind === 'tool')).toMatchObject({
+      toolState: 'done',
+      toolResultText: 'ok',
+    });
+  });
+
+  it('session_end succeeded leaves running cards to their own end', () => {
+    const state = foldAll([
+      ev('session_start', { prompt: 'p' }),
+      ev('tool_execution_start', { toolCallId: 'tc1', toolName: 'read', args: {} }),
+      ev('session_end', { status: 'succeeded' }),
+    ]);
+    expect(state.chat.find((n) => n.kind === 'tool')).toMatchObject({ toolState: 'running' });
+  });
+
   it('a failure without a cause carries no technical detail', () => {
     const state = foldAll([ev('session_end', { status: 'failed' })]);
     const end = state.chat[state.chat.length - 1];
