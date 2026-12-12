@@ -23,7 +23,12 @@ import {
   saveChatSessions,
   type ChatStorageSnapshot,
 } from '@/lib/utils/chat-storage';
-import { buildChatRecordInit, runtimeSessionId, statePayload } from '@/lib/utils/chat-storage-core';
+import {
+  buildChatRecordInit,
+  chatRuntimeIdentity,
+  runtimeSessionId,
+  statePayload,
+} from '@/lib/utils/chat-storage-core';
 
 if (!('IDBKeyRange' in globalThis)) {
   Object.defineProperty(globalThis, 'IDBKeyRange', { value: IDBKeyRange, configurable: true });
@@ -505,7 +510,10 @@ describe('chat RuntimeStore cutover', () => {
       legacyStore,
     });
 
-    expect(listRecordCalls).toBe(6);
+    // One record read per chat for the snapshot the save starts from and one
+    // for the snapshot it reports afterwards. The write refreshes in between
+    // stay on their own chat instead of rescanning the whole partition.
+    expect(listRecordCalls).toBe(4);
   });
 
   it('recovers when another tab wins the deterministic session create race', async () => {
@@ -2226,5 +2234,83 @@ describe('chat RuntimeStore cutover', () => {
         legacyStore: freshLegacy,
       }),
     ).resolves.toEqual([{ ...fresh, status: 'interrupted', pendingToolCalls: [] }]);
+  });
+  it('does not re-read unrelated chats when a save refreshes its own session', async () => {
+    const backing = makeRuntimeStore();
+    const legacyStore = new MemoryLegacyChatStore();
+    const other = session({ id: 'other-chat', title: 'Other chat', updatedAt: 2_000 });
+    const target = session({ id: 'target-chat', title: 'Target chat', updatedAt: 3_000 });
+
+    await saveChatSessions(STAGE_ID, [other, target], {
+      store: backing,
+      learnerKey: LEARNER_KEY,
+      legacyStore,
+    });
+
+    const listRecords = vi.fn(backing.listRecords.bind(backing));
+    const store = new Proxy(backing, {
+      get(target0, property) {
+        if (property === 'listRecords') return listRecords;
+        const value = Reflect.get(target0, property, target0) as unknown;
+        return typeof value === 'function' ? value.bind(target0) : value;
+      },
+    });
+
+    // A completed session with a new message takes the complete-and-refresh
+    // branch, so the save re-reads the partition after its own write.
+    await saveChatSessions(
+      STAGE_ID,
+      [
+        other,
+        {
+          ...target,
+          status: 'completed',
+          messages: [...target.messages, message('message-2', 'assistant', 'Done', 3_100)],
+          updatedAt: 3_200,
+        },
+      ],
+      { store, learnerKey: LEARNER_KEY, legacyStore },
+    );
+
+    // Match through chatRuntimeIdentity, not the bare runtime id: a store
+    // without Web Locks writes generation-suffixed ids, so an equality check
+    // against runtimeSessionId() would count nothing and pass for the wrong
+    // reason.
+    const otherReads = listRecords.mock.calls.filter(
+      ([runtimeId]) => chatRuntimeIdentity(String(runtimeId), STAGE_ID, other.id) !== undefined,
+    ).length;
+    // Exactly two: the snapshot the save starts from and the one it reports
+    // after its writes. The refresh that follows the target's own write must
+    // not pull the other chat's records over the wire again.
+    expect(otherReads).toBe(2);
+  });
+
+  it('reads each chat partition once per load', async () => {
+    const backing = makeRuntimeStore();
+    const legacyStore = new MemoryLegacyChatStore();
+    await saveChatSessions(
+      STAGE_ID,
+      [session({ id: 'load-a', updatedAt: 2_000 }), session({ id: 'load-b', updatedAt: 2_100 })],
+      { store: backing, learnerKey: LEARNER_KEY, legacyStore },
+    );
+
+    const listRecords = vi.fn(backing.listRecords.bind(backing));
+    const store = new Proxy(backing, {
+      get(target0, property) {
+        if (property === 'listRecords') return listRecords;
+        const value = Reflect.get(target0, property, target0) as unknown;
+        return typeof value === 'function' ? value.bind(target0) : value;
+      },
+    });
+
+    const loaded = await loadChatSessions(STAGE_ID, {
+      store,
+      learnerKey: LEARNER_KEY,
+      legacyStore,
+    });
+    expect(loaded.map((chat) => chat.id).sort()).toEqual(['load-a', 'load-b']);
+    // One record read per chat: the load hands the views it already read to
+    // the session builder instead of reading the whole stage a second time.
+    expect(listRecords.mock.calls).toHaveLength(2);
   });
 });
