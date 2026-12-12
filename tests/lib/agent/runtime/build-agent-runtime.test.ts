@@ -180,6 +180,8 @@ describe('buildAgent shared transport lifecycle', () => {
         return { content: [{ type: 'text', text: 'ok' }], details: { source: 'tool' } };
       }),
       transformContext: async (messages, _signal, stepKey) => {
+        await Promise.resolve();
+        expect(getAgentStepKey()).toEqual(stepKey);
         transforms.push(stepKey);
         return messages;
       },
