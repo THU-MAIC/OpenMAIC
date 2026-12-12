@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Classroom
 
+- Optional speech attribution carries a server transcription call identifier into learner message metadata and lets hosts attach isolated synthesis request metadata, without changing provider selection or playback.
+
 - Native classroom requests hand control back to the learner after a finite delegation budget, including successful child calls. The default budget is eight delegations per request; subsequent learner messages start a fresh budget. Speech playback exposes an optional, failure-isolated lifecycle observer for actual starts, muted/disabled segments, pauses, cancellations and failures.
 
 ### Behavior Changes

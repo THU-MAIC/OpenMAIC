@@ -45,6 +45,12 @@ interface DiscussionTTSOptions {
   agents: AgentConfig[];
   /** Optional observer; failures must never affect playback. */
   onPlaybackEvent?: (event: DiscussionPlaybackEvent) => void;
+  /** Optional host attribution, copied into a nested request metadata field. Never changes synthesis options. */
+  requestMetadata?: (segment: {
+    messageId: string;
+    partId: string;
+    agentId: string | null;
+  }) => Readonly<Record<string, string>> | undefined;
   onAudioStateChange?: (agentId: string | null, state: AudioIndicatorState) => void;
 }
 
@@ -60,6 +66,7 @@ export interface FailedNarration extends NarrationChunk {
 }
 
 interface QueueItem {
+  requestMetadata?: Readonly<Record<string, string>>;
   messageId: string;
   partId: string;
   text: string;
@@ -86,6 +93,7 @@ export function useDiscussionTTS({
   agents,
   onAudioStateChange,
   onPlaybackEvent,
+  requestMetadata,
   resumableNarration = false,
 }: DiscussionTTSOptions) {
   const { locale, t } = useI18n();
@@ -141,6 +149,8 @@ export function useDiscussionTTS({
   const onAudioStateChangeRef = useRef(onAudioStateChange);
   onAudioStateChangeRef.current = onAudioStateChange;
   const processQueueRef = useRef<() => void>(() => {});
+  const metadataObserver = useRef(requestMetadata);
+  metadataObserver.current = requestMetadata;
   const playbackObserver = useRef(onPlaybackEvent);
   playbackObserver.current = onPlaybackEvent;
   const startedMessage = useRef<string | null>(null);
@@ -407,6 +417,7 @@ export function useDiscussionTTS({
         headers: { 'Content-Type': 'application/json' },
         // The tts slot names the provider and model on the server.
         body: JSON.stringify({
+          ...(item.requestMetadata && { metadata: item.requestMetadata }),
           text: item.text,
           audioId:
             item.chunk && item.chunk.chunkCount > 1
@@ -627,9 +638,20 @@ export function useDiscussionTTS({
         modelId ?? ttsProvidersConfig[providerId]?.modelId,
         ttsProvidersConfig[providerId]?.voices,
       );
+      let metadata: Readonly<Record<string, string>> | undefined;
+      try {
+        const reported = metadataObserver.current?.({ messageId, partId, agentId });
+        if (reported)
+          metadata = Object.fromEntries(
+            Object.entries(reported).filter(([, value]) => typeof value === 'string'),
+          );
+      } catch {
+        /* Host observation never changes playback. */
+      }
       const chunks = resumableNarration ? splitNarrationText(fullText) : [fullText];
       for (const [chunkIndex, text] of chunks.entries()) {
         queueRef.current.push({
+          requestMetadata: metadata,
           messageId,
           partId,
           text,

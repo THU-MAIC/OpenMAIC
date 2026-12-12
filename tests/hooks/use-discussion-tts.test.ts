@@ -177,10 +177,12 @@ const requests: Array<{
   response: ReturnType<typeof deferred<Response>>;
 }> = [];
 
+let requestMetadata: Parameters<typeof useDiscussionTTS>[0]['requestMetadata'];
 function Probe() {
   const result = useDiscussionTTS({
     enabled,
     agents,
+    requestMetadata,
     onAudioStateChange: stateChange,
     onPlaybackEvent: playbackEvent,
     resumableNarration,
@@ -222,6 +224,7 @@ beforeEach(() => {
   mocks.settings.playbackSpeed = 1;
   mocks.settings.agentVoiceOverrides = {};
   selection = defaultSelection;
+  requestMetadata = undefined;
   requests.length = 0;
   FakeAudio.instances = [];
   enabled = true;
@@ -250,6 +253,27 @@ afterEach(() => {
 });
 
 describe('speech lifecycle observer', () => {
+  it('snapshots host metadata for synthesis without changing provider options', async () => {
+    requestMetadata = ({ messageId, partId }) => ({ messageId, partId, turnId: 'turn' });
+    act(() => root.render(createElement(Probe)));
+    await seal('part-1');
+    expect(requests[0].body.metadata).toEqual({
+      messageId: 'message',
+      partId: 'part-1',
+      turnId: 'turn',
+    });
+    expect(requests[0].body.text).toBe('Sentence part-1.');
+    await respond(0);
+  });
+  it('isolates throwing request observers from synthesis', async () => {
+    requestMetadata = () => {
+      throw new Error('observer unavailable');
+    };
+    act(() => root.render(createElement(Probe)));
+    await seal('part-1');
+    expect(requests[0].body.metadata).toBeUndefined();
+    await respond(0);
+  });
   it('observes queued, actual start and end with segment identity', async () => {
     await seal('A');
     expect(playbackEvent).toHaveBeenCalledWith(
