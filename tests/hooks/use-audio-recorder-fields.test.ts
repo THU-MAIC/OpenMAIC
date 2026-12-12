@@ -95,6 +95,18 @@ afterEach(async () => {
 });
 
 describe('transcription request fields', () => {
+  it('forwards an actual server call identifier without inventing one for ordinary transcripts', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ text: 'hello', callId: 'server-call' }),
+    } as Response);
+    await render();
+    await act(async () => recorder.startRecording());
+    await act(async () => recorder.stopRecording());
+    await vi.waitFor(() =>
+      expect(onTranscription).toHaveBeenCalledWith('hello', { callId: 'server-call' }),
+    );
+  });
   it('sends only the audio and language by default', async () => {
     await render();
     const form = await recordAndUpload();
