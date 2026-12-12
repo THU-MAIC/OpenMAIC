@@ -542,7 +542,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const handleLiveSessionError = useCallback(() => {
       engineRef.current?.handleDiscussionError();
       // The failed turn's remaining speech must not keep playing after its UI is gone.
-      discussionTTS.cleanup();
+      discussionTTS.cleanup('error');
       resetLiveState();
       setActiveBubbleId(null);
     }, [resetLiveState, discussionTTS]);
@@ -567,7 +567,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       }
 
       // Stop any in-flight discussion TTS audio
-      discussionTTS.cleanup();
+      discussionTTS.cleanup('session_end');
 
       resetLiveState();
     }, [chatSessionType, resetLiveState, discussionTTS]);
@@ -646,7 +646,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       () => ({
         teardown: async () => {
           // Silence speech first: ending the session can wait on a whiteboard action.
-          discussionTTS.cleanup();
+          discussionTTS.cleanup('session_end');
           await chatAreaRef.current?.endActiveSession();
           if (discussionAbortRef.current) {
             discussionAbortRef.current.abort();
@@ -790,7 +790,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
 
         // Stop any in-flight discussion TTS audio on scene switch, before the wait
         // below, so the previous scene's next line cannot start during it.
-        discussionTTS.cleanup();
+        discussionTTS.cleanup('scene_switch');
 
         // Wait for an in-flight presentation action before initializing the next
         // scene against shared whiteboard state.
@@ -963,7 +963,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             }
             setDiscussionTrigger(null);
             // Stop any in-flight discussion TTS audio
-            discussionTTS.cleanup();
+            discussionTTS.cleanup('session_end');
             // Clear roundtable state (idempotent — may already be cleared by doSessionCleanup)
             resetLiveState();
             // Only show flash for engine-initiated ends (not manual stop — that's handled by doSessionCleanup)
@@ -1117,7 +1117,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         if (discussionAbortRef.current) {
           discussionAbortRef.current.abort();
         }
-        discussionTTS.cleanup();
+        discussionTTS.cleanup('unmount');
         chatArea?.endActiveSession();
         clearPresentationIdleTimer();
       };
@@ -2242,7 +2242,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                   chatAreaRef.current?.resumeActiveLiveBuffer();
                   // Flush any buffered / in-flight TTS audio from the previous
                   // agent turn so it doesn't leak into the next round.
-                  discussionTTS.cleanup();
+                  discussionTTS.cleanup('new_message');
                   // Clear soft-paused state — user is continuing the topic
                   if (isTopicPending) {
                     setIsTopicPending(false);

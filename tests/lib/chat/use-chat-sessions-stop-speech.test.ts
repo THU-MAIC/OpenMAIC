@@ -55,6 +55,7 @@ describe('ending a live session stops its speech before waiting', () => {
       // Called before endSession's first await, i.e. before any in-flight
       // whiteboard action is waited for.
       expect(stopping).toHaveBeenCalledOnce();
+      expect(stopping).toHaveBeenCalledWith(source);
       await act(async () => ended);
     },
   );
