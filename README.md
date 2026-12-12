@@ -580,7 +580,7 @@ blobs:
 | **Import and inspect** | Import `.pptx` slides with their layout preserved; render scene previews for visual inspection when available |
 | **Configure the classroom** | List available voices, set the agent roster, and clone/register a voice when a pluggable registration adapter is configured |
 
-Twenty-four built-in skills cover curriculum planning, deep research, interactive,
+Built-in skills (see [skills/README.md](skills/README.md)) cover curriculum planning, deep research, interactive,
 lecture, workshop, vocational, and other teaching styles, slide/stage craft,
 PPTX import, editing, and style reuse. User-authored skills are stored per owner
 and can be created, read, and patched through the same runtime.
@@ -1009,10 +1009,13 @@ OpenMAIC/
 │
 ├── render-service/             # MP4 video export render service (Chromium + FFmpeg, standalone container)
 │
-├── skills/                     # OpenClaw / ClawHub skills
-│   └── openmaic/               #   Guided OpenMAIC setup & generation SOP
-│       ├── SKILL.md            #   Thin router with confirmation rules
-│       └── references/         #   On-demand SOP sections (generation, deployment, extending, …)
+├── skills/                     # Built-in runtime skills & external agent skill (see skills/README.md)
+│   ├── agent-runtime/          #   Built-in Agent Workbench skills (planning, teaching styles, editing, DSL)
+│   ├── classroom/              #   Classroom Q&A explanation skill
+│   ├── pbl/                    #   PBL v3 teaching harness step skills
+│   └── openmaic/               #   External OpenClaw / ClawHub / IDE guided SOP skill
+│       ├── SKILL.md            #     Thin router with confirmation rules
+│       └── references/         #     On-demand SOP sections (generation, deployment, extending, …)
 │
 ├── configs/                    # Shared constants (shapes, fonts, hotkeys, themes …)
 └── public/                     # Static assets (logos, avatars)
