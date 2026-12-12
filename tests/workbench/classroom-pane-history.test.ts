@@ -96,7 +96,13 @@ function surfaceFor(sceneType: SceneType): SceneEditorSurface {
 }
 
 let root: Root | null = null;
-type PaneProps = { readOnly: boolean; fullscreen: boolean; hidden: boolean };
+type PaneProps = {
+  readOnly: boolean;
+  fullscreen: boolean;
+  hidden: boolean;
+  singlePane?: boolean;
+  onRevealChat?: () => void;
+};
 
 async function mount(element: Parameters<Root['render']>[0]) {
   if (!root) {
@@ -298,12 +304,13 @@ describe('the Edit guide (?) in the pane header', () => {
     expect(byTestId('workspace-edit-guide')).toBeNull();
   });
 
-  it('leaves out the conversation step full screen, where there is no conversation', () => {
-    expect(editTourSteps(false).map((step) => step.id)).toContain('edit.chat');
-    const fullscreen = editTourSteps(true);
-    expect(fullscreen.map((step) => step.id)).not.toContain('edit.chat');
-    // Every step left points inside the classroom pane, which full screen keeps.
-    for (const step of fullscreen) {
+  it('leaves out the conversation step where it is not beside the course', () => {
+    expect(editTourSteps(true).map((step) => step.id)).toContain('edit.chat');
+    const withoutChat = editTourSteps(false);
+    expect(withoutChat.map((step) => step.id)).not.toContain('edit.chat');
+    expect(withoutChat).toHaveLength(6);
+    // Every step left points inside the classroom pane, which both layouts keep.
+    for (const step of withoutChat) {
       for (const group of step.target ?? []) {
         for (const target of group) {
           const selector = typeof target === 'string' ? target : target.selector;
@@ -311,6 +318,49 @@ describe('the Edit guide (?) in the pane header', () => {
         }
       }
     }
+  });
+
+  it('brings the conversation into view as the last step is entered', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 6; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    expect(byTestId('workspace-tour-done')).not.toBeNull();
+    expect(onRevealChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends on the step before it where the window folds the conversation to a tab', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ singlePane: true, onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 5; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    // Six steps, not seven: the last one is the one about the chat.
+    expect(byTestId('workspace-tour-done')).not.toBeNull();
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.learn');
+    expect(onRevealChat).not.toHaveBeenCalled();
+  });
+
+  it('steps back from where it stands when the window shrinks the list under it', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 6; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.chat');
+    // The window narrows past the split while the last step is up: the list is
+    // six steps now, and the card stands on the sixth.
+    await renderPane({ singlePane: true, onRevealChat });
+    expect(document.querySelector('.ws-tour-badge')!.textContent).toBe('6');
+    expect(byTestId('workspace-tour-done')).not.toBeNull();
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.learn');
+    // One Prev reaches the fifth step; it does not spend itself on the seventh.
+    await act(async () => byTestId('workspace-tour-prev')!.click());
+    expect(document.querySelector('.ws-tour')!.getAttribute('data-step')).toBe('edit.dock');
   });
 });
 
