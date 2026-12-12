@@ -1157,6 +1157,7 @@
     "generateFailed": "生成课堂失败，请重试",
     "requirementPlaceholder": "输入你想学的任何内容，例如：\n「从零学 Python，30 分钟写出第一个程序」\n「用白板给我讲解傅里叶变换」\n「阿瓦隆桌游怎么玩」",
     "requirementRequired": "请输入课程需求",
+    "materialsOnlyRequirement": "请根据我上传的课程资料进行讲解。",
     "fileTooLarge": "文件过大，请压缩或拆分后重试。",
     "courseMaterialCountLimit": "最多可上传 5 个课程材料文件",
     "courseMaterialTotalSizeLimit": "这节课的文件总大小超过了 {{size}}。",

@@ -562,6 +562,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
 
   // Attached materials upload and extract at once; Generate waits for them.
   const courseMaterials = useCourseMaterials(locale);
+  const hasCourseMaterials = courseMaterials.materials.length > 0;
   const reportRemovedMaterials = useCallback(
     (message: string) => {
       setMaterialNotice(message);
@@ -600,7 +601,13 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // provider always has a concrete model. State A (no usable provider)
     // surfaces through the toolbar's single Configure-Provider affordance.
     if (preparingGenerate) return;
-    if (!form.requirement.trim()) {
+    // Attached materials are enough on their own: the course is asked to teach them.
+    const requirement = form.requirement.trim()
+      ? form.requirement
+      : hasCourseMaterials
+        ? t('upload.materialsOnlyRequirement')
+        : '';
+    if (!requirement) {
       setError(t('upload.requirementRequired'));
       return;
     }
@@ -623,7 +630,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
         throw new Error(t('toolbar.materialUnavailable'));
       }
       const run = await startClassicRun({
-        requirement: form.requirement,
+        requirement,
         materialIds,
         interactive: form.vocationalTestMode ? true : form.interactiveMode,
         taskEngine: form.vocationalTestMode,
@@ -663,8 +670,12 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     return date.toLocaleDateString();
   };
 
-  // Generate waits for every attached material to be uploaded and extracted.
-  const canGenerate = !!form.requirement.trim() && hasUsableProvider && courseMaterials.allReady;
+  // Generate needs a topic or at least one material, and waits for every
+  // attached material to be uploaded and extracted.
+  const canGenerate =
+    (!!form.requirement.trim() || hasCourseMaterials) &&
+    hasUsableProvider &&
+    courseMaterials.allReady;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
@@ -987,7 +998,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               <button
                 data-testid="home-generate"
                 aria-label={t('toolbar.enterClassroom')}
-                hidden={mobile && !form.requirement.trim() && !preparingGenerate}
+                hidden={
+                  mobile && !form.requirement.trim() && !hasCourseMaterials && !preparingGenerate
+                }
                 onClick={handleGenerate}
                 disabled={!canGenerate || preparingGenerate}
                 className={cn(
