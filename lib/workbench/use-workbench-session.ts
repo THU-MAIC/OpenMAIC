@@ -130,6 +130,15 @@ export const WORKBENCH_EVENT_TYPES: readonly string[] = [
 const REPLAY_WATCHDOG_MS = 20_000;
 /** How long the transcript may wait for a stream that has not opened at all. */
 const REPLAY_BACKSTOP_MS = 120_000;
+/**
+ * Silence past the server's 25 s heartbeat before REST reconciles the run
+ * status (#2450). A live run can go quiet mid-tool-call, so this is not an
+ * error threshold — only the point where the push channel stops being evidence
+ * the run is still live.
+ */
+const SSE_SILENCE_MS = 30_000;
+/** How often the silence watchdog checks while a run is live. */
+const SSE_SILENCE_CHECK_MS = 5_000;
 
 /**
  * Attach to a session's durable event stream.
@@ -146,6 +155,7 @@ export function useWorkbenchStream(sessionId: string | null): void {
   const setAttached = useWorkbenchStore((s) => s.setAttached);
   const finishReplayState = useWorkbenchStore((s) => s.finishReplay);
   const setError = useWorkbenchStore((s) => s.setError);
+  const reconcileSessionStatus = useWorkbenchStore((s) => s.reconcileSessionStatus);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -198,6 +208,9 @@ export function useWorkbenchStream(sessionId: string | null): void {
 
     let connected = false;
     let caughtUp = false;
+    // The stream's last sign of life, for the silence watchdog below: any
+    // frame counts, including backlog frames before `caught_up`.
+    let lastActivityAt = Date.now();
     const backlog: WorkbenchEvent[] = [];
     const markAttached = () => {
       if (connected || !isCurrent()) return;
@@ -207,6 +220,7 @@ export function useWorkbenchStream(sessionId: string | null): void {
     };
     const onAny = (e: MessageEvent) => {
       if (!isCurrent()) return;
+      lastActivityAt = Date.now();
       let parsed: WorkbenchEvent;
       try {
         parsed = JSON.parse(e.data) as WorkbenchEvent;
@@ -313,6 +327,7 @@ export function useWorkbenchStream(sessionId: string | null): void {
     };
     const onCaughtUp = () => {
       if (!isCurrent()) return;
+      lastActivityAt = Date.now();
       finishReplay();
       markAttached();
     };
@@ -345,6 +360,62 @@ export function useWorkbenchStream(sessionId: string | null): void {
       }
     };
 
+    /**
+     * Reconcile a live-looking run against the session meta when the stream
+     * has gone silent (#2450): a run the server already settled must not keep
+     * reading `queued` / `running` just because its terminal frame never
+     * arrived. REST is the pull fallback here, the same "push for latency,
+     * pull for correctness" split the owner session list already follows.
+     * A frame that lands while the read is in flight proves the stream alive
+     * again, so the read is discarded: the event, not this snapshot, owns the
+     * status then. At most one read per silence window, so a long quiet tool
+     * call costs one GET, not one per check.
+     */
+    let lastReconcileAt = 0;
+    const reconcileFromRest = async () => {
+      const readActivityAt = lastActivityAt;
+      let meta: { status?: unknown; error?: unknown } | null = null;
+      try {
+        const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}`);
+        if (!res.ok) return;
+        meta = (await res.json()) as typeof meta;
+      } catch {
+        return;
+      }
+      if (!isCurrent()) return;
+      // The stream woke while the read was out: its frames own the status now.
+      if (lastActivityAt !== readActivityAt) return;
+      // Hoist the wire values first: narrowing `meta?.status` inline
+      // collapses `meta` to `never` in the ternary's true branch (tsc
+      // narrows the parent through the optional chain), so the same
+      // comparisons run against plain locals instead.
+      const rawStatus: unknown = meta?.status;
+      const rawError: unknown = meta?.error;
+      const status =
+        rawStatus === 'queued' ||
+        rawStatus === 'running' ||
+        rawStatus === 'succeeded' ||
+        rawStatus === 'failed' ||
+        rawStatus === 'cancelled'
+          ? rawStatus
+          : undefined;
+      if (!status) return;
+      reconcileSessionStatus({
+        status,
+        ...(typeof rawError === 'string' && rawError ? { error: rawError } : {}),
+      });
+    };
+    const silenceCheck = window.setInterval(() => {
+      if (!isCurrent()) return;
+      const state = useWorkbenchStore.getState();
+      if (state.status !== 'queued' && state.status !== 'running') return;
+      const now = Date.now();
+      if (now - lastActivityAt < SSE_SILENCE_MS) return;
+      if (now - lastReconcileAt < SSE_SILENCE_MS) return;
+      lastReconcileAt = now;
+      void reconcileFromRest();
+    }, SSE_SILENCE_CHECK_MS);
+
     return () => {
       active = false;
       // Leaving (or switching away from) this session ends its attachment.
@@ -353,6 +424,7 @@ export function useWorkbenchStream(sessionId: string | null): void {
       backlog.length = 0;
       window.clearTimeout(replayWatchdog);
       window.clearTimeout(replayBackstop);
+      window.clearInterval(silenceCheck);
       source.removeEventListener('open', armReplayWatchdog);
       for (const type of WORKBENCH_EVENT_TYPES)
         source.removeEventListener(type, onAny as EventListener);
@@ -361,7 +433,15 @@ export function useWorkbenchStream(sessionId: string | null): void {
       useCourseTimeline.getState().endAgentRun(Date.now());
       if (useWorkbenchStore.getState().sessionId === sessionId) setAttached(false);
     };
-  }, [sessionId, applyEvent, applyEvents, setAttached, finishReplayState, setError]);
+  }, [
+    sessionId,
+    applyEvent,
+    applyEvents,
+    setAttached,
+    finishReplayState,
+    setError,
+    reconcileSessionStatus,
+  ]);
 }
 
 /**
