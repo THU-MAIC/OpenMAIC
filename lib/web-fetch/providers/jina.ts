@@ -30,7 +30,9 @@ export const jina: Extract<WebFetchProvider, { hosted: true }> = {
   }),
   extract: async (url, options) => {
     const credentials = jina.resolveCredentials(options.credentials);
-    if (!credentials.apiKey) throw new Error('Web fetch provider requires an API key');
+    const apiKey = credentials.apiKey?.trim();
+    if (!apiKey) throw new Error('Web fetch provider requires an API key');
+    if (/[\r\n]/.test(apiKey)) throw new Error('Invalid web fetch API key');
     const bodyTimeoutMs = options.bodyTimeoutMs ?? 30_000;
     const signal = options.signal
       ? AbortSignal.any([options.signal, AbortSignal.timeout(bodyTimeoutMs)])
@@ -55,7 +57,7 @@ export const jina: Extract<WebFetchProvider, { hosted: true }> = {
             method: 'POST',
             redirect: 'error',
             headers: {
-              Authorization: `Bearer ${credentials.apiKey}`,
+              Authorization: `Bearer ${apiKey}`,
               Accept: 'application/json',
               'Content-Type': 'application/json',
               // Stop reading server-side at the same deadline the caller enforces.
@@ -96,10 +98,12 @@ export const jina: Extract<WebFetchProvider, { hosted: true }> = {
         throw new Error('Invalid web fetch JSON response');
       }
       signal.throwIfAborted();
-      if (!result || typeof result !== 'object') throw new Error('Invalid web fetch response');
+      if (!result || typeof result !== 'object' || Array.isArray(result))
+        throw new Error('Invalid web fetch response');
       const { code, data } = result as { code?: unknown; data?: unknown };
       if (code !== undefined && code !== 200) throw new Error('Invalid web fetch response');
-      if (!data || typeof data !== 'object') throw new Error('Invalid web fetch response');
+      if (!data || typeof data !== 'object' || Array.isArray(data))
+        throw new Error('Invalid web fetch response');
       const record = data as Record<string, unknown>;
       // Jina Reader answers HTTP 200 for a page that failed upstream; report it like the builtin reader.
       if (typeof record.httpStatus === 'number' && record.httpStatus >= 400) {

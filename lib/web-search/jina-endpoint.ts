@@ -56,6 +56,5 @@ export function jinaEndpoint(baseUrl: string, tool: 'search' | 'reader'): string
     base.pathname = '/';
     return base.href;
   }
-  base.pathname = normalizedPath || '/';
   return base.href;
 }

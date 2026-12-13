@@ -953,7 +953,7 @@ DeepSeek は `deepseek` プリセットでホスト型 Markdown 抽出も提供�
 
 同じ `firecrawl` プロバイダーは Web 検索（`POST /v2/search`）にも使えます。1 つのキーとベース URL で両方をまかなうため、1 つのプロバイダーを `slots.webSearch` と `slots.webFetch` の両方に割り当てられます。従来の `FIRECRAWL_API_KEY` と `FIRECRAWL_BASE_URL` 変数はこのプロバイダーを設定します。`webFetch` をこのプロバイダーに割り当てるまで、Webページ取得は `builtin` のままです。
 
-同様に、`jina` は 1 つの Jina AI API キー（`preset: jina` または従来の `JINA_API_KEY`）を Web 検索（`POST https://s.jina.ai/`、`X-Respond-With: no-content`）と Webページ取得（`POST https://r.jina.ai/`、Bearer 認証）で共有します。1 つのプロバイダーを `slots.webSearch` と `slots.webFetch` の両方に割り当てられます。カスタムゲートウェイのベース URL は管理者が `openmaic.yml` で宣言する必要があり、`webFetch` を割り当てるまで既定の `builtin` のままです。
+同様に、`jina` は 1 つの Jina AI API キーを Web 検索（`POST https://s.jina.ai/`、`X-Respond-With: no-content`）と Webページ取得（`POST https://r.jina.ai/`、Bearer 認証）で共有します。1.6.0 以降は `openmaic.yml` で `preset: jina` と `apiKey: ${JINA_API_KEY}` を明示的に宣言することを推奨します（または **設定 → モデルサービス → Webページ取得** でキーを入力）。1 つのプロバイダーを `slots.webSearch` と `slots.webFetch` の両方に割り当てられ、`webFetch` を割り当てるまで既定の `builtin` のままです。自動のホスト間マッピングは公式の `https://s.jina.ai` と `https://r.jina.ai` ルートにのみ適用されます。管理者が `openmaic.yml` で宣言するカスタムゲートウェイの `baseUrl` はホストとパスをそのまま保持し、別ホストへ自動書き換えしません（検索と取得で異なるカスタムゲートウェイを使う場合は別々のプロバイダーとして宣言してください）。
 
 ホスト型サービスに URL を送る前に、セッションの URL 許可、厳密な URL 正規化、ローカル DNS の全アドレス検査を行います。返された最終 URL も、内容を受け入れる前に同じ検査を受けます。ホスト型サービス自身の DNS と中間リダイレクトはサービス側が制御するため、ローカルの検査ではそのネットワーク接続を固定できません。返されたテキストは信頼できないデータのままであり、認証チャレンジページの検出、バイト数制限、切り詰め表示、既存の Web 素材保存と `{trusted, untrusted}` の結果形式を適用します。
 

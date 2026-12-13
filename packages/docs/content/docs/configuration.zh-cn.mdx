@@ -961,7 +961,7 @@ DeepSeek 也通过 `deepseek` 预设提供托管 Markdown 提取，复用对话�
 
 同一个 `firecrawl` 服务商也提供联网搜索（`POST /v2/search`）：一把密钥和一个基础地址同时用于两者，因此可以把同一个服务商同时指定给 `slots.webSearch` 和 `slots.webFetch`。旧版的 `FIRECRAWL_API_KEY` 和 `FIRECRAWL_BASE_URL` 变量配置的就是这个服务商；在把 `webFetch` 指定给它之前，网页抓取仍使用 `builtin`。
 
-同样，`jina` 预设使用同一把 Jina AI API 密钥（`preset: jina` 或旧版 `JINA_API_KEY`）同时支持联网搜索（`POST https://s.jina.ai/`，附带 `X-Respond-With: no-content`）和网页抓取（`POST https://r.jina.ai/`，使用 Bearer 认证）。同一个服务商可同时指定给 `slots.webSearch` 和 `slots.webFetch`；自定义网关地址须由管理员在 `openmaic.yml` 中声明，在把 `webFetch` 指定给它之前，网页抓取仍使用 `builtin`。
+同样，`jina` 预设使用同一把 Jina AI API 密钥同时支持联网搜索（`POST https://s.jina.ai/`，附带 `X-Respond-With: no-content`）和网页抓取（`POST https://r.jina.ai/`，使用 Bearer 认证）。自 1.6.0 起推荐在 `openmaic.yml` 中声明 `preset: jina` 并显式配置 `apiKey: ${JINA_API_KEY}`（或在 **设置 → 模型服务 → 网页抓取** 中填写密钥）；同一个服务商可同时指定给 `slots.webSearch` 和 `slots.webFetch`，在把 `webFetch` 指定给它之前，网页抓取仍使用 `builtin`。自动跨域名映射仅适用于官方 `https://s.jina.ai` 与 `https://r.jina.ai` 根地址：管理员在 `openmaic.yml` 中声明的自定义网关 `baseUrl` 会原样保留主机和路径，不会自动跨域名改写（若搜索与抓取使用不同的自定义网关地址，请分别声明两个服务商）。
 
 网址转发给托管服务之前，必须通过会话网址授权、严格网址规范化和全部本地 DNS 地址检查。接收内容前，也会对服务返回的最终网址执行相同检查。托管服务控制其自身的 DNS 和中间重定向，本地检查无法固定其网络连接。返回的文本仍是不可信数据，经过验证页面检测、字节限制和截断标记处理，并沿用网页素材持久化及 `{trusted, untrusted}` 结果结构。
 

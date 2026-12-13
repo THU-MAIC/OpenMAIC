@@ -101,6 +101,30 @@ describe('searchWithJina', () => {
     expect(proxyFetchMock).not.toHaveBeenCalled();
   });
 
+  it('trims surrounding whitespace on the API key and rejects blank or multiline keys without leaking them', async () => {
+    proxyFetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 200, status: 20000, data: [] }), { status: 200 }),
+    );
+    await searchWithJina({ query: 'q', apiKey: '  jina-trimmed-key\r\n' });
+    expect(proxyFetchMock).toHaveBeenCalledWith(
+      'https://s.jina.ai/',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer jina-trimmed-key' }),
+      }),
+    );
+
+    proxyFetchMock.mockReset();
+    await expect(searchWithJina({ query: 'q', apiKey: '   \n\t  ' })).rejects.toThrow(/API key/i);
+    const badKeyErr = await searchWithJina({
+      query: 'q',
+      apiKey: 'jina-part1\njina-secret-part2',
+    }).catch((e) => e);
+    expect(badKeyErr).toBeInstanceOf(Error);
+    expect(badKeyErr.message).toMatch(/Invalid Jina AI API key/i);
+    expect(badKeyErr.message).not.toContain('jina-secret-part2');
+    expect(proxyFetchMock).not.toHaveBeenCalled();
+  });
+
   it('normalizes endpoint URLs and bounds request inputs', async () => {
     proxyFetchMock.mockImplementation(() =>
       Promise.resolve(
@@ -129,11 +153,17 @@ describe('searchWithJina', () => {
       apiKey: 'key',
       baseUrl: 'https://jina.internal/search',
     });
+    await searchWithJina({
+      query: 'q',
+      apiKey: 'key',
+      baseUrl: 'https://jina.internal/search/',
+    });
 
     expect(proxyFetchMock.mock.calls.map((call) => call[0])).toEqual([
       'https://s.jina.ai/',
       'https://s.jina.ai/',
       'https://jina.internal/search',
+      'https://jina.internal/search/',
     ]);
     const firstBody = JSON.parse(proxyFetchMock.mock.calls[0][1].body as string);
     expect(firstBody.q).toHaveLength(400);
@@ -178,6 +208,62 @@ describe('searchWithJina', () => {
 
     proxyFetchMock.mockResolvedValueOnce(new Response('not json', { status: 200 }));
     await expect(searchWithJina({ query: 'q', apiKey: 'key' })).rejects.toThrow(/JSON/i);
+  });
+
+  it.each([
+    null,
+    'ok',
+    123,
+    [],
+    { code: 0, data: [] },
+    { code: 'err', data: [] },
+    { code: 200, data: {} },
+  ])('rejects malformed HTTP 200 search payloads: %j', async (payload) => {
+    proxyFetchMock.mockResolvedValueOnce(new Response(JSON.stringify(payload), { status: 200 }));
+    await expect(searchWithJina({ query: 'q', apiKey: 'key' })).rejects.toThrow(/response/i);
+  });
+
+  it('ignores non-object items and non-string fields inside search results', async () => {
+    proxyFetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: 200,
+          data: [
+            null,
+            'bad-entry',
+            { url: 123, title: 'bad url' },
+            {
+              url: 'https://example.com/ok',
+              title: 42,
+              description: { nested: true },
+              content: '  Valid   content  ',
+            },
+            {
+              url: 'https://example.com/empty-fields',
+              title: 'Valid Title',
+              description: 99,
+              content: ['not', 'a', 'string'],
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    const result = await searchWithJina({ query: 'q', apiKey: 'key' });
+    expect(result.sources).toEqual([
+      {
+        title: 'https://example.com/ok',
+        url: 'https://example.com/ok',
+        content: 'Valid content',
+        score: 0.85,
+      },
+      {
+        title: 'Valid Title',
+        url: 'https://example.com/empty-fields',
+        content: '',
+        score: 0.8,
+      },
+    ]);
   });
 
   it('falls back to the default limit for a non-finite maxResults', async () => {

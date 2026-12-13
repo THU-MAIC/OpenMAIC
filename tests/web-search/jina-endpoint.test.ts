@@ -17,9 +17,15 @@ describe('Jina AI endpoints shared by search and fetch', () => {
     },
   );
 
-  it('preserves a custom deployment gateway host and path prefix', () => {
+  it('preserves a custom deployment gateway host, path prefix, and explicit trailing slash', () => {
     expect(jinaEndpoint('https://proxy.example.com/jina/reader/', 'reader')).toBe(
+      'https://proxy.example.com/jina/reader/',
+    );
+    expect(jinaEndpoint('https://proxy.example.com/jina/reader', 'reader')).toBe(
       'https://proxy.example.com/jina/reader',
+    );
+    expect(jinaEndpoint('https://proxy.example.com/jina/search/', 'search')).toBe(
+      'https://proxy.example.com/jina/search/',
     );
     expect(jinaEndpoint('https://proxy.example.com/jina/search', 'search')).toBe(
       'https://proxy.example.com/jina/search',

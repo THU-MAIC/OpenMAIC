@@ -12,20 +12,18 @@ import type { WebSearchResult, WebSearchSource } from '@/lib/types/web-search';
 import { JINA_SEARCH_DEFAULT_BASE_URL, jinaEndpoint } from './jina-endpoint';
 import { normalizeWebSearchQuery } from './utils';
 
-type JinaSearchResult = {
-  title?: string | null;
-  url?: string | null;
-  description?: string | null;
-  content?: string | null;
-};
-
-function mapJinaResult(result: JinaSearchResult, index: number): WebSearchSource | undefined {
-  const url = (result.url || '').trim();
+function mapJinaResult(result: unknown, index: number): WebSearchSource | undefined {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return undefined;
+  const item = result as Record<string, unknown>;
+  const url = typeof item.url === 'string' ? item.url.trim() : '';
   if (!url) return undefined;
 
-  const excerpt = result.description?.trim() ? result.description : result.content || '';
+  const description = typeof item.description === 'string' ? item.description.trim() : '';
+  const content = typeof item.content === 'string' ? item.content : '';
+  const excerpt = description || content;
+  const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim() : url;
   return {
-    title: result.title?.trim() || url,
+    title,
     url,
     content: excerpt.replace(/\s+/g, ' ').trim(),
     score: Number(Math.max(0, 1 - index * 0.05).toFixed(2)),
@@ -39,7 +37,10 @@ export async function searchWithJina(params: {
   baseUrl?: string;
   signal?: AbortSignal;
 }): Promise<WebSearchResult> {
-  const { query: rawQuery, apiKey, maxResults = 5, baseUrl, signal } = params;
+  const { query: rawQuery, maxResults = 5, baseUrl, signal } = params;
+  const apiKey = params.apiKey.trim();
+  if (!apiKey) throw new Error('Jina AI Web Search requires an API key');
+  if (/[\r\n]/.test(apiKey)) throw new Error('Invalid Jina AI API key');
   const query = normalizeWebSearchQuery(rawQuery);
   if (!query) throw new Error('Jina AI Web Search requires a nonempty query');
   const num = Number.isFinite(maxResults) ? Math.max(1, Math.min(Math.floor(maxResults), 20)) : 5;
@@ -67,17 +68,27 @@ export async function searchWithJina(params: {
     throw new Error(`Jina AI API error (HTTP ${res.status})`);
   }
 
-  let data: { code?: unknown; data?: unknown };
+  let payload: unknown;
   try {
-    data = (await res.json()) as { code?: unknown; data?: unknown };
+    payload = await res.json();
   } catch {
     throw new Error('Invalid Jina AI search JSON response');
   }
-  if (typeof data?.code === 'number' && data.code >= 400) {
-    throw new Error(`Jina AI API error (HTTP ${data.code})`);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Invalid Jina AI search response');
+  }
+  const { code, data } = payload as { code?: unknown; data?: unknown };
+  if (typeof code === 'number' && code >= 400) {
+    throw new Error(`Jina AI API error (HTTP ${code})`);
+  }
+  if (code !== undefined && code !== 200) {
+    throw new Error('Invalid Jina AI search response');
+  }
+  if (data !== undefined && data !== null && !Array.isArray(data)) {
+    throw new Error('Invalid Jina AI search response');
   }
 
-  const rawResults = Array.isArray(data?.data) ? (data.data as JinaSearchResult[]) : [];
+  const rawResults = Array.isArray(data) ? data : [];
   const sources = rawResults
     .map((result, index) => mapJinaResult(result, index))
     .filter((source): source is WebSearchSource => !!source)

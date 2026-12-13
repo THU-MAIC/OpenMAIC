@@ -18,6 +18,7 @@ describe('Jina Reader web fetch adapter', () => {
     ['https://s.jina.ai', 'https://r.jina.ai/'],
     ['https://jina.internal.example', 'https://jina.internal.example/'],
     ['https://jina.internal.example/reader', 'https://jina.internal.example/reader'],
+    ['https://jina.internal.example/reader/', 'https://jina.internal.example/reader/'],
   ])('calls the reader endpoint of %s', async (baseUrl, endpoint) => {
     const fetch = vi.fn().mockResolvedValue(
       readerResponse({
@@ -132,9 +133,11 @@ describe('Jina Reader web fetch adapter', () => {
 
   it.each([
     null,
+    [],
     {},
     { code: 500, data: { content: 'Body' } },
     { code: 200 },
+    { code: 200, data: [] },
     { code: 200, data: { content: 123 } },
     { code: 200, data: { title: 'No body' } },
   ])('refuses invalid responses: %j', async (result) => {
@@ -148,7 +151,28 @@ describe('Jina Reader web fetch adapter', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     await expect(jina.extract(url, {})).rejects.toThrow(/API key/);
+    await expect(jina.extract(url, { credentials: { apiKey: '  \n\t ' } })).rejects.toThrow(
+      /API key/,
+    );
+    const badKeyErr = await jina
+      .extract(url, { credentials: { apiKey: 'jina-a\njina-secret-b' } })
+      .catch((e) => e);
+    expect(badKeyErr).toBeInstanceOf(Error);
+    expect(badKeyErr.message).toMatch(/Invalid web fetch API key/i);
+    expect(badKeyErr.message).not.toContain('jina-secret-b');
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('trims surrounding whitespace and newlines on the API key before sending Authorization', async () => {
+    const fetch = vi.fn().mockResolvedValue(readerResponse({ content: 'Body' }));
+    vi.stubGlobal('fetch', fetch);
+    await jina.extract(url, { credentials: { apiKey: '  test-key\r\n' } });
+    expect(fetch).toHaveBeenCalledWith(
+      'https://r.jina.ai/',
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer test-key' }),
+      }),
+    );
   });
 
   it('defaults to the Jina Reader cloud API', () => {
