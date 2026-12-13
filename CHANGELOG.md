@@ -8,11 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Breaking Changes
 
-- API clients: legacy provider connection fields in chat, model verification, speech generation and transcription, PDF parsing and verification, and model probing now return HTTP 400 with migration instructions. This includes the raw Bedrock request form and POST /api/azure-voices. Use slots or saved-provider tests and previews. Explicit local PDF parsing and operator-configured Bedrock still work. Per-request thinking and Baidu sub-source options are ignored. [Migration guide](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) [#TBD]
+- API clients: legacy provider connection fields in chat, model verification, speech generation and transcription, PDF parsing and verification, and model probing now return HTTP 400 with migration instructions. This includes the raw Bedrock request form and POST /api/azure-voices. Use slots or saved-provider tests and previews. Explicit local PDF parsing and operator-configured Bedrock still work. Per-request thinking and Baidu sub-source options are ignored. [Migration guide](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) [#2522](https://github.com/THU-MAIC/OpenMAIC/pull/2522) (by @LING-6150)
 
 ### Classroom
 
 - Optional speech attribution carries a server transcription call identifier into learner message metadata and lets hosts attach isolated synthesis request metadata, without changing provider selection or playback.
+
+- Agent context preparation keeps the same observation step scope as its model transport, including asynchronous compaction calls; locally settled steps remain marked local.
 
 - Native classroom requests hand control back to the learner after a finite delegation budget, including successful child calls. The default budget is eight delegations per request; subsequent learner messages start a fresh budget. Speech playback exposes an optional, failure-isolated lifecycle observer for actual starts, muted/disabled segments, pauses, cancellations and failures.
 
