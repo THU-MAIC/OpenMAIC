@@ -710,12 +710,51 @@ describe('Native RuntimeStore whiteboard tools', () => {
     expect(runtime.append).not.toHaveBeenCalled();
   });
 
-  it('describes the existing bar and column orientation in the chart schema', () => {
+  it('rejects incomplete or extra scatter series before append and preserves zero coordinates', async () => {
+    const runtime = service();
+    const chart = build(runtime).tools.find((tool) => tool.name === 'wb_draw_chart')!;
+    const scatter = (series: number[][]) => ({
+      chartType: 'scatter',
+      x: 1,
+      y: 2,
+      width: 300,
+      height: 200,
+      data: { labels: ['A', 'B', 'C'], legends: ['X', 'Y'], series },
+    });
+
+    expect(() => chart.prepareArguments?.(scatter([[1, 2, 3]]))).toThrow('exactly two series');
+    expect(() => chart.prepareArguments?.(scatter([[1], [2], [3]]))).toThrow('exactly two series');
+    expect(() =>
+      chart.prepareArguments?.(
+        scatter([
+          [1, 2, 3],
+          [4, 5],
+        ]),
+      ),
+    ).toThrow('missing Y at point 3');
+    expect(() => chart.prepareArguments?.(scatter([[1], [4, 5]]))).toThrow('missing X at point 2');
+    expect(runtime.append).not.toHaveBeenCalled();
+
+    const params = scatter([
+      [0, 2, 3],
+      [4, 0, 6],
+    ]);
+    expect(chart.prepareArguments?.(params)).toEqual(params);
+    await expect(chart.execute('scatter', params)).resolves.toMatchObject({
+      details: { affected: { element: { chartType: 'scatter', data: params.data } } },
+    });
+  });
+
+  it('describes bar and column orientation and scatter coordinates in the chart schema', () => {
     const runtime = service();
     const chart = build(runtime).tools.find((tool) => tool.name === 'wb_draw_chart')!;
 
-    expect(JSON.stringify(chart.parameters)).toContain(
+    const schema = JSON.stringify(chart.parameters);
+    expect(schema).toContain(
       'Use bar for vertical bars with category labels on the x-axis. Use column for horizontal bars with category labels on the y-axis.',
+    );
+    expect(schema).toContain(
+      'For scatter, provide exactly two equal-length arrays (series[0] for X, series[1] for Y).',
     );
   });
 
