@@ -49,7 +49,7 @@ interface ChatAreaProps {
   onThinking?: (state: { stage: string; agentId?: string } | null) => void;
   onCueUser?: (fromAgentId?: string, prompt?: string, options?: string[]) => void;
   onLiveSessionError?: () => void;
-  onLiveSessionStopping?: () => void;
+  onLiveSessionStopping?: (source: 'manual_stop' | 'soft_close_confirmed' | 'scene_switch') => void;
   onSoftCloseSession?: (payload: SessionCleanupPayload) => void;
   onSoftClosingChange?: (softClosing: boolean, deadline?: number) => void;
   onStopSession?: (payload: SessionCleanupPayload) => void;

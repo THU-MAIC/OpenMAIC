@@ -141,7 +141,7 @@ interface UseChatSessionsOptions {
    * whiteboard action.
    * Speech for the ended turn should stop here rather than after that wait.
    */
-  onLiveSessionStopping?: () => void;
+  onLiveSessionStopping?: (source: 'manual_stop' | 'soft_close_confirmed' | 'scene_switch') => void;
   /** Called immediately when the server semantically closes a QA/Discussion session. */
   onSoftCloseSession?: (payload: SessionCleanupPayload) => void;
   /** Called when a QA/Discussion session completes naturally (director end). */
@@ -1496,7 +1496,7 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           options.source === 'soft_close_confirmed' ||
           options.source === 'scene_switch')
       ) {
-        onLiveSessionStoppingRef.current?.();
+        onLiveSessionStoppingRef.current?.(options.source);
       }
 
       // Retire presentation work before callers start another session. An action
