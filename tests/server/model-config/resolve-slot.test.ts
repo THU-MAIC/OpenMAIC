@@ -342,6 +342,22 @@ describe('resolveSlot', () => {
     }
   });
 
+  it('serves web search and web fetch from one Jina AI provider', () => {
+    const config = parseModelConfig(
+      'providers:\n  jina:\n    preset: jina\n    apiKey: k\nslots:\n  webSearch: jina\n  webFetch: jina\n',
+      { env: {} },
+    );
+    const layers = [{ source: 'deployment' as const, config }];
+    for (const slot of ['webSearch', 'webFetch'] as const) {
+      expect(resolveSlot(slot, layers)).toMatchObject({
+        status: 'assigned',
+        providerId: 'jina',
+        registryId: 'jina',
+        apiKey: 'k',
+      });
+    }
+  });
+
   it("resolves a provider-only reference to a token plan's own default model", () => {
     const plan = PROVIDER_PRESETS.find(
       (preset) => preset.kind === 'token-plan' && preset.capabilities.video?.defaultModel,

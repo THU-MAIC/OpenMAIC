@@ -206,6 +206,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['tavily', 2],
       ['exa', 2],
       ['firecrawl', 2],
+      ['jina', 2],
       ['bocha', 2],
       ['brave', 2],
       ['baidu', 2],
@@ -280,6 +281,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['tavily', 4],
       ['exa', 4],
       ['firecrawl', 4],
+      ['jina', 4],
     ],
   ),
   ...groupedDebt(
@@ -299,6 +301,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['searxng', 1],
       ['exa', 3],
       ['firecrawl', 3],
+      ['jina', 1],
     ],
   ),
   ...groupedDebt(

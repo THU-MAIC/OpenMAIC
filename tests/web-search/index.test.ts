@@ -11,6 +11,7 @@ const searchWithMiniMaxMock = vi.hoisted(() => vi.fn());
 const searchWithDoubaoMock = vi.hoisted(() => vi.fn());
 const searchWithExaMock = vi.hoisted(() => vi.fn());
 const searchWithFirecrawlMock = vi.hoisted(() => vi.fn());
+const searchWithJinaMock = vi.hoisted(() => vi.fn());
 const searchWithSearxngMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/web-search/bocha', () => ({
@@ -53,6 +54,10 @@ vi.mock('@/lib/web-search/firecrawl', () => ({
   searchWithFirecrawl: searchWithFirecrawlMock,
 }));
 
+vi.mock('@/lib/web-search/jina', () => ({
+  searchWithJina: searchWithJinaMock,
+}));
+
 vi.mock('@/lib/web-search/searxng', () => ({
   searchWithSearxng: searchWithSearxngMock,
 }));
@@ -71,6 +76,7 @@ describe('searchWeb', () => {
     searchWithDoubaoMock.mockReset();
     searchWithExaMock.mockReset();
     searchWithFirecrawlMock.mockReset();
+    searchWithJinaMock.mockReset();
     searchWithSearxngMock.mockReset();
   });
 
@@ -185,6 +191,36 @@ describe('searchWeb', () => {
       apiKey: 'fc-key',
       maxResults: 8,
       baseUrl: 'https://api.firecrawl.dev',
+    });
+  });
+
+  it('dispatches Jina AI provider requests', async () => {
+    searchWithJinaMock.mockResolvedValueOnce({
+      answer: '',
+      sources: [],
+      query: 'q',
+      responseTime: 0.2,
+    });
+
+    await expect(
+      searchWeb({
+        providerId: 'jina',
+        query: 'q',
+        apiKey: 'jina-key',
+        maxResults: 8,
+        baseUrl: 'https://s.jina.ai',
+      }),
+    ).resolves.toEqual({
+      answer: '',
+      sources: [],
+      query: 'q',
+      responseTime: 0.2,
+    });
+    expect(searchWithJinaMock).toHaveBeenCalledWith({
+      query: 'q',
+      apiKey: 'jina-key',
+      maxResults: 8,
+      baseUrl: 'https://s.jina.ai',
     });
   });
 
@@ -360,6 +396,7 @@ describe('searchWeb', () => {
       { providerId: 'tavily', adapter: searchWithTavilyMock },
       { providerId: 'exa', adapter: searchWithExaMock },
       { providerId: 'firecrawl', adapter: searchWithFirecrawlMock },
+      { providerId: 'jina', adapter: searchWithJinaMock },
       { providerId: 'bocha', adapter: searchWithBochaMock },
       { providerId: 'brave', adapter: searchWithBraveMock },
       { providerId: 'baidu', adapter: searchWithBaiduMock },

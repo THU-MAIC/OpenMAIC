@@ -352,6 +352,13 @@ describe('provider-config', () => {
       expect(getServerWebSearchProviders().firecrawl).toEqual({ disabled: true });
     });
 
+    it('web-search: force-disables Jina AI through JINA_ENABLED=false', async () => {
+      vi.stubEnv('JINA_API_KEY', 'jina-key');
+      vi.stubEnv('JINA_ENABLED', 'false');
+      const { getServerWebSearchProviders } = await import('@/lib/server/provider-config');
+      expect(getServerWebSearchProviders().jina).toEqual({ disabled: true });
+    });
+
     it('web-search: force-disables the keyless SearXNG provider via env', async () => {
       vi.stubEnv('SEARXNG_BASE_URL', 'http://searxng.internal');
       vi.stubEnv('SEARXNG_ENABLED', 'false');

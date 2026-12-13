@@ -105,6 +105,21 @@ describe('provider presets', () => {
     ]);
   });
 
+  it('offers Jina AI search and fetch as one shared-account preset', () => {
+    expect(PROVIDER_PRESETS.filter((preset) => preset.id === 'jina')).toHaveLength(1);
+    expect(getProviderPreset('jina')).toMatchObject({
+      kind: 'single',
+      capabilities: {
+        webSearch: { registryId: 'jina' },
+        webFetch: { registryId: 'jina' },
+      },
+    });
+    expect(Object.keys(getProviderPreset('jina')!.capabilities).sort()).toEqual([
+      'webFetch',
+      'webSearch',
+    ]);
+  });
+
   it('carries plan recommendations onto slots', () => {
     const tokendance = getProviderPreset('tokendance')!;
     expect(tokendance.recommended).toMatchObject({

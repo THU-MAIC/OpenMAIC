@@ -9,6 +9,7 @@ export type WebSearchProviderId =
   | 'tavily'
   | 'exa'
   | 'firecrawl'
+  | 'jina'
   | 'bocha'
   | 'brave'
   | 'baidu'
