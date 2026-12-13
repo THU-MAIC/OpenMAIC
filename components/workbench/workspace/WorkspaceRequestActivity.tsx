@@ -47,6 +47,7 @@ import { QuestionDetails } from '../chat/question-details';
 import { QuestionSurface } from '../chat/question-surface';
 import { cn } from '@/lib/utils/cn';
 import { closedPreviewRequest } from '@/lib/workbench/preview-tab';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { WorkspaceCourseTabs } from './WorkspaceCourseTabs';
 import { PaneFoldButton } from './PaneFoldButton';
@@ -134,6 +135,7 @@ export function WorkspaceRequestActivity({
   const status = useWorkbenchStore((s) => s.status);
   const replaying = useWorkbenchStore((s) => s.replaying);
   const sessionPrompt = useWorkbenchStore((s) => s.sessionPrompt);
+  const runningSessionIds = useRunningSessions((s) => s.ids);
   const { t: i18nT } = useI18n();
   const t = i18nT as Translate;
   const track = useMemo(
@@ -141,6 +143,23 @@ export function WorkspaceRequestActivity({
     [chat, status, replaying, sessionPrompt],
   );
   const now = useRequestClock(track);
+  // A queued status alone doesn't mean the request is waiting behind work: a
+  // freshly created session sits queued until the runner's scan claims it
+  // (~1 s), which flashed "Queued" on every first message (#2533). The rail's
+  // live session list is the server's word on whether other work really
+  // exists, so the queued copy applies only then — and once it applied, it
+  // holds for the request (keyed by session, cleared when the status leaves
+  // queued): the scene never flips back to understanding mid-request,
+  // whichever way the rail list moves.
+  const [queuedHold, setQueuedHold] = useState<{ readonly key: string } | null>(null);
+  const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
+  const held = queuedHold !== null && queuedHold.key === holdKey;
+  const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
+  const nextHeld = holdKey !== null && (held || hasOtherActiveSession);
+  if (nextHeld !== held) {
+    setQueuedHold(nextHeld ? { key: holdKey } : null);
+  }
+  const showQueued = nextHeld;
   // When this viewer first had the cast in hand: a page opened or reloaded
   // after set_roster still gets the reveal (see `RequestViewerMemory`).
   // Keyed with the conversation: request keys repeat across conversations.
@@ -205,7 +224,7 @@ export function WorkspaceRequestActivity({
       <RequestPreview
         view={view}
         prompt={track.prompt}
-        queued={status === 'queued'}
+        queued={showQueued}
         hidden={hidden}
         revealKey={rosterSeenAt ?? 'unseen'}
         onClose={() => onClose(track.key)}

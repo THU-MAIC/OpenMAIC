@@ -27,6 +27,7 @@ import {
   type WorkbenchEvent,
 } from '@/lib/workbench/session-store';
 import { useQuestionHost } from '@/lib/workbench/question-host';
+import { useRunningSessions } from '@/lib/workbench/running-sessions';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 
 /** One frame of the stream, as `useWorkbenchStream` would hand it to the fold. */
@@ -91,6 +92,7 @@ afterEach(async () => {
   useQuestionHost.getState().setAnswer(null);
   useQuestionHost.getState().setPreviewKey(null);
   useWorkbenchStore.setState(createInitialSessionState() as never);
+  useRunningSessions.getState().setFromSessions([]);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -101,6 +103,7 @@ const q = (id: string) => container.querySelector(`[data-testid="${id}"]`);
 
 /** Mount the preview once on a queued, just-created session and leave it mounted. */
 async function mountQueued(props: { hidden?: boolean } = {}) {
+  useRunningSessions.getState().setFromSessions([{ id: 'other-session', status: 'running' }]);
   await act(async () => {
     useWorkbenchStore.setState({
       ...createInitialSessionState(),
