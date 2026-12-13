@@ -726,6 +726,24 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     );
   });
 
+  it.each(['idle', 'playing', 'paused'] as const)(
+    'forwards speech attribution once in %s mode without leaking it into the next text send',
+    async (mode) => {
+      mocks.engineMode = mode;
+      await renderOwner();
+      const speech = { inputSource: 'speech', transcriptionCallIds: ['first', 'second'] };
+      const send = mocks.roundtableProps?.onMessageSend as (
+        text: string,
+        attribution?: typeof speech,
+      ) => Promise<void>;
+      await act(async () => send('Spoken question', speech));
+      expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith('Spoken question', speech);
+      expect(mocks.handleUserInterrupt).toHaveBeenCalledTimes(mode === 'idle' ? 0 : 1);
+      click('send');
+      expect(mocks.sendMessage).toHaveBeenLastCalledWith('Explain this', undefined);
+    },
+  );
+
   it.each(['playing', 'paused'] as const)(
     'freezes the draft through the synchronous %s interrupt bridge and sends exactly once',
     async (mode) => {

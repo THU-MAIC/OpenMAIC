@@ -22,7 +22,13 @@ export type SessionStatus =
 /**
  * Metadata attached to chat messages
  */
-export interface ChatMessageMetadata {
+/** Actual server transcription calls used to compose a learner message. */
+export interface ChatInputAttribution {
+  inputSource?: 'speech';
+  transcriptionCallIds?: readonly string[];
+}
+
+export interface ChatMessageMetadata extends ChatInputAttribution {
   senderName?: string;
   senderAvatar?: string;
   originalRole?: 'teacher' | 'agent' | 'user';

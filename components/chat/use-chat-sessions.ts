@@ -15,6 +15,7 @@ import {
   type SessionType,
   type SessionStatus,
   type ChatMessageMetadata,
+  type ChatInputAttribution,
   type DirectorState,
   type PiSessionBoundaryContext,
   type StatelessEvent,
@@ -174,7 +175,7 @@ export type ChatRequestTemplate = {
   elementReference?: ElementReference;
 };
 
-export interface ChatMessageSendOptions {
+export interface ChatMessageSendOptions extends ChatInputAttribution {
   elementReference?: ElementReference;
   onResponseAccepted?: (response: Response) => void;
 }
@@ -1900,6 +1901,10 @@ export function useChatSessions(options: UseChatSessionsOptions = {}) {
           senderAvatar: USER_AVATAR,
           originalRole: 'user',
           createdAt: now,
+          ...(options.inputSource ? { inputSource: options.inputSource } : {}),
+          ...(options.transcriptionCallIds?.length
+            ? { transcriptionCallIds: [...options.transcriptionCallIds] }
+            : {}),
         },
       };
 
