@@ -52,7 +52,7 @@ export const toPoints = (d: string) => {
       log.warn('Invalid SVG path:', validation.error);
       return [];
     }
-    pathData = new SVGPathData(validation.commands);
+    pathData = new SVGPathData(validation.commands).toAbs().normalizeHVZ(false).normalizeST();
   } catch (err) {
     log.warn('Failed to parse SVG path:', err);
     return [];
