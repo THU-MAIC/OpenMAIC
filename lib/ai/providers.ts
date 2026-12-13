@@ -1112,6 +1112,13 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         capabilities: { streaming: true, tools: true, vision: true },
       },
       {
+        id: 'DeepSeek-Flash',
+        name: 'DeepSeek Flash',
+        contextWindow: 1000000,
+        outputWindow: 393216,
+        capabilities: { streaming: true, tools: true, vision: true },
+      },
+      {
         id: 'MiniMax-M3',
         name: 'MiniMax M3',
         contextWindow: 1000000,

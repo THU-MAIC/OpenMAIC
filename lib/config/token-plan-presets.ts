@@ -219,6 +219,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         defaultModels: [
           'MiniMax-M4',
           'MiniMax-M3.1-Flash',
+          'DeepSeek-Flash',
           'MiniMax-M3',
           'MiniMax-M2.7',
           'MiniMax-M2.7-highspeed',
@@ -277,6 +278,7 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
         defaultModels: [
           'MiniMax-M4',
           'MiniMax-M3.1-Flash',
+          'DeepSeek-Flash',
           'MiniMax-M3',
           'MiniMax-M2.7',
           'MiniMax-M2.7-highspeed',
