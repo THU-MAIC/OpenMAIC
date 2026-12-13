@@ -71,6 +71,37 @@ describe('reference rejection preserves the question composer', () => {
     expect(onMessageSend).toHaveBeenCalledExactlyOnceWith('Why this formula?');
   });
 
+  it.each([
+    { mobile: false, replacement: { callId: 'new' }, text: 'Second', ids: ['new'] },
+    { mobile: false, replacement: undefined, text: 'Second', ids: [] },
+    { mobile: true, replacement: { callId: 'new' }, text: 'First Second', ids: ['old', 'new'] },
+  ])(
+    'attributes only the speech kept in the draft ($text, $ids)',
+    async ({ mobile, replacement, text, ids }) => {
+      const onMessageSend = vi.fn();
+      const canSendMessage = vi.fn(() => false);
+      await act(async () =>
+        root.render(createElement(Roundtable, { mobile, canSendMessage, onMessageSend })),
+      );
+      act(() => audio.onTranscription?.('First', { callId: 'old' }));
+      act(() => audio.onTranscription?.('Second', replacement));
+      expect(onMessageSend).not.toHaveBeenCalled();
+      const input = container.querySelector('textarea')!;
+      expect(input.value).toBe(text);
+      canSendMessage.mockReturnValue(true);
+      if (mobile)
+        act(() => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+      else
+        act(() =>
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+        );
+      expect(onMessageSend).toHaveBeenCalledExactlyOnceWith(text, {
+        inputSource: 'speech',
+        ...(ids.length ? { transcriptionCallIds: ids } : {}),
+      });
+    },
+  );
+
   it('preserves speech attribution when a rejected voice question is sent from the composer', async () => {
     const onMessageSend = vi.fn();
     const canSendMessage = vi.fn(() => false);

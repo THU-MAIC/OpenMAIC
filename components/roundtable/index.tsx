@@ -442,7 +442,8 @@ export function Roundtable({
           return;
         }
         hasSpeechInput.current = true;
-        if (attribution?.callId) transcriptionCalls.current.push(attribution.callId);
+        // Desktop replaces the draft; only mobile appends successive transcripts.
+        transcriptionCalls.current = attribution?.callId ? [attribution.callId] : [];
         if (canSendMessage?.() === false) {
           setInputValue(text);
           setIsInputOpen(true);
