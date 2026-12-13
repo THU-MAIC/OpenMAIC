@@ -887,10 +887,13 @@ OpenMAIC/
 │
 ├── render-service/             # MP4 视频导出渲染服务（Chromium + FFmpeg，独立容器）
 │
-├── skills/                     # OpenClaw / ClawHub skills
-│   └── openmaic/               #   OpenMAIC 引导式 SOP skill
-│       ├── SKILL.md            #   轻量路由层 + 确认规则
-│       └── references/         #   按需加载的 SOP 分段（生成、部署、二开等）
+├── skills/                     # 内置运行时技能与外部 Agent 集成技能（详见 skills/README.md）
+│   ├── agent-runtime/          #   Agent 工作台内置技能（课程规划、教学风格、编辑、DSL 等）
+│   ├── classroom/              #   课堂即时问答讲解技能
+│   ├── pbl/                    #   PBL v3 教学流程步骤技能
+│   └── openmaic/               #   外部 OpenClaw / ClawHub / IDE 引导式 SOP skill
+│       ├── SKILL.md            #     轻量路由层 + 确认规则
+│       └── references/         #     按需加载的 SOP 分段（生成、部署、二开等）
 │
 ├── configs/                    # 共享常量（形状、字体、快捷键、主题…）
 └── public/                     # 静态资源（logo、头像）
