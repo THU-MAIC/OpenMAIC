@@ -615,7 +615,11 @@ export function WorkspaceTour({
           ) : null}
           {last ? (
             <button
-              ref={primaryRef}
+              // The example step's first example is that step's primary
+              // button: sharing the ref would let the example's unmount clear
+              // it while this reused footer button keeps the same ref prop,
+              // so React never attaches it again.
+              ref={step.action === 'examples' ? undefined : primaryRef}
               type="button"
               data-testid="workspace-tour-done"
               className="ws-tour-btn ws-tour-btn-primary"
