@@ -14,13 +14,11 @@ import {
   type VideoOptionChoices,
   type VideoOptionField,
 } from '@/lib/media/video-capabilities';
-import { generateVideo } from '@/lib/server/media/video-registry';
 import {
-  managedMediaDownloadFetch,
-  managedMediaProviderFetch,
-  mediaDownloadFetch,
-  mediaProviderFetch,
-} from '@/lib/server/media-provider-fetch';
+  generateVideo,
+  liveVideoOptions,
+  videoConfigForSlot,
+} from '@/lib/server/media/video-registry';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import type {
   VideoAspectRatio,
@@ -136,60 +134,78 @@ function omittedValue(value: string | number | undefined): string {
  * than an integer type, because the tool runtime converts arguments to the
  * schema before checking them, and an integer type would turn 7.5 into 7.
  */
-function modelVideoParams(choices: VideoOptionChoices): TSchema | undefined {
-  const { aspectRatios, resolutions, durations, defaults } = choices;
-  if (!aspectRatios || !resolutions || !durations || 'values' in durations) return undefined;
-  const durationDescription = `Requested duration in seconds. ${acceptedValues('duration', choices)}${omittedValue(defaults.duration)}`;
+function durationParam(choices: VideoOptionChoices) {
+  const { durations, defaults } = choices;
+  if (!durations) return GenerateVideoParams.properties.durationSec;
+  const description = `Requested duration in seconds. ${acceptedValues('duration', choices)}${omittedValue(defaults.duration)}`;
+  if ('values' in durations) {
+    return Type.Optional(
+      Type.Union(
+        durations.values.map((value) => Type.Literal(value)),
+        { description },
+      ),
+    );
+  }
   const range = { minimum: durations.min, maximum: durations.max, multipleOf: 1 };
+  return Type.Optional(
+    durations.extra?.length
+      ? Type.Union([Type.Number(range), ...durations.extra.map((value) => Type.Literal(value))], {
+          description,
+        })
+      : Type.Number({ ...range, description }),
+  );
+}
+
+function modelVideoParams(choices: VideoOptionChoices): TSchema {
+  const { aspectRatios, resolutions, defaults } = choices;
+  const generic = GenerateVideoParams.properties;
   return Type.Object({
-    stageId: GenerateVideoParams.properties.stageId,
-    prompt: GenerateVideoParams.properties.prompt,
-    aspectRatio: Type.Optional(
-      Type.Union(
-        aspectRatios.map((ratio) => Type.Literal(ratio)),
-        {
-          description: `Requested output aspect ratio. ${acceptedValues('aspectRatio', choices)}${omittedValue(defaults.aspectRatio)}`,
-        },
-      ),
-    ),
-    durationSec: Type.Optional(
-      durations.extra?.length
-        ? Type.Union([Type.Number(range), ...durations.extra.map((value) => Type.Literal(value))], {
-            description: durationDescription,
-          })
-        : Type.Number({ ...range, description: durationDescription }),
-    ),
-    resolution: Type.Optional(
-      Type.Union(
-        resolutions.map((resolution) => Type.Literal(resolution)),
-        {
-          description: `Requested output resolution. ${acceptedValues('resolution', choices)}${omittedValue(defaults.resolution)}`,
-        },
-      ),
-    ),
+    stageId: generic.stageId,
+    prompt: generic.prompt,
+    aspectRatio: aspectRatios
+      ? Type.Optional(
+          Type.Union(
+            aspectRatios.map((ratio) => Type.Literal(ratio)),
+            {
+              description: `Requested output aspect ratio. ${acceptedValues('aspectRatio', choices)}${omittedValue(defaults.aspectRatio)}`,
+            },
+          ),
+        )
+      : generic.aspectRatio,
+    durationSec: durationParam(choices),
+    resolution: resolutions
+      ? Type.Optional(
+          Type.Union(
+            resolutions.map((resolution) => Type.Literal(resolution)),
+            {
+              description: `Requested output resolution. ${acceptedValues('resolution', choices)}${omittedValue(defaults.resolution)}`,
+            },
+          ),
+        )
+      : generic.resolution,
   });
 }
 
-/**
- * The parameter schema and a one-line summary of the accepted values for the
- * configured model. Only a provider that declares per-model capabilities gets
- * them; a legacy provider (whose provider-wide lists the legacy normalization
- * adjusts to rather than enforces) and a model that cannot be read keep the
- * fallback {@link GenerateVideoParams}.
- */
+/** Describe only fields for which the catalog supplied choices. */
 export function generateVideoParamsFor(
   providerId: VideoProviderId | undefined,
   model: string | undefined,
+  live?: VideoOptionChoices,
 ): { parameters: TSchema; summary?: string } {
   if (!providerId) return { parameters: GenerateVideoParams };
-  const choices = videoOptionChoices(providerId, model ?? '');
+  const choices = live ?? videoOptionChoices(providerId, model ?? '');
   if (choices.source === 'legacy') return { parameters: GenerateVideoParams };
-  const parameters = modelVideoParams(choices);
-  if (!parameters) return { parameters: GenerateVideoParams };
   const fields = (['aspectRatio', 'duration', 'resolution'] as const)
-    .map((field) => `${FIELD_NAMES[field]} ${describeVideoOptionChoice(field, choices)}`)
+    .flatMap((field) => {
+      const values = describeVideoOptionChoice(field, choices);
+      return values ? [`${FIELD_NAMES[field]} ${values}`] : [];
+    })
     .join('; ');
-  return { parameters, summary: `The configured video model accepts ${fields}.` };
+  if (!fields) return { parameters: GenerateVideoParams };
+  return {
+    parameters: modelVideoParams(choices),
+    summary: `The configured video model accepts ${fields}.`,
+  };
 }
 
 type GenerateConfiguredVideo = (
@@ -242,6 +258,8 @@ export interface GenerateVideoToolDeps extends Pick<
    * it, and without it there is no video generation.
    */
   videoConnection?: MediaConnection | 'off' | null;
+  /** Resolved before the synchronous tool builder, for the same slot. */
+  videoOptions?: VideoOptionChoices;
   getConfiguredVideoProviders?: () => Record<string, { models?: string[]; disabled?: boolean }>;
   resolveVideoProviderConfig?: (providerId: VideoProviderId) => VideoGenerationConfig;
   generateConfiguredVideo?: GenerateConfiguredVideo;
@@ -414,15 +432,7 @@ function slotVideoConfig(
   if (!connection || connection === 'off' || connection.providerId !== providerId) {
     throw new Error('the video slot does not resolve to this provider');
   }
-  return {
-    providerId,
-    apiKey: connection.apiKey ?? '',
-    ...(connection.baseUrl ? { baseUrl: connection.baseUrl } : {}),
-    // A slot without a model uses the provider's first catalogue model.
-    model: connection.modelId ?? VIDEO_PROVIDERS[providerId]?.models?.[0]?.id,
-    fetchImpl: connection.managed ? managedMediaProviderFetch : mediaProviderFetch,
-    downloadFetchImpl: connection.managed ? managedMediaDownloadFetch : mediaDownloadFetch,
-  };
+  return videoConfigForSlot(connection);
 }
 
 function videoProviderSource(deps: Partial<GenerateVideoToolDeps>) {
@@ -877,12 +887,14 @@ const GENERATE_VIDEO_DESCRIPTION =
 function configuredVideoParams(
   getConfigured: () => Record<string, { models?: string[]; disabled?: boolean }>,
   resolveConfig: (providerId: VideoProviderId) => VideoGenerationConfig,
+  live?: VideoOptionChoices,
 ): { parameters: TSchema; summary?: string } {
   try {
     const providerId = selectVideoProvider(getConfigured, resolveConfig);
     return generateVideoParamsFor(
       providerId,
       providerId ? resolveConfig(providerId).model : undefined,
+      live,
     );
   } catch (error) {
     log.warn('Video tool schema falls back to the generic one:', error);
@@ -897,7 +909,11 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
   const { getConfigured, resolveConfig } = videoProviderSource(deps);
   const callProvider = deps.generateConfiguredVideo ?? generateVideo;
   const persist = deps.persistGeneratedVideo ?? defaultPersistGeneratedVideo;
-  const { parameters, summary } = configuredVideoParams(getConfigured, resolveConfig);
+  const { parameters, summary } = configuredVideoParams(
+    getConfigured,
+    resolveConfig,
+    deps.videoOptions,
+  );
 
   return {
     name: GENERATE_VIDEO_TOOL_NAME,
@@ -961,13 +977,15 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
       const requested: VideoGenerationOptions = {
         prompt,
         ...(params.aspectRatio ? { aspectRatio: params.aspectRatio } : {}),
-        ...(params.durationSec ? { duration: params.durationSec } : {}),
+        ...(params.durationSec != null ? { duration: params.durationSec } : {}),
         ...(params.resolution ? { resolution: params.resolution } : {}),
         stageId,
       };
       let normalized: VideoGenerationOptions;
       try {
-        normalized = validateVideoOptions(providerId, model ?? '', requested).options;
+        const live = deps.videoOptions ?? (await liveVideoOptions(providerConfig));
+        throwIfAborted(callerSignal);
+        normalized = validateVideoOptions(providerId, model ?? '', requested, live).options;
       } catch (error) {
         if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
         // The provider and model stay in the server log; the agent gets the

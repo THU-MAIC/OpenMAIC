@@ -64,6 +64,7 @@ import {
   probeStageAccess,
 } from './curriculum-tools';
 import { buildFetchUrlTool } from './fetch-url';
+import { videoOptionsForSlot } from '@/lib/server/media/video-registry';
 import { assembleCapabilityRuntime, resolveRunnerCapabilities } from './capability-tools';
 import { assembleRunnerTools, buildRunnerCoursePrompt } from './runner-contract';
 import { buildMaterialTools } from './material-tools';
@@ -1996,6 +1997,7 @@ async function executeSession(
             backgroundStore: mediaJobStore,
             imageConnection: capabilities.connections.image,
             videoConnection: capabilities.connections.video,
+            videoOptions: await videoOptionsForSlot(capabilities.connections.video),
             capabilities,
             checkInteractiveRuntime: capabilities.isAvailable('interactive_runtime_check')
               ? createInteractiveRuntimeClient(meta.ownerId)

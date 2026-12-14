@@ -42,6 +42,7 @@ import type {
 } from '@/lib/types/generation';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
 import { resolveMediaSlot } from '@/lib/server/model-config/media';
+import { videoOptionsForSlot } from '@/lib/server/media/video-registry';
 import { videoOptionChoices } from '@/lib/media/video-capabilities';
 import type { VideoProviderId } from '@/lib/media/types';
 import { isNonRetryableHostFailure } from '@/lib/server/generation-run-hooks/runtime';
@@ -389,10 +390,10 @@ async function outlineVideoAspectRatios(
   try {
     const connection = await resolveMediaSlot('video', { workspaceId });
     const model = resolveVideoStepModel(connection);
-    const accepted = videoOptionChoices(
-      connection.providerId as VideoProviderId,
-      model ?? '',
-    ).aspectRatios;
+    const choices =
+      (await videoOptionsForSlot(connection, model)) ??
+      videoOptionChoices(connection.providerId as VideoProviderId, model ?? '');
+    const accepted = choices.aspectRatios;
     const ratios = OUTLINE_ASPECT_RATIOS.filter(
       (ratio) => !accepted || (accepted as readonly string[]).includes(ratio),
     );

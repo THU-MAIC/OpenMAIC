@@ -81,11 +81,4 @@ describe('HappyHorse catalog invariants', () => {
     expect(defaults.duration).toBeGreaterThanOrEqual(durations.min);
     expect(defaults.duration).toBeLessThanOrEqual(durations.max);
   });
-
-  it('declares no legacy lists alongside its capabilities', () => {
-    expect(happyhorse.supportedAspectRatios).toBeUndefined();
-    expect(happyhorse.supportedDurations).toBeUndefined();
-    expect(happyhorse.supportedResolutions).toBeUndefined();
-    expect(happyhorse.maxDuration).toBeUndefined();
-  });
 });

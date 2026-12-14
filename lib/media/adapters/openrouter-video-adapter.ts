@@ -108,7 +108,12 @@ async function resolveJob(
       const { width, height } = getDimensions(options.aspectRatio);
       return {
         status: 'done',
-        result: { url, duration: options.duration || 8, width, height },
+        result: {
+          url,
+          duration: options.duration && options.duration > 0 ? options.duration : 8,
+          width,
+          height,
+        },
       };
     }
     case 'failed':
@@ -133,7 +138,7 @@ async function submitVideoJob(
   const body: Record<string, unknown> = { model, prompt: options.prompt };
   if (options.aspectRatio) body.aspect_ratio = options.aspectRatio;
   if (options.duration) body.duration = options.duration;
-  if (options.resolution) body.resolution = options.resolution;
+  if (options.resolution) body.resolution = options.resolution.replace(/k$/, 'K');
 
   const response = await fetchImpl(`${baseUrl}/videos`, {
     method: 'POST',

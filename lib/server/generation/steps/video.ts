@@ -7,16 +7,20 @@
  * headers) and mapping failures to its responses.
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
-import { normalizeVideoOptions, VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import {
   describeVideoOptions,
   formatVideoOptionsIssues,
-  hasVideoCapabilities,
   UnsupportedVideoOptionsError,
   validateVideoOptions,
 } from '@/lib/media/video-capabilities';
-import { generateVideo, videoTaskEndpoint } from '@/lib/server/media/video-registry';
+import {
+  generateVideo,
+  liveVideoOptions,
+  videoTaskEndpoint,
+} from '@/lib/server/media/video-registry';
 import type {
+  VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
   VideoProviderId,
@@ -68,26 +72,16 @@ export type VideoRefusal =
   /** An option value the model does not accept; the message lists the supported ones. */
   | 'invalid-options';
 
-/**
- * The options to hand the provider. A new task's options are validated for
- * the model; a value it does not accept refuses the step before any provider
- * call. A resumed task submits nothing, so a provider that validates per model
- * waits on it with the options as given, and one that does not keeps its
- * legacy normalization.
- */
-function resolveStepOptions(
-  providerId: VideoProviderId,
-  model: string,
+/** Polling an existing task neither submits options nor needs today's catalog. */
+async function resolveStepOptions(
+  config: VideoGenerationConfig & { model: string },
   input: VideoInput,
   ctx: StepContext,
-): VideoGenerationOptions {
-  if (input.resume) {
-    return hasVideoCapabilities(providerId)
-      ? input.options
-      : normalizeVideoOptions(providerId, input.options);
-  }
+): Promise<VideoGenerationOptions> {
+  if (input.resume) return input.options;
   try {
-    return validateVideoOptions(providerId, model, input.options).options;
+    const live = await liveVideoOptions(config);
+    return validateVideoOptions(config.providerId, config.model, input.options, live).options;
   } catch (error) {
     if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
     ctx.log.warn(error.message);
@@ -147,7 +141,8 @@ export async function generateVideoStep(
     );
   }
 
-  const options = resolveStepOptions(providerId, model, input, ctx);
+  const config = withVideoProviderFetch({ providerId, apiKey, baseUrl, model }, managed);
+  const options = await resolveStepOptions(config, input, ctx);
 
   ctx.log.info(
     `Generating video: provider=${providerId}, model=${model}${resume ? ', resume=true' : ''}, ` +
@@ -155,7 +150,6 @@ export async function generateVideoStep(
       `requested={${describeVideoOptions(input.options)}}, resolved={${describeVideoOptions(options)}}`,
   );
 
-  const config = withVideoProviderFetch({ providerId, apiKey, baseUrl, model }, managed);
   const result =
     onProviderTask || resume
       ? await generateVideo(config, options, {

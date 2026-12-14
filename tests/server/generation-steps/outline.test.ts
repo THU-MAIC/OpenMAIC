@@ -14,8 +14,10 @@ const mocks = vi.hoisted(() => ({
   streamLLM: vi.fn(),
   capabilities: vi.fn(),
   resolveMediaSlot: vi.fn(),
+  providerFetch: vi.fn(),
 }));
 
+vi.mock('@/lib/server/provider-fetch', () => ({ providerFetch: mocks.providerFetch }));
 vi.mock('@/lib/ai/llm', () => ({ streamLLM: mocks.streamLLM }));
 vi.mock('@/lib/server/generation-capabilities', () => ({
   resolveServerGenerationCapabilities: mocks.capabilities,
@@ -195,6 +197,16 @@ describe('outline step', () => {
       mocks.resolveMediaSlot.mockResolvedValue(slot('kling', 'kling-v2-6'));
       expect((await offeredRatios()).line).toBe('"16:9", "1:1", "9:16"');
       expect(mocks.resolveMediaSlot).toHaveBeenCalledWith('video', { workspaceId: null });
+    });
+
+    it('limits the outline to the live video model’s ratios', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(slot('openrouter-video', 'google/veo-3.1'));
+      mocks.providerFetch.mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: 'google/veo-3.1', supported_aspect_ratios: ['16:9', '9:16'] }],
+        }),
+      );
+      expect((await offeredRatios()).line).toBe('"16:9", "9:16"');
     });
 
     it('offers all four for a model that accepts them, a slot without a model included', async () => {
