@@ -159,7 +159,9 @@ export function WorkspaceRequestActivity({
   // owners' work while this owner's rail stays empty. Once shown, the copy
   // holds for the request (keyed by session, cleared when the status leaves
   // queued): the scene never flips back to understanding mid-request.
-  const [queuedAt, setQueuedAt] = useState<{ readonly key: string; readonly at: number } | null>(null);
+  const [queuedAt, setQueuedAt] = useState<{ readonly key: string; readonly at: number } | null>(
+    null,
+  );
   const [queuedHold, setQueuedHold] = useState<{ readonly key: string } | null>(null);
   const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
   if (holdKey === null ? queuedAt !== null : queuedAt?.key !== holdKey) {
