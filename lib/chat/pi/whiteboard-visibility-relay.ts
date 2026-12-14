@@ -1,9 +1,19 @@
+import { createHash } from 'node:crypto';
+import { SlidingWindowFailureLimiter } from '@/lib/server/attempt-limiter';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import {
   AGENT_EVENT_NOTIFY_CHANNEL,
   VISIBILITY_SIGNAL,
 } from '@/lib/server/agent-runtime/event-notify-bus';
 import { visibilityToken, type VisibilityReply } from './whiteboard-visibility';
+
+// Only local misses reach this publisher. Charge every submission, including
+// successful NOTIFYs: a commit does not prove that any query matched.
+const relayAttempts = new SlidingWindowFailureLimiter({
+  maxFailures: 12,
+  windowMs: 5_000,
+  maxIdentities: 1_024,
+});
 
 // Bound background work even when a pool checkout outlives the HTTP response.
 const MAX_IN_FLIGHT = 2;
@@ -25,6 +35,10 @@ export async function relayVisibility(
     reply.stageId.length > 1024
   )
     return false;
+
+  // Hash before the limiter bounds its keys so long owner IDs stay distinct.
+  const owner = createHash('sha256').update(reply.learnerKey).digest('hex');
+  if (relayAttempts.consume(owner).limited) return false;
 
   const deadline = performance.now() + RELAY_BUDGET_MS;
   inFlight++;

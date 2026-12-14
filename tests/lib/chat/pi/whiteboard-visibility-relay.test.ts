@@ -51,6 +51,22 @@ describe('visibility publisher', () => {
     });
     expect(client.release).toHaveBeenCalledWith(false);
   });
+  it('bounds repeated local misses before checkout and restores capacity after the window', async () => {
+    vi.useFakeTimers();
+    const prefix = 'x'.repeat(128);
+    const attempt = (suffix: string, index: number) =>
+      relayVisibility(
+        { ...reply, learnerKey: prefix + suffix, queryId: String(index).padStart(21, '0') },
+        new AbortController().signal,
+      );
+    for (let i = 0; i < 12; i++) expect(await attempt('a', i)).toBe(true);
+    expect(await attempt('a', 12)).toBe(false);
+    expect(pool.connect).toHaveBeenCalledTimes(12);
+    expect(await attempt('b', 13)).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_001);
+    expect(await attempt('a', 14)).toBe(true);
+  });
+
   it('skips a saturated pool and discards a client on failed publication', async () => {
     pool.totalCount = 8;
     expect(await send()).toBe(false);
