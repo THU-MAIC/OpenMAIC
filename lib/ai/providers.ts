@@ -2712,6 +2712,8 @@ export function getModel(config: ModelConfig): ModelWithInfo {
         anthropicOptions.apiKey = effectiveApiKey;
       }
       if (config.providerId === 'minimax') {
+        // Keep the MiniMax identity on the SDK model so thinking options resolve for any model id.
+        anthropicOptions.name = 'minimax.messages';
         anthropicOptions.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
           const capability = getCatalogThinkingCapability(config.providerId, config.modelId);
           const thinkingCtx = (globalThis as Record<string, unknown>).__thinkingContext as
