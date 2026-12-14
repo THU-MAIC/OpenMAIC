@@ -41,9 +41,13 @@ try {
   });
   hasParent = true;
 } catch (error) {
-  // Local archives and shallow clones may lack the old service. The CI job
-  // running this test checks out full history and must never silently skip it.
-  if (process.env.GITHUB_ACTIONS) throw error;
+  // Local archives and shallow clones may lack the old service.
+  if (process.env.GITHUB_ACTIONS) {
+    throw new Error(
+      `Missing render-service revision ${parent}. Run this test in Lint & Typecheck with fetch-depth: 0.`,
+      { cause: error },
+    );
+  }
 }
 
 // Load both real Hono apps, coordinators, and production stores, as in the

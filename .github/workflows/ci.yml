@@ -129,11 +129,6 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: npm ci
 
-      # Only this root test needs an older render-service revision. Run it
-      # once here, where we already have full history and both sets of deps.
-      - name: Mixed-version render pool
-        run: pnpm exec vitest run tests/api/export-video-render-mixed-pool.test.ts
-
       - name: Node engine contract
         run: pnpm check:node-engine
 
@@ -164,6 +159,14 @@ jobs:
           fi
           echo "Tracked package files match the commit under test."
 
+      # Both suites import the standalone service and need its locked dependencies.
+      # The mixed pool also loads an earlier revision from Git history.
+      - name: Render service integration tests
+        run: >-
+          pnpm exec vitest run
+          tests/api/export-video-render-mixed-pool.test.ts
+          tests/agent-runtime/scene-preview-self-contained.test.ts
+
       # These four do not share state. Sequential they were ~2 minutes; the
       # slowest (ESLint) is the new bound.
       - name: Prettier, ESLint, TypeScript, i18n
@@ -191,7 +194,10 @@ jobs:
       - uses: ./.github/actions/setup-workspace
 
       - name: Unit Tests
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --exclude tests/api/export-video-render-mixed-pool.test.ts
+        run: >-
+          pnpm exec vitest run --shard=${{ matrix.shard }}/4
+          --exclude tests/api/export-video-render-mixed-pool.test.ts
+          --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
 
   package-tests:
     name: Unit Tests (packages)
