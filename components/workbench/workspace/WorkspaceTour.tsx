@@ -615,6 +615,7 @@ export function WorkspaceTour({
           ) : null}
           {last ? (
             <button
+              ref={primaryRef}
               type="button"
               data-testid="workspace-tour-done"
               className="ws-tour-btn ws-tour-btn-primary"

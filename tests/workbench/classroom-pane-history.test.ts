@@ -329,6 +329,28 @@ describe('the Edit guide (?) in the pane header', () => {
     }
     expect(byTestId('workspace-tour-done')).not.toBeNull();
     expect(onRevealChat).toHaveBeenCalledTimes(1);
+    // The last step's primary button is Done, and the card still holds the
+    // focus the reveal would otherwise hand to the composer: Enter finishes
+    // the guide, and typing never reaches the chat behind it.
+    expect(document.activeElement).toBe(byTestId('workspace-tour-done'));
+  });
+
+  it('takes the focus back when the revealed pane tries to autofocus', async () => {
+    const onRevealChat = vi.fn();
+    await renderPane({ onRevealChat });
+    await setMode('editing');
+    for (let step = 0; step < 6; step += 1) {
+      await act(async () => byTestId('workspace-tour-next')!.click());
+    }
+    const done = byTestId('workspace-tour-done')!;
+    expect(document.activeElement).toBe(done);
+    // Something behind the modal card takes the focus (the composer the reveal
+    // mounts): the card's focus guard puts it back on Done.
+    const outside = document.createElement('input');
+    document.body.appendChild(outside);
+    await act(async () => outside.focus());
+    expect(document.activeElement).toBe(done);
+    outside.remove();
   });
 
   it('ends on the step before it where the window folds the conversation to a tab', async () => {
