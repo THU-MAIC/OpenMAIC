@@ -75,6 +75,7 @@ import {
   type WorkbenchMaterial,
 } from '@/lib/workbench/session-store';
 import { useNewChatHost } from '@/lib/workbench/new-chat-host';
+import { useTourActive } from '@/lib/workbench/onboarding';
 import {
   AtSignButton,
   AttachButton,
@@ -440,6 +441,11 @@ export function WorkbenchChat({
   const dismissedQuestionKey =
     waiting && dismissedQuestion === questionMark(waiting.key) ? waiting.key : null;
   const composerRef = useRef<ComposerInputHandle | null>(null);
+  // While a guided tour is playing it owns the keyboard: the composer must not
+  // pull focus into itself behind the modal card (the Edit tour's last step
+  // reveals this pane, so the seeding below would otherwise steal the focus the
+  // card needs for Enter to finish the guide).
+  const tourActive = useTourActive();
   const [speechActive, setSpeechActive] = useState(false);
   const handleTranscription = useCallback((text: string) => {
     composerRef.current?.insertTranscription(text);
@@ -528,6 +534,8 @@ export function WorkbenchChat({
     if (newConversation === shownNewConversation.current) return;
     shownNewConversation.current = newConversation;
     leaveConversation();
+    // A tour is playing: its card owns the keyboard (see `tourActive` above).
+    if (tourActive) return;
     // A new chat is for typing: the box takes focus once it is on screen.
     return focusComposerWhenShown(composerRef, 'workbench-chat-composer');
     // Once per request; the helpers are read as they are then.
@@ -680,6 +688,8 @@ export function WorkbenchChat({
     setMentionDismissed(written.draft);
     setSlashDismissed(written.draft);
     if (titleOnly) return;
+    // A tour is playing: its card owns the keyboard (see `tourActive` above).
+    if (tourActive) return;
     return focusComposerWhenShown(composerRef, 'workbench-chat-composer');
     // Once per ask and per course: the draft and mentions are read as they are then.
     // Also when the course's title arrives late (a course outside the viewer's

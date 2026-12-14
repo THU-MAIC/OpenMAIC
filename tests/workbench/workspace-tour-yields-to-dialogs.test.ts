@@ -118,3 +118,52 @@ it('takes the focus back once the dialog closes', async () => {
   expect(tour().dataset.yielded).toBeUndefined();
   expect(document.activeElement).toBe(next());
 });
+
+/**
+ * The step that offers example prompts is the last one, and its first example
+ * is that step's primary button. When Done carried the same ref, stepping back
+ * from it unmounted the example — clearing the shared ref — while the footer
+ * button, reused across Done/Next, was never reattached: the guard above then
+ * had nothing to hold the focus with for the rest of the tour.
+ */
+it('holds the focus after stepping back from the example step', async () => {
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await act(async () => {
+    root.render(
+      createElement(WorkspaceTour, {
+        steps: [
+          { id: 'welcome', view: 'home', target: null },
+          { id: 'try', view: 'home', target: null, action: 'examples' },
+        ] as TourStep[],
+        onNavigate: () => {},
+        onEnd,
+        onSendExample: () => {},
+      }),
+    );
+  });
+  await frames();
+
+  // Step onto the example step; its first example is the primary button.
+  await act(async () => {
+    document.querySelector<HTMLElement>('[data-testid="workspace-tour-next"]')!.click();
+  });
+  await frames();
+
+  const example = document.querySelector<HTMLElement>('[data-testid^="workspace-tour-example-"]')!;
+  const done = document.querySelector<HTMLElement>('[data-testid="workspace-tour-done"]')!;
+  expect(done).not.toBeNull();
+  expect(document.activeElement).toBe(example);
+
+  await act(async () => {
+    document.querySelector<HTMLElement>('[data-testid="workspace-tour-prev"]')!.click();
+  });
+  await frames();
+  expect(tour().dataset.step).toBe('welcome');
+
+  // Back on a step with no examples: whatever takes the focus is put back.
+  const outside = document.createElement('input');
+  document.body.appendChild(outside);
+  await act(async () => outside.focus());
+  expect(document.activeElement).toBe(next());
+});
