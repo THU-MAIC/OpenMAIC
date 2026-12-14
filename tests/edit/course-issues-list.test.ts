@@ -36,8 +36,10 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
     t: (key: string, options?: Record<string, unknown>) => {
       if (key === 'edit.issues.pageLabel') return `Page ${options?.index} · ${options?.title}`;
-      if (key === 'edit.issues.fixPrefillIssueLine') return `• ${options?.page} — ${options?.issue}`;
-      if (key === 'edit.issues.fixPrefillCourse') return `Fix ${options?.count} issues:\n${options?.lines}`;
+      if (key === 'edit.issues.fixPrefillIssueLine')
+        return `• ${options?.page} — ${options?.issue}`;
+      if (key === 'edit.issues.fixPrefillCourse')
+        return `Fix ${options?.count} issues:\n${options?.lines}`;
       if (options && 'count' in options) return `${key}:${options.count}`;
       return key;
     },
@@ -288,7 +290,8 @@ describe('CourseIssuesButton', () => {
       courseId: 'course-1',
       // fixPrefillCourse now inlines all issues; the mock returns "Fix N issues:\n• page — kind"
       // speech-without-audio on scene-a has actionId speech-a; dangling-cue on scene-b has actionId cue-b
-      prefill: 'Fix 2 issues:\n• Page 1 · Title 1 — edit.issues.kind.speechWithoutAudio (speech-a)\n• Page 2 · Title 2 — edit.issues.kind.danglingCue (cue-b)',
+      prefill:
+        'Fix 2 issues:\n• Page 1 · Title 1 — edit.issues.kind.speechWithoutAudio (speech-a)\n• Page 2 · Title 2 — edit.issues.kind.danglingCue (cue-b)',
     });
   });
 

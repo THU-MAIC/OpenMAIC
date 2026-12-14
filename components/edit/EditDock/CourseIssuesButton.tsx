@@ -73,7 +73,10 @@ export function CourseIssuesButton() {
         return t('edit.issues.fixPrefillIssueLine', { page: group.page, issue: kindText + detail });
       }),
     );
-    const prefill = t('edit.issues.fixPrefillCourse', { count: issues.length, lines: lines.join('\n') });
+    const prefill = t('edit.issues.fixPrefillCourse', {
+      count: issues.length,
+      lines: lines.join('\n'),
+    });
     handOff({ courseId, prefill });
     setOpen(false);
   };
