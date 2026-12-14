@@ -129,6 +129,11 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: npm ci
 
+      # Only this root test needs an older render-service revision. Run it
+      # once here, where we already have full history and both sets of deps.
+      - name: Mixed-version render pool
+        run: pnpm exec vitest run tests/api/export-video-render-mixed-pool.test.ts
+
       - name: Node engine contract
         run: pnpm check:node-engine
 
@@ -185,16 +190,8 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      # Root proxy integration tests load current and historical render-service
-      # sources. They need the standalone service's Node dependencies as well.
-      - name: Install render-service test dependencies
-        working-directory: render-service
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: 'true'
-        run: npm ci
-
       - name: Unit Tests
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4 --exclude tests/api/export-video-render-mixed-pool.test.ts
 
   package-tests:
     name: Unit Tests (packages)
