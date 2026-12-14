@@ -171,7 +171,7 @@ it.each([true, false])(
     const { POST } = await import('@/app/api/generate/voice/route');
     const response = await POST(
       req('generate/voice', {
-        providerId: 'qwen-tts',
+        expectedProviderId: 'qwen-tts',
         voiceId: 'missing-voice',
         referenceAudioBase64: wav().toString('base64'),
         refText: 'Hello',
@@ -242,7 +242,6 @@ it('empty request-body TTS model selects the slot model', async () => {
     req('generate/tts', {
       text: 'Hello',
       audioId: 'a',
-      ttsProviderId: 'openai-tts',
       ttsVoice: 'alloy',
       ttsModelId: '',
     }),

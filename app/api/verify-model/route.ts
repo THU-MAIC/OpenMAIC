@@ -1,3 +1,7 @@
+import {
+  retiredProviderFieldsResponse,
+  hasRequestField,
+} from '@/lib/server/retired-provider-fields';
 import { NextRequest } from 'next/server';
 import { resolveRequestOwner } from '@/lib/server/identity/resolve';
 import {
@@ -6,7 +10,6 @@ import {
 } from '@/lib/server/identity/with-owner';
 import { createLogger } from '@/lib/logger';
 import { providerActionResponse, apiError, apiSuccess } from '@/lib/server/api-response';
-import { resolveModel } from '@/lib/server/resolve-model';
 import {
   savedLanguageModel,
   savedProviderRef,
@@ -26,8 +29,14 @@ async function verify(req: NextRequest) {
   let model: string | undefined;
   try {
     const body = await req.json();
-    const { apiKey, baseUrl, providerType } = body;
-    model = body.model;
+    const retired = retiredProviderFieldsResponse(body, [
+      'apiKey',
+      'baseUrl',
+      'providerType',
+      ...(!hasRequestField(body?.provider) ? ['model'] : []),
+    ]);
+    if (retired) return retired;
+    model = body?.model;
 
     if (typeof model !== 'string' || !model.trim()) {
       return apiError('MISSING_REQUIRED_FIELD', 400, 'Model name is required');
@@ -50,30 +59,10 @@ async function verify(req: NextRequest) {
         error instanceof Error ? error.message : String(error),
       );
     }
-    if (savedRef) {
-      model = savedRef;
-    } else {
-      // Parse model string and resolve server-side fallback
-      try {
-        const result = await resolveModel({
-          modelString: model,
-          apiKey: apiKey || '',
-          baseUrl: baseUrl || undefined,
-          providerType,
-        });
-        languageModel = result.model;
-      } catch (error) {
-        const refused =
-          providerActionResponse(error) ?? savedProviderResponse(error, 'language model');
-        if (refused) return refused;
-        return apiError(
-          'INVALID_REQUEST',
-          401,
-          error instanceof Error ? error.message : String(error),
-        );
-      }
+    if (!savedRef || !languageModel) {
+      return apiError('INVALID_REQUEST', 400, 'Invalid provider id');
     }
-    if (!languageModel) return apiError('MISSING_MODEL', 400, 'Model name is required');
+    model = savedRef;
 
     // Send a minimal test message. Use the unified wrapper so compatible
     // providers can receive provider-specific request options.

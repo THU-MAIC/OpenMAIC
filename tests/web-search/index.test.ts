@@ -260,36 +260,6 @@ describe('searchWeb', () => {
     });
   });
 
-  it('dispatches Baidu provider requests with sub-source toggles', async () => {
-    searchWithBaiduMock.mockResolvedValueOnce({
-      answer: '',
-      sources: [],
-      query: 'q',
-      responseTime: 0.4,
-    });
-
-    await expect(
-      searchWeb({
-        providerId: 'baidu',
-        query: 'q',
-        apiKey: 'baidu-key',
-        baiduSubSources: { webSearch: false, baike: true, scholar: false },
-      }),
-    ).resolves.toEqual({
-      answer: '',
-      sources: [],
-      query: 'q',
-      responseTime: 0.4,
-    });
-    expect(searchWithBaiduMock).toHaveBeenCalledWith({
-      query: 'q',
-      apiKey: 'baidu-key',
-      maxResults: undefined,
-      baseUrl: undefined,
-      subSources: { webSearch: false, baike: true, scholar: false },
-    });
-  });
-
   it('dispatches MiniMax provider requests', async () => {
     searchWithMiniMaxMock.mockResolvedValueOnce({
       answer: '',

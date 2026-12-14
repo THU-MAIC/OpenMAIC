@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   testImageConnectivity: vi.fn(),
   callLLM: vi.fn(),
   fetchModels: vi.fn(),
+  getModel: vi.fn(),
 }));
 
 vi.mock('@/lib/persistence/server-provider', () => ({
@@ -27,6 +28,11 @@ vi.mock('@/lib/server/media/image-registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/media/image-registry')>()),
   testImageConnectivity: mocks.testImageConnectivity,
 }));
+vi.mock('@/lib/ai/providers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ai/providers')>();
+  mocks.getModel.mockImplementation(actual.getModel);
+  return { ...actual, getModel: mocks.getModel };
+});
 vi.mock('@/lib/ai/llm', () => ({ callLLM: mocks.callLLM }));
 vi.mock('@/lib/server/model-fetch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/model-fetch')>()),
@@ -61,6 +67,7 @@ beforeEach(() => {
   workspaces.clear();
   mocks.testImageConnectivity.mockReset();
   mocks.callLLM.mockReset();
+  mocks.getModel.mockClear();
   mocks.fetchModels.mockReset();
   runtime.setDeploymentConfigForTests({
     layer: {
@@ -177,6 +184,9 @@ describe('saved provider requests', () => {
     const response = await POST(request({ provider: 'mine', model: 'gpt-5' }));
     expect(response.status).toBe(200);
     expect(mocks.callLLM).toHaveBeenCalledTimes(1);
+    expect(mocks.getModel).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'openai', modelId: 'gpt-5', apiKey: 'sk-workspace' }),
+    );
   });
 
   it("lists a workspace chat provider's models with its stored endpoint and key", async () => {
@@ -193,9 +203,7 @@ describe('saved provider requests', () => {
     const { POST } = await import('@/app/api/provider/probe-models/route');
     const response = await POST(request({ provider: 'mine' }));
     expect(response.status).toBe(200);
-    expect(mocks.fetchModels).toHaveBeenCalledWith('https://llm.example/v1', 'sk-workspace', {
-      modelsUrlOverride: undefined,
-    });
+    expect(mocks.fetchModels).toHaveBeenCalledWith('https://llm.example/v1', 'sk-workspace');
   });
 
   it("does not list a deployment provider's models (not the workspace's to edit)", async () => {

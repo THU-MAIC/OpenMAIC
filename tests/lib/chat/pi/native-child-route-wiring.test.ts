@@ -147,10 +147,6 @@ function makeRequest(
         ],
       },
       apiKey: '',
-      model: 'test:model',
-      webSearchProviderId: 'tavily',
-      webSearchApiKey: 'toolbar-search-key',
-      webSearchBaseUrl: 'https://api.tavily.com/search',
       ...overrides,
     }),
   }) as unknown as NextRequest;
@@ -1249,134 +1245,10 @@ describe('PR2 Native Child route production wiring', () => {
     const body = await response.json();
 
     expect(response.status).toBe(400);
-    expect(body).toMatchObject({ error: expect.stringContaining('Unsupported Tavily base URL') });
+    expect(body).toMatchObject({
+      error: expect.stringContaining('#migrating-from-the-legacy-configuration'),
+    });
     expect(mocks.streamLLM).not.toHaveBeenCalled();
     expect(mocks.searchWeb).not.toHaveBeenCalled();
   });
-
-  it.each([
-    {
-      label: 'uses the selected client key for an unmanaged provider',
-      serverApiKey: undefined,
-      serverBaseUrl: undefined,
-      expectedApiKey: 'toolbar-search-key',
-      expectedBaseUrl: 'https://api.tavily.com/search',
-    },
-    {
-      label: 'keeps the server-managed key authoritative over a conflicting client key',
-      serverApiKey: 'server-search-key',
-      serverBaseUrl: 'http://internal-search.test/tavily',
-      expectedApiKey: 'server-search-key',
-      expectedBaseUrl: 'http://internal-search.test/tavily',
-    },
-  ])(
-    '$label through the real Native route and same-Child continuation',
-    async (testCase) => {
-      const { setDeploymentConfigForTests } = await import('@/lib/server/model-config/runtime');
-      setDeploymentConfigForTests({
-        layer: testCase.serverApiKey
-          ? {
-              source: 'deployment',
-              config: {
-                providers: {
-                  search: {
-                    preset: 'tavily',
-                    apiKey: testCase.serverApiKey,
-                    baseUrl: testCase.serverBaseUrl,
-                  },
-                },
-                slots: { webSearch: 'search' },
-              },
-            }
-          : null,
-        legacy: false,
-        notices: [],
-      });
-      const directorResponses = [
-        [
-          toolCall('delegate-1', 'call_agent', {
-            agentId: 'teacher-1',
-            instruction: 'Search for the current fact and answer with its exact source.',
-          }),
-          finish('tool-calls'),
-        ],
-        [toolCall('cue-1', 'cue_user', { prompt: 'Any question?' }), finish('tool-calls')],
-      ];
-      const childResponses = [
-        [
-          toolCall('search-1', 'web_search', { query: 'current fact', maxResults: 3 }),
-          finish('tool-calls'),
-        ],
-        [
-          { type: 'text-delta', text: 'Current fact: https://example.test/current' },
-          finish('stop'),
-        ],
-      ];
-      const payloads: Array<{ source: string; options: Record<string, unknown> }> = [];
-      mocks.searchWeb.mockResolvedValue({
-        answer: 'The current fact.',
-        query: 'current fact',
-        responseTime: 0.1,
-        sources: [
-          {
-            title: 'Exact source',
-            url: 'https://example.test/current',
-            content: 'Current evidence.',
-            score: 1,
-          },
-        ],
-      });
-      mocks.streamLLM.mockImplementation((options, source) => {
-        payloads.push({ source, options });
-        const parts =
-          source === 'pi-chat-native-child' ? childResponses.shift() : directorResponses.shift();
-        return resultFrom(parts ?? [{ type: 'text-delta', text: 'unexpected' }, finish('stop')]);
-      });
-
-      const { POST } = await import('@/app/api/chat/pi/route');
-      const response = await POST(makeRequest());
-      const events = await readSseEvents(response);
-
-      expect(response.status).toBe(200);
-      expect(mocks.resolveModel).toHaveBeenCalledTimes(1);
-      expect(mocks.searchWeb).toHaveBeenCalledTimes(1);
-      expect(mocks.searchWeb).toHaveBeenCalledWith(
-        expect.objectContaining({
-          providerId: 'tavily',
-          apiKey: testCase.expectedApiKey,
-          baseUrl: testCase.expectedBaseUrl,
-          query: 'current fact',
-          maxResults: 3,
-          signal: expect.any(AbortSignal),
-        }),
-      );
-      expect(payloads).toHaveLength(4);
-      expect(payloads.every((payload) => payload.options.model === resolvedModel)).toBe(true);
-      expect(payloads.map((payload) => payload.source)).toEqual([
-        'pi-chat-director',
-        'pi-chat-native-child',
-        'pi-chat-native-child',
-        'pi-chat-director',
-      ]);
-
-      const childPayloads = payloads.filter((payload) => payload.source === 'pi-chat-native-child');
-      expect(payloads[0]?.options.tools).not.toHaveProperty('web_search');
-      expect(childPayloads[0]?.options.tools).toHaveProperty('web_search');
-      expect(JSON.stringify(childPayloads[1]?.options.messages)).toContain('search-1');
-      expect(JSON.stringify(childPayloads[1]?.options.messages)).toContain(
-        'https://example.test/current',
-      );
-      expect(JSON.stringify(payloads)).not.toContain('toolbar-search-key');
-      expect(JSON.stringify(events)).not.toContain('toolbar-search-key');
-      expect(JSON.stringify(payloads)).not.toContain('server-search-key');
-      expect(JSON.stringify(events)).not.toContain('server-search-key');
-      expect(events.filter((event) => event.type === 'action').map((event) => event.data)).toEqual([
-        expect.objectContaining({ actionName: 'web_search', params: {} }),
-      ]);
-      expect(events.find((event) => event.type === 'done')).toMatchObject({
-        data: { totalAgents: 1, totalActions: 0, agentHadContent: true },
-      });
-    },
-    15_000,
-  );
 });

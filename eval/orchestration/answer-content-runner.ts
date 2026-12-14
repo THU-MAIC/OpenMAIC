@@ -202,7 +202,6 @@ export function buildRequest(scenario: ContentScenario): StatelessChatRequest {
       whiteboardLedger: [],
     },
     userProfile: scenario.userProfile,
-    apiKey: '',
   };
 }
 

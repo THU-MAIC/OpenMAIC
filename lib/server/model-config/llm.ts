@@ -9,7 +9,6 @@
  */
 import { attachModelFallback } from '@/lib/ai/model-fallbacks';
 import { getProviderPreset } from '@/lib/config/provider-presets';
-import { presetIdFor } from '@/lib/config/preset-ids';
 import { getModel, getProvider, isProviderKeyRequired } from '@/lib/ai/providers';
 import { fetchWithRedirectValidation } from '@/lib/server/fetch-with-redirect-validation';
 import { clientBaseUrlLlmFetch } from '@/lib/server/llm-provider-fetch';
@@ -21,7 +20,7 @@ import type { ProviderId, ThinkingConfig } from '@/lib/types/provider';
 import { isPiGeminiCompatibleRoute, PiGeminiNativeRequiredError } from './pi-gemini-route';
 import { serverAdapterModel, serverLanguageModelAdapter } from './server-adapters';
 import { checkRequirement, type ResolvedModelTarget, type SlotResolution } from './resolve-slot';
-import { lookupStage, requestMayChoose, SlotDisabledError, SlotUnassignedError } from './runtime';
+import { lookupStage, SlotDisabledError, SlotUnassignedError } from './runtime';
 
 export type AssignedSlot = Extract<SlotResolution, { status: 'assigned' }>;
 
@@ -225,43 +224,15 @@ export interface StageModelOptions {
   workspaceId: string | null;
   /** Pi's tool requirement does not apply to other consumers of the classroom slot. */
   requireToolCalling?: boolean;
-  /**
-   * What the request still names the old way (x-model and friends), or
-   * undefined when it names nothing. Consulted only where requestMayChoose
-   * says so.
-   */
-  legacyRequest?: () => Promise<ResolvedModel | undefined>;
 }
 
-/**
- * The model for a stage: the configured slot, except where the model the
- * request names (deprecated) may answer instead (see requestMayChoose).
- * Fails loudly when the slot is turned off or nothing resolves.
- */
+/** Resolve the configured stage slot, or fail when it is off or unassigned. */
 export async function resolveStageModel({
   stage,
   workspaceId,
-  legacyRequest,
   requireToolCalling = false,
 }: StageModelOptions): Promise<ResolvedModel> {
   const resolution = await lookupStage(stage, workspaceId);
-  if (requestMayChoose(resolution)) {
-    const requested = await legacyRequest?.();
-    if (requested) {
-      if (
-        requireToolCalling &&
-        checkRequirement('toolCalling', 'chat', {
-          registryId: requested.providerId,
-          modelId: requested.modelId,
-          catalogue: getProviderPreset(presetIdFor('chat', requested.providerId))
-            ?.trustsModelCatalogue,
-        }).status === 'unmet'
-      ) {
-        throw new SlotRequirementError(resolution.slot, 'toolCalling');
-      }
-      return requested;
-    }
-  }
   if (resolution.status === 'assigned') return slotLanguageModel(resolution, requireToolCalling);
   if (resolution.status === 'disabled') throw new SlotDisabledError(resolution.slot);
   throw new SlotUnassignedError(resolution.slot);

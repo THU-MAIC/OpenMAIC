@@ -63,7 +63,7 @@ export const toPoints = (d: string): SvgPoints => {
     if (!validation.ok) {
       return [];
     }
-    pathData = new SVGPathData(validation.commands);
+    pathData = new SVGPathData(validation.commands).toAbs().normalizeHVZ(false).normalizeST();
   } catch {
     return [];
   }

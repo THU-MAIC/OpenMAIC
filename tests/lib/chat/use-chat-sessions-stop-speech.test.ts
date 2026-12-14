@@ -10,6 +10,11 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, locale: 'en-US' }),
 }));
 
+vi.mock('@/lib/model-settings/capabilities', () => ({
+  loadModelCapabilities: async () => ({}),
+  classroomChatUsable: () => true,
+}));
+
 type Hook = ReturnType<typeof useChatSessions>;
 
 let root: Root | null = null;
@@ -37,6 +42,25 @@ afterEach(async () => {
   container = null;
 });
 
+it('keeps speech attribution on the learner message sent to the classroom', async () => {
+  const request = vi
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValue(new DOMException('Stopped', 'AbortError'));
+  try {
+    const hook = await mount(vi.fn());
+    const speech = { inputSource: 'speech' as const, transcriptionCallIds: ['first', 'second'] };
+    await act(async () => hook.current!.sendMessage('Spoken question', speech));
+    const chat = request.mock.calls.find(([url]) => url === '/api/chat/pi');
+    expect(JSON.parse(String(chat?.[1]?.body)).messages.at(-1)).toMatchObject({
+      role: 'user',
+      metadata: speech,
+    });
+    expect(hook.current!.sessions.at(-1)?.messages.at(-1)?.metadata).toMatchObject(speech);
+  } finally {
+    request.mockRestore();
+  }
+});
+
 describe('ending a live session stops its speech before waiting', () => {
   it.each(['manual_stop', 'soft_close_confirmed', 'scene_switch'] as CleanupSource[])(
     'calls onLiveSessionStopping synchronously for %s',
@@ -55,6 +79,7 @@ describe('ending a live session stops its speech before waiting', () => {
       // Called before endSession's first await, i.e. before any in-flight
       // whiteboard action is waited for.
       expect(stopping).toHaveBeenCalledOnce();
+      expect(stopping).toHaveBeenCalledWith(source);
       await act(async () => ended);
     },
   );

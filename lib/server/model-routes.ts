@@ -204,9 +204,7 @@ function parseRouteValue(key: string, value: unknown): StageRoute | undefined {
 }
 
 /**
- * A user-level route entry (the `x-model-routes` header): a stage route plus
- * the client's own connection params for the routed provider. Server-managed providers ignore the client credentials
- * (resolveApiKey/resolveBaseUrl stay authoritative).
+ * The shape of a route entry from the retired `x-model-routes` header.
  */
 export interface UserStageRoute extends StageRoute {
   apiKey?: string;
@@ -221,7 +219,7 @@ const MAX_USER_ROUTES_HEADER_BYTES = 16 * 1024;
  * stage → `"provider:model"` or `{model, apiKey?, baseUrl?, providerType?}`.
  * Only known stages are kept; malformed entries are dropped with a warning.
  * Consulted only for a slot the configuration leaves unassigned, before the
- * client x-model (see resolveRequestedModel).
+ * client x-model in the retired request format.
  */
 export function parseUserStageRoutes(
   raw: string | null | undefined,

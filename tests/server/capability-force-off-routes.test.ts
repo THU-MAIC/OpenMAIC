@@ -365,7 +365,7 @@ describe('capability force-off route guards (#665)', () => {
   });
 
   describe('asr (transcription)', () => {
-    it('POST /api/transcription returns 403 PROVIDER_DISABLED for a force-disabled provider', async () => {
+    it('POST /api/transcription refuses a retired provider field before slot resolution', async () => {
       vi.stubEnv('ASR_OPENAI_API_KEY', 'sk-asr');
       vi.stubEnv('ASR_OPENAI_ENABLED', 'false');
       const { POST } = await import('@/app/api/transcription/route');
@@ -373,8 +373,8 @@ describe('capability force-off route guards (#665)', () => {
       const res = await POST(transcriptionRequest('openai-whisper'));
       const json = await res.json();
 
-      expect(res.status).toBe(403);
-      expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
+      expect(res.status).toBe(400);
+      expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
       expect(mocks.transcribeAudio).not.toHaveBeenCalled();
     });
 
