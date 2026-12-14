@@ -186,9 +186,13 @@ export class UnsupportedVideoOptionsError extends Error {
   }
 }
 
-function acceptsDuration(durations: VideoOptionChoices['durations'], value: unknown): boolean {
+function acceptsDuration(
+  durations: VideoOptionChoices['durations'],
+  value: unknown,
+  allowAuto: boolean,
+): boolean {
   if (typeof value !== 'number' || !Number.isInteger(value)) return false;
-  if (!durations) return value > 0;
+  if (!durations) return value > 0 || (allowAuto && value === -1);
   if ('values' in durations) return durations.values.includes(value);
   return (value >= durations.min && value <= durations.max) || !!durations.extra?.includes(value);
 }
@@ -263,8 +267,11 @@ export function resolveVideoOptions(
   checkString('aspectRatio', aspectRatios);
 
   const duration = raw.duration;
-  if (!isUnset(duration) && !acceptsDuration(durations, duration)) {
-    issues.push({ field: 'duration', value: duration, supported: supportedDurations(durations) });
+  // A failed lookup cannot rule out the model's automatic duration.
+  const allowAuto = 'source' in capabilities && capabilities.source === 'unavailable';
+  if (!isUnset(duration) && !acceptsDuration(durations, duration, allowAuto)) {
+    const supported = supportedDurations(durations) + (allowAuto ? ', or -1' : '');
+    issues.push({ field: 'duration', value: duration, supported });
   }
 
   if (issues.length > 0) {

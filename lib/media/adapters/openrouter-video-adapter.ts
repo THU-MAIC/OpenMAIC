@@ -30,6 +30,7 @@ import type {
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
 import { readMp4VideoMetadata } from '../mp4-metadata';
+import { estimateVideoDimensions } from '../video-dimensions';
 import { MAX_PROVIDER_MEDIA_BYTES, readResponseBodyWithLimit } from '../bounded-download';
 import { connectivityHttpFailure, connectivityTransportFailure } from '../probe-auth';
 import { runPolledTask, type PollResult, type PolledTaskControl } from '../polled-task';
@@ -39,22 +40,11 @@ import { openRouterBaseUrl, openRouterHeaders } from './openrouter-image-adapter
 const POLL_INTERVAL_MS = 10_000; // 10 seconds
 const MAX_POLL_ATTEMPTS = 60; // 10 minutes max
 
-/** Dimension defaults per aspect ratio, mirroring the other video adapters. */
+/** Keep the old short sides when the clip has no readable dimensions. */
 function getDimensions(aspectRatio?: string): { width: number; height: number } {
-  switch (aspectRatio) {
-    case '9:16':
-      return { width: 720, height: 1280 };
-    case '1:1':
-      return { width: 1080, height: 1080 };
-    case '4:3':
-      return { width: 1024, height: 768 };
-    case '3:4':
-      return { width: 768, height: 1024 };
-    case '21:9':
-      return { width: 1680, height: 720 };
-    default:
-      return { width: 1280, height: 720 }; // 16:9
-  }
+  if (aspectRatio === '1:1') return { width: 1080, height: 1080 };
+  const shortSide = aspectRatio === '4:3' || aspectRatio === '3:4' ? 768 : 720;
+  return estimateVideoDimensions(shortSide, aspectRatio);
 }
 
 interface OpenRouterVideoJob {

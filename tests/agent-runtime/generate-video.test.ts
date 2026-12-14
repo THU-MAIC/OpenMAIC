@@ -40,6 +40,7 @@ import {
   buildGenerateVideoTool,
   defaultPersistGeneratedVideo,
   GenerateVideoParams,
+  type GenerateVideoToolDeps,
   patchStageVideoPlaceholder,
 } from '@/lib/server/agent-runtime/generate-video';
 import { createFakeAssetStore } from './_fake-asset-store';
@@ -1266,6 +1267,7 @@ describe('generate_video parameters from the configured model', () => {
   function toolFor(
     providerId: 'seedance' | 'kling' | 'minimax-video' | 'grok-video' | 'openrouter-video',
     model: string,
+    videoOptions?: GenerateVideoToolDeps['videoOptions'],
   ) {
     const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
     const tool = buildGenerateVideoTool({
@@ -1273,6 +1275,7 @@ describe('generate_video parameters from the configured model', () => {
       ownerId: 'user:test-owner',
       getConfiguredVideoProviders: () => ({ [providerId]: { models: [model] } }),
       resolveVideoProviderConfig: () => ({ providerId, apiKey: 'test-key', model }),
+      videoOptions,
       generateConfiguredVideo,
       persistGeneratedVideo: vi.fn(),
       emitMediaReady: vi.fn(),
@@ -1481,16 +1484,18 @@ describe('generate_video parameters from the configured model', () => {
     expect(() => validated(tool, { durationSec: 5 })).toThrow();
   });
 
-  it('does not impose the legacy enum on fields the live catalog leaves open', () => {
-    const tool = buildGenerateVideoTool({
-      getConfiguredVideoProviders: () => ({ 'openrouter-video': {} }),
-      resolveVideoProviderConfig: () => ({
-        providerId: 'openrouter-video',
-        model: 'partial',
-        apiKey: 'key',
-      }),
-      videoOptions: { source: 'model', defaults: {} },
+  it('allows automatic duration during a catalog outage', () => {
+    const { tool } = toolFor('openrouter-video', 'bytedance/seedance-2.5', {
+      source: 'unavailable',
+      defaults: {},
     });
+    expect(validated(tool, { durationSec: -1 }).durationSec).toBe(-1);
+    expect(() => validated(tool, { durationSec: -2 })).toThrow();
+    expect(() => validated(tool, { durationSec: 0 })).toThrow();
+  });
+
+  it('does not impose the legacy enum on fields the live catalog leaves open', () => {
+    const { tool } = toolFor('openrouter-video', 'partial', { source: 'model', defaults: {} });
     const args = { resolution: '360p', aspectRatio: '2:1' };
     expect(validated(tool, args)).toMatchObject(args);
     expect(() => validated(tool, { durationSec: 1.5 })).toThrow();

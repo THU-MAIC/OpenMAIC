@@ -186,7 +186,8 @@ describe('outline step', () => {
       await generateOutlines({ ...body, model, ...input }, ctx);
       const system = (mocks.streamLLM.mock.calls[0]![0] as { system: string }).system;
       expect(system).not.toContain('{{videoAspectRatios}}');
-      return { line: system.match(/`aspectRatio` \(one of ([^;]*);/)?.[1], ctx };
+      const video = system.split('### AI-Generated Video Requests')[1]?.split('\n#')[0];
+      return { line: video?.match(/Allowed `aspectRatio` values: \[(.*)\]/)?.[1], ctx, video };
     }
 
     beforeEach(() => {
@@ -208,6 +209,27 @@ describe('outline step', () => {
       );
       expect((await offeredRatios()).line).toBe('"16:9", "9:16"');
     });
+
+    it.each([
+      ['2:1', '', false],
+      ['9:16', '"9:16"', true],
+    ] as const)(
+      'does not suggest landscape for a gateway offering only %s',
+      async (ratio, expected, interactiveMode) => {
+        mocks.resolveMediaSlot.mockResolvedValue({
+          ...slot('openrouter-video', 'custom'),
+          baseUrl: 'https://gateway.example/v1',
+        });
+        mocks.providerFetch.mockResolvedValueOnce(
+          Response.json({ data: [{ id: 'custom', supported_aspect_ratios: [ratio] }] }),
+        );
+        const { line, video } = await offeredRatios({
+          requirements: { ...body.requirements, interactiveMode },
+        });
+        expect(line).toBe(expected);
+        expect(video).not.toContain('16:9');
+      },
+    );
 
     it('offers all four for a model that accepts them, a slot without a model included', async () => {
       mocks.resolveMediaSlot.mockResolvedValue(slot('seedance', 'doubao-seedance-2-0-fast-260128'));

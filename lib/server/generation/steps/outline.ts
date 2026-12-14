@@ -394,11 +394,10 @@ async function outlineVideoAspectRatios(
       (await videoOptionsForSlot(connection, model)) ??
       videoOptionChoices(connection.providerId as VideoProviderId, model ?? '');
     const accepted = choices.aspectRatios;
-    const ratios = OUTLINE_ASPECT_RATIOS.filter(
+    // An empty intersection asks the outline to omit the ratio altogether.
+    return OUTLINE_ASPECT_RATIOS.filter(
       (ratio) => !accepted || (accepted as readonly string[]).includes(ratio),
     );
-    if (ratios.length > 0) return ratios;
-    log.warn('The video model accepts none of the outline aspect ratios; offering all of them');
   } catch (error) {
     log.warn('Could not read the video model for the outline aspect ratios:', error);
   }

@@ -137,9 +137,21 @@ describe('OpenRouter video submissions', () => {
 
   it('leaves defaults to the provider during an outage and retries discovery on the next call', async () => {
     send.mockResolvedValueOnce(new Response(null, { status: 503 }));
-    await generate(veo.id, { aspectRatio: '16:9' });
-    expect(submitted).toEqual([{ model: veo.id, prompt: 'A river', aspect_ratio: '16:9' }]);
-    expect((await generate(veo.id, { resolution: '480p' })).status).toBe(400);
+    const model = 'bytedance/seedance-2.5';
+    await generate(model, { duration: -1 });
+    expect(submitted).toEqual([{ model, prompt: 'A river', duration: -1 }]);
+    expect((await generate(veo.id, { duration: -1 })).status).toBe(400);
+  });
+
+  it('lets a portrait-only model choose an omitted course ratio and estimates an unreadable clip', async () => {
+    const model = 'portrait';
+    const catalog = { data: [{ id: model, supported_aspect_ratios: ['9:21'] }] };
+    send.mockResolvedValueOnce(Response.json(catalog));
+    await generate(model, { fromOutline: true });
+    expect(submitted).toEqual([{ model, prompt: 'A river' }]);
+    send.mockResolvedValueOnce(Response.json(catalog));
+    const response = await generate(model, { aspectRatio: '9:21' });
+    expect((await response.json()).result).toMatchObject({ width: 720, height: 1680 });
   });
 
   it('keeps old defaults on a gateway without a catalog endpoint', async () => {

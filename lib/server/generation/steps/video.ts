@@ -47,6 +47,8 @@ export interface VideoProviderTask {
 
 export interface VideoInput {
   options: VideoGenerationOptions;
+  /** Course generation and media retry use the same outline defaults. */
+  fromOutline?: boolean;
   /** The video slot's connection. */
   connection: MediaConnection;
   /**
@@ -81,7 +83,13 @@ async function resolveStepOptions(
   if (input.resume) return input.options;
   try {
     const live = await liveVideoOptions(config);
-    return validateVideoOptions(config.providerId, config.model, input.options, live).options;
+    // Static providers keep the course's landscape default. A catalog-backed
+    // model chooses its own ratio when the outline did not request one.
+    const options =
+      input.fromOutline && !live && input.options.aspectRatio == null
+        ? { ...input.options, aspectRatio: '16:9' as const }
+        : input.options;
+    return validateVideoOptions(config.providerId, config.model, options, live).options;
   } catch (error) {
     if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
     ctx.log.warn(error.message);

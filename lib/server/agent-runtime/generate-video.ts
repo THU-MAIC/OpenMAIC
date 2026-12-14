@@ -137,8 +137,17 @@ function omittedValue(value: string | number | undefined): string {
 function durationParam(choices: VideoOptionChoices) {
   const { durations, defaults } = choices;
   if (!durations) {
+    const seconds = Type.Number({
+      minimum: 1,
+      multipleOf: 1,
+      description: 'Requested duration in seconds.',
+    });
     return Type.Optional(
-      Type.Number({ minimum: 1, multipleOf: 1, description: 'Requested duration in seconds.' }),
+      choices.source === 'unavailable'
+        ? Type.Union([seconds, Type.Literal(-1)], {
+            description: 'Requested duration in seconds, or -1 for automatic length if supported.',
+          })
+        : seconds,
     );
   }
   const description = `Requested duration in seconds. ${acceptedValues('duration', choices)}${omittedValue(defaults.duration)}`;
