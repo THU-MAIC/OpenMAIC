@@ -53,6 +53,10 @@ const fake = vi.hoisted(() => {
       return this;
     }
 
+    disconnect(): void {
+      for (const listener of this.listeners.get('end') ?? []) listener();
+    }
+
     /** Test hook: deliver a PostgreSQL notification to the registered listeners. */
     emitNotification(channel: string, payload: string): void {
       const notification = { channel, payload, processId: 1 } as PgNotification;
@@ -67,6 +71,9 @@ vi.mock('pg', () => ({ Client: fake.FakeClient }));
 import {
   AGENT_EVENT_NOTIFY_CHANNEL,
   AGENT_EVENT_PROBE_CHANNEL,
+  VISIBILITY_SIGNAL,
+  subscribeVisibilitySignal,
+  waitForEventListener,
   hasAgentEventWakeupSubscriber,
   notifyDurableAgentEvent,
   startAgentEventNotifyBus,
@@ -101,6 +108,39 @@ describe('agent event notify bus', () => {
   afterEach(async () => {
     delete process.env.DATABASE_URL;
     await stopAgentEventNotifyBus();
+  });
+
+  it('keeps visibility replies separate from reconnect wakes and stale listeners', async () => {
+    vi.useFakeTimers();
+    const wake = vi.fn(),
+      reply = vi.fn();
+    const off = subscribeAgentEventWakeup({ kind: 'session', sessionId: 's' }, wake);
+    const unsubscribe = subscribeVisibilitySignal('token', reply);
+    try {
+      const old = fake.FakeClient.instances[0];
+      // The probe has no reply. Business LISTEN must still become ready.
+      await waitForEventListener(80);
+      expect(old.queryCalls.some((c) => c.text === 'LISTEN ' + AGENT_EVENT_NOTIFY_CHANNEL)).toBe(
+        true,
+      );
+      old.disconnect();
+      await vi.advanceTimersByTimeAsync(101);
+      expect(wake).toHaveBeenCalledOnce();
+      const current = fake.FakeClient.instances.at(-1)!;
+      const payload = JSON.stringify({ kind: VISIBILITY_SIGNAL, token: 'token' });
+      old.emitNotification(AGENT_EVENT_NOTIFY_CHANNEL, payload);
+      expect(reply).not.toHaveBeenCalled();
+      current.emitNotification(AGENT_EVENT_NOTIFY_CHANNEL, payload);
+      expect(reply).toHaveBeenCalledOnce();
+      expect(wake).toHaveBeenCalledOnce();
+      unsubscribe();
+      current.emitNotification(AGENT_EVENT_NOTIFY_CHANNEL, payload);
+      expect(reply).toHaveBeenCalledOnce();
+    } finally {
+      off();
+      unsubscribe();
+      vi.useRealTimers();
+    }
   });
 
   it('wakes exactly the subscribers of the route a notification names', async () => {

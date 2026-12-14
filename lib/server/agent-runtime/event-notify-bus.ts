@@ -67,6 +67,10 @@ interface BusState {
   hasConnected: boolean;
   stopped: boolean;
   generation: number;
+  listening: boolean;
+  onListen: Set<Subscriber>;
+  // Volatile signals must never fire on a reconnect catch-up.
+  visibility: Map<string, Subscriber>;
   subscribers: Map<string, Set<Subscriber>>;
   /** In-flight self-check probe, armed right after every successful (re)LISTEN. */
   pendingProbe: PendingProbe | null;
@@ -95,6 +99,9 @@ function createState(): BusState {
     hasConnected: false,
     stopped: true,
     generation: 0,
+    listening: false,
+    onListen: new Set(),
+    visibility: new Map(),
     subscribers: new Map(),
     pendingProbe: null,
   };
@@ -117,10 +124,35 @@ function routeKey(route: AgentEventWakeupRoute): string {
   }
 }
 
-function parseRoute(notification: Notification): AgentEventWakeupRoute | null {
+export const VISIBILITY_SIGNAL = 'wb-visibility-v1';
+
+export function subscribeVisibilitySignal(token: string, receive: Subscriber): () => void {
+  state.visibility.set(token, receive);
+  return () => state.visibility.delete(token);
+}
+
+/** Bound the first dispatch wait to the business LISTEN, independent of the probe. */
+export function waitForEventListener(ms: number): Promise<void> {
+  if (state.listening || state.stopped || ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      state.onListen.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    state.onListen.add(done);
+  });
+}
+
+type NotificationRoute = AgentEventWakeupRoute | { kind: typeof VISIBILITY_SIGNAL; token: string };
+
+function parseRoute(notification: Notification): NotificationRoute | null {
   if (notification.channel !== AGENT_EVENT_NOTIFY_CHANNEL || !notification.payload) return null;
   try {
-    const value = JSON.parse(notification.payload) as Partial<AgentEventWakeupRoute>;
+    const value = JSON.parse(notification.payload) as Partial<NotificationRoute>;
+    if (value.kind === VISIBILITY_SIGNAL && typeof value.token === 'string')
+      return { kind: value.kind, token: value.token };
     if (value.kind === 'owner' && typeof value.ownerId === 'string' && value.ownerId) {
       return { kind: 'owner', ownerId: value.ownerId };
     }
@@ -243,6 +275,7 @@ function scheduleReconnect() {
 function disconnected(client: Client, generation: number, error?: unknown) {
   if (generation !== state.generation || state.client !== client) return;
   state.client = null;
+  state.listening = false;
   state.connecting = null;
   cancelPendingProbe(client, generation);
   if (error) log.error('dedicated LISTEN connection lost; retrying', error);
@@ -266,6 +299,7 @@ async function connect(generation: number): Promise<void> {
   });
   state.client = client;
   client.on('notification', (notification) => {
+    if (state.client !== client || generation !== state.generation) return;
     if (notification.channel === AGENT_EVENT_PROBE_CHANNEL) {
       // Self-check probe: our own diagnostic notification, never a wakeup
       // route. Resolve the pending probe and stop here — it must never reach
@@ -278,6 +312,11 @@ async function connect(generation: number): Promise<void> {
     }
     const route = parseRoute(notification);
     if (!route) return;
+    if (route.kind === VISIBILITY_SIGNAL) {
+      const receive = state.visibility.get(route.token);
+      if (receive) fanout([receive]);
+      return;
+    }
     const subscribers = state.subscribers.get(routeKey(route));
     if (subscribers) fanout(subscribers);
   });
@@ -295,6 +334,9 @@ async function connect(generation: number): Promise<void> {
       await client.end().catch(() => undefined);
       return;
     }
+    if (state.client !== client) return;
+    state.listening = true;
+    fanout(state.onListen);
     // The self-check channel is auxiliary diagnostics. If a proxy or
     // parameter group refuses it, the business LISTEN above still works —
     // never let the probe take the connection down with it. Without the
@@ -349,12 +391,14 @@ export function startAgentEventNotifyBus(): AgentEventNotifyBusHandle {
 
 export async function stopAgentEventNotifyBus(): Promise<void> {
   state.stopped = true;
+  fanout(state.onListen);
   state.generation += 1;
   if (state.retryTimer) clearTimeout(state.retryTimer);
   state.retryTimer = null;
   state.connecting = null;
   const client = state.client;
   state.client = null;
+  state.listening = false;
   state.hasConnected = false;
   state.reconnectDelayMs = 100;
   // generation already advanced above, so cancel the probe directly.
@@ -417,9 +461,7 @@ const PG_NOTIFY_PAYLOAD_MAX_BYTES = 8000;
  * PostgreSQL delivers this only at commit and folds identical channel+payload
  * NOTIFY calls within one transaction, naturally coalescing event bursts.
  *
- * Volatile signals (no event row, no owner counter slot) reuse this same
- * channel with the same payload route — same lossy semantics. There is
- * intentionally no separate API for them until a real consumer exists.
+ * Whiteboard visibility signals share the channel but have no durable replay.
  */
 export async function notifyDurableAgentEvent(
   db: NotifyDb,

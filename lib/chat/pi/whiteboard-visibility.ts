@@ -1,3 +1,9 @@
+import { createHmac } from 'node:crypto';
+import {
+  subscribeVisibilitySignal,
+  VISIBILITY_SIGNAL,
+  waitForEventListener,
+} from '@/lib/server/agent-runtime/event-notify-bus';
 import { nanoid } from 'nanoid';
 
 export type WhiteboardVisibility = 'open' | 'closed' | 'unknown';
@@ -11,6 +17,8 @@ type PendingVisibilityQuery = {
   timer: ReturnType<typeof setTimeout>;
   signal?: AbortSignal;
   onAbort?: () => void;
+  deadline: number;
+  unsubscribe: (() => void)[];
   settled: boolean;
 };
 
@@ -38,6 +46,7 @@ function settle(
   if (entry.settled) return;
   entry.settled = true;
   clearTimeout(entry.timer);
+  for (const off of entry.unsubscribe) off();
   if (entry.signal && entry.onAbort) {
     entry.signal.removeEventListener('abort', entry.onAbort);
   }
@@ -73,6 +82,8 @@ export async function queryWhiteboardVisibility(opts: {
       reject,
       timer: undefined as unknown as ReturnType<typeof setTimeout>,
       signal: opts.signal,
+      deadline: performance.now() + opts.timeoutMs,
+      unsubscribe: [],
       settled: false,
     };
 
@@ -84,7 +95,19 @@ export async function queryWhiteboardVisibility(opts: {
     pendingQueries.set(queryId, entry);
 
     void Promise.resolve()
-      .then(() => opts.dispatch(queryId))
+      .then(async () => {
+        if (entry.settled) return;
+        if (process.env.DATABASE_URL) {
+          for (const visibility of ['open', 'closed'] as const) {
+            const token = visibilityToken(entry, visibility);
+            entry.unsubscribe.push(
+              subscribeVisibilitySignal(token, () => accept(entry, visibility)),
+            );
+          }
+          await waitForEventListener(Math.min(80, opts.timeoutMs / 4));
+        }
+        if (current(entry)) await opts.dispatch(queryId);
+      })
       .catch(() => {
         if (opts.signal?.aborted) settle(entry, { error: abortReason(opts.signal) });
         else settle(entry, { visibility: 'unknown' });
@@ -94,21 +117,41 @@ export async function queryWhiteboardVisibility(opts: {
   return result;
 }
 
-export function settleWhiteboardVisibility(opts: {
-  queryId: string;
-  stageId: string;
-  learnerKey: string;
-  visibility: Exclude<WhiteboardVisibility, 'unknown'>;
-}): boolean {
-  const entry = pendingQueries.get(opts.queryId);
-  if (
-    !entry ||
-    entry.stageId !== opts.stageId ||
-    entry.learnerKey !== opts.learnerKey ||
-    entry.settled
-  ) {
+type Visibility = Exclude<WhiteboardVisibility, 'unknown'>;
+type QueryKey = Pick<PendingVisibilityQuery, 'queryId' | 'stageId' | 'learnerKey'>;
+export type VisibilityReply = QueryKey & { visibility: Visibility };
+
+// Only the opaque match value crosses the database channel. Owner comes from
+// the authenticated request and the random query ID stays off the channel.
+export function visibilityToken(key: QueryKey, value: Visibility): string {
+  return createHmac('sha256', key.queryId)
+    .update(JSON.stringify([VISIBILITY_SIGNAL, key.learnerKey, key.stageId, value]))
+    .digest('hex');
+}
+
+function current(entry: PendingVisibilityQuery): boolean {
+  if (entry.settled || pendingQueries.get(entry.queryId) !== entry) return false;
+  // The timer may still be queued behind the callback.
+  if (performance.now() >= entry.deadline) {
+    settle(entry, { visibility: 'unknown' });
     return false;
   }
-  settle(entry, { visibility: opts.visibility });
   return true;
+}
+
+function accept(entry: PendingVisibilityQuery, visibility: Visibility): boolean {
+  if (!current(entry)) return false;
+  settle(entry, { visibility });
+  return true;
+}
+
+export function receiveLocalVisibility(opts: VisibilityReply): 'missing' | 'rejected' | 'accepted' {
+  const entry = pendingQueries.get(opts.queryId);
+  if (!entry) return 'missing';
+  if (entry.stageId !== opts.stageId || entry.learnerKey !== opts.learnerKey) return 'rejected';
+  return accept(entry, opts.visibility) ? 'accepted' : 'rejected';
+}
+
+export function settleWhiteboardVisibility(opts: VisibilityReply): boolean {
+  return receiveLocalVisibility(opts) === 'accepted';
 }

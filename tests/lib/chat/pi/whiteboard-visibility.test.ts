@@ -75,6 +75,31 @@ describe('Native whiteboard visibility correlation', () => {
     ).resolves.toBe('unknown');
   });
 
+  it('refuses a late reply even before the timer callback has run', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      let accepted;
+      const result = await queryWhiteboardVisibility({
+        stageId: 'stage-1',
+        learnerKey: 'learner-1',
+        timeoutMs: 1500,
+        dispatch: async (queryId) => {
+          clock.mockReturnValue(1501);
+          accepted = settleWhiteboardVisibility({
+            queryId,
+            stageId: 'stage-1',
+            learnerKey: 'learner-1',
+            visibility: 'open',
+          });
+        },
+      });
+      expect(accepted).toBe(false);
+      expect(result).toBe('unknown');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('cleans up and preserves caller cancellation', async () => {
     const controller = new AbortController();
     const pending = queryWhiteboardVisibility({

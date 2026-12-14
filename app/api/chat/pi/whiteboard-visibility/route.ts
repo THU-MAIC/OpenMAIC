@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 
-import { settleWhiteboardVisibility } from '@/lib/chat/pi/whiteboard-visibility';
+import { relayVisibility } from '@/lib/chat/pi/whiteboard-visibility-relay';
+import { receiveLocalVisibility } from '@/lib/chat/pi/whiteboard-visibility';
 import { apiError } from '@/lib/server/api-response';
 import { resolveRequestOwner } from '@/lib/server/identity/resolve';
 import {
@@ -55,13 +56,12 @@ async function settle(req: NextRequest, learnerKey: string): Promise<Response> {
     return apiError('INVALID_REQUEST', 400, 'Invalid whiteboard visibility response');
   }
 
-  if (
-    !settleWhiteboardVisibility({
-      ...body,
-      learnerKey,
-    })
-  ) {
-    return apiError('INVALID_REQUEST', 404, 'Whiteboard visibility query is not pending here');
+  const reply = { ...body, learnerKey };
+  const local = receiveLocalVisibility(reply);
+  if (local === 'accepted') return new Response(null, { status: 204 });
+  if (local === 'missing' && (await relayVisibility(reply, req.signal))) {
+    // Accepted for relay. Only the original process can confirm delivery.
+    return new Response(null, { status: 202 });
   }
-  return new Response(null, { status: 204 });
+  return apiError('INVALID_REQUEST', 404, 'Whiteboard visibility query is not pending here');
 }

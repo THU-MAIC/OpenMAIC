@@ -27,6 +27,7 @@ describe('whiteboard visibility callback route', () => {
   });
 
   it('does not let malformed, foreign, or mismatched callbacks settle the owner', async () => {
+    const { POST } = await import('@/app/api/chat/pi/whiteboard-visibility/route');
     let queryId = '';
     const pending = queryWhiteboardVisibility({
       stageId: 'stage-1',
@@ -37,7 +38,6 @@ describe('whiteboard visibility callback route', () => {
       },
     });
     await vi.waitFor(() => expect(queryId).not.toBe(''));
-    const { POST } = await import('@/app/api/chat/pi/whiteboard-visibility/route');
 
     // Another owner naming this owner's learner key the way the old header did.
     expect(

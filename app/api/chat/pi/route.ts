@@ -4,6 +4,7 @@
  * POST /api/chat/pi - runs the in-class multi-agent chain as a single
  * server-side Pi agent loop.
  */
+import { startAgentEventNotifyBus } from '@/lib/server/agent-runtime/event-notify-bus';
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { attachInteractiveState } from '@/lib/chat/pi/interactive-state-evidence';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
@@ -248,6 +249,8 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
           store: guardedServerRuntimeStore(provider.runtimeStore, provider.pool),
           resolveLearnerKey: () => learnerKey,
         });
+        // Warm LISTEN while the model is working, even without the agent runner.
+        startAgentEventNotifyBus();
       } catch {
         log.warn('Native whiteboard capability unavailable: persistence initialization failed');
       }
