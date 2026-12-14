@@ -1481,6 +1481,21 @@ describe('generate_video parameters from the configured model', () => {
     expect(() => validated(tool, { durationSec: 5 })).toThrow();
   });
 
+  it('does not impose the legacy enum on fields the live catalog leaves open', () => {
+    const tool = buildGenerateVideoTool({
+      getConfiguredVideoProviders: () => ({ 'openrouter-video': {} }),
+      resolveVideoProviderConfig: () => ({
+        providerId: 'openrouter-video',
+        model: 'partial',
+        apiKey: 'key',
+      }),
+      videoOptions: { source: 'model', defaults: {} },
+    });
+    const args = { resolution: '360p', aspectRatio: '2:1' };
+    expect(validated(tool, args)).toMatchObject(args);
+    expect(() => validated(tool, { durationSec: 1.5 })).toThrow();
+  });
+
   it("builds the schema from a resolved video slot's model, as a run wires it", () => {
     const tool = buildGenerateVideoTool({
       videoConnection: {

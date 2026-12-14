@@ -23,6 +23,8 @@ async function fetchModels(config: VideoGenerationConfig, base: string): Promise
   });
   if (!response.ok) {
     await response.body?.cancel();
+    // A compatible gateway may implement generation without a catalog.
+    if (response.status === 404 && base !== OPENROUTER_DEFAULT_BASE_URL) return [];
     throw new Error(`OpenRouter video catalog returned ${response.status}`);
   }
   const { data } = await response.json();
@@ -51,12 +53,15 @@ export async function openRouterVideoOptions(
   if (!row) return undefined;
 
   // Only option values go into the agent schema and outline prompt.
-  const durations = row.supported_durations?.filter(Number.isInteger);
+  const durations = row.supported_durations?.filter(
+    (value) => Number.isInteger(value) && (value > 0 || value === -1),
+  );
   const resolutions = row.supported_resolutions
-    ?.filter((value) => /^\d+[pk]$/i.test(value))
+    ?.filter((value) => typeof value === 'string' && /^\d+[pk]$/i.test(value))
     .map((value) => value.toLowerCase() as VideoResolution);
   const aspectRatios = row.supported_aspect_ratios?.filter(
-    (value): value is VideoAspectRatio => /^\d+:\d+$/.test(value) || value === 'adaptive',
+    (value): value is VideoAspectRatio =>
+      typeof value === 'string' && (/^\d+:\d+$/.test(value) || value === 'adaptive'),
   );
   return {
     source: 'model',

@@ -11,7 +11,8 @@
  *             → { id, status, unsigned_urls?, error? }
  *               status ∈ pending | in_progress | completed | failed | cancelled | expired
  * - Content:  GET  /videos/{jobId}/content?index=0 → video/mp4 bytes
- * - Catalog:  GET  /videos/models → { data: [{ id, name? }] }
+ * - Catalog:  GET  /videos/models lists each model's supported options. See
+ *             openrouter-video-catalog.ts for discovery before submission.
  *
  * Authentication: Authorization: Bearer <key>
  *
@@ -28,6 +29,7 @@ import type {
   VideoGenerationResult,
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
+import { readMp4VideoMetadata } from '../mp4-metadata';
 import { MAX_PROVIDER_MEDIA_BYTES, readResponseBodyWithLimit } from '../bounded-download';
 import { connectivityHttpFailure, connectivityTransportFailure } from '../probe-auth';
 import { runPolledTask, type PollResult, type PolledTaskControl } from '../polled-task';
@@ -64,21 +66,21 @@ interface OpenRouterVideoJob {
   error?: string;
 }
 
-/** Download the finished clip and inline it as a data URL. */
-async function fetchVideoDataUrl(
+/** The job response has no duration or dimensions. Read them from the finished clip. */
+async function downloadVideo(
   fetchImpl: MediaProviderFetch,
   baseUrl: string,
   apiKey: string,
   jobId: string,
-  signal?: AbortSignal,
-): Promise<string> {
+  options: VideoGenerationOptions,
+): Promise<VideoGenerationResult> {
   const response = await fetchImpl(
     `${baseUrl}/videos/${encodeURIComponent(jobId)}/content?index=0`,
     {
       method: 'GET',
       headers: { Authorization: `Bearer ${apiKey}` },
       redirect: 'manual',
-      ...(signal ? { signal } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
     },
   );
   if (!response.ok) {
@@ -90,7 +92,12 @@ async function fetchVideoDataUrl(
     maxBytes: MAX_PROVIDER_MEDIA_BYTES,
     label: 'OpenRouter video download',
   });
-  return `data:${mimeType};base64,${clip.toString('base64')}`;
+  const metadata = readMp4VideoMetadata(clip) ?? {
+    ...getDimensions(options.aspectRatio),
+    // A gateway may return another format. Zero skips usage when the length is unknown.
+    duration: options.duration && options.duration > 0 ? options.duration : 0,
+  };
+  return { url: `data:${mimeType};base64,${clip.toString('base64')}`, ...metadata };
 }
 
 /** Map a polled job onto the shared polled-task result union. */
@@ -104,16 +111,9 @@ async function resolveJob(
   switch (job.status) {
     case 'completed': {
       if (!job.id) throw new Error('OpenRouter returned a completed job without an id');
-      const url = await fetchVideoDataUrl(fetchImpl, baseUrl, apiKey, job.id, options.signal);
-      const { width, height } = getDimensions(options.aspectRatio);
       return {
         status: 'done',
-        result: {
-          url,
-          duration: options.duration && options.duration > 0 ? options.duration : 8,
-          width,
-          height,
-        },
+        result: await downloadVideo(fetchImpl, baseUrl, apiKey, job.id, options),
       };
     }
     case 'failed':

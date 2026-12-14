@@ -118,11 +118,14 @@ export async function liveVideoOptions(
   if (!adapter?.modelOptions || !config.apiKey || !config.model) return undefined;
   try {
     return await adapter.modelOptions(config);
-  } catch {
+  } catch (error) {
+    // A failed lookup says nothing about whether this model is listed.
+    // Keep explicit options and let the provider choose its own defaults.
     createLogger('VideoRegistry').warn(
-      'Could not read the video catalog, using the unlisted model fallback',
+      'Could not read the video catalog, leaving defaults to the provider:',
+      error,
     );
-    return undefined;
+    return { source: 'unavailable', defaults: {} };
   }
 }
 

@@ -136,7 +136,11 @@ function omittedValue(value: string | number | undefined): string {
  */
 function durationParam(choices: VideoOptionChoices) {
   const { durations, defaults } = choices;
-  if (!durations) return GenerateVideoParams.properties.durationSec;
+  if (!durations) {
+    return Type.Optional(
+      Type.Number({ minimum: 1, multipleOf: 1, description: 'Requested duration in seconds.' }),
+    );
+  }
   const description = `Requested duration in seconds. ${acceptedValues('duration', choices)}${omittedValue(defaults.duration)}`;
   if ('values' in durations) {
     return Type.Optional(
@@ -171,7 +175,7 @@ function modelVideoParams(choices: VideoOptionChoices): TSchema {
             },
           ),
         )
-      : generic.aspectRatio,
+      : Type.Optional(Type.String({ minLength: 1, description: 'Requested output aspect ratio.' })),
     durationSec: durationParam(choices),
     resolution: resolutions
       ? Type.Optional(
@@ -182,7 +186,7 @@ function modelVideoParams(choices: VideoOptionChoices): TSchema {
             },
           ),
         )
-      : generic.resolution,
+      : Type.Optional(Type.String({ minLength: 1, description: 'Requested output resolution.' })),
   });
 }
 
@@ -201,10 +205,9 @@ export function generateVideoParamsFor(
       return values ? [`${FIELD_NAMES[field]} ${values}`] : [];
     })
     .join('; ');
-  if (!fields) return { parameters: GenerateVideoParams };
   return {
     parameters: modelVideoParams(choices),
-    summary: `The configured video model accepts ${fields}.`,
+    summary: fields ? `The configured video model accepts ${fields}.` : undefined,
   };
 }
 

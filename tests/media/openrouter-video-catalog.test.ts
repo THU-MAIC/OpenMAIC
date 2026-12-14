@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/generate/video/route';
+import { openRouterVideoOptions } from '@/lib/media/adapters/openrouter-video-catalog';
+import { recordGenerationUsage } from '@/lib/server/usage-storage';
 import { jsonRequest } from '../server/generation-steps/helpers';
 
 const { send, slot } = vi.hoisted(() => ({
@@ -8,6 +10,7 @@ const { send, slot } = vi.hoisted(() => ({
     providerId: 'openrouter-video',
     modelId: '',
     apiKey: 'test-key',
+    baseUrl: 'https://gateway.example/v1',
     managed: false,
     origin: 'configuration',
   },
@@ -27,6 +30,43 @@ const veo = {
   supported_aspect_ratios: ['16:9', '9:16'],
 };
 
+describe('OpenRouter video catalog', () => {
+  const config = { providerId: 'openrouter-video', model: veo.id, apiKey: 'key' } as const;
+
+  it('shares only successful, unauthenticated public lookups', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ data: [veo] }));
+    await expect(openRouterVideoOptions({ ...config, fetchImpl })).rejects.toThrow(/503/);
+    await openRouterVideoOptions({ ...config, fetchImpl });
+    const choices = await openRouterVideoOptions({ ...config, fetchImpl, apiKey: 'another' });
+    expect(choices?.resolutions).toContain('4k');
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchImpl.mock.calls[1][1].headers).has('authorization')).toBe(false);
+  });
+
+  it('keeps gateway catalogs scoped to the caller and filters bad choices', async () => {
+    const fetchImpl = async (_url: string, init?: RequestInit) => {
+      const allowed = new Headers(init?.headers).get('authorization') === 'Bearer key';
+      const row = {
+        ...veo,
+        supported_durations: [-2, -1, 0, 4, 4.5],
+        supported_resolutions: ['720p', 'not a resolution'],
+        supported_aspect_ratios: ['2:1', 'not a ratio'],
+      };
+      return Response.json({ data: allowed ? [row] : [] });
+    };
+    const gateway = { ...config, baseUrl: slot.baseUrl, fetchImpl };
+    expect(await openRouterVideoOptions(gateway)).toMatchObject({
+      durations: { values: [-1, 4] },
+      resolutions: ['720p'],
+      aspectRatios: ['2:1'],
+    });
+    expect(await openRouterVideoOptions({ ...gateway, apiKey: 'another' })).toBeUndefined();
+  });
+});
+
 function generate(model: string, options = {}) {
   slot.modelId = model;
   return POST(
@@ -37,10 +77,17 @@ function generate(model: string, options = {}) {
 describe('OpenRouter video submissions', () => {
   const submitted: unknown[] = [];
   beforeEach(() => {
+    vi.clearAllMocks();
     submitted.length = 0;
     send.mockImplementation(async (url: string, init: RequestInit) => {
       if (url.endsWith('/videos/models')) {
-        return Response.json({ data: [veo, { id: 'other/model', supported_durations: [3, 5] }] });
+        return Response.json({
+          data: [
+            veo,
+            { id: 'other/model', supported_durations: [3, 5] },
+            { id: 'partial', supported_resolutions: null },
+          ],
+        });
       }
       if (url.endsWith('/videos')) {
         submitted.push(JSON.parse(String(init.body)));
@@ -81,24 +128,70 @@ describe('OpenRouter video submissions', () => {
     ]);
   });
 
-  it('preserves the previous fallback for a model absent from the catalog', async () => {
-    await generate('private/model', { duration: -1, aspectRatio: '2:1', resolution: '4k' });
+  it('rejects malformed options even when the catalog lists no choices', async () => {
+    const response = await generate('partial', { resolution: 123, aspectRatio: {}, duration: 2.5 });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/resolution.*aspect ratio.*duration/);
+    expect(submitted).toHaveLength(0);
+  });
+
+  it('leaves defaults to the provider during an outage and retries discovery on the next call', async () => {
+    send.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await generate(veo.id, { aspectRatio: '16:9' });
+    expect(submitted).toEqual([{ model: veo.id, prompt: 'A river', aspect_ratio: '16:9' }]);
+    expect((await generate(veo.id, { resolution: '480p' })).status).toBe(400);
+  });
+
+  it('keeps old defaults on a gateway without a catalog endpoint', async () => {
+    send.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await generate('private/model');
+    expect(submitted[0]).toMatchObject({ duration: 4, resolution: '480p', aspect_ratio: '16:9' });
+  });
+
+  it('records the downloaded video track, even when the request omitted duration and resolution', async () => {
+    // Minimal MP4 headers. Audio makes the movie slightly longer than the four-second video.
+    function box(type: string, ...parts: Buffer[]) {
+      const bytes = Buffer.concat([Buffer.alloc(8), ...parts]);
+      bytes.writeUInt32BE(bytes.length);
+      bytes.write(type, 4);
+      return bytes;
+    }
+    const movie = Buffer.alloc(100);
+    movie.writeUInt32BE(1000, 12);
+    movie.writeUInt32BE(4011, 16);
+    const video = Buffer.alloc(84);
+    video.writeUInt32BE(4000, 20);
+    video.writeUInt16BE(3840, 76);
+    video.writeUInt16BE(2160, 80);
+    const clip = box('moov', box('mvhd', movie), box('trak', box('tkhd', video)));
+    send
+      .mockResolvedValueOnce(Response.json({ data: [veo] }))
+      .mockResolvedValueOnce(Response.json({ id: 'job', status: 'completed' }))
+      .mockResolvedValueOnce(new Response(new Uint8Array(clip)));
+    const response = await generate(veo.id, { aspectRatio: '16:9' });
+    expect((await response.json()).result).toMatchObject({
+      width: 3840,
+      height: 2160,
+      duration: 4,
+    });
+    expect(recordGenerationUsage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ quantity: 4 }),
+    );
+  });
+
+  it.each([
+    {},
+    { duration: null, aspectRatio: null, resolution: null },
+    { duration: 0 },
+    { duration: 3, aspectRatio: '2:1', resolution: '8k' },
+    { duration: -1, aspectRatio: 'adaptive', resolution: '4k' },
+  ])('keeps the old defaults for an unlisted model with %j', async (options) => {
+    await generate('private/model', options);
+    expect(submitted[0]).toMatchObject({ duration: 4, resolution: '480p', aspect_ratio: '16:9' });
+  });
+
+  it('preserves supported values for an unlisted model', async () => {
     await generate('private/model', { duration: 8, aspectRatio: '21:9', resolution: '720p' });
-    expect(submitted).toEqual([
-      {
-        model: 'private/model',
-        prompt: 'A river',
-        duration: 4,
-        resolution: '480p',
-        aspect_ratio: '16:9',
-      },
-      {
-        model: 'private/model',
-        prompt: 'A river',
-        duration: 8,
-        resolution: '720p',
-        aspect_ratio: '21:9',
-      },
-    ]);
+    expect(submitted[0]).toMatchObject({ duration: 8, resolution: '720p', aspect_ratio: '21:9' });
   });
 });

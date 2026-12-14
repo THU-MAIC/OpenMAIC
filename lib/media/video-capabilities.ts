@@ -21,7 +21,7 @@ import type {
 import { VIDEO_PROVIDERS } from './video-providers';
 
 /** Where the capabilities that apply to a model came from. */
-export type VideoCapabilitySource = 'model' | 'alias' | 'provider' | 'legacy';
+export type VideoCapabilitySource = 'model' | 'alias' | 'provider' | 'legacy' | 'unavailable';
 
 export interface VideoCapabilityLookup {
   source: VideoCapabilitySource;
@@ -56,7 +56,7 @@ export type VideoOptionField = 'resolution' | 'aspectRatio' | 'duration';
 /** The same choices drive prompts, the agent schema and option validation. */
 export interface VideoOptionChoices {
   source: VideoCapabilitySource;
-  /** Absent: the catalog lists no values for the field; any value passes unchanged. */
+  /** Without a list, check only the field's type and leave its value to the provider. */
   aspectRatios?: readonly VideoAspectRatio[];
   resolutions?: readonly VideoResolution[];
   /** A range of whole seconds (plus extras), or an explicit set of lengths. */
@@ -186,7 +186,16 @@ export class UnsupportedVideoOptionsError extends Error {
   }
 }
 
-function supportedDurations(durations: VideoCapabilities['durations']): string {
+function acceptsDuration(durations: VideoOptionChoices['durations'], value: unknown): boolean {
+  if (typeof value !== 'number' || !Number.isInteger(value)) return false;
+  if (!durations) return value > 0;
+  if ('values' in durations) return durations.values.includes(value);
+  return (value >= durations.min && value <= durations.max) || !!durations.extra?.includes(value);
+}
+
+function supportedDurations(durations: VideoOptionChoices['durations']): string {
+  if (!durations) return 'a positive whole number of seconds';
+  if ('values' in durations) return `${durations.values.join(', ')} s`;
   // A one-value range plus extras is a list of lengths, e.g. `5, 10 s`.
   if (durations.min === durations.max) {
     return `${[durations.min, ...(durations.extra ?? [])].join(', ')} s`;
@@ -243,38 +252,19 @@ export function resolveVideoOptions(
   const issues: VideoOptionIssue[] = [];
   const raw = options as unknown as Record<VideoOptionField, unknown>;
 
-  const resolution = raw.resolution;
-  if (
-    resolutions &&
-    !isUnset(resolution) &&
-    !(typeof resolution === 'string' && (resolutions as readonly string[]).includes(resolution))
-  ) {
-    issues.push({ field: 'resolution', value: resolution, supported: resolutions.join(', ') });
+  function checkString(field: 'resolution' | 'aspectRatio', allowed?: readonly string[]) {
+    const value = raw[field];
+    if (isUnset(value)) return;
+    if (typeof value !== 'string' || !value.trim() || (allowed && !allowed.includes(value))) {
+      issues.push({ field, value, supported: allowed?.join(', ') ?? 'a non-empty string' });
+    }
   }
-
-  const aspectRatio = raw.aspectRatio;
-  if (
-    aspectRatios &&
-    !isUnset(aspectRatio) &&
-    !(typeof aspectRatio === 'string' && (aspectRatios as readonly string[]).includes(aspectRatio))
-  ) {
-    issues.push({ field: 'aspectRatio', value: aspectRatio, supported: aspectRatios.join(', ') });
-  }
+  checkString('resolution', resolutions);
+  checkString('aspectRatio', aspectRatios);
 
   const duration = raw.duration;
-  if (durations && !isUnset(duration)) {
-    const accepted =
-      typeof duration === 'number' &&
-      Number.isInteger(duration) &&
-      ('values' in durations
-        ? durations.values.includes(duration)
-        : (duration >= durations.min && duration <= durations.max) ||
-          durations.extra?.includes(duration));
-    if (!accepted) {
-      const supported =
-        'values' in durations ? durations.values.join(', ') + ' s' : supportedDurations(durations);
-      issues.push({ field: 'duration', value: duration, supported });
-    }
+  if (!isUnset(duration) && !acceptsDuration(durations, duration)) {
+    issues.push({ field: 'duration', value: duration, supported: supportedDurations(durations) });
   }
 
   if (issues.length > 0) {
