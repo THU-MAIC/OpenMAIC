@@ -1,4 +1,5 @@
 import type { FoldedWhiteboardRuntimeState } from '@/lib/whiteboard/runtime/types';
+import { tableBounds } from './whiteboard-table-bounds';
 import type { WhiteboardPreview } from './whiteboard-preview';
 import { estimateTokens, type AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AgentStepKey } from '@/lib/agent/runtime/tool-observer';
@@ -153,6 +154,7 @@ export function createDirectorTailStateTransform(opts: {
       opts.service && opts.stageId
         ? await opts.preview?.(snapshot, { actor: 'director', stepKey, afterCompaction }, signal)
         : undefined;
+    if (snapshot) board.tableBounds = tableBounds(snapshot, preview?.tables);
     const scene = opts.body.storeState.scenes.find(
       (candidate) => candidate.id === opts.body.storeState.currentSceneId,
     );
