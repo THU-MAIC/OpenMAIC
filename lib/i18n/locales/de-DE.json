@@ -795,12 +795,9 @@
       "summary_other": "{{count}} Probleme",
       "empty": "In diesem Kurs wurden keine Probleme gefunden.",
       "goToPage": "Anzeigen {{page}}",
-      "fixPageWithAgent": "Probleme auf {{page}} mit KI beheben",
-      "fixWithAgent": "Mit KI beheben",
       "pageLabel": "Seite {{index}} · {{title}}",
       "untitledPage": "Unbenannte Seite",
-      "fixPrefillIssue": "Bitte behebe dieses Problem auf „{{page}}“: {{issue}}.",
-      "fixPrefillCourse": "Bitte prüfe diesen Kurs auf Probleme und behebe sie.",
+      "fixPrefillCourse": "Dieser Kurs hat {{count}} Problem. Bitte behebe sie:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "Sprechertext ohne Audio",
         "mediaNotGenerated": "Bild oder Video wurde nicht erzeugt",
@@ -809,7 +806,11 @@
         "emptySpeech": "Sprechertext ist leer",
         "unboundCue": "Eine Aktion ist mit keinem Element verknüpft",
         "emptyDiscussion": "Diskussionsrunde ohne Thema"
-      }
+      },
+      "fixCountWithAgent": "{{count}} Probleme mit KI beheben",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
+      "fixPrefillCourse_one": "Dieser Kurs hat {{count}} Problem. Bitte behebe sie:\n{{lines}}",
+      "fixPrefillCourse_other": "Dieser Kurs hat {{count}} Problem. Bitte behebe sie:\n{{lines}}"
     }
   },
   "whiteboard": {

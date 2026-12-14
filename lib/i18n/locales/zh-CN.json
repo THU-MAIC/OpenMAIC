@@ -795,12 +795,9 @@
       "summary_other": "{{count}} 个问题",
       "empty": "这门课程暂未发现问题。",
       "goToPage": "前往 {{page}}",
-      "fixPageWithAgent": "用 AI 修复 {{page}}",
-      "fixWithAgent": "用 AI 修复",
       "pageLabel": "第 {{index}} 页 · {{title}}",
       "untitledPage": "未命名页面",
-      "fixPrefillIssue": "请修复「{{page}}」的问题：{{issue}}。",
-      "fixPrefillCourse": "请检查这门课程中的问题并修复。",
+      "fixPrefillCourse": "这门课程共有 {{count}} 个问题，请逐一修复：\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "讲解缺少音频",
         "mediaNotGenerated": "图片或视频未生成",
@@ -809,7 +806,11 @@
         "emptySpeech": "讲解文字为空",
         "unboundCue": "动作未绑定元素",
         "emptyDiscussion": "讨论缺少主题"
-      }
+      },
+      "fixCountWithAgent": "用 AI 修复 {{count}} 个问题",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
+      "fixPrefillCourse_one": "这门课程共有 {{count}} 个问题，请逐一修复：\n{{lines}}",
+      "fixPrefillCourse_other": "这门课程共有 {{count}} 个问题，请逐一修复：\n{{lines}}"
     }
   },
   "whiteboard": {

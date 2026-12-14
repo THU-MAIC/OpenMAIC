@@ -795,12 +795,9 @@
       "summary_other": "{{count}} 個問題",
       "empty": "這門課程目前沒有發現問題。",
       "goToPage": "前往 {{page}}",
-      "fixPageWithAgent": "用 AI 修復 {{page}}",
-      "fixWithAgent": "用 AI 修復",
       "pageLabel": "第 {{index}} 頁 · {{title}}",
       "untitledPage": "未命名頁面",
-      "fixPrefillIssue": "請修復「{{page}}」的問題：{{issue}}。",
-      "fixPrefillCourse": "請檢查這門課程中的問題並修復。",
+      "fixPrefillCourse": "這門課程共有 {{count}} 個問題，請逐一修復：\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "旁白缺少音訊",
         "mediaNotGenerated": "圖片或影片尚未生成",
@@ -809,7 +806,11 @@
         "emptySpeech": "旁白文字為空",
         "unboundCue": "動作未繫結元素",
         "emptyDiscussion": "討論缺少主題"
-      }
+      },
+      "fixCountWithAgent": "用 AI 修復 {{count}} 個問題",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
+      "fixPrefillCourse_one": "這門課程共有 {{count}} 個問題，請逐一修復：\n{{lines}}",
+      "fixPrefillCourse_other": "這門課程共有 {{count}} 個問題，請逐一修復：\n{{lines}}"
     }
   },
   "whiteboard": {

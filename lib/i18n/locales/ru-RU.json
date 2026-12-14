@@ -795,12 +795,9 @@
       "summary_other": "Проблем: {{count}}",
       "empty": "В этом курсе проблем не найдено.",
       "goToPage": "Перейти {{page}}",
-      "fixPageWithAgent": "Исправить проблемы на {{page}} с ИИ",
-      "fixWithAgent": "Исправить с ИИ",
       "pageLabel": "Страница {{index}} · {{title}}",
       "untitledPage": "Безымянная страница",
-      "fixPrefillIssue": "Пожалуйста, исправьте эту проблему («{{page}}»): {{issue}}.",
-      "fixPrefillCourse": "Пожалуйста, проверьте этот курс на наличие проблем и исправьте их.",
+      "fixPrefillCourse": "В этом курсе {{count}} проблема. Пожалуйста, исправьте их:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "У закадрового текста нет аудио",
         "mediaNotGenerated": "Изображение или видео не создано",
@@ -809,7 +806,11 @@
         "emptySpeech": "Закадровый текст пуст",
         "unboundCue": "Действие не привязано к элементу",
         "emptyDiscussion": "У обсуждения нет темы"
-      }
+      },
+      "fixCountWithAgent": "Исправить {{count}} проблем с ИИ",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
+      "fixPrefillCourse_one": "В этом курсе {{count}} проблема. Пожалуйста, исправьте их:\n{{lines}}",
+      "fixPrefillCourse_other": "В этом курсе {{count}} проблема. Пожалуйста, исправьте их:\n{{lines}}"
     }
   },
   "whiteboard": {

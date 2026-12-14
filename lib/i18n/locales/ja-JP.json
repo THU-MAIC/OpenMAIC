@@ -795,12 +795,9 @@
       "summary_other": "{{count}} 件の問題",
       "empty": "このコースに問題は見つかりませんでした。",
       "goToPage": "移動 {{page}}",
-      "fixPageWithAgent": "AIで修正: {{page}}",
-      "fixWithAgent": "AIで修正",
       "pageLabel": "ページ {{index}} · {{title}}",
       "untitledPage": "無題のページ",
-      "fixPrefillIssue": "「{{page}}」の問題を修正してください：{{issue}}。",
-      "fixPrefillCourse": "このコースの問題を確認して修正してください。",
+      "fixPrefillCourse": "このコースには{{count}}件の問題があります。修正してください：\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "ナレーションの音声がありません",
         "mediaNotGenerated": "画像または動画が生成されていません",
@@ -809,7 +806,11 @@
         "emptySpeech": "ナレーションのテキストが空です",
         "unboundCue": "アクションに要素が紐付けられていません",
         "emptyDiscussion": "ディスカッションの主題がありません"
-      }
+      },
+      "fixCountWithAgent": "{{count}}件の問題をAIで修正",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
+      "fixPrefillCourse_one": "このコースには{{count}}件の問題があります。修正してください：\n{{lines}}",
+      "fixPrefillCourse_other": "このコースには{{count}}件の問題があります。修正してください：\n{{lines}}"
     }
   },
   "whiteboard": {

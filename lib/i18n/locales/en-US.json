@@ -795,12 +795,9 @@
       "summary_other": "{{count}} issues",
       "empty": "No issues found in this course.",
       "goToPage": "Go to {{page}}",
-      "fixWithAgent": "Fix with AI",
-      "fixPageWithAgent": "Fix issues on {{page}} with AI",
       "pageLabel": "Page {{index}} · {{title}}",
       "untitledPage": "Untitled page",
-      "fixPrefillIssue": "Please fix this issue on “{{page}}”: {{issue}}.",
-      "fixPrefillCourse": "Please check this course for issues and fix them.",
+      "fixPrefillCourse": "This course has {{count}} issues. Please fix them:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "Narration has no audio",
         "mediaNotGenerated": "Image or video was not generated",
@@ -809,7 +806,11 @@
         "emptySpeech": "Narration text is empty",
         "unboundCue": "An action is not bound to an element",
         "emptyDiscussion": "Discussion has no topic"
-      }
+      },
+      "fixCountWithAgent": "Fix {{count}} issues with AI",
+      "fixPrefillCourse_one": "This course has {{count}} issue. Please fix it:\n{{lines}}",
+      "fixPrefillCourse_other": "This course has {{count}} issues. Please fix them:\n{{lines}}",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}"
     }
   },
   "whiteboard": {

@@ -4,8 +4,9 @@
  * The course's issues list — the phase-2 surface of `collectCourseIssues`
  * (RFC #1899 / issue #2329). The list appears in the workspace pane and
  * standalone classroom headers and groups problems by page: the page name is
- * itself a "Go to" button, each issue is a non-interactive text row, and one
- * "Fix with AI" appears per page (and one for the whole course in the header).
+ * itself a "Go to" button and each issue is a non-interactive text row. The
+ * one "Fix with AI" entry point is course-level, in the popover header: its
+ * prefill names every issue so the agent starts from the full list.
  *
  * It shows what the current document says, so an entry disappears the moment
  * its cause is fixed — the same derivation, never bookkeeping. Narration
@@ -62,21 +63,18 @@ export function CourseIssuesButton() {
     for (const issue of issues) byScene.get(issue.sceneId)?.issues.push(issue);
     return [...byScene.values()].filter((group) => group.issues.length > 0);
   }, [scenes, issues, t]);
-  const fixPage = (pageIssues: CourseIssue[], page: string) => {
-    if (!handOff || !courseId) return;
-    // Fix the first issue on the page; if there are multiple, the agent can
-    // call list_course_issues to find the rest.
-    const issue = pageIssues[0]!;
-    const kindText = t(KIND_LABEL_KEY[issue.kind]);
-    let prefill = t('edit.issues.fixPrefillIssue', { page, issue: kindText });
-    const target = issue.actionId ?? issue.elementId;
-    if (target) prefill += ` (${target})`;
-    handOff({ courseId, prefill });
-    setOpen(false);
-  };
   const fixCourse = () => {
     if (!handOff || !courseId) return;
-    handOff({ courseId, prefill: t('edit.issues.fixPrefillCourse') });
+    const lines = groups.flatMap((group) =>
+      group.issues.map((issue) => {
+        const kindText = t(KIND_LABEL_KEY[issue.kind]);
+        const target = issue.actionId ?? issue.elementId;
+        const detail = target ? ` (${target})` : '';
+        return t('edit.issues.fixPrefillIssueLine', { page: group.page, issue: kindText + detail });
+      }),
+    );
+    const prefill = t('edit.issues.fixPrefillCourse', { count: issues.length, lines: lines.join('\n') });
+    handOff({ courseId, prefill });
     setOpen(false);
   };
   const fixEnabled = handOff !== null && !!courseId;
@@ -141,7 +139,7 @@ export function CourseIssuesButton() {
               data-testid="course-issues-fix-all"
               onClick={fixCourse}
             >
-              {t('edit.issues.fixWithAgent')}
+              {t('edit.issues.fixCountWithAgent', { count })}
             </Button>
           ) : null}
         </div>
@@ -165,18 +163,6 @@ export function CourseIssuesButton() {
                   >
                     {group.page}
                   </button>
-                  {fixEnabled ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      data-testid={`course-issue-fix-page-${group.sceneId}`}
-                      onClick={() => fixPage(group.issues, group.page)}
-                      aria-label={t('edit.issues.fixPageWithAgent', { page: group.page })}
-                    >
-                      {t('edit.issues.fixWithAgent')}
-                    </Button>
-                  ) : null}
                 </div>
                 {/* Issue rows: non-interactive text lines with severity dot. */}
                 {group.issues.map((issue) => (

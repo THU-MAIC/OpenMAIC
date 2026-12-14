@@ -795,12 +795,9 @@
       "summary_other": "عدد المشكلات: {{count}}",
       "empty": "لم يتم العثور على مشكلات في هذه الدورة.",
       "goToPage": "انتقال {{page}}",
-      "fixPageWithAgent": "الإصلاح باستخدام الذكاء الاصطناعي: {{page}}",
-      "fixWithAgent": "الإصلاح باستخدام الذكاء الاصطناعي",
       "pageLabel": "الصفحة {{index}} · {{title}}",
       "untitledPage": "صفحة بدون عنوان",
-      "fixPrefillIssue": "يرجى إصلاح هذه المشكلة في \"{{page}}\": {{issue}}.",
-      "fixPrefillCourse": "يرجى التحقق من مشكلات هذه الدورة وإصلاحها.",
+      "fixPrefillCourse": "تحتوي هذه الدورة على {{count}} مشكلة. يُرجى إصلاحها:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "السرد بلا صوت",
         "mediaNotGenerated": "لم يتم إنشاء الصورة أو الفيديو",
@@ -809,7 +806,11 @@
         "emptySpeech": "نص السرد فارغ",
         "unboundCue": "إجراء غير مرتبط بأي عنصر",
         "emptyDiscussion": "المناقشة بلا موضوع"
-      }
+      },
+      "fixCountWithAgent": "إصلاح {{count}} مشكلة بالذكاء الاصطناعي",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
+      "fixPrefillCourse_one": "تحتوي هذه الدورة على {{count}} مشكلة. يُرجى إصلاحها:\n{{lines}}",
+      "fixPrefillCourse_other": "تحتوي هذه الدورة على {{count}} مشكلة. يُرجى إصلاحها:\n{{lines}}"
     }
   },
   "whiteboard": {

@@ -36,7 +36,8 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({
     t: (key: string, options?: Record<string, unknown>) => {
       if (key === 'edit.issues.pageLabel') return `Page ${options?.index} · ${options?.title}`;
-      if (key === 'edit.issues.fixPrefillIssue') return `Fix ${options?.issue} on ${options?.page}`;
+      if (key === 'edit.issues.fixPrefillIssueLine') return `• ${options?.page} — ${options?.issue}`;
+      if (key === 'edit.issues.fixPrefillCourse') return `Fix ${options?.count} issues:\n${options?.lines}`;
       if (options && 'count' in options) return `${key}:${options.count}`;
       return key;
     },
@@ -279,22 +280,15 @@ describe('CourseIssuesButton', () => {
 
     await act(async () => testId('edit-course-issues')?.click());
     // The page row is itself the Go to button; issue rows are non-interactive
-    // text. The Fix button is per-page, keyed by scene id.
-    const fixCue = container?.querySelector<HTMLElement>(
-      '[data-testid="course-issue-fix-page-scene-b"]',
-    );
-    await act(async () => fixCue?.click());
-    expect(handOff).toHaveBeenLastCalledWith({
-      courseId: 'course-1',
-      // The first issue on scene-b is dangling-cue with actionId cue-b.
-      prefill: 'Fix edit.issues.kind.danglingCue on Page 2 · Title 2 (cue-b)',
-    });
+    // text. Per-page Fix buttons are gone — only the course-level Fix remains.
+    expect(container?.querySelector('[data-testid^="course-issue-fix-page-"]')).toBeNull();
 
-    await act(async () => testId('edit-course-issues')?.click());
     await act(async () => testId('course-issues-fix-all')?.click());
     expect(handOff).toHaveBeenLastCalledWith({
       courseId: 'course-1',
-      prefill: 'edit.issues.fixPrefillCourse',
+      // fixPrefillCourse now inlines all issues; the mock returns "Fix N issues:\n• page — kind"
+      // speech-without-audio on scene-a has actionId speech-a; dangling-cue on scene-b has actionId cue-b
+      prefill: 'Fix 2 issues:\n• Page 1 · Title 1 — edit.issues.kind.speechWithoutAudio (speech-a)\n• Page 2 · Title 2 — edit.issues.kind.danglingCue (cue-b)',
     });
   });
 
@@ -419,7 +413,6 @@ describe('CourseIssuesButton', () => {
     await settle(() => testId('edit-course-issues-count')?.textContent === '2');
     await act(async () => testId('edit-course-issues')?.click());
     expect(container?.querySelectorAll('[data-testid="course-issue-item"]')).toHaveLength(2);
-    expect(container?.querySelector('[data-testid^="course-issue-fix-page-"]')).toBeNull();
     expect(testId('course-issues-fix-all')).toBeNull();
   });
 

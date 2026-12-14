@@ -795,12 +795,9 @@
       "summary_other": "문제 {{count}}개",
       "empty": "이 코스에서 발견된 문제가 없습니다.",
       "goToPage": "이동 {{page}}",
-      "fixPageWithAgent": "AI로 수정: {{page}}",
-      "fixWithAgent": "AI로 수정",
       "pageLabel": "{{index}}페이지 · {{title}}",
       "untitledPage": "제목 없는 페이지",
-      "fixPrefillIssue": "「{{page}}」의 문제를 수정해 주세요: {{issue}}.",
-      "fixPrefillCourse": "이 코스의 문제를 확인하고 수정해 주세요.",
+      "fixPrefillCourse": "이 코스에는 {{count}}개의 문제가 있습니다. 수정해 주세요:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "내레이션에 오디오가 없습니다",
         "mediaNotGenerated": "이미지 또는 동영상이 생성되지 않았습니다",
@@ -809,7 +806,11 @@
         "emptySpeech": "내레이션 텍스트가 비어 있습니다",
         "unboundCue": "동작에 연결된 요소가 없습니다",
         "emptyDiscussion": "토론 주제가 없습니다"
-      }
+      },
+      "fixCountWithAgent": "{{count}}개 문제를 AI로 수정",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
+      "fixPrefillCourse_one": "이 코스에는 {{count}}개의 문제가 있습니다. 수정해 주세요:\n{{lines}}",
+      "fixPrefillCourse_other": "이 코스에는 {{count}}개의 문제가 있습니다. 수정해 주세요:\n{{lines}}"
     }
   },
   "whiteboard": {
