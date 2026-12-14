@@ -181,6 +181,7 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
       ['kimi', 4],
       ['minimax', 10],
       ['glm', 6],
+      ['meshy', 2],
       ['siliconflow', 2],
       ['doubao', 6],
       ['openrouter', 6],

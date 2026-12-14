@@ -24,6 +24,7 @@ const adapterMocks = vi.hoisted(() => {
     'minimax-image': adapter(),
     'grok-image': adapter(),
     'glm-image': adapter(),
+    'meshy-image': adapter(),
     'comfyui-image': adapter(),
     lemonade: adapter(),
     'openrouter-image': adapter(),
@@ -57,6 +58,10 @@ vi.mock('@/lib/media/adapters/grok-image-adapter', () => ({
 vi.mock('@/lib/media/adapters/glm-image-adapter', () => ({
   generateWithGlmImage: adapterMocks['glm-image'].generate,
   testGlmImageConnectivity: adapterMocks['glm-image'].test,
+}));
+vi.mock('@/lib/media/adapters/meshy-image-adapter', () => ({
+  generateWithMeshyImage: adapterMocks['meshy-image'].generate,
+  testMeshyImageConnectivity: adapterMocks['meshy-image'].test,
 }));
 vi.mock('@/lib/media/adapters/comfyui-image-adapter', () => ({
   generateWithComfyuiImage: adapterMocks['comfyui-image'].generate,

@@ -202,6 +202,13 @@ const EXPECTED: Record<ImageProviderId, Record<string, Expected>> = {
     'grok-imagine-image': { ratioSizes: null, accepts: [], rejects: [[1024, 1024]] },
   },
   'glm-image': { 'cogview-3-flash': COGVIEW, 'cogview-4': COGVIEW },
+  // Meshy is sent the ratio and reports no pixel size, like Grok.
+  'meshy-image': {
+    'nano-banana-2': { ratioSizes: null, accepts: [], rejects: [[1024, 1024]] },
+    'nano-banana-2-lite': { ratioSizes: null, accepts: [], rejects: [[1024, 1024]] },
+    'nano-banana-pro': { ratioSizes: null, accepts: [], rejects: [[1024, 1024]] },
+    'gpt-image-2': { ratioSizes: null, accepts: [], rejects: [[1024, 1024]] },
+  },
   'comfyui-image': {
     // No catalog models: every workflow gets the provider's rules.
     '': {

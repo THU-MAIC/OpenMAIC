@@ -31,6 +31,7 @@ const IMAGE_PROVIDER_ICONS: Record<string, string> = {
   'minimax-image': '/logos/minimax.svg',
   'grok-image': '/logos/grok.svg',
   'glm-image': '/logos/glm.svg',
+  'meshy-image': '/logos/meshy.png',
   'comfyui-image': '/logos/comfyui.svg',
   'openrouter-image': '/logos/openrouter.svg',
   lemonade: '/logos/lemonade.svg',

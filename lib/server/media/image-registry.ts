@@ -45,6 +45,10 @@ import {
   testGlmImageConnectivity,
 } from '@/lib/media/adapters/glm-image-adapter';
 import {
+  generateWithMeshyImage,
+  testMeshyImageConnectivity,
+} from '@/lib/media/adapters/meshy-image-adapter';
+import {
   generateWithComfyuiImage,
   testComfyuiImageConnectivity,
 } from '@/lib/media/adapters/comfyui-image-adapter';
@@ -102,6 +106,10 @@ export const IMAGE_REGISTRY: Record<ImageProviderId, ImageRegistryEntry> = {
   'glm-image': {
     catalog: IMAGE_PROVIDERS['glm-image'],
     adapter: { generate: generateWithGlmImage, testConnectivity: testGlmImageConnectivity },
+  },
+  'meshy-image': {
+    catalog: IMAGE_PROVIDERS['meshy-image'],
+    adapter: { generate: generateWithMeshyImage, testConnectivity: testMeshyImageConnectivity },
   },
   'comfyui-image': {
     catalog: IMAGE_PROVIDERS['comfyui-image'],

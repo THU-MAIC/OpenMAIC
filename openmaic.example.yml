@@ -79,6 +79,11 @@ providers:
   #   preset: glm-image
   #   apiKey: ${IMAGE_GLM_API_KEY}
 
+  # Meshy text-to-image (Nano Banana and GPT Image models through one key):
+  # meshy-image:
+  #   preset: meshy-image
+  #   apiKey: ${IMAGE_MESHY_API_KEY}
+
   # A token plan covers several capabilities with one key: chat, images,
   # video, text to speech and web search for MiniMax.
   # minimax:

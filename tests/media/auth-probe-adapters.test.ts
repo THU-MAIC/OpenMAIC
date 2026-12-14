@@ -7,6 +7,7 @@ import { testGrokVideoConnectivity } from '@/lib/media/adapters/grok-video-adapt
 import { testHappyHorseConnectivity } from '@/lib/media/adapters/happyhorse-adapter';
 import { testKlingConnectivity } from '@/lib/media/adapters/kling-adapter';
 import { testLemonadeImageConnectivity } from '@/lib/media/adapters/lemonade-image-adapter';
+import { testMeshyImageConnectivity } from '@/lib/media/adapters/meshy-image-adapter';
 import { testMiniMaxImageConnectivity } from '@/lib/media/adapters/minimax-image-adapter';
 import { testMiniMaxVideoConnectivity } from '@/lib/media/adapters/minimax-video-adapter';
 import { testNanoBananaConnectivity } from '@/lib/media/adapters/nano-banana-adapter';
@@ -38,6 +39,27 @@ interface StrictProbeCase {
 const PRIVATE_REDIRECT_LOCATION = 'http://127.0.0.1/internal';
 
 const authOnlyCases: AuthOnlyCase[] = [
+  {
+    name: 'Meshy Image',
+    providerName: 'Meshy',
+    probe: () =>
+      testMeshyImageConnectivity({
+        providerId: 'meshy-image',
+        apiKey: 'meshy-image-key',
+        baseUrl: 'https://meshy.example.com/',
+        model: 'nano-banana-2',
+      }),
+    assertRequest: () => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://meshy.example.com/openapi/v2/tasks/connectivity-test',
+        {
+          method: 'GET',
+          redirect: 'manual',
+          headers: { Authorization: 'Bearer meshy-image-key' },
+        },
+      );
+    },
+  },
   {
     name: 'Seedream',
     providerName: 'Seedream',

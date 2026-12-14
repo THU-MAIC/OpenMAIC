@@ -9,6 +9,7 @@ import { generateWithGrokVideo } from '@/lib/media/adapters/grok-video-adapter';
 import { generateWithHappyHorse } from '@/lib/media/adapters/happyhorse-adapter';
 import { generateWithKling } from '@/lib/media/adapters/kling-adapter';
 import { generateWithLemonadeImage } from '@/lib/media/adapters/lemonade-image-adapter';
+import { generateWithMeshyImage } from '@/lib/media/adapters/meshy-image-adapter';
 import { generateWithMiniMaxImage } from '@/lib/media/adapters/minimax-image-adapter';
 import { generateWithMiniMaxVideo } from '@/lib/media/adapters/minimax-video-adapter';
 import { generateWithNanoBanana } from '@/lib/media/adapters/nano-banana-adapter';
@@ -82,6 +83,10 @@ const cases: RedirectCase[] = [
   {
     name: 'GLM image generation',
     run: () => generateWithGlmImage(imageConfig('glm-image'), imageOptions),
+  },
+  {
+    name: 'Meshy image generation',
+    run: () => generateWithMeshyImage(imageConfig('meshy-image'), imageOptions),
   },
   {
     name: 'Lemonade image generation',

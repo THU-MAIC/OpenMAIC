@@ -83,6 +83,7 @@ export type ImageProviderId =
   | 'minimax-image'
   | 'grok-image'
   | 'glm-image'
+  | 'meshy-image'
   | 'comfyui-image'
   | 'openrouter-image'
   | 'lemonade';

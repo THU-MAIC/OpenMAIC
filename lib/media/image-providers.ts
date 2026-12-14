@@ -243,6 +243,22 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     imageSize: COGVIEW_RULES,
     supportedAspectRatios: ['1:1', '4:3', '3:4', '16:9', '9:16'],
   },
+  'meshy-image': {
+    id: 'meshy-image',
+    name: 'Meshy Image',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.meshy.ai',
+    icon: '/logos/meshy.png',
+    models: [
+      { id: 'nano-banana-2', name: 'Nano Banana 2' },
+      { id: 'nano-banana-2-lite', name: 'Nano Banana 2 Lite' },
+      { id: 'nano-banana-pro', name: 'Nano Banana Pro' },
+      { id: 'gpt-image-2', name: 'GPT Image 2' },
+    ],
+    // Meshy is sent the ratio and documents no pixel sizes for it.
+    imageSize: {},
+    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16', '3:4'],
+  },
   'comfyui-image': {
     id: 'comfyui-image',
     name: 'ComfyUI Image',

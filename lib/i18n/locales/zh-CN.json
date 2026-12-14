@@ -1797,6 +1797,7 @@
     "providerMiniMaxImage": "MiniMax 图像",
     "providerGrokImage": "Grok Image（xAI）",
     "providerGlmImage": "GLM 图像（智谱）",
+    "providerMeshyImage": "Meshy Image",
     "providerOpenRouterImage": "OpenRouter 图像",
     "providerComfyUIImage": "ComfyUI Image",
     "providerLemonadeImage": "Lemonade 图像（本地）",

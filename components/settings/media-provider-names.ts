@@ -14,6 +14,7 @@ export const IMAGE_PROVIDER_NAMES: Record<ImageProviderId, string> = {
   'minimax-image': 'providerMiniMaxImage',
   'grok-image': 'providerGrokImage',
   'glm-image': 'providerGlmImage',
+  'meshy-image': 'providerMeshyImage',
   'comfyui-image': 'providerComfyUIImage',
   'openrouter-image': 'providerOpenRouterImage',
   lemonade: 'providerLemonadeImage',

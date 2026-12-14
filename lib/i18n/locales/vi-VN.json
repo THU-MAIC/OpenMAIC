@@ -1797,6 +1797,7 @@
     "providerMiniMaxImage": "MiniMax Image",
     "providerGrokImage": "Grok Image (xAI)",
     "providerGlmImage": "GLM Image (Zhipu)",
+    "providerMeshyImage": "Meshy Image",
     "providerOpenRouterImage": "OpenRouter Image",
     "providerComfyUIImage": "ComfyUI Image",
     "providerLemonadeImage": "Lemonade Image (Cục bộ)",
