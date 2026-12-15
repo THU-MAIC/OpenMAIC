@@ -88,10 +88,10 @@ describe('POST /api/chat/pi — classroom model precedence', () => {
   });
 
   it('rejects retired route headers before invoking the classroom model', async () => {
-    const { middleware } = await import('@/middleware');
+    const { proxy } = await import('@/proxy');
     vi.stubEnv('ACCESS_CODE', '');
     try {
-      const response = await middleware(
+      const response = await proxy(
         makeRequest('openai:gpt-5.4-mini', {
           'chat-adapter': { model: 'anthropic:claude-sonnet-4' },
         }),

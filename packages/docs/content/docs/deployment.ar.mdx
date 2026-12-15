@@ -166,6 +166,8 @@ docker compose --profile video-export up --build
 
 راجع [الإعدادات](./configuration.mdx) لضبط النماذج (`openmaic.yml` وإعدادات النماذج) ولجميع متغيرات البيئة. يجب ضبط نموذج محادثة واحد على الأقل قبل توليد المقررات.
 
+تعمل بوابة طلبات Next.js (`proxy.ts`) على Node.js. إذا فعّلت `NEXT_PUBLIC_WORKBENCH_ENABLED=true` عند البناء وتركت `OPENMAIC_AGENT_RUNTIME_ENABLED` معطّلًا عند التشغيل، تُرجع البوابة `404` للمسار `/workbench` ومساراته الفرعية. تظل الصفحة الرئيسية في الوضع الكلاسيكي، ويُعاد توجيه `/workspace` إلى `/`.
+
 ## التحكم في الوصول
 
 يمكن تعيين `ACCESS_CODE` لحماية العرض التوضيحي المشترك بكلمة مرور على مستوى الموقع. راجع [شرح الإعدادات → ACCESS_CODE](./configuration.mdx#access_code--كلمة-مرور-على-مستوى-الموقع).

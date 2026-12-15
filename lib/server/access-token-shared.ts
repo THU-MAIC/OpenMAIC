@@ -1,10 +1,8 @@
 /**
  * Edge-safe access-token constants and timestamp validation.
  *
- * Both the Node verifier (`lib/server/access-token.ts`) and the Edge middleware
- * verifier import this module, so it must stay dependency-free: no `node:*`
- * built-ins and no `crypto` import. Keeping the lifetime policy here means the
- * two verifiers cannot drift apart.
+ * The Node and Web Crypto verifiers share one lifetime policy. Keep this
+ * module dependency-free so both can import it.
  */
 
 /** How long an access token stays valid after it is minted: 7 days. */

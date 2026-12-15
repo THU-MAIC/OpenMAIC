@@ -338,7 +338,7 @@ export function validateOwnerIdentityConfiguration(): OwnerIdentityMode {
     );
   }
   assertNoRetiredIdentityConfiguration();
-  // Read by the middleware on every page load, where a malformed value can
+  // Read by the proxy on every page load, where a malformed value can
   // only mint nothing: refuse it here instead.
   resolveAnonymousPremint();
   // Read on every owner write and claim: a malformed value must stop the
@@ -404,10 +404,9 @@ let warnedPremint = false;
 /**
  * One prominent warning per process when a host registration turned the
  * anonymous fallback off but page responses still mint the anonymous cookie
- * (`OWNER_ANONYMOUS_PREMINT`, default on; `./navigation.ts`). The middleware
- * cannot see the registration, so the cookie it mints serves no request, and
- * next to a host credential it is a claim candidate: with
- * `OWNER_CLAIM_TRIGGER=auto` each cookieless page load leads to a claim of an
+ * (`OWNER_ANONYMOUS_PREMINT`, default on; `./navigation.ts`). The proxy
+ * does not consult this registration. With `OWNER_CLAIM_TRIGGER=auto`, each
+ * cookieless page load beside a host credential triggers a claim of an
  * empty anonymous owner. A warning, like the other startup notes: every owner
  * still resolves correctly.
  */

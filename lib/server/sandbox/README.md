@@ -627,7 +627,7 @@ The default marketplace code image does not guarantee that a course's complete J
 frontend dependencies are installed. A reproducible course runtime and course DSL remain
 consumer work. Production readiness also requires operator recovery and deployment review.
 
-Run offline regression with `pnpm exec vitest run tests/sandbox tests/agent-runtime tests/model-settings tests/server/middleware-access-token.test.ts`.
+Run offline regression with `pnpm exec vitest run tests/sandbox tests/agent-runtime tests/model-settings tests/server/proxy-access-token.test.ts`.
 The real-host suite is skipped by default. `RUN_SANDBOX_HOST_ACCEPTANCE=1 pnpm exec vitest run tests/sandbox/real-host.acceptance.test.ts --maxWorkers=1` explicitly creates billed resources using `.env.local` and a real isolated PG.
 Local PostgreSQL checkpoint fault/collection acceptance runs with
 `PG_CONTRACT_URL=<isolated-test-database> pnpm exec vitest run tests/sandbox/checkpoint-storage.pg.test.ts tests/sandbox/store-lock.pg.test.ts`.

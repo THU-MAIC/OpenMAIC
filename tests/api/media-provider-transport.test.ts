@@ -14,7 +14,7 @@
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy } from '@/proxy';
 
 import { POST as generateImagePOST } from '@/app/api/generate/image/route';
 import { POST as generateVideoPOST } from '@/app/api/generate/video/route';
@@ -296,7 +296,7 @@ describe('media provider routes on the strict transport', () => {
     '/api/verify-video-provider',
   ])('%s refuses an obsolete endpoint header before any provider request', async (path) => {
     vi.stubEnv('ACCESS_CODE', '');
-    const response = await middleware(
+    const response = await proxy(
       new NextRequest(`http://localhost${path}`, {
         method: 'POST',
         headers: { 'x-base-url': 'https://provider.example.test' },

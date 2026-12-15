@@ -4,13 +4,12 @@ import {
   DEPRECATED_PROVIDER_HEADERS,
   PROVIDER_MIGRATION_URL,
 } from '@/lib/config/provider-migration';
-
-import { isAgentRuntimeConfigured, isWorkbenchEnabled } from '@/lib/config/feature-flags';
 import { verifyAccessTokenEdge } from '@/lib/server/access-token-edge';
 import {
   anonymousOwnerForNavigation,
   type NavigationIdentity,
 } from '@/lib/server/identity/navigation';
+import { isWorkbenchEntryEnabled } from '@/lib/workbench/entry-gate';
 
 /**
  * Let the request through, carrying the anonymous owner a page request
@@ -27,20 +26,16 @@ function next(request: NextRequest, identity: NavigationIdentity | undefined): N
   return response;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // This machine-only route verifies its own signed gateway request in Node.
+  // This machine-only route verifies its own signed gateway request.
   if (pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
 
-  // Return an actual server-side 404 when either half of the workbench is off.
-  // Edge middleware cannot reliably inspect server-only deployment variables,
-  // so it enforces the public gate and leaves the complete runtime/database
-  // check to Node. A Node-hosted middleware uses the same gate as startup.
-  const canInspectServerRuntime = process.env.NEXT_RUNTIME !== 'edge';
-  const workbenchEnabled =
-    isWorkbenchEnabled() && (!canInspectServerRuntime || isAgentRuntimeConfigured());
-  if (!workbenchEnabled && (pathname === '/workbench' || pathname.startsWith('/workbench/'))) {
+  if (
+    (pathname === '/workbench' || pathname.startsWith('/workbench/')) &&
+    !isWorkbenchEntryEnabled()
+  ) {
     return new NextResponse('Not found', { status: 404 });
   }
 
@@ -99,7 +94,7 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // The duplex machine route authenticates its signed descriptor itself. Middleware
+  // The duplex machine route authenticates its signed descriptor itself. Proxy
   // forwarding buffers POST bodies and would deadlock a bidirectional stream.
   matcher: ['/((?!_next/static|_next/image|favicon.ico|logos/|api/sandbox/preview/tunnel$).*)'],
 };
