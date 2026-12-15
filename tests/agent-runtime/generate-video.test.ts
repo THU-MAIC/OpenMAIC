@@ -1494,11 +1494,11 @@ describe('generate_video parameters from the configured model', () => {
   it('reuses the gateway’s missing-catalog result when the agent submits a video', async () => {
     const fetchImpl = vi.fn(async () => new Response(null, { status: 404 }));
     const { tool, generateConfiguredVideo } = await gatewayTool(fetchImpl);
-    await tool.execute('call-1', validated(tool, {}));
+    await tool.execute('call-1', validated(tool, { resolution: '720p', durationSec: 7 }));
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(generateConfiguredVideo).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ resolution: '480p', duration: 4, aspectRatio: '16:9' }),
+      expect.objectContaining({ resolution: '720p', duration: 4, aspectRatio: '16:9' }),
     );
   });
 

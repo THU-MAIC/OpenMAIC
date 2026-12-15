@@ -234,11 +234,11 @@ export function resolveVideoOptions(
   identity: { providerId: string; model: string },
 ): VideoGenerationOptions {
   const { resolutions, aspectRatios, durations, defaults } = capabilities;
+  const source = 'source' in capabilities ? capabilities.source : undefined;
   const issues: VideoOptionIssue[] = [];
-  const raw = options as unknown as Record<VideoOptionField, unknown>;
 
   function checkString(field: 'resolution' | 'aspectRatio', allowed?: readonly string[]) {
-    const value = raw[field];
+    const value = options[field];
     if (isUnset(value)) return;
     if (typeof value !== 'string' || !value.trim() || (allowed && !allowed.includes(value))) {
       issues.push({ field, value, supported: allowed?.join(', ') ?? 'a non-empty string' });
@@ -247,9 +247,8 @@ export function resolveVideoOptions(
   checkString('resolution', resolutions);
   checkString('aspectRatio', aspectRatios);
 
-  const duration = raw.duration;
+  const duration = options.duration;
   // A failed lookup cannot rule out the model's automatic duration.
-  const source = 'source' in capabilities ? capabilities.source : undefined;
   const allowAuto = source === 'unavailable';
   if (!isUnset(duration) && !acceptsDuration(durations, duration, allowAuto)) {
     const supported = supportedDurations(durations) + (allowAuto ? ', or -1' : '');
@@ -257,11 +256,11 @@ export function resolveVideoOptions(
   }
 
   const resolved = { ...options };
-  if (issues.length > 0) {
-    if (source !== 'legacy') {
-      throw new UnsupportedVideoOptionsError(identity.providerId, identity.model, issues);
-    }
+  if (source === 'legacy') {
+    // Unlisted models treat only the unsupported fields as omitted.
     for (const { field } of issues) delete resolved[field];
+  } else if (issues.length > 0) {
+    throw new UnsupportedVideoOptionsError(identity.providerId, identity.model, issues);
   }
 
   resolved.resolution ??= defaults.resolution;

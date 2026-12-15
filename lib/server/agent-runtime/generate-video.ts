@@ -14,11 +14,7 @@ import {
   type VideoOptionChoices,
   type VideoOptionField,
 } from '@/lib/media/video-capabilities';
-import {
-  generateVideo,
-  liveVideoOptions,
-  videoConfigForSlot,
-} from '@/lib/server/media/video-registry';
+import { generateVideo, videoConfigForSlot } from '@/lib/server/media/video-registry';
 import type { MediaConnection } from '@/lib/server/model-config/media';
 import type {
   VideoAspectRatio,
@@ -270,7 +266,7 @@ export interface GenerateVideoToolDeps extends Pick<
    * it, and without it there is no video generation.
    */
   videoConnection?: MediaConnection | 'off' | null;
-  /** Resolved before the synchronous tool builder, for the same slot. */
+  /** The runner's catalog lookup for this slot, shared by the schema and execution. */
   videoOptions?: VideoOptionChoices;
   getConfiguredVideoProviders?: () => Record<string, { models?: string[]; disabled?: boolean }>;
   resolveVideoProviderConfig?: (providerId: VideoProviderId) => VideoGenerationConfig;
@@ -921,11 +917,8 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
   const { getConfigured, resolveConfig } = videoProviderSource(deps);
   const callProvider = deps.generateConfiguredVideo ?? generateVideo;
   const persist = deps.persistGeneratedVideo ?? defaultPersistGeneratedVideo;
-  const { parameters, summary } = configuredVideoParams(
-    getConfigured,
-    resolveConfig,
-    deps.videoOptions,
-  );
+  const { videoOptions } = deps;
+  const { parameters, summary } = configuredVideoParams(getConfigured, resolveConfig, videoOptions);
 
   return {
     name: GENERATE_VIDEO_TOOL_NAME,
@@ -936,8 +929,7 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
     promptBlock: generateVideoPromptBlock(),
     async execute(toolCallId, rawParams, signal) {
       const params = rawParams as GenerateVideoToolParams;
-      const callerSignal = signal ?? deps.abortSignal;
-      throwIfAborted(callerSignal);
+      throwIfAborted(signal ?? deps.abortSignal);
 
       const prompt = params.prompt.trim();
       if (!prompt) return errorResult('Video generation failed: prompt must not be empty.');
@@ -995,9 +987,7 @@ export function buildGenerateVideoTool(deps: GenerateVideoToolDeps): AgentTool<T
       };
       let normalized: VideoGenerationOptions;
       try {
-        const live = deps.videoOptions ?? (await liveVideoOptions(providerConfig));
-        throwIfAborted(callerSignal);
-        normalized = validateVideoOptions(providerId, model ?? '', requested, live).options;
+        normalized = validateVideoOptions(providerId, model ?? '', requested, videoOptions).options;
       } catch (error) {
         if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
         // The provider and model stay in the server log; the agent gets the
