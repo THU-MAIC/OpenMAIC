@@ -69,8 +69,16 @@ export const toPoints = (d: string): SvgPoints => {
   }
 
   const points: SvgPoints = [];
+  let subpathStart: { x: number; y: number } | undefined;
   for (const item of pathData.commands) {
     const type = typeMap[item.type];
+
+    if (item.type === 2) {
+      subpathStart = { x: item.x, y: item.y };
+    } else if (item.type !== 1 && points.at(-1)?.close && subpathStart) {
+      // Drawing after Z starts a new subpath at the previous moveto.
+      points.push({ ...subpathStart, relative: false, type: 'M' });
+    }
 
     if (item.type === 2 || item.type === 16) {
       points.push({
