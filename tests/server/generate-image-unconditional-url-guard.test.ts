@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy } from '@/proxy';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 
 const mocks = vi.hoisted(() => ({
@@ -67,9 +67,7 @@ describe('generate image provider configuration', () => {
     async (allowLocal) => {
       vi.stubEnv('NODE_ENV', 'development');
       vi.stubEnv('ALLOW_LOCAL_NETWORKS', allowLocal);
-      const response = await middleware(
-        imageRequest({ 'x-base-url': 'https://provider.example.test' }),
-      );
+      const response = await proxy(imageRequest({ 'x-base-url': 'https://provider.example.test' }));
       expect(response.status).toBe(400);
       expect((await response.json()).error).toContain('x-base-url');
       expect(mocks.generateImage).not.toHaveBeenCalled();

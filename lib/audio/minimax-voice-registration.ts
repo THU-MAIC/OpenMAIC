@@ -7,11 +7,7 @@ import type {
   VoiceRegistrationAdapter,
   VoiceRegistrationConfig,
 } from '@/lib/audio/voice-registration';
-import {
-  voiceRegistrationConfigKey,
-  voiceRegistrationKey,
-  waitForVoiceRegistration,
-} from '@/lib/audio/voice-registration-cache';
+import { personalVoiceRegistrations } from '@/lib/audio/voice-registration-cache';
 import {
   MINIMAX_MIN_REFERENCE_DURATION_SECONDS,
   validateReferenceAudio,
@@ -137,13 +133,7 @@ async function createVoice(
   return voiceId;
 }
 
-interface PendingRegistration {
-  controller: AbortController;
-  promise: Promise<string>;
-  waiters: number;
-}
-
-const inFlight = new Map<string, PendingRegistration>();
+const registerOnce = personalVoiceRegistrations();
 
 export const minimaxVoiceRegistrationAdapter: VoiceRegistrationAdapter = {
   minReferenceDurationSeconds: MINIMAX_MIN_REFERENCE_DURATION_SECONDS,
@@ -162,36 +152,9 @@ export const minimaxVoiceRegistrationAdapter: VoiceRegistrationAdapter = {
     signal?.throwIfAborted();
     const audio = Buffer.from(params.referenceAudioBase64, 'base64');
     validateReferenceAudio(audio, MINIMAX_MIN_REFERENCE_DURATION_SECONDS);
-    // A shared account spans owners. Each managed registration creates its own voice.
-    if (cfg.managed) return createVoice(cfg, audio, signal);
-    const key = voiceRegistrationKey(voiceRegistrationConfigKey(cfg), params.voiceId, audio);
-    let pending = inFlight.get(key);
-    if (!pending) {
-      const controller = new AbortController();
-      const registrationSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
-      const promise = createVoice(cfg, audio, registrationSignal).finally(() => {
-        if (inFlight.get(key)?.controller === controller) inFlight.delete(key);
-      });
-      pending = { controller, promise, waiters: 0 };
-      inFlight.set(key, pending);
-    }
-    pending.waiters++;
-    if (!signal) return pending.promise;
-
-    const leave = () => {
-      pending.waiters--;
-      if (pending.waiters === 0 && inFlight.get(key) === pending) {
-        // An immediate retry must start a fresh upload, even if this one settles late.
-        inFlight.delete(key);
-        pending.controller.abort(signal.reason);
-      }
-    };
-    signal.addEventListener('abort', leave, { once: true });
-    try {
-      return await waitForVoiceRegistration(pending.promise, signal);
-    } finally {
-      signal.removeEventListener('abort', leave);
-    }
+    return registerOnce(cfg, params.voiceId, audio, signal, (registrationSignal) =>
+      createVoice(cfg, audio, registrationSignal),
+    );
   },
   async listVoices(cfg, signal) {
     requirePersonalAccount(cfg);

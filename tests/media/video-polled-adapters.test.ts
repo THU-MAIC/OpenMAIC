@@ -381,13 +381,77 @@ describe('polled video adapter compatibility', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
 
+    // No resolution was set, so Grok renders its default 480p.
     await expect(promise).resolves.toEqual({
       url: 'https://cdn.example.com/grok.mp4',
       duration: 6,
-      width: 1280,
-      height: 720,
+      width: 854,
+      height: 480,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      model: 'grok-imagine-video',
+      prompt: 'a paper city',
+      duration: 6,
+      aspect_ratio: '16:9',
     });
     expect(fetchMock.mock.calls[1][0]).toBe('https://grok.example/v1/videos/grok-request');
+  });
+
+  it('sends Grok the requested aspect ratio and resolution', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ request_id: 'grok-portrait' }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'done',
+          video: { url: 'https://cdn.example.com/grok.mp4', duration: 10 },
+        }),
+      );
+
+    const promise = generateWithGrokVideo(
+      { providerId: 'grok-video', apiKey: 'grok-key', model: 'grok-imagine-video' },
+      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '720p', duration: 10 },
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/grok.mp4',
+      duration: 10,
+      width: 720,
+      height: 1280,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      model: 'grok-imagine-video',
+      prompt: 'a paper city',
+      duration: 10,
+      aspect_ratio: '9:16',
+      resolution: '720p',
+    });
+  });
+
+  it('keeps polling a resumed Grok task whatever options it was submitted with', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        status: 'done',
+        video: { url: 'https://cdn.example.com/old.mp4', duration: 6 },
+      }),
+    );
+
+    // Before Grok was validated per model, any resolution was kept but never sent.
+    const promise = generateWithGrokVideo(
+      { providerId: 'grok-video', apiKey: 'grok-key', model: 'grok-imagine-video' },
+      { prompt: 'a paper city', aspectRatio: '1:1', resolution: '4k' },
+      { resumeTaskId: 'grok-old' },
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/old.mp4',
+      duration: 6,
+      width: 480,
+      height: 480,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.x.ai/v1/videos/grok-old');
   });
 
   it('preserves the Grok timeout message and exact poll count', async () => {
@@ -474,6 +538,36 @@ describe('polled video adapter compatibility', () => {
     });
     expect(fetchMock.mock.calls[1][0]).toBe(
       'https://dashscope.aliyuncs.com/api/v1/tasks/horse-task',
+    );
+  });
+
+  it('keeps polling a resumed HappyHorse task whatever options it was submitted with', async () => {
+    // The task reports no usage; the stored options were never validated.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        output: {
+          task_id: 'horse-old',
+          task_status: 'SUCCEEDED',
+          video_url: 'https://cdn.example.com/old.mp4',
+        },
+      }),
+    );
+    const promise = generateWithHappyHorse(
+      { providerId: 'happyhorse', apiKey: 'horse-key', model: 'happyhorse-1.0-t2v' },
+      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '4k' },
+      { resumeTaskId: 'horse-old' },
+    );
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/old.mp4',
+      duration: 5,
+      width: 720,
+      height: 1280,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://dashscope.aliyuncs.com/api/v1/tasks/horse-old',
     );
   });
 
@@ -568,7 +662,7 @@ describe('polled video adapter compatibility', () => {
         baseUrl: 'https://gateway.example/minimax/',
         model: 'minimax-h3',
       },
-      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '1080p', duration: 10 },
+      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '2k', duration: 10 },
     );
 
     const [submitUrl, submitInit] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -576,8 +670,8 @@ describe('polled video adapter compatibility', () => {
     expect(submitInit.headers).toMatchObject({ Authorization: 'Bearer gateway-key' });
     expect(JSON.parse(submitInit.body as string)).toEqual({
       model: 'minimax-h3',
-      resolution: '768P',
-      duration: 6,
+      resolution: '2K',
+      duration: 10,
       ratio: '9:16',
       content: [{ type: 'text', text: 'a paper city' }],
     });
@@ -585,9 +679,9 @@ describe('polled video adapter compatibility', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await expect(promise).resolves.toEqual({
       url: 'https://cdn.example.com/h3.mp4',
-      duration: 6,
-      width: 768,
-      height: 1366,
+      duration: 10,
+      width: 1440,
+      height: 2560,
     });
     expect(fetchMock.mock.calls[1][0]).toBe(
       'https://gateway.example/minimax/v2/query/video_generation/h3-task',
@@ -618,6 +712,53 @@ describe('polled video adapter compatibility', () => {
       width: 768,
       height: 768,
     });
+  });
+
+  it('prefers the size and length a finished H3 task reports', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ task_id: 'h3-reported' })).mockResolvedValueOnce(
+      jsonResponse({
+        status: 'succeeded',
+        content: { url: 'https://cdn.example.com/h3.mp4' },
+        resolution: '768P',
+        duration: 8,
+        ratio: '4:3',
+      }),
+    );
+    const promise = generateWithMiniMaxVideo(
+      { providerId: 'minimax-video', apiKey: 'gateway-key', model: 'MiniMax-H3' },
+      { prompt: 'a paper city', aspectRatio: '16:9', resolution: '2k', duration: 10 },
+    );
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/h3.mp4',
+      duration: 8,
+      width: 1024,
+      height: 768,
+    });
+  });
+
+  it('keeps polling a resumed H3 task whatever options it was submitted with', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ status: 'succeeded', content: { url: 'https://cdn.example.com/old.mp4' } }),
+    );
+    const promise = generateWithMiniMaxVideo(
+      { providerId: 'minimax-video', apiKey: 'gateway-key', model: 'minimax-h3' },
+      { prompt: 'a paper city', aspectRatio: 'adaptive', resolution: '1080p' },
+      { resumeTaskId: 'h3-old' },
+    );
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/old.mp4',
+      duration: 6,
+      width: 1366,
+      height: 768,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://api.minimaxi.com/v2/query/video_generation/h3-old',
+    );
   });
 
   it('reports a terminal MiniMax H3 v2 failure with its error message', async () => {

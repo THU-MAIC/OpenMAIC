@@ -166,6 +166,24 @@ export interface PostAgentUserMessageOptions {
   expectedOwnerId?: string;
 }
 
+/** How a user message answering an `ask_user` question was produced. */
+export type AgentSessionQuestionAnswerSource = 'option' | 'free_text' | 'auto_confirm';
+
+/**
+ * Provenance of a user message that answers an `ask_user` question, as the
+ * client reported it. The message text stays the answer itself; this records
+ * only how it was given: `option` (the user picked canned options),
+ * `free_text` (the user wrote some or all of it), or `auto_confirm` (the
+ * interface sent the recommended option for a user who did not respond).
+ */
+export interface AgentSessionQuestionAnswer {
+  /** The event seq of the `user_question` event being answered. */
+  questionSeq: number;
+  source: AgentSessionQuestionAnswerSource;
+  /** The `ask_user` option ids the answer contains, in the question's order. */
+  optionIds?: string[];
+}
+
 export interface PostAgentUserMessageInput {
   text: string;
   materials?: unknown[];
@@ -173,6 +191,8 @@ export interface PostAgentUserMessageInput {
   courseRefs?: unknown[];
   /** The interface language the message was sent from; opaque to the package. */
   locale?: string;
+  /** Set when the message answers an `ask_user` question; validated by the host. */
+  questionAnswer?: AgentSessionQuestionAnswer;
 }
 
 /** A control-plane write was attempted through a retired or different owner. */
@@ -417,6 +437,8 @@ export interface AgentSessionUserMessage {
   courseRefs?: unknown[];
   /** The interface language the message was sent from, as posted. */
   locale?: string;
+  /** How the message answered an `ask_user` question, when it was posted as one. */
+  questionAnswer?: AgentSessionQuestionAnswer;
 }
 
 /** The durable stream has separate lease-bound and control-plane writers. */
@@ -441,7 +463,12 @@ export interface AgentSessionEventLog {
   ): Promise<number | null>;
   appendUserMessage(
     sessionId: string,
-    input: { text: string; delivery: 'steer' | 'queued'; clientRequestId?: string },
+    input: {
+      text: string;
+      delivery: 'steer' | 'queued';
+      clientRequestId?: string;
+      questionAnswer?: AgentSessionQuestionAnswer;
+    },
   ): Promise<number>;
   listUserMessages(sessionId: string): Promise<AgentSessionUserMessage[]>;
   readEventsAfter(

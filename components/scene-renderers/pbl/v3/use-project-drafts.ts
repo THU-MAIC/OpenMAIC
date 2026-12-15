@@ -32,6 +32,7 @@ const uiSchema = z
       .object({
         id: z.string(),
         text: z.string(),
+        suggestionAtRevision: z.number().int().nonnegative().optional(),
         recovery: z
           .object({ revision: z.number().int().nonnegative(), remainder: z.string() })
           .optional(),
@@ -127,7 +128,12 @@ export function acknowledgeDecisionDraft(
 }
 
 /** Keep unconfirmed text with the draft; never persist a request for automatic replay. */
-export function beginPendingMessage(studyId: string, id: string, text: string) {
+export function beginPendingMessage(
+  studyId: string,
+  id: string,
+  text: string,
+  fromSuggestion = false,
+) {
   const draft = read(studyId, 'ui', uiSchema, emptyUi);
   // Retrying the same command sends only that original text. If failure/reentry
   // had restored it ahead of a newer draft, keep the newer remainder in place.
@@ -137,11 +143,12 @@ export function beginPendingMessage(studyId: string, id: string, text: string) {
     pending.text === text &&
     pending.recovery?.revision === draft.textRevision;
   const remaining = recoveredRetry ? pending.recovery!.remainder : draft.text;
+  const textRevision = draft.textRevision + 1;
   return write(studyId, 'ui', {
     ...draft,
-    text: remaining === text && !recoveredRetry ? '' : remaining,
-    textRevision: draft.textRevision + 1,
-    pendingMessage: { id, text },
+    text: !fromSuggestion && remaining === text && !recoveredRetry ? '' : remaining,
+    textRevision,
+    pendingMessage: { id, text, ...(fromSuggestion && { suggestionAtRevision: textRevision }) },
   });
 }
 export function acknowledgePendingMessage(studyId: string, id: string) {
@@ -160,6 +167,13 @@ export function recoverPendingMessage(studyId: string, id: string) {
   const draft = read(studyId, 'ui', uiSchema, emptyUi);
   const pending = draft.pendingMessage;
   if (pending?.id !== id || pending.recovery) return true;
+  // A failed suggestion may fill an untouched empty composer, but it never owns
+  // the learner's writing, even if its label happens to match the draft.
+  if (
+    pending.suggestionAtRevision !== undefined &&
+    (draft.text !== '' || draft.textRevision !== pending.suggestionAtRevision)
+  )
+    return write(studyId, 'ui', { ...draft, pendingMessage: undefined });
   // Surface both texts before another send can replace the single pending record.
   const text = draft.text ? `${pending.text}\n\n${draft.text}` : pending.text;
   return write(studyId, 'ui', {

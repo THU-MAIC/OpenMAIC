@@ -12,6 +12,20 @@ project-level session. Summaries stay inside that existing role session. Handoff
 continue through decisions, contracts, PLAN, code and formal assessment evidence,
 without sharing the roles' full chats.
 
+In a four-stage study the opening and recap present the same mentor. During recap,
+`read_opening_discussion` can retrieve excerpts from the opening role's original
+events for the current owner, study and milestone. It defaults to the earliest
+learner messages. The mentor can search a literal phrase across the discussion,
+request its own words separately, or continue from a returned sequence cursor.
+Each worker attempt allows three lookups, each returning at most four excerpts of
+320 characters with the milestone, speaker, source session and event sequence. A retry can read
+again. Missing sessions and unmatched queries yield an empty result.
+
+The excerpts are untrusted historical speech. Formal decisions, tested code and
+quiz results retain their own sources. A project-level mentor may have earlier
+recaps in its history or summaries. Opening remarks attributed to the current
+milestone must be checked against its original discussion.
+
 What a turn is and how the system prompt is layered are described in
 [Teaching harness](TEACHING-HARNESS.md). This document covers how a request is
 fitted into the model's window.

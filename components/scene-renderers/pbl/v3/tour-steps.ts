@@ -13,6 +13,7 @@ export function projectTourSteps({
   fourStage?: boolean;
 }): readonly TourStep[] {
   const avatar = '[data-testid="pbl-companion-avatar"]';
+  const avatarComposer = showPaneComposer ? ['[data-testid="pbl-avatar-composer"]'] : [];
   return [
     { id: 'welcome', target: null },
     {
@@ -20,24 +21,23 @@ export function projectTourSteps({
       target: [['[data-testid="pbl-application-panel"]'], ['[data-testid="pbl-workbench-split"]']],
     },
     paneOpen
-      ? { id: 'conversationPane', target: [['[data-pbl-tour="conversation"] > header']] }
+      ? {
+          id: fourStage && showPaneComposer ? 'assistantPane' : 'conversationPane',
+          target: [['[data-pbl-tour="conversation"] > header']],
+        }
       : {
-          id: fourStage ? 'compactCompanion' : 'companion',
+          id: fourStage ? (waitingToStart ? 'compactIntro' : 'compactCompanion') : 'companion',
           target: fourStage
-            ? [
-                [
-                  avatar,
-                  '[data-pbl-tour="companion-handle"]',
-                  ...(showPaneComposer ? ['[data-testid="pbl-avatar-composer"]'] : []),
-                ],
-              ]
+            ? [[avatar, '[data-pbl-tour="companion-handle"]', ...avatarComposer]]
             : [[avatar, '[data-testid="pbl-companion-speech"]']],
         },
     paneOpen
       ? { id: 'learningPath', target: [['[data-pbl-tour="learning-path"]']] }
       : {
           id: fourStage ? 'compactProgress' : 'progress',
-          target: [[fourStage ? '[data-testid="pbl-companion-progress"]' : avatar]],
+          target: fourStage
+            ? [['[data-testid="pbl-companion-progress"]', '[data-pbl-tour="stage-name"]']]
+            : [[avatar]],
         },
     paneOpen
       ? showPaneComposer
@@ -47,9 +47,16 @@ export function projectTourSteps({
             target: [['[data-testid="pbl-assistant-close"]']],
           }
       : {
-          id: fourStage ? 'compactControls' : 'controls',
+          id: fourStage ? (showPaneComposer ? 'compactControls' : 'compactAudio') : 'controls',
           target: fourStage
-            ? [[avatar, '[data-pbl-tour="companion-handle"]', '[data-pbl-tour="companion-audio"]']]
+            ? [
+                [
+                  avatar,
+                  '[data-pbl-tour="companion-handle"]',
+                  '[data-pbl-tour="companion-audio"]',
+                  ...avatarComposer,
+                ],
+              ]
             : [
                 [
                   avatar,

@@ -575,7 +575,12 @@ activity clock. Activity requires a private shell capability in addition to the 
 cookie; application scripts cannot mint it using their cookie alone. Loading, observing,
 authorization checks and silent viewing do not renew activity. The private capability is
 scoped to the epoch-bound preview origin, so renewing a shared cookie in another tab
-does not invalidate an active shell. Service-worker script requests remain blocked by
+does not invalidate an active shell. While the embedded process-served page remains open
+and visible, the authenticated workbench can refresh its short-lived cookie in place.
+The host checks the same run, source version and environment before issuing a grant.
+This refresh neither extends the provider lease nor records learner activity. A
+collapsed, expired or replaced process page cannot resume through a late refresh.
+Service-worker script requests remain blocked by
 the gateway before proxying; apps cannot register a worker to intercept shell requests.
 The new-tab fallback
 authorizes and navigates directly to the application, preserving top-level behavior and
@@ -597,7 +602,7 @@ writer/lifecycle registry but are excluded from one-shot workbench execution pol
 cancel and collect them; file/assessment operations cannot mistake a cancellation request
 for a stopped writer. Idle maintenance stops them rather than granting another retention
 interval. Restarting or recovering an in-memory app can clear its data. Reopen after an
-edit/build/test/checkpoint; access tickets expire after five minutes and can be renewed
+edit/build/test/checkpoint; access tickets last up to fifteen minutes and can be renewed
 without inventing a new learning prerequisite.
 
 All roles receive the declared interface description and can use `inspect_application`

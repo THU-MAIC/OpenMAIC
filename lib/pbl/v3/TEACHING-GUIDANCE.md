@@ -49,24 +49,31 @@ observation, not a fresh provider inspection on every model request.
 - Every reply is ordinary text. A question, a request for help and an answer to the
   tutor's question are handled the same way: the role replies. The host does not
   classify what the learner wrote, and no message holds or advances a step.
-- The project welcome is part of the first teaching step: `definition.intro.say`
-  reaches the discussion role as the step's introduction. The host keeps no
-  readiness or welcome state; how the role opens the step is written in the
-  `pbl-teach` Skill.
+- In the four-stage journey the overview introduces the project before the learner
+  starts. The opening mentor uses the authored introduction and milestone data to
+  explain the finished work, connect an example to the decisions and invite the
+  learner to act or discuss. The teaching guidance is in `pbl-project-opening`
+  and `pbl-decide`. Earlier journeys with a separate teaching step use `pbl-teach`.
 - When the learner enters a step, the host wakes the role and it opens the step in
   one turn, as the platform Skill for that step describes. In the plan and code
   steps the opening has to write the artifact; a host continuation asks for it when
-  the reply came without one.
+  the reply came without one. The first walkthrough uses an available file pointer
+  to show a verified passage in the saved plan or implementation. The teaching
+  opening uses the board for concepts best explained visually. Recap chooses a
+  drawing or a pointer when the evidence calls for one. These are platform Skill
+  instructions; course authors supply the concepts, choices and examples.
 - The learner moves on with the next-step button. A role points to it by its exact
   label while `current.exit.showing` is true, or when
   `current.exit.appearsWithThisReply` says it appears as the reply lands; otherwise it
   says what the button is waiting for. Whether the button is offered never depends on what a role says
   or asks.
-- Learners can ask the coder for help during implementation and testing, and the
-  mentor during recap and quiz. A formal implementation failure wakes the coder.
-  The learner starts each official test and submits each decision or quiz through
-  its control. Earlier studies with separate assessment steps retain their original
-  control-only behavior. Quiz help stays within the public learning material.
+- In the combined implementation and testing step, a failed formal test leaves its
+  result with the learner. They can inspect it, edit the code, discuss it with the
+  coder or request a repair. The learner initiates each formal retest. In the combined
+  recap and quiz, the mentor discusses the recorded work before inviting the learner
+  to take the quiz. Quiz help stays within public learning material. Formal decisions
+  and quiz answers go through their respective controls. Earlier journeys keep their
+  separate assessment steps and recorded repair flow.
 - Where chat is supported, project-related conceptual questions can go beyond the
   current step guidance. Unrelated requests are redirected briefly. Missing/ambiguous
   UI information calls for an explicit uncertainty statement and necessary
@@ -186,9 +193,10 @@ at its source.
 
 All roles receive the interface locale on the queued input. A real learner turn can
 establish a conversational language or an explicit preference through
-`set_response_language`. Only that preference is shared across roles; their dialogue
-remains isolated. Explicit preferences survive short acknowledgements, automatic
-stage openings and later role changes. Interface controls use their actual localized
+`set_response_language`. Later roles inherit the preference. They have separate
+conversations. When the returning mentor needs to cite something said in the opening,
+it can look up the original exchange for that milestone. Explicit preferences survive
+short acknowledgements, automatic stage openings and later role changes. Interface controls use their actual localized
 labels even when the conversation uses another language. Authored questions remain
 course content; private answers are never exposed for translation.
 

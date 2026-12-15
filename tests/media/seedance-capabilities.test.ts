@@ -79,6 +79,8 @@ describe('Seedance 2.0 family option values', () => {
 
   it.each([
     [STANDARD, { resolution: '2k' }],
+    [STANDARD, { resolution: '768p' }],
+    [FAST, { resolution: '768p' }],
     [FAST, { resolution: '1080p' }],
     [FAST, { resolution: '4k' }],
     [MINI, { resolution: '1080p' }],
@@ -93,6 +95,13 @@ describe('Seedance 2.0 family option values', () => {
   ])('%s rejects %o', (model, fields) => {
     rejects(model, fields);
   });
+
+  it.each(['3:2', '2:3', '5:2', '4:5', '5:4', '9:21'])(
+    'rejects aspect ratio %s, added for Grok and HappyHorse',
+    (aspectRatio) => {
+      for (const model of [STANDARD, FAST, MINI]) rejects(model, { aspectRatio });
+    },
+  );
 
   it('returns no model', () => {
     const result = validateVideoOptions('seedance', PLAN_ALIAS, options({}));

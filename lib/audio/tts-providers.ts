@@ -94,6 +94,8 @@
  * - URL-based: For providers returning audio URL (download in second step)
  */
 
+import 'server-only';
+
 import type { TTSModelConfig } from './types';
 import { TTSVoiceUnavailableError } from './provider-error';
 import { isCustomTTSProvider } from './types';
@@ -1367,6 +1369,14 @@ async function generateElevenLabsTTS(
   if (!response.ok) {
     throwIfTtsRateLimited('ElevenLabs', response.status, response.headers?.get('retry-after'));
     const errorText = await response.text().catch(() => response.statusText);
+    let code: unknown;
+    try {
+      const detail = JSON.parse(errorText)?.detail;
+      code = detail?.code ?? detail?.status;
+    } catch {
+      // A gateway may send a plain-text error.
+    }
+    if (code === 'voice_not_found') throw new TTSVoiceUnavailableError();
     throw new Error(`ElevenLabs TTS API error: ${errorText || response.statusText}`);
   }
 

@@ -43,7 +43,7 @@ export function useLearnerMessage(
     }
   }, [view, observe, onStorageError]);
   const begin = useCallback(
-    (view: LearningView, id: string, text: string) => {
+    (view: LearningView, id: string, text: string, fromSuggestion = false) => {
       const submission = {
         id,
         studyId: view.id,
@@ -54,7 +54,7 @@ export function useLearnerMessage(
         ...submission,
         stageKey: `${view.state.position.milestoneId}:${view.state.position.stageIndex}`,
       });
-      if (!beginPendingMessage(view.id, id, text)) onStorageError();
+      if (!beginPendingMessage(view.id, id, text, fromSuggestion)) onStorageError();
     },
     [onStorageError],
   );

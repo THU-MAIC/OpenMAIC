@@ -564,7 +564,7 @@ same-origin requests, WebSockets, new-tab access and revocation. SDK/HTTP client
 that manually replay Set-Cookie do not enforce browser cookie rules and cannot
 establish embedded-preview correctness.
 
-`POST …/:id/preview {port}` issues a five-minute, owner/environment/port-bound signed
+`POST …/:id/preview {port}` issues a fifteen-minute, owner/environment/port-bound signed
 URL on an origin unique to that environment/port and revocation epoch. Renewed access
 keeps application cookies/storage; revocation changes the origin. Service-worker registration
 is disabled so project code cannot intercept future authorization bootstrap requests. Its fragment is exchanged for an HttpOnly cookie and removed
@@ -627,7 +627,7 @@ The default marketplace code image does not guarantee that a course's complete J
 frontend dependencies are installed. A reproducible course runtime and course DSL remain
 consumer work. Production readiness also requires operator recovery and deployment review.
 
-Run offline regression with `pnpm exec vitest run tests/sandbox tests/agent-runtime tests/model-settings tests/server/middleware-access-token.test.ts`.
+Run offline regression with `pnpm exec vitest run tests/sandbox tests/agent-runtime tests/model-settings tests/server/proxy-access-token.test.ts`.
 The real-host suite is skipped by default. `RUN_SANDBOX_HOST_ACCEPTANCE=1 pnpm exec vitest run tests/sandbox/real-host.acceptance.test.ts --maxWorkers=1` explicitly creates billed resources using `.env.local` and a real isolated PG.
 Local PostgreSQL checkpoint fault/collection acceptance runs with
 `PG_CONTRACT_URL=<isolated-test-database> pnpm exec vitest run tests/sandbox/checkpoint-storage.pg.test.ts tests/sandbox/store-lock.pg.test.ts`.

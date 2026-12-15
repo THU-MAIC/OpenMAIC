@@ -137,6 +137,8 @@
  * - Always include provider name in error messages
  */
 
+import 'server-only';
+
 import { extractText, getDocumentProxy, extractImages } from 'unpdf';
 import sharp from 'sharp';
 import type { PDFParserConfig } from './types';

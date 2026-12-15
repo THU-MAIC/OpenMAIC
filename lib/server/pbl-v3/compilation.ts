@@ -10,20 +10,28 @@ import { currentBuildCommand } from './build-command';
 
 type BuildFence = (db: PoolClient) => Promise<void>;
 
+export const FORMAL_TEST_TIMEOUT_MS = 60_000;
+
 /** Absence of a reservation is definitive; lost start acknowledgements have a command row. */
 export async function executionCommand(store: LearningStore, row: Study, service: SandboxService) {
-  const found = await store.pool.query(
-    'SELECT 1 FROM sandbox_commands WHERE environment_id=$1 AND id=$2',
-    [requireEnvironment(row), row.evaluation!.id],
+  const evaluation = row.evaluation!;
+  const environmentId = requireEnvironment(row);
+  const found = await store.pool.query<{ overdue: boolean }>(
+    `SELECT created_at + ($3 * interval '1 millisecond') <= clock_timestamp() AS overdue
+       FROM sandbox_commands WHERE environment_id=$1 AND id=$2`,
+    [environmentId, evaluation.id, FORMAL_TEST_TIMEOUT_MS],
   );
-  return found.rows.length ? service.command(requireEnvironment(row), row.evaluation!.id) : null;
+  if (!found.rows.length) return null;
+  return service.command(environmentId, evaluation.id, undefined, {
+    settleUnclaimed: evaluation.purpose !== 'compile' && found.rows[0].overdue,
+  });
 }
 
 export async function executionSnapshot(service: SandboxService, row: Study) {
   try {
-    return await fileSnapshot(service, row, undefined, {
-      allowApplications: row.evaluation?.isolatedSources === true,
-    });
+    // The command has settled. Compare the saved version without disturbing a
+    // healthy application; the execution's write fence belonged to dispatch.
+    return await fileSnapshot(service, row, undefined, { allowApplications: true });
   } catch (error) {
     if (checkpointFailure(error).reason === 'source-limit') return null;
     throw error;

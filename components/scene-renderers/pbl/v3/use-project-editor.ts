@@ -507,10 +507,12 @@ export function useProjectEditor(
   }, [confirmedSave, savedNotice]);
   const saveErrorFor = (name: string) =>
     Object.hasOwn(saveFailures.errors, name) ? saveFailures.errors[name] : undefined;
+  const verified = verifiedReads.current.get(path);
   return {
     path,
     tabs,
     savedNotice,
+    readCurrent: verified?.source === selectedSource && verified?.revision === view.revision,
     buffer: buffers[path],
     loading,
     refreshing,

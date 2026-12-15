@@ -18,8 +18,10 @@ import {
   acknowledgeSilentCompletion,
   completionHandoff,
   narrationSteps,
+  visibleThroughCursor,
   pointerAt,
   recoveredReviewSpeech,
+  settledBoardCue,
   spokenText,
   suggestedReplies,
 } from '@/lib/pbl/v3/narration';
@@ -49,6 +51,153 @@ const message = (text: string) => ({
   },
 });
 describe('student conversation projection', () => {
+  it('marks stage-opening replies and their retries separately from questions and repairs', () => {
+    const replies = projectConversation(
+      [
+        event(1, 'user_message', { pblOpening: true, text: 'Open' }),
+        event(2, 'message_end', message('The first plan.')),
+        event(3, 'pbl_turn_retried', { pblRetryCommandId: 'retry' }),
+        event(4, 'message_end', message('The saved plan.')),
+        event(5, 'user_message', { text: 'How does it work?' }),
+        event(6, 'message_end', message('Here is an example.')),
+        event(7, 'user_message', { pblRepairEvaluationId: 'check' }),
+        event(8, 'message_end', message('The saved repair.')),
+      ],
+      'planner',
+      false,
+    ).filter((entry) => entry.speaker !== 'user');
+    expect(replies.map((entry) => [entry.inputId, !!entry.stageOpening])).toEqual([
+      [1, true],
+      [1, true],
+      [5, false],
+      [7, false],
+    ]);
+  });
+
+  it('keeps exactly the displayed prefix when a fresh question replaces a reply at its late board receipt', () => {
+    const frames = [
+      event(1, 'user_message', { text: 'Show me the steps.' }),
+      event(2, 'message_end', {
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'First.' },
+            { type: 'toolCall', id: 'draw', name: 'wb_draw_text' },
+            { type: 'text', text: 'Next.' },
+          ],
+        },
+      }),
+      event(3, 'tool_execution_end', {
+        toolCallId: 'draw',
+        toolName: 'wb_draw_text',
+        result: { details: { committedSeq: 1, lastSeq: 1 } },
+      }),
+      event(4, 'pbl_turn_paused', {
+        inputSeq: 1,
+        turnSeq: 1,
+        pblInputId: 1,
+        pblSupersededCursor: { replyId: 'session:turn-1', partId: 'tool-1-draw' },
+      }),
+      event(5, 'user_message', { text: 'What does this drawing mean?' }),
+    ];
+    const entries = projectConversation(frames, 'planner', false);
+    const old = entries.find((entry) => entry.id === 'turn-1')!;
+    expect(old.parts.map((part) => (part.kind === 'text' ? part.text : part.id))).toEqual([
+      'First.',
+      'tool-1-draw',
+    ]);
+    expect(old.pausedByLearner).toBe(true);
+    expect(entries.find((entry) => entry.id === 'user-5')?.parts).toMatchObject([
+      { text: 'What does this drawing mean?' },
+    ]);
+  });
+
+  it('keeps the speech after its own board call, including before the execution receipts arrive', () => {
+    const message = event(1, 'message_end', {
+      pblInputId: 1,
+      pblSourceReply: 'turn-1',
+      message: {
+        role: 'assistant',
+        content: [
+          { type: 'toolCall', id: 'a', name: 'wb_draw_text' },
+          { type: 'text', text: 'About A.' },
+          { type: 'toolCall', id: 'b', name: 'wb_draw_text' },
+          { type: 'text', text: 'About B.' },
+        ],
+      },
+    });
+    const finish = (id: number, call: string, seq: number) =>
+      event(id, 'tool_execution_end', {
+        pblInputId: 1,
+        pblSourceReply: 'turn-1',
+        toolCallId: call,
+        toolName: 'wb_draw_text',
+        result: { details: { committedSeq: seq, lastSeq: 4 } },
+      });
+    const order = (events: PersistedAgentSessionEvent[], running: boolean) =>
+      narrationSteps(projectConversation(events, 'planner', running)[0]).map((step) =>
+        step.kind === 'say' ? step.text : [step.id, (step.tool.display as { seq: number }).seq],
+      );
+    expect(order([message], true)).toEqual([]);
+    expect(order([message, finish(2, 'a', 0)], true)).toEqual([['tool-1-a', 0], 'About A.']);
+    expect(order([message, finish(2, 'a', 0), finish(3, 'b', 1)], false)).toEqual([
+      ['tool-1-a', 0],
+      'About A.',
+      ['tool-1-b', 1],
+      'About B.',
+    ]);
+    const secondReceiptFirst = [message, finish(2, 'b', 1)];
+    expect(order(secondReceiptFirst, true)).toEqual([]);
+    const both = [...secondReceiptFirst, finish(3, 'a', 0)];
+    const history = projectConversation(both, 'planner', false);
+    expect(settledBoardCue(history)).toEqual({ key: history[0].id + '/tool-1-b', show: true });
+    expect(order(both, false)).toEqual(
+      order([message, finish(2, 'a', 0), finish(3, 'b', 1)], false),
+    );
+    // The transcript reveals exactly the text reached when the reader presents each draw.
+    const atSecondBoard = visibleThroughCursor(history[0], {
+      replyId: history[0].id,
+      partId: 'tool-1-b',
+    });
+    expect(atSecondBoard.parts.map((part) => (part.kind === 'text' ? part.text : part.id))).toEqual(
+      ['tool-1-a', 'About A.', 'tool-1-b'],
+    );
+    expect(history[0].parts.map((part) => (part.kind === 'text' ? part.text : part.id))).toEqual([
+      'tool-1-a',
+      'About A.',
+      'tool-1-b',
+      'About B.',
+    ]);
+    const page = (slice: PersistedAgentSessionEvent[]) =>
+      projectConversation(slice, 'planner', false, undefined, true);
+    const merged = mergeConversationHistory([page([message]), page(both.slice(1))]);
+    expect(merged[0].parts.map((part) => part.id)).toEqual(history[0].parts.map((part) => part.id));
+    expect(order([message], false)).toEqual(['About A.', 'About B.']);
+  });
+
+  it('keeps the board guide in the model result and the saved board data in its tool card', () => {
+    const details = { ok: true, lastSeq: 1, elements: [{ id: 'diagram' }] };
+    const [reply] = projectConversation(
+      [
+        event(1, 'tool_execution_end', {
+          toolCallId: 'read',
+          toolName: 'wb_read',
+          result: {
+            content: [
+              { type: 'text', text: JSON.stringify(details) },
+              { type: 'text', text: 'Layout guide' },
+            ],
+            details,
+          },
+        }),
+      ],
+      'planner',
+      false,
+    );
+    expect(reply.parts[0]).toMatchObject({ kind: 'tool', result: details });
+    expect(JSON.stringify(reply)).not.toContain('Layout guide');
+  });
+
   it('recognizes a tool-only completion after a learner reply in live and paginated history', () => {
     const events = [
       event(1, 'user_message', { text: 'The label uses the stored value.' }),
@@ -588,6 +737,140 @@ describe('student conversation projection', () => {
     expect(failed[0].boundary).toBeDefined();
     const retrying = projectConversation(history, 'discussion', true, 'queued');
     expect(retrying.at(-1)).toMatchObject({ status: 'running', parts: [] });
+  });
+  it('keeps the continuation boundary valid after truncation and scopes a retry to its input', () => {
+    const before = [
+      event(1, 'user_message', { text: 'Explain this file.' }),
+      event(2, 'message_end', message('First part.')),
+      event(3, 'session_end', { status: 'failed' }),
+    ];
+    const retry = {
+      pblContinueInputId: 1,
+      pblContinueReplyId: 'turn-1',
+      pblRetryCommandId: 'resume',
+      previousStatus: 'failed',
+    };
+    const after = [
+      event(5, 'pbl_turn_retried', retry, 0),
+      event(6, 'message_end', message('Next part.')),
+    ];
+    const continued = projectConversation([...before, ...after], 'planner', false).at(-1)!;
+    expect(continued).toMatchObject({ id: 'turn-1', continuationStart: 1 });
+    boundConversation([continued], 0);
+    expect(continued.continuationStart).toBe(0);
+    expect(continued.parts).toMatchObject([{ text: 'Next part.' }]);
+
+    const newInput = event(4, 'user_message', { text: 'Another question.' });
+    const unrelated = projectConversation([...before, newInput, ...after], 'planner', false).at(
+      -1,
+    )!;
+    expect(unrelated.inputId).toBe(4);
+    expect(unrelated.continuationStart).toBeUndefined();
+  });
+
+  it('requires the learner stop to match both the input and retry token', () => {
+    const rows = [
+      event(1, 'user_message', { pblOpening: true }),
+      event(2, 'pbl_turn_retried', { pblRetryCommandId: 'fresh' }),
+      event(3, 'session_start', {}),
+      event(4, 'message_end', message('A partial reply')),
+    ];
+    for (const marker of [
+      [],
+      [event(5, 'pbl_turn_paused', { inputSeq: 1, turnSeq: 1 })],
+      [event(5, 'pbl_turn_paused', { inputSeq: 2, turnSeq: 2 })],
+    ]) {
+      const reply = projectConversation(
+        [...rows, ...marker, event(6, 'session_end', { status: 'cancelled' })],
+        'planner',
+        false,
+      ).at(-1);
+      expect(reply?.pausedByLearner).toBeUndefined();
+    }
+  });
+
+  it('binds each explicit retry to its own reply even when successive workers reuse an attempt number', () => {
+    const events = [
+      event(1, 'user_message', { text: 'Start', pblOpening: true }),
+      event(2, 'session_start', {}),
+      // The first worker failed before emitting a terminal frame or learner-visible text.
+      event(3, 'pbl_turn_retried', { pblRetryCommandId: 'first', previousStatus: 'failed' }, 0),
+      event(4, 'session_start', {}),
+      event(5, 'message_end', message('Partial reply.')),
+      event(6, 'pbl_turn_retried', { pblRetryCommandId: 'second', previousStatus: 'cancelled' }, 0),
+      event(7, 'session_resumed', {}),
+      event(8, 'message_end', message('Finished reply.')),
+      event(9, 'session_end', { status: 'succeeded' }),
+      event(10, 'user_message', { text: 'Another question', pblCommandId: 'send' }),
+      event(11, 'message_end', message('New answer.')),
+    ];
+    const replies = projectConversation(events, 'discussion', false);
+    expect(replies.map((entry) => [entry.id, entry.inputId, entry.retryCommandId])).toEqual([
+      ['turn-4', 1, 'first'],
+      ['turn-7', 1, 'second'],
+      ['user-10', 10, undefined],
+      ['turn-10', 10, undefined],
+    ]);
+    expect(replies[0]).toMatchObject({ status: 'cancelled', parts: [{ text: 'Partial reply.' }] });
+    expect(replies[1]).toMatchObject({ status: 'succeeded', parts: [{ text: 'Finished reply.' }] });
+  });
+  it('preserves the real worker reply across a bounded retry window and clean handoffs', () => {
+    const input = event(1, 'user_message', { pblOpening: true });
+    const retry = event(
+      3,
+      'pbl_turn_retried',
+      { pblRetryCommandId: 'resume', previousStatus: 'cancelled' },
+      0,
+    );
+    const priorStart = event(4, 'session_start', {});
+    const priorMessage = event(5, 'message_end', message('Before interruption.'));
+    const interrupted = event(6, 'session_interrupted', { reason: 'runner shutdown' });
+    const start = event(7, 'session_resumed', { reason: 'crash' });
+    const text = event(8, 'message_end', message('Continue the explanation.'));
+    const end = event(11, 'session_end', { status: 'succeeded' });
+    // A worker which releases its lease during shutdown can resume at the same attempt number.
+    const full = projectConversation(
+      [
+        input,
+        retry,
+        priorStart,
+        priorMessage,
+        interrupted,
+        start,
+        text,
+        event(9, 'session_interrupted', { reason: 'clean handoff' }),
+        event(10, 'session_resumed', { reason: 'clean_handoff' }),
+        end,
+      ],
+      'planner',
+      false,
+    );
+    const limited = projectConversation(
+      [input, retry, interrupted, start, text, end],
+      'planner',
+      false,
+    );
+    expect(full.at(-1)).toMatchObject({ id: 'turn-7', retryCommandId: 'resume' });
+    expect(limited.at(-1)).toEqual(full.at(-1));
+    expect(full.find((entry) => entry.id === 'turn-4')).toMatchObject({ status: 'interrupted' });
+  });
+
+  it('attaches a byte-omitted worker start only after selecting its attempt', () => {
+    const rows = [
+      event(1, 'user_message', { pblOpening: true }),
+      event(2, 'pbl_turn_retried', { pblRetryCommandId: 'retry', previousStatus: 'failed' }, 0),
+      event(3, 'session_start', {}),
+      event(4, 'session_end', { status: 'failed' }),
+      event(5, 'session_resumed', { pblContentOmitted: true }, 2),
+      event(6, 'message_end', message('Recovered.'), 2),
+    ];
+    const output = projectConversation(rows, 'planner', false);
+    expect(output.filter((entry) => entry.id === 'turn-5')).toHaveLength(1);
+    expect(output.at(-1)).toMatchObject({
+      id: 'turn-5',
+      omitted: true,
+      parts: [{ text: 'Recovered.' }],
+    });
   });
   it('exposes the next-action receipt only after a successful completion call', () => {
     const result = {
@@ -1861,6 +2144,75 @@ describe('a reply that is ordinary text', () => {
     step: 'teaching',
     total: 7,
   };
+  const projectBoardPages = (
+    earlier: PersistedAgentSessionEvent[],
+    later: PersistedAgentSessionEvent[],
+  ) => {
+    const project = (events: PersistedAgentSessionEvent[]) =>
+      projectConversation(
+        events.map((e) => ({ ...e, data: { ...(e.data as object), pblSourceReply: 'turn-2' } })),
+        'planner',
+        false,
+      );
+    return [
+      project([...earlier, ...later]),
+      mergeConversationHistory([project(earlier), project(later)]),
+    ];
+  };
+  it.each([
+    { modelMessage: 2, order: ['tool-1-a', 'tool-1-b'] },
+    { modelMessage: 7, order: ['tool-1-b', 'tool-1-a'] },
+  ])(
+    'orders receipts against their first model message ($modelMessage)',
+    ({ modelMessage, order }) => {
+      const receipts = [...ran(3, 'wb_draw_text', 'b', {}), ...ran(5, 'wb_draw_text', 'a', {})];
+      const explanation = event(7, 'message_end', {
+        pblInputId: 2,
+        pblMessageId: modelMessage,
+        message: {
+          role: 'assistant',
+          content: [
+            toolCall('a', 'wb_draw_text'),
+            toolCall('b', 'wb_draw_text'),
+            text('Both boxes.'),
+          ],
+        },
+      });
+      for (const view of projectBoardPages(receipts, [explanation])) {
+        expect(view[0].parts.map((p) => p.id)).toEqual([...order, `text-${modelMessage}-2`]);
+      }
+    },
+  );
+  it.each([true, false])(
+    'keeps a replayed drawing at its first position (followed by text: %s)',
+    (withText) => {
+      const draw = toolCall('box', 'wb_draw_text');
+      const close = toolCall('close', 'wb_close');
+      const receipt = { details: { committedSeq: 0, lastSeq: 0 } };
+      const original = [
+        said(2, withText ? [draw, text('The first box.')] : [draw]),
+        ...ran(3, draw.name, draw.id, {}, receipt),
+        said(5, [close, text('Return to the editor.')]),
+        ...ran(6, close.name, close.id, {}),
+      ];
+      const replay = [
+        said(8, [draw, text('One more remark.')]),
+        ...ran(9, draw.name, draw.id, {}, receipt),
+      ];
+      for (const view of projectBoardPages(original, replay)) {
+        const ids = [
+          'tool-1-box',
+          ...(withText ? ['text-2-1'] : []),
+          'tool-1-close',
+          'text-5-1',
+          'text-8-1',
+        ];
+        expect(view[0].parts.map((p) => p.id)).toEqual(ids);
+        expect(narrationSteps(view[0]).map((step) => step.id)).toEqual(ids);
+        expect(settledBoardCue(view)?.show).toBe(false);
+      }
+    },
+  );
   it.each([{ label: 'Greeting preview' }, { selector: '#greeting' }])(
     'replays a successful preview pointer through speech and clears it on board close (%o)',
     (location) => {

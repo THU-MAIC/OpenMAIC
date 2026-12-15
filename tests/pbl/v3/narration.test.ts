@@ -4,16 +4,20 @@ import {
   acknowledgeSilentCompletion,
   boardAt,
   boardWrites,
+  continuationSteps,
+  hasUnreadOpeningText,
   narrationSegments,
   narrationSteps,
   pointerAt,
   recoveredReviewSpeech,
+  replyDisplayCursor,
   settledBoardCue,
   spokenText,
   synthesisText,
   suggestedReplies,
   toldConversation,
   unspokenReceipt,
+  visibleThroughCursor,
 } from '@/lib/pbl/v3/narration';
 
 type Part = LearningConversationEntry['parts'][number];
@@ -72,7 +76,7 @@ it('restores the last completed board after a question or re-entry without revea
   expect(settledBoardCue([followup], 'unloaded-attempt')).toBeUndefined();
 });
 
-it('respects a recorded close and keeps quiet about reads, pointers and failed drawings', () => {
+it('respects a recorded close and leaves the last reachable target uncovered', () => {
   const close: Part = {
     kind: 'tool',
     id: 'close',
@@ -82,10 +86,31 @@ it('respects a recorded close and keeps quiet about reads, pointers and failed d
   };
   const readBoard: Part = { ...close, id: 'read', display: { op: 'read' } };
   const failedDraw: Part = { ...close, id: 'error', status: 'failed', display: { op: 'table' } };
-  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toBeUndefined();
+  expect(settledBoardCue([entry([point('spot'), readBoard, failedDraw])])).toEqual({
+    key: 'r/spot',
+    show: false,
+  });
   expect(
     settledBoardCue([entry([board('example', ['list']), close, readBoard, failedDraw])]),
   ).toEqual({ key: 'r/close', show: false });
+});
+
+it('waits for opening prose after a tool or in a recovered reply, only in the current stage', () => {
+  const opening = {
+    ...entry([text('first', 'Choose a plan.'), read('lookup')]),
+    currentStage: true as const,
+    stageOpening: true as const,
+  };
+  const progress = { id: opening.id, part: 0, said: 1 };
+  const hasUnread = (rows: LearningConversationEntry[]) =>
+    hasUnreadOpeningText(rows, toldConversation(rows, progress));
+  expect(hasUnread([opening])).toBe(false);
+  const tail = text('second', 'You can also refine it together.');
+  const longer = { ...opening, parts: [...opening.parts, tail] };
+  expect(hasUnread([longer])).toBe(true);
+  expect(hasUnread([{ ...longer, currentStage: undefined }])).toBe(false);
+  expect(hasUnread([{ ...longer, stageOpening: undefined }])).toBe(false);
+  expect(hasUnread([opening, { ...opening, id: 'recovered', parts: [tail] }])).toBe(true);
 });
 
 it('tells a reply as the conversation stream lists it', () => {
@@ -171,6 +196,90 @@ it('shows the conversation only as far as it has been told', () => {
   // Before anything has been told the reply is there with nothing said.
   const [, unsaid] = toldConversation(conversation, { id: 'r', part: -1, said: 0 });
   expect(unsaid.parts).toEqual([]);
+});
+
+it('holds the clicked Markdown offset when the reply grows before the stop receipt arrives', () => {
+  const markdown = 'Read **both**.';
+  const reply = entry([text('body', markdown)]);
+  const progress = { id: reply.id, part: 0, said: 0.5 };
+  const cursor = replyDisplayCursor(reply, progress);
+  expect(cursor).toEqual({ replyId: reply.id, partId: 'body', offset: 7 });
+  const later = entry([text('body', markdown + ' Another sentence.'), board('table', ['item'])]);
+  const [shown] = toldConversation([later], { ...progress, cursor });
+  expect(shown.parts).toMatchObject([{ text: markdown.slice(0, 7) }]);
+  expect(later.parts).toHaveLength(2);
+  expect(visibleThroughCursor(later, { ...cursor, replyId: 'another-reply' })).toBe(later);
+  expect(visibleThroughCursor(later, { ...cursor, partId: null }).parts).toEqual([]);
+});
+
+it('resumes unread prose in order without replaying a saved pointer or board', () => {
+  const original = entry([
+    text('first', 'First part. Unread ending.'),
+    point('target'),
+    board('table', ['item']),
+    text('second', 'Another saved sentence.'),
+    text('next', 'New sentence.'),
+  ]);
+  const resume = {
+    ...original,
+    continuationStart: 4,
+    displayCursor: {
+      replyId: original.id,
+      partId: 'first',
+      offset: 'First part. '.length,
+    },
+  };
+  const steps = narrationSteps(resume);
+  expect(continuationSteps(resume, steps).map((step) => step.kind === 'say' && step.text)).toEqual([
+    'Unread ending.',
+    'Another saved sentence.',
+    'New sentence.',
+  ]);
+  expect(
+    continuationSteps(
+      { ...resume, displayCursor: { replyId: original.id, partId: 'table' } },
+      steps,
+    ).map((step) => step.id),
+  ).toEqual(['second', 'next']);
+  expect(
+    continuationSteps({ ...resume, displayCursor: undefined }, steps).map((step) => step.id),
+  ).toEqual(['next']);
+});
+
+it('keeps Markdown meaning when a saved reply resumes inside a link or before a command', () => {
+  const markdown = '请读[这里](#pbl-file=src/a.ts)，然后在终端运行 **`sync_db`**。';
+  const cut = (offset: number) => {
+    const reply = {
+      ...entry([text('first', markdown)]),
+      continuationStart: 1,
+      displayCursor: { replyId: 'r', partId: 'first', offset },
+    };
+    return continuationSteps(reply, narrationSteps(reply), { locale: 'zh-CN' });
+  };
+  expect(cut(markdown.indexOf('src/'))[0]).toMatchObject({ text: '，然后在终端运行 sync_db。' });
+  expect(cut(markdown.indexOf('**'))[0]).toMatchObject({ text: 'sync_db。' });
+});
+
+it.each([
+  ['A &amp; B, then read the ending.', 'then', 'then read the ending.'],
+  [String.raw`A \*literal\*; continue.`, 'continue', 'continue.'],
+  ['A &#38; B &#x1F642; C &NotEqualTilde; finish.', 'C', 'C ≂̸ finish.'],
+  ['A &amp; B, continue.', 'amp;', '& B, continue.'],
+  ['A &notAnEntity; B.', 'Entity;', 'Entity; B.'],
+  [String.raw`A \*literal\*; continue.`, '*literal', '*literal*; continue.'],
+  ['> A &amp; B\n> &gt; 3 表示大于三。', '&gt;', '> 3 表示大于三。'],
+  ['> A &amp; B\n> \\> 3 表示大于三。', '\\>', '> 3 表示大于三。'],
+  ['| 含义 |\n| --- |\n| A \\| B &amp; C |', 'B &amp;', 'B & C'],
+  ['**A &amp; B**. Plain 🙂 ending.', 'Plain', 'Plain 🙂 ending.'],
+  ['Plain 🙂 ending.', 'ending', 'ending.'],
+  ['🙂 ends.', '\uDE42', '🙂 ends.'],
+])('resumes the rendered text at the saved Markdown offset in %s', (markdown, marker, expected) => {
+  const reply = {
+    ...entry([text('first', markdown)]),
+    continuationStart: 1,
+    displayCursor: { replyId: 'r', partId: 'first', offset: markdown.indexOf(marker) },
+  };
+  expect(continuationSteps(reply, narrationSteps(reply))[0]).toMatchObject({ text: expected });
 });
 
 it('keeps what the role said between board calls beside the recorded closing', () => {

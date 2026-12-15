@@ -160,6 +160,8 @@ export interface SandboxProvider {
     id: string,
     signal?: AbortSignal,
   ): Promise<SandboxCommandResult>;
+  /** Seal a missing receipt only if the original supervisor never claimed it. */
+  settleUnclaimedCommand?(resourceId: string, operationId: string, id: string): Promise<void>;
   cancelCommand(resourceId: string, operationId: string, id: string): Promise<void>;
   desktopScreenshot(resourceId: string, operationId: string): Promise<Uint8Array>;
   desktopAction(resourceId: string, operationId: string, action: DesktopAction): Promise<void>;

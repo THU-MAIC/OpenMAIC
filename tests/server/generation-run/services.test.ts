@@ -3,10 +3,11 @@
  * resolves through (an unknown type reaches the content step's own refusal),
  * and the media type narration clips are stored with.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   resolveModel: vi.fn(),
+  searchWeb: vi.fn(),
   synthesizeNarration: vi.fn(),
   storeGeneratedAsset: vi.fn(),
 }));
@@ -19,6 +20,12 @@ vi.mock('@/lib/server/store-generated-asset', () => ({
   storeGeneratedAsset: mocks.storeGeneratedAsset,
 }));
 
+vi.mock('@/lib/web-search', async (original) => ({
+  ...(await original<typeof import('@/lib/web-search')>()),
+  searchWeb: mocks.searchWeb,
+}));
+
+import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { defaultRunStepServices } from '@/lib/server/generation/run/services';
 import type { MediaConnection } from '@/lib/server/model-config/media';
@@ -35,6 +42,50 @@ describe('run step services', () => {
       modelString: 'test:model',
       serverManaged: true,
     });
+  });
+
+  afterEach(() => {
+    setDeploymentConfigForTests();
+    vi.unstubAllEnvs();
+  });
+
+  it.each([false, true])('uses only a configured search slot (assigned=%s)', async (assigned) => {
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: { search: { preset: 'tavily', apiKey: 'stored-search-key' } },
+          slots: assigned ? { webSearch: 'search' } : {},
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
+    mocks.resolveModel.mockRejectedValue(new Error('No rewrite model'));
+    mocks.searchWeb.mockReset().mockResolvedValue({
+      answer: 'A result',
+      sources: [],
+      query: 'Solar system',
+    });
+
+    const result = await defaultRunStepServices.research(
+      'user:a',
+      { query: 'Solar system' },
+      { log },
+    );
+    if (assigned) {
+      expect(result).toMatchObject({ answer: 'A result' });
+      expect(mocks.searchWeb).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: 'tavily',
+          apiKey: 'stored-search-key',
+          query: 'Solar system',
+        }),
+      );
+    } else {
+      expect(result).toBeNull();
+      expect(mocks.searchWeb).not.toHaveBeenCalled();
+    }
   });
 
   const outline = (type: string): SceneOutline =>

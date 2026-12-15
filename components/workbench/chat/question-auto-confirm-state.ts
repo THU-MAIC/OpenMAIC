@@ -94,7 +94,21 @@ export function isDeliberateKey(key: string): boolean {
   return !NON_TYPING_KEYS.has(key);
 }
 
-export type AutoConfirmPauseReason = 'hover' | 'hidden';
+export type AutoConfirmPauseReason = 'hover' | 'hidden' | 'surface';
+
+/**
+ * Whether the workspace itself is hiding the question's surface from the user:
+ * another tab active in the strip, the pane folded, another page in front.
+ * Hidden panes say so with `aria-hidden` on their root (`hidden || undefined`
+ * in `WorkspaceChatPane` / `WorkspaceRequestActivity`) while staying mounted,
+ * so without this check the countdown runs — and can send the answer — while
+ * the user is looking somewhere else entirely, which is the same "they never
+ * saw it arrive" the live/backlog gate exists to prevent. `aria-hidden` (not a
+ * layout probe) so jsdom, which lays nothing out, still sees it.
+ */
+export function surfaceHiddenFromUser(el: Element | null): boolean {
+  return el?.closest('[aria-hidden="true"]') != null;
+}
 export type AutoConfirmPhase = 'running' | 'paused' | 'cancelled' | 'fired';
 
 export interface AutoConfirmSnapshot {
@@ -334,10 +348,12 @@ export function useAutoConfirmCountdown(input: {
   useEffect(() => {
     if (!eligible || !optionId) return;
     const hidden = () => document.visibilityState === 'hidden';
+    const surfaceHidden = () => surfaceHiddenFromUser(boundaryRef?.current ?? null);
     // Every pause condition is read from the current state when a countdown
     // starts, not only the ones observed after it exists.
     const pausedFor: AutoConfirmPauseReason[] = [];
     if (hidden()) pausedFor.push('hidden');
+    if (surfaceHidden()) pausedFor.push('surface');
     if (hoverRef.current || hoveredNow(boundaryRef?.current ?? null)) pausedFor.push('hover');
     const timer = createAutoConfirmTimer({
       durationMs: AUTO_CONFIRM_SECONDS * 1000,
@@ -354,6 +370,10 @@ export function useAutoConfirmCountdown(input: {
     timerRef.current = timer;
     setSnapshot(timer.snapshot());
     const onVisibility = () => (hidden() ? timer.pause('hidden') : timer.resume('hidden'));
+    // The workspace hides the surface by attribute, without an event, so the
+    // countdown polls for it on the same cadence it ticks.
+    const onSurface = () => (surfaceHidden() ? timer.pause('surface') : timer.resume('surface'));
+    const surfacePoll = window.setInterval(onSurface, 250);
     const onKey = (event: KeyboardEvent) => {
       if (isDeliberateKey(event.key) && !onSwitch(event.target)) stop();
     };
@@ -363,6 +383,7 @@ export function useAutoConfirmCountdown(input: {
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('input', onInput, true);
     return () => {
+      window.clearInterval(surfacePoll);
       timer.dispose();
       if (timerRef.current === timer) timerRef.current = null;
       document.removeEventListener('visibilitychange', onVisibility);

@@ -134,7 +134,7 @@ const EMPTY_USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-const lengthToolCallMessages = new WeakSet<AssistantMessage>();
+const lengthToolCallCounts = new WeakMap<AssistantMessage, number>();
 
 /**
  * Identity-only provenance for the one terminal condition that needs the
@@ -142,7 +142,12 @@ const lengthToolCallMessages = new WeakSet<AssistantMessage>();
  * or any serializable transport metadata.
  */
 export function hasLengthToolCallProvenance(message: AssistantMessage): boolean {
-  return lengthToolCallMessages.has(message);
+  return lengthToolCallCounts.has(message);
+}
+
+/** Counts parsed tool calls stripped from a length-truncated model response. */
+export function getLengthToolCallCount(message: AssistantMessage): number | undefined {
+  return lengthToolCallCounts.get(message);
 }
 
 export interface CallLlmStreamFnOptions {
@@ -397,7 +402,12 @@ async function pump(
     switch (finishReason) {
       case 'length':
         settled = true;
-        if (hasToolCall) lengthToolCallMessages.add(partial);
+        if (hasToolCall) {
+          lengthToolCallCounts.set(
+            partial,
+            partial.content.filter((part) => part.type === 'toolCall').length,
+          );
+        }
         removeExecutableToolCalls();
         partial.stopReason = 'length';
         cleanupAbortListeners();

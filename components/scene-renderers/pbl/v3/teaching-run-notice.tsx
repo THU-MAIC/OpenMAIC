@@ -40,7 +40,8 @@ export function TeachingRunNotice({
       disabled: openingFailure.disabled,
     };
   } else {
-    if (!run || !['failed', 'cancelled', 'missing'].includes(run.status)) return null;
+    if (!run || run.pausedByLearner || !['failed', 'cancelled', 'missing'].includes(run.status))
+      return null;
     const reconnect = run.status === 'missing' ? onReconnect : undefined;
     title = t('pblV3.run.recoveryTitle');
     message = t(reconnect ? 'pblV3.run.missingOpening' : `pblV3.run.${run.failure ?? run.status}`);

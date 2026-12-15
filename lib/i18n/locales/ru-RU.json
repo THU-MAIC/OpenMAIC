@@ -1539,13 +1539,16 @@
     "voxcpmStopPreview": "Остановить прослушивание",
     "voxcpmPreviewVoice": "Прослушать голос",
     "voxcpmDeleteVoice": "Удалить голос",
-    "minimaxVoicesTitle": "Пользовательские голоса MiniMax",
-    "minimaxReferenceHint": "Загрузите запись разборчивой речи длительностью 10–60 секунд. Она будет преобразована в монофонический WAV с частотой 24 кГц.",
+    "accountVoiceTitle": "Голоса {{provider}}",
+    "accountVoiceReferenceHint": "Загрузите запись разборчивой речи длительностью {{minSeconds}}–60 секунд. Она будет преобразована в монофонический WAV с частотой 24 кГц.",
     "minimaxActivationHint": "Первое прослушивание или озвучивание активирует новый клон голоса. MiniMax может взимать за это плату.",
-    "minimaxRemoveLocal": "Удалить из этого браузера",
-    "minimaxDeleteRemote": "Удалить из MiniMax",
-    "minimaxDeleteConfirm": "Навсегда удалить голос «{{name}}» из вашего аккаунта MiniMax? Курсы и другие приложения больше не смогут использовать этот голос.",
-    "minimaxDeleteFailed": "MiniMax не подтвердил удаление голоса.",
+    "accountVoiceRemoveLocal": "Удалить из этого браузера",
+    "accountVoiceDeleteRemote": "Удалить из {{provider}}",
+    "accountVoiceDeleteConfirm": "Навсегда удалить голос «{{name}}» из вашего аккаунта {{provider}}? Курсы и другие приложения больше не смогут использовать этот голос.",
+    "accountVoiceDeleteFailed": "{{provider}} не подтвердил удаление голоса.",
+    "elevenLabsVoiceVerification": "Голос «{{name}}» создан. Перед использованием его должен подтвердить владелец аккаунта ElevenLabs.",
+    "elevenLabsVoiceCatalogueHint": "В сервисе используется заданный список голосов. Чтобы прослушать или выбрать новый клон, попросите администратора добавить его ID в список voices в настройках провайдера.",
+    "elevenLabsVerifiedVoiceCatalogue": "После проверки попросите администратора добавить этот ID в список voices в настройках провайдера.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "Загрузить",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1848,12 +1851,6 @@
     "persistChangesLost": "Хранилище снова работает, но изменения, сделанные во время сбоя, сохранить не удалось — они заменены последней сохранённой версией.",
     "webSearchApiKeyPlaceholder": "Введите API-ключ поиска",
     "webSearchApiKeyPlaceholderServer": "Серверный ключ настроен, можно ввести свой",
-    "baiduSubSourceWeb": "Веб-поиск",
-    "baiduSubSourceWebDescription": "Обычные веб-результаты из Baidu AI Search.",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "Энциклопедические статьи из Baidu Baike.",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "Научные публикации из Baidu Scholar.",
     "webSearchServerConfigured": "Серверный API-ключ поиска настроен",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",
@@ -2422,6 +2419,10 @@
         "no_text_extracted": {
           "label": "Текст не извлечён",
           "description": "В этот раз не удалось извлечь пригодный текст. Проверьте содержимое или попробуйте другой файл."
+        },
+        "pptx_no_text": {
+          "label": "В PPTX не найден текст",
+          "description": "В этой презентации нет редактируемого текста или заметок докладчика. Для слайдов, содержащих только изображения, настройте сервис обработки документов с поддержкой OCR для PPTX."
         },
         "processing_interrupted": {
           "label": "Обработка не завершена",
@@ -3177,6 +3178,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Приостановить ответ",
+    "resumeReply": "Продолжить ответ",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3206,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "Чтобы интерфейс оставался отзывчивым, часть действий здесь скрыта. Полная история сохранена.",
     "truncatedEvidence": "Здесь показана часть учебных записей. Полные оригиналы сохранены.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3245,7 +3248,7 @@
       "eachStage": "Порядок каждой стадии",
       "yourRole": "Вы принимаете решения и проверяете; ИИ помогает написать план и код.",
       "preview": "Испытайте приложение в области предпросмотра и проверьте результат.",
-      "advance": "Вы сами решаете, когда идти дальше: когда появится кнопка перехода к следующему шагу, нажмите её, чтобы продолжить. На шагах плана и кода это нажатие означает, что вы принимаете сохранённую на этот момент версию.",
+      "advance": "Когда появится кнопка перехода к следующему шагу, вы сами решите, когда двигаться дальше.",
       "startBlocked": {
         "guide": "Завершите или закройте руководство по рабочей области, чтобы начать обучение.",
         "connecting": "Подключаем обновления в реальном времени перед началом обучения…",
@@ -3257,6 +3260,9 @@
         "unsaved": "В файлах проекта есть несохранённые изменения. Сохраните или отмените их перед началом обучения.",
         "preparing": "Рабочая область готовится. Подождите перед началом обучения."
       },
+      "readFull": "Прочитать целиком",
+      "milestoneCount": "Этапов проекта: {{count}}",
+      "firstDecision": "После начала проекта наставник расскажет, что вам предстоит решить. Можно сразу записать свой выбор или сначала обсудить его с наставником.",
       "singleFlow": "Ход работы над проектом",
       "concepts": "Инженерные понятия",
       "deliverables": "Реализованные функции"
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "Выполняется",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,11 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "Проверить состояние приложения",
+      "setResponseLanguage": "Выбрать язык ответов",
+      "askLearner": "Задать вам вопрос",
+      "readOpening": "Посмотреть начальное обсуждение",
+      "input": "Входные данные",
+      "progress": "Ход выполнения",
+      "output": "Результат",
+      "display": "Отображение",
+      "stopped": "Остановлено"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3593,10 +3603,12 @@
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "Открыть временный предпросмотр в новой вкладке",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "В предпросмотре показан последний сохранённый код.",
+      "assessing": "Тесты используют среду приложения. Предпросмотр возобновится после их завершения.",
+      "workspaceBusy": "Рабочая область занята. Предпросмотр возобновится после её освобождения.",
+      "wait": "Ожидание доступности среды приложения.",
       "notice": "Запускает сохранённый код. Открытый предпросмотр обновляется после завершения работы.",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "Отображается раньше сохранённая версия.",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3715,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "Текст",
+        "table": "Таблица",
+        "code": "Код",
+        "shape": "Фигура",
+        "line": "Линия",
+        "latex": "Формула",
+        "chart": "Диаграмма",
+        "edit": "Изменить код",
+        "delete": "Стереть",
+        "clear": "Очистить",
+        "read": "Просмотреть",
         "point": "указал на код",
         "open": "open",
         "close": "close"
@@ -3737,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Ваш помощник",
+        "body": "Нажмите на аватар, чтобы открыть беседу. Чтобы закрепить её рядом с проектом, нажмите кнопку закрепления в правом верхнем углу окна."
+      },
+      "compactAudio": {
+        "title": "Озвучивание",
+        "body": "Наведите указатель на аватар, чтобы настроить громкость и скорость речи. На сенсорном экране коснитесь настроек звука."
+      },
       "compactCompanion": {
         "title": "Помощник и задание",
         "body": "Нажмите на аватар, чтобы открыть чат. Закрепить его можно справа вверху. Рядом с аватаром виден статус. После вступления появятся решения, а когда можно продолжить — кнопка следующего этапа."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Каждая дуга вокруг аватара обозначает этап. Наведите указатель на дугу, чтобы увидеть название этапа."
+        "body": "Каждая дуга вокруг аватара обозначает этап. Чтобы узнать его название, наведите указатель на дугу или коснитесь её на сенсорном экране."
       },
       "compactControls": {
         "title": "Озвучивание и вопросы",
-        "body": "Наведите указатель на аватар, чтобы настроить громкость и скорость. Во время объяснения его можно приостановить и продолжить кнопкой в правом нижнем углу аватара. Вопрос можно ввести под аватаром. На сенсорном экране нажмите кнопку настройки звука."
+        "body": "Наведите указатель на аватар или нажмите настройки звука на сенсорном экране, чтобы изменить громкость и скорость. Справа внизу на аватаре можно приостановить или продолжить озвучивание. Квадратная кнопка в поле под аватаром останавливает ответ, пока помощник его пишет. Если видно только «Спросить», сначала раскройте поле."
+      },
+      "assistantPane": {
+        "title": "Плавающее и закреплённое окно чата",
+        "body": "Здесь можно перечитать беседу. Кнопки вверху позволяют закрепить окно, открепить его или свернуть до аватара. Пауза вверху приостанавливает только озвучивание. Чтобы остановить ответ, пока помощник его пишет, нажмите квадратную кнопку в поле сообщения."
       },
       "collapseAssistant": {
         "title": "Вернуться к работе",
@@ -3755,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "Обзор проекта",
-        "body": "После знакомства помощник покажет цель и этапы проекта. Начните, когда будете готовы."
+        "body": "Если видите конверт, откройте его. Если обзор уже открыт, можно сразу его прочитать. Ознакомившись с целью, нажмите «Начать работу над проектом»."
       },
       "welcome": {
         "title": "Welcome to your project workbench",
@@ -3810,6 +3834,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "Обсуждение и итоги",
+        "line": "Сначала мы обсудим задачу и возможные решения. Когда проект будет готов, мы вернёмся к твоим решениям и посмотрим, что получилось.",
+        "hint": "Мы втроём ждём тебя в рабочей области."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

@@ -3,11 +3,17 @@
 </p> -->
 
 <p align="center">
-  <img src="assets/banner.png" alt="OpenMAIC Banner" width="680"/>
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="assets/tagi-season-banner.png" alt="TAGI Learning Season: Towards Artificial General Intelligence, an open course by Prof. Zhiyuan Liu, Dec 1–31" width="680"/></a>
 </p>
 
 <p align="center">
   Get an immersive, multi-agent learning experience in just one click
+</p>
+
+<p align="center">
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="https://img.shields.io/badge/%F0%9F%8E%93%20TAGI%20Learning%20Season-Dec%201%E2%80%9331-1a4ce0?style=for-the-badge&labelColor=0b1a4a" alt="TAGI Learning Season"/></a>
+  <br/>
+  <sub><i>Towards Artificial General Intelligence</i>: 12 free lessons by Prof. Zhiyuan Liu, Tsinghua University, in OpenMAIC classrooms. <a href="https://open.maic.chat/tagi?ref=github">Take the course →</a></sub>
 </p>
 
 <p align="center">
@@ -224,7 +230,7 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 pnpm db:up
 ```
 
-Then uncomment the local `DATABASE_URL` line in `.env.local`:
+Then uncomment the local `DATABASE_URL` line in `.env.local`. If you started the database with a different `OPENMAIC_DB_PORT`, use that same port in the URL:
 
 ```env
 DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
@@ -354,7 +360,7 @@ OpenMAIC keeps courses on the server. Course documents, folders, chat history, l
 | Single user (Compose default) | `OWNER_SINGLE_USER=true` | One library for everyone who can reach the server; guard it with `ACCESS_CODE` or loopback |
 | Shared team | `PERSISTENCE_SHARED_OWNER_ID=<id>` together with `ACCESS_CODE` | One library for the team behind the access code |
 | Anonymous (default without either) | nothing | One library per browser cookie; a second browser sees an empty one |
-| Your own accounts | owner auth methods registered in `instrumentation.ts` | One library per signed-in account |
+| Your own accounts | owner auth methods registered in `lib/server/instrumentation-node.ts` | One library per signed-in account |
 
 Set the mode before the first start of 1.2.0: classrooms that 1.1.x saved as files are imported for the owner configured then. See [Upgrading from 1.1.x](packages/docs/content/docs/deployment.mdx#upgrading-from-11x) for every kind of deployment.
 
@@ -374,7 +380,7 @@ Protect a deployment with a site-level password in `.env.local`:
 ACCESS_CODE=your-secret-code
 ```
 
-Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `middleware.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
+Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `proxy.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
 
 ### Optional: Agent workbench and runtime
 
@@ -574,7 +580,7 @@ blobs:
 | **Import and inspect** | Import `.pptx` slides with their layout preserved; render scene previews for visual inspection when available |
 | **Configure the classroom** | List available voices, set the agent roster, and clone/register a voice when a pluggable registration adapter is configured |
 
-Twenty-four built-in skills cover curriculum planning, deep research, interactive,
+Built-in skills (see [skills/README.md](skills/README.md)) cover curriculum planning, deep research, interactive,
 lecture, workshop, vocational, and other teaching styles, slide/stage craft,
 PPTX import, editing, and style reuse. User-authored skills are stored per owner
 and can be created, read, and patched through the same runtime.
@@ -995,6 +1001,7 @@ OpenMAIC/
 │   ├── @openmaic/renderer/     #   React renderer for the slide DSL
 │   ├── @openmaic/editor/       #   Composable slide editing core and React surface
 │   ├── @openmaic/importer/     #   PPTX → OpenMAIC slide importer
+│   ├── @openmaic/exporter/     #   OpenMAIC slides and classrooms → PPTX, HTML and ZIP
 │   ├── @openmaic/generation/   #   Generation contracts, pipeline, and prompt assets
 │   ├── @openmaic/storage/      #   Browser, HTTP, PostgreSQL, and S3 persistence primitives
 │   ├── pptxgenjs/              #   Customized PowerPoint generation
@@ -1002,10 +1009,13 @@ OpenMAIC/
 │
 ├── render-service/             # MP4 video export render service (Chromium + FFmpeg, standalone container)
 │
-├── skills/                     # OpenClaw / ClawHub skills
-│   └── openmaic/               #   Guided OpenMAIC setup & generation SOP
-│       ├── SKILL.md            #   Thin router with confirmation rules
-│       └── references/         #   On-demand SOP sections (generation, deployment, extending, …)
+├── skills/                     # Built-in runtime skills & external agent skill (see skills/README.md)
+│   ├── agent-runtime/          #   Built-in Agent Workbench skills (planning, teaching styles, editing, DSL)
+│   ├── classroom/              #   Classroom Q&A explanation skill
+│   ├── pbl/                    #   PBL v3 teaching harness step skills
+│   └── openmaic/               #   External OpenClaw / ClawHub / IDE guided SOP skill
+│       ├── SKILL.md            #     Thin router with confirmation rules
+│       └── references/         #     On-demand SOP sections (generation, deployment, extending, …)
 │
 ├── configs/                    # Shared constants (shapes, fonts, hotkeys, themes …)
 └── public/                     # Static assets (logos, avatars)

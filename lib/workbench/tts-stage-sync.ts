@@ -38,3 +38,16 @@ export function applyGenerateTtsResultToScenes(
   } as Scene;
   return next;
 }
+
+/** Whether a live `tool_execution_end` event completed a server-side `register_voice` clone. */
+export function didRegisterVoiceToolSucceed(event: WorkbenchEvent): boolean {
+  if (event.type !== 'tool_execution_end') return false;
+  const data = (event.data ?? {}) as Record<string, unknown>;
+  if (data.toolName !== 'register_voice' || data.isError === true) return false;
+  const result = data.result as
+    | { details?: { registered?: unknown; requiresVerification?: unknown; voiceId?: unknown } }
+    | undefined;
+  const details = result?.details;
+  if (!details || typeof details.voiceId !== 'string' || !details.voiceId.trim()) return false;
+  return details.registered !== false && details.requiresVerification !== true;
+}

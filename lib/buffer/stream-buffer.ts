@@ -208,6 +208,7 @@ export class StreamBuffer {
 
   // Config
   private readonly tickMs: number;
+  private playbackRate = 1;
   private readonly charsPerTick: number;
   private readonly postTextDelayTicks: number;
   private readonly actionDelayTicks: number;
@@ -324,7 +325,18 @@ export class StreamBuffer {
   /** Start the tick loop. Idempotent — calling twice is safe. */
   start(): void {
     if (this._disposed || this.timer) return;
-    this.timer = setInterval(() => this.tick(), this.tickMs);
+    this.timer = setInterval(() => this.tick(), this.tickMs / this.playbackRate);
+  }
+
+  /** Change reading pace without replacing the queue, its current position or its pause. */
+  setPlaybackRate(rate: number): void {
+    if (!(rate > 0) || !Number.isFinite(rate) || rate === this.playbackRate) return;
+    this.playbackRate = rate;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+      this.start();
+    }
   }
 
   /** Instantly pause — tick becomes a no-op. */

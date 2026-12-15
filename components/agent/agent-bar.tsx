@@ -625,7 +625,8 @@ export function AgentBar() {
 
   const [open, setOpen] = useState(false);
   const browserVoices = useBrowserVoices();
-  const { profiles: voiceProfiles } = useAllVoiceProfiles();
+  const { catalogue } = useAccountVoices();
+  const { profiles: voiceProfiles } = useAllVoiceProfiles(catalogue);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const allAgents = listAgents();

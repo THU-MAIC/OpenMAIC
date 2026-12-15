@@ -14,6 +14,7 @@ it.each([false, true])(
     const view = {
       role: 'discussion',
       state: {
+        journey: 'four-stage',
         position: { milestoneIndex: 0, stageIndex: 1 },
         milestones: [{ status: 'active', completedStageIndexes: [0] }],
       },
@@ -37,6 +38,8 @@ it.each([false, true])(
       );
       const ring = host.querySelector<SVGSVGElement>('[data-testid="pbl-companion-progress"]')!;
       const face = host.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!;
+      expect(face.querySelector('img')?.getAttribute('src')).toBe('/avatars/teacher.png');
+      expect(ring.querySelectorAll('path')).toHaveLength(4);
       expect(ring.closest('button')).toBeNull();
       expect(face.classList.contains('cursor-grab')).toBe(true);
       expect(

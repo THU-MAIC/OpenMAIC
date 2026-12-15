@@ -106,7 +106,7 @@ allowUserKeys: false               # 用户只能在这些服务商中选择，�
 
 大多数预设只覆盖一种能力，与内置 registry 一一对应：`openai` 预设只有对话，OpenAI 的图像、语音合成和语音识别分别是 `openai-image`、`openai-tts` 和 `openai-whisper` 预设。每种能力声明一个服务商；同一个 key 覆盖多种能力时，引用同一个 `${VAR}` 即可。**Token Plan 预设**（`minimax`、`tokendance`、`volcengine-ark`、`kimi-coding-plan`）用一个 key 覆盖多种能力，每种能力使用该套餐自己的端点。服务商上的 `baseUrl` 会替换它覆盖的所有能力的端点，因此只有当 Token Plan 的全部能力都一起迁移时，才给它设置 `baseUrl`。
 
-Amazon Bedrock（`preset: bedrock`）使用服务端的 AWS 凭证链（环境变量、profile 或 role）签名请求，区域取自 `BEDROCK_REGION`、`AWS_REGION` 或 `AWS_DEFAULT_REGION`；已声明的 Bedrock 服务商可使用 `AWS_BEARER_TOKEN_BEDROCK`，或显式设置其 `apiKey`。如需继续接受请求体中写明 `bedrock:<model>` 的现有请求，请把部署服务商声明为 `providers.bedrock`，并授权该模型。
+Amazon Bedrock（`preset: bedrock`）使用服务端的 AWS 凭证链（环境变量、profile 或 role）签名请求，区域取自 `BEDROCK_REGION`、`AWS_REGION` 或 `AWS_DEFAULT_REGION`；已声明的 Bedrock 服务商可使用 `AWS_BEARER_TOKEN_BEDROCK`，或显式设置其 `apiKey`。 请求不能直接选择 `bedrock:<model>`，请通过槽位分配 Bedrock。
 
 ### 槽位
 
@@ -187,6 +187,25 @@ slots:
 
 在它的槽位上写 `null`。`video: null` 默认关闭视频生成，用户仍可在模型设置中开启；再加上 `lock: [video]` 即对所有人保持关闭。`course.content.pbl: null` 只关闭 PBL 场景生成，`course.content` 的其余部分照常工作。对已关闭槽位的调用会立即失败，媒体相关接口返回 `403`，而不是换用其他厂商。
 
+### 关闭某个服务商
+
+`openmaic.yml` 关闭的是能力，而不是某个厂商。若要在整个部署中停用某个内置服务商，同时让该能力继续使用其他服务商，请把它的变量设为 `false`（使用 Docker Compose 时写在 `.env.local` 中）：
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+此后无论由谁分配，该服务商都保持关闭：模型设置不再提供它，`openmaic.yml` 或工作区中分配给它的槽位会像已关闭的槽位一样失败（媒体相关接口返回 `403`）。变量未设置或为空时，本身不会停用任何服务商；已退役的 `server-providers.yml` 中遗留的 `enabled: false` 条目仍然生效。从该文件迁移时，请先把其中的全部条目改为对应变量，再删除文件。变量在启动时读取。对话和文档服务商没有这种开关。
+
+| 能力 | 变量（`server-providers.yml` 中的 ID） |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| 图像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| 视频 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| 联网搜索 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小写）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### 默认值、锁定与模型设置
 
 `openmaic.yml` 在 `slots` 下写出的内容是服务端的**默认值**：用户可以在模型设置中修改，卡片上会标注**服务端默认**，**恢复服务端默认**会撤销用户的修改。在 `lock` 下列出的槽位由**管理员固定**，对所有人生效，并连同整棵子树一起固定：
@@ -227,7 +246,7 @@ Web 端的模型设置读写当前工作区的同一棵树：
 allowUserKeys: false
 ```
 
-`allowUserKeys`（默认 `true`）决定用户能否添加自己的服务商、Key 和 Token Plan。设为 `false` 时，用户只能在 `openmaic.yml` 声明的服务商中，为未锁定的槽位选择模型：不显示 Token Plan 和添加服务入口，工作区之前添加的服务商也不再使用。媒体请求体中的服务商字段会被忽略。由部署方承担全部费用的多用户部署通常会设置它，并锁定需要固定的槽位。
+`allowUserKeys`（默认 `true`）决定用户能否添加自己的服务商、Key 和 Token Plan。设为 `false` 时，用户只能在 `openmaic.yml` 声明的服务商中，为未锁定的槽位选择模型：不显示 Token Plan 和添加服务入口，工作区之前添加的服务商也不再使用。无论此设置如何，退役的请求头和连接字段均返回 HTTP 400。由部署方承担全部费用的多用户部署通常会设置它，并锁定需要固定的槽位。
 
 ### 密钥与 OPENMAIC_SECRET_KEY
 
@@ -253,12 +272,26 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 可选：openmaic.yml 的其他�
 - 只有提供对话能力的预设才能设置自定义 `baseUrl`，且带自定义端点的服务商只能用于对话槽位。URL 不能包含凭证、查询字符串或片段，并且必须解析到公网地址，除非服务端设置了 `ALLOW_LOCAL_NETWORKS=true`。对它的请求不会跟随重定向。
 - 本地模型服务（Ollama、Lemonade）必须填写自己的端点，不能使用预设默认的 `localhost`。
 - 自托管的媒体、搜索和文档服务（VoxCPM2、FunASR、Lemonade 语音与图像、ComfyUI、SearXNG、自托管 MinerU）运行在服务端自己的网络中，只能由部署配置。
-- 运维人员用旧版 `<CAP>_<VENDOR>_ENABLED=false` 变量关闭的服务商不会提供。
+- 运维人员用 `<CAP>_<VENDOR>_ENABLED=false` 关闭的服务商（见[关闭某个服务商](#关闭某个服务商)）不会提供。
 - 工作区不能声明 `openmaic.yml` 已经声明过的服务商 ID。
 
 如果希望用户访问内网服务，请在 `openmaic.yml` 中声明这些服务商。
 
 ### API 调用方与已弃用的请求字段
+
+从 1.7.0 起，下列连接字段均返回带迁移说明的 HTTP 400，不受 `allowUserKeys` 影响。普通调用使用槽位，测试已保存的服务商使用 `provider`，预览使用 `previewProvider` / `previewModel`。PDF 请求仍可以选择 `unpdf` 等本地解析器。逐次请求的思考设置和百度子来源会被忽略。
+
+| 路由 | 退役字段 |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (未指定已保存服务商时) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (仅远程) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | 整个 POST 接口 |
 
 生成请求不再需要携带 key 或模型选择：`/api/generate-classroom` 等无浏览器 API 调用会按调用方所在的工作区，通过与 Web 端相同的槽位解析模型。
 
@@ -276,7 +309,8 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 可选：openmaic.yml 的其他�
 | `MODEL_FALLBACK` | 在 `slots.llm.model` 指定主模型，并在 `slots.llm.fallback` 指定回退模型。 |
 | 第一个配置的 TTS、ASR、图像、视频和文档服务商，以及按旧优先级选出的联网搜索服务商 | 在 `slots` 中显式分配各服务商。原由 `DEFAULT_IMAGE_PROVIDER` 选择的服务商填入 `slots.image`。 |
 | `MODEL_ROUTES` | 把各阶段模型分配到对应槽位。 |
-| `<CAP>_<VENDOR>_ENABLED=false` | 仍然生效：无论谁分配，该服务商都保持关闭 |
+| `<CAP>_<VENDOR>_ENABLED=false` | 不变：这是受支持的开关，见[关闭某个服务商](#关闭某个服务商) |
+| `server-providers.yml` 的 `<section>.<id>.enabled: false` | 1.7.0 起退役。按[关闭某个服务商](#关闭某个服务商)为每个服务商设置对应变量，例如 `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`。先迁移文件中的全部条目，再删除文件。遗留的条目仍然生效，并会在启动时以 error 级别记录。文件仍在时，被它关闭的服务商只有显式设置 `…_ENABLED=true` 才会恢复 |
 
 从 1.6.0 起，请通过模型设置或 `openmaic.yml` 配置服务商和槽位。
 
@@ -782,7 +816,7 @@ Brave 和 SearXNG 不需要 API key。联网搜索没有逐次生成的开关：
 
 ### server-providers.yml
 
-从 1.6.0 起，服务端只从此文件读取受支持能力分组中的强制关闭条目（`enabled: false`）。服务商及槽位分配请迁至 `openmaic.yml`。以下旧格式示例供迁移时参考。
+已退役。服务商从 1.6.0 起迁至 `openmaic.yml`；1.7.0 起其中的 `enabled: false` 条目也已退役：请把每一条都改为[关闭某个服务商](#关闭某个服务商)中的对应变量，再删除文件。在此之前这些条目仍然生效，启动时会逐条以 error 级别记录。以下旧格式示例供迁移时参考。
 
 
 ```yaml title="server-providers.yml"

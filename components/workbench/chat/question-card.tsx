@@ -46,6 +46,7 @@ import { isFreeTextOption, useQuestionAnswer } from './question-card-state';
 import { useQuestionAutoConfirm } from '@/lib/workbench/question-auto-confirm';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import type { QuestionAnswerHandler } from '@/lib/workbench/question-answer';
 import { useEffect } from 'react';
 
 /** What the surfaces say about whose move it is. */
@@ -73,7 +74,7 @@ export function QuestionCard({
    *
    * Absent when the host has no send path at all (a read-only transcript).
    */
-  readonly onAnswer?: (text: string) => Promise<boolean>;
+  readonly onAnswer?: QuestionAnswerHandler;
   /**
    * Present only while this question's composer form is dismissed: take the
    * composer back over with it. The card never knows about that state itself —
@@ -162,7 +163,7 @@ export function QuestionCard({
                 onClick={() => {
                   if (isFreeTextOption(option.id)) onRevive?.(true);
                   else if (mode === 'multi') answer.toggle(option.id);
-                  else answer.answerWith(option.label);
+                  else answer.answerWith(option);
                 }}
               >
                 {isPicked ? (

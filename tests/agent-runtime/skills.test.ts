@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { describe, expect, it } from 'vitest';
 
@@ -566,6 +566,80 @@ describe('shipped course-design skills', () => {
     expect(quiz).toContain('`set` the array field to the complete result');
   });
 
+  it('keeps stage-dsl actions and widget references compact, complete, and readable via read', async () => {
+    const all = await listSkills();
+    const stageDsl = all.find((s) => s.id === 'stage-dsl')!;
+    const readTool = createNativeSkillReadTool(all, () => undefined);
+
+    for (const ref of ['quiz.md', 'widget.md', 'actions.md', 'pbl.md']) {
+      const res = await readTool.execute(`read-${ref}`, { path: `stage-dsl/references/${ref}` });
+      const absRes = await readTool.execute(`abs-${ref}`, {
+        path: join(dirname(stageDsl.filePath), 'references', ref),
+      });
+      const text = (res.content[0] as { text: string }).text;
+      expect(text.length, ref).toBeGreaterThan(500);
+      expect((absRes.content[0] as { text: string }).text).toBe(text);
+    }
+
+    const root = join(process.cwd(), 'skills/agent-runtime/stage-dsl/references');
+    const actionsRaw = readFileSync(join(root, 'actions.md'), 'utf8');
+    const widgetRaw = readFileSync(join(root, 'widget.md'), 'utf8');
+
+    expect(Buffer.byteLength(actionsRaw, 'utf8')).toBeLessThanOrEqual(10_000);
+    expect(Buffer.byteLength(widgetRaw, 'utf8')).toBeLessThanOrEqual(10_000);
+    expect(actionsRaw).not.toContain('## Worked example');
+    expect(widgetRaw).not.toContain('## Worked example');
+
+    for (const actionType of [
+      'spotlight',
+      'laser',
+      'play_video',
+      'speech',
+      'wb_open',
+      'wb_close',
+      'wb_clear',
+      'wb_delete',
+      'wb_draw_text',
+      'wb_draw_shape',
+      'wb_draw_chart',
+      'wb_draw_latex',
+      'wb_draw_table',
+      'wb_draw_line',
+      'wb_draw_code',
+      'wb_edit_code',
+      'discussion',
+      'widget_highlight',
+      'widget_setState',
+      'widget_annotation',
+      'widget_reveal',
+      'FIRE_AND_FORGET_ACTIONS',
+      'SLIDE_ONLY_ACTIONS',
+      'SYNC_ACTIONS',
+      'generate_tts',
+      '## Hard rules',
+    ]) {
+      expect(actionsRaw, actionType).toContain(actionType);
+    }
+
+    for (const widgetTerm of [
+      'simulation',
+      'diagram',
+      'code',
+      'game',
+      'visualization3d',
+      'procedural-skill',
+      'widgetType',
+      'widgetConfig',
+      'str_replace',
+      'replaceAll',
+      'bytes omitted',
+      '## Common pitfalls',
+      '## Hard rules',
+    ]) {
+      expect(widgetRaw, widgetTerm).toContain(widgetTerm);
+    }
+  });
+
   it('ships stage-design as an ordinary discoverable skill', async () => {
     const all = await listSkills();
     const stageDesign = all.find((s) => s.id === 'stage-design');
@@ -1051,9 +1125,38 @@ describe('slide-dsl', () => {
     ).toBe(false);
   });
 
+  it('keeps core SKILL.md compact and resolves on-demand references via the native read tool', async () => {
+    const all = await listSkills();
+    const dsl = all.find((s) => s.id === 'slide-dsl')!;
+    const rawSkill = readFileSync(dsl.filePath, 'utf8');
+    expect(Buffer.byteLength(rawSkill, 'utf8')).toBeLessThanOrEqual(24_000);
+
+    const links = [...dsl.content.matchAll(/\]\((references\/[^)]+\.md)\)/g)].map((m) => m[1]!);
+    const uniqueLinks = [...new Set(links)].sort();
+    expect(uniqueLinks).toEqual([
+      'references/export-and-parity.md',
+      'references/specialized-elements.md',
+    ]);
+
+    const activated: string[] = [];
+    const readTool = createNativeSkillReadTool(all, (selected) => activated.push(selected.id));
+    for (const rel of uniqueLinks) {
+      const byRelative = await readTool.execute(`rel-${rel}`, { path: `slide-dsl/${rel}` });
+      const byAbsolute = await readTool.execute(`abs-${rel}`, {
+        path: join(dirname(dsl.filePath), rel),
+      });
+      const relText = (byRelative.content[0] as { text: string }).text;
+      const absText = (byAbsolute.content[0] as { text: string }).text;
+      expect(relText.length, rel).toBeGreaterThan(1000);
+      expect(absText).toBe(relText);
+    }
+    // Reading reference chapters must not mutate the session's active skill pointer.
+    expect(activated).toEqual([]);
+  });
+
   it('opens by stating that nothing filters or normalises a write', async () => {
     const dsl = flat((await findSkill('slide-dsl'))!.content);
-    expect(dsl).toContain('There is no markup allow-list, no sanitizer');
+    expect(dsl).toContain('There is no markup allow-list, no HTML or CSS sanitizer');
     expect(dsl).toContain('persists your value byte for byte');
     expect(dsl).toContain('structure** schema');
   });
@@ -1064,29 +1167,30 @@ describe('slide-dsl', () => {
     expect(dsl).toContain('viewportRatio');
     expect(dsl).toContain('1000 × 562.5');
     expect(dsl).toContain('in paint order');
-    expect(dsl).toContain('**All of them are patchable.**');
-    expect(dsl).toContain('/canvas/background/color');
-    expect(dsl).toContain('/canvas/theme/fontColor');
-    expect(dsl).toContain('The `type` field is the selector');
+    expect(dsl).toContain('All canvas fields except `id` (and element `id`/`type`) are patchable');
+    expect(dsl).toContain('/content/canvas/background/color');
+    expect(dsl).toContain('/content/canvas/theme/fontColor');
+    expect(dsl).toContain('`background.type` selects which payload paints');
     expect(dsl).toContain('Nothing plays them in playback');
-    expect(dsl).toContain('only `fontColor` and `fontName` are');
+    expect(dsl).toContain('Only `fontColor` and `fontName` are painted');
   });
 
-  it('names all ten element types and where each one keeps its words', async () => {
+  it('covers the five core element types inline and routes specialized types to references', async () => {
     const dsl = flat((await findSkill('slide-dsl'))!.content);
-    for (const type of [
-      'text',
-      'shape',
-      'image',
-      'line',
-      'chart',
-      'table',
-      'latex',
-      'video',
-      'audio',
-      'code',
-    ]) {
-      expect(dsl, type).toContain(`### ${type}`);
+    const specialized = flat(
+      readFileSync(
+        join(process.cwd(), 'skills/agent-runtime/slide-dsl/references/specialized-elements.md'),
+        'utf8',
+      ),
+    );
+    for (const coreType of ['text', 'shape', 'image', 'line', 'latex']) {
+      expect(dsl, coreType).toContain(`### \`${coreType}\``);
+    }
+    for (const specializedType of ['chart', 'table', 'code', 'video', 'audio']) {
+      expect(dsl, `${specializedType} stays out of core headings`).not.toContain(
+        `### \`${specializedType}\``,
+      );
+      expect(specialized, specializedType).toContain(`## \`${specializedType}\``);
     }
     for (const field of [
       '`content`',
@@ -1097,15 +1201,21 @@ describe('slide-dsl', () => {
     ]) {
       expect(dsl, field).toContain(field);
     }
+    expect(dsl).toContain('(width - 20) × (height - 20)');
+    expect(dsl).toContain('`height` does not clip');
+    expect(dsl).toContain('except `line`, which has no `height` and no `rotate`');
+    expect(dsl).toContain('keep `viewBox` + `path` paired untouched');
   });
 
   it('states every precedence rule that makes a patch look like a no-op', async () => {
     const dsl = flat((await findSkill('slide-dsl'))!.content);
-    expect(dsl).toContain('**`html` beats `latex`.**');
-    expect(dsl).toContain('`pattern` beats `gradient` beats `fill`');
-    expect(dsl).toContain('any inline `color` / `font-family` inside `content` wins');
-    expect(dsl).toContain('the first one present wins');
-    expect(dsl).toContain('The precedence rules, in one place');
+    expect(dsl).toContain('**`html` beats `latex`**');
+    expect(dsl).toContain('`pattern` > `gradient` > `fill`');
+    expect(dsl).toContain(
+      'Inline `color` / `font-family` in `content` overrides `defaultColor` / `defaultFontName`',
+    );
+    expect(dsl).toContain('first present wins');
+    expect(dsl).toContain('Precedence rules (patching a lower-precedence field');
   });
 
   it('writes the JSON Pointer contract out, not a paraphrase of it', async () => {
@@ -1116,83 +1226,91 @@ describe('slide-dsl', () => {
     expect(dsl).toContain('add_element');
     expect(dsl).toContain('delete_element');
     expect(dsl).toContain('begins `/content/canvas/`');
-    expect(dsl).toContain('Address the leaf, not the branch');
-    expect(dsl).toContain('Array indices are canonical and bounded');
-    expect(dsl).toContain('Every segment before the last must already exist');
-    expect(dsl).toContain('adds that optional field');
+    expect(dsl).toContain('Address the leaf');
+    expect(dsl).toContain('canonical 0-based integers');
+    expect(dsl).toContain('Every intermediate segment must exist');
+    expect(dsl).toContain('adds an optional object key');
     expect(dsl).toContain('splices');
     for (const path of [
-      '/content/canvas/elements/0/content',
-      '/content/canvas/elements/5/data/0/0/text',
-      '/content/canvas/elements/9/lines/1/content',
-      '/content/canvas/elements/3/text/content',
+      '/content/canvas/elements/N/content',
+      '/content/canvas/elements/N/data/0/0/text',
+      '/content/canvas/elements/N/lines/1/content',
+      '/content/canvas/elements/N/text/content',
     ]) {
       expect(dsl, path).toContain(path);
     }
-    expect(dsl).toContain('paint order **is** array position');
-    expect(dsl).toContain('id set and every id→type pairing has to come back');
+    expect(dsl).toContain('`0` = bottom, last = top');
+    expect(dsl).toContain('same `id` set and identical `id → type` pairings');
   });
 
   it('enumerates what the structure schema refuses, as the only hard boundary', async () => {
     const dsl = flat((await findSkill('slide-dsl'))!.content);
     expect(dsl).toContain('a rejected write changes nothing');
-    expect(dsl).toContain('unknown field**');
     expect(dsl).toContain('additionalProperties: false');
-    expect(dsl).toContain('wrong type**');
-    expect(dsl).toContain('closed union**');
-    expect(dsl).toContain('required field removed**');
-    expect(dsl).toContain('Changing `/content/canvas/id`');
-    expect(dsl).toContain("Changing an existing id's `type`");
-    expect(dsl).toContain('no tag check, no CSS check');
-    expect(dsl).toContain("re-renders that element's `html` snapshot");
+    expect(dsl).toContain('unknown fields');
+    expect(dsl).toContain('wrong types');
+    expect(dsl).toContain('closed unions');
+    expect(dsl).toContain('removing required fields');
+    expect(dsl).toContain('changing `/content/canvas/id`');
+    expect(dsl).toContain("changing an existing element's `type`");
+    expect(dsl).toContain('**Unchecked by validation**');
+    expect(dsl).toContain('server re-renders KaTeX `html`');
   });
 
   it('separates the three read depths and says which one patch paths come from', async () => {
     const dsl = flat((await findSkill('slide-dsl'))!.content);
-    expect(dsl).toContain('**Never** as a patch source');
-    expect(dsl).toContain('There is no per-element');
-    expect(dsl).toContain('detail:"text"');
+    expect(dsl).toContain('**Never** use as a patch source');
+    expect(dsl).toContain('no per-element projection');
+    expect(dsl).toContain('detail:"source"');
+    expect(dsl).toContain('`text`');
     expect(dsl).toContain('combinedText');
-    expect(dsl).toContain('always returns the whole page');
+    expect(dsl).toContain('Exact whole-page JSON');
   });
 
-  it('replaces the removed allow-list with the renderer truth, tag by tag', async () => {
+  it('replaces the removed allow-list with the renderer truth and routes export details', async () => {
     const dsl = flat((await findSkill('slide-dsl'))!.content);
-    expect(dsl).toContain('injected into the page as raw HTML');
-    expect(dsl).toContain('The write is byte-exact');
-    expect(dsl).toContain('There is no tag allow-list and no CSS property allow-list');
-    expect(dsl).toContain('The renderer adds one small stylesheet for this HTML');
-    expect(dsl).toContain('An inline style wins, with one exception');
+    const parity = flat(
+      readFileSync(
+        join(process.cwd(), 'skills/agent-runtime/slide-dsl/references/export-and-parity.md'),
+        'utf8',
+      ),
+    );
+    expect(dsl).toContain('injected as raw `innerHTML`');
+    expect(dsl).toContain('no tag or CSS allow-list');
+    expect(dsl).toContain('.slide-renderer-prose');
     expect(dsl).toContain('`<h1>`–`<h6>`');
-    expect(dsl).toContain('**Inert.**');
-    expect(dsl).toContain("**restored by the renderer's stylesheet**");
-    expect(dsl).toContain('stacked `<p>` tags sit with zero gap');
-    expect(dsl).toContain('looks exactly like body text**');
-    for (const kept of ['`<sub>` / `<sup>`', '`<mark>`', '`<code>` / `<pre>`']) {
+    expect(dsl).toContain('**inert**');
+    expect(dsl).toContain('0 px gap');
+    expect(dsl).toContain('looks like body text');
+    for (const kept of ['`<sub>`/`<sup>`', '`<mark>`', '`<code>`/`<pre>`']) {
       expect(dsl, kept).toContain(kept);
     }
-    expect(dsl).toContain('it forces black text');
-    expect(dsl).toContain('preserves whitespace and newlines');
-    expect(dsl).toContain('there is no property list, only a cascade');
-    expect(dsl).toContain('only** horizontal alignment control');
-    expect(dsl).toContain('kept in the DOM and ignored');
+    expect(dsl).toContain('forces black text');
+    expect(dsl).toContain('preserves whitespace/newlines');
+    expect(dsl).toContain('**only** horizontal text alignment control');
+    expect(dsl).toContain('Unknown tags/attributes sit unstyled or ignored in the DOM');
     expect(dsl).toContain('silently repaired by the HTML parser');
-    expect(dsl).toContain('The PPTX export reads a much shorter list');
-    expect(dsl).toContain('`font-weight` becomes bold **only for the literal string `bold`**');
-    expect(dsl).toContain('Write `font-size` in px');
-    expect(dsl).toContain('Write-is-what-you-store');
-    expect(dsl).toContain('There is no filter to catch a mistake');
+    expect(dsl).toContain('**`font-size` in `px`**');
+    expect(dsl).toContain('**`font-weight: bold`**');
+    expect(parity).toContain('## PPTX export HTML and CSS subset');
+    expect(parity).toContain('mapped to bold **only for the literal string `bold`**');
+    expect(parity).toContain('integer `px` parser');
   });
 
-  it('names the one renderer and where thumbnails and the classroom differ', async () => {
+  it('preserves surface parity and specialized element traps across core and references', async () => {
     const dsl = flat((await findSkill('slide-dsl'))!.content);
-    expect(dsl).toContain('One renderer paints your page');
-    expect(dsl).toContain('Thumbnails and the classroom differ only in sizing');
-    expect(dsl).toContain('**Classroom playback keeps text at the top**');
-    expect(dsl).toContain('A raw `\\n` in a cell collapses to a space');
-    expect(dsl).toContain('The renderer draws a click-to-play speaker button');
-    expect(dsl).toContain('`bar` is the vertical one and `column` is the');
-    expect(dsl).toContain('renders as unhighlighted plain');
+    const root = join(process.cwd(), 'skills/agent-runtime/slide-dsl/references');
+    const specialized = flat(readFileSync(join(root, 'specialized-elements.md'), 'utf8'));
+    const parity = flat(readFileSync(join(root, 'export-and-parity.md'), 'utf8'));
+
+    expect(dsl).toContain('@openmaic/renderer');
+    expect(dsl).toContain('**classroom playback always anchors at `top`**');
+    expect(parity).toContain('Thumbnails and classroom playback share the same DOM renderer');
+    expect(parity).toContain('Ignored — text always anchors at `top`');
+    expect(specialized).toContain('A raw `\\n` in `text` collapses to a space');
+    expect(specialized).toContain('draws a click-to-play speaker button');
+    expect(specialized).toContain('**`bar` is vertical and `column` is horizontal**');
+    expect(specialized).toContain('renders as unhighlighted plain text');
   });
 
   it('ships a per-type quick reference with the paths, not just prose', async () => {

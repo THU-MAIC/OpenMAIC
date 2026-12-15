@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { lookupFromLayers, requestMayChoose } from '@/lib/server/model-config/runtime';
+import { lookupFromLayers } from '@/lib/server/model-config/runtime';
 import type { ModelConfigLayer } from '@/lib/server/model-config/resolve-slot';
 
 const deployment: ModelConfigLayer = {
@@ -179,37 +179,5 @@ describe('lookupFromLayers', () => {
       modelId: 'deepseek-v4-pro',
       fallback: { modelId: 'deepseek-flash' },
     });
-  });
-});
-
-describe('requestMayChoose', () => {
-  const locked: ModelConfigLayer = {
-    source: 'deployment',
-    config: { ...deployment.config, lock: ['llm'] },
-  };
-  const yml = { legacyDefaults: false };
-  const legacy = { legacyDefaults: true };
-  const at = (slot: 'llm' | 'agent' | 'image', layers: Parameters<typeof lookupFromLayers>[1]) =>
-    lookupFromLayers(slot, layers);
-
-  it('lets a request name its own model where nothing is assigned', () => {
-    expect(requestMayChoose(at('llm', { deployment: null, workspace: null }), yml)).toBe(true);
-  });
-
-  it("keeps openmaic.yml's default, the workspace's choice and a lock", () => {
-    expect(requestMayChoose(at('llm', { deployment, workspace: null }), yml)).toBe(false);
-    expect(requestMayChoose(at('llm', { deployment, workspace }), yml)).toBe(false);
-    expect(requestMayChoose(at('llm', { deployment, workspace }), legacy)).toBe(false);
-    expect(requestMayChoose(at('llm', { deployment: locked, workspace: null }), legacy)).toBe(
-      false,
-    );
-    const all: ModelConfigLayer = { source: 'deployment', config: { lock: 'all' } };
-    expect(requestMayChoose(at('image', { deployment: all, workspace: null }), yml)).toBe(false);
-  });
-
-  it('ranks a default translated from the legacy variables below the request, as before', () => {
-    expect(requestMayChoose(at('llm', { deployment, workspace: null }), legacy)).toBe(true);
-    expect(requestMayChoose(at('agent', { deployment, workspace: null }), legacy)).toBe(true);
-    expect(requestMayChoose(at('agent', { deployment, workspace: null }), yml)).toBe(false);
   });
 });

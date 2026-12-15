@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+import { act, createElement, useLayoutEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useNarration } from '@/components/scene-renderers/pbl/v3/use-narration';
+import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const audio = vi.hoisted(() => ({
+  cleanup: vi.fn(),
+  handleSegmentSealed: vi.fn(),
+  shouldHold: () => ({ holding: true, segmentDone: 0 }),
+  pause: vi.fn(),
+  resume: vi.fn(),
+}));
+vi.mock('@/lib/hooks/use-discussion-tts', () => ({ useDiscussionTTS: () => audio }));
+vi.mock('@/lib/model-settings/use-model-settings', () => ({ useModelCapabilities: () => ({}) }));
+vi.mock('@/lib/hooks/use-i18n', () => ({
+  useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
+}));
+
+let root: ReturnType<typeof createRoot>;
+beforeEach(() => {
+  vi.useFakeTimers();
+  root = createRoot(document.createElement('div'));
+});
+afterEach(async () => {
+  await act(() => root.unmount());
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+function advance(ms: number) {
+  return act(() => vi.advanceTimersByTimeAsync(ms));
+}
+
+function draw(id: string, seq: number): LearningConversationEntry['parts'][number] {
+  return {
+    kind: 'tool',
+    id,
+    name: 'wb_draw_text',
+    action: 'board',
+    status: 'succeeded',
+    display: { op: 'text', seq },
+  };
+}
+
+function words(id: string): LearningConversationEntry['parts'][number] {
+  return { kind: 'text', id, text: id + '.' };
+}
+
+const previewPoint: LearningConversationEntry['parts'][number] = {
+  id: 'point',
+  name: 'point_at_preview',
+  kind: 'tool',
+  action: 'board',
+  status: 'succeeded',
+  display: { op: 'point', target: { pointer: 'spotlight', label: 'Preview action' } },
+};
+
+function observeBoard() {
+  let narration!: ReturnType<typeof useNarration>;
+  const onBoard = vi.fn();
+  const onPoint = vi.fn();
+  type LessonProps = { replies: LearningConversationEntry[]; stage: string; reachable?: boolean };
+  function Lesson({ replies, stage, reachable }: LessonProps) {
+    const api = useNarration(replies, stage, {
+      versionedBoard: true,
+      journey: 'four-stage',
+      onBoard,
+      onPoint,
+      canPointAt: reachable === undefined ? undefined : () => reachable,
+    });
+    useLayoutEffect(() => {
+      narration = api;
+    });
+    return null;
+  }
+  return {
+    show: (replies: LearningConversationEntry[], stage = 'stage', reachable?: boolean) =>
+      act(() => root.render(createElement(Lesson, { replies, stage, reachable }))),
+    narration: () => narration,
+    onBoard,
+    onPoint,
+  };
+}
+
+function reply(
+  parts: LearningConversationEntry['parts'],
+  overrides: Partial<LearningConversationEntry> = {},
+): LearningConversationEntry {
+  return { id: 'reply', inputId: 1, speaker: 'planner', status: 'running', parts, ...overrides };
+}
+
+it.each([true, false])(
+  'resolves a historical pointer once when the preview is initially reachable=%s',
+  async (reachable) => {
+    const board = observeBoard();
+    const settled = reply([draw('diagram', 0), previewPoint], { status: 'succeeded' });
+    await board.show([settled], 'stage', reachable);
+    expect(board.onBoard.mock.calls).toEqual([[!reachable]]);
+    await board.show([{ ...settled }], 'stage', !reachable);
+    expect(board.onBoard.mock.calls).toEqual([[!reachable]]);
+    await board.show(
+      [{ ...settled, parts: [...settled.parts, draw('next diagram', 1)] }],
+      'stage',
+      !reachable,
+    );
+    expect(board.onBoard.mock.calls).toEqual([[!reachable], [true]]);
+  },
+);
+
+it('lets an active pointer land when its target first becomes reachable', async () => {
+  const board = observeBoard();
+  const live = reply([draw('diagram', 0), previewPoint, words('try the preview')]);
+  await board.show([live], 'stage', false);
+  await advance(2000);
+  expect(board.onBoard.mock.calls).toEqual([[true]]);
+  await board.show([live], 'stage', true);
+  expect(board.onBoard.mock.calls).toEqual([[true], [false]]);
+  await board.show([live], 'stage', false);
+  expect(board.onBoard.mock.calls).toEqual([[true], [false]]);
+  await board.show([{ ...live, parts: [...live.parts, draw('next diagram', 1)] }], 'stage', true);
+  await advance(2500);
+  expect(board.onBoard.mock.calls).toEqual([[true], [false], [true]]);
+});
+
+it('keeps the presented version through a failed reply and a late retry receipt', async () => {
+  const board = observeBoard();
+  const earlier = reply([draw('base', 0)], { id: 'earlier', status: 'succeeded' });
+  const live = reply(
+    [draw('first', 1), words('first passage'), draw('second', 2), words('second passage')],
+    { inputId: 2 },
+  );
+  const completed: LearningConversationEntry = {
+    ...live,
+    status: 'succeeded',
+    retryCommandId: 'resume',
+    continuationStart: live.parts.length,
+    parts: [...live.parts, draw('continued', 3), words('continued passage')],
+  };
+  await board.show([earlier, live]);
+  await advance(600);
+  expect(board.narration().boardCursor?.seq).toBe(1);
+  await board.show([earlier, { ...live, status: 'failed' }]);
+  let acknowledge!: (accepted: boolean) => void;
+  await act(() => {
+    acknowledge = board.narration().beginRetry('resume');
+  });
+  await board.show([earlier, completed]);
+  expect(board.narration().boardCursor?.seq).toBe(1);
+  await act(() => acknowledge(true));
+  expect(board.narration().boardCursor?.seq).toBe(1);
+  await advance(300);
+  expect(board.narration().boardCursor?.seq).toBe(3);
+  await act(() => acknowledge(true));
+  expect(board.narration().boardCursor?.seq).toBe(3);
+
+  const next = reply([words('new question')], { id: 'next', inputId: 3 });
+  await board.show([earlier, completed, next]);
+  // The next input may use the saved board of completed turns.
+  expect(board.narration().boardCursor?.seq).toBe(3);
+  await board.show(
+    [{ ...live, parts: [draw('new stage', 0), words('new stage passage')] }],
+    'next-stage',
+  );
+  await act(() => acknowledge(true));
+  expect(board.narration().boardCursor).toBeDefined();
+  expect(board.narration().boardCursor?.seq).toBeUndefined();
+});
+
+it('presents saved board cues during local reading of a failed reply', async () => {
+  const board = observeBoard();
+  const first = reply([draw('input', 0), words('Read the input before comparing the output')]);
+  const failed: LearningConversationEntry = {
+    ...first,
+    status: 'failed',
+    parts: [...first.parts, draw('output', 1), words('Compare the output'), previewPoint],
+  };
+  await board.show([first]);
+  await advance(200);
+  expect(board.onBoard.mock.calls).toEqual([[true]]);
+  await act(() => board.narration().togglePause());
+  await board.show([failed]);
+  await advance(8000);
+  expect(board.narration().paused).toBe(true);
+  expect(board.narration().boardCursor?.seq).toBe(0);
+  expect(board.onBoard.mock.calls).toEqual([[true]]);
+  // The learner can minimize at this point. Only the next presented drawing reopens it.
+  await act(() => board.narration().togglePause());
+  // Allow each queued action its own React commit, as in a visible workspace.
+  for (let i = 0; i < 80 && board.onBoard.mock.calls.length < 3; i++) {
+    await advance(100);
+  }
+  expect(board.narration().boardCursor?.seq).toBe(1);
+  expect(board.onBoard.mock.calls).toEqual([[true], [true], [false]]);
+  await advance(3000);
+  expect(board.onBoard).toHaveBeenCalledTimes(3);
+  const history = observeBoard();
+  await history.show([failed]);
+  expect(history.onBoard).not.toHaveBeenCalled();
+});
+
+it('releases board writes in reading order even while speech is held', async () => {
+  const board = observeBoard();
+  const turn = reply([
+    words('first idea'),
+    draw('diagram', 0),
+    words('next idea'),
+    draw('comparison', 1),
+  ]);
+  await board.show([turn]);
+  await advance(40);
+  expect(board.narration().boardCursor?.seq).toBeUndefined();
+  expect(board.onBoard).not.toHaveBeenCalled();
+  await act(() => board.narration().togglePause());
+  await board.show([{ ...turn, status: 'succeeded' }]);
+  await advance(10000);
+  expect(board.narration().boardCursor?.seq).toBeUndefined();
+  expect(board.onBoard).not.toHaveBeenCalled();
+  await act(() => board.narration().togglePause());
+  for (const seq of [0, 1]) {
+    for (
+      let elapsed = 0;
+      elapsed < 8000 && board.narration().boardCursor?.seq !== seq;
+      elapsed += 100
+    )
+      await advance(100);
+    expect(board.narration().boardCursor?.seq).toBe(seq);
+  }
+  expect(board.onBoard.mock.calls).toEqual([[true], [true]]);
+});
+
+it('shows a trailing drawing even when the model has supplied no following words', async () => {
+  const board = observeBoard();
+  const live = reply([draw('diagram', 0)]);
+  await board.show([live]);
+  await advance(200);
+  expect(board.narration().boardCursor?.seq).toBe(0);
+  expect(board.onBoard.mock.calls).toEqual([[true]]);
+  expect(audio.handleSegmentSealed).not.toHaveBeenCalled();
+});
+
+it('discards unread board cues when a new question replaces a paused reply, including across a text-only answer', async () => {
+  const board = observeBoard();
+  const old = reply([draw('on screen', 0), words('first idea')], { id: 'old' });
+  const completed: LearningConversationEntry = {
+    ...old,
+    status: 'succeeded',
+    parts: [...old.parts, draw('not shown', 1)],
+  };
+  const question: LearningConversationEntry = {
+    id: 'question',
+    speaker: 'user',
+    inputId: 2,
+    parts: [words('a different question')],
+  };
+  const answer = reply([words('answer')], { id: 'new', inputId: 2 });
+  await board.show([old]);
+  await advance(150);
+  expect(board.narration().boardCursor?.seq).toBe(0);
+  await act(() => board.narration().togglePause());
+  await board.show([completed]);
+  await board.show([completed, question]);
+  expect(board.narration().boardCursor?.seq).toBe(0);
+  await board.show([completed, question, answer]);
+  await advance(450);
+  expect(board.narration().boardCursor?.seq).toBe(0);
+  await board.show([completed, question, { ...answer, status: 'succeeded' }]);
+  await advance(12000);
+  expect(board.narration().boardCursor?.seq).toBe(0);
+  expect(board.onBoard.mock.calls).toEqual([[true]]);
+  const fresh = observeBoard();
+  await fresh.show([completed, question]);
+  expect(fresh.narration().boardCursor).toBeUndefined();
+  expect(fresh.onBoard.mock.calls).toEqual([[true]]);
+});
+
+it.each(['draw', 'point'] as const)(
+  'freezes a running %s at the reading head when its success arrives during pause',
+  async (kind) => {
+    const board = observeBoard();
+    const success = kind === 'draw' ? draw('pending', 1) : { ...previewPoint, id: 'pending' };
+    const pending = { ...success, status: 'running' } as typeof success;
+    const live = reply([draw('base', 0), pending, words('after the tool')], { id: 'answer' });
+    await board.show([live]);
+    await advance(1500);
+    expect(board.narration().tools.at(-1)).toMatchObject({ id: 'pending', status: 'running' });
+    expect(board.narration().boardCursor?.seq).toBe(0);
+    expect(board.onBoard.mock.calls).toEqual([[true]]);
+    board.onPoint.mockClear();
+    await act(() => board.narration().togglePause());
+    await board.show([
+      { ...live, status: 'succeeded', parts: [live.parts[0], success, live.parts[2]] },
+    ]);
+    await advance(1200);
+    expect(board.narration().paused).toBe(true);
+    expect(board.narration().boardCursor?.seq).toBe(0);
+    expect(board.onBoard.mock.calls).toEqual([[true]]);
+    expect(board.onPoint).not.toHaveBeenCalled();
+    await act(() => board.narration().togglePause());
+    expect(board.narration().boardCursor?.seq).toBe(kind === 'draw' ? 1 : 0);
+    expect(board.onBoard.mock.calls).toEqual([[true], [kind === 'draw']]);
+    if (kind === 'point')
+      expect(board.onPoint).toHaveBeenCalledWith(
+        { pointer: 'spotlight', label: 'Preview action' },
+        'answer/pending',
+      );
+  },
+);

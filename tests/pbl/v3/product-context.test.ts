@@ -264,10 +264,14 @@ describe('authoritative product guidance', () => {
     expect(context.visibleLabels.task).toBe('当前任务');
     expect(context.taskLink).toBe('#pbl-task');
     expect(context.current.taskDrawer).toBe(true);
-    const prompt = renderTeachingPrompt(input).systemPrompt;
+    const prompt = renderTeachingPrompt({
+      ...input,
+      communication: { uiLocale: 'zh-CN', responseLanguage: null },
+    }).systemPrompt;
     expect(prompt).toContain("Lead with the learner's action");
     expect(prompt).toContain('visibleLabels.submitDecision');
-    expect(prompt).toContain('If you cannot see the form, open [Current task](#pbl-task)');
+    expect(prompt).toContain('[当前任务](#pbl-task)');
+    expect(prompt).not.toContain('[Current task](#pbl-task)');
     expect(prompt).toContain('only when current.taskDrawer is true');
     expect(prompt).toContain('visibleLabels.resubmit');
     expect(prompt).toContain('does not submit, save, approve or advance');
@@ -639,9 +643,11 @@ it('keeps the same response policy across teaching, decisions, artifacts, assess
     expect(prompt.split(communicationRules)).toHaveLength(2);
     expect(prompt).toContain('before any real conversation, use communication.uiLocale');
     expect(prompt).toContain('An explicit preference persists');
+    expect(prompt).toContain('response language for explanations you author in tool cards');
     expect(prompt).toContain('"responseLanguage":{"locale":"zh-CN","source":"explicit"}');
     // Interface labels follow the interface language, not the language of the reply.
     expect(prompt).toContain('"task":"Current task"');
+    expect(prompt).toContain('[Current task](#pbl-task)');
     expect(JSON.parse(teachingLiveContext(input)).communication).toEqual(input.communication);
   }
 });

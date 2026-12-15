@@ -3,6 +3,7 @@ vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => ({
   find: vi.fn(),
   get: vi.fn(),
+  board: vi.fn(),
   query: vi.fn(),
   scene: vi.fn(),
   resolve: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock('@/lib/server/sandbox/http', () => ({
     fn({ ownerId: 'owner-a' }),
 }));
 vi.mock('@/lib/server/sandbox/service', () => ({ SandboxService: { forOwner: mocks.sandbox } }));
+vi.mock('@/lib/server/pbl-v3/whiteboard', () => ({ studyExplainBoard: mocks.board }));
 vi.mock('@/lib/server/pbl-v3/store', () => ({
   LearningStore: {
     open: async () => ({ findForScene: mocks.find, get: mocks.get, pool: { query: mocks.query } }),
@@ -42,6 +44,7 @@ it('reads authorized project metadata without creating a study or touching a san
   expect(await response.json()).toMatchObject({
     hero: { title: project.definition.title, milestoneCount: 2 },
     started: false,
+    journey: 'four-stage',
   });
   expect(mocks.find).toHaveBeenCalledWith('owner-a', 'course', 'scene');
   expect(mocks.scene).toHaveBeenCalledWith('course', 'scene');
@@ -50,7 +53,9 @@ it('reads authorized project metadata without creating a study or touching a san
 });
 it('uses the retained study project after scene edits and never renews its environment', async () => {
   mocks.find.mockResolvedValue({ project, id: 'completed-study', state: { status: 'completed' } });
-  expect(await (await GET(request())).json()).toMatchObject({
+  const entrance = await (await GET(request())).json();
+  expect(entrance).not.toHaveProperty('journey');
+  expect(entrance).toMatchObject({
     started: true,
     studyId: 'completed-study',
     reportAvailable: true,
@@ -58,6 +63,17 @@ it('uses the retained study project after scene edits and never renews its envir
   expect(mocks.scene).not.toHaveBeenCalled();
   expect(mocks.resolve).not.toHaveBeenCalled();
   expect(mocks.sandbox).not.toHaveBeenCalled();
+});
+it('keeps the four-stage cast when returning to an existing marked study', async () => {
+  mocks.find.mockResolvedValue({
+    project,
+    id: 'study',
+    state: { status: 'running', journey: 'four-stage' },
+  });
+  expect(await (await GET(request())).json()).toMatchObject({
+    started: true,
+    journey: 'four-stage',
+  });
 });
 it('rejects a missing or inaccessible project instead of showing a fake entrance', async () => {
   mocks.scene.mockResolvedValue(null);
@@ -82,5 +98,25 @@ it('reads a completed public file from its final snapshot without sandbox creden
     GET(new Request('http://localhost/api/pbl/v3?id=completed-study&file=rubric/answers.md')),
   ).rejects.toMatchObject({ code: 'SANDBOX_INVALID_REQUEST' });
   expect(mocks.query).not.toHaveBeenCalled();
+  expect(mocks.sandbox).not.toHaveBeenCalled();
+});
+
+it('checks the study owner and cursor before reading a board frame, independently of the sandbox', async () => {
+  const row = { id: 'study' };
+  mocks.get.mockResolvedValue(row);
+  const frame = { whiteboard: null, lastSeq: null, pages: [] };
+  mocks.board.mockResolvedValue({ explainBoard: frame });
+  const boardRequest = (seq: string) =>
+    new Request('http://localhost/api/pbl/v3?id=study&boardSession=board&seq=' + seq);
+  await expect(GET(boardRequest('1.5'))).rejects.toMatchObject({ code: 'SANDBOX_INVALID_REQUEST' });
+  expect(mocks.get).not.toHaveBeenCalled();
+  const res = await GET(boardRequest('-1'));
+  expect(await res.json()).toEqual(frame);
+  expect(res.headers.get('cache-control')).toBe('private, no-store');
+  expect(mocks.get).toHaveBeenCalledWith('study', 'owner-a');
+  expect(mocks.board).toHaveBeenCalledWith(row, [], { sessionId: 'board', seq: null });
+  mocks.get.mockRejectedValueOnce(new Error('inaccessible'));
+  await expect(GET(boardRequest('0'))).rejects.toThrow('inaccessible');
+  expect(mocks.board).toHaveBeenCalledTimes(1);
   expect(mocks.sandbox).not.toHaveBeenCalled();
 });

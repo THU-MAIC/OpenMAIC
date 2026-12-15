@@ -8,12 +8,12 @@ import type { StageDefinition } from '@/lib/pbl/v3/domain/project/project-schema
  * `skills/pbl/<name>/SKILL.md` so the people who write and review teaching guidance read the
  * same text the model does. Course packages carry only their project's content.
  *
- * Every Skill is placed in the system prompt when a run starts. A model never fetches one.
+ * The tutor and step Skills load when a run starts. A board read can supply the explanation guide.
  */
 export type BaseSkill =
   /** Who the tutor is and how a turn works. Every request of every step. */
   | 'pbl-tutor'
-  /** Teaching at the whiteboard. Every request while the whiteboard is enabled. */
+  /** Teaching at the whiteboard. Available on demand when the whiteboard is enabled. */
   | 'pbl-explanation'
   /** One per learning step; see {@link stepSkill}. */
   | 'pbl-teach'

@@ -3,20 +3,27 @@ import { act, createElement, useRef, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import en from '@/lib/i18n/locales/en-US.json';
+import type { CodePointer } from '@/lib/pbl/v3/conversation';
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('next/dynamic', () => ({
   default: () =>
     function Editor({
       value,
+      pointer,
+      onPointerVisibility,
       onChange,
       readOnly,
     }: {
       value: string;
+      pointer?: CodePointer | null;
+      onPointerVisibility?: (pointer: CodePointer, visible: boolean) => void;
       onChange: (value: string) => void;
       readOnly: boolean;
     }) {
       return createElement('textarea', {
         'aria-label': 'source',
+        'data-pointer-line': pointer?.line,
+        'data-can-report': !!onPointerVisibility,
         value,
         readOnly,
         onInput: (event: { currentTarget: HTMLTextAreaElement }) =>
@@ -57,7 +64,7 @@ afterEach(async () => {
   onDirtyChange.mockClear();
   failRead = false;
 });
-async function fixture({ conflict = false, discussion = false } = {}) {
+async function fixture({ conflict = false, discussion = false, canManageFiles = false } = {}) {
   vi.useFakeTimers();
   vi.stubGlobal(
     'ResizeObserver',
@@ -105,25 +112,30 @@ async function fixture({ conflict = false, discussion = false } = {}) {
     environmentId: 'environment',
     revision: 1,
     canEdit: true,
-    canManageFiles: false,
+    canManageFiles,
   } as LearningWorkbench;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  await act(async () =>
-    root!.render(
-      createElement(LearningWorkbenchPanel, {
-        view,
-        workbench,
-        onFileTargetConsumed: () => {},
-        pending: false,
-        pendingAction: null,
-        onRefresh: async () => {},
-        onSave,
-        onDirtyChange,
-      }),
-    ),
-  );
+  const render = (revision: number, pointer?: CodePointer) =>
+    act(async () =>
+      root!.render(
+        createElement(LearningWorkbenchPanel, {
+          view: { ...view, revision },
+          workbench: { ...workbench, revision },
+          pointer,
+          onPointerVisibility: vi.fn(),
+          onFileTargetConsumed: () => {},
+          pending: false,
+          pendingAction: null,
+          onRefresh: async () => {},
+          onSave,
+          onDirtyChange,
+        }),
+      ),
+    );
+  await render(1);
+  return render;
 }
 function button(text: string) {
   const result = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === text);
@@ -146,6 +158,37 @@ async function blockedDraft() {
   );
   expect(host.textContent).toContain('pblV3.ide.draftRetained');
 }
+
+it('keeps a rename pending until the result and retains the chosen path after a file conflict', async () => {
+  await fixture({ canManageFiles: true });
+  await act(async () => button('main.py').click());
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[aria-label="pblV3.workbench.manageFiles"]')!.click(),
+  );
+  const name = host.querySelector<HTMLInputElement>('[aria-label="pblV3.workbench.newPath"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'new.py');
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const pending = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockReturnValueOnce(pending.promise);
+  await act(async () => button('pblV3.workbench.rename').click());
+  expect(button('pblV3.workbench.rename').disabled).toBe(true);
+  await act(async () =>
+    pending.resolve(
+      Response.json(
+        {
+          error: { code: 'SANDBOX_CONFLICT', reason: 'WORKSPACE_FILE_CONFLICT' },
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  expect(button('pblV3.workbench.rename').disabled).toBe(false);
+  expect(name.value).toBe('new.py');
+  expect(host.querySelector('textarea')?.value).toBe('Saved source');
+  expect(onSave).not.toHaveBeenCalled();
+});
 it('offers a draft-preserving read retry without a discard confirmation or an automatic write while blocked', async () => {
   await blockedDraft();
   const notice = button('pblV3.ide.retryRead').closest('details')!;
@@ -305,4 +348,29 @@ it('loads the updated file after discarding a draft without showing a save confi
   await act(async () => vi.advanceTimersByTimeAsync(750));
   expect(onSave).not.toHaveBeenCalled();
   expect(host.textContent).not.toContain('pblV3.ide.saved');
+});
+
+it('keeps a displayed code cue through revalidation but waits to hand off to a new cue', async () => {
+  const render = await fixture();
+  const pointer = { path: 'PLAN.md', line: 1, pointer: 'spotlight' } as const;
+  const source = () => host.querySelector('textarea')!;
+  await render(1, pointer);
+  expect(source().dataset.pointerLine).toBe('1');
+  const pending = Promise.withResolvers<Response>();
+  vi.mocked(fetch).mockReturnValueOnce(pending.promise);
+  await render(2, pointer);
+  expect(source().dataset.pointerLine).toBe('1');
+  expect(source().dataset.canReport).toBe('false');
+  expect(source().readOnly).toBe(true);
+  const next = { ...pointer, line: 2 };
+  await render(2, next);
+  expect(source().dataset.pointerLine).toBeUndefined();
+  await act(async () =>
+    pending.resolve(Response.json({ text: 'Saved source', hash: 'a'.repeat(64) })),
+  );
+  expect(source().dataset.pointerLine).toBe('2');
+  expect(source().dataset.canReport).toBe('true');
+  failRead = true;
+  await render(3, next);
+  expect(source().dataset.pointerLine).toBeUndefined();
 });

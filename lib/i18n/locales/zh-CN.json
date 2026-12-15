@@ -1539,13 +1539,16 @@
     "voxcpmStopPreview": "停止试听",
     "voxcpmPreviewVoice": "试听音色",
     "voxcpmDeleteVoice": "删除音色",
-    "minimaxVoicesTitle": "MiniMax 自定义音色",
-    "minimaxReferenceHint": "上传一段 10–60 秒的清晰人声。样本将转换为 24 kHz 单声道 WAV。",
+    "accountVoiceTitle": "{{provider}} 音色",
+    "accountVoiceReferenceHint": "上传一段 {{minSeconds}}–60 秒的清晰人声。样本将转换为 24 kHz 单声道 WAV。",
     "minimaxActivationHint": "首次试听或用于旁白时会激活新克隆的音色，MiniMax 可能收取费用。",
-    "minimaxRemoveLocal": "从此浏览器移除",
-    "minimaxDeleteRemote": "从 MiniMax 删除",
-    "minimaxDeleteConfirm": "确定从你的 MiniMax 账号永久删除“{{name}}”吗？使用该音色的课程和其他应用将无法再使用它。",
-    "minimaxDeleteFailed": "MiniMax 未确认音色已删除。",
+    "accountVoiceRemoveLocal": "从此浏览器移除",
+    "accountVoiceDeleteRemote": "从 {{provider}} 删除",
+    "accountVoiceDeleteConfirm": "确定从你的 {{provider}} 账号永久删除“{{name}}”吗？使用该音色的课程和其他应用将无法再使用它。",
+    "accountVoiceDeleteFailed": "{{provider}} 未确认音色已删除。",
+    "elevenLabsVoiceVerification": "音色“{{name}}”已创建，需由 ElevenLabs 账号所有者完成验证后才能使用。",
+    "elevenLabsVoiceCatalogueHint": "此服务使用已配置的音色列表。要试听或选择新克隆的音色，请让设置管理员将其 ID 加入服务的 voices 配置。",
+    "elevenLabsVerifiedVoiceCatalogue": "完成验证后，请让设置管理员将此 ID 加入服务的 voices 配置。",
     "qwenCloneVoicesTitle": "Qwen TTS 克隆音色",
     "qwenCloneUploadShort": "上传",
     "qwenCloneRefAudioHint": "请使用 5–60 秒的干净人声，推荐 10–20 秒；音频会转换为 24 kHz 单声道 PCM WAV。",
@@ -1848,12 +1851,6 @@
     "persistChangesLost": "存储已恢复，但在其不可用期间所做的更改未能保存，已被上次保存的版本覆盖。",
     "webSearchApiKeyPlaceholder": "输入你的搜索 API Key",
     "webSearchApiKeyPlaceholderServer": "已配置服务端密钥，可选填覆盖",
-    "baiduSubSourceWeb": "网页搜索",
-    "baiduSubSourceWebDescription": "使用百度 AI 搜索获取通用网页结果。",
-    "baiduSubSourceBaike": "百度百科",
-    "baiduSubSourceBaikeDescription": "使用百度百科获取词条摘要。",
-    "baiduSubSourceScholar": "百度学术",
-    "baiduSubSourceScholarDescription": "使用百度学术获取论文结果。",
     "webSearchServerConfigured": "服务端已配置搜索 API Key",
     "selectProvider": "选择厂商",
     "customProvider": "自定义",
@@ -2422,6 +2419,10 @@
         "no_text_extracted": {
           "label": "未提取到文字",
           "description": "这次解析未获得可用文字，请检查资料内容，或尝试其他文件。"
+        },
+        "pptx_no_text": {
+          "label": "PPTX 中没有可提取的文字",
+          "description": "此演示文稿没有可编辑的文字或演讲者备注。如果幻灯片只有图片，请配置支持 PPTX 文字识别（OCR）的文档解析服务。"
         },
         "processing_interrupted": {
           "label": "解析未完成",
@@ -3177,6 +3178,8 @@
       "planner": "规划",
       "coder": "编码"
     },
+    "pauseReply": "暂停回答",
+    "resumeReply": "继续回答",
     "retryResponse": "重试本轮回复",
     "run": {
       "recoveryTitle": "这轮回复暂未完成",
@@ -3245,7 +3248,7 @@
       "eachStage": "每个阶段怎么走",
       "yourRole": "你来做决策和审阅，AI 协助写计划和代码。",
       "preview": "在作品预览区使用自己的产品，检查做出的效果。",
-      "advance": "什么时候往下走由你决定：进入下一环节的按钮出现后，点击即可继续。在计划和编码环节，点击就表示接受当前保存的版本。",
+      "advance": "下一环节的按钮出现后，由你决定什么时候继续。",
       "startBlocked": {
         "guide": "请先完成或关闭工作台指引，再开始学习。",
         "connecting": "正在连接实时更新，连接后即可开始学习…",
@@ -3257,6 +3260,9 @@
         "unsaved": "项目文件有未保存的更改，请先保存或放弃更改，再开始学习。",
         "preparing": "工作台正在准备中，请稍候再开始学习。"
       },
+      "readFull": "展开全文",
+      "milestoneCount": "共 {{count}} 个项目阶段",
+      "firstDecision": "开始项目学习后，导师会介绍要做的决策。你可以直接填写，也可以先和导师商量。",
       "singleFlow": "项目实施流程",
       "concepts": "工程知识",
       "deliverables": "功能成果"
@@ -3303,7 +3309,7 @@
         "recap": "听完开场后，可以随时点“{{action}}”，也可以继续提问。",
         "explore": "自行选择一个扩展。可以保存、离开再回来；探索不是必修门槛。",
         "course": "课程学习请返回宿主课堂。",
-        "learnAndDecide": "可以直接填写决策，也可以随时向小问提问。提交后，再进入计划。",
+        "learnAndDecide": "可以直接填写决策，也可以随时向导师提问。提交后，再进入计划。",
         "planImplementation": "伙伴会根据你的决策写好计划。你可以直接按计划开始实现，也可以先提问或修改计划。",
         "implementAndTest": "查看实现，运行测试。你可以继续提问、修改代码，并重新测试当前版本。",
         "recapAndQuiz": "回顾本阶段的选择与作品，然后完成小测。"
@@ -3539,6 +3545,10 @@
       "loading": "正在同步文件和编辑权限，请稍候。"
     },
     "toolDetails": {
+      "inspectApplication": "检查作品运行状态",
+      "setResponseLanguage": "设置回复语言",
+      "askLearner": "向你提问",
+      "readOpening": "回看开场讨论",
       "input": "参数",
       "progress": "进度",
       "output": "输出",
@@ -3593,10 +3603,12 @@
       "open": "打开应用",
       "restart": "重启应用",
       "newTab": "在新标签页打开临时预览",
-      "saveFirst": "请先等待当前编辑保存，再打开应用。",
-      "wait": "请等待环境就绪，或当前助手、测试结束。",
+      "unsaved": "预览显示的是上次保存的代码。",
+      "assessing": "测试正在占用作品运行环境，结束后预览会恢复。",
+      "workspaceBusy": "工作区正被其他操作占用，释放后会恢复预览。",
+      "wait": "正在等待作品运行环境可用。",
       "notice": "运行已保存的代码，工作结束后会自动更新已打开的作品。",
-      "changed": "应用启动后，代码又有了变化。请重启，体验当前版本。",
+      "changed": "当前显示的是先前保存的版本。",
       "expired": "应用访问已过期，重新打开即可续期。",
       "reopen": "重新打开应用",
       "starting": "正在启动你的应用…",
@@ -3737,17 +3749,29 @@
     },
     "tour": {
       "done": "开始吧",
+      "compactIntro": {
+        "title": "认识你的伙伴",
+        "body": "点击头像可以打开对话。想把对话留在作品旁边，点浮窗右上角的停靠按钮。"
+      },
+      "compactAudio": {
+        "title": "讲解声音",
+        "body": "将鼠标移到头像上可调节音量和语速。使用触屏时，轻点声音设置。"
+      },
       "compactCompanion": {
         "title": "伙伴和当前任务",
         "body": "头像旁的工具栏会显示伙伴状态。点头像可打开对话，再点右上角可停靠。开场回复结束后，点「填写决策」会打开「当前任务」抽屉。可以测试时，「运行测试」出现在工具栏里。可以推进时，下一步按钮出现在头像下方的提问栏。"
       },
       "compactProgress": {
         "title": "外圈就是进度",
-        "body": "头像外圈的每段弧线代表一个环节。移到弧线上，可以查看环节名称。"
+        "body": "头像外圈的每段弧线代表一个环节。移到弧线上可以看环节名称，触屏上轻点弧线即可。"
       },
       "compactControls": {
         "title": "朗读与提问",
-        "body": "移到头像上可看到音量和语速，触屏上点声音设置即可。讲解时，点头像右下角可暂停，再点可续听。头像下方可以提问。"
+        "body": "移到头像上可调音量和语速，触屏上点声音设置。头像右下角可暂停或继续讲解。下方的提问栏里，方形按钮可以停止正在生成的回复。只看到「提问」时，先展开它。"
+      },
+      "assistantPane": {
+        "title": "浮窗与停靠",
+        "body": "在这里回看对话。顶栏可以切换浮窗和停靠，也可以收起对话回到头像。顶栏的暂停键控制讲解声音。要停止正在生成的回复，用输入框里的方形按钮。"
       },
       "collapseAssistant": {
         "title": "回到作品",
@@ -3755,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "先看项目总览",
-        "body": "结束指引后，伙伴会展示项目目标和阶段大纲。准备好了，点「开始项目学习」。"
+        "body": "看到信封就点开它。总览已经展开时，直接阅读即可。了解项目目标后，点「开始项目学习」。"
       },
       "welcome": {
         "title": "欢迎来到你的项目工作台",
@@ -3810,6 +3834,11 @@
     "cast": {
       "title": "陪你做这个项目的伙伴",
       "hint": "四位伙伴都在工作台等你。",
+      "returningMentor": {
+        "part": "开场讨论与复盘",
+        "line": "我先陪你看清问题、讨论怎么做。作品完成后，我们再一起回顾你的选择和结果。",
+        "hint": "我们三个在工作台等你。"
+      },
       "discussion": {
         "part": "讲解与决策",
         "line": "我先陪你把问题看明白，再一起把要怎么做定下来。"

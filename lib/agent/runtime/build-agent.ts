@@ -23,6 +23,7 @@ import { makeQuotaHook } from './quota';
 import { hasLengthToolCallProvenance } from './stream-fn';
 import { toolArgumentsError } from './tool-call-arguments';
 import { withAgentToolTimeout } from './tool-timeout';
+import { createToolObserver, type AgentStepKey, type ToolObserverConfig } from './tool-observer';
 
 // pi needs *a* model object on state; the injected StreamFn ignores it and uses
 // OpenMAIC's resolved model, so this is a metadata stub (high contextWindow so
@@ -56,9 +57,17 @@ export interface BuildAgentOptions {
   /** Prior conversation turns to seed the agent with, so it has multi-turn memory. */
   history?: AgentMessage[];
   /** Optional Pi context transform, used by the Director's native compaction path. */
-  transformContext?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>;
+  transformContext?: (
+    messages: AgentMessage[],
+    signal?: AbortSignal,
+    stepKey?: AgentStepKey,
+  ) => Promise<AgentMessage[]>;
+  /** Optional observer for run, step and tool events. */
+  toolObserver?: ToolObserverConfig;
   /** Optional Pi message conversion, required when a context transform emits custom roles. */
   convertToLlm?: AgentOptions['convertToLlm'];
+  /** Request-specific prerequisites run after the shared permission and JSON checks. */
+  beforeToolCall?: AgentOptions['beforeToolCall'];
   /** Optional request-scoped hook composed with the shared quota hook. */
   afterToolCall?: (
     context: AfterToolCallContext,
@@ -69,28 +78,65 @@ export interface BuildAgentOptions {
 export function buildAgent(opts: BuildAgentOptions): Agent {
   const quotaHook = makeQuotaHook({ remaining: () => Number.MAX_SAFE_INTEGER });
   const allowlistGate = makeAllowlistGate(opts.allowedToolNames);
+  const observer = opts.toolObserver ? createToolObserver(opts.toolObserver) : undefined;
+  let preparedStep: AgentStepKey | undefined;
+  const transformContext = opts.transformContext;
   const agent = new Agent({
-    streamFn: opts.streamFn,
-    transformContext: opts.transformContext,
+    streamFn: observer
+      ? (...args) => {
+          const stepKey = preparedStep ?? observer.nextStep();
+          preparedStep = undefined;
+          return observer.runStep(stepKey, () => opts.streamFn(...args));
+        }
+      : opts.streamFn,
+    transformContext:
+      observer && transformContext
+        ? (messages, signal) => {
+            preparedStep = observer.nextStep();
+            const stepKey = preparedStep;
+            return observer.runContext(stepKey, () => transformContext(messages, signal, stepKey));
+          }
+        : transformContext,
     convertToLlm: opts.convertToLlm,
     toolExecution: 'sequential',
     initialState: {
       systemPrompt: opts.systemPrompt,
       model: opts.model ?? STUB_MODEL,
       // Caller cancellation always applies; V3 opts out of elapsed-time bounds.
-      tools: opts.tools.map((tool) => withAgentToolTimeout(tool, opts.toolTimeoutMs)),
+      tools: opts.tools.map((tool) => {
+        const bounded = withAgentToolTimeout(tool, opts.toolTimeoutMs);
+        if (!observer) return bounded;
+        return {
+          ...bounded,
+          execute: (toolCallId, ...args) =>
+            observer.runToolExecution(toolCallId, bounded.name, () =>
+              bounded.execute(toolCallId, ...args),
+            ),
+        };
+      }),
       // Seed prior turns so `agent.prompt(newMessage)` runs with the full
       // conversation in context — without this the agent is stateless per turn.
       ...(opts.history && opts.history.length > 0 ? { messages: opts.history } : {}),
     },
-    beforeToolCall: async (context) => {
+    beforeToolCall: async (context, signal) => {
       const blocked = await allowlistGate(context);
-      if (blocked) return blocked;
+      if (signal?.aborted) return blocked;
+      if (blocked?.block) {
+        observer?.block(context.toolCall.id, blocked.reason ?? 'Tool execution was blocked');
+        return blocked;
+      }
       // Arguments that were not valid JSON never reach a tool: when schema
       // validation passed anyway (all-optional parameters), fail with the
       // parse diagnosis instead of running with defaults.
       const argumentsError = toolArgumentsError(context.toolCall.arguments);
-      return argumentsError ? { block: true, reason: argumentsError } : undefined;
+      if (argumentsError) {
+        observer?.block(context.toolCall.id, argumentsError);
+        return { block: true, reason: argumentsError };
+      }
+      const prerequisite = await opts.beforeToolCall?.(context, signal);
+      if (prerequisite?.block && !signal?.aborted)
+        observer?.block(context.toolCall.id, prerequisite.reason ?? 'Tool execution was blocked');
+      return prerequisite;
     },
     afterToolCall: async (context, signal) => {
       const markerIsError =
@@ -113,7 +159,9 @@ export function buildAgent(opts: BuildAgentOptions): Agent {
   });
 
   let terminalBarrierActive = false;
-  agent.subscribe((event) => {
+  agent.subscribe((event, signal) => {
+    observer?.onAgentEvent(event, signal);
+    if (event.type === 'turn_end' || event.type === 'agent_end') preparedStep = undefined;
     if (
       event.type === 'turn_end' &&
       event.message.role === 'assistant' &&

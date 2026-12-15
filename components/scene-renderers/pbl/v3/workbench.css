@@ -270,6 +270,14 @@
 :is(.pbl-workbench, .pbl-history) .pbl-teaching-prose .wb-prose > div > :last-child {
   margin-block-end: 0;
 }
+/* Paced diagrams split Markdown into sibling renderers, including empty separators. */
+:is(.pbl-workbench, .pbl-history)
+  .pbl-teaching-prose
+  .wb-prose
+  > div:not(:empty)
+  ~ div:not(:empty) {
+  margin-block-start: 0.85em;
+}
 
 .pbl-workbench .pbl-recovery-notice {
   --pbl-recovery-ink: #92400e;
@@ -349,6 +357,14 @@
 .pbl-workbench .pbl-task-area {
   /* This flex area excludes the actual toolbar, notices and composer height. */
   container-type: size;
+}
+@container (max-width: 320px) {
+  .pbl-workbench .pbl-reply-suggestions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pbl-task-area[data-quiz-available]:has(.pbl-task-drawer) .pbl-reply-suggestions {
+  display: none;
 }
 .pbl-workbench :is(.pbl-project-overview, .pbl-advance-bar, .pbl-start-bar) {
   --primary: var(--pbl-guidance);
@@ -442,11 +458,11 @@
 .pbl-workbench .pbl-overview-guide {
   border-color: color-mix(in srgb, var(--pbl-overview-accent) 18%, transparent);
 }
-.pbl-workbench .pbl-overview-guide summary {
+.pbl-workbench .pbl-overview-guide > summary {
   border-color: var(--pbl-overview-surface-border);
   background: var(--pbl-overview-surface);
 }
-.pbl-workbench .pbl-overview-guide summary:hover {
+.pbl-workbench .pbl-overview-guide > summary:hover {
   border-color: var(--pbl-overview-accent);
   box-shadow: 0 0 12px color-mix(in srgb, var(--pbl-overview-accent) 20%, transparent);
 }
@@ -454,7 +470,7 @@
   color: var(--pbl-guidance-foreground);
   background: var(--pbl-guidance);
 }
-.pbl-workbench .pbl-overview-guide summary:focus-visible {
+.pbl-workbench .pbl-overview-guide > summary:focus-visible {
   outline: 2px solid var(--pbl-overview-accent);
   outline-offset: 3px;
 }
@@ -745,6 +761,44 @@
 .pbl-compact-companion {
   --pbl-surface-shadow: 0 4px 15px -5px rgb(12 24 39 / 20%), 0 1px 3px rgb(12 24 39 / 10%);
 }
+.pbl-compact-replies {
+  --reply-width: min(24rem, var(--pbl-replies-area));
+  --reply-gap: 8px;
+  --ribbon-overhang: max(0px, calc(var(--pbl-ribbon-reach, 0px) - var(--pbl-face-size) / 2));
+  position: absolute;
+  right: min(0px, calc(var(--pbl-replies-inward) - var(--reply-width)));
+  bottom: calc(100% + var(--ribbon-overhang) + var(--reply-gap));
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  width: var(--reply-width);
+  max-height: max(0px, calc(var(--pbl-replies-height) - var(--ribbon-overhang) - var(--reply-gap)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.pbl-compact-replies:has(.pbl-reply-suggestions > :only-child) {
+  --reply-width: min(12rem, var(--pbl-replies-area));
+}
+[data-facing='right'] > .pbl-compact-replies {
+  right: auto;
+  left: min(0px, calc(var(--pbl-replies-inward) - var(--reply-width)));
+  justify-content: flex-start;
+}
+.pbl-compact-replies[data-below] {
+  top: calc(100% + var(--ribbon-overhang) + var(--reply-gap) + var(--footer-space, 0px));
+  bottom: auto;
+}
+.pbl-compact-replies[data-below][data-footer] {
+  --footer-space: 40px;
+}
+.pbl-compact-replies > .pbl-reply-suggestions {
+  /* Keep visible focus rings inside the scrollport and let empty space pass clicks to the work. */
+  padding: 4px;
+  pointer-events: auto;
+}
 .pbl-companion-opening {
   --pbl-opening-left: var(--pbl-opening-open-left);
   --pbl-opening-width: var(--pbl-opening-open-width);
@@ -813,7 +867,9 @@
 .pbl-compact-companion:not([data-introducing])
   .pbl-face-tools:is(:hover, :has(:focus-visible), :has([data-compact-volume]:not([inert])))
   .pbl-audio-orbit,
-body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-orbit {
+body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
+  [data-introducing]
+  .pbl-audio-orbit {
   display: inline-flex;
 }
 .pbl-compact-ribbon[data-caption] .pbl-audio-orbit {
@@ -941,9 +997,6 @@ body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-or
   border-radius: 8px;
   box-shadow: none;
   background: transparent;
-  /* The route label gives its space to the field in the same layout pass.
-     A delayed width here would move the hovered question out from under the pointer. */
-  transition: none;
 }
 .pbl-avatar-footer[data-has-next] .pbl-avatar-composer[data-expanded='true'] {
   width: calc(var(--pbl-compose-width) - 43px);
@@ -960,6 +1013,8 @@ body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-or
   height: 100%;
 }
 .pbl-stage-shortcut:has(+ .pbl-avatar-composer) {
+  flex-shrink: 0;
+  max-width: calc(var(--pbl-compose-width) - var(--pbl-face-size));
   border-inline-start: 1px solid var(--border);
   padding-inline-start: 3px;
 }
@@ -1009,12 +1064,12 @@ body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-or
     display: inline;
   }
 }
-.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action > span {
-  display: none;
+/* Keep the stage control anchored while the neighboring field grows under the pointer. */
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-resting-label {
+  display: inline;
 }
-.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action {
-  width: 30px;
-  padding: 2px 5px 2px 7px;
+.pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-full-label {
+  display: none;
 }
 .pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true'])
   .pbl-stage-action[aria-busy='true']
@@ -1070,9 +1125,6 @@ body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-or
     height: 40px;
     padding: 1px;
   }
-  .pbl-avatar-footer:has(.pbl-avatar-composer[data-expanded='true']) .pbl-stage-action {
-    width: 40px;
-  }
   .pbl-avatar-footer[data-has-next] .pbl-avatar-composer[data-expanded='true'] {
     width: calc(var(--pbl-compose-width) - 50px);
   }
@@ -1115,11 +1167,28 @@ body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-or
   height: 24px;
   resize: none;
   overflow: auto;
+  /* The split pane's inherited scrollbar-color overrides WebKit thumb sizing. */
+  scrollbar-color: auto;
   outline: none;
   background: transparent;
   padding: 3px 2px;
   font-size: 13px;
   line-height: 18px;
+}
+/* Leave room for text in the single-line field while keeping wrapped input scrollable. */
+.pbl-avatar-composer textarea::-webkit-scrollbar {
+  width: 5px;
+}
+.pbl-avatar-composer textarea::-webkit-scrollbar-thumb {
+  border-inline: 1px solid transparent;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--foreground) 35%, transparent) content-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .pbl-avatar-composer textarea {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--foreground) 35%, transparent) transparent;
+  }
 }
 .pbl-avatar-compose-buttons {
   display: flex;
@@ -1141,7 +1210,18 @@ body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-audio-or
 .pbl-avatar-composer[data-expanded='false'] textarea {
   opacity: 0;
 }
-.pbl-avatar-composer[data-expanded='false'] .pbl-avatar-compose-buttons,
+.pbl-avatar-composer[data-resting-action] {
+  width: calc(var(--pbl-face-size) + 38px);
+}
+.pbl-avatar-composer[data-resting-action] textarea {
+  flex: 0 1 var(--pbl-face-size);
+  width: var(--pbl-face-size);
+}
+.pbl-avatar-composer[data-resting-action] .pbl-avatar-compose-hint {
+  inset-inline-end: auto;
+  width: var(--pbl-face-size);
+}
+.pbl-avatar-composer[data-expanded='false']:not([data-resting-action]) .pbl-avatar-compose-buttons,
 .pbl-avatar-composer[data-expanded='true'] .pbl-avatar-compose-hint {
   display: none;
 }

@@ -27,6 +27,10 @@ const locales: Record<string, typeof l0> = {
   'es-MX': l10,
   'vi-VN': l11,
 };
+export function mentorDisplayName(locale: string) {
+  return (locales[locale] ?? locales['en-US']!).pblV3.personas.mentor;
+}
+
 /** A mentor can acknowledge a verified grade even when the environment or model is offline. */
 export function quizClosingText(
   locale: string | undefined,

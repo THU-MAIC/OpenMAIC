@@ -4,14 +4,21 @@
  * Uses DashScope's async task flow:
  * POST /api/v1/services/aigc/video-generation/video-synthesis
  * GET  /api/v1/tasks/{task_id}
+ *
+ * API reference:
+ * https://www.alibabacloud.com/help/en/model-studio/happyhorse-text-to-video-api-reference
+ * The option values each model accepts are declared in video-providers.ts and
+ * checked before any call.
  */
 
 import type {
   VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
+  VideoResolution,
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
+import { estimateVideoDimensions } from '../video-dimensions';
 import { probeAuth } from '../probe-auth';
 import { runPolledTask, type PolledTaskControl } from '../polled-task';
 import { assertNotRedirected } from '../redirect-guard';
@@ -72,18 +79,41 @@ function jsonHeaders(apiKey: string): Record<string, string> {
   };
 }
 
-function toHappyHorseResolution(resolution?: string): '720P' | '1080P' {
-  return resolution === '1080p' ? '1080P' : '720P';
+/** HappyHorse's resolution tiers, each named by its short side. */
+const RESOLUTIONS: Partial<Record<VideoResolution, { value: string; shortSide: number }>> = {
+  '480p': { value: '480P', shortSide: 480 },
+  '720p': { value: '720P', shortSide: 720 },
+  '1080p': { value: '1080P', shortSide: 1080 },
+};
+/**
+ * The tier a request without a resolution was submitted at (the catalog
+ * default, and what earlier versions sent), used when nothing else names one.
+ */
+const DEFAULT_SHORT_SIDE = 720;
+
+/** HappyHorse's spelling of a requested resolution; refuses one it does not render. */
+function toHappyHorseResolution(resolution: VideoResolution): string {
+  const tier = RESOLUTIONS[resolution];
+  if (!tier) throw new Error(`HappyHorse does not support resolution ${resolution}`);
+  return tier.value;
 }
 
+/**
+ * The output size, estimated: the task names its resolution tier (`SR`) and
+ * ratio but no width or height. The tier is taken as the short side. When the
+ * task omits them, the request's values are used; a resumed task may carry
+ * any stored value, so one this cannot read falls back to the default tier
+ * rather than failing.
+ */
 function estimateDimensions(
-  ratio?: string,
-  resolution?: number,
+  usage: HappyHorsePollResponse['usage'],
+  options?: VideoGenerationOptions,
 ): { width: number; height: number } {
-  const height = resolution || 720;
-  const [widthRatio, heightRatio] = (ratio || '16:9').split(':').map(Number);
-  if (!widthRatio || !heightRatio) return { width: Math.round((height * 16) / 9), height };
-  return { width: Math.round((height * widthRatio) / heightRatio), height };
+  const requested = options?.resolution
+    ? RESOLUTIONS[options.resolution as VideoResolution]?.shortSide
+    : undefined;
+  const shortSide = Number(usage?.SR) || requested || DEFAULT_SHORT_SIDE;
+  return estimateVideoDimensions(shortSide, usage?.ratio || options?.aspectRatio);
 }
 
 function getErrorMessage(data: HappyHorseSubmitResponse | HappyHorsePollResponse): string {
@@ -112,7 +142,8 @@ export async function submitHappyHorseTask(
           prompt: options.prompt,
         },
         parameters: {
-          resolution: toHappyHorseResolution(options.resolution),
+          // Unset: HappyHorse's own default (1080P).
+          ...(options.resolution ? { resolution: toHappyHorseResolution(options.resolution) } : {}),
           ratio: options.aspectRatio || '16:9',
           duration: options.duration || 5,
           watermark: false,
@@ -142,6 +173,7 @@ export async function submitHappyHorseTask(
 export async function pollHappyHorseTask(
   config: VideoGenerationConfig,
   taskId: string,
+  options?: VideoGenerationOptions,
 ): Promise<VideoGenerationResult | null> {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   const response = await mediaFetchFor(config)(
@@ -167,10 +199,10 @@ export async function pollHappyHorseTask(
     if (!data.output?.video_url) {
       throw new Error('HappyHorse task succeeded but no video URL returned');
     }
-    const dimensions = estimateDimensions(data.usage?.ratio, data.usage?.SR);
+    const dimensions = estimateDimensions(data.usage, options);
     return {
       url: data.output.video_url,
-      duration: data.usage?.duration || 5,
+      duration: data.usage?.duration || options?.duration || 5,
       width: dimensions.width,
       height: dimensions.height,
     };
@@ -194,7 +226,7 @@ export async function generateWithHappyHorse(
       taskId: await submitHappyHorseTask(config, options),
     }),
     poll: async (taskId) => {
-      const result = await pollHappyHorseTask(config, taskId);
+      const result = await pollHappyHorseTask(config, taskId, options);
       return result ? { status: 'done', result } : { status: 'pending' };
     },
     intervalMs: POLL_INTERVAL_MS,

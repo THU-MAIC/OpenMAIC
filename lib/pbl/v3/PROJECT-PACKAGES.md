@@ -60,6 +60,7 @@ It requires no built-in project registration.
     "profile": "python3",
     "sourceRoots": ["src"],
     "buildSources": ["src/main.py"],
+    "assessmentWorkspace": "snapshot",
     "evaluations": { "first-milestone": "tests/first.json" }
   },
   "teaching": [{
@@ -128,7 +129,11 @@ into the planner's definition.
 Set `providerId` and `voiceId` for each binding. Add `modelId` when the voice
 requires a specific model. Roles may share a voice. The workbench uses the
 platform narrator when a binding is absent or incompatible with the active TTS
-service, model, or configured voice catalogue.
+service, model, or configured voice catalogue. In a four-stage study, the
+opening discussion and the recap share the mentor binding. If the package
+omits it, both use the discussion binding. An unavailable selected voice follows
+the usual platform fallback. Planning and coding retain their own bindings.
+Earlier seven-step studies continue to resolve all four roles independently.
 Provider credentials and endpoints belong to the host. After changing the source
 descriptor, rebuild the package so its manifest and scene references point to the
 new checksum. Existing studies keep their pinned project revision.
@@ -319,6 +324,26 @@ Literal-argument positions are host-derived execution metadata, not package fiel
 Python AST checks consume source bytes so valid BOM/encoding declarations follow
 Python's own decoding rules, without executing the program.
 
+The runtime template declares the assessment resource contract once in
+`runtime.assessmentWorkspace`. Use `snapshot` when each evaluation can run on a
+verified copy of the permitted source files, with its own current directory,
+`{build}` output and private test resources. A test that needs a local server
+can bind an available ephemeral port. A running application can keep serving
+requests while these assessments run and while the host checks their receipts.
+The runner shares the sandbox's network and other OS resources. A fixed shared
+port, writable external data, a fixed build directory or application-owned files
+outside the snapshot require `exclusive`. That mode uses the original workspace
+and quiesces the managed application before dispatch. The choice applies to
+both process-served pages and fixed HTML. It belongs to the runtime template
+that supplies the assessment commands.
+
+Classroom manifests containing the field require `pbl-v3-assessment-workspace@1`.
+On import, existing version-one archives without the field retain their original
+execution contract. The older fixed-HTML capability supplied snapshot assessments,
+and the other legacy runners used the exclusive workspace. Already dispatched
+assessments keep their original command and mode through retries and collection.
+Read-only version checks may preserve a healthy application in either mode.
+
 Tests, answer keys and rubric files stay outside the learner workspace. The
 evaluation runner stages `tests/` and `rubric/` in its temporary directory; argv
 can name `{resources}/tests/check.py` and `{resources}/rubric/...`. `{build}`
@@ -391,8 +416,9 @@ Executable test support files total at most 24 KiB; evaluation descriptors, rubr
 files and declared answer keys stay host-side and are never staged in the sandbox;
 starter source snapshots fit the runtime's 256-file / 1 MiB limit;
 each evaluation payload is at most 48 KiB. Generated build/evaluation commands must
-also fit the sandbox's 32 KiB UTF-8 command limit, including encoded executable support
-resources and the runner itself; import validates this tighter bound.
+also fit their transport budget including encoded support resources and the runner
+itself. Ordinary commands have a 32 KiB UTF-8 limit. A verified snapshot assessment
+can use the host-managed file transport up to 1 MiB. Import validates the applicable bound.
 Unsafe paths, symlinks, extra files,
 invalid UTF-8, missing references, checksum/size failures and unsupported profiles
 produce errors before publication. No external resource URLs are downloaded.

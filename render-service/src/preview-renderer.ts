@@ -21,6 +21,7 @@ import {
   type HostedInteractiveLibraries,
 } from './hosted-interactive-libraries.js';
 import { katexPreviewStylesheet } from './preview-katex.js';
+import { previewTableBounds } from './preview-table-bounds.js';
 import { UNTRUSTED_HTML_CSP, injectUntrustedHtmlCsp } from './untrusted-html-csp.js';
 import {
   collectInteractiveRuntimeErrors,
@@ -50,6 +51,7 @@ export interface PreviewRequest {
   viewport: PreviewViewport;
   signal: AbortSignal;
   deadlineMs: number;
+  onTableBounds?: (header: string) => void;
 }
 
 export interface PreviewRenderer {
@@ -456,7 +458,7 @@ function settleRequest(request: HTTPRequest, allow: boolean): void {
  * its own preview resources (slide images and the client bundle are
  * deliberately untouched), while every request from the untrusted interactive
  * frame and anything nested inside it is aborted unless it is a local scheme
- * or can be answered from the runtime check's hosted library directory.
+ * or can be answered from the hosted library directory.
  * Main-frame navigation away from the `setContent` document is blocked too.
  *
  * Returns a disposer to detach the handler.
@@ -602,10 +604,12 @@ export class ChromiumPreviewRenderer implements PreviewRenderer {
   }
 
   async render(request: PreviewRequest): Promise<Uint8Array> {
-    return this.withPreviewPage(request, async (page) => {
-      await page.setContent(buildPreviewHtml(request.scene, request.stage, request.viewport), {
-        waitUntil: 'domcontentloaded',
-      });
+    const libraries = request.scene.type === 'interactive' ? this.interactiveLibraries : undefined;
+    const renderPage = async (page: Page) => {
+      await page.setContent(
+        buildPreviewHtml(request.scene, request.stage, request.viewport, libraries),
+        { waitUntil: 'domcontentloaded' },
+      );
 
       if (request.scene.type === 'slide') {
         await page.evaluate(
@@ -632,8 +636,16 @@ export class ChromiumPreviewRenderer implements PreviewRenderer {
       else await waitForDocumentAssets(page);
 
       const png = await page.screenshot({ type: 'png', optimizeForSpeed: true });
+      if (request.onTableBounds && request.scene.type === 'slide') {
+        // Optional observation must never discard an already captured PNG.
+        const bounds = await previewTableBounds(page, request.scene.content.canvas).catch(
+          () => undefined,
+        );
+        if (bounds) request.onTableBounds(bounds);
+      }
       return new Uint8Array(png);
-    });
+    };
+    return this.withPreviewPage(request, renderPage, libraries);
   }
 
   async checkInteractiveRuntime(

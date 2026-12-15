@@ -1,4 +1,5 @@
 import { studyExplainBoard } from './whiteboard';
+import { readInterruptedReply } from './interrupted-reply';
 import { pausedOpening, stopFourStageTurn, unfinishedFourStageOpening } from './opening-recovery';
 import { applicationChoices } from '@/lib/pbl/v3/application-choices';
 import { completedProjectFiles } from './completed-files';
@@ -24,9 +25,14 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
 import { learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { handoffEchoes, deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
+import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { reviewQuestions } from './review-question';
 import { createHash, randomUUID } from 'node:crypto';
-import { checkpointIO, checkpointStep } from '@/lib/server/sandbox/checkpoint-errors';
+import {
+  checkpointFailure,
+  checkpointIO,
+  checkpointStep,
+} from '@/lib/server/sandbox/checkpoint-errors';
 import { CHECKPOINT_TIMEOUT_MS } from '@/lib/server/sandbox/checkpoint-policy';
 import type { PoolClient } from 'pg';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
@@ -64,7 +70,13 @@ import {
 import type { EngineTransition } from '@/lib/pbl/v3/domain/orchestration/events';
 import { assertProjectSource, projectFiles } from './workspace-files';
 import { assertLearningPlan } from './plan';
-import { startBuild, collectBuild, executionCommand, executionSnapshot } from './compilation';
+import {
+  startBuild,
+  collectBuild,
+  executionCommand,
+  executionSnapshot,
+  FORMAL_TEST_TIMEOUT_MS,
+} from './compilation';
 import { evaluationCommand, evaluationFor, evaluationOutcome } from './evaluation';
 import {
   lastImplementationTest,
@@ -280,12 +292,24 @@ export async function saveStudyCheckpoint(
     return snapshotForTransition ?? fileSnapshot(service, row, signal, { allowApplications });
   });
   const previous = await service.checkpoint(requireEnvironment(row));
-  const prepared = await checkpointStep('archive', () =>
-    service.prepareWorkspaceCheckpoint(requireEnvironment(row), previous?.revision ?? 0, signal, {
-      renew: false,
-      allowApplications,
-    }),
-  );
+  const prepare = (live: boolean) =>
+    checkpointStep('archive', () =>
+      service.prepareWorkspaceCheckpoint(requireEnvironment(row), previous?.revision ?? 0, signal, {
+        renew: false,
+        allowApplications: live,
+      }),
+    );
+  let prepared: Awaited<ReturnType<typeof prepare>>;
+  try {
+    prepared = await prepare(allowApplications);
+  } catch (error) {
+    if (!allowApplications || checkpointFailure(error).reason !== 'workspace-changed') throw error;
+    // A live app can write its own data during an archive. Quiesce it only
+    // after that conflict, and never publish a different version of the source.
+    const settled = await fileSnapshot(service, row, signal);
+    if (settled.fingerprint !== snapshot.fingerprint) throw error;
+    prepared = await prepare(false);
+  }
   try {
     if (allowApplications) {
       // The study lock excludes teaching writes. Recheck the exact evidence
@@ -533,6 +557,7 @@ export async function queueRole(
         ...(hostTurn === true
           ? { pblOpening: true }
           : { pblRepairEvaluationId: hostTurn.repairEvaluationId }),
+        ...(commandId ? { pblRetryCommandId: commandId } : {}),
         ...(uiLocale ? { pblUiLocale: uiLocale } : {}),
       },
     });
@@ -546,7 +571,7 @@ export async function queueRole(
     );
     // Annotate the staged input in this same transaction, before either the input
     // or its wakeup becomes visible. No historical events are rewritten.
-    if (commandId || uiLocale)
+    if (commandId || uiLocale || row.state.journey === 'four-stage')
       await db.query(
         `UPDATE agent_session_events SET data=data || $3::jsonb
          WHERE session_id=$1 AND seq=$2`,
@@ -555,6 +580,7 @@ export async function queueRole(
           input.seq,
           JSON.stringify({
             ...(commandId ? { pblCommandId: commandId } : {}),
+            ...(row.state.journey === 'four-stage' && { pblTaskSequence: row.state.lastSequence }),
             ...(uiLocale ? { pblUiLocale: uiLocale } : {}),
           }),
         ],
@@ -576,6 +602,8 @@ export interface LearningCommand {
   evaluationId?: string;
   resumeOpening?: true;
   expectedTurn?: TeachingTurnReference;
+  /** A guarded chat may explicitly stop before the first visible part of this attempt. */
+  displayCursor?: ReplyDisplayCursor | null;
   uiLocale?: string;
 }
 function validateCommand(command: LearningCommand) {
@@ -588,6 +616,8 @@ function validateCommand(command: LearningCommand) {
     command.revision < 0
   )
     throw sandboxInvalid('A request ID and progress revision are required.');
+  if (command.displayCursor !== undefined && (command.type !== 'chat' || !command.expectedTurn))
+    throw sandboxInvalid('A display position requires a question replacing the observed reply.');
   if (
     command.text !== undefined &&
     (typeof command.text !== 'string' || command.text.length > 64_000)
@@ -595,7 +625,7 @@ function validateCommand(command: LearningCommand) {
     throw sandboxInvalid('Text is limited to 64000 characters.');
   if (
     command.expectedTurn !== undefined &&
-    (command.type !== 'cancel' ||
+    (!['cancel', 'retry', 'chat'].includes(command.type) ||
       !command.expectedTurn ||
       typeof command.expectedTurn.sessionId !== 'string' ||
       !Number.isSafeInteger(command.expectedTurn.inputSeq) ||
@@ -733,9 +763,7 @@ export async function commandStudy(
         (role) => role.stage_key === stageKey(row) && role.role === roleFor(row),
       );
       if (current)
-        await store.transaction((db) =>
-          stopFourStageTurn(store, row, current, command.expectedTurn, command.revision, db),
-        );
+        await store.transaction((db) => stopFourStageTurn(store, row, current, command, db));
     } else {
       const agents = await getAgentSessionStore();
       for (const role of roles) await agents.requestCancel(role.session_id);
@@ -759,6 +787,7 @@ export async function commandStudy(
     const agents = await getAgentSessionStore();
     let alreadyStarted = false;
     let stageStarted = false;
+    let mayReplaceOpening = false;
     let reconnectOpening = false;
     let boundSessionId: string | undefined;
     let paused: Awaited<ReturnType<typeof pausedOpening>> = undefined;
@@ -777,6 +806,13 @@ export async function commandStudy(
       stageStarted = !!bound;
       const session = bound && (await agents.getSession(bound.session_id));
       boundSessionId = session ? bound?.session_id : undefined;
+      mayReplaceOpening = !!(
+        command.type === 'chat' &&
+        command.expectedTurn &&
+        session &&
+        ['queued', 'running', 'succeeded'].includes(session.status) &&
+        unfinishedFourStageOpening(row)
+      );
       if (
         session &&
         unfinishedFourStageOpening(row) &&
@@ -795,6 +831,8 @@ export async function commandStudy(
     }
     // Refreshes and multiple tabs may observe the same terminal run. Its durable
     // result is the idempotence receipt; never collect a newer run by accident.
+    const replacement = command.type === 'chat' ? command.expectedTurn : undefined;
+    if (replacement && row.state.journey !== 'four-stage') throw teachingBusy();
     const collecting = command.type === 'collect' && !!command.evaluationId;
     if (collecting) {
       const saved = row.state.collected[row.state.position.milestoneId ?? '']?.tests;
@@ -838,7 +876,7 @@ export async function commandStudy(
         throw sandboxConflict('This unfinished request belongs to an earlier learning stage.');
       // Remote operation retries below reuse the original environment / command ID.
     } else {
-      if (row.revision !== command.revision && !alreadyStarted && !collecting)
+      if (row.revision !== command.revision && !alreadyStarted && !collecting && !replacement)
         throw sandboxConflict('Progress changed. Refresh before submitting.', 'PROGRESS_CHANGED');
     }
     if (row.state.status === 'completed' && !['prepare', 'checkpoint'].includes(command.type))
@@ -847,7 +885,19 @@ export async function commandStudy(
     if (command.resumeOpening && !paused)
       throw sandboxConflict('There is no paused opening to resume.');
     const activity = await teachingActivity(store, row);
-    if (activity.busy && !(command.type === 'decide' && activity.canSubmitDecisionDuringReply))
+    const replaces = (turn: TeachingTurnReference | null) =>
+      !!(
+        replacement &&
+        turn &&
+        turn.sessionId === replacement.sessionId &&
+        turn.inputSeq === replacement.inputSeq
+      );
+    if (replacement && (row.evaluation || activity.repairingTest)) throw teachingBusy();
+    if (
+      activity.busy &&
+      !replaces(activity.activeTurn) &&
+      !(command.type === 'decide' && activity.canSubmitDecisionDuringReply)
+    )
       throw teachingBusy();
     // Browsers collect finished runs automatically; a manual collect click is already reported
     // as frame input. Completion is not learner activity, as with background collection.
@@ -998,7 +1048,7 @@ export async function commandStudy(
         (repairing || command.type === 'evaluate' || command.type === 'next')
       ) {
         implementationSnapshot = await fileSnapshot(service, row, undefined, {
-          allowApplications: !!project.application?.frontendPath,
+          allowApplications: true,
         });
         const current = testedVersion(row, last, implementationSnapshot.fingerprint) === 'current';
         if (repairing && !current) throw staleRepair();
@@ -1018,6 +1068,8 @@ export async function commandStudy(
     } else if (command.type === 'repair' || (command.type === 'retry' && command.evaluationId)) {
       throw staleRepair();
     }
+    if (command.expectedTurn && redispatchRepair)
+      throw sandboxConflict('The paused teaching turn changed. Refresh before continuing.');
     if (command.type === 'repair' || redispatchRepair) {
       if (!isAgentRuntimeConfigured())
         throw new SandboxError(
@@ -1036,7 +1088,7 @@ export async function commandStudy(
           {
             repairEvaluationId: command.evaluationId!,
           },
-          undefined,
+          redispatchRepair ? command.id : undefined,
           command.uiLocale,
         );
         result = { sessionId };
@@ -1055,7 +1107,7 @@ export async function commandStudy(
           503,
           'Enable the existing Agent runtime to use project teaching.',
         );
-      if (command.type === 'chat' && !paused) check('chat');
+      if (command.type === 'chat' && !paused && !mayReplaceOpening) check('chat');
       requireEnvironment(row);
       if (command.type === 'chat' && !command.text?.trim())
         throw sandboxInvalid('A learning message is required.');
@@ -1066,6 +1118,24 @@ export async function commandStudy(
           'INSERT INTO pbl_v3_commands(study_id,id,hash,result,stage_key) VALUES($1,$2,$3,NULL,$4) ON CONFLICT DO NOTHING',
           [id, command.id, hash, stageKey(row)],
         );
+        if (replacement) {
+          // Admission, lease retirement, the new input and its receipt are atomic.
+          // A late click must never interrupt a newer input, role or retry.
+          const locked = await teachingActivity(store, row, db);
+          const binding = (await store.roles(id, db)).find(
+            (role) => role.role === roleFor(row) && role.stage_key === stageKey(row),
+          );
+          if (
+            locked.repairingTest ||
+            (locked.busy && !replaces(locked.activeTurn)) ||
+            !binding ||
+            !(await stopFourStageTurn(store, row, binding, command, db))
+          )
+            throw sandboxConflict(
+              'The teaching reply changed. Refresh before sending.',
+              'PROGRESS_CHANGED',
+            );
+        }
         let resumedSessionId = boundSessionId;
         const resumed =
           reconnectOpening ||
@@ -1095,6 +1165,35 @@ export async function commandStudy(
           );
           if (!(await sessionStore.requeueSession(binding.session_id)))
             throw sandboxConflict('The teaching turn changed. Refresh before retrying.');
+          // The requeue owns the session row until commit. A delayed resume must not wake
+          // a newer stop, even on another attempt answering the very same learner input.
+          if (command.expectedTurn) {
+            const latest = (
+              await db.query<{ type: string; turn: string }>(
+                `SELECT type,data->>'turnSeq' AS turn FROM agent_session_events WHERE session_id=$1
+               AND type IN ('pbl_turn_paused','pbl_turn_retried','user_message','pbl_stage_entered')
+               ORDER BY seq DESC LIMIT 1`,
+                [binding.session_id],
+              )
+            ).rows[0];
+            if (
+              meta.status !== 'cancelled' ||
+              binding.session_id !== command.expectedTurn.sessionId ||
+              latest?.type !== 'pbl_turn_paused' ||
+              latest.turn !== String(command.expectedTurn.inputSeq)
+            )
+              throw sandboxConflict('The paused teaching turn changed. Refresh before continuing.');
+          }
+          const interrupted =
+            row.state.journey === 'four-stage'
+              ? await readInterruptedReply(
+                  db,
+                  binding.session_id,
+                  binding.role,
+                  await sessionStore.lastEventSeq(binding.session_id),
+                  meta.status === 'cancelled' ? 'cancelled' : 'failed',
+                )
+              : undefined;
           await db.query(
             'UPDATE pbl_v3_roles SET turn_started_at=clock_timestamp(),execution_progress_at=clock_timestamp() WHERE session_id=$1',
             [binding.session_id],
@@ -1102,7 +1201,16 @@ export async function commandStudy(
           await sessionStore.appendControlEvent(binding.session_id, {
             ts: Date.now(),
             type: 'pbl_turn_retried',
-            data: { pblUiLocale: command.uiLocale },
+            data: {
+              pblRetryCommandId: command.id,
+              ...(interrupted && {
+                pblContinueInputId: interrupted.inputId,
+                pblContinueReplyId: interrupted.replyId,
+                ...(interrupted.displayCursor && { displayCursor: interrupted.displayCursor }),
+              }),
+              previousStatus: meta.status,
+              pblUiLocale: command.uiLocale,
+            },
           });
           // Reuse the actual student turn: retrying is not new feedback or approval.
           result = { sessionId: binding.session_id };
@@ -1117,7 +1225,7 @@ export async function commandStudy(
                 ? 'System stage entry: the learner has just entered this step. Open it as the step guidance describes. This is a host event, not a learner message.'
                 : command.text!,
             command.type === 'begin',
-            command.id,
+            command.type === 'chat' || command.resumeOpening ? command.id : undefined,
             command.uiLocale,
           );
           result = { sessionId };
@@ -1130,9 +1238,12 @@ export async function commandStudy(
             data: reconnectOpening ? { reconnected: true } : {},
           });
         }
-        // A quiz submission proves a score; only an actual learner turn proves that they
-        // participated in the recap conversation. The message and this fact commit together.
-        if (compact && stage.kind === 'mentor_say' && command.type === 'chat') {
+        // Participation belongs to the milestone even if its role session later needs replacing.
+        if (
+          compact &&
+          command.type === 'chat' &&
+          (stage.kind === 'dialogue' || stage.kind === 'mentor_say')
+        ) {
           const milestoneId = row.state.position.milestoneId!;
           const collected = row.state.collected[milestoneId]!;
           transition = {
@@ -1140,7 +1251,12 @@ export async function commandStudy(
               ...row.state,
               collected: {
                 ...row.state.collected,
-                [milestoneId]: { ...collected, recapParticipated: true },
+                [milestoneId]: {
+                  ...collected,
+                  ...(stage.kind === 'dialogue'
+                    ? { discussionParticipated: true }
+                    : { recapParticipated: true }),
+                },
               },
             },
             events: [],
@@ -1328,9 +1444,13 @@ export async function commandStudy(
       if (!testCommand) {
         const milestoneId = row.state.position.milestoneId!;
         const collected = row.state.collected[milestoneId]!;
-        const isolatedSources = !row.evaluation && !!project.application?.frontendPath;
+        // New runs follow the assessment resources. An old receipt without a frozen
+        // command must reproduce its original runner and workspace.
+        const isolatedSources = row.evaluation
+          ? row.evaluation.isolatedSources === true
+          : project.assessmentWorkspace === 'snapshot';
         const snapshot =
-          implementationSnapshot ??
+          (isolatedSources ? implementationSnapshot : undefined) ??
           (await fileSnapshot(service, row, undefined, {
             allowApplications: isolatedSources,
           }));
@@ -1402,7 +1522,7 @@ export async function commandStudy(
       const input = {
         requestId: command.id,
         command: testCommand,
-        timeoutMs: 60_000,
+        timeoutMs: FORMAL_TEST_TIMEOUT_MS,
       };
       result = assessmentFile
         ? await service.startAssessmentCommand(environmentId, input)
@@ -1422,9 +1542,9 @@ export async function commandStudy(
       const collected = row.state.collected[milestone.id]!;
       const endingMilestone = row.state.position.stageIndex === milestone.stages.length - 1;
       const finalRecap = isFinalProjectRecap(definition, row.state.position, stage);
-      // Standalone apps can remain live during a read-only stage confirmation,
-      // using the same managed-writer fence as periodic backups.
-      const allowApplications = !endingMilestone && !!project.application?.frontendPath;
+      // A version check only reads source. A milestone boundary also captures the
+      // final workspace, including mutable application data, under the strict fence.
+      const allowApplications = !endingMilestone;
       let verifiedSnapshot: Awaited<ReturnType<typeof fileSnapshot>> | undefined;
       let keepRepairedPlan = false;
       if (
@@ -1433,7 +1553,7 @@ export async function commandStudy(
         finalRecap
       )
         verifiedSnapshot =
-          implementationSnapshot ??
+          (allowApplications ? implementationSnapshot : undefined) ??
           (await fileSnapshot(service, row, undefined, { allowApplications }));
       if (stage.kind === 'produce' && verifiedSnapshot) {
         // The learner accepts the version on disk, and the host records exactly that version.
@@ -1565,6 +1685,7 @@ export async function learningView(
     }
   > = [];
   let conversation: LearningView['conversation'] = [];
+  let suggestionTurn: LearningView['suggestionTurn'];
   const conversationHistory = await readConversationSources(
     store.pool,
     id,
@@ -1577,43 +1698,95 @@ export async function learningView(
   let activitySequence = 0;
   let roleRun: LearningView['roleRun'] = null;
   if (binding) {
-    const agents = await getAgentSessionStore();
-    const meta = await agents.getSession(binding.session_id);
-    // The delimiter may be older than the bounded transcript. Resolve it in this
-    // role session before combining the transcript with other roles' history.
+    // A requeue publishes its command marker and status together. Read that status and
+    // the event ceiling together, so a new claim never paints an earlier turn as queued.
     const {
-      rows: [anchors],
-    } = await store.pool.query<{ input: number | null; start: number | null }>(
-      `SELECT
+      rows: [meta],
+    } = await store.pool.query<{
+      status: NonNullable<LearningView['roleRun']>['status'];
+      error: string | null;
+      last: number;
+      input: number | null;
+      turn: number | null;
+      start: number | null;
+    }>(
+      `SELECT s.status,s.error,
+         (SELECT COALESCE(max(seq),0) FROM agent_session_events WHERE session_id=$1) AS last,
          (SELECT max(seq) FROM agent_session_events WHERE session_id=$1 AND type='user_message') AS input,
+         (SELECT max(seq) FROM agent_session_events WHERE session_id=$1 AND type IN ('user_message','pbl_turn_retried')) AS turn,
          (SELECT CASE WHEN data->>'milestoneId'=$3 AND data->>'stageIndex'=$4 THEN seq END
-          FROM agent_session_events WHERE session_id=$1 AND type='pbl_stage_entered' AND seq<=$2
-          ORDER BY seq DESC LIMIT 1) AS start`,
+          FROM agent_session_events WHERE session_id=$1 AND type='pbl_stage_entered'
+          ORDER BY seq DESC LIMIT 1) AS start
+       FROM agent_sessions s WHERE s.id=$1 AND s.owner_id=$2 AND s.deleted_at IS NULL`,
       [
         binding.session_id,
-        historyThrough.get(binding.session_id) ?? 0,
+        row.owner_id,
         row.state.position.milestoneId,
         String(row.state.position.stageIndex),
       ],
     );
     roleRun = {
       status: meta?.status ?? 'missing',
+      ...(row.state.journey === 'four-stage' &&
+        meta?.start != null &&
+        meta.turn != null &&
+        meta.turn > meta.start && {
+          turn: { sessionId: binding.session_id, inputSeq: meta.turn },
+        }),
       canRetry: !!meta && ['failed', 'cancelled'].includes(meta.status),
       failureCode: meta?.status === 'failed' ? executionFailureCode(meta.error) : null,
       // Never expose raw provider errors, URLs, or credentials to the browser.
       failure: meta?.status === 'failed' ? learningRunFailure(meta.error) : null,
     };
     // Bounded transcript projection; durable role history remains in the runner's entry tree.
-    const last = historyThrough.get(binding.session_id) ?? 0;
+    const last = meta?.last ?? 0;
+    const currentSource = conversationHistory.find(
+      (source) => source.sessionId === binding.session_id,
+    );
+    if (currentSource) currentSource.through = last;
     activitySequence = last;
     const events = await readConversationHistory(store.pool, binding.session_id, last, 1000);
+    const lastInput = events.at(-1)?.data as
+      | { pblInputId?: number; pblPausedTurn?: number }
+      | undefined;
+    if (
+      roleRun.status === 'cancelled' &&
+      meta?.start != null &&
+      meta.input != null &&
+      lastInput?.pblInputId === meta.input &&
+      meta.input > meta.start &&
+      typeof lastInput.pblPausedTurn === 'number'
+    ) {
+      roleRun.pausedByLearner = true;
+      roleRun.pausedTurn = { sessionId: binding.session_id, inputSeq: lastInput.pblPausedTurn };
+    }
+    if (row.state.journey === 'four-stage' && meta?.start != null) {
+      // The latest input survives transcript pagination. feedback_seq counts admitted inputs in
+      // this role and stage (retrying one does not create another); participation survives a rebind.
+      const progress = row.state.collected[milestone.id];
+      const input = events.findLast((event) => event.type === 'user_message');
+      if (input && input.id > meta.start) {
+        const data = input.data as { pblOpening?: boolean; pblTaskSequence?: number };
+        if (
+          data.pblOpening &&
+          stage.kind === 'dialogue' &&
+          binding.feedback_seq === 1 &&
+          !progress?.discussionParticipated &&
+          !progress?.decisions.length
+        ) {
+          suggestionTurn = { kind: 'guided-start', inputId: input.id };
+        } else if (data.pblTaskSequence === row.state.lastSequence) {
+          suggestionTurn = { kind: 'follow-up', inputId: input.id };
+        }
+      }
+    }
     conversation = projectConversation(
       events,
       binding.role,
       meta?.status === 'running' || meta?.status === 'queued',
       roleRun.status,
     ).map((entry) =>
-      anchors.start != null && entry.inputId != null && entry.inputId > anchors.start
+      meta?.start != null && entry.inputId != null && entry.inputId > meta.start
         ? { ...entry, currentStage: true as const }
         : entry,
     );
@@ -1862,20 +2035,25 @@ export async function learningView(
   });
   if (version === 'unavailable' && actions.includes('evaluate'))
     actions.splice(actions.indexOf('evaluate'), 1);
-  const canResumeOpening = !!(
+  const openingPaused = !!(
     binding &&
     roleRun?.status !== 'missing' &&
     unfinishedFourStageOpening(row) &&
     (await pausedOpening(store, binding.session_id))
   );
-  if (canResumeOpening && !actions.includes('chat')) actions.push('chat');
+  if (openingPaused && !actions.includes('chat')) actions.push('chat');
   let planApprovalHash = cached?.planApprovalHash;
   const compact = isFourStageMilestone(milestone);
   if (compact && stage.kind === 'produce' && stage.writes === 'plan' && actions.includes('next')) {
     if (!cached && environmentService && row.environment_id && environment?.ready) {
       // Like the workspace probe above, a lost file read must leave the conversation available.
-      const text = await environmentService.readText(row.environment_id, 'PLAN.md').catch(() => '');
-      if (text.trim() && digest(text) !== planBaseline(project, row.state)) {
+      const text = await environmentService
+        .readText(row.environment_id, 'PLAN.md')
+        .catch((error) =>
+          error instanceof SandboxError && error.code === 'SANDBOX_FILE_NOT_FOUND' ? '' : null,
+        );
+      if (text === null) planApprovalHash = null;
+      if (text?.trim() && digest(text) !== planBaseline(project, row.state)) {
         try {
           await assertLearningPlan(store, row, text, true);
           planApprovalHash = digest(text);
@@ -1888,6 +2066,8 @@ export async function learningView(
     if (!planApprovalHash) actions.splice(actions.indexOf('next'), 1);
   }
   const activity = await teachingActivity(store, row);
+  const isTeachingBusy =
+    activity.busy || roleRun?.status === 'running' || roleRun?.status === 'queued';
   const duplicateMessages = handoffEchoes(messages);
   const roleVoices: NonNullable<LearningView['roleVoices']> = {};
   for (const speaker of agentRoleSchema.options) {
@@ -1897,7 +2077,7 @@ export async function learningView(
   return {
     id,
     revision: row.revision,
-    ...(planApprovalHash ? { planApprovalHash } : {}),
+    ...(planApprovalHash !== undefined && { planApprovalHash }),
     onboardingCompleted: await store.hasSeenOnboarding(principal.ownerId),
     title: project.definition.title,
     ...(Object.keys(roleVoices).length ? { roleVoices } : {}),
@@ -1940,7 +2120,7 @@ export async function learningView(
     })),
     actions,
     files,
-    busy: activity.busy || roleRun?.status === 'running' || roleRun?.status === 'queued',
+    busy: isTeachingBusy,
     ...(row.state.journey === 'four-stage' && activity.activeTurn
       ? { activeTeachingTurn: activity.activeTurn }
       : {}),
@@ -1955,12 +2135,14 @@ export async function learningView(
       .map(({ role, text }) => ({ role, text })),
     conversation,
     conversationHistory,
+    ...(suggestionTurn && { suggestionTurn }),
     activitySequence,
-    ...(await studyExplainBoard(row)),
+    ...(await studyExplainBoard(row, conversation)),
     ...(pblProgressResetEnabled() ? { canReset: true } : {}),
     task: { title: milestone.title, goal: milestone.goal ?? milestone.title },
     roleRun,
-    ...(canResumeOpening && { canResumeOpening }),
+    // A running worker can still be acknowledging the stop that paused this opening.
+    ...(openingPaused && !isTeachingBusy && { canResumeOpening: true }),
     ...(roleRun?.status === 'missing' &&
       unfinishedFourStageOpening(row) && { canReconnectOpening: true }),
     needsOpening:

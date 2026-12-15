@@ -1,4 +1,8 @@
-import type { TeachingTurnReference } from '@/lib/pbl/v3/types';
+import type { LearningCommand } from './runtime';
+import type { AgentSessionStatus } from '@openmaic/storage';
+import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
+import { projectConversation } from './conversation';
+import { readConversationHistory } from './conversation-history';
 import type { LearningStore, RoleBinding, Study } from './store';
 import { stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import type { PoolClient } from 'pg';
@@ -65,23 +69,27 @@ export async function savedOpeningEdits(
   return paths;
 }
 
-/** Stop only the observed role input under its short session-row lock, never the workspace writer lock. */
+/** Fence the observed turn. A legacy Stop signals its worker. An accepted replacement
+ * already holds the study lock and retires the old claim in the new input's transaction. */
 export async function stopFourStageTurn(
   store: LearningStore,
   row: Study,
   binding: RoleBinding,
-  expected: TeachingTurnReference | undefined,
-  revision: number,
+  command: LearningCommand,
   db: PoolClient,
 ) {
+  const { expectedTurn: expected, revision } = command;
+  const replacementCommandId = command.type === 'chat' ? command.id : undefined;
   const {
     rows: [session],
-  } = await db.query<{ status: string }>(
+  } = await db.query<{ status: AgentSessionStatus }>(
     `SELECT s.status FROM agent_sessions s JOIN pbl_v3_roles r ON r.session_id=s.id
-     WHERE s.id=$1 AND r.stage_key=$2 AND s.status IN ('queued','running') AND s.cancel_requested_at IS NULL AND s.deleted_at IS NULL FOR UPDATE OF s`,
-    [binding.session_id, binding.stage_key],
+     WHERE s.id=$1 AND r.stage_key=$2 AND ($3 OR s.status IN ('queued','running'))
+       AND s.cancel_requested_at IS NULL AND s.deleted_at IS NULL FOR UPDATE OF s`,
+    [binding.session_id, binding.stage_key, !!replacementCommandId],
   );
-  if (!session) return;
+  if (!session) return false;
+  const live = session.status === 'queued' || session.status === 'running';
   const {
     rows: [input],
   } = await db.query<{ seq: number; token: number; opening: boolean; revision: number }>(
@@ -103,13 +111,98 @@ export async function stopFourStageTurn(
       ? expected.sessionId !== binding.session_id || expected.inputSeq !== input.token
       : revision !== input.revision)
   )
-    return;
+    return false;
   const agents = store.agentStore(db);
+  let cursor: ReplyDisplayCursor | undefined;
+  let visiblePartIds: string[] | undefined;
+  let hiddenFrom: number | undefined;
+  let target = command.type === 'chat' ? command.displayCursor : undefined;
+  if (target === null) {
+    // The worker may have finished since the learner paused. Only events after
+    // this guarded input (or retry) were still unseen when the question replaced it.
+    hiddenFrom = input.token + 1;
+    if (input.token === input.seq) {
+      cursor = { replyId: `${binding.session_id}:turn-${input.seq}`, partId: null };
+      visiblePartIds = [];
+    } else {
+      // A retry can continue an earlier, partially displayed answer in its bubble.
+      const {
+        rows: [retry],
+      } = await db.query<{ cursor: ReplyDisplayCursor | null }>(
+        `SELECT data->'displayCursor' AS cursor FROM agent_session_events
+         WHERE session_id=$1 AND seq=$2 AND type='pbl_turn_retried'`,
+        [binding.session_id, input.token],
+      );
+      target = retry?.cursor;
+    }
+  }
+  if (expected && target && typeof target.replyId === 'string') {
+    const through = await agents.lastEventSeq(binding.session_id);
+    const events = await readConversationHistory(db, binding.session_id, through, 1000);
+    const replies = projectConversation(events, binding.role, live, session.status).filter(
+      (entry) => entry.inputId === input.seq && entry.speaker === binding.role && !entry.boundary,
+    );
+    const index = replies.findIndex(
+      (entry) => target.replyId === `${binding.session_id}:${entry.id}`,
+    );
+    const reply = replies[index];
+    if (reply) {
+      const { replyId, partId, offset } = target;
+      const part = reply.parts.find((item) => item.id === partId);
+      if ((partId === null || part?.kind === 'tool') && offset === undefined)
+        cursor = { replyId, partId };
+      else if (
+        part &&
+        part.kind !== 'tool' &&
+        typeof offset === 'number' &&
+        Number.isSafeInteger(offset) &&
+        offset >= 0 &&
+        offset <= part.text.length &&
+        partId !== null
+      )
+        cursor = { replyId, partId, offset };
+      if (cursor) {
+        // Store identities only. An older history page can contain some of the
+        // displayed parts without containing this reply's start or its cutoff.
+        const end = part ? reply.parts.indexOf(part) + 1 : 0;
+        visiblePartIds = reply.parts.slice(0, end).map((item) => item.id);
+      }
+      const following = replies[index + 1];
+      // Each independently displayed worker reply starts at its durable event sequence.
+      if (cursor && following)
+        hiddenFrom = Math.min(hiddenFrom ?? Infinity, Number(following.id.slice('turn-'.length)));
+    }
+  }
+  if (target != null && !cursor) return false;
+  // A replacement and its preceding cutoff commit together. A finished answer
+  // keeps its real verdict even if the learner was still reading its prefix.
+  if (live || cursor || hiddenFrom !== undefined)
+    await agents.appendControlEvent(binding.session_id, {
+      ts: Date.now(),
+      type: 'pbl_turn_paused',
+      data: {
+        inputSeq: input.seq,
+        turnSeq: input.token,
+        ...(cursor && { displayCursor: cursor }),
+        ...(replacementCommandId && {
+          supersededBy: replacementCommandId,
+          ...(visiblePartIds && { visiblePartIds }),
+          ...(hiddenFrom !== undefined && { hiddenFrom }),
+        }),
+      },
+    });
   if (input.opening && unfinishedFourStageOpening(row))
     await agents.appendControlEvent(binding.session_id, {
       ts: Date.now(),
       type: 'pbl_opening_paused',
       data: { inputSeq: input.seq },
     });
-  await agents.requestCancel(binding.session_id, { settle: session.status === 'queued' });
+  if (live) {
+    // The replacement holds the study lock through admission. In-flight workspace
+    // tools have relinquished it; fence their old claim before granting the new one.
+    await agents.requestCancel(binding.session_id, {
+      settle: !!replacementCommandId || session.status === 'queued',
+    });
+  }
+  return true;
 }

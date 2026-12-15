@@ -1,9 +1,42 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import type { AssistantMessage, Context, Message } from '@earendil-works/pi-ai';
 import { requestStateTail, withRequestStateTail } from '@/lib/agent/runtime/request-state-tail';
+import { fileReferenceHref } from '@/lib/pbl/v3/file-reference';
 
 export const PLAN_TOOL_REFERENCE =
   'The exact initial PLAN.md file text is retained in the successful file tool record identified by initialPlanSource in current host state.';
+
+/** Link a heading and its own body in the saved version. Cumulative plans append new chapters. */
+export function savedPlanSectionLinks(source: string) {
+  const sections: { heading: string; firstLine: string; reviewLink: string }[] = [];
+  const lines = source.split(/\r\n?|\n/u);
+  let firstBodyLine = 0;
+  let end = 0;
+  try {
+    for (const block of fromMarkdown(source).children.reverse()) {
+      if (block.type !== 'heading') {
+        firstBodyLine = block.position!.start.line;
+        end ||= block.position!.end.line;
+        continue;
+      }
+      if (end && block.children.length) {
+        const start = block.position!.start.line;
+        sections.push({
+          heading: lines[start - 1]!.trim().slice(0, 96),
+          firstLine: lines[firstBodyLine - 1]!.trim().slice(0, 80),
+          reviewLink: fileReferenceHref('PLAN.md', start, end),
+        });
+        if (sections.length === 16) break;
+      }
+      end = 0;
+    }
+  } catch {
+    // A file-level link remains valid if the saved Markdown cannot be indexed.
+    return [];
+  }
+  return sections.reverse();
+}
 
 export interface InitialPlanContext {
   text: string;

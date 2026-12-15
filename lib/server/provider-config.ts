@@ -16,7 +16,7 @@ import type { SlotCapability } from '@/lib/config/model-slots';
 /**
  * Server-side Provider Configuration
  *
- * Compatibility helpers for request-body settings and operator force-off policy.
+ * Operator force-off policy and compatibility helpers for server configuration.
  */
 
 import fs from 'fs';
@@ -48,12 +48,6 @@ export interface ServerProviderEntry {
   accessKeyId?: string;
   /** Aliyun AccessKey Secret (AliDocMind). */
   accessKeySecret?: string;
-  /**
-   * Admin/operator force-off switch. `false` disables the provider for ALL
-   * clients regardless of the user's per-provider toggle (server precedence).
-   * Honored for the capability sections in {@link DISABLE_ENV_MAPS} (#665).
-   */
-  enabled?: boolean;
 }
 
 export interface ServerConfig {
@@ -178,12 +172,14 @@ const WEB_SEARCH_ENV_MAP: Record<string, string> = {
 type CapabilitySection = 'tts' | 'asr' | 'image' | 'video' | 'webSearch';
 
 /**
- * Env prefixes for each capability's force-disable switch
- * (`<CAP>_<PREFIX>_ENABLED=false`). Built from the existing per-section env
- * maps plus the client-only keyless providers that have no credential env
- * (browser-native, ComfyUI) — operators may still want to force those off
- * fleet-wide (#665). The `_ENABLED` vars can only disable; they never
- * force-enable a provider that has no credentials configured.
+ * Env prefixes of the operator force-off switch, per capability: the supported
+ * way to turn one built-in provider off for the whole deployment, whoever
+ * assigns it (#665). Built from the per-section env maps plus the client-only
+ * keyless providers that have no credential env (browser-native, ComfyUI).
+ * `<PREFIX>_ENABLED=false` disables the provider; an unset or empty value turns
+ * nothing off by itself, and the switch never force-enables a provider. Read
+ * once per process, so a change applies on restart. The retired
+ * `server-providers.yml` form is covered by {@link legacyForceOffSettings}.
  */
 const DISABLE_ENV_MAPS: Record<CapabilitySection, Record<string, string>> = {
   tts: {
@@ -208,8 +204,16 @@ const DISABLE_ENV_MAPS: Record<CapabilitySection, Record<string, string>> = {
   },
 };
 
+/** The switch variable that turns each provider off, per capability. */
+const DISABLE_ENV_BY_PROVIDER = Object.fromEntries(
+  Object.entries(DISABLE_ENV_MAPS).map(([section, map]) => [
+    section,
+    Object.fromEntries(Object.entries(map).map(([prefix, id]) => [id, `${prefix}_ENABLED`])),
+  ]),
+) as Record<CapabilitySection, Record<string, string>>;
+
 /** YAML section key per capability (web-search is hyphenated in YAML). */
-const YAML_SECTION_KEY: Record<CapabilitySection, keyof YamlData> = {
+const YAML_SECTION_KEY: Record<CapabilitySection, string> = {
   tts: 'tts',
   asr: 'asr',
   image: 'image',
@@ -218,18 +222,10 @@ const YAML_SECTION_KEY: Record<CapabilitySection, keyof YamlData> = {
 };
 
 // ---------------------------------------------------------------------------
-// YAML loading
+// YAML loading (retired server-providers.yml)
 // ---------------------------------------------------------------------------
 
-type YamlData = Partial<{
-  providers: Record<string, Partial<ServerProviderEntry>>;
-  tts: Record<string, Partial<ServerProviderEntry>>;
-  asr: Record<string, Partial<ServerProviderEntry>>;
-  pdf: Record<string, Partial<ServerProviderEntry>>;
-  image: Record<string, Partial<ServerProviderEntry>>;
-  video: Record<string, Partial<ServerProviderEntry>>;
-  'web-search': Record<string, Partial<ServerProviderEntry>>;
-}>;
+type YamlData = Record<string, unknown>;
 
 function loadYamlFile(filename: string, warnOnFailure = true): YamlData | undefined {
   try {
@@ -239,7 +235,7 @@ function loadYamlFile(filename: string, warnOnFailure = true): YamlData | undefi
     const parsed = yaml.load(raw) as Record<string, unknown> | null;
     if (parsed == null) return {};
     if (!isYamlMapping(parsed)) return undefined;
-    return parsed as YamlData;
+    return parsed;
   } catch {
     if (warnOnFailure) {
       log.warn(`[ServerProviderConfig] Failed to read force-off settings from ${filename}`);
@@ -268,6 +264,25 @@ function hasDeprecatedYamlProviderSettings(): boolean {
   });
 }
 
+interface YamlForceOffEntry {
+  section: CapabilitySection;
+  id: string;
+}
+
+/**
+ * The `<section>.<id>.enabled: false` entries of a retired server-providers.yml.
+ * Any id counts, known or not, so an entry nothing replaces still fails closed.
+ */
+function yamlForceOffEntries(data: YamlData): YamlForceOffEntry[] {
+  return (Object.keys(DISABLE_ENV_MAPS) as CapabilitySection[]).flatMap((section) => {
+    const entries = data[YAML_SECTION_KEY[section]];
+    if (!isYamlMapping(entries)) return [];
+    return Object.entries(entries)
+      .filter(([, entry]) => isYamlMapping(entry) && entry.enabled === false)
+      .map(([id]) => ({ section, id }));
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Env-var helpers
 // ---------------------------------------------------------------------------
@@ -278,14 +293,17 @@ function parseBooleanEnv(raw: string): boolean {
 }
 
 /**
- * Collect provider IDs the operator force-disabled per capability section, from
- * YAML (`<section>.<id>.enabled: false`) and env (`<CAP>_<PREFIX>_ENABLED`).
- * An explicit env `true` overrides a YAML disable (env precedence, matching the
- * rest of this module). Unset / empty values are "no opinion" — they never
- * silently override an explicit YAML disable. The `_ENABLED` vars can only
- * disable; they never create or force-enable a provider entry.
+ * Collect provider IDs the operator force-disabled per capability section:
+ * the `enabled: false` entries of a retired server-providers.yml, which still
+ * apply until the operator deletes the file, then the `<CAP>_<PREFIX>_ENABLED`
+ * switches. A switch that parses as true overrides a YAML disable (env
+ * precedence). Unset / empty values are "no opinion": they never override a
+ * YAML disable. The `_ENABLED` vars can only disable; they never create or
+ * force-enable a provider entry.
  */
-function collectDisabledProviders(yamlData: YamlData): Record<CapabilitySection, Set<string>> {
+function collectDisabledProviders(
+  yamlEntries: readonly YamlForceOffEntry[],
+): Record<CapabilitySection, Set<string>> {
   const disabled: Record<CapabilitySection, Set<string>> = {
     tts: new Set<string>(),
     asr: new Set<string>(),
@@ -293,13 +311,8 @@ function collectDisabledProviders(yamlData: YamlData): Record<CapabilitySection,
     video: new Set<string>(),
     webSearch: new Set<string>(),
   };
+  for (const { section, id } of yamlEntries) disabled[section].add(id);
   for (const section of Object.keys(DISABLE_ENV_MAPS) as CapabilitySection[]) {
-    const yamlSection = yamlData[YAML_SECTION_KEY[section]];
-    if (yamlSection) {
-      for (const [id, entry] of Object.entries(yamlSection)) {
-        if (entry?.enabled === false) disabled[section].add(id);
-      }
-    }
     for (const [prefix, providerId] of Object.entries(DISABLE_ENV_MAPS[section])) {
       const raw = process.env[`${prefix}_ENABLED`];
       // Treat unset / empty (e.g. a blank CI-templated value) as "no opinion" so
@@ -358,6 +371,36 @@ export function deprecatedProviderSettings(
   if (hasDeprecatedYamlProviderSettings()) detected.push(DEFAULT_FILENAME);
   return detected.sort();
 }
+
+/**
+ * The `enabled: false` entries still left in a retired server-providers.yml,
+ * each with the switch variable that replaces it (none for an id that has no
+ * switch), for the startup log. Never repeats a configured value.
+ */
+export function legacyForceOffSettings(): {
+  /** The YAML section, as written in the file (`web-search`, not `webSearch`). */
+  section: string;
+  id: string;
+  /** The entry as written, e.g. `tts.azure-tts.enabled: false`. */
+  setting: string;
+  /** The switch variable that replaces it, e.g. `TTS_AZURE_ENABLED`. */
+  replacement?: string;
+}[] {
+  const data = loadYamlFile(DEFAULT_FILENAME, false);
+  if (!data) return [];
+  return yamlForceOffEntries(data).map(({ section, id }) => {
+    const yamlSection = YAML_SECTION_KEY[section];
+    const replacement = Object.hasOwn(DISABLE_ENV_BY_PROVIDER[section], id)
+      ? DISABLE_ENV_BY_PROVIDER[section][id]
+      : undefined;
+    return {
+      section: yamlSection,
+      id,
+      setting: `${yamlSection}.${id}.enabled: false`,
+      ...(replacement ? { replacement } : {}),
+    };
+  });
+}
 /**
  * Server-owned AliDocMind AK/SK, if this deployment manages the provider.
  * Returns undefined when AliDocMind is not server-configured (client must
@@ -377,26 +420,10 @@ export function resolveManagedAliDocMindCredentials():
   return undefined;
 }
 
-/** Provider-neutral extraction input populated from server-managed media credentials. */
-export function resolveServerMediaExtractorConfig(): {
-  providerId: string;
-  accessKeyId?: string;
-  accessKeySecret?: string;
-  baseUrl?: string;
-  allowEnvFallback: boolean;
-} {
-  const credentials = resolveManagedAliDocMindCredentials();
-  return {
-    providerId: '',
-    accessKeyId: credentials?.accessKeyId,
-    accessKeySecret: credentials?.accessKeySecret,
-    baseUrl: credentials?.baseUrl,
-    allowEnvFallback: false,
-  };
-}
-
 function getConfig(): ServerConfig {
-  // The old file is read only for its force-off policy until that policy is migrated.
+  // server-providers.yml is retired; its `enabled: false` entries still apply
+  // until the operator deletes the file, and startup logs each (see
+  // legacyForceOffSettings).
   return (config ??= {
     providers: {},
     tts: {},
@@ -405,7 +432,7 @@ function getConfig(): ServerConfig {
     image: {},
     video: {},
     webSearch: {},
-    disabled: collectDisabledProviders(loadYamlFile(DEFAULT_FILENAME) ?? {}),
+    disabled: collectDisabledProviders(yamlForceOffEntries(loadYamlFile(DEFAULT_FILENAME) ?? {})),
   });
 }
 
@@ -481,49 +508,6 @@ function resolveSectionBaseUrl(
 }
 
 // ---------------------------------------------------------------------------
-// Public API — LLM
-// ---------------------------------------------------------------------------
-
-/**
- * The resolved server provider configuration (YAML plus environment, with the
- * operator's force-off switches), for translating it into the model
- * configuration of RFC #1701. Read-only: callers must not mutate it.
- */
-export function getServerProviderConfig(): Readonly<ServerConfig> {
-  return getConfig();
-}
-
-/**
- * Returns server-configured LLM providers. Exposes only the allowed model list
- * and the "managed" flag (presence in this map) — never the API key or the
- * base URL, which can reveal internal gateway/proxy infrastructure.
- */
-export function getServerProviders(): Record<string, { models?: string[] }> {
-  const cfg = getConfig();
-  const result: Record<string, { models?: string[] }> = {};
-  for (const [id, entry] of Object.entries(cfg.providers)) {
-    result[id] = {};
-    if (entry.models && entry.models.length > 0) result[id].models = entry.models;
-  }
-  return result;
-}
-
-/** Resolve API key. Managed provider ⇒ server key; otherwise client key. */
-export function resolveApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('providers', providerId, clientKey);
-}
-
-/** Resolve base URL. Managed provider ⇒ server URL; otherwise client URL. */
-export function resolveBaseUrl(providerId: string, clientBaseUrl?: string): string | undefined {
-  return resolveSectionBaseUrl('providers', providerId, clientBaseUrl);
-}
-
-/** Resolve proxy URL for a provider (server config only) */
-export function resolveProxy(providerId: string): string | undefined {
-  return serverEntry('providers', providerId)?.proxy;
-}
-
-// ---------------------------------------------------------------------------
 // Public API — TTS
 // ---------------------------------------------------------------------------
 
@@ -552,20 +536,9 @@ export function enabledServerTTSProviderIds(): string[] {
     .map(([id]) => id);
 }
 
-export function resolveTTSApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('tts', providerId, clientKey);
-}
-
 /** Whether the operator force-disabled this TTS provider (server precedence, #665). */
 export function isServerTTSProviderDisabled(providerId: string): boolean {
   return isServerProviderDisabled('tts', providerId);
-}
-
-export function resolveTTSBaseUrl(providerId: string, clientBaseUrl?: string): string | undefined {
-  return (
-    resolveSectionBaseUrl('tts', providerId, clientBaseUrl) ||
-    TTS_PROVIDERS[providerId as keyof typeof TTS_PROVIDERS]?.defaultBaseUrl
-  );
 }
 
 /** Resolve the server-only Qwen VC model override without exposing env values to clients. */
@@ -679,25 +652,6 @@ export function getServerASRProviders(): Record<string, { disabled?: boolean }> 
   return result;
 }
 
-export function resolveASRApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('asr', providerId, clientKey);
-}
-
-export function resolveASRBaseUrl(providerId: string, clientBaseUrl?: string): string | undefined {
-  return resolveSectionBaseUrl('asr', providerId, clientBaseUrl);
-}
-
-/** First operator-configured ASR provider that is not force-disabled. */
-export function resolveServerASRProviderId(): string | undefined {
-  const cfg = getConfig();
-  return Object.keys(cfg.asr).find((id) => !cfg.disabled.asr.has(id));
-}
-
-/** Resolve the asr model, refusing unlisted models on server-managed credentials. */
-export function resolveASRModel(providerId: string, clientModel?: string): string | undefined {
-  return resolveManagedMediaModel('asr', providerId, clientModel);
-}
-
 // ---------------------------------------------------------------------------
 // Public API — PDF
 // ---------------------------------------------------------------------------
@@ -738,28 +692,6 @@ export function getServerImageProviders(): Record<
   return result;
 }
 
-export function resolveImageApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('image', providerId, clientKey);
-}
-
-export function resolveImageBaseUrl(
-  providerId: string,
-  clientBaseUrl?: string,
-): string | undefined {
-  return resolveSectionBaseUrl('image', providerId, clientBaseUrl);
-}
-
-/**
- * Resolve the server-side default image provider, used when the client sends
- * no provider preference: the first operator-configured image provider that is
- * not force-disabled. Returns undefined when no image provider is enabled at
- * all (callers fail loud).
- */
-export function resolveServerImageProviderId(): string | undefined {
-  const disabled = getConfig().disabled.image;
-  return Object.keys(getConfig().image).find((id) => !disabled.has(id));
-}
-
 /** Resolve the image model, refusing unlisted models on server-managed credentials. */
 export function resolveImageModel(providerId: string, clientModel?: string): string | undefined {
   return resolveManagedMediaModel('image', providerId, clientModel);
@@ -788,28 +720,6 @@ export function getServerVideoProviders(): Record<
   return result;
 }
 
-export function resolveVideoApiKey(providerId: string, clientKey?: string): string {
-  return resolveSectionApiKey('video', providerId, clientKey);
-}
-
-export function resolveVideoBaseUrl(
-  providerId: string,
-  clientBaseUrl?: string,
-): string | undefined {
-  return resolveSectionBaseUrl('video', providerId, clientBaseUrl);
-}
-
-/**
- * Resolve the server-side default video provider, used when the client sends
- * no provider preference: the first operator-configured video provider that is
- * not force-disabled. Returns undefined when no video provider is enabled at
- * all (callers fail loud).
- */
-export function resolveServerVideoProviderId(): string | undefined {
-  const disabled = getConfig().disabled.video;
-  return Object.keys(getConfig().video).find((id) => !disabled.has(id));
-}
-
 /** Resolve the video model, refusing unlisted models on server-managed credentials. */
 export function resolveVideoModel(providerId: string, clientModel?: string): string | undefined {
   return resolveManagedMediaModel('video', providerId, clientModel);
@@ -830,58 +740,6 @@ export function getServerWebSearchProviders(): Record<string, { disabled?: boole
   for (const id of Object.keys(cfg.webSearch)) result[id] = {};
   for (const id of cfg.disabled.webSearch) result[id] = { disabled: true };
   return result;
-}
-
-/**
- * Resolve web search API key.
- *
- * Backward-compatible call shapes:
- * - resolveWebSearchApiKey(clientKey) -> Tavily key resolution
- * - resolveWebSearchApiKey(providerId, clientKey) -> provider-specific resolution
- */
-export function resolveWebSearchApiKey(clientKey?: string): string;
-export function resolveWebSearchApiKey(providerId: string, clientKey?: string): string;
-export function resolveWebSearchApiKey(providerIdOrClientKey?: string, clientKey?: string): string {
-  const hasProviderId = arguments.length >= 2;
-  const providerId = hasProviderId ? providerIdOrClientKey || 'tavily' : 'tavily';
-  const effectiveClientKey = hasProviderId ? clientKey : providerIdOrClientKey;
-  return resolveSectionApiKey('webSearch', providerId, effectiveClientKey);
-}
-
-export function resolveWebSearchBaseUrl(
-  providerId: string,
-  clientBaseUrl?: string,
-): string | undefined {
-  return resolveSectionBaseUrl('webSearch', providerId, clientBaseUrl);
-}
-
-/** Resolve a model-based search provider's authorized model, or the BYOK client's choice. */
-export function resolveWebSearchModel(
-  providerId: string,
-  clientModel?: string,
-): string | undefined {
-  return resolveManagedMediaModel('webSearch', providerId, clientModel);
-}
-
-export function resolveServerWebSearchProviderId(preferredProviderId?: string): string | undefined {
-  const webSearch = getConfig().webSearch;
-  const disabled = getConfig().disabled.webSearch;
-  const enabled = (id: string) => !disabled.has(id);
-  if (
-    preferredProviderId &&
-    enabled(preferredProviderId) &&
-    webSearch[preferredProviderId]?.apiKey
-  ) {
-    return preferredProviderId;
-  }
-  if (enabled('tavily') && webSearch.tavily?.apiKey) return 'tavily';
-  if (enabled('exa') && webSearch.exa?.apiKey) return 'exa';
-  if (enabled('bocha') && webSearch.bocha?.apiKey) return 'bocha';
-  if (enabled('baidu') && webSearch.baidu?.apiKey) return 'baidu';
-  if (enabled('minimax') && webSearch.minimax?.apiKey) return 'minimax';
-  if (enabled('claude') && webSearch.claude?.apiKey) return 'claude';
-  if (enabled('firecrawl') && webSearch.firecrawl?.apiKey) return 'firecrawl';
-  return Object.keys(webSearch).find(enabled);
 }
 
 /**

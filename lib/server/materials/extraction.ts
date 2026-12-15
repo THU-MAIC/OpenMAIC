@@ -544,7 +544,9 @@ export function failedExtraction(error: unknown): OwnerMaterialExtraction {
             : 'EXTRACTION_FAILED',
     retryable: isTransientExtractionError(error),
     ...(error instanceof MaterialExtractionError &&
-    (error.reasonCode === 'pages_failed' || error.reasonCode === 'too_many_pages')
+    (error.reasonCode === 'pages_failed' ||
+      error.reasonCode === 'too_many_pages' ||
+      error.reasonCode === 'pptx_no_text')
       ? { reasonCode: error.reasonCode, reasonValues: error.reasonValues }
       : {}),
   };

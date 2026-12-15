@@ -1,15 +1,21 @@
 /**
- * `/api/provider/probe-models` runs through the strict provider transport.
+ * `/api/provider/probe-models` lists a saved workspace provider's models
+ * through the strict provider transport.
  *
- * Drives the real route, the real SSRF guard and the real pinned transport
- * against loopback HTTP servers. Only `node:dns` (to split the URL-layer and
- * connect-time answers for rebinding) and the global `fetch` (a spy that must
- * never be called) are stubbed.
+ * Drives the real route, the real saved-provider resolution, the real SSRF
+ * guard and the real pinned transport against loopback HTTP servers. Stubbed:
+ * the workspace layer (a test hook) and the request's workspace, `node:dns` (to
+ * split the URL-layer and connect-time answers for rebinding) and the global
+ * `fetch` (a spy that must never be called).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextRequest } from 'next/server';
 
 import { POST } from '@/app/api/provider/probe-models/route';
+import {
+  setDeploymentConfigForTests,
+  setWorkspaceLayerLoaderForTests,
+} from '@/lib/server/model-config/runtime';
 import { destroyAudioProviderDispatchersForTests } from '@/lib/server/provider-fetch';
 import {
   answerWith,
@@ -34,6 +40,18 @@ vi.mock('node:dns', async (importOriginal) => {
   };
 });
 
+vi.mock('@/lib/persistence/server-provider', () => ({
+  getServerPersistenceProvider: async () => ({ pool: {} }),
+}));
+vi.mock('@/lib/persistence/owner-merges', () => ({
+  isOwnerRetired: async () => false,
+  canonicalizeStoredOwner: async (ownerId: string) => ownerId,
+}));
+vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
+  requestWorkspaceId: async () => 'user:alice',
+}));
+
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }));
@@ -47,7 +65,21 @@ const CONNECTION_FAILED = {
   },
 };
 
-async function postProbeModels(body: Record<string, unknown>) {
+/** Probe the workspace's saved provider `mine`, stored with this endpoint and key. */
+async function postProbeModels({ baseUrl, apiKey }: { baseUrl: string; apiKey?: string }) {
+  setWorkspaceLayerLoaderForTests(async (ownerId) =>
+    ownerId === 'user:alice'
+      ? {
+          source: 'workspace',
+          config: {
+            providers: {
+              mine: { preset: 'openai-compatible', baseUrl, ...(apiKey ? { apiKey } : {}) },
+            },
+          },
+        }
+      : null,
+  );
+  const body = { provider: 'mine' };
   const request = new Request('http://localhost/api/provider/probe-models', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -68,7 +100,7 @@ function answering(status: number, body: string, headers: Record<string, string>
 const originalAllowLocal = process.env.ALLOW_LOCAL_NETWORKS;
 const globalFetch = vi.fn();
 
-describe('POST /api/provider/probe-models', () => {
+describe('POST /api/provider/probe-models for a saved provider', () => {
   beforeEach(() => {
     for (const mock of Object.values(mocks)) mock.mockReset();
     destroyAudioProviderDispatchersForTests();
@@ -78,11 +110,14 @@ describe('POST /api/provider/probe-models', () => {
     globalFetch.mockReset();
     globalFetch.mockRejectedValue(new Error('global fetch must not be used'));
     vi.stubGlobal('fetch', globalFetch);
+    setDeploymentConfigForTests({ layer: null, legacy: false, notices: [] });
   });
 
   afterEach(async () => {
     expect(globalFetch).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+    setDeploymentConfigForTests();
+    setWorkspaceLayerLoaderForTests();
     destroyAudioProviderDispatchersForTests();
     if (originalAllowLocal === undefined) delete process.env.ALLOW_LOCAL_NETWORKS;
     else process.env.ALLOW_LOCAL_NETWORKS = originalAllowLocal;
@@ -236,25 +271,17 @@ describe('POST /api/provider/probe-models', () => {
     });
   });
 
-  it.each(['baseUrl', 'modelsUrl'])(
-    'refuses a %s host that rebinds to loopback between validation and connect',
-    async (field) => {
-      const trap = await answering(200, '{"data":[{"id":"internal"}]}');
-      const rebinding = `http://rebind.test:${trap.port}`;
+  it('refuses a saved base URL host that rebinds to loopback between validation and connect', async () => {
+    const trap = await answering(200, '{"data":[{"id":"internal"}]}');
 
-      const res = await postProbeModels(
-        field === 'baseUrl'
-          ? { baseUrl: rebinding, apiKey: 'k' }
-          : { baseUrl: 'https://api.example.test', modelsUrl: `${rebinding}/models`, apiKey: 'k' },
-      );
+    const res = await postProbeModels({ baseUrl: `http://rebind.test:${trap.port}`, apiKey: 'k' });
 
-      expect(mocks.callbackLookup).toHaveBeenCalledWith(
-        'rebind.test',
-        expect.anything(),
-        expect.any(Function),
-      );
-      expect(res).toEqual(CONNECTION_FAILED);
-      expect(trap.requests()).toBe(0);
-    },
-  );
+    expect(mocks.callbackLookup).toHaveBeenCalledWith(
+      'rebind.test',
+      expect.anything(),
+      expect.any(Function),
+    );
+    expect(res).toEqual(CONNECTION_FAILED);
+    expect(trap.requests()).toBe(0);
+  });
 });

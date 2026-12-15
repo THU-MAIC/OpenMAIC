@@ -239,7 +239,9 @@
 .pbl-compact-ribbon[data-caption],
 .pbl-face-tools:is(:hover, :has(:focus-visible), :has([data-compact-volume]:not([inert])))
   .pbl-compact-ribbon:has(.pbl-audio-orbit),
-body:has(.ws-tour[data-step='compactControls']) [data-introducing] .pbl-compact-ribbon {
+body:has(.ws-tour:is([data-step='compactAudio'], [data-step='compactControls']))
+  [data-introducing]
+  .pbl-compact-ribbon {
   padding: 3px 6px;
 }
 .pbl-compact-status {

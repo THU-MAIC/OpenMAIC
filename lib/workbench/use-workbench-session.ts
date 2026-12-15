@@ -61,7 +61,14 @@ import {
   withLocalSceneOrder,
 } from '@/lib/workbench/stage-freshness';
 import { FetchEventSource } from '@/lib/utils/fetch-event-source';
-import { applyGenerateTtsResultToScenes } from '@/lib/workbench/tts-stage-sync';
+import {
+  refreshAccountVoicesForRoster,
+  refreshActiveAccountVoices,
+} from '@/lib/audio/use-account-voices';
+import {
+  applyGenerateTtsResultToScenes,
+  didRegisterVoiceToolSucceed,
+} from '@/lib/workbench/tts-stage-sync';
 import { useQuestionAutoConfirm } from '@/lib/workbench/question-auto-confirm';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 
@@ -251,6 +258,9 @@ export function useWorkbenchStream(sessionId: string | null): void {
       if (parsed.type === 'tool_execution_end') {
         const workbench = useWorkbenchStore.getState();
         const stage = useStageStore.getState();
+        if (workbench.sessionId === sessionId && didRegisterVoiceToolSucceed(parsed)) {
+          void refreshActiveAccountVoices();
+        }
         if (
           workbench.sessionId === sessionId &&
           workbench.stageId &&
@@ -642,6 +652,9 @@ export function useStageFreshnessSync(
           const loadedStage = useStageStore.getState().stage;
           if (loadedStage?.id === requestedStage) {
             recordServerRosterBase(requestedStage, rosterOf(loadedStage));
+            if (loadedStage.generatedAgentConfigs?.length) {
+              void refreshAccountVoicesForRoster(loadedStage.generatedAgentConfigs);
+            }
           }
           renderedManifest.current = manifest;
           recordWriteBaseline(manifest);
@@ -874,6 +887,7 @@ export function useStageFreshnessSync(
         fromServer: true,
         ...(roster.agentIds ? { agentIds: [...roster.agentIds] } : {}),
       });
+      void refreshAccountVoicesForRoster(roster.generatedAgentConfigs);
       recordServerRosterBase(requestedStage, server);
       return true;
     };

@@ -29,6 +29,7 @@ const log = createLogger('ImageGeneration API');
 const REFUSAL_RESPONSES: Record<ImageRefusal, [ApiErrorCode, number]> = {
   'missing-api-key': ['MISSING_API_KEY', 401],
   'missing-model': ['MISSING_MODEL', 400],
+  'invalid-options': ['INVALID_REQUEST', 400],
 };
 
 export async function POST(request: NextRequest) {

@@ -151,8 +151,8 @@ describe('capability force-off route guards (#665)', () => {
     it('rejects a retired header before a disabled provider can be called', async () => {
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');
       vi.stubEnv('ACCESS_CODE', '');
-      const { middleware } = await import('@/middleware');
-      const response = await middleware(
+      const { proxy } = await import('@/proxy');
+      const response = await proxy(
         jsonRequest(
           'http://localhost/api/generate/image',
           { prompt: 'a cat' },
@@ -183,7 +183,7 @@ describe('capability force-off route guards (#665)', () => {
       expect(mocks.generateImage).not.toHaveBeenCalled();
     });
 
-    it('normalizes GPT Image 2 requests before calling the image provider', async () => {
+    it('sizes GPT Image 2 requests for the model before calling the image provider', async () => {
       await deployment({
         providers: { media: { preset: 'openai-image', apiKey: 'key' } },
         slots: { image: 'media:gpt-image-2' },
@@ -200,8 +200,32 @@ describe('capability force-off route guards (#665)', () => {
       expect(res.status).toBe(200);
       expect(mocks.generateImage).toHaveBeenCalledWith(
         expect.objectContaining({ providerId: 'openai-image', model: 'gpt-image-2' }),
-        expect.objectContaining({ width: 1536, height: 1024 }),
+        expect.objectContaining({ width: 1536, height: 864 }),
       );
+    });
+
+    it('answers 400 for a size the model does not take, without calling the provider', async () => {
+      await deployment({
+        providers: { media: { preset: 'openai-image', apiKey: 'key' } },
+        slots: { image: 'media:gpt-image-2' },
+      });
+      const { POST } = await import('@/app/api/generate/image/route');
+
+      const res = await POST(
+        jsonRequest('http://localhost/api/generate/image', {
+          prompt: 'a plant',
+          width: 1024,
+          height: 576,
+        }),
+      );
+      const json = await res.json();
+
+      expect(res.status).toBe(400);
+      expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
+      // What the model accepts, never which provider or model it is.
+      expect(json.error).toContain('Unsupported image size: size 1024x576 is not supported');
+      expect(json.error).not.toMatch(/openai|gpt/i);
+      expect(mocks.generateImage).not.toHaveBeenCalled();
     });
 
     it('POST /api/verify-image-provider returns 403 for a force-disabled provider', async () => {
@@ -341,7 +365,7 @@ describe('capability force-off route guards (#665)', () => {
   });
 
   describe('asr (transcription)', () => {
-    it('POST /api/transcription returns 403 PROVIDER_DISABLED for a force-disabled provider', async () => {
+    it('POST /api/transcription refuses a retired provider field before slot resolution', async () => {
       vi.stubEnv('ASR_OPENAI_API_KEY', 'sk-asr');
       vi.stubEnv('ASR_OPENAI_ENABLED', 'false');
       const { POST } = await import('@/app/api/transcription/route');
@@ -349,8 +373,8 @@ describe('capability force-off route guards (#665)', () => {
       const res = await POST(transcriptionRequest('openai-whisper'));
       const json = await res.json();
 
-      expect(res.status).toBe(403);
-      expect(json).toMatchObject({ success: false, errorCode: 'PROVIDER_DISABLED' });
+      expect(res.status).toBe(400);
+      expect(json).toMatchObject({ success: false, errorCode: 'INVALID_REQUEST' });
       expect(mocks.transcribeAudio).not.toHaveBeenCalled();
     });
 

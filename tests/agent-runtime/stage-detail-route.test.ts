@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   persistenceConfigured: true,
   resolveRequestOwnerId: vi.fn(),
   fakeStore: null as ReturnType<typeof createFakeDocumentStore> | null,
+  storeOwner: vi.fn(),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
@@ -21,7 +22,10 @@ vi.mock('@/lib/server/identity/resolve', async () =>
   ),
 );
 vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
-  getOwnerScopedDocumentStore: async () => mocks.fakeStore!.store,
+  getOwnerScopedDocumentStore: async (owner: unknown) => {
+    mocks.storeOwner(owner);
+    return mocks.fakeStore!.store;
+  },
 }));
 
 import { DELETE, GET, PATCH, PUT } from '@/app/api/stages/[id]/route';
@@ -241,5 +245,21 @@ describe('DELETE /api/stages/[id]', () => {
     const response = await call(DELETE, {}, 'stage-absent');
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ ok: true });
+  });
+});
+
+describe('store owner binding', () => {
+  it.each([
+    ['PATCH', () => call(PATCH, jsonInit('PATCH', { name: 'X' }))],
+    ['PUT', () => call(PUT, jsonInit('PUT', mocks.fakeStore!.docs.get(STAGE_ID)))],
+    ['DELETE', () => call(DELETE, { method: 'DELETE' })],
+  ])('%s writes as the request principal, not as a background write', async (_name, run) => {
+    await run();
+    expect(mocks.storeOwner).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 'owner-1' }));
+  });
+
+  it('GET reads by owner id', async () => {
+    await call(GET);
+    expect(mocks.storeOwner).toHaveBeenCalledWith('owner-1');
   });
 });

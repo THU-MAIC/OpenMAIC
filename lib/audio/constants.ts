@@ -1050,6 +1050,11 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     id: 'elevenlabs-tts',
     name: 'ElevenLabs TTS',
     requiresApiKey: true,
+    supportsAccountVoices: true,
+    accountVoiceCatalogueComplete: true,
+    configuredCatalogueExcludesSavedVoices: true,
+    allowUnverifiedDeploymentRosterVoices: true,
+    scopeVoiceRejectionsToSettings: true,
     defaultBaseUrl: 'https://api.elevenlabs.io/v1',
     endpointPath: '/text-to-speech',
     icon: '/logos/elevenlabs.svg',
@@ -1059,7 +1064,7 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
       { id: 'eleven_flash_v2', name: 'Flash v2' },
     ],
     defaultModelId: 'eleven_multilingual_v2',
-    // Free-tier-safe fallback set; account-specific/custom voices should come from /v2/voices dynamically later.
+    // Also available when the active service cannot list a personal voice catalogue.
     voices: [
       {
         id: 'EXAVITQu4vr4xnSDxMaL',

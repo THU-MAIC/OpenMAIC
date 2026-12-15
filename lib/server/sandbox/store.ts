@@ -3,6 +3,8 @@ import { assertSandboxSettingsRevision } from './settings';
 import type { Pool, PoolClient } from 'pg';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { CheckpointStorage, type SavedCheckpoint } from './checkpoint-storage';
+import { isLearningWorkspace } from './managed-workspace';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { provisionSandboxEnvironmentSchema } from '@/lib/persistence/sandbox-environments';
@@ -32,6 +34,8 @@ export interface SandboxRow extends Record<string, unknown> {
   created_at: Date;
   updated_at: Date;
 }
+
+export type PauseApplication = (workspaceId: string) => Promise<void>;
 
 export interface TerminalRow extends Record<string, unknown> {
   id: string;
@@ -215,12 +219,24 @@ export class SandboxStore {
     await this.persistence.withTransaction(async (tx) => {
       await fenceOwnerWrite(tx, row.owner_id);
       // A late read must never overwrite an already-observed terminal result.
-      await tx.query(
+      const saved = await tx.query<{ purpose: string | null }>(
         `UPDATE sandbox_commands SET result_json=$3::jsonb,updated_at=now()
         WHERE environment_id=$1 AND id=$2 AND
-        (result_json IS NULL OR result_json->>'state' IN ('starting','running','unknown'))`,
+        (result_json IS NULL OR result_json->>'state' IN ('starting','running','unknown'))
+        RETURNING purpose`,
         [row.id, result.id, JSON.stringify(result)],
       );
+      // Wake open previews as soon as the terminal receipt commits, even when
+      // the caller still has sources to read or an archive to upload.
+      if (
+        saved.rows[0]?.purpose === 'application' &&
+        !['starting', 'running', 'unknown'].includes(result.state) &&
+        isLearningWorkspace(row.workspace_id)
+      )
+        await notifyDurableAgentEvent(tx, {
+          kind: 'session',
+          sessionId: row.workspace_id.slice(4),
+        });
     });
   }
 
@@ -367,8 +383,20 @@ export class SandboxStore {
     });
     return this.get(row.owner_id, row.id);
   }
+  /** An implicit single-statement transaction releases this read lock immediately. */
+  async applicationStopping(row: SandboxRow) {
+    const observed = await this.persistence.pool.query<{ stopping: boolean }>(
+      'SELECT NOT pg_try_advisory_xact_lock_shared(hashtextextended($1,0)) AS stopping',
+      [`sandbox.application-stop:${row.id}`],
+    );
+    return observed.rows[0].stopping;
+  }
+
   /** Session advisory lock: bounded operations, no open SQL transaction during cloud I/O. */
-  async exclusive<T>(id: string, action: () => Promise<T>): Promise<T> {
+  async exclusive<T>(
+    id: string,
+    action: (pauseApplication: PauseApplication) => Promise<T>,
+  ): Promise<T> {
     const pool = this.persistence.pool;
     const active = activeLocks.get(pool) ?? 0;
     if (active >= Math.floor((pool.options.max ?? 10) / 2)) {
@@ -378,6 +406,8 @@ export class SandboxStore {
     let client: PoolClient | undefined;
     const key = `sandbox.environment:${id}`;
     let locked = false;
+    let pausedStudy: string | undefined;
+    const stopKey = `sandbox.application-stop:${id}`;
     let releaseError: Error | undefined;
     try {
       client = await pool.connect();
@@ -392,11 +422,24 @@ export class SandboxStore {
           'Another operation is changing this environment. Retry after it finishes.',
           'ENVIRONMENT_BUSY',
         );
-      return await action();
+      // Publish only once a managed operation actually needs to stop the application.
+      // Use this checked-out connection so a failed worker cannot strand the pause
+      // or take a second slot out of the bounded provider-I/O connection budget.
+      const held = client;
+      return await action(async (workspaceId) => {
+        if (pausedStudy || !isLearningWorkspace(workspaceId)) return;
+        pausedStudy = workspaceId.slice(4);
+        await held.query('SELECT pg_advisory_lock(hashtextextended($1,0))', [stopKey]);
+        await notifyDurableAgentEvent(held, { kind: 'session', sessionId: pausedStudy });
+      });
     } finally {
       if (locked && client)
         try {
+          if (pausedStudy)
+            await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [stopKey]);
           await client.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [key]);
+          if (pausedStudy)
+            await notifyDurableAgentEvent(client, { kind: 'session', sessionId: pausedStudy });
         } catch {
           releaseError = new Error('Sandbox lock connection failed');
         }

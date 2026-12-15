@@ -37,11 +37,19 @@ describe('preview grants', () => {
     expect(new URL(issuePreviewGrant({ ...input, epoch: 1 }).url).origin).not.toBe(a.origin);
     expect(new URL(issuePreviewGrant({ ...input, port: 3001 }).url).origin).not.toBe(a.origin);
   });
-  it('refuses expired grants', () => {
+  it('accepts a fifteen-minute grant only within its signed lifetime', () => {
     vi.useFakeTimers();
-    const u = new URL(issuePreviewGrant(input).url);
-    vi.advanceTimersByTime(300001);
-    expect(() => verifyPreviewGrant(u.hash.slice(1), u.host)).toThrow();
+    const now = Date.now();
+    const { url, expiresAt } = issuePreviewGrant(input);
+    const { hash, host } = new URL(url);
+    const verify = () => verifyPreviewGrant(hash.slice(1), host);
+    expect(expiresAt).toBe(now + 15 * 60_000);
+    vi.setSystemTime(now - 1);
+    expect(verify).toThrow();
+    vi.setSystemTime(expiresAt - 1);
+    expect(verify().expiresAt).toBe(expiresAt);
+    vi.setSystemTime(expiresAt);
+    expect(verify).toThrow();
   });
   it.each([
     'https://{id}.example.com',

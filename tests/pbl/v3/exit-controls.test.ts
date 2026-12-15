@@ -162,7 +162,6 @@ describe('the exit beside the companion', () => {
         createElement(CompanionLayer, {
           ...slots,
           view,
-          acceptedRetry: '',
           board: { whiteboard: null, lastSeq: null },
           boardOpen: false,
           onBoard: () => {},

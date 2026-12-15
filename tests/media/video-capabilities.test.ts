@@ -157,6 +157,89 @@ describe('resolving video options against capabilities', () => {
     });
   });
 
+  describe('combination rules', () => {
+    const RULED: VideoCapabilities = {
+      resolutions: ['720p', '1080p'],
+      aspectRatios: ['16:9', '9:16'],
+      durations: { min: 6, max: 6, extra: [10] },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 6 },
+      rules: [
+        { when: { resolution: '1080p' }, allow: { duration: [6] } },
+        { when: { aspectRatio: '9:16', duration: 10 }, allow: { resolution: ['720p'] } },
+      ],
+    };
+
+    it.each([
+      { resolution: '720p', aspectRatio: '16:9', duration: 6 },
+      { resolution: '720p', aspectRatio: '16:9', duration: 10 },
+      { resolution: '720p', aspectRatio: '9:16', duration: 10 },
+      { resolution: '1080p', aspectRatio: '16:9', duration: 6 },
+      { resolution: '1080p', aspectRatio: '9:16', duration: 6 },
+    ])('accepts %o', (fields) => {
+      expect(resolveVideoOptions(RULED, options(fields), IDENTITY)).toEqual(options(fields));
+    });
+
+    it('fills in the defaults before checking, so an unset field meets the rules', () => {
+      expect(resolveVideoOptions(RULED, options({ resolution: '1080p' }), IDENTITY)).toEqual(
+        options({ resolution: '1080p', aspectRatio: '16:9', duration: 6 }),
+      );
+      expect(resolveVideoOptions(RULED, options({ duration: 10 }), IDENTITY)).toEqual(
+        options({ resolution: '720p', aspectRatio: '16:9', duration: 10 }),
+      );
+    });
+
+    it('rejects a combination a rule limits, naming the limiting values', () => {
+      const error = rejection(() =>
+        resolveVideoOptions(RULED, options({ resolution: '1080p', duration: 10 }), IDENTITY),
+      );
+      expect(error.issues).toEqual([
+        { field: 'duration', value: 10, supported: '6 s', when: 'resolution 1080p' },
+      ]);
+      expect(formatVideoOptionsIssues(error.issues)).toBe(
+        'Unsupported video options: duration 10 is not supported with resolution 1080p (supported: 6 s).',
+      );
+      expect(error.message).toContain('fixture-provider');
+      expect(formatVideoOptionsIssues(error.issues)).not.toContain('fixture');
+    });
+
+    it('applies a rule when a default supplies its condition', () => {
+      const defaultsTo1080 = { ...RULED, defaults: { ...RULED.defaults, resolution: '1080p' } };
+      const error = rejection(() =>
+        resolveVideoOptions(
+          defaultsTo1080 as VideoCapabilities,
+          options({ duration: 10 }),
+          IDENTITY,
+        ),
+      );
+      expect(formatVideoOptionsIssues(error.issues)).toBe(
+        'Unsupported video options: duration 10 is not supported with resolution 1080p (supported: 6 s).',
+      );
+    });
+
+    it('reports every rule the options break', () => {
+      const error = rejection(() =>
+        resolveVideoOptions(
+          RULED,
+          options({ resolution: '1080p', aspectRatio: '9:16', duration: 10 }),
+          IDENTITY,
+        ),
+      );
+      expect(formatVideoOptionsIssues(error.issues)).toBe(
+        'Unsupported video options: duration 10 is not supported with resolution 1080p (supported: 6 s); ' +
+          'resolution "1080p" is not supported with aspect ratio 9:16 and duration 10 (supported: 720p).',
+      );
+    });
+
+    it('reports a value outside its own list without checking the rules', () => {
+      const error = rejection(() =>
+        resolveVideoOptions(RULED, options({ resolution: '480p', duration: 10 }), IDENTITY),
+      );
+      expect(error.issues).toEqual([
+        { field: 'resolution', value: '480p', supported: '720p, 1080p' },
+      ]);
+    });
+  });
+
   it('names the provider and model only in the server-side message', () => {
     const error = rejection(() =>
       resolveVideoOptions(NARROW, options({ resolution: '1080p' }), IDENTITY),

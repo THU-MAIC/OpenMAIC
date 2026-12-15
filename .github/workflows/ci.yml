@@ -159,6 +159,14 @@ jobs:
           fi
           echo "Tracked package files match the commit under test."
 
+      # Both suites import the standalone service and need its locked dependencies.
+      # The mixed pool also loads an earlier revision from Git history.
+      - name: Render service integration tests
+        run: >-
+          pnpm exec vitest run
+          tests/api/export-video-render-mixed-pool.test.ts
+          tests/agent-runtime/scene-preview-self-contained.test.ts
+
       # These four do not share state. Sequential they were ~2 minutes; the
       # slowest (ESLint) is the new bound.
       - name: Prettier, ESLint, TypeScript, i18n
@@ -185,16 +193,11 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      # Root proxy integration tests load current and historical render-service
-      # sources. They need the standalone service's Node dependencies as well.
-      - name: Install render-service test dependencies
-        working-directory: render-service
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: 'true'
-        run: npm ci
-
       - name: Unit Tests
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+        run: >-
+          pnpm exec vitest run --shard=${{ matrix.shard }}/4
+          --exclude tests/api/export-video-render-mixed-pool.test.ts
+          --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
 
   package-tests:
     name: Unit Tests (packages)

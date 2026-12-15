@@ -91,4 +91,4 @@ Wire `Input Prompt` to where prompt text enters your pipeline (typically the `te
 
 - **Disable LLM prompt enhancers** in your ComfyUI workflow (for example, set any prompt-enhancement toggle node to `false`). OpenMAIC already produces detailed image prompts, and an extra LLM pass inside ComfyUI can add minutes per image.
 - **Seed randomization** is handled automatically whenever a node titled `KSampler` is present.
-- **Output dimensions** follow the requested aspect ratio and are clamped to the provider's `maxResolution` (`1920x1920` in `lib/media/image-providers.ts`).
+- **Output dimensions** follow the requested aspect ratio, up to 1920 on either edge (the ComfyUI entry's `imageSize` in `lib/media/image-providers.ts`). A request with an explicit size above 1920 on either edge is rejected.

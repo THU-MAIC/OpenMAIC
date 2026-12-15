@@ -3,10 +3,9 @@
  */
 
 import { FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_OFFICIAL_BASE_URLS } from './firecrawl-endpoint';
-import type { BaiduSubSources, WebSearchProviderId, WebSearchProviderConfig } from './types';
+import type { WebSearchProviderId, WebSearchProviderConfig } from './types';
 
 /** The provider a search that names none means when the server configures none. */
-export const DEFAULT_WEB_SEARCH_PROVIDER_ID: WebSearchProviderId = 'tavily';
 
 /** Curated model list offered in the Claude web-search settings. */
 export const CLAUDE_WEB_SEARCH_MODELS: ReadonlyArray<{ id: string; name: string }> = [
@@ -201,27 +200,6 @@ export function buildWebSearchFallbackOrder(
   );
   return [...serverManaged, ...clientUsable];
 }
-
-export const BAIDU_SUB_SOURCES: Record<
-  keyof BaiduSubSources,
-  { labelKey: string; descriptionKey: string; docsUrl?: string }
-> = {
-  webSearch: {
-    labelKey: 'settings.baiduSubSourceWeb',
-    descriptionKey: 'settings.baiduSubSourceWebDescription',
-    docsUrl: 'https://cloud.baidu.com/doc/qianfan/s/Mmh4sv6ec',
-  },
-  baike: {
-    labelKey: 'settings.baiduSubSourceBaike',
-    descriptionKey: 'settings.baiduSubSourceBaikeDescription',
-    docsUrl: 'https://ai.baidu.com/ai-doc/AppBuilder/rmckc6mtu',
-  },
-  scholar: {
-    labelKey: 'settings.baiduSubSourceScholar',
-    descriptionKey: 'settings.baiduSubSourceScholarDescription',
-    docsUrl: 'https://cloud.baidu.com/doc/qianfan/s/Amkw9qpzd',
-  },
-};
 
 export function getWebSearchProviderDisplayName(
   providerId: WebSearchProviderId,

@@ -50,3 +50,53 @@ export function waitForVoiceRegistration<T>(pending: Promise<T>, signal?: AbortS
     );
   });
 }
+
+interface PendingRegistration {
+  controller: AbortController;
+  promise: Promise<string>;
+  waiters: number;
+}
+
+/** Share only concurrent calls for the same personal account, sample and enrollment name. */
+export function personalVoiceRegistrations() {
+  const inFlight = new Map<string, PendingRegistration>();
+  return async (
+    cfg: VoiceRegistrationConfig,
+    name: string,
+    audio: Uint8Array,
+    signal: AbortSignal | undefined,
+    create: (signal?: AbortSignal) => Promise<string>,
+  ): Promise<string> => {
+    // A deployment key spans owners. Each managed registration creates its own voice.
+    if (cfg.managed) return create(signal);
+    const key = voiceRegistrationKey(voiceRegistrationConfigKey(cfg), name, audio);
+    signal?.throwIfAborted();
+    let pending = inFlight.get(key);
+    if (!pending) {
+      const controller = new AbortController();
+      const registrationSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
+      const promise = create(registrationSignal).finally(() => {
+        if (inFlight.get(key)?.controller === controller) inFlight.delete(key);
+      });
+      pending = { controller, promise, waiters: 0 };
+      inFlight.set(key, pending);
+    }
+    pending.waiters++;
+    if (!signal) return pending.promise;
+
+    const leave = () => {
+      pending.waiters--;
+      if (pending.waiters === 0 && inFlight.get(key) === pending) {
+        // An immediate retry must start a fresh upload, even if this one settles late.
+        inFlight.delete(key);
+        pending.controller.abort(signal.reason);
+      }
+    };
+    signal.addEventListener('abort', leave, { once: true });
+    try {
+      return await waitForVoiceRegistration(pending.promise, signal);
+    } finally {
+      signal.removeEventListener('abort', leave);
+    }
+  };
+}

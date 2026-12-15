@@ -94,9 +94,10 @@ export type ManifestFetchResult =
   | { status: 'transient' };
 
 /**
- * Fetch the freshness manifest. Never throws: network errors and bad answers
- * come back as `{status:'transient'}` so the caller can tell them apart from
- * a structural `{status:'missing'}` (404 — no server state to protect).
+ * Fetch the freshness manifest. Never throws: network errors (a read hung
+ * past the timeout included — see `fetchWithTimeout`) and bad answers come
+ * back as `{status:'transient'}` so the caller can tell them apart from a
+ * structural `{status:'missing'}` (404 — no server state to protect).
  *
  * Upstream adaptation: the reference short-circuited on `!isLiveMode` (a
  * live-demo-only flag, dropped per the porting rules); the upstream host has
@@ -106,13 +107,18 @@ export type ManifestFetchResult =
  */
 export async function fetchStageManifest(stageId: string): Promise<ManifestFetchResult> {
   try {
-    const response = await fetch(`/api/stages/${encodeURIComponent(stageId)}/manifest`, {
-      credentials: 'include',
-    });
-    if (response.status === 404) return { status: 'missing' };
-    if (!response.ok) return { status: 'transient' };
-    const body = (await response.json()) as StageManifest;
-    return Array.isArray(body.scenes) ? { status: 'ok', manifest: body } : { status: 'transient' };
+    return await fetchWithTimeout(
+      `/api/stages/${encodeURIComponent(stageId)}/manifest`,
+      { credentials: 'include' },
+      async (response) => {
+        if (response.status === 404) return { status: 'missing' };
+        if (!response.ok) return { status: 'transient' };
+        const body = (await response.json()) as StageManifest;
+        return Array.isArray(body.scenes)
+          ? { status: 'ok', manifest: body }
+          : { status: 'transient' };
+      },
+    );
   } catch {
     return { status: 'transient' };
   }
@@ -125,6 +131,53 @@ export async function fetchStageManifest(stageId: string): Promise<ManifestFetch
  * D3-F1); the server cap itself stays as the anti-abuse bound.
  */
 const SCENE_BATCH_CHUNK_IDS = 200;
+
+/**
+ * Upper bound for one freshness read (manifest, batch scenes, roster).
+ *
+ * These reads share the page's origin with the app's held SSE streams (the
+ * chat session, the owner events, this very freshness stream) and, on an
+ * HTTP/1.1 origin such as the dev server, its HMR socket. Browsers allow six
+ * connections per HTTP/1.1 origin; when never-ending streams hold all of
+ * them, a queued fetch hangs FOREVER — Chromium has no fetch timeout, so one
+ * such read would hold a sync pass open indefinitely: the pass's in-flight
+ * gate swallows every later trigger (freshness frames, tab focus, save
+ * settlements) and the fallback clock is never re-armed, both because the
+ * pass's `finally` never runs. The course's canvas would then never converge
+ * until a reload.
+ *
+ * So every read is aborted into the pass's EXISTING failure paths — manifest
+ * `transient` (throw → retry budget), batch scenes `[]` (the pass-abort
+ * guard) or roster `null` (retry on the next pass) — none of which advances
+ * a baseline. The pass ends, the gate reopens, the clocks keep ticking, and
+ * the next pass re-issues the read on a fresh connection. 15 s is far above
+ * any real transfer for these tiny JSON reads and far below "stuck".
+ *
+ * The deadline covers the WHOLE read, not just the headers: `fetch()` already
+ * resolves when the response head arrives, so a transfer whose JSON body then
+ * stalls would outlive a deadline cleared at header time and wedge the pass
+ * all the same. Callers therefore hand in the body read, and the timer stays
+ * armed until it settles.
+ */
+const STAGE_SYNC_READ_TIMEOUT_MS = 15_000;
+
+/**
+ * `fetch` + response body read, aborted after {@link STAGE_SYNC_READ_TIMEOUT_MS}
+ * so a queued-forever request (or a stalled body) cannot wedge a pass.
+ */
+async function fetchWithTimeout<T>(
+  url: string,
+  init: RequestInit,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), STAGE_SYNC_READ_TIMEOUT_MS);
+  try {
+    return await read(await fetch(url, { ...init, signal: controller.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Fetch exactly the requested scenes. The ids are split into ≤200-id chunks
@@ -146,13 +199,15 @@ export async function fetchScenesByIds(stageId: string, ids: readonly string[]):
 
 async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise<Scene[]> {
   const params = new URLSearchParams({ ids: ids.join(',') });
-  const response = await fetch(
+  return fetchWithTimeout(
     `/api/stages/${encodeURIComponent(stageId)}/scenes?${params.toString()}`,
     { credentials: 'include' },
+    async (response) => {
+      if (!response.ok) return [];
+      const body = (await response.json()) as { scenes?: unknown };
+      return Array.isArray(body.scenes) ? (body.scenes as Scene[]) : [];
+    },
   );
-  if (!response.ok) return [];
-  const body = (await response.json()) as { scenes?: unknown };
-  return Array.isArray(body.scenes) ? (body.scenes as Scene[]) : [];
 }
 
 /**
@@ -227,25 +282,29 @@ export interface StageRoster {
 
 /**
  * Fetch the course's roster. `null` when it could not be read (a 5xx, a
- * network error, a malformed body): the caller must not advance its baseline
+ * network error, a hung read aborted at the timeout, a malformed body): the
+ * caller must not advance its baseline
  * past a roster it has not seen. A 404 -- a host without the route, or no
  * such course -- is an empty answer, which changes nothing.
  */
 export async function fetchStageRoster(stageId: string): Promise<StageRoster | null> {
   try {
-    const response = await fetch(`/api/stages/${encodeURIComponent(stageId)}/roster`, {
-      credentials: 'include',
-    });
-    if (response.status === 404) return {};
-    if (!response.ok) return null;
-    const body = (await response.json()) as Record<string, unknown> | null;
-    if (!body || typeof body !== 'object') return null;
-    return {
-      ...(Array.isArray(body.agentIds) ? { agentIds: body.agentIds as string[] } : {}),
-      ...(Array.isArray(body.generatedAgentConfigs)
-        ? { generatedAgentConfigs: body.generatedAgentConfigs as GeneratedAgentConfig[] }
-        : {}),
-    };
+    return await fetchWithTimeout(
+      `/api/stages/${encodeURIComponent(stageId)}/roster`,
+      { credentials: 'include' },
+      async (response) => {
+        if (response.status === 404) return {};
+        if (!response.ok) return null;
+        const body = (await response.json()) as Record<string, unknown> | null;
+        if (!body || typeof body !== 'object') return null;
+        return {
+          ...(Array.isArray(body.agentIds) ? { agentIds: body.agentIds as string[] } : {}),
+          ...(Array.isArray(body.generatedAgentConfigs)
+            ? { generatedAgentConfigs: body.generatedAgentConfigs as GeneratedAgentConfig[] }
+            : {}),
+        };
+      },
+    );
   } catch {
     return null;
   }

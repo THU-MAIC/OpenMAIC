@@ -29,7 +29,6 @@ import type {
 import { mediaFetchFor } from '../media-fetch';
 import { MAX_PROVIDER_MEDIA_BYTES, readResponseBodyWithLimit } from '../bounded-download';
 import { connectivityHttpFailure, connectivityTransportFailure } from '../probe-auth';
-import { aspectRatioToDimensions, IMAGE_PROVIDERS } from '../image-providers';
 import { assertNotRedirected } from '../redirect-guard';
 
 // ---------------------------------------------------------------------------
@@ -70,8 +69,6 @@ const GENERATION_TIMEOUT_MS = 300_000; // 5 minutes
 const FETCH_TIMEOUT_MS = 30_000;
 /** Timeout for the lightweight connectivity probe (ms) */
 const CONNECTIVITY_TIMEOUT_MS = 10_000;
-/** Fallback max dimension if provider has no maxResolution defined */
-const DEFAULT_MAX_WIDTH = 1024;
 
 // ---------------------------------------------------------------------------
 // Extended config type (avoids touching shared types.ts)
@@ -233,36 +230,14 @@ async function loadWorkflow(
 }
 
 /**
- * Resolve the output dimensions for a request, clamped to fit inside the
- * provider's maxResolution bounding box while preserving aspect ratio.
- *
- * aspectRatioToDimensions() always pins width to maxWidth and scales height,
- * so a portrait ratio overflows the declared max height (e.g. 9:16 at
- * maxWidth 1920 → 1920×3413, well past a 1920×1920 cap). Feeding that
- * straight into the latent-size node can OOM or fail generation. Scaling
- * both axes down by the tighter of the width/height ratios keeps the result
- * inside maxWidth × maxHeight without distorting the aspect ratio.
- *
- * Returns null when no dimensions can be resolved (caller uses workflow
- * defaults in that case).
+ * The output dimensions for a request: the width and height it was sized to
+ * (`validateImageSize` gives a ratio-only request the provider's size for that
+ * ratio, within its bounds), or null to keep the workflow's own size.
  */
 function resolveDimensions(
   options: ImageGenerationOptions,
-  maxWidth: number,
-  maxHeight: number,
 ): { width: number; height: number } | null {
-  const raw = options.aspectRatio
-    ? aspectRatioToDimensions(options.aspectRatio, maxWidth)
-    : options.width && options.height
-      ? { width: options.width, height: options.height }
-      : null;
-  if (!raw) return null;
-
-  const scale = Math.min(1, maxWidth / raw.width, maxHeight / raw.height);
-  return {
-    width: Math.round(raw.width * scale),
-    height: Math.round(raw.height * scale),
-  };
+  return options.width && options.height ? { width: options.width, height: options.height } : null;
 }
 
 /**
@@ -301,14 +276,9 @@ function findNodeIdByTitle(workflow: Record<string, unknown>, title: string): st
  *   1. Nodes titled "Width" and "Height"  (preferred — explicit dedicated nodes)
  *   2. Node titled "Empty Flux 2 Latent"  (legacy fallback — patches inputs directly)
  */
-function patchWorkflow(
-  workflow: Record<string, unknown>,
-  options: ImageGenerationOptions,
-  maxWidth: number,
-  maxHeight: number,
-): void {
-  // --- Resolve dimensions once (clamped to the provider's max resolution) ----
-  const dims = resolveDimensions(options, maxWidth, maxHeight);
+function patchWorkflow(workflow: Record<string, unknown>, options: ImageGenerationOptions): void {
+  // --- Resolve dimensions once ----------------------------------------------
+  const dims = resolveDimensions(options);
 
   // --- Prompt node -----------------------------------------------------------
   // Try "Input Prompt" first, fall back to "String (Multiline - Prompt)"
@@ -597,15 +567,9 @@ export async function generateWithComfyuiImage(
 
   const startTime = Date.now();
 
-  // Resolve the provider's max resolution (set in image-providers.ts). Both
-  // axes are needed so portrait ratios can be clamped to the bounding box.
-  const maxResolution = IMAGE_PROVIDERS[config.providerId]?.maxResolution;
-  const maxWidth = maxResolution?.width ?? DEFAULT_MAX_WIDTH;
-  const maxHeight = maxResolution?.height ?? DEFAULT_MAX_WIDTH;
-
   // 1. Load and patch the workflow -------------------------------------------
   const workflow = await loadWorkflow(comfyConfig);
-  patchWorkflow(workflow, options, maxWidth, maxHeight);
+  patchWorkflow(workflow, options);
 
   // 2. Client ID for this request --------------------------------------------
   const clientId = `openmaic-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -691,8 +655,8 @@ export async function generateWithComfyuiImage(
   );
 
   const totalMs = Date.now() - startTime;
-  // Report the same clamped dimensions that were patched into the workflow.
-  const dims = resolveDimensions(options, maxWidth, maxHeight);
+  // Report the same dimensions that were patched into the workflow.
+  const dims = resolveDimensions(options);
 
   log.info(
     `Image generation complete — ${imageInfo.filename} (${dims?.width ?? options.width ?? 1024}×${dims?.height ?? options.height ?? 1024}) in ${(totalMs / 1000).toFixed(1)}s`,

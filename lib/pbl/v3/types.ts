@@ -27,8 +27,8 @@ export interface TeachingTurnReference {
 }
 
 export interface LearningView {
-  /** Exact saved PLAN presented for a learner's approval. */
-  planApprovalHash?: string;
+  /** Exact saved PLAN presented for approval. Null while a saved-file read is inconclusive. */
+  planApprovalHash?: string | null;
   /** Server-owned learner-wide V3 guide receipt, including prior V3 learning progress. */
   onboardingCompleted?: boolean;
   id: string;
@@ -75,6 +75,8 @@ export interface LearningView {
   explainBoard?: {
     whiteboard: import('@openmaic/dsl').Whiteboard | null;
     lastSeq: number | null;
+    /** Display history for the current stage's board, when supplied by the host. */
+    delivery?: import('./board-presentation').BoardDelivery;
     /** Oldest first, excluding the current board's latest state; at most 24 pages. */
     pages?: {
       id: string;
@@ -107,11 +109,13 @@ export interface LearningView {
     role: AgentRole;
     milestoneId?: string;
   }[];
+  /** Current four-stage input whose optional chat suggestions still match the learner's progress. */
+  suggestionTurn?: { kind: 'guided-start' | 'follow-up'; inputId: number };
   activitySequence?: number;
   task?: { title: string; goal: string };
   messages: { role: 'user' | 'assistant'; text: string }[];
   needsOpening?: boolean;
-  /** A learner-interrupted opening still owes its briefing. Ordinary questions are welcome meanwhile. */
+  /** The opening is still owed and teaching is idle, so its continuation can be requested now. */
   canResumeOpening?: boolean;
   canReconnectOpening?: boolean;
   /** Identifies the specific input or retry that a Stop control was shown for. */
@@ -121,6 +125,12 @@ export interface LearningView {
     failure: import('./conversation').LearningRunFailure | null;
     failureCode?: import('@/lib/agent/runtime/request-failure').ExecutionFailureCode | null;
     canRetry: boolean;
+    /** A cancelled current input with a matching, host-accepted learner stop. */
+    pausedByLearner?: true;
+    pausedTurn?: TeachingTurnReference;
+    /** Current stage input/attempt at this snapshot, including after generation finishes.
+     * A follow-up from its paused display may supersede only this exact turn. */
+    turn?: TeachingTurnReference;
   } | null;
   decisions: {
     id: string;

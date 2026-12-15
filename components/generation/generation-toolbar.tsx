@@ -43,7 +43,11 @@ import { canChangeDefaultModel, chatSetupSection, slotEditable } from '@/lib/mod
 import { useModelSettingsView } from '@/lib/model-settings/use-model-settings';
 import { formatBytes } from '@/lib/generation-run-client/api';
 import { modelSettingsClient } from '@/lib/model-settings/client';
-import { getAcceptStringForProviders, isMimeSupportedByProviders } from '@/lib/document/mime';
+import {
+  getAcceptStringForProviders,
+  isMimeSupportedByProviders,
+  LOCAL_COURSE_DOCUMENT_PROVIDERS,
+} from '@/lib/document/mime';
 import {
   MAX_DOCUMENT_BUNDLE_FILES,
   MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES,
@@ -190,11 +194,9 @@ export function GenerationToolbar({
     }
   };
 
-  // Course material handler. `plain-text` is always active alongside the
-  // workspace's extractor so txt/md files remain uploadable without
-  // configuring an external service.
+  // Built-in extractors are available alongside the workspace's document service.
   const activeDocumentProviderIds = useMemo(
-    () => [documentProviderId, 'plain-text'] as const,
+    () => [documentProviderId, ...LOCAL_COURSE_DOCUMENT_PROVIDERS],
     [documentProviderId],
   );
   const acceptForCurrentProvider = useMemo(
@@ -615,7 +617,10 @@ export function CourseMaterialChip({
           </p>
           {failed ? (
             <p
-              className="mt-0.5 line-clamp-2 break-words text-[10px] leading-snug text-destructive"
+              className={cn(
+                'mt-0.5 break-words text-[10px] leading-snug text-destructive',
+                material.extraction?.reasonCode !== 'pptx_no_text' && 'line-clamp-2',
+              )}
               title={failureText || undefined}
             >
               {t('toolbar.materialFailed')}

@@ -135,6 +135,8 @@ export interface CollectedMilestoneState {
   openedStages?: number[];
   teachingCompleted?: boolean;
   recapCompleted?: boolean;
+  /** A learner message in the four-stage opening discussion, even if its role session is replaced. */
+  discussionParticipated?: boolean;
   /** An actual learner message in this milestone's recap, independent of quiz completion. */
   recapParticipated?: boolean;
   planReviewCompleted?: boolean;

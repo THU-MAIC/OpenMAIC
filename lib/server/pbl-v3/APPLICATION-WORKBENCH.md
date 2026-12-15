@@ -2,17 +2,17 @@
 
 The optional application panel sits between the IDE and learning assistant. Narrow workbenches stack the panels. Opening the panel immediately shows startup progress. Collapsing hides and makes it inert without stopping its managed process or reloading its iframe. Fullscreen remains owned by the existing OpenMAIC classroom host; no new portal or runtime is introduced.
 
-## Existing execution boundaries
+## Running and presenting a project
 
-- Agent execution stays on the server. Learner applications run in the provider sandbox through the existing command registry and isolated preview gateway.
-- Explicit open/restart keeps current ownership, study revision, environment epoch, saved-file and busy checks, and idempotent startup receipts. The panel never bypasses these checks or starts applications through Agent diagnostics.
-- Standalone startup reserves the sandbox command before releasing admission locks. Provider dispatch runs afterward, so the teaching lock stays available while startup waits. A workspace write or stop can cancel that reservation before the supervisor starts it.
-- Formal tests for a standalone preview execute against a private working copy verified against the captured source digest. A running preview remains interactive during tests and the comparison that admits the quiz. Collection still compares the live source fingerprint to the assessed revision. Explicit code writes and durable checkpoints keep their existing writer protections.
-- Source changes and assessment can suspend input while keeping the standalone document visible. Read-only teaching can keep a running application interactive. An already open panel checks status when work finishes (or saved-source revision changes): an unchanged running application keeps its document and client state; a stopped application opens again and changed running sources restart through the existing authorized endpoint. The old document remains visible and inert until its replacement loads. No application operation or uncertain mutation is replayed. A declared preview opens automatically when entering a ready workspace. Respect explicit collapse and never auto-restore an unavailable environment. Slow standalone status probes run outside the study lock. Result validation uses a short sandbox lock and checks recorded writers before accepting readiness. Existing shutdown-before-write/evidence/archive protections remain intact.
-- Environment changes discard stale responses and previews. Signed grants last five minutes. Real input can renew the embedded cookie and register learner activity. A visible workbench showing a standalone preview also exchanges a fresh owner-authorized grant before its deadline or when returning to the tab. This exchange keeps the existing iframe and is bounded by the live provider lease. It does not count as learner activity or extend the sandbox lifetime. Revoked environments cannot exchange grants. New-tab previews retain fixed expiry.
-- Local expiry hides and makes the mounted iframe inert, so an already authenticated renewal response arriving late can restore the same document. A notification never grants server access; expired/revoked cookies still fail gateway checks. When input is suspended the document remains mounted; environment/epoch changes discard it immediately. Automatic recovery is driven by the completed work/revision transition, never an idle timer or passive polling. Embedded and new-tab opens share bounded readiness retries with one launch receipt; failed readiness is visible in the workbench without removing an existing document or retrying indefinitely.
-- Periodic dirty-file backup runs alongside a running application and never stops it. The copy is a recovery fallback, not evidence: restored sources are fingerprinted again, and application-owned data may be from mid-run. Explicit evidence, file writes, stage checkpoints and idle release still quiesce applications. The application process uses the existing one-hour supervisor envelope independently of the renewable environment lease; ordinary command timeout limits are unchanged.
-- Completed applications retain explicit environment restoration and read-only source. Reading source/reports or folding the panel does not allocate an environment or advance teaching.
+A declared application runs in the learner's sandbox. The workbench embeds the isolated preview gateway and sends commands to the existing application endpoint. The gateway serves either the program's own HTTP document or an optional protected HTML file from the pinned package. Business requests from either page reach the sandbox service. Both document types use the same process lifecycle.
+
+- The server publishes `applicationRuntime` with the workbench. Its source sequence changes on committed workspace operations that can affect the application. It also reports the current supervised run, command state, launch admission and conflicting resources. Before cancelling a live process, the sandbox signals the stop on its existing lock connection. The first durable terminal command result also wakes the stream. A slower observation from before the notification cannot publish an obsolete frame. The snapshot is scoped to the study, environment and epoch. Older clients and hosts can still use the teaching revision for compatibility.
+- A source signal asks the host to compare the saved files with the running application's fingerprint. Editing an unsaved buffer, reading code, changing a teaching step and playing narration leave the healthy document alone. Opening is idempotent: it reuses a current process, or starts the saved version when necessary. The learner's Restart control explicitly requests a replacement. The study and sandbox locks fence admission, while slow provider dispatch and HTTP observation run after releasing the study lock.
+- Assessment execution follows the runner's resource contract. Snapshot tests use a fingerprint-verified copy and can run alongside an existing application. Tests that need the live workspace use exclusive access. The host retains the execution mode and version in the assessment receipt. File writes and strictly exclusive operations can still stop the program. The browser and the teaching assistant use the same fixed HTTP and source-hash probe. It runs under the caller’s workspace permission and leaves command slots and input available. An ordinary read-only version confirmation can also keep the application running. Reports read previously accepted evidence.
+- The browser pauses input for an observed stop, replacement or resource conflict and waits for a verified service and its current document. A health response establishes that the endpoint responds. Correct business results are still checked by the project's tests. The workspace can keep drafts and focus on an unchanged document. A fresh document or process has its own client or server memory.
+- A process-served page receives a fresh document after a run change. A fixed HTML page can declare `<meta name="openmaic-preview-reconnect" content="refresh">` when it handles `openmaic-preview-refresh` from the gateway shell by reading state from the new service. The shell reports this capability with the document's readiness. Otherwise the workbench reloads the fixed page on a run change. Reconnection never repeats an unconfirmed form submission.
+- The panel respects explicit collapse and retries interrupted launches only under their original binding. Environment replacement discards obsolete tickets and pending responses. An open, visible fixed document can exchange a new owner-authorized grant in place. A ready process-served page can do so while it is available for interaction and its run and saved sources still match. The exchange keeps the existing iframe and leaves the provider lease and learner activity clock unchanged. A new tab uses fixed expiry. Reopening a released environment requires an explicit restore.
+- The first-entry callback requires the current running service and loaded document. A guide or report can temporarily cover the preview without changing that readiness. Reading a completed project's report allocates no environment, and its source stays read-only.
 
 Pausing evacuates focus only when it belongs to the embedded preview, including
 its nested application frame. It never restores stale focus or moves focus away
@@ -22,7 +22,7 @@ only from a trusted message with the exact parent window and configured app orig
 It makes the actual application document root inert, preserving its prior inert
 value on resume; ordinary autofocus cannot re-enter a paused or collapsed input.
 Initial nested documents stay hidden until readiness applies that input state.
-Control messages never count as activity. A valid renewal response already in
+Control messages never count as activity. A valid real-input renewal response already in
 flight remains accepted during pause; unsent debounced activity is dropped.
 If parsing/autofocus still moves focus into an unready or paused frame, a deferred
 ownership check returns it only to a connected, usable host target (or the owning
@@ -32,19 +32,24 @@ Old hosts omit the flag and retain their existing gateway behavior. Direct-HTML
 fixtures exercise legacy parent-frame handling, not this production input bridge.
 An unchanged `starting` process receives bounded,
 read-only status retries; exhaustion keeps its document with a nonfatal starting
-message and an explicit reopen control. Changed sources restart even while the
-process is `starting`. Automatic recovery checks the latest accepted grant deadline
+message and an explicit reopen control. Changed sources can replace a process that is still starting. Automatic recovery checks the latest accepted grant deadline
 before each readiness retry and before accepting a result; expiry requires explicit input.
 
 An interrupted, unacknowledged launch retains its exact request and idempotency ID.
-Recovery may retry that receipt only in the same study/environment/epoch, revision
-and teaching stage; it never changes an old ID's inputs. Any successful response to
+Recovery may retry that receipt only under its original study, environment, epoch
+and saved-source binding. Older hosts use the original learning revision. Each retry
+uses the original ID and inputs. Any successful response to
 that exact launch acknowledges it, including a late response whose document is no
 longer accepted. A newer version discards the obsolete request and inspects current
 state instead. Document replacement intent remains independent until the current
-candidate is ready, including the initial launch. After initial authorization or
+candidate is ready, including the initial launch. When an open response disagrees
+with the observed run, the client checks status before mounting the document.
+An older host can supply a port grant without a run ID. The client identifies
+the serving process before mounting that grant. After initial authorization or
 readiness failure, explicit reopen obtains a fresh ticket instead of retaining a
-never-ready document. A successfully ready document still keeps its client state
+never-ready document. If a replacement fixed page fails to load, Reopen retries
+the document grant while the service stays running. A successfully ready
+document still keeps its client state
 when the process is unchanged. Explicit reopen rechecks pending source recovery, including
 when its preceding automatic status response crossed the grant-expiry boundary.
 
@@ -71,9 +76,9 @@ Keep the application description short. Put ordinary actions in the application 
 
 ## Sharing and Java integration
 
-Open in new tab is temporary preview access, not public publication. This change introduces no public sharing/revocation API and does not make preview grants into stable work links. Public sharing still needs an explicit audience/interface policy, revocation and coordination with environment inactivity and cost management. Standalone input remains unobserved by the workbench and cannot be promised to renew activity.
+Open in new tab is temporary preview access, not public publication. This change introduces no public sharing/revocation API and does not make preview grants into stable work links. Public sharing still needs an explicit audience/interface policy, revocation and coordination with environment inactivity and cost management. Input in a separate browser tab is outside the workbench and does not renew its activity lease.
 
-The existing application package contract currently admits Python entrypoints. This layout does not add the Java artifact/startup/readiness adapter required by the future FS course, nor import OpenPBL RuntimeHost/SQLite/ECS orchestration.
+The existing Python and Java runtime profiles use the same preview endpoint. Java builds declared sources before starting the main class. Additional languages need a supported sandbox toolchain and execution profile.
 
 ## Beta review follow-ups
 

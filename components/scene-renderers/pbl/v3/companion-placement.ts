@@ -56,6 +56,21 @@ export function companionRestAnchor(width: number, hasComposer = true): Companio
   return { right: width < 500 ? 20 : 56, bottom: hasComposer ? 78 : 40 };
 }
 
+/** The suggestions share the avatar's outward edge and grow toward the workspace. */
+export function compactReplyRoom(area: Size, face: WindowRect, hasFooter: boolean) {
+  const inset = 8;
+  const above = face.y - inset;
+  // The compact composer/advance strip is 32px tall and sits 8px below the face.
+  const below = area.height - face.y - face.height - inset - (hasFooter ? 40 : 0);
+  const towardRight = face.x + face.width / 2 < area.width / 2;
+  return {
+    below: below > above,
+    height: Math.max(0, Math.max(above, below)),
+    width: Math.max(0, area.width - 2 * inset),
+    inward: (towardRight ? area.width - face.x : face.x + face.width) - inset,
+  };
+}
+
 // The first compact layout also saved its home on an ordinary open/close.
 // A saved window or a newer record is evidence of a position the learner can restore.
 export function restoreCompactAnchor(raw: unknown, hasSavedWindow = false): CompanionAnchor | null {

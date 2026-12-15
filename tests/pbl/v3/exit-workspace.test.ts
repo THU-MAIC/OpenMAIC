@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { onTestFinished, afterEach, expect, it, vi } from 'vitest';
 import type { NarrationProgress, NarrationTarget } from '@/lib/pbl/v3/narration';
+import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import type { LearningSnapshot } from '@/lib/pbl/v3/event-stream';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import { sandboxErrorMessage } from '@/lib/sandbox/error-message';
+import type { AudioIndicatorState } from '@/components/roundtable/audio-indicator';
 
 const mocks = vi.hoisted(() => ({
   t: (key: string, values?: Record<string, unknown>) =>
     key === 'pblV3.testResult.count' ? `${values?.passed}/${values?.total} passed` : key,
   stream: 'connected',
   renderCompanion: false,
+  renderTranscript: false,
+  useRealNarration: false,
+  voiceEnded: false,
+  audio: (_agent: string | null, _state: AudioIndicatorState) => {},
+  speak: vi.fn(),
   narrationFailed: false,
   narrationPlaying: false,
   retryNarration: vi.fn(),
@@ -19,11 +26,14 @@ const mocks = vi.hoisted(() => ({
   dirty: (_dirty: boolean) => {},
   receive: (_snapshot: LearningSnapshot) => {},
   board: (_show: boolean) => {},
-  point: (_target: NarrationTarget | null) => {},
+  point: (_target: NarrationTarget | null, _cue?: string) => {},
+  canPointAt: (_target: NarrationTarget, _cue: string): boolean => false,
+  showCodeLine: (_visible: boolean) => {},
   // The companion reports how far the telling of the live reply has got.
   told: (_told: NarrationProgress | null) => {},
 }));
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: mocks.t, locale: 'en-US' }) }));
+vi.mock('@/lib/workbench/use-skill-chip-names', () => ({ useSkillChipNames: () => new Map() }));
 vi.mock('@/lib/hooks/use-theme', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }));
 vi.mock('@/lib/store/stage', () => ({ useStageStore: () => 'stage' }));
 vi.mock('@/components/scene-renderers/pbl/v3/activity-provider', () => ({
@@ -44,6 +54,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workbench-split', () => ({
     assistant,
     showAssistant,
     workspace,
+    application,
     assistantWindow,
     floatingFace,
     hasFaceFooter,
@@ -55,6 +66,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workbench-split', () => ({
     assistant: ReactNode;
     showAssistant: boolean;
     workspace: ReactNode;
+    application?: ReactNode;
   }) =>
     createElement(
       'div',
@@ -63,6 +75,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workbench-split', () => ({
       assistantWindow && floatingFace,
       (!mocks.renderCompanion || showAssistant) && assistant,
       workspace,
+      application,
     ),
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/companion-layer', async (importOriginal) => {
@@ -70,59 +83,99 @@ vi.mock('@/components/scene-renderers/pbl/v3/companion-layer', async (importOrig
     await importOriginal<typeof import('@/components/scene-renderers/pbl/v3/companion-layer')>();
   return {
     CompanionLayer: (props: Parameters<typeof CompanionLayer>[0]) => {
-      mocks.told = props.onTold;
+      mocks.told = props.onTold ?? (() => {});
       return mocks.renderCompanion ? createElement(CompanionLayer, props) : null;
     },
   };
 });
-vi.mock('@/components/scene-renderers/pbl/v3/use-narration', () => ({
-  Narrated: ({
-    children,
-    onBoard,
-    onPoint,
-    resumableNarration,
-  }: {
-    children: (narration: object) => ReactNode;
-    onBoard: typeof mocks.board;
-    onPoint: typeof mocks.point;
-    resumableNarration?: boolean;
-  }) => {
-    mocks.board = onBoard;
-    mocks.point = onPoint;
-    const failed = resumableNarration && mocks.narrationFailed;
-    return children({
-      playing: !!failed || mocks.narrationPlaying,
-      paused: !!failed,
-      failedNarration: failed ? { messageId: 'reply' } : null,
-      retryNarration: mocks.retryNarration,
-      togglePause: mocks.pauseNarration,
-      tools: [],
-    });
+vi.mock('@/lib/hooks/use-discussion-tts', () => ({
+  useDiscussionTTS: ({ onAudioStateChange }: { onAudioStateChange: typeof mocks.audio }) => {
+    mocks.audio = onAudioStateChange;
+    return {
+      cleanup: () => {},
+      pause: () => mocks.audio(null, 'idle'),
+      resume: () => mocks.audio(null, 'playing'),
+      handleSegmentSealed: mocks.speak,
+      shouldHold: () => ({ holding: !mocks.voiceEnded, segmentDone: 0 }),
+    };
   },
 }));
+vi.mock('@/components/scene-renderers/pbl/v3/use-narration', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('@/components/scene-renderers/pbl/v3/use-narration')>();
+  type LessonProps = Parameters<typeof original.Narrated>[0];
+  return {
+    Narrated: (props: LessonProps) => {
+      if (mocks.useRealNarration) return createElement(original.Narrated, props);
+      const { children, onBoard, onPoint, journey } = props;
+      mocks.board = onBoard!;
+      mocks.point = onPoint!;
+      mocks.canPointAt = props.canPointAt!;
+      const failed = journey === 'four-stage' && mocks.narrationFailed;
+      const render = children as (narration: object) => ReactNode;
+      return render({
+        beginRetry: () => () => {},
+        beginQuestion: () => () => {},
+        canPause: mocks.narrationPlaying,
+        canPauseReading: mocks.narrationPlaying,
+        audioPaused: !!failed,
+        toggleAudioPause: mocks.pauseNarration,
+        playing: !!failed || mocks.narrationPlaying,
+        paused: !!failed,
+        failedNarration: failed ? { messageId: 'reply' } : null,
+        retryNarration: mocks.retryNarration,
+        togglePause: mocks.pauseNarration,
+        tools: [],
+      });
+    },
+  };
+});
 vi.mock('@/components/scene-renderers/pbl/v3/narration-bubble', () => ({
   NarrationBubble: () => null,
 }));
 vi.mock('@/components/whiteboard/whiteboard-canvas', () => ({ WhiteboardCanvas: () => null }));
 vi.mock('@/components/scene-renderers/pbl/v3/workbench-panel', () => ({
-  LearningWorkbenchPanel: ({ onDirtyChange }: { onDirtyChange: typeof mocks.dirty }) => {
+  LearningWorkbenchPanel: ({
+    onDirtyChange,
+    pointer,
+    onPointerVisibility,
+  }: Parameters<
+    typeof import('@/components/scene-renderers/pbl/v3/workbench-panel').LearningWorkbenchPanel
+  >[0]) => {
     mocks.dirty = onDirtyChange;
+    mocks.showCodeLine = (visible) => {
+      if (pointer) onPointerVisibility?.(pointer, visible);
+    };
     return null;
   },
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/learning-panels', () => ({
   LearningPanels: () => null,
 }));
-vi.mock('@/components/scene-renderers/pbl/v3/conversation', () => ({
-  LearningConversation: () => null,
+vi.mock('@/components/scene-renderers/pbl/v3/conversation-scroll', () => ({
+  ConversationViewport: ({ children }: { children: ReactNode }) =>
+    createElement('div', { role: 'log' }, children),
 }));
+vi.mock('@/components/scene-renderers/pbl/v3/conversation', async (importOriginal) => {
+  const { LearningConversation } =
+    await importOriginal<typeof import('@/components/scene-renderers/pbl/v3/conversation')>();
+  return {
+    LearningConversation: (props: Parameters<typeof LearningConversation>[0]) =>
+      mocks.renderTranscript ? createElement(LearningConversation, props) : null,
+  };
+});
 import { PBLV3Workspace } from '@/components/scene-renderers/pbl/v3/workspace';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | undefined;
 let container: HTMLDivElement;
 let sequence = 0;
-let commands: { type: string; evaluationId?: string }[];
+let commands: {
+  id: string;
+  type: string;
+  evaluationId?: string;
+  displayCursor?: ReplyDisplayCursor;
+}[];
 function study(extra: Partial<LearningView> = {}) {
   return {
     id: `exit-${sequence++}`,
@@ -165,9 +218,34 @@ async function mount(
     new Response(JSON.stringify(value), { status });
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_url: string, init?: RequestInit) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/agent/skills') return response([]);
+      if (url.startsWith('/api/pbl/v3/report?'))
+        return response({
+          studyId: view.id,
+          project: { title: 'Project' },
+          milestones: [],
+          evidence: [],
+          conversations: [],
+        });
       if (!init?.body) return response(view);
       const body = JSON.parse(String(init.body));
+      if (url === '/api/pbl/v3/application') {
+        const observedAt = new Date().toISOString();
+        const preview = {
+          url: 'https://preview.example/__openmaic_preview#example',
+          expiresAt: Date.now() + 300_000,
+        };
+        if (body.action === 'frontend') return response({ state: 'stopped', observedAt, preview });
+        return response({
+          state: 'running',
+          runId: 'd80a1cf5-b40c-4e9c-a0e2-fbd65630b2cc',
+          observedAt,
+          httpStatus: 200,
+          sourceChanged: false,
+          ...(body.action !== 'status' && !view.application?.standaloneFrontend && { preview }),
+        });
+      }
       if (body.action === 'open') return response(view);
       commands.push(body.command);
       if (body.command.type === commandType) await hold;
@@ -195,14 +273,82 @@ async function openTaskDrawer() {
 const bar = () => container.querySelector('[data-testid="pbl-advance-bar"]');
 const exit = () => bar()?.querySelector('button') ?? null;
 const publish = (view: LearningView) => act(async () => mocks.receive({ view, workbench: null }));
+async function showRunningPreview(view: LearningView) {
+  await act(async () =>
+    mocks.receive({
+      view,
+      workbench: {
+        environmentId: view.environmentId!,
+        epoch: 0,
+        revision: view.revision,
+        canEdit: false,
+        canManageFiles: false,
+        canRun: false,
+        planning: false,
+        commands: [],
+        terminals: [],
+      },
+    }),
+  );
+  const frame = container.querySelector<HTMLIFrameElement>(
+    '[data-testid="pbl-application-panel"] iframe',
+  )!;
+  await act(async () =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: new URL(frame.src).origin,
+        source: frame.contentWindow,
+        data: { type: 'openmaic-preview-ready' },
+      }),
+    ),
+  );
+  // jsdom has no hit-testing or layout. This preview occupies the measured 400 x 320 box.
+  vi.spyOn(frame, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 320));
+  const previousHitTest = Object.getOwnPropertyDescriptor(document, 'elementsFromPoint');
+  Object.defineProperty(document, 'elementsFromPoint', {
+    configurable: true,
+    value: vi.fn(() => [frame]),
+  });
+  onTestFinished(() => {
+    if (previousHitTest) Object.defineProperty(document, 'elementsFromPoint', previousHitTest);
+    else Reflect.deleteProperty(document, 'elementsFromPoint');
+  });
+  expect(frame.hasAttribute('inert')).toBe(false);
+  return frame;
+}
+function sendPreviewRect(
+  frame: HTMLIFrameElement,
+  requestId: number,
+  rect: { x: number; y: number; width: number; height: number } | null,
+) {
+  return act(async () => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: new URL(frame.src).origin,
+        data: {
+          type: 'openmaic-preview-rect',
+          requestId,
+          rect,
+          viewport: { width: 400, height: 320 },
+        },
+      }),
+    );
+  });
+}
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
   container?.remove();
   mocks.stream = 'connected';
   mocks.renderCompanion = false;
+  mocks.renderTranscript = false;
   mocks.narrationFailed = false;
   mocks.narrationPlaying = false;
+  mocks.useRealNarration = false;
+  mocks.voiceEnded = false;
+  mocks.speak.mockClear();
   mocks.retryNarration.mockClear();
   mocks.pauseNarration.mockClear();
   vi.unstubAllGlobals();
@@ -438,7 +584,9 @@ it('offers one local narration retry in the avatar, window and dock without inte
   )!;
   await act(async () => field.focus());
   expect(controls()).toHaveLength(0);
-  expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeNull();
+  expect(
+    container.querySelector('.pbl-compact-status [aria-label="pblV3.assistant.pause"]'),
+  ).toBeNull();
   mocks.narrationFailed = true;
   await publish({ ...view, revision: 2 });
   expect(document.activeElement).toBe(field);
@@ -468,10 +616,10 @@ it('offers one local narration retry in the avatar, window and dock without inte
   mocks.narrationFailed = false;
   await publish({ ...view, revision: 3 });
   expect(controls()).toHaveLength(0);
-  expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeTruthy();
+  expect(container.querySelector('[aria-label="pblV3.assistant.pause"]')).toBeNull();
 });
 
-it('lets the learner reopen the whiteboard during a code or preview pointer', async () => {
+it('lets the learner reopen the board after a code handoff and keeps it for an unavailable preview', async () => {
   mocks.renderCompanion = true;
   await mount(
     fourStageStudy(2, {
@@ -489,13 +637,26 @@ it('lets the learner reopen the whiteboard during a code or preview pointer', as
   await act(async () => mocks.board(true));
   expectBoard(true);
 
-  await act(async () => mocks.point({ path: 'src/app.ts', line: 1, pointer: 'laser' }));
+  const target = { path: 'src/app.ts', line: 1, pointer: 'laser' } as const;
+  await act(async () => mocks.point(target, 'reply/first'));
+  expectBoard(true);
+  expect(mocks.canPointAt(target, 'reply/first')).toBe(false);
+  const firstLine = mocks.showCodeLine;
+  await act(async () => mocks.point(target, 'reply/second'));
+  await act(async () => firstLine(true));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await act(async () => mocks.showCodeLine(true));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
+  await act(async () => mocks.showCodeLine(false));
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await act(async () => mocks.showCodeLine(true));
+  await act(async () => mocks.board(false));
   expectBoard(false);
   await act(async () => toggle.click());
   expectBoard(true);
-  await act(async () => mocks.point({ selector: '#todo', pointer: 'spotlight' }));
-  expectBoard(false);
-  await act(async () => toggle.click());
+  const previewTarget = { selector: '#example', pointer: 'spotlight' } as const;
+  await act(async () => mocks.point(previewTarget, 'reply/preview'));
+  expect(mocks.canPointAt(previewTarget, 'reply/preview')).toBe(false);
   expectBoard(true);
 
   // Once the learner switches it off, new writing waits for them to reopen it.
@@ -511,6 +672,108 @@ it('lets the learner reopen the whiteboard during a code or preview pointer', as
   expectBoard(false);
   await act(async () => mocks.board(true));
   expectBoard(true);
+});
+
+it('reports a preview target only when the open frame locates the current cue', async () => {
+  mocks.renderCompanion = true;
+  const view = fourStageStudy(2, {
+    environmentId: 'environment',
+    application: { title: 'Preview', description: 'Running application' },
+    explainBoard: { whiteboard: null, lastSeq: null },
+  });
+  await mount(view);
+  const target = { selector: '#demo', pointer: 'spotlight' } as const;
+  await act(async () => mocks.board(true));
+  await act(async () => mocks.point(target, 'reply/initial'));
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  const frame = await showRunningPreview(view);
+  const posts = vi.spyOn(frame.contentWindow!, 'postMessage');
+  const currentRequest = () =>
+    posts.mock.calls
+      .map(([data]) => data)
+      .filter((data) => data.type === 'openmaic-preview-measure')
+      .at(-1)!.requestId as number;
+  await act(async () => mocks.point(target, 'reply/first'));
+  const first = currentRequest();
+  const visibleRect = { x: 20, y: 20, width: 80, height: 30 };
+  expect(mocks.canPointAt(target, 'reply/first')).toBe(false);
+  await sendPreviewRect(frame, first, null);
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await act(async () => mocks.point(target, 'reply/second'));
+  await sendPreviewRect(frame, first, visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  await sendPreviewRect(frame, currentRequest(), { ...visibleRect, y: 321 });
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  const cover = document.createElement('aside');
+  vi.mocked(document.elementsFromPoint).mockReturnValueOnce([cover, frame]);
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(false);
+  const boardWindow = document.createElement('div');
+  boardWindow.className = 'pbl-explain-board';
+  vi.mocked(document.elementsFromPoint).mockReturnValueOnce([boardWindow, frame]);
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/second')).toBe(true);
+  const toggle = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-application-open"]',
+  )!;
+  await act(async () => toggle.click());
+  await act(async () => mocks.board(true));
+  await act(async () => mocks.point(target, 'reply/reopened'));
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  expect(container.querySelector('[data-testid="pbl-explain-board"]')).toBeTruthy();
+  await sendPreviewRect(frame, currentRequest(), visibleRect);
+  expect(mocks.canPointAt(target, 'reply/reopened')).toBe(true);
+  expect(container.querySelector('iframe')).toBe(frame);
+});
+
+it.each([false, true])(
+  'keeps a healthy document interactive during a read-only transition (standalone=%s)',
+  async (standalone) => {
+    const view = fourStageStudy(2, {
+      environmentId: 'environment',
+      testedVersion: 'current',
+      application: {
+        title: 'Preview',
+        description: 'Running application',
+        ...(standalone ? { standaloneFrontend: true } : {}),
+      },
+    });
+    let finish!: () => void;
+    await mount(view, undefined, new Promise<void>((resolve) => (finish = resolve)));
+    const frame = await showRunningPreview(view);
+    await act(async () => exit()!.click());
+    expect(commands.map(({ type }) => type)).toEqual(['next']);
+    expect(frame.hasAttribute('inert')).toBe(false);
+    await act(async () => finish());
+    expect(container.querySelector('iframe')).toBe(frame);
+    expect(frame.hasAttribute('inert')).toBe(false);
+  },
+);
+
+it('returns from a report to the same application document', async () => {
+  const view = study({
+    environmentId: 'environment',
+    reportAvailable: true,
+    application: { title: 'Preview', description: 'Running application' },
+  });
+  view.state.status = 'completed';
+  await mount(view);
+  const frame = await showRunningPreview(view);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-pbl-tour="report"]')!.click(),
+  );
+  expect(frame.hasAttribute('inert')).toBe(true);
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="pblV3.reportCopy.viewWorkbench"]')!
+      .click(),
+  );
+  expect(container.querySelector('iframe')).toBe(frame);
+  expect(frame.hasAttribute('inert')).toBe(false);
+  expect(commands).toEqual([]);
 });
 
 it('keeps the whiteboard unavailable until the first opening begins', async () => {
@@ -531,7 +794,10 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
   'offers guided learning as a normal first follow-up in the %s layout',
   async (layout) => {
     mocks.renderCompanion = layout !== 'without board';
+    mocks.renderTranscript = true;
     const delivered = fourStageStudy(0, {
+      suggestionTurn: { kind: 'guided-start', inputId: 9 },
+      roleRun: { status: 'succeeded', failure: null, canRetry: false },
       stage: {
         kind: 'dialogue',
         agent: 'discussion',
@@ -545,15 +811,22 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
       explainBoard: mocks.renderCompanion ? { whiteboard: null, lastSeq: null } : undefined,
       conversation: [
         { id: 'previous-milestone', speaker: 'user', inputId: 1, parts: [] },
-        { id: 'while-paused', speaker: 'user', inputId: 7, currentStage: true, parts: [] },
-        { id: 'resumed-opening', speaker: 'discussion', inputId: 9, currentStage: true, parts: [] },
+        {
+          id: 'resumed-opening',
+          speaker: 'discussion',
+          inputId: 9,
+          currentStage: true,
+          status: 'succeeded',
+          parts: [{ kind: 'text', id: 'opening', text: 'Here is your project.' }],
+        },
       ],
     });
     const paused = structuredClone(delivered);
     paused.state.collected.first.openedStages = [];
     paused.canResumeOpening = true;
+    delete paused.suggestionTurn;
     const guide = () =>
-      container.querySelector<HTMLButtonElement>('button[aria-label="pblV3.guideFromBeginning"]');
+      container.querySelector<HTMLButtonElement>('[data-testid="pbl-reply-suggestions"] button');
     let accepted!: () => void;
     await mount(paused, undefined, new Promise<void>((resolve) => (accepted = resolve)), 'chat');
     if (layout === 'window' || layout === 'docked') {
@@ -568,7 +841,7 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     expect(guide()).toBeNull();
     await publish({ ...delivered, revision: 2 });
     if (layout === 'avatar') {
-      expect(guide()).toBeNull();
+      expect(guide()).not.toBeNull();
       await act(async () =>
         container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-task"]')!.click(),
       );
@@ -594,21 +867,31 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     const input = container.querySelector<HTMLTextAreaElement>(
       '[data-testid="pbl-learner-composer"] textarea',
     )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-        input,
-        draft,
-      );
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const setDraft = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    expect(guide()!.closest('[data-turn-id]')?.getAttribute('data-turn-id')).toBe(
+      'resumed-opening',
+    );
+    expect(guide()!.closest('[role="log"]')).toBeTruthy();
+    expect(guide()!.textContent).toBe('pblV3.guideFromBeginning');
+    await act(async () => input.focus());
+    await setDraft(draft);
+    expect(guide()).not.toBeNull();
+    expect(document.activeElement).toBe(input);
     const reply = guide()!;
-    expect(reply.disabled).toBe(false);
     await act(async () => {
       reply.click();
       reply.click();
     });
     expect(commands).toMatchObject([{ type: 'chat', text: 'pblV3.guideFromBeginning' }]);
     expect(guide()).toBeNull();
+    expect(input.value).toBe(draft);
     await act(async () => accepted());
     await publish({
       ...delivered,
@@ -623,6 +906,75 @@ it.each(['avatar', 'window', 'docked', 'without board'] as const)(
     expect(choiceButton.getAttribute('aria-pressed')).toBe('true');
   },
 );
+
+function recapWithSuggestions() {
+  return fourStageStudy(3, {
+    stage: {
+      kind: 'mentor_say',
+      agent: 'mentor',
+      say: 'Review',
+      reads: [],
+      studentActions: ['chat', 'quiz'],
+    },
+    role: 'mentor',
+    actions: ['chat', 'quiz'],
+    questions: [{ q: 'What did you choose?', options: ['Amber', 'Blue'] }],
+    roleRun: { status: 'succeeded', failure: null, canRetry: false },
+    suggestionTurn: { kind: 'follow-up', inputId: 5 },
+    conversation: [
+      {
+        id: 'question',
+        currentStage: true,
+        inputId: 5,
+        speaker: 'user',
+        parts: [{ kind: 'text', text: 'Can we discuss this?', id: 'question-text' }],
+      },
+      {
+        id: 'recap-answer',
+        currentStage: true,
+        inputId: 5,
+        speaker: 'mentor',
+        status: 'succeeded',
+        parts: [
+          { kind: 'text', id: 'explain', text: 'What should we discuss?' },
+          {
+            kind: 'tool',
+            id: 'cue',
+            name: 'cue_user',
+            action: 'tool',
+            status: 'succeeded',
+            args: { options: ['Give me a hint', 'Compare two examples'] },
+          },
+        ],
+      },
+    ],
+  });
+}
+it('keeps a declined suggestion as an editable chat draft without submitting a quiz', async () => {
+  mocks.renderTranscript = true;
+  await mount(recapWithSuggestions(), 'PROGRESS_CHANGED', undefined, 'chat');
+  const reply = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-reply-suggestions"] button',
+  )!;
+  expect(reply.textContent).toBe('Give me a hint');
+  await act(async () => reply.click());
+  expect(commands).toMatchObject([{ type: 'chat', text: 'Give me a hint' }]);
+  expect(container.querySelector('textarea')!.value).toBe('Give me a hint');
+});
+
+it('keeps the recap suggestions out of the conversation while a quiz answer is in progress', async () => {
+  mocks.renderTranscript = true;
+  await mount(recapWithSuggestions());
+  expect(container.querySelector('[data-testid="pbl-reply-suggestions"]')).not.toBeNull();
+  const drawer = await openTaskDrawer();
+  await act(async () => drawer.querySelector<HTMLInputElement>('input[type=radio]')!.click());
+  await act(async () =>
+    drawer.querySelector<HTMLButtonElement>('[aria-label="pblV3.journey.closeDetails"]')!.click(),
+  );
+  expect(container.querySelector('.pbl-task-drawer')).toBeNull();
+  expect(container.querySelector('[data-testid="pbl-reply-suggestions"]')).toBeNull();
+  expect(commands).toEqual([]);
+});
 
 it('shares the avatar draft with the pane and submits it in place, including during IME composition', async () => {
   mocks.renderCompanion = true;
@@ -699,6 +1051,72 @@ it('shares the avatar draft with the pane and submits it in place, including dur
   ).toBe('false');
 });
 
+it('continues the latest stopped question even with an earlier paused opening, or sends a new draft', async () => {
+  mocks.renderCompanion = true;
+  const turn = { sessionId: 'discussion', inputSeq: 7 };
+  const view = fourStageStudy(0, {
+    role: 'discussion',
+    actions: ['chat'],
+    canResumeOpening: true,
+    roleRun: {
+      status: 'cancelled',
+      failure: null,
+      canRetry: true,
+      pausedByLearner: true,
+      pausedTurn: turn,
+    },
+    explainBoard: { whiteboard: null, lastSeq: null },
+  });
+  await mount(view);
+  const avatar = container.querySelector<HTMLElement>('[data-testid="pbl-avatar-composer"]')!;
+  expect(container.querySelector('[data-testid="pbl-companion-recovery"]')).toBeNull();
+  await act(async () => avatar.querySelector<HTMLButtonElement>('[data-resume-reply]')!.click());
+  expect(commands[0]).toMatchObject({ type: 'retry', expectedTurn: turn });
+  expect(commands[0]).not.toHaveProperty('resumeOpening');
+  const field = avatar.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      field,
+      'Can we use another example?',
+    );
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(avatar.querySelector('[data-resume-reply]')).toBeNull();
+  await act(async () =>
+    avatar.querySelector<HTMLButtonElement>('[aria-label="pblV3.send"]')!.click(),
+  );
+  expect(commands[1]).toMatchObject({ type: 'chat', text: 'Can we use another example?' });
+  expect(commands[1]).not.toHaveProperty('expectedTurn');
+});
+
+it('continues the stopped learner question without retrying an earlier repair', async () => {
+  mocks.renderCompanion = true;
+  const turn = { sessionId: 'coder', inputSeq: 31 };
+  const view = fourStageStudy(2, {
+    actions: ['chat', 'evaluate'],
+    repairAction: { type: 'retry', evaluationId: 'earlier-test' },
+    roleRun: {
+      status: 'cancelled',
+      failure: null,
+      canRetry: true,
+      pausedByLearner: true,
+      pausedTurn: turn,
+    },
+    explainBoard: { whiteboard: null, lastSeq: null },
+  });
+  await mount(view);
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-resume-reply]')!.click());
+  expect(commands).toMatchObject([{ type: 'retry', expectedTurn: turn }]);
+  expect(commands[0]).not.toHaveProperty('evaluationId');
+  const repair = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-companion-recovery"]',
+  )!;
+  expect(repair.textContent).toBe('pblV3.testResult.retryRepair');
+  await act(async () => repair.click());
+  expect(commands[1]).toMatchObject({ type: 'retry', evaluationId: 'earlier-test' });
+  expect(commands[1]).not.toHaveProperty('expectedTurn');
+});
+
 it('reveals the shared question field on pointer rest while leaving a crossed stage action in place', async () => {
   mocks.renderCompanion = true;
   await mount(
@@ -710,29 +1128,27 @@ it('reveals the shared question field on pointer rest while leaving a crossed st
     }),
   );
   const field = container.querySelector<HTMLElement>('[data-testid="pbl-avatar-composer"]')!;
+  const ask = field.querySelector('textarea')!;
   const next = container.querySelector<HTMLElement>('[data-testid="pbl-companion-continue"]')!;
   const point = (kind: string, target: HTMLElement, related?: HTMLElement) =>
     target.dispatchEvent(new MouseEvent(kind, { bubbles: true, relatedTarget: related }));
   vi.useFakeTimers();
   try {
     await act(async () => {
-      point('pointerover', field);
-      for (let move = 0; move < 8; move++) {
-        vi.advanceTimersByTime(55);
-        point('pointermove', field);
-      }
-      point('pointerout', field, next);
+      point('pointerover', ask);
+      vi.advanceTimersByTime(60);
+      point('pointerout', ask, next);
       vi.advanceTimersByTime(240);
     });
     expect(field.dataset.expanded).toBe('false');
     await act(async () => {
-      point('pointerover', field);
+      point('pointerover', ask);
       vi.advanceTimersByTime(220);
     });
     expect(field.dataset.expanded).toBe('true');
     expect(next.isConnected).toBe(true);
     await act(async () => {
-      point('pointerout', field, next);
+      point('pointerout', ask, next);
     });
     expect(field.dataset.expanded).toBe('false');
   } finally {
@@ -753,6 +1169,15 @@ it('keeps the plan exit visible while a question is being answered, then accepts
     },
     role: 'planner',
     planApprovalHash: hash,
+    conversation: [
+      {
+        id: 'follow-up',
+        speaker: 'planner',
+        currentStage: true,
+        status: 'succeeded',
+        parts: [{ kind: 'text', id: 'answer', text: 'Both designs use a list.' }],
+      },
+    ],
     explainBoard: { whiteboard: null, lastSeq: null },
   });
   let acknowledgeChat = () => {};
@@ -764,7 +1189,7 @@ it('keeps the plan exit visible while a question is being answered, then accepts
     }),
     'chat',
   );
-  await act(async () => mocks.told({ id: 'opening', part: 0, said: 0.1 }));
+  await act(async () => mocks.told({ id: 'follow-up', part: 0, said: 0.1 }));
   expect(exit()?.disabled).toBe(false);
   const input = container.querySelector('textarea')!;
   await act(async () => {
@@ -1442,23 +1867,6 @@ it.each(['opening', 'repair', 'environment', 'reconnecting', 'dirty'] as const)(
   },
 );
 
-it('lets the learner stop an opening without first needing an available chat action', async () => {
-  await mount(
-    fourStageStudy(1, {
-      busy: true,
-      roleRun: { status: 'running', failure: null, canRetry: false },
-      activeTeachingTurn: { sessionId: 'planner-session', inputSeq: 7 },
-      actions: [],
-    }),
-  );
-  const stop = container.querySelector<HTMLButtonElement>('[data-stop]')!;
-  expect(stop?.disabled).toBe(false);
-  await act(async () => stop.click());
-  expect(commands).toMatchObject([
-    { type: 'cancel', expectedTurn: { sessionId: 'planner-session', inputSeq: 7 } },
-  ]);
-});
-
 it('offers both a question and an explicit continuation of the interrupted opening', async () => {
   const view = fourStageStudy(1, {
     actions: ['chat'],
@@ -1530,8 +1938,317 @@ it.each([
   },
 );
 
-it('runs the available formal test from the avatar, and switches to the recap action after the recorded pass', async () => {
+// Hold the HTTP receipt while the workspace receives independent stream snapshots.
+async function requestTeachingRetry(
+  firstResponse: 'received' | 'lost' | 'refused' | 'already started',
+  entry: 'retry' | 'resume opening' = 'retry',
+) {
   mocks.renderCompanion = true;
+  mocks.useRealNarration = true;
+  const view = fourStageStudy(1, {
+    role: 'planner',
+    explainBoard: { whiteboard: null, lastSeq: null },
+    roleRun: { status: entry === 'retry' ? 'failed' : 'cancelled', failure: null, canRetry: true },
+    canResumeOpening: entry === 'resume opening',
+    conversation: [
+      {
+        id: 'original',
+        inputId: 7,
+        currentStage: true,
+        speaker: 'planner',
+        status: entry === 'retry' ? 'failed' : 'cancelled',
+        parts: [],
+      },
+    ],
+  });
+  await mount(view);
+  let snapshot = view;
+  const first = Promise.withResolvers<void>();
+  const repeated = Promise.withResolvers<void>();
+  vi.mocked(fetch).mockImplementation(async (_url, init) => {
+    if (!init?.body) return Response.json(snapshot);
+    const body = JSON.parse(String(init.body));
+    if (body.action === 'open') return Response.json(snapshot);
+    commands.push(body.command);
+    if (commands.length === 1) {
+      await first.promise;
+      if (firstResponse === 'lost') throw new TypeError('Connection lost after commit');
+      if (firstResponse === 'refused')
+        return Response.json(
+          { error: { code: 'SANDBOX_CONFLICT', reason: 'PROGRESS_CHANGED' } },
+          { status: 409 },
+        );
+    } else if (body.command.id === commands[0].id) {
+      await repeated.promise;
+    }
+    return Response.json({
+      view: snapshot,
+      result: firstResponse === 'already started' ? { alreadyStarted: true } : undefined,
+    });
+  });
+  const commandButton = () =>
+    container.querySelector<HTMLButtonElement>('[data-status-action="command"]');
+  await clickPlayback('[data-testid="pbl-companion-recovery"]');
+  expect(commands).toMatchObject([
+    entry === 'retry' ? { type: 'retry' } : { type: 'begin', resumeOpening: true },
+  ]);
+  const reply = {
+    id: 'pbl-role-planning:turn-25',
+    speaker: 'planner' as const,
+    inputId: 7,
+    currentStage: true as const,
+    status: 'succeeded' as const,
+    retryCommandId: commands[0].id,
+    parts: [{ kind: 'text' as const, id: 'outline', text: 'Review the outline.' }],
+  };
+  const completed: LearningView = {
+    ...view,
+    revision: 2,
+    roleRun: { status: 'succeeded', failure: null, canRetry: false },
+    conversation: [reply],
+  };
+  const running: LearningView = {
+    ...completed,
+    busy: true,
+    roleRun: { status: 'running', failure: null, canRetry: false },
+    activeTeachingTurn: { sessionId: 'pbl-role-planning', inputSeq: 24 },
+    conversation: [{ ...reply, status: 'running' }],
+  };
+  const show = (next: LearningView) => {
+    snapshot = next;
+    return publish(next);
+  };
+  return {
+    completed,
+    running,
+    show,
+    commandButton,
+    release: () => act(async () => first.resolve()),
+    recoverReceipt: () => act(async () => repeated.resolve()),
+  };
+}
+
+it.each([
+  'confirmed before completion',
+  'confirmed after completion',
+  'lost after live speech',
+  'lost after completion',
+] as const)(
+  'voices the retried reply exactly once through the workspace command receipt (%s)',
+  async (order) => {
+    const lost = order.startsWith('lost');
+    const trial = await requestTeachingRetry(lost ? 'lost' : 'received');
+    vi.useFakeTimers();
+    const advance = () => act(async () => vi.advanceTimersByTime(350));
+    try {
+      const heardLive = order === 'lost after live speech';
+      if (heardLive) {
+        await trial.show(trial.running);
+        await advance();
+        expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
+      }
+      if (order === 'confirmed before completion') await trial.release();
+      await trial.show(trial.completed);
+      await advance();
+      if (order !== 'confirmed before completion') {
+        expect(mocks.speak).toHaveBeenCalledTimes(heardLive ? 1 : 0);
+        await trial.release();
+        await advance();
+      }
+      if (lost) {
+        expect(mocks.speak).toHaveBeenCalledTimes(heardLive ? 1 : 0);
+        expect(trial.commandButton()?.disabled).toBe(false);
+        await act(async () => trial.commandButton()!.click());
+        expect(commands).toEqual([commands[0], commands[0]]);
+        await advance();
+        expect(mocks.speak).toHaveBeenCalledTimes(heardLive ? 1 : 0);
+        await trial.recoverReceipt();
+        await advance();
+      }
+      expect(trial.commandButton()).toBeNull();
+      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
+      await trial.show({ ...trial.completed, revision: 3 });
+      await advance();
+      expect(mocks.speak).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(['another input', 'next stage', 'reload'] as const)(
+  'keeps an unheard reply at rest after a lost receipt and %s',
+  async (change) => {
+    const trial = await requestTeachingRetry('lost');
+    vi.useFakeTimers();
+    try {
+      await trial.show(trial.completed);
+      await trial.release();
+      expect(trial.commandButton()?.disabled).toBe(false);
+      if (change === 'reload') {
+        await act(async () => root!.render(null));
+        await act(async () => root!.render(createElement(PBLV3Workspace, { sceneId: 'scene' })));
+        expect(trial.commandButton()).toBeNull();
+        expect(commands).toHaveLength(1);
+      } else {
+        const next: LearningView =
+          change === 'another input'
+            ? {
+                ...trial.completed,
+                revision: 3,
+                conversation: [
+                  ...trial.completed.conversation!,
+                  {
+                    id: 'pbl-role-planning:user-32',
+                    inputId: 32,
+                    speaker: 'user',
+                    currentStage: true,
+                    parts: [{ kind: 'text', id: 'question', text: 'What comes next?' }],
+                  },
+                ],
+              }
+            : fourStageStudy(2, {
+                id: trial.completed.id,
+                revision: 3,
+                role: 'coder',
+                explainBoard: trial.completed.explainBoard,
+                conversation: [],
+              });
+        await trial.show(next);
+        const retained = trial.commandButton();
+        if (retained && !retained.disabled) {
+          await act(async () => retained.click());
+          expect(commands).toEqual([commands[0], commands[0]]);
+          await trial.recoverReceipt();
+        }
+        // Even if the old transcript becomes current again, its recovered receipt has expired.
+        await trial.show({ ...trial.completed, revision: 4 });
+      }
+      await act(async () => vi.advanceTimersByTime(750));
+      expect(mocks.speak).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('pauses an already speaking retry locally even when its acknowledgement was lost', async () => {
+  const trial = await requestTeachingRetry('lost');
+  vi.useFakeTimers();
+  try {
+    await trial.show(trial.running);
+    await act(async () => vi.advanceTimersByTime(350));
+    await trial.release();
+    expect(mocks.speak).toHaveBeenCalledOnce();
+    const stop = container.querySelector<HTMLButtonElement>('[data-stop]')!;
+    expect(stop.disabled).toBe(false);
+    await act(async () => stop.click());
+    expect(commands.map(({ type }) => type)).toEqual(['retry']);
+    await trial.show({ ...trial.completed, revision: 3 });
+    await act(async () => vi.advanceTimersByTime(750));
+    expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('discards the refused command at a progress conflict and offers a fresh teaching retry', async () => {
+  const trial = await requestTeachingRetry('refused');
+  await trial.release();
+  expect(trial.commandButton()).toBeNull();
+  const fresh = container.querySelector<HTMLButtonElement>(
+    '[data-testid="pbl-companion-recovery"]',
+  )!;
+  expect(fresh.disabled).toBe(false);
+  await act(async () => fresh.click());
+  expect(commands.map(({ type }) => type)).toEqual(['retry', 'retry']);
+  expect(commands[1].id).not.toBe(commands[0].id);
+  vi.useFakeTimers();
+  try {
+    // The new request must not authorize a snapshot tagged with the refused request.
+    await trial.show(trial.completed);
+    await act(async () => vi.advanceTimersByTime(750));
+    expect(mocks.speak).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(['next input', 'next stage'] as const)(
+  'keeps narrating the %s when an earlier retry acknowledgement arrives after the stream',
+  async (scope) => {
+    const trial = await requestTeachingRetry('received');
+    const next =
+      scope === 'next stage'
+        ? fourStageStudy(2, {
+            id: trial.running.id,
+            role: 'coder',
+            explainBoard: trial.running.explainBoard,
+          })
+        : trial.running;
+    vi.useFakeTimers();
+    try {
+      await trial.show({
+        ...next,
+        busy: true,
+        roleRun: trial.running.roleRun,
+        conversation: [
+          {
+            ...trial.running.conversation![0],
+            id: 'next-attempt',
+            inputId: scope === 'next input' ? 8 : 7,
+            speaker: scope === 'next stage' ? 'coder' : 'planner',
+            retryCommandId: undefined,
+          },
+        ],
+      });
+      await readFor(350);
+      expect(mocks.speak).toHaveBeenCalledOnce();
+      await trial.release();
+      await readFor(350);
+      expect(mocks.speak).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(['received', 'already started'] as const)(
+  'voices a completed opening only when the resume command produced it (%s)',
+  async (receipt) => {
+    const trial = await requestTeachingRetry(receipt, 'resume opening');
+    const reply = trial.completed.conversation![0];
+    vi.useFakeTimers();
+    try {
+      await trial.show({
+        ...trial.completed,
+        conversation: [
+          { ...reply, retryCommandId: receipt === 'received' ? reply.retryCommandId : undefined },
+        ],
+      });
+      await readFor(350);
+      expect(mocks.speak).not.toHaveBeenCalled();
+      await trial.release();
+      await readFor(350);
+      if (receipt === 'already started') {
+        expect(mocks.speak).not.toHaveBeenCalled();
+        return;
+      }
+      expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(['Review the outline.']);
+      expect(container.querySelector('[data-stop]')).not.toBeNull();
+      mocks.voiceEnded = true;
+      await readFor(4000);
+      expect(container.querySelector('[data-stop]')).toBeNull();
+      expect(mocks.speak).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('runs and retests from the avatar during narration, and offers recap after the recorded pass', async () => {
+  mocks.renderCompanion = true;
+  mocks.narrationPlaying = true;
   const view = fourStageStudy(2, {
     explainBoard: { whiteboard: null, lastSeq: null },
     busy: true,
@@ -1732,9 +2449,11 @@ it('recovers the existing test result from the compact avatar without starting a
   const view = fourStageStudy(2, {
     explainBoard: { whiteboard: null, lastSeq: null },
     actions: ['edit', 'chat'],
+    application: { title: 'Project preview', description: 'Current work' },
     evaluation: { id: 'formal-1', state: 'running', stdout: '', stderr: '' },
   });
   await mount(view);
+  expect(container.querySelector('[data-testid="pbl-application-launching"]')).toBeNull();
   const run = () =>
     container.querySelector<HTMLButtonElement>(
       '[data-testid="pbl-companion"] [data-testid="pbl-run-tests"]',
@@ -1783,3 +2502,780 @@ it('retries a failed collection only once per click and still collects the next 
     ['collect', 'formal-2'],
   ]);
 });
+
+function stoppedReplyView(text: string) {
+  const turn = { sessionId: 'pbl-role-mentor', inputSeq: 2 };
+  const id = turn.sessionId + ':turn-3';
+  const part = { kind: 'text' as const, id: 'body', text };
+  const entry = {
+    id,
+    inputId: turn.inputSeq,
+    speaker: 'mentor' as const,
+    currentStage: true as const,
+    parts: [part],
+  };
+  const view = fourStageStudy(3, {
+    role: entry.speaker,
+    actions: ['chat'],
+    roleRun: {
+      status: 'cancelled',
+      canRetry: true,
+      failure: null,
+      pausedByLearner: true,
+      pausedTurn: turn,
+    },
+    explainBoard: { whiteboard: null, lastSeq: null },
+    conversation: [{ ...entry, status: 'cancelled', pausedByLearner: true }],
+  });
+  return { entry, part, view };
+}
+
+it.each([true, false])(
+  'reserves the existing failed bubble only with a recoverable answer=%s',
+  async (recoverable) => {
+    mocks.renderCompanion = true;
+    mocks.renderTranscript = true;
+    const entry = {
+      id: 'pbl-role-planner:turn-6',
+      inputId: 3,
+      currentStage: true as const,
+      speaker: 'planner' as const,
+      status: 'failed' as const,
+      parts: recoverable ? [{ kind: 'text' as const, id: 'partial', text: 'First compare.' }] : [],
+    };
+    const view = fourStageStudy(1, {
+      role: 'planner',
+      roleRun: { status: 'failed', failure: 'timeout', canRetry: true },
+      explainBoard: { whiteboard: null, lastSeq: null },
+      conversation: [entry],
+    });
+    const held = Promise.withResolvers<void>();
+    await mount(view, undefined, held.promise, 'retry');
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pbl-companion-avatar"]')!.click(),
+    );
+    const row = container.querySelector(`[data-turn-id="${entry.id}"]`)!;
+    expect(row.textContent).toContain('pblV3.run.unavailable');
+    const action = container.querySelector<HTMLButtonElement>('.pbl-recovery-notice button')!;
+    await act(async () => action.click());
+    expect(commands[0]?.type).toBe('retry');
+    expect(container.querySelector('[data-turn-id="queued"]') !== null).toBe(!recoverable);
+    expect(container.querySelector(`[data-turn-id="${entry.id}"]`)).toBe(row);
+    await act(async () => held.resolve());
+  },
+);
+
+it.each(['muted text', 'thinking only'])(
+  'releases a completed continuation without audio (%s)',
+  async (kind) => {
+    mocks.renderCompanion = true;
+    mocks.renderTranscript = true;
+    mocks.useRealNarration = true;
+    mocks.voiceEnded = true;
+    const { view: paused, entry: reply, part: first } = stoppedReplyView('Consider this.');
+    await mount(paused);
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    vi.useFakeTimers();
+    try {
+      await clickPlayback('[data-resume-reply]');
+      const part =
+        kind === 'muted text'
+          ? { kind: 'text' as const, id: 'ending', text: 'The next step.' }
+          : { kind: 'thinking' as const, id: 'thinking', text: 'Check a possibility.' };
+      await publish({
+        ...paused,
+        revision: 2,
+        roleRun: null,
+        conversation: [
+          {
+            ...reply,
+            parts: [first, part],
+            status: 'succeeded',
+            retryCommandId: commands[0].id,
+            continuationStart: 1,
+          },
+        ],
+      });
+      await readFor(4000);
+      const row = container.querySelector(`[data-turn-id="${reply.id}"]`)!;
+      expect(row.textContent).toContain(first.text);
+      expect(row.textContent).toContain(part.text);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('discards a pending continuation when the stage changes even if the mentor stays the same', async () => {
+  mocks.renderCompanion = true;
+  mocks.renderTranscript = true;
+  const { view, entry: reply, part } = stoppedReplyView('Start. Still buffered.');
+  const cursor = { replyId: reply.id, partId: part.id, offset: 'Start.'.length };
+  await mount(view);
+  await clickPlayback('[data-testid="pbl-companion-avatar"]');
+  await clickPlayback('[data-resume-reply]');
+  const retryCommandId = commands[0].id;
+  const lateProgress = mocks.told;
+  const next = fourStageStudy(0, {
+    id: view.id,
+    revision: 2,
+    role: 'mentor',
+    explainBoard: view.explainBoard,
+    conversation: [],
+    actions: ['chat'],
+  });
+  await publish(next);
+  await act(async () => lateProgress({ id: reply.id, retryCommandId, part: 0, said: 0, cursor }));
+  await publish({
+    ...view,
+    revision: 3,
+    roleRun: null,
+    conversation: [
+      {
+        ...reply,
+        status: 'succeeded',
+        continuationStart: 1,
+        retryCommandId,
+      },
+    ],
+  });
+  expect(container.querySelector('.pbl-teaching-prose')?.textContent).toBe(part.text);
+});
+
+const playbackButton = (selector: string) => container.querySelector<HTMLButtonElement>(selector);
+async function clickPlayback(selector: string) {
+  const button = playbackButton(selector);
+  expect(button?.disabled, selector).toBe(false);
+  await act(async () => button!.click());
+}
+const readFor = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+async function typeQuestion(value: string) {
+  const field = container.querySelector<HTMLTextAreaElement>(
+    '[data-testid="pbl-learner-composer"] textarea',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+      field,
+      value,
+    );
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return field;
+}
+
+function liveReadingView(board = true) {
+  mocks.renderCompanion = board;
+  mocks.renderTranscript = true;
+  mocks.useRealNarration = true;
+  const turn = { sessionId: 'planner', inputSeq: 7 };
+  const entry = {
+    id: 'planner:turn-8',
+    inputId: 7,
+    speaker: 'planner' as const,
+    currentStage: true as const,
+    status: 'running' as const,
+    parts: [
+      { kind: 'text' as const, id: 'sentence', text: 'Compare both designs before choosing.' },
+    ],
+  };
+  const view = fourStageStudy(1, {
+    role: 'planner',
+    busy: true,
+    activeTeachingTurn: turn,
+    roleRun: { status: 'running', canRetry: false, failure: null, turn },
+    actions: ['chat'],
+    conversation: [entry],
+    explainBoard: board ? { whiteboard: null, lastSeq: null } : undefined,
+  });
+  return { turn, entry, view };
+}
+
+it('waits for the current code line after a late file listing and a reading pause', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry } = liveReadingView();
+    const target = { path: 'example.ts', line: 2, pointer: 'spotlight' } as const;
+    view.files = ['PLAN.md'];
+    view.conversation = [
+      {
+        ...entry,
+        parts: [
+          {
+            kind: 'tool',
+            id: 'open',
+            name: 'wb_open',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'open' },
+          },
+          {
+            kind: 'tool',
+            id: 'point',
+            name: 'point_at_code',
+            action: 'board',
+            status: 'succeeded',
+            display: { op: 'point', target },
+          },
+          { kind: 'text', id: 'explain', text: 'Follow the next line. '.repeat(10) },
+        ],
+      },
+    ];
+    await mount(view);
+    const board = () => container.querySelector('[data-testid="pbl-explain-board"]');
+    await readFor(1700);
+    expect(board()).not.toBeNull();
+    await publish({ ...view, revision: 2, files: [...view.files, target.path] });
+    expect(board()).not.toBeNull();
+    await clickPlayback('[data-stop]');
+    await act(async () => mocks.showCodeLine(true));
+    expect(board()).not.toBeNull();
+    // The learner scrolls back to the preview while reading is paused.
+    await act(async () => mocks.showCodeLine(false));
+    await clickPlayback('[data-resume-reply]');
+    expect(board()).not.toBeNull();
+    await act(async () => mocks.showCodeLine(true));
+    expect(board()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])(
+  'hands off to the measured preview at the reading position (pause: %s)',
+  async (pause) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry } = liveReadingView();
+      view.environmentId = 'environment';
+      view.application = { title: 'Preview', description: 'Running application' };
+      const idle = {
+        ...view,
+        busy: false,
+        roleRun: null,
+        activeTeachingTurn: undefined,
+        conversation: [],
+      };
+      await mount(idle);
+      const frame = await showRunningPreview(idle);
+      const posts = vi.spyOn(frame.contentWindow!, 'postMessage');
+      view.conversation = [
+        {
+          ...entry,
+          parts: [
+            {
+              kind: 'tool',
+              id: 'open',
+              name: 'wb_open',
+              action: 'board',
+              status: 'succeeded',
+              display: { op: 'open' },
+            },
+            {
+              kind: 'tool',
+              id: 'point',
+              name: 'point_at_preview',
+              action: 'board',
+              status: 'succeeded',
+              display: { op: 'point', target: { selector: '#start', pointer: 'spotlight' } },
+            },
+            { kind: 'text', id: 'explain', text: 'Look at the details. '.repeat(30) },
+          ],
+        },
+      ];
+      await showRunningPreview({ ...view, revision: 2 });
+      const board = () => container.querySelector('[data-testid="pbl-explain-board"]');
+      await readFor(1700);
+      expect(board()).not.toBeNull();
+      if (pause) await clickPlayback('[data-stop]');
+      const request = posts.mock.calls
+        .map(([data]) => data)
+        .findLast((data) => data.type === 'openmaic-preview-measure');
+      expect(request).toBeTruthy();
+      await sendPreviewRect(frame, request.requestId, { x: 20, y: 20, width: 80, height: 30 });
+      if (pause) {
+        expect(board()).not.toBeNull();
+        await clickPlayback('[data-resume-reply]');
+      }
+      expect(board()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('offers a reading pause only after a queued reply has an owner', async () => {
+  const { view, turn } = liveReadingView();
+  view.conversation = [];
+  view.activeTeachingTurn = undefined;
+  view.roleRun = { status: 'queued', canRetry: false, failure: null };
+  await mount(view);
+  expect(playbackButton('[data-stop]')).toBeNull();
+  await publish({
+    ...view,
+    revision: 2,
+    activeTeachingTurn: turn,
+    roleRun: { ...view.roleRun, turn },
+  });
+  await clickPlayback('[data-stop]');
+  await clickPlayback('[data-resume-reply]');
+  expect(commands).toEqual([]);
+});
+
+it.each(['avatar', 'window', 'docked', 'without board'])(
+  'holds only stage advance until the paused opening is displayed after host completion (%s)',
+  async (mode) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry, turn } = liveReadingView(mode !== 'without board');
+      view.conversation = [{ ...entry, stageOpening: true }];
+      await mount(view);
+      if (mode === 'window' || mode === 'docked')
+        await clickPlayback('[data-testid="pbl-companion-avatar"]');
+      if (mode === 'docked') await clickPlayback('[data-testid="pbl-assistant-dock"]');
+      await readFor(240);
+      const stop = playbackButton('[data-stop]')!;
+      if (mode === 'avatar') expect(stop.closest('[inert]')).toBeNull();
+      await clickPlayback('[data-stop]');
+      const final = entry.parts[0].text + ' Then explain your choice.';
+      await publish({
+        ...view,
+        revision: 2,
+        busy: false,
+        actions: ['chat', 'next'],
+        activeTeachingTurn: undefined,
+        roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
+        conversation: [
+          {
+            ...entry,
+            stageOpening: true,
+            status: 'succeeded',
+            parts: [{ ...entry.parts[0], text: final }],
+          },
+        ],
+      });
+      if (mode === 'avatar') {
+        expect(playbackButton('[data-testid="pbl-companion-continue"]')).toBeNull();
+        await clickPlayback('[data-testid="pbl-companion-avatar"]');
+      }
+      const row = container.querySelector('[data-turn-id="planner:turn-8"]')!;
+      const prose = () => row.querySelector('.pbl-teaching-prose')?.textContent;
+      const prefix = prose();
+      expect(prefix?.length).toBeGreaterThan(0);
+      expect(prefix!.length).toBeLessThan(entry.parts[0].text.length);
+      await readFor(6000);
+      expect(prose()).toBe(prefix);
+      expect(exit()).toBeNull();
+      expect(container.querySelector('.pbl-recovery-notice')).toBeNull();
+      await clickPlayback('[data-resume-reply]');
+      await readFor(8000);
+      expect(prose()).toBe(final);
+      expect(exit()?.disabled).toBe(false);
+      expect(container.querySelector('[data-turn-id="planner:turn-8"]')).toBe(row);
+      expect(container.querySelector('[data-stop], [data-resume-reply]')).toBeNull();
+      if (mode === 'avatar') {
+        await clickPlayback('[data-testid="pbl-assistant-close"]');
+        expect(playbackButton('[data-testid="pbl-companion-continue"]')?.disabled).toBe(false);
+      }
+      expect(commands).toEqual([]);
+      if (mode === 'without board') expect(mocks.speak).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('offers stage advance once the opening text is visible even with a trailing tool and a failed voice', async () => {
+  mocks.renderCompanion = true;
+  mocks.narrationFailed = true;
+  const text = 'Both designs use a list.';
+  const view = fourStageStudy(1, {
+    role: 'planner',
+    explainBoard: { whiteboard: null, lastSeq: null },
+    conversation: [
+      {
+        id: 'opening',
+        speaker: 'planner',
+        stageOpening: true,
+        currentStage: true,
+        status: 'succeeded',
+        parts: [
+          { kind: 'text', id: 'explain', text },
+          { kind: 'tool', id: 'read', action: 'read', name: 'read_file', status: 'succeeded' },
+        ],
+      },
+    ],
+  });
+  await mount(view);
+  const advance = () => playbackButton('[data-testid="pbl-companion-continue"]');
+  expect(advance()?.disabled).toBe(false); // Restored history is fully displayed.
+  await act(async () => mocks.told({ id: 'opening', part: 0, said: 0.2 }));
+  expect(advance()).toBeNull();
+  await act(async () => mocks.told({ id: 'opening', part: 0, said: 1 }));
+  expect(playbackButton('[data-testid="pbl-narration-retry"]')).not.toBeNull();
+  expect(advance()?.disabled).toBe(false);
+});
+
+it('offers the final question choices only after the learner resumes and reaches the question', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry, turn } = liveReadingView();
+    const held = Promise.withResolvers<void>();
+    await mount(view, undefined, held.promise, 'chat');
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await readFor(240);
+    await clickPlayback('[data-stop]');
+    const visible = () =>
+      container.querySelector('[data-turn-id="planner:turn-8"] .pbl-teaching-prose')?.textContent;
+    const suggestion = () => playbackButton('[data-testid="pbl-reply-suggestions"] button');
+    const prefix = visible();
+    const question = 'Which example would you like to discuss?';
+    const final = entry.parts[0].text + ' ' + question;
+    await publish({
+      ...view,
+      revision: 2,
+      busy: false,
+      activeTeachingTurn: undefined,
+      roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
+      suggestionTurn: { kind: 'follow-up', inputId: entry.inputId },
+      conversation: [
+        {
+          ...entry,
+          status: 'succeeded',
+          parts: [
+            { ...entry.parts[0], text: final },
+            {
+              kind: 'tool',
+              id: 'cue',
+              name: 'cue_user',
+              action: 'tool',
+              status: 'succeeded',
+              args: { options: ['Trace an example', 'Compare both designs'] },
+            },
+          ],
+        },
+      ],
+    });
+    await readFor(6000);
+    expect(visible()).toBe(prefix);
+    expect(suggestion()).toBeNull();
+    await clickPlayback('[data-resume-reply]');
+    await readFor(120);
+    expect(visible()).not.toContain(question);
+    expect(suggestion()).toBeNull();
+    await readFor(12000);
+    expect(visible()).toContain(question);
+    const draft = 'I also have my own question.';
+    const field = await typeQuestion(draft);
+    expect(suggestion()?.textContent).toBe('Trace an example');
+    await clickPlayback('[data-testid="pbl-reply-suggestions"] button');
+    await act(async () => held.resolve());
+    expect(commands).toMatchObject([{ type: 'chat', text: 'Trace an example' }]);
+    expect(field.value).toBe(draft);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(['resume', 'retry', 'retry while reading', 'ask', 'recover the required opening'] as const)(
+  'keeps a paused partial answer when the host fails, then lets the learner %s',
+  async (choice) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry, turn } = liveReadingView();
+      if (choice === 'recover the required opening') {
+        view.state.collected.first.openedStages = [];
+        view.actions = [];
+      }
+      const held = Promise.withResolvers<void>();
+      await mount(view, undefined, held.promise, choice === 'ask' ? 'chat' : 'retry');
+      await clickPlayback('[data-testid="pbl-companion-avatar"]');
+      await readFor(240);
+      await clickPlayback('[data-stop]');
+      const row = container.querySelector('[data-turn-id="planner:turn-8"]')!;
+      const visible = () =>
+        Array.from(row.querySelectorAll('.pbl-teaching-prose'), (p) => p.textContent).join(' ');
+      const prefix = visible();
+      expect(prefix.length).toBeGreaterThan(0);
+      expect(prefix.length).toBeLessThan(entry.parts[0].text.length);
+      const final = 'The unfinished drawing is still saved.';
+      const partial = {
+        ...entry,
+        status: 'failed' as const,
+        parts: [...entry.parts, { kind: 'text' as const, id: 'saved', text: final }],
+      };
+      const failed = {
+        ...view,
+        revision: 2,
+        busy: false,
+        activeTeachingTurn: undefined,
+        roleRun: { status: 'failed' as const, failure: 'timeout' as const, canRetry: true, turn },
+        conversation: [partial],
+      };
+      await publish(failed);
+      await readFor(6500);
+      expect(visible()).toBe(prefix);
+      expect(container.querySelector('.pbl-recovery-notice button')).not.toBeNull();
+      expect(commands).toEqual([]);
+      if (choice === 'recover the required opening') {
+        await typeQuestion('Can I skip ahead?');
+        expect(playbackButton('[aria-label="pblV3.send"]')?.disabled).toBe(true);
+        expect(commands).toEqual([]);
+      } else if (choice === 'resume') {
+        await clickPlayback('[data-resume-reply]');
+        await readFor(7500);
+        expect(visible()).toContain(final);
+        expect(container.querySelector('.pbl-recovery-notice button')).not.toBeNull();
+        expect(commands).toEqual([]);
+      } else if (choice === 'ask') {
+        await typeQuestion('How do I change the drawing?');
+        await clickPlayback('[aria-label="pblV3.send"]');
+        expect(commands).toMatchObject([
+          {
+            type: 'chat',
+            expectedTurn: turn,
+            displayCursor: { replyId: entry.id, partId: 'sentence' },
+          },
+        ]);
+      } else {
+        if (choice === 'retry while reading') {
+          await clickPlayback('[data-resume-reply]');
+          await readFor(120);
+        }
+        await clickPlayback('.pbl-recovery-notice button');
+        await readFor(240);
+        const atReplacement = visible();
+        if (choice === 'retry while reading')
+          expect(atReplacement.length).toBeGreaterThan(prefix.length);
+        expect(commands).toMatchObject([{ type: 'retry' }]);
+        const retryCommandId = commands[0].id;
+        const extra = { kind: 'text' as const, id: 'more', text: 'Use the circle next.' };
+        const finished = {
+          ...failed,
+          revision: 3,
+          roleRun: {
+            status: 'succeeded' as const,
+            failure: null,
+            canRetry: false,
+            turn: { ...turn, inputSeq: 13 },
+          },
+          conversation: [
+            {
+              ...partial,
+              status: 'succeeded' as const,
+              continuationStart: partial.parts.length,
+              retryCommandId,
+              parts: [...partial.parts, extra],
+            },
+          ],
+        };
+        await publish(finished);
+        expect(visible()).toBe(atReplacement);
+        await act(async () => held.resolve());
+        await readFor(90);
+        expect(visible().length).toBeGreaterThan(atReplacement.length);
+        expect(visible().length).toBeLessThan(entry.parts[0].text.length);
+        await readFor(14000);
+        expect(visible()).toContain(extra.text);
+        expect(container.querySelector('[data-turn-id="planner:turn-8"]')).toBe(row);
+        expect(commands).toHaveLength(1);
+      }
+      await act(async () => held.resolve());
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(['running', 'finished', 'rejected'])(
+  'submits a new question at the paused cursor when the old request is %s',
+  async (outcome) => {
+    vi.useFakeTimers();
+    try {
+      const { view, entry, turn } = liveReadingView();
+      await mount(view, outcome === 'rejected' ? 'PROGRESS_CHANGED' : undefined, undefined, 'chat');
+      await clickPlayback('[data-testid="pbl-companion-avatar"]');
+      await readFor(240);
+      await clickPlayback('[data-stop]');
+      const prefix = container.querySelector(
+        '[data-turn-id="planner:turn-8"] .pbl-teaching-prose',
+      )!.textContent!;
+      if (outcome === 'finished')
+        await publish({
+          ...view,
+          revision: 2,
+          busy: false,
+          activeTeachingTurn: undefined,
+          roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
+          conversation: [{ ...entry, status: 'succeeded' }],
+        });
+      const field = await typeQuestion('Explain the second example.');
+      expect(commands).toEqual([]);
+      await clickPlayback('[aria-label="pblV3.send"]');
+      expect(commands).toMatchObject([
+        {
+          type: 'chat',
+          text: 'Explain the second example.',
+          expectedTurn: turn,
+          displayCursor: { replyId: entry.id, partId: 'sentence' },
+        },
+      ]);
+      const cutoff = commands[0].displayCursor!.offset!;
+      expect(entry.parts[0].text.slice(0, cutoff).trimEnd()).toBe(prefix);
+      expect(cutoff).toBeLessThan(entry.parts[0].text.length);
+      if (outcome === 'rejected') {
+        expect(field.value).toBe('Explain the second example.');
+        await typeQuestion('');
+        await clickPlayback('[data-resume-reply]');
+        await readFor(1200);
+        expect(container.querySelector('.pbl-teaching-prose')!.textContent!.length).toBeGreaterThan(
+          prefix.length,
+        );
+      } else {
+        const question = {
+          id: 'planner:user-12',
+          inputId: 12,
+          commandId: commands[0].id,
+          speaker: 'user' as const,
+          currentStage: true as const,
+          parts: [{ kind: 'text' as const, id: 'q', text: 'Explain the second example.' }],
+        };
+        await publish({
+          ...view,
+          revision: 3,
+          busy: false,
+          activeTeachingTurn: undefined,
+          roleRun: null,
+          conversation: [
+            {
+              ...entry,
+              status: 'interrupted',
+              pausedByLearner: true,
+              displayCursor: commands[0].displayCursor,
+            },
+            question,
+            {
+              ...entry,
+              id: 'planner:turn-13',
+              inputId: 12,
+              status: 'succeeded',
+              parts: [{ kind: 'text', id: 'answer', text: 'Take the second case.' }],
+            },
+          ],
+        });
+        await readFor(7000);
+        expect(
+          container.querySelector('[data-turn-id="planner:turn-8"] .pbl-teaching-prose')!
+            .textContent,
+        ).toBe(prefix);
+        expect(
+          container.querySelector('[data-turn-id="planner:turn-13"] .pbl-teaching-prose')!
+            .textContent,
+        ).toBe('Take the second case.');
+        expect(
+          mocks.speak.mock.calls.filter(([, , words]) => words === 'Take the second case.'),
+        ).toHaveLength(1);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('keeps a question drafted on an older busy host and sends ordinary chat once it finishes', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, entry } = liveReadingView();
+    view.roleRun = { status: 'running', canRetry: false, failure: null };
+    await mount(view);
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await readFor(240);
+    await clickPlayback('[data-stop]');
+    const field = await typeQuestion('Show me another example.');
+    const send = playbackButton('[aria-label="pblV3.send"]')!;
+    expect(send.disabled).toBe(true);
+    await act(async () => send.click());
+    expect(commands).toEqual([]);
+
+    await publish({
+      ...view,
+      revision: 2,
+      busy: false,
+      activeTeachingTurn: undefined,
+      roleRun: { status: 'succeeded', canRetry: false, failure: null },
+      conversation: [{ ...entry, status: 'succeeded' }],
+    });
+    expect(field.value).toBe('Show me another example.');
+    await clickPlayback('[aria-label="pblV3.send"]');
+    expect(commands).toMatchObject([{ type: 'chat', text: 'Show me another example.' }]);
+    expect(commands[0]).not.toHaveProperty('expectedTurn');
+    expect(commands[0]).not.toHaveProperty('displayCursor');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reuses the first question and its reading cutoff when the receipt is lost', async () => {
+  vi.useFakeTimers();
+  try {
+    const { view, turn, entry } = liveReadingView();
+    await mount(view);
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await readFor(240);
+    await clickPlayback('[data-stop]');
+    let observed = view;
+    vi.mocked(fetch).mockImplementation(async (_url, init) => {
+      if (!init?.body) return Response.json(observed);
+      const { command } = JSON.parse(String(init.body));
+      commands.push(command);
+      if (commands.length === 1) throw new TypeError('Connection lost');
+      return Response.json({ view: observed });
+    });
+    const field = await typeQuestion('A new example, please.');
+    await clickPlayback('[aria-label="pblV3.send"]');
+    expect(field.value).toBe('A new example, please.');
+    observed = {
+      ...view,
+      revision: 2,
+      busy: false,
+      activeTeachingTurn: undefined,
+      roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
+      conversation: [{ ...entry, status: 'succeeded' }],
+    };
+    await publish(observed);
+    await clickPlayback('[aria-label="pblV3.send"]');
+    expect(commands).toHaveLength(2);
+    expect(commands[1]).toEqual(commands[0]);
+    expect(commands[0].displayCursor?.offset).toBeGreaterThan(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])(
+  'takes a question at a pre-reply pause (finished meanwhile: %s)',
+  async (finished) => {
+    const { view, entry, turn } = liveReadingView();
+    view.state.collected.first.openedStages = [];
+    view.actions = [];
+    view.needsOpening = false;
+    view.conversation = [];
+    await mount(view);
+    await clickPlayback('[data-testid="pbl-companion-avatar"]');
+    await clickPlayback('[data-stop]');
+    if (finished)
+      await publish({
+        ...view,
+        revision: 2,
+        busy: false,
+        activeTeachingTurn: undefined,
+        roleRun: { status: 'succeeded', canRetry: false, failure: null, turn },
+        conversation: [{ ...entry, status: 'succeeded' }],
+      });
+    await typeQuestion('What are we building?');
+    await clickPlayback('[aria-label="pblV3.send"]');
+    expect(commands).toMatchObject([
+      { type: 'chat', expectedTurn: turn, displayCursor: null, text: 'What are we building?' },
+    ]);
+  },
+);

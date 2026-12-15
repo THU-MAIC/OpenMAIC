@@ -135,7 +135,8 @@ describe('render-service container contract', () => {
       'preview_per_user_limit',
       'capacity_busy',
       'reflects the render queue only',
-      'requires fully self-contained scenes',
+      'hosted-library references',
+      'return `422` instead of a misleading PNG',
     ]) {
       expect(readme).toContain(expected);
     }

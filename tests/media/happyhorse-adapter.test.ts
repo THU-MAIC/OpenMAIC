@@ -90,6 +90,93 @@ describe('HappyHorse video adapter', () => {
     });
   });
 
+  function submitted() {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ output: { task_status: 'PENDING', task_id: 'task-123' } }),
+    });
+  }
+
+  function sentParameters(): Record<string, unknown> {
+    return JSON.parse(fetchMock.mock.calls[0][1].body).parameters;
+  }
+
+  test.each([
+    ['480p', '480P'],
+    ['720p', '720P'],
+    ['1080p', '1080P'],
+  ] as const)('sends resolution %s as %s', async (resolution, sent) => {
+    submitted();
+    await submitHappyHorseTask(config, { prompt: 'p', resolution, aspectRatio: '9:21' });
+    expect(sentParameters()).toMatchObject({ resolution: sent, ratio: '9:21' });
+  });
+
+  test('leaves an unset resolution to HappyHorse', async () => {
+    submitted();
+    await submitHappyHorseTask(config, { prompt: 'p' });
+    expect(sentParameters()).toEqual({ ratio: '16:9', duration: 5, watermark: false });
+  });
+
+  test('refuses a resolution HappyHorse does not render before any request', async () => {
+    await expect(submitHappyHorseTask(config, { prompt: 'p', resolution: '4k' })).rejects.toThrow(
+      'HappyHorse does not support resolution 4k',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  function succeeds(usage?: Record<string, unknown>) {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        output: {
+          task_id: 'task-123',
+          task_status: 'SUCCEEDED',
+          video_url: 'https://example.com/video.mp4',
+        },
+        ...(usage ? { usage } : {}),
+      }),
+    });
+  }
+
+  test('estimates a portrait size with the tier as the short side', async () => {
+    succeeds({ duration: 5, SR: 720, ratio: '9:16' });
+    await expect(pollHappyHorseTask(config, 'task-123')).resolves.toMatchObject({
+      width: 720,
+      height: 1280,
+    });
+  });
+
+  test("falls back to the request's values when the task reports none", async () => {
+    succeeds();
+    await expect(
+      pollHappyHorseTask(config, 'task-123', {
+        prompt: 'p',
+        resolution: '480p',
+        aspectRatio: '4:5',
+        duration: 12,
+      }),
+    ).resolves.toEqual({
+      url: 'https://example.com/video.mp4',
+      duration: 12,
+      width: 480,
+      height: 600,
+    });
+  });
+
+  test('estimates with the default tier when the stored resolution cannot be read', async () => {
+    succeeds();
+    await expect(
+      pollHappyHorseTask(config, 'task-123', { prompt: 'p', resolution: '4k' }),
+    ).resolves.toEqual({
+      url: 'https://example.com/video.mp4',
+      duration: 5,
+      // The default tier, 720P: what earlier versions submitted for a value
+      // other than 1080p.
+      width: 1280,
+      height: 720,
+    });
+  });
+
   test('throws provider error details when polling fails', async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,

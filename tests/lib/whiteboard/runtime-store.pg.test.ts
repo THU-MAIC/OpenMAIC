@@ -135,8 +135,18 @@ async function runDestructiveScenario(store: RuntimeStore) {
       }),
     }),
   );
+  states.push(
+    await runtime.append({
+      stageId: 'stage-1',
+      expectedLastSeq: 3,
+      payload: operationPayload('next:code', {
+        kind: 'page_started',
+        element: { ...codeElement(), id: 'new-page-code' },
+      }),
+    }),
+  );
   const clear = operationPayload('clear:all', { kind: 'elements_cleared' });
-  states.push(await runtime.append({ stageId: 'stage-1', expectedLastSeq: 3, payload: clear }));
+  states.push(await runtime.append({ stageId: 'stage-1', expectedLastSeq: 4, payload: clear }));
   const editReplay = await runtime.append({
     stageId: 'stage-1',
     expectedLastSeq: 0,
@@ -145,7 +155,7 @@ async function runDestructiveScenario(store: RuntimeStore) {
   const noChange = await runtime
     .append({
       stageId: 'stage-1',
-      expectedLastSeq: 4,
+      expectedLastSeq: 5,
       payload: operationPayload('clear:empty', { kind: 'elements_cleared' }),
     })
     .catch((error: unknown) => error);
@@ -178,7 +188,7 @@ async function rejectMalformedWhiteboardRecord(store: RuntimeStore) {
           operation: { kind: 'elements_cleared', stageId: 'model-owned-stage' },
         },
       },
-      { expectedLastSeq: 4 },
+      { expectedLastSeq: 5 },
     )
     .then(
       () => ({ accepted: true as const }),
@@ -190,8 +200,8 @@ async function rejectMalformedWhiteboardRecord(store: RuntimeStore) {
   expect(outcome.error).toBeInstanceOf(Error);
   const after = await store.listRecords(sessionId);
   expect(after).toEqual(before);
-  expect(after).toHaveLength(5);
-  expect(after.at(-1)?.seq).toBe(4);
+  expect(after).toHaveLength(6);
+  expect(after.at(-1)?.seq).toBe(5);
   return {
     name: (outcome.error as Error).name,
     message: (outcome.error as Error).message,
@@ -221,7 +231,7 @@ describe.skipIf(!contractUrl)('whiteboard app-domain contract with PostgreSQL 16
     vi.unstubAllGlobals();
   });
 
-  it('matches BrowserRuntimeStore for delete/edit/clear, replay, and zero-append no-op', async () => {
+  it('matches BrowserRuntimeStore for edit/delete, page turns, clear, replay, and zero-append no-op', async () => {
     const browserStore = new BrowserRuntimeStore({
       indexedDB: new IDBFactory(),
       dbName: 'whiteboard-pg-comparison',
@@ -231,20 +241,24 @@ describe.skipIf(!contractUrl)('whiteboard app-domain contract with PostgreSQL 16
     const postgres = await runDestructiveScenario(pgStore);
 
     expect(postgres).toEqual(browser);
-    expect(postgres.records).toHaveLength(5);
-    expect(postgres.states.at(-1)).toMatchObject({
+    expect(postgres.records).toHaveLength(6);
+    expect(postgres.states[4]).toMatchObject({
       committedSeq: 4,
-      state: { lastSeq: 4, whiteboard: { elements: [] } },
+      state: { whiteboard: { elements: [{ id: 'new-page-code' }] } },
+    });
+    expect(postgres.states.at(-1)).toMatchObject({
+      committedSeq: 5,
+      state: { lastSeq: 5, whiteboard: { elements: [] } },
     });
     expect(postgres.editReplay).toMatchObject({
       committedSeq: 1,
       replayed: true,
-      state: { lastSeq: 4, whiteboard: { elements: [] } },
+      state: { lastSeq: 5, whiteboard: { elements: [] } },
     });
     expect(postgres.noChange).toMatchObject({
       code: 'WHITEBOARD_RUNTIME_NO_CHANGE',
       reason: 'whiteboard_empty',
-      state: { lastSeq: 4, whiteboard: { elements: [] } },
+      state: { lastSeq: 5, whiteboard: { elements: [] } },
     });
 
     const browserRejection = await rejectMalformedWhiteboardRecord(browserStore);

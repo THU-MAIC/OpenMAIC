@@ -46,9 +46,13 @@ describe('Kling option values', () => {
   it.each([
     { resolution: '480p' },
     { resolution: '4k' },
+    { resolution: '768p' },
+    { resolution: '2k' },
     { aspectRatio: '4:3' },
     { aspectRatio: '21:9' },
     { aspectRatio: 'adaptive' },
+    // Added for Grok and HappyHorse.
+    ...['3:2', '2:3', '5:2', '4:5', '5:4', '9:21'].map((aspectRatio) => ({ aspectRatio })),
     { duration: 6 },
     { duration: 15 },
     { duration: 7.5 },

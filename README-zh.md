@@ -3,11 +3,17 @@
 </p> -->
 
 <p align="center">
-  <img src="assets/banner.png" alt="OpenMAIC Banner" width="680"/>
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="assets/tagi-season-banner-zh.png" alt="TAGI 学习季：迈向通用的人工智能，清华大学刘知远教授公开课，12 月 1–31 日" width="680"/></a>
 </p>
 
 <p align="center">
   一键生成沉浸式多智能体互动课堂。
+</p>
+
+<p align="center">
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="https://img.shields.io/badge/%F0%9F%8E%93%20TAGI%20%E5%AD%A6%E4%B9%A0%E5%AD%A3-12%20%E6%9C%88%201%E2%80%9331%20%E6%97%A5-1a4ce0?style=for-the-badge&labelColor=0b1a4a" alt="TAGI 学习季"/></a>
+  <br/>
+  <sub>清华大学刘知远教授《迈向通用的人工智能》12 节免费公开课，在 OpenMAIC 互动课堂学习。<a href="https://open.maic.chat/tagi?ref=github">进入课程 →</a></sub>
 </p>
 
 <p align="center">
@@ -224,7 +230,7 @@ Bedrock 使用 AWS 环境凭证或 AWS SDK 凭证链，区域取自 `BEDROCK_REG
 pnpm db:up
 ```
 
-然后取消 `.env.local` 中本地 `DATABASE_URL` 那一行的注释：
+然后取消 `.env.local` 中本地 `DATABASE_URL` 这一行的注释。如果启动数据库时通过 `OPENMAIC_DB_PORT` 指定了其他端口，请把连接地址的端口改成相同的值：
 
 ```env
 DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
@@ -334,7 +340,7 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 | 单用户（Compose 默认） | `OWNER_SINGLE_USER=true` | 所有能访问服务的人共用一个；请用 `ACCESS_CODE` 或回环地址保护 |
 | 共享团队 | `PERSISTENCE_SHARED_OWNER_ID=<id>`，并同时设置 `ACCESS_CODE` | 访问码背后的团队共用一个 |
 | 匿名（两者都不设置时的默认） | 无 | 每个浏览器 cookie 一个；换一个浏览器看到的是空课程库 |
-| 自有账号 | 在 `instrumentation.ts` 中注册所有者认证方法 | 每个登录账号一个 |
+| 自有账号 | 在 `lib/server/instrumentation-node.ts` 中注册所有者认证方法 | 每个登录账号一个 |
 
 请在首次启动 1.2.0 之前设置好身份模式：1.1.x 以文件形式保存的课堂会导入给届时配置的所有者。各类部署的升级步骤见[从 1.1.x 升级](packages/docs/content/docs/deployment.zh-cn.mdx)。
 
@@ -354,7 +360,7 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 ACCESS_CODE=your-secret-code
 ```
 
-请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`middleware.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
+请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`proxy.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
 
 <a id="lemonade-local-ai"></a>
 
@@ -881,10 +887,13 @@ OpenMAIC/
 │
 ├── render-service/             # MP4 视频导出渲染服务（Chromium + FFmpeg，独立容器）
 │
-├── skills/                     # OpenClaw / ClawHub skills
-│   └── openmaic/               #   OpenMAIC 引导式 SOP skill
-│       ├── SKILL.md            #   轻量路由层 + 确认规则
-│       └── references/         #   按需加载的 SOP 分段（生成、部署、二开等）
+├── skills/                     # 内置运行时技能与外部 Agent 集成技能（详见 skills/README.md）
+│   ├── agent-runtime/          #   Agent 工作台内置技能（课程规划、教学风格、编辑、DSL 等）
+│   ├── classroom/              #   课堂即时问答讲解技能
+│   ├── pbl/                    #   PBL v3 教学流程步骤技能
+│   └── openmaic/               #   外部 OpenClaw / ClawHub / IDE 引导式 SOP skill
+│       ├── SKILL.md            #     轻量路由层 + 确认规则
+│       └── references/         #     按需加载的 SOP 分段（生成、部署、二开等）
 │
 ├── configs/                    # 共享常量（形状、字体、快捷键、主题…）
 └── public/                     # 静态资源（logo、头像）

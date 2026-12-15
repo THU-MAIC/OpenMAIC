@@ -1,15 +1,9 @@
 'use client';
-import {
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from 'react';
+import { useId, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { TextBlock } from '@/components/workbench/chat/text-block';
 import { parseFileReference, type FileReference } from '@/lib/pbl/v3/file-reference';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import {
   learnerTurn,
@@ -17,11 +11,7 @@ import {
   type NarrationProgress,
   type NarrationTarget,
 } from '@/lib/pbl/v3/narration';
-import {
-  continueActionLabel,
-  stageCompletionCopy,
-  TASK_DRAWER_LINK,
-} from '@/lib/pbl/v3/presentation';
+import { continueActionLabel, TASK_DRAWER_LINK } from '@/lib/pbl/v3/presentation';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import type { CompanionAnchor } from './companion-placement';
 import { companionActivity } from './companion-activity';
@@ -34,24 +24,8 @@ import { ExplainBoard } from './explain-board';
 import { NarrationBubble } from './narration-bubble';
 import { OverviewArrival } from './overview-arrival';
 import { TeachingRunNotice, type OpeningFailure } from './teaching-run-notice';
-import { Narrated, type useNarration } from './use-narration';
-
-/** Keep learner interruptions on the same playhead in every panel layout. */
-function NarrationInterruption({
-  controlRef,
-  stop,
-}: {
-  controlRef: { current: (() => void) | null };
-  stop: () => void;
-}) {
-  useLayoutEffect(() => {
-    controlRef.current = stop;
-    return () => {
-      controlRef.current = null;
-    };
-  }, [controlRef, stop]);
-  return null;
-}
+import type { useNarration } from './use-narration';
+import { TeachingDelivery, type ReadingState, type NarrationCommands } from './teaching-delivery';
 
 /** How the whole conversation is shown: put away, as a window, or docked beside the work. */
 export type AssistantMode = 'closed' | 'window' | 'docked';
@@ -59,16 +33,15 @@ export type AssistantMode = 'closed' | 'window' | 'docked';
 /**
  * The conversation as the role tells it, over the work area: the whiteboard window, and the
  * role as a companion at the corner with what it is saying, what the stage asks of the learner,
- * and the learner's way to answer. It is the same conversation stream the docked pane lists,
- * told through one playhead; `onTold` reports how far that has got, so the pane shows the same.
+ * and the learner's way to answer. The seven-step layout also follows this playhead in its transcript.
  */
 export function CompanionLayer({
   view,
-  acceptedRetry,
   board,
   boardOpen,
   onBoard,
   onPoint,
+  canPointAt,
   onTold,
   waitingToStart,
   startAction,
@@ -82,6 +55,7 @@ export function CompanionLayer({
   audioSlot,
   indicatorSlot,
   compactComposer,
+  compactReplySuggestions,
   standaloneOverview,
   faceAnchor,
   compactTaskLabel,
@@ -89,8 +63,10 @@ export function CompanionLayer({
   compactStageAdvance,
   compactTestResult,
   narrationCommand,
+  onReading,
   onAssistantMode,
   introducing,
+  showProgressExample,
   pendingAction,
   pendingMessage,
   pending,
@@ -104,14 +80,14 @@ export function CompanionLayer({
   command,
 }: {
   view: LearningView;
-  acceptedRetry: string;
   board: NonNullable<LearningView['explainBoard']>;
   /** The whiteboard window is in view. */
   boardOpen: boolean;
   /** The role, or the learner, brings the whiteboard into view or puts it away. */
   onBoard: (show: boolean) => void;
-  onPoint: (point: NarrationTarget | null) => void;
-  onTold: (told: NarrationProgress | null) => void;
+  onPoint: (point: NarrationTarget | null, liveCue?: string) => void;
+  canPointAt?: (target: NarrationTarget, liveCue?: string) => boolean;
+  onTold?: (told: NarrationProgress | null) => void;
   /** Nothing has started yet: the role greets the learner and offers the way to begin. */
   waitingToStart: boolean;
   /** The full overview with its explicit start action, shared with both panel layouts. */
@@ -127,16 +103,19 @@ export function CompanionLayer({
   audioSlot?: HTMLDivElement | null;
   indicatorSlot?: HTMLSpanElement | null;
   compactComposer?: ReactNode;
+  compactReplySuggestions?: ReactNode;
   standaloneOverview?: ReactNode;
   faceAnchor?: CompanionAnchor | null;
   compactTaskLabel?: string;
   compactTestAction?: ReactNode;
   compactStageAdvance?: ReactNode;
   compactTestResult?: { label: string; detail: string; tone: 'success' | 'danger' | 'neutral' };
-  narrationCommand?: { current: (() => void) | null };
+  narrationCommand?: { current: NarrationCommands | null };
+  onReading?: (state: ReadingState) => void;
   onAssistantMode: (mode: AssistantMode) => void;
   /** The controls around the avatar are being introduced and stay out. */
   introducing: boolean;
+  showProgressExample?: boolean;
   pendingAction: string | null;
   pendingMessage: LearningConversationEntry | null;
   /** A request is on its way. */
@@ -165,7 +144,7 @@ export function CompanionLayer({
     view.stage.kind === 'dialogue' && (view.needsOpening || pendingAction === 'begin');
   const testStage = view.stage.kind === 'check' && view.stage.checker === 'tests';
   const opening = pendingAction === 'begin' || (blockedReason === 'opening' && !view.roleRun);
-  const role = view.role ?? 'mentor';
+  const role = learnerFacingRole(view.role ?? 'mentor', view.state.journey);
   const compactStatusId = useId();
   const fourStage = view.state.journey === 'four-stage';
   const decisionLabel =
@@ -185,7 +164,7 @@ export function CompanionLayer({
         run: openingFailure.onRetry,
         disabled: openingFailure.disabled,
       };
-    if (view.canResumeOpening)
+    if (view.canResumeOpening && !view.roleRun?.pausedByLearner)
       return {
         label: t('pblV3.resumeOpening'),
         run: () => void command('begin', { resumeOpening: true }),
@@ -200,7 +179,10 @@ export function CompanionLayer({
         run: () => void command(repair.type, { evaluationId: repair.evaluationId }),
         disabled: disabled || !!view.evaluation,
       };
-    if (needsOpeningRetry || (view.roleRun?.status === 'failed' && view.roleRun.canRetry))
+    if (
+      !view.roleRun?.pausedByLearner &&
+      (needsOpeningRetry || (view.roleRun?.status === 'failed' && view.roleRun.canRetry))
+    )
       return { label: t('pblV3.retryResponse'), run: () => void command('retry'), disabled };
   }
   const fallback: ComponentProps<typeof CompanionIndicator>['fallback'] = view.repairingTest
@@ -210,17 +192,24 @@ export function CompanionLayer({
       : view.planApprovalHash && blockedReason !== 'unsaved'
         ? { kind: 'planReady', label: t('pblV3.assistant.planReady') }
         : undefined;
+  const activityFor = (narration: ReturnType<typeof useNarration>) =>
+    companionActivity(
+      view,
+      {
+        ...narration,
+        playing: narration.canPause && !narration.failedNarration,
+        paused: narration.audioPaused,
+        audible,
+      },
+      pendingAction,
+    );
   const renderIndicator = (
     narration: ReturnType<typeof useNarration>,
     compact = false,
     audio?: ReactNode,
     actions?: ReactNode,
   ) => {
-    const activity = companionActivity(
-      view,
-      { ...narration, playing: narration.playing && !narration.failedNarration, audible },
-      pendingAction,
-    );
+    const activity = activityFor(narration);
     if (compact) {
       const interrupted = view.roleRun?.status === 'failed' || view.roleRun?.status === 'missing';
       return (
@@ -238,7 +227,7 @@ export function CompanionLayer({
               : ((compactTestResult && fallback?.kind === 'failed' ? undefined : fallback?.kind) ??
                 (interrupted ? 'interrupted' : undefined))
           }
-          onToggle={narration.togglePause}
+          onToggle={narration.paused ? undefined : narration.toggleAudioPause}
           onRetry={narration.failedNarration ? narration.retryNarration : undefined}
         />
       );
@@ -250,6 +239,10 @@ export function CompanionLayer({
         fallback={fallback}
       />
     );
+  };
+  const canTogglePlayback = (narration: ReturnType<typeof useNarration>) => {
+    const voice = activityFor(narration).narration;
+    return !narration.paused && (voice === 'speaking' || voice === 'paused');
   };
   const lessonText = (markdown: string, streaming: boolean) => (
     <div
@@ -273,30 +266,25 @@ export function CompanionLayer({
       <TextBlock text={markdown} streaming={streaming} variant="lesson" lessonFiles={view.files} />
     </div>
   );
-  const completion = stageCompletionCopy(view, t, exitDisabled ?? disabled);
   return (
-    <Narrated
-      resumableNarration={fourStage}
-      roleVoices={view.roleVoices}
-      conversation={conversation}
-      // An accepted learner retry reopens a stopped input. A background takeover does not.
-      stageKey={`${stageKey}:${acceptedRetry}`}
+    <TeachingDelivery
+      view={view}
+      exitDisabled={exitDisabled ?? disabled}
+      canPointAt={canPointAt}
       onBoard={onBoard}
       onPoint={onPoint}
       onTold={onTold}
-      nextActionLabel={completion.afterMention?.label}
-      completionConfirmation={completion.confirmation}
-      nextInstruction={completion.instruction}
+      narrationCommand={narrationCommand}
+      onReading={onReading}
     >
       {(narration) => (
         <>
-          {fourStage && narrationCommand && narration.playing && (
-            <NarrationInterruption controlRef={narrationCommand} stop={narration.stop} />
-          )}
           <ExplainBoard
             key={stageKey}
+            studyId={view.id}
             open={boardOpen && !waitingToStart}
             playing={narration.playing}
+            boardCursor={narration.boardCursor}
             board={board}
             hidden={narration.hidden}
             clears={narration.clears}
@@ -309,9 +297,9 @@ export function CompanionLayer({
             createPortal(
               <AssistantAudioControls
                 retrying={narration.retryingNarration}
-                playing={narration.playing}
-                paused={narration.paused}
-                onPause={narration.togglePause}
+                playing={canTogglePlayback(narration)}
+                paused={narration.audioPaused}
+                onPause={narration.toggleAudioPause}
                 onRetry={narration.failedNarration ? narration.retryNarration : undefined}
               />,
               audioSlot,
@@ -325,8 +313,10 @@ export function CompanionLayer({
                 initialAnchor={faceAnchor}
                 view={view}
                 introducing={introducing}
+                showProgressExample={showProgressExample}
                 indicator={(audio, actions) => renderIndicator(narration, true, audio, actions)}
                 composer={compactComposer}
+                replySuggestions={compactReplySuggestions}
                 standaloneOverview={standaloneOverview}
                 statusId={compactStatusId}
                 taskLabel={decisionLabel ? undefined : compactTaskLabel}
@@ -405,8 +395,7 @@ export function CompanionLayer({
               }
               historyOpen={assistantMode !== 'closed'}
               notice={
-                (view.roleRun && ['failed', 'missing'].includes(view.roleRun.status)) ||
-                needsOpeningRetry ? (
+                view.roleRun && ['failed', 'missing'].includes(view.roleRun.status) ? (
                   <TeachingRunNotice
                     run={view.roleRun}
                     disabled={disabled}
@@ -421,13 +410,12 @@ export function CompanionLayer({
                 onAssistantMode(assistantMode === 'closed' ? 'window' : 'closed')
               }
               onOpenTask={onOpenTask}
-              // The formal four-stage task owns test/retest; the separate exit only advances.
               continueLabel={
                 view.actions.includes('next')
-                  ? !fourStage && (narration.playing || view.busy)
+                  ? narration.playing || view.busy
                     ? undefined
                     : continueActionLabel(view, t)
-                  : !fourStage && testStage && view.actions.includes('evaluate') && !view.evaluation
+                  : testStage && view.actions.includes('evaluate') && !view.evaluation
                     ? t('pblV3.runTests')
                     : undefined
               }
@@ -437,7 +425,7 @@ export function CompanionLayer({
               exitDisabled={exitDisabled}
               replyWaitReason={replyWaitReason}
               canChat={!waitingToStart && view.actions.includes('chat')}
-              active={(!fourStage && narration.playing) || view.busy || requesting}
+              active={narration.playing || view.busy || requesting}
               stopDisabled={pending}
               onStop={() => {
                 // Cut in: the telling ends here, and so does the run behind it.
@@ -450,19 +438,12 @@ export function CompanionLayer({
               speechActive={speechActive}
               onSpeechActiveChange={onSpeechActiveChange}
               onSend={(message) => {
-                if (fourStage && narration.playing) narration.stop();
                 void command('chat', { text: message });
               }}
               sending={pendingAction === 'chat'}
               showControls={introducing}
               // What the stage asks of the learner comes once the role has said so.
-              task={
-                fourStage
-                  ? task
-                  : awaitingDecisionOpening || narration.playing || view.busy
-                    ? undefined
-                    : task
-              }
+              task={awaitingDecisionOpening || narration.playing || view.busy ? undefined : task}
               suggestions={
                 // What is on offer answers the last reply; once something is sent it is gone
                 // at once, not when the server says so.
@@ -474,6 +455,6 @@ export function CompanionLayer({
           )}
         </>
       )}
-    </Narrated>
+    </TeachingDelivery>
   );
 }

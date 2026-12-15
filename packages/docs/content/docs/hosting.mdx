@@ -410,7 +410,7 @@ clears it (a claim, a retired owner) never renews it. Losing it (a manual
 clear, or 400 days idle) loses access to that owner's library from the
 browser: anonymous identity has no other key, which is why the Compose
 deployment defaults to single-user mode and a multi-user host should use
-accounts. The middleware mints it on the page
+accounts. The proxy mints it on the page
 response of a browser's first load, so every request the page sends presents
 one owner; a route handler reached without a valid cookie mints one the same
 way, and a valid cookie is never replaced. It cannot publish. A host can turn the fallback off, and then such a request is a `401`
@@ -484,8 +484,9 @@ last resort includes `singleUserAuthMethod()` (exported from
 ### Registering owner auth methods
 
 A host with its own accounts writes a method per credential it accepts and
-registers them once, from `instrumentation.ts` `register()`, before the server
-serves a request:
+registers them once at startup. In `lib/server/instrumentation-node.ts`, add
+the registration in `validateBootConfiguration()` before
+`validateOwnerIdentityConfiguration()`:
 
 ```ts
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
@@ -531,10 +532,11 @@ configureOwnerAuthentication({
   work that holds only the id (an agent run, a claim). The anonymous fallback
   is asked first, then the methods in order. An id nobody recognizes is a
   `user` with no roles.
-- The middleware mints the anonymous cookie on page navigations whenever
-  neither `OWNER_SINGLE_USER` nor `PERSISTENCE_SHARED_OWNER_ID` is set: it can
-  run in the Edge runtime and cannot see this registration. A page cookie next
-  to a host credential is a claim candidate like any other anonymous cookie.
+- The Node.js proxy uses environment settings to decide whether to mint a
+  cookie, without consulting registered auth methods. By default it mints
+  the anonymous cookie on page navigations when neither `OWNER_SINGLE_USER`
+  nor `PERSISTENCE_SHARED_OWNER_ID` is set. A page cookie next to a host
+  credential is a claim candidate like any other anonymous cookie.
   - With `anonymousFallback: false`, set `OWNER_ANONYMOUS_PREMINT=false`: the
     cookie would serve no request, and with `OWNER_CLAIM_TRIGGER=auto` it
     would be claimed and cleared after every cookieless page load. The server
@@ -542,7 +544,7 @@ configureOwnerAuthentication({
   - With the anonymous fallback on (the default), keep pre-minting: without
     it, an anonymous visitor's first API requests each mint their own owner
     again. To avoid a claim candidate beside your credential, skip
-    `anonymousOwnerForNavigation` in `middleware.ts` only for the requests your
+    `anonymousOwnerForNavigation` in `proxy.ts` only for the requests your
     methods authenticate themselves (a page request carrying your session
     cookie, say).
 - `issuesAnonymousOwners: true` with `clearCredential()` is only for a method
@@ -591,7 +593,7 @@ test**, not code OpenMAIC ships or maintains. Put the file in
 `lib/server/identity/host/`: the boundary test
 (`tests/server/identity/cookie-guard.test.ts`) fails on reads of gateway
 identity headers or of an incoming `Authorization` header anywhere else, core
-identity files included. Register the method from `instrumentation.ts`.
+identity files included. Register the method at startup as described above.
 
 ```ts
 // lib/server/identity/host/gateway-jwt.ts (host code)
@@ -667,7 +669,7 @@ export const gatewayJwtMethod: OwnerAuthMethod = {
 ```
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureOwnerAuthentication } = await import('@/lib/server/identity');
 const { gatewayJwtMethod } = await import('@/lib/server/identity/host/gateway-jwt');
 configureOwnerAuthentication({ methods: [gatewayJwtMethod], anonymousFallback: false });
@@ -822,8 +824,8 @@ The asset collector does not take the identity lock; a collector pass racing a
 claim over the same entries can make PostgreSQL abort one of them, and a
 claim aborted that way also answers `OWNER_BUSY`.
 
-A host registers participants for its own owner-keyed tables from
-`instrumentation.ts`:
+A host registers participants for its own owner-keyed tables alongside its
+owner auth methods:
 
 ```ts
 const { registerClaimParticipant } = await import('@/lib/persistence/owner-claims');
@@ -857,8 +859,8 @@ participants) and refuses the merged-away account in its auth method. `OWNER_WRI
 ## Host extension hooks
 
 A host can add product behavior at four points without forking a route. They
-are registered like the owner auth methods: once, from `instrumentation.ts`
-`register()`, and sealed on first use (a second call, or a call after the
+are registered once at startup alongside the owner auth methods, then
+sealed on first use (a second call, or a call after the
 server started using them, throws). A plain object or a class instance both
 work; each hook is read once at registration and bound to the object passed.
 A misspelled hook is refused rather than silently never called: a plain object
@@ -868,7 +870,7 @@ register a plain object. With
 nothing registered, every point behaves exactly as described above.
 
 ```ts
-// instrumentation.ts, inside register(), next to configureOwnerAuthentication
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration(), next to configureOwnerAuthentication
 const { configurePersistenceHooks, configureAssetByteStore } =
   await import('@/lib/server/persistence-hooks');
 
@@ -959,12 +961,12 @@ with direct bytes, like the built-in fallback; the collector never signs.
 
 Course generation runs on the server (`POST /api/generation-runs`, and the
 headless `POST /api/generate-classroom`). A host that meters usage, enforces a
-quota or keeps an audit trail registers its generation run hooks the same way,
-from `register()`; the registration is validated and sealed like the hooks
-above. With nothing registered, runs behave exactly as before.
+quota or keeps an audit trail registers its generation run hooks at startup.
+The registration is validated and sealed like the hooks above. With nothing
+registered, runs behave exactly as before.
 
 ```ts
-// instrumentation.ts, inside register()
+// lib/server/instrumentation-node.ts, inside validateBootConfiguration()
 const { configureGenerationRunHooks } = await import('@/lib/server/generation-run-hooks');
 
 configureGenerationRunHooks({

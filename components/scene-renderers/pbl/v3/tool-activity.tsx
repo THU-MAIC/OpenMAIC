@@ -3,8 +3,8 @@
 // Port of OpenPBL's ToolCard/ToolGroup (MoonshotAI/kimi-code, MIT), using host tokens.
 // Full input/output/display are plain text; each card starts folded, its group open.
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, List, X } from 'lucide-react';
-import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
+import { Check, ChevronDown, ChevronRight, History, List, X } from 'lucide-react';
+import type { LearningBoardDisplay, LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import type { useI18n } from '@/lib/hooks/use-i18n';
 import { wbStyles as styles } from '@/components/workbench/chat/chat-styles';
 import { StatusDot } from '@/components/workbench/chat/status-dot';
@@ -27,6 +27,27 @@ const names = {
   board: 'tool',
 };
 
+const learningToolLabels: Partial<Record<string, string>> = {
+  inspect_application: 'pblV3.toolDetails.inspectApplication',
+  set_response_language: 'pblV3.toolDetails.setResponseLanguage',
+  request_learner_help: 'pblV3.toolDetails.askLearner',
+};
+
+function presentLearningTool(part: ToolPart, t: Translator) {
+  const name = part.name ?? names[part.action];
+  if (name === 'read_opening_discussion')
+    return { icon: History, label: t('pblV3.toolDetails.readOpening') };
+  const tool = presentTool({ key: part.id, kind: 'tool', text: '', toolName: name }, [], t);
+  const label = learningToolLabels[name];
+  if (typeof label === 'string') return { ...tool, label: t(label) };
+  const board =
+    part.action === 'board' ? (part.display as LearningBoardDisplay | undefined) : undefined;
+  // Open, close and point tools already name the actual target (board, code or preview).
+  if (board?.op && board.op !== 'open' && board.op !== 'close' && board.op !== 'point')
+    return { ...tool, label: `${t('whiteboard.title')} · ${t(`pblV3.board.ops.${board.op}`)}` };
+  return tool;
+}
+
 /** Same salient-field order and 80-character collapsed preview as OpenPBL. */
 function inputSummary(part: ToolPart): string {
   if (
@@ -39,10 +60,13 @@ function inputSummary(part: ToolPart): string {
   let value = input;
   if (input && typeof input === 'object') {
     const record = input as Record<string, unknown>;
-    value = ['path', 'file', 'command', 'cmd', 'pattern', 'query', 'url']
-      .map((key) => record[key])
-      .find((item) => typeof item === 'string' && item.length);
-    value ??= Object.values(record).find((item) => typeof item === 'string' && item.length);
+    if (part.name === 'read_opening_discussion') value = record.query;
+    else {
+      value = ['path', 'file', 'command', 'cmd', 'pattern', 'query', 'url']
+        .map((key) => record[key])
+        .find((item) => typeof item === 'string' && item.length);
+      value ??= Object.values(record).find((item) => typeof item === 'string' && item.length);
+    }
   }
   const flat = value == null ? '' : String(value).replace(/\s+/g, ' ').trim();
   return flat.length > 80 ? `${flat.slice(0, 80)}…` : flat;
@@ -59,11 +83,7 @@ function ToolCard({ part, stack, t }: { part: ToolPart; stack: string; t: Transl
   const expandable = part.args != null || !!output || !!display || hasProgress;
   const summary = inputSummary(part);
   // Reuse host labels/icons only; its content-generation disclosure rules do not apply here.
-  const { icon: Icon, label } = presentTool(
-    { key: part.id, kind: 'tool', text: '', toolName: part.name ?? names[part.action] },
-    [],
-    t,
-  );
+  const { icon: Icon, label } = presentLearningTool(part, t);
   const duration = formatDurationBetween(part.startedAt, part.endedAt);
   const outputLines = output.split('\n'),
     scrollOutput = outputLines.length > 50;
@@ -267,20 +287,11 @@ export function BubbleTools({ tools, t }: { tools: readonly ToolPart[]; t: Trans
       className="flex h-6 snap-y snap-mandatory flex-col overflow-y-auto overscroll-contain scrollbar-hide"
     >
       {tools.map((part) => {
-        const { icon: Icon, label } = presentTool(
-          { key: part.id, kind: 'tool', text: '', toolName: part.name ?? names[part.action] },
-          [],
-          t,
-        );
+        const { icon: Icon, label } = presentLearningTool(part, t);
         // A whiteboard call is named by what it puts on the board, not by its tool name or
         // the first argument it happens to carry.
         const drawn =
-          part.action === 'board'
-            ? (part.display as { op?: string; label?: string } | undefined)
-            : undefined;
-        const name = drawn?.op
-          ? `${t('whiteboard.title')} · ${t(`pblV3.board.ops.${drawn.op}`)}`
-          : label;
+          part.action === 'board' ? (part.display as LearningBoardDisplay | undefined) : undefined;
         const summary = drawn ? (drawn.label ?? '') : inputSummary(part);
         const running = part.status === 'running';
         return (
@@ -302,7 +313,7 @@ export function BubbleTools({ tools, t }: { tools: readonly ToolPart[]; t: Trans
             <span
               className={`shrink-0 ${running ? 'font-medium text-gray-800 dark:text-gray-100' : ''}`}
             >
-              {name}
+              {label}
             </span>
             {summary ? <span className="truncate opacity-70">{summary}</span> : null}
           </li>

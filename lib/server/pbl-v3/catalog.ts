@@ -12,6 +12,8 @@ export interface InstalledProject {
   sourceRoots?: readonly string[];
   /** Trusted deployment-owned commands, never read from browser scene content. */
   evaluations: Record<string, ProjectEvaluation>;
+  /** A snapshot runner uses only its copied sources and private per-run resources. */
+  assessmentWorkspace?: 'snapshot' | 'exclusive';
   buildCommand?: string;
   application?: import('./project-package').ProjectDescriptor['runtime']['application'];
   coursePackage?: {

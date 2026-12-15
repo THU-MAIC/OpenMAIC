@@ -85,7 +85,6 @@ import { LLM_STAGES, type LlmStage } from '@/lib/server/model-routes';
 import { getParallelSceneConcurrency } from '@/lib/server/provider-config';
 import { resolveModel, type ResolvedModel } from '@/lib/server/resolve-model';
 import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
-import { DEFAULT_WEB_SEARCH_PROVIDER_ID } from '@/lib/web-search/constants';
 import { resolveWebSearchConnection } from '@/lib/server/web-search-config';
 
 import { STEP_DEADLINES_MS } from './deadline';
@@ -458,15 +457,7 @@ export const defaultRunStepServices: RunStepServices = {
     const workspaceId = await backgroundWorkspaceId(ownerId);
     const capabilities = await resolveServerGenerationCapabilities(workspaceId);
     if (!capabilities.webSearch) return null;
-    const config = await resolveWebSearchConnection(
-      workspaceId,
-      {},
-      {
-        refuseDisabled: true,
-        preferServerProvider: true,
-        fallbackProviderId: DEFAULT_WEB_SEARCH_PROVIDER_ID,
-      },
-    );
+    const config = await resolveWebSearchConnection(workspaceId);
     let rewriteModel: ResolvedModel | undefined;
     try {
       rewriteModel = await stageModel(ownerId, 'web-search-query-rewrite');

@@ -56,6 +56,63 @@ const KLING_V2_6: VideoCapabilities = {
   defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
 };
 
+/**
+ * MiniMax text-to-video values, from the v1 and v2 references:
+ * https://platform.minimax.io/docs/api-reference/video-generation-t2v
+ * https://platform.minimax.io/docs/api-reference/video-generation-v2-create
+ * v1 (Hailuo, T2V-01) has no aspect-ratio field, so 16:9 is the only ratio a
+ * v1 model takes; the adapter sends none.
+ */
+const MINIMAX_HAILUO: VideoCapabilities = {
+  resolutions: ['768p', '1080p'],
+  aspectRatios: ['16:9'],
+  durations: { min: 6, max: 6, extra: [10] },
+  defaults: { resolution: '768p', aspectRatio: '16:9', duration: 6 },
+  // 1080P renders 6 s only, so 10 s is 768P only.
+  rules: [{ when: { resolution: '1080p' }, allow: { duration: [6] } }],
+};
+const MINIMAX_T2V_01: VideoCapabilities = {
+  resolutions: ['720p'],
+  aspectRatios: ['16:9'],
+  durations: { min: 6, max: 6 },
+  defaults: { resolution: '720p', aspectRatio: '16:9', duration: 6 },
+};
+/** H3 text-to-video needs a concrete ratio, so `adaptive` is not listed. */
+const MINIMAX_H3_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] as const;
+/** MiniMax documents no H3 defaults (all three fields are required); these are ours. */
+const MINIMAX_H3_DEFAULTS = { resolution: '768p', aspectRatio: '16:9', duration: 6 } as const;
+
+/**
+ * Grok Imagine Video text-to-video values, from the REST reference and the
+ * video generation guide:
+ * https://docs.grok.com/developers/rest-api-reference/inference/videos
+ * https://docs.grok.com/developers/model-capabilities/video/generation
+ * The request accepts 1080p, but grok-imagine-video renders up to 720p.
+ * An unset duration stays 6 s, the length this app has always requested,
+ * rather than Grok's own default of 8 s; 8 s is still accepted when asked for.
+ */
+const GROK_IMAGINE_VIDEO: VideoCapabilities = {
+  resolutions: ['480p', '720p'],
+  aspectRatios: ['16:9', '1:1', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9', '5:2'],
+  durations: { min: 1, max: 15 },
+  defaults: { resolution: '480p', aspectRatio: '16:9', duration: 6 },
+};
+
+/**
+ * HappyHorse text-to-video values, from Model Studio's API reference:
+ * https://www.alibabacloud.com/help/en/model-studio/happyhorse-text-to-video-api-reference
+ * The reference lists 480P with no model restriction; the 1.0 price page
+ * names only 720P and 1080P. An unset resolution stays 720p, the tier this
+ * app has always requested, rather than HappyHorse's own default of 1080P;
+ * 1080p is still accepted when asked for.
+ */
+const HAPPYHORSE_1_0: VideoCapabilities = {
+  resolutions: ['480p', '720p', '1080p'],
+  aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '4:5', '5:4', '9:21', '21:9'],
+  durations: { min: 3, max: 15 },
+  defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+};
+
 export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   seedance: {
     id: 'seedance',
@@ -109,36 +166,66 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     // Hailuo 2.3 Fast requires Image-to-Video with first_frame_image; this
     // provider currently submits Text-to-Video requests only.
     models: [
-      { id: 'MiniMax-Hailuo-2.3', name: 'Hailuo 2.3' },
-      { id: 'MiniMax-Hailuo-02', name: 'Hailuo 02' },
-      { id: 'T2V-01-Director', name: 'T2V-01 Director' },
-      { id: 'T2V-01', name: 'T2V-01' },
+      { id: 'MiniMax-Hailuo-2.3', name: 'Hailuo 2.3', videoCapabilities: MINIMAX_HAILUO },
+      { id: 'MiniMax-Hailuo-02', name: 'Hailuo 02', videoCapabilities: MINIMAX_HAILUO },
+      { id: 'T2V-01-Director', name: 'T2V-01 Director', videoCapabilities: MINIMAX_T2V_01 },
+      { id: 'T2V-01', name: 'T2V-01', videoCapabilities: MINIMAX_T2V_01 },
+      {
+        id: 'MiniMax-H3',
+        name: 'MiniMax H3',
+        // The id a token plan's gateway uses (lib/config/token-plan-presets.ts).
+        aliases: ['minimax-h3'],
+        videoCapabilities: {
+          resolutions: ['768p', '2k'],
+          aspectRatios: MINIMAX_H3_RATIOS,
+          durations: { min: 4, max: 15 },
+          defaults: MINIMAX_H3_DEFAULTS,
+        },
+      },
+      {
+        id: 'MiniMax-H3-Max',
+        name: 'MiniMax H3 Max',
+        aliases: ['minimax-h3-max'],
+        videoCapabilities: {
+          resolutions: ['480p', '768p'],
+          aspectRatios: MINIMAX_H3_RATIOS,
+          durations: { min: 5, max: 15 },
+          defaults: MINIMAX_H3_DEFAULTS,
+        },
+      },
     ],
-    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
-    supportedDurations: [6, 10],
-    supportedResolutions: ['720p', '1080p'],
-    maxDuration: 10,
+    // Any other model id: the Hailuo 2.3 values.
+    videoCapabilities: MINIMAX_HAILUO,
   },
   'grok-video': {
     id: 'grok-video',
     name: 'Grok Video (xAI)',
     requiresApiKey: true,
     defaultBaseUrl: 'https://api.x.ai/v1',
-    models: [{ id: 'grok-imagine-video', name: 'Grok Imagine Video' }],
-    supportedAspectRatios: ['16:9', '1:1', '9:16'],
-    supportedDurations: [6],
-    maxDuration: 6,
+    models: [
+      {
+        id: 'grok-imagine-video',
+        name: 'Grok Imagine Video',
+        videoCapabilities: GROK_IMAGINE_VIDEO,
+      },
+    ],
+    // Any other model id: the grok-imagine-video values.
+    videoCapabilities: GROK_IMAGINE_VIDEO,
   },
   happyhorse: {
     id: 'happyhorse',
     name: 'HappyHorse',
     requiresApiKey: true,
     defaultBaseUrl: 'https://dashscope.aliyuncs.com',
-    models: [{ id: 'happyhorse-1.0-t2v', name: 'HappyHorse 1.0 T2V' }],
-    supportedAspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-    supportedDurations: [5, 10, 15],
-    supportedResolutions: ['720p', '1080p'],
-    maxDuration: 15,
+    models: [
+      {
+        id: 'happyhorse-1.0-t2v',
+        name: 'HappyHorse 1.0 T2V',
+        videoCapabilities: HAPPYHORSE_1_0,
+      },
+    ],
+    // Any other model id: the 1.0 values.
+    videoCapabilities: HAPPYHORSE_1_0,
   },
   'openrouter-video': {
     id: 'openrouter-video',

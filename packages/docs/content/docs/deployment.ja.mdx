@@ -59,7 +59,7 @@ services:
 
 ホストに存在しないパスはマウントしないでください。Docker がその場所にディレクトリを作成し、サーバーが起動を拒否します。`docker run` では `-v "$PWD/openmaic.yml:/app/openmaic.yml:ro"` を追加します。ファイルを編集したらコンテナを再起動してください。`openmaic.yml` は `.dockerignore` に含まれているため、リポジトリからビルドしたイメージに焼き込まれることはありません。実行時にマウントしてください。
 
-Docker コンテナ内の `localhost` はコンテナ自身を指します。ホスト上で Ollama、Lemonade、VoxCPM、ComfyUI を動かしている場合は、`http://host.docker.internal:11434/v1` や `http://host.docker.internal:8188` のように `host.docker.internal` を使ってください。Linux の Docker では通常、`openmaic` サービスに `extra_hosts: ["host.docker.internal:host-gateway"]` も必要です。`openmaic.yml`で宣言したプロバイダーはサーバー管理なので、そのエンドポイントは `ALLOW_LOCAL_NETWORKS` なしでホストやプライベートネットワーク上に置けます。この変数が関係するのはユーザーが入力するエンドポイント、つまり **設定 → モデルサービス** で追加したチャットの Base URL と、非推奨のリクエストフィールドだけです。
+Docker コンテナ内の `localhost` はコンテナ自身を指します。ホスト上で Ollama、Lemonade、VoxCPM、ComfyUI を動かしている場合は、`http://host.docker.internal:11434/v1` や `http://host.docker.internal:8188` のように `host.docker.internal` を使ってください。Linux の Docker では通常、`openmaic` サービスに `extra_hosts: ["host.docker.internal:host-gateway"]` も必要です。`openmaic.yml`で宣言したプロバイダーはサーバー管理なので、そのエンドポイントは `ALLOW_LOCAL_NETWORKS` なしでホストやプライベートネットワーク上に置けます。この変数が関係するのはユーザーが入力するエンドポイント、つまり **設定 → モデルサービス** で追加したチャットの Base URLだけです。
 
 ## 自前の仮想マシンでのセルフホスト
 
@@ -165,6 +165,8 @@ Compose は `RENDER_SERVICE_URL` を通じて OpenMAIC とレンダリングサ�
 ## 環境変数
 
 モデルの設定（`openmaic.yml` とモデル設定）とすべての環境変数は[設定説明](./configuration.mdx)を参照してください。コースを生成するには、少なくとも 1 つのチャットモデルを設定する必要があります。
+
+Next.js のリクエストゲートウェイ（`proxy.ts`）は Node.js で動作します。ビルド時に `NEXT_PUBLIC_WORKBENCH_ENABLED=true` を設定しても、起動時に `OPENMAIC_AGENT_RUNTIME_ENABLED` が無効なら、ゲートウェイは `/workbench` とその配下のパスに `404` を返します。ホームはクラシックモードで開き、`/workspace` からは `/` にリダイレクトされます。
 
 ## アクセス制御
 

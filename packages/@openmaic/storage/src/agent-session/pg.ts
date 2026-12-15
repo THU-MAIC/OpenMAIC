@@ -31,6 +31,7 @@ import {
   type AgentSessionTransaction,
   type AgentSessionUrlSource,
   type AgentSessionUrlStore,
+  type AgentSessionQuestionAnswer,
   type AgentSessionUserMessage,
   type ClaimedAgentSession,
   type ClaimAgentSessionOptions,
@@ -41,6 +42,7 @@ import {
   type OwnerSessionEventProjection,
   type PersistedAgentSessionEvent,
   type PersistedOwnerSessionEvent,
+  type PostAgentUserMessageInput,
   type PostAgentUserMessageOptions,
   type PostAgentUserMessageResult,
 } from './types.js';
@@ -546,6 +548,35 @@ function sessionMeta(row: SessionRow): AgentSessionMeta {
 function decodedObject(value: unknown): Record<string, unknown> {
   const decoded = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
   return decoded && typeof decoded === 'object' ? (decoded as Record<string, unknown>) : {};
+}
+
+const QUESTION_ANSWER_SOURCES: ReadonlySet<string> = new Set([
+  'option',
+  'free_text',
+  'auto_confirm',
+]);
+
+/**
+ * A user message's `ask_user` answer provenance in its stored shape, or
+ * undefined when the value is not one. Used on write, so only the known
+ * fields reach the log, and on read, so a hand-edited row cannot surface a
+ * malformed value.
+ */
+function questionAnswerOf(value: unknown): AgentSessionQuestionAnswer | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { questionSeq, source, optionIds } = value as Record<string, unknown>;
+  if (typeof questionSeq !== 'number' || !Number.isSafeInteger(questionSeq) || questionSeq < 1) {
+    return undefined;
+  }
+  if (typeof source !== 'string' || !QUESTION_ANSWER_SOURCES.has(source)) return undefined;
+  const ids = Array.isArray(optionIds)
+    ? optionIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    : [];
+  return {
+    questionSeq,
+    source: source as AgentSessionQuestionAnswer['source'],
+    ...(ids.length ? { optionIds: ids } : {}),
+  };
 }
 
 let savepointSerial = 0;
@@ -1201,33 +1232,35 @@ export class PgAgentSessionStore
 
   async appendUserMessage(
     sessionId: string,
-    input: { text: string; delivery: 'steer' | 'queued'; clientRequestId?: string },
+    input: {
+      text: string;
+      delivery: 'steer' | 'queued';
+      clientRequestId?: string;
+      questionAnswer?: AgentSessionQuestionAnswer;
+    },
   ): Promise<number> {
     return this.transaction(async (tx) => {
       const parent = await this.lockForAppend(tx, sessionId, null);
       if (!parent)
         throw new Error(`@openmaic/storage: unknown session ${JSON.stringify(sessionId)}`);
+      const { questionAnswer, ...rest } = input;
+      const answer = questionAnswerOf(questionAnswer);
       return this.insertEvent(tx, sessionId, {
         ts: this.clock(),
         attempt: 0,
         type: AGENT_SESSION_LIFECYCLE.userMessage,
-        data: input,
+        data: { ...rest, ...(answer ? { questionAnswer: answer } : {}) },
       });
     });
   }
 
   async postUserMessage(
     sessionId: string,
-    input: {
-      text: string;
-      materials?: unknown[];
-      elementRefs?: unknown[];
-      courseRefs?: unknown[];
-      locale?: string;
-    },
+    input: PostAgentUserMessageInput,
     options: PostAgentUserMessageOptions = {},
   ): Promise<PostAgentUserMessageResult> {
     const clientRequestId = this.createId();
+    const questionAnswer = questionAnswerOf(input.questionAnswer);
     return this.transaction(async (tx) => {
       if (options.expectedOwnerId) {
         const finalOwner = await this.resolveOwnerHook(tx, options.expectedOwnerId);
@@ -1271,6 +1304,7 @@ export class PgAgentSessionStore
           ...(input.elementRefs?.length ? { elementRefs: input.elementRefs } : {}),
           ...(input.courseRefs?.length ? { courseRefs: input.courseRefs } : {}),
           ...(input.locale ? { locale: input.locale.slice(0, 35) } : {}),
+          ...(questionAnswer ? { questionAnswer } : {}),
         },
       });
       const row = await this.loadSession(tx, sessionId, false);
@@ -1316,6 +1350,7 @@ export class PgAgentSessionStore
     );
     return result.rows.map((row) => {
       const data = decodedObject(row.data);
+      const questionAnswer = questionAnswerOf(data.questionAnswer);
       return {
         seq: Number(row.seq),
         ts: Number(row.ts),
@@ -1324,6 +1359,7 @@ export class PgAgentSessionStore
         materials: Array.isArray(data.materials) ? data.materials : [],
         ...(Array.isArray(data.courseRefs) ? { courseRefs: data.courseRefs } : {}),
         ...(typeof data.locale === 'string' && data.locale ? { locale: data.locale } : {}),
+        ...(questionAnswer ? { questionAnswer } : {}),
       };
     });
   }

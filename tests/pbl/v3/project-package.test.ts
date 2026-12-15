@@ -24,6 +24,7 @@ import {
   DECISION_RESPONSE_CAPABILITY,
   PRESENTATION_CAPABILITY,
   DECISION_CONTEXT_CAPABILITY,
+  ASSESSMENT_WORKSPACE_CAPABILITY,
 } from '@/lib/pbl/v3/package-client';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 import { bindPackageReferences } from '@/lib/server/pbl-v3/project-resolver';
@@ -61,6 +62,58 @@ async function archive(bundle: ReturnType<typeof packageBuiltin>) {
   return JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' }));
 }
 describe('self-contained PBL project packages', () => {
+  it.each([
+    [false, undefined, 'exclusive'],
+    [true, undefined, 'snapshot'],
+    [false, 'snapshot', 'snapshot'],
+    [true, 'exclusive', 'exclusive'],
+  ] as const)(
+    'resolves the assessment workspace independently of page delivery (static: %s, declaration: %s)',
+    async (standalone, workspace, expected) => {
+      const bundle = revised((files) => {
+        const descriptor = JSON.parse(files['project.json']);
+        descriptor.runtime.application = {
+          title: 'Example',
+          description: 'A project',
+          port: 8000,
+          healthPath: '/',
+          argv: ['python3', 'src/main.py'],
+          ...(standalone ? { frontendPath: 'index.html' } : {}),
+        };
+        files['skeleton/src/main.py'] = 'pass';
+        files['skeleton/index.html'] = '<main>Example</main>';
+        descriptor.definition.protectedPaths.push('index.html');
+        descriptor.runtime.assessmentWorkspace = workspace;
+        files['project.json'] = JSON.stringify(descriptor);
+      });
+      expect(validateProjectPackage(bundle).project.assessmentWorkspace).toBe(expected);
+      const retained = validateProjectPackage(bundle, 'resolve');
+      expect(retained.bundle.entry.checksum).toBe(bundle.entry.checksum);
+      expect(retained.project.assessmentWorkspace).toBe(expected);
+      const m = manifest();
+      const fetcher = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(Response.json({ projects: [bundle] }));
+      try {
+        await attachClassroomProjects('example', m, new Map());
+        expect(m.requiredCapabilities!.includes(ASSESSMENT_WORKSPACE_CAPABILITY)).toBe(
+          workspace !== undefined,
+        );
+        if (workspace) {
+          m.requiredCapabilities = m.requiredCapabilities!.filter(
+            (c) => c !== ASSESSMENT_WORKSPACE_CAPABILITY,
+          );
+          fetcher.mockClear();
+          await expect(installClassroomProjects(await archive(bundle), m)).rejects.toThrow(
+            ASSESSMENT_WORKSPACE_CAPABILITY,
+          );
+          expect(fetcher).not.toHaveBeenCalled();
+        }
+      } finally {
+        fetcher.mockRestore();
+      }
+    },
+  );
   it('exports the Java-preview capability and rejects an archive without it before upload', async () => {
     const original = packageBuiltin(source('greeting-java'));
     const files = { ...original.files };

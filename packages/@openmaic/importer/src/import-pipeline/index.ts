@@ -1,14 +1,8 @@
 /**
  * High-level entry: parsed pptxtojson(-pro) JSON → OpenMAIC canvas `Slide[]`.
  *
- * `parsedToSlides` is the transform-only path: it never touches the parser
- * source under `../src`, which keeps `pdfjs-dist`'s dynamic `require()` out
- * of the consumer's bundle. Callers running in bundlers that can't tolerate
- * those patterns (Turbopack, today) load `parse` via a runtime URL and pass
- * the JSON in.
- *
- * `importPptx` bundles parse + transform for environments without that
- * bundler constraint (Node scripts, plain Vite, etc.).
+ * `parsedToSlides` accepts JSON produced by another parser. The package's
+ * built `importPptx` entry handles parsing and conversion together.
  *
  * Failure policy: every upload site inside `transformParsedToSlides` already
  * swallows individual errors and leaves the original base64 in place; we use
@@ -149,9 +143,7 @@ export function normalizeImportedSlides(
 /**
  * Parse a .pptx file and convert it into OpenMAIC canvas slides.
  *
- * Convenience wrapper for environments that can bundle `pptxtojson-pro/src`
- * (Node, Vite, etc.). Inside Next/Turbopack, prefer URL-loading `parse`
- * yourself and calling {@link parsedToSlides} with the result.
+ * The compiled package entry also supports Next.js and other browser bundlers.
  */
 export async function importPptx(
   input: File | Blob | ArrayBuffer,

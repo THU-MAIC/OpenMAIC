@@ -65,7 +65,7 @@ export async function applyWhiteboardRuntimeOperation(
     });
   }
 
-  if (snapshot.kind === 'element_added') {
+  if (snapshot.kind === 'element_added' || snapshot.kind === 'page_started') {
     if (current?.elements.some((element) => element.id === snapshot.element.id)) {
       throw new Error('WHITEBOARD_RUNTIME_ELEMENT_ALREADY_EXISTS');
     }
@@ -81,7 +81,10 @@ export async function applyWhiteboardRuntimeOperation(
     }
     return immutableClone({
       ...current,
-      elements: [...current.elements, snapshot.element],
+      elements:
+        snapshot.kind === 'page_started'
+          ? [snapshot.element]
+          : [...current.elements, snapshot.element],
     });
   }
 
@@ -158,7 +161,8 @@ export async function applyWhiteboardRuntimeOperation(
     editedLines.splice(firstIndex, 0, ...edit.lines);
   }
   const editedElement = { ...element, lines: editedLines };
-  const normalizedElement = normalizeAndValidateWhiteboardElement(editedElement);
+  // The edited element may have been stored before the schema carried value rules.
+  const normalizedElement = normalizeAndValidateWhiteboardElement(editedElement, 'stored');
   if (canonicalJson(normalizedElement) !== canonicalJson(editedElement)) {
     throw new Error('WHITEBOARD_RUNTIME_CODE_ELEMENT_NOT_CANONICAL');
   }
@@ -180,6 +184,12 @@ export interface WhiteboardRuntimeHistoryPage {
   whiteboard: Whiteboard;
 }
 
+type ObserveBoardChange = (
+  seq: number,
+  operation: WhiteboardRuntimeOperationV1,
+  current: Whiteboard,
+) => void;
+
 /**
  * Replay with exactly the normal fold's validation and duplicate handling.
  * Capture immutable nonempty boards before successful clears, in seq order;
@@ -188,9 +198,10 @@ export interface WhiteboardRuntimeHistoryPage {
 export async function foldWhiteboardRuntimeRecordsWithHistory(
   sessionId: string,
   records: readonly RuntimeRecord[],
+  onChange?: ObserveBoardChange,
 ): Promise<{ state: FoldedWhiteboardRuntimeDetails; pages: WhiteboardRuntimeHistoryPage[] }> {
   const pages: WhiteboardRuntimeHistoryPage[] = [];
-  const state = await foldRecords(sessionId, records, (page) => pages.push(page));
+  const state = await foldRecords(sessionId, records, (page) => pages.push(page), onChange);
   return { state, pages };
 }
 
@@ -198,6 +209,7 @@ async function foldRecords(
   sessionId: string,
   records: readonly RuntimeRecord[],
   onClear?: (page: WhiteboardRuntimeHistoryPage) => void,
+  onChange?: ObserveBoardChange,
 ): Promise<FoldedWhiteboardRuntimeDetails> {
   let whiteboard: FoldedWhiteboardRuntimeState['whiteboard'] = null;
   const operations: Record<string, Readonly<{ digest: Sha256Digest; seq: number }>> = Object.create(
@@ -220,7 +232,9 @@ async function foldRecords(
       throw new Error('WHITEBOARD_RUNTIME_RECORD_SESSION_MISMATCH');
     }
     if (record.seq !== index) throw new Error('WHITEBOARD_RUNTIME_RECORD_SEQUENCE_INVALID');
-    assertWhiteboardRuntimePayload(record.payload);
+    // Stored records were checked against the schema of their time: replay
+    // checks structure and types, not the value rules added since.
+    assertWhiteboardRuntimePayload(record.payload, 'stored');
     const payload = immutableClone(record.payload as WhiteboardRuntimePayloadV1);
     if (record.id !== payload.operationId) {
       throw new Error('WHITEBOARD_RUNTIME_RECORD_OPERATION_ID_MISMATCH');
@@ -234,7 +248,12 @@ async function foldRecords(
     operations[payload.operationId] = Object.freeze({ digest, seq: record.seq });
     const previousBoard = whiteboard;
     whiteboard = await applyWhiteboardRuntimeOperation(sessionId, whiteboard, payload.operation);
-    if (payload.operation.kind === 'elements_cleared' && previousBoard?.elements.length) {
+    onChange?.(record.seq, payload.operation, whiteboard);
+    if (
+      (payload.operation.kind === 'elements_cleared' ||
+        payload.operation.kind === 'page_started') &&
+      previousBoard?.elements.length
+    ) {
       onClear?.({ beforeClearSeq: record.seq - 1, whiteboard: previousBoard });
     }
   }

@@ -132,8 +132,8 @@ it('keeps the compact stage tooltip clear of the audio controls and question fie
     'getBoundingClientRect',
   );
   Object.defineProperties(tip, { offsetWidth: { value: 120 }, offsetHeight: { value: 32 } });
-  const place = () => {
-    placeCompanionTooltip(face, tip);
+  const place = (viewportInset?: number) => {
+    placeCompanionTooltip(face, tip, viewportInset);
     return [tip.style.left, tip.style.top];
   };
   faceRect.mockReturnValue(new DOMRect(128, 184, 60, 60));
@@ -170,6 +170,19 @@ it('keeps the compact stage tooltip clear of the audio controls and question fie
   place();
   const tipBottom = face.getBoundingClientRect().top + parseFloat(tip.style.top) + tip.offsetHeight;
   expect(tipBottom).toBeLessThanOrEqual(ribbon.top - 6);
+
+  const page = vi.spyOn(document.documentElement, 'getBoundingClientRect');
+  try {
+    page.mockReturnValue(new DOMRect(0, 0, 550, 768));
+    const tipRight = () =>
+      face.getBoundingClientRect().left + parseFloat(tip.style.left) + tip.offsetWidth;
+    place();
+    expect(tipRight()).toBe(550 - 6);
+    place(12);
+    expect(tipRight() + 8).toBeLessThanOrEqual(550);
+  } finally {
+    page.mockRestore();
+  }
 });
 
 it('shows a read-only model badge until sound plays and offers resume when paused', async () => {

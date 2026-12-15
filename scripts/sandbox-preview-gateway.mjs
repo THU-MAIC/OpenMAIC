@@ -294,7 +294,11 @@ const server = http.createServer(async (req, res) => {
       if (renewing) {
         // The owner page exchanges its newly issued grant directly. The
         // learner document receives neither the bearer nor an activity signal.
-        if (target.transport !== 'document' || req.headers.origin !== target.appOrigin)
+        if (
+          (target.transport !== 'document' && target.renewableDocument !== true) ||
+          typeof target.appOrigin !== 'string' ||
+          req.headers.origin !== target.appOrigin
+        )
           throw new Error('Invalid renewal origin');
         res.writeHead(200, {
           'access-control-allow-origin': target.appOrigin,
@@ -316,6 +320,7 @@ const server = http.createServer(async (req, res) => {
       res.end(
         JSON.stringify({
           activityKey: activityKey(host),
+          expiresAt: target.expiresAt,
           appOrigin: target.appOrigin,
           standaloneDocument: target.transport === 'document',
         }),

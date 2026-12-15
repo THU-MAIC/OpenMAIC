@@ -1539,13 +1539,16 @@
     "voxcpmStopPreview": "Dừng nghe thử",
     "voxcpmPreviewVoice": "Nghe thử giọng",
     "voxcpmDeleteVoice": "Xóa giọng",
-    "minimaxVoicesTitle": "Giọng nói tùy chỉnh của MiniMax",
-    "minimaxReferenceHint": "Tải lên đoạn ghi âm giọng nói rõ ràng dài 10–60 giây. Mẫu sẽ được chuyển sang WAV đơn kênh 24 kHz.",
+    "accountVoiceTitle": "Giọng nói {{provider}}",
+    "accountVoiceReferenceHint": "Tải lên đoạn ghi âm giọng nói rõ ràng dài {{minSeconds}}–60 giây. Mẫu sẽ được chuyển sang WAV đơn kênh 24 kHz.",
     "minimaxActivationHint": "Lần nghe thử hoặc thuyết minh đầu tiên sẽ kích hoạt giọng nói mới nhân bản. MiniMax có thể tính phí cho lần này.",
-    "minimaxRemoveLocal": "Gỡ khỏi trình duyệt này",
-    "minimaxDeleteRemote": "Xóa khỏi MiniMax",
-    "minimaxDeleteConfirm": "Xóa vĩnh viễn “{{name}}” khỏi tài khoản MiniMax của bạn? Các lớp học và ứng dụng khác sẽ không còn sử dụng được giọng nói này.",
-    "minimaxDeleteFailed": "MiniMax chưa xác nhận đã xóa giọng nói.",
+    "accountVoiceRemoveLocal": "Gỡ khỏi trình duyệt này",
+    "accountVoiceDeleteRemote": "Xóa khỏi {{provider}}",
+    "accountVoiceDeleteConfirm": "Xóa vĩnh viễn “{{name}}” khỏi tài khoản {{provider}} của bạn? Các lớp học và ứng dụng khác sẽ không còn sử dụng được giọng nói này.",
+    "accountVoiceDeleteFailed": "{{provider}} chưa xác nhận đã xóa giọng nói.",
+    "elevenLabsVoiceVerification": "Đã tạo giọng nói “{{name}}”. Chủ tài khoản ElevenLabs cần xác minh giọng nói này trước khi có thể sử dụng.",
+    "elevenLabsVoiceCatalogueHint": "Dịch vụ này dùng danh sách giọng nói đã cấu hình. Để nghe thử hoặc chọn giọng mới nhân bản, hãy nhờ quản trị viên thêm ID của giọng vào danh sách voices trong cấu hình nhà cung cấp.",
+    "elevenLabsVerifiedVoiceCatalogue": "Sau khi xác minh, hãy nhờ quản trị viên thêm ID này vào danh sách voices trong cấu hình nhà cung cấp.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "Tải lên",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1848,12 +1851,6 @@
     "persistChangesLost": "Bộ lưu trữ đã hoạt động lại, nhưng những thay đổi bạn làm trong lúc nó gặp sự cố đã không lưu được và bị thay bằng bản lưu gần nhất.",
     "webSearchApiKeyPlaceholder": "Nhập khóa API tìm kiếm của bạn",
     "webSearchApiKeyPlaceholderServer": "Máy chủ đã có khóa, bạn có thể ghi đè nếu muốn",
-    "baiduSubSourceWeb": "Tìm trên web",
-    "baiduSubSourceWebDescription": "Các trang web thông thường từ Baidu AI Search.",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "Các mục từ điển bách khoa Baidu Baike.",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "Các bài báo học thuật từ Baidu Scholar.",
     "webSearchServerConfigured": "Máy chủ đã cấu hình khóa API tìm kiếm",
     "selectProvider": "Chọn nhà cung cấp",
     "customProvider": "Tùy chỉnh",
@@ -2422,6 +2419,10 @@
         "no_text_extracted": {
           "label": "Không trích xuất được văn bản",
           "description": "Lần phân tích này không thu được văn bản có thể sử dụng. Hãy kiểm tra nội dung hoặc thử tệp khác."
+        },
+        "pptx_no_text": {
+          "label": "Không tìm thấy văn bản trong tệp PPTX",
+          "description": "Bản trình bày này không có văn bản có thể chỉnh sửa hoặc ghi chú của người thuyết trình. Với trang chiếu chỉ có hình ảnh, hãy cấu hình dịch vụ xử lý tài liệu hỗ trợ OCR cho PPTX."
         },
         "processing_interrupted": {
           "label": "Phân tích chưa hoàn tất",
@@ -3177,6 +3178,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Tạm dừng câu trả lời",
+    "resumeReply": "Tiếp tục trả lời",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3206,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "Một số hoạt động được ẩn để giao diện phản hồi nhanh. Toàn bộ lịch sử vẫn được lưu.",
     "truncatedEvidence": "Một số bản ghi học tập được hiển thị ở đây. Các bản ghi gốc đầy đủ vẫn được lưu.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3245,7 +3248,7 @@
       "eachStage": "Quy trình mỗi giai đoạn",
       "yourRole": "Bạn quyết định và rà soát; AI hỗ trợ viết kế hoạch và mã.",
       "preview": "Dùng ứng dụng trong vùng xem trước để kiểm tra kết quả.",
-      "advance": "Bạn quyết định khi nào đi tiếp: khi nút sang bước tiếp theo xuất hiện, hãy nhấn để tiếp tục. Ở bước kế hoạch và bước viết mã, lần nhấn đó nghĩa là bạn chấp nhận phiên bản đang được lưu.",
+      "advance": "Khi nút sang bước tiếp theo xuất hiện, bạn có thể đi tiếp bất cứ lúc nào mình sẵn sàng.",
       "startBlocked": {
         "guide": "Hoàn tất hoặc đóng hướng dẫn không gian làm việc để bắt đầu học.",
         "connecting": "Đang kết nối cập nhật trực tiếp trước khi bắt đầu học…",
@@ -3257,6 +3260,9 @@
         "unsaved": "Các tệp dự án có thay đổi chưa lưu. Lưu hoặc bỏ các thay đổi trước khi bắt đầu.",
         "preparing": "Đang chuẩn bị không gian làm việc. Vui lòng chờ trước khi bắt đầu."
       },
+      "readFull": "Đọc toàn bộ",
+      "milestoneCount": "Số giai đoạn của dự án: {{count}}",
+      "firstDecision": "Khi bạn bắt đầu dự án, người hướng dẫn sẽ giới thiệu những điều bạn cần quyết định. Bạn có thể ghi lựa chọn của mình hoặc trao đổi trước với người hướng dẫn.",
       "singleFlow": "Quy trình thực hiện dự án",
       "concepts": "Khái niệm kỹ thuật",
       "deliverables": "Chức năng đạt được"
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "Đang thực hiện",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,11 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "Kiểm tra trạng thái ứng dụng",
+      "setResponseLanguage": "Đặt ngôn ngữ trả lời",
+      "askLearner": "Đặt câu hỏi cho bạn",
+      "readOpening": "Xem lại cuộc thảo luận mở đầu",
+      "input": "Đầu vào",
+      "progress": "Tiến độ",
+      "output": "Đầu ra",
+      "display": "Hiển thị",
+      "stopped": "Đã dừng"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3593,10 +3603,12 @@
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "Mở bản xem trước tạm thời trong thẻ mới",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "Bản xem trước hiển thị mã đã lưu gần nhất.",
+      "assessing": "Các bài kiểm thử đang sử dụng môi trường ứng dụng. Bản xem trước sẽ tiếp tục khi kiểm thử hoàn tất.",
+      "workspaceBusy": "Không gian làm việc đang được sử dụng. Bản xem trước sẽ tiếp tục khi tài nguyên này sẵn sàng.",
+      "wait": "Đang chờ môi trường ứng dụng sẵn sàng.",
       "notice": "Chạy mã đã lưu. Bản xem trước đang mở sẽ tự cập nhật khi công việc hoàn tất.",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "Đang hiển thị một phiên bản đã lưu trước đó.",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3715,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "Văn bản",
+        "table": "Bảng",
+        "code": "Mã",
+        "shape": "Hình",
+        "line": "Đường",
+        "latex": "Công thức",
+        "chart": "Biểu đồ",
+        "edit": "Sửa mã",
+        "delete": "Xóa",
+        "clear": "Xóa hết",
+        "read": "Xem",
         "point": "chỉ vào mã",
         "open": "open",
         "close": "close"
@@ -3737,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Làm quen với bạn đồng hành",
+        "body": "Chọn ảnh đại diện để mở cuộc trò chuyện. Để ghim cuộc trò chuyện bên cạnh dự án, hãy chọn nút ghim ở góc trên bên phải cửa sổ."
+      },
+      "compactAudio": {
+        "title": "Âm thanh thuyết minh",
+        "body": "Di chuột lên ảnh đại diện để chỉnh âm lượng và tốc độ phát. Trên màn hình cảm ứng, chạm vào phần cài đặt âm thanh."
+      },
       "compactCompanion": {
         "title": "Trợ lý và nhiệm vụ",
         "body": "Chọn ảnh đại diện để mở hội thoại và ghim ở góc trên bên phải. Trạng thái nằm cạnh ảnh. Bạn có thể điền quyết định sau lời giới thiệu. Nút chuyển bước xuất hiện khi đã đủ điều kiện."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Mỗi cung tròn quanh ảnh đại diện tương ứng với một bước. Di chuột lên một cung để xem tên bước đó."
+        "body": "Mỗi vòng cung quanh ảnh đại diện là một giai đoạn. Di chuột lên vòng cung hoặc chạm vào đó trên màn hình cảm ứng để xem tên giai đoạn."
       },
       "compactControls": {
         "title": "Nghe và đặt câu hỏi",
-        "body": "Di chuột lên ảnh đại diện để chỉnh âm lượng và tốc độ. Khi lời giảng bắt đầu, dùng nút ở góc dưới bên phải ảnh đại diện để tạm dừng hoặc nghe tiếp. Nhập câu hỏi ngay dưới ảnh. Trên màn hình cảm ứng, chạm vào cài đặt âm thanh."
+        "body": "Di chuột lên ảnh đại diện hoặc chạm vào cài đặt âm thanh trên màn hình cảm ứng để chỉnh âm lượng và tốc độ. Bạn có thể tạm dừng hoặc nghe tiếp lời giảng ở góc dưới bên phải ảnh. Để dừng câu trả lời đang được viết, dùng nút hình vuông trong ô hỏi bên dưới. Nếu chỉ thấy “Hỏi”, hãy mở ô trước."
+      },
+      "assistantPane": {
+        "title": "Cửa sổ trò chuyện nổi và ghim",
+        "body": "Bạn có thể đọc lại cuộc trò chuyện tại đây. Thanh trên cùng cho phép ghim cửa sổ, bỏ ghim hoặc thu về ảnh đại diện. Nút tạm dừng trên thanh này chỉ tạm dừng lời giảng. Để dừng câu trả lời đang được viết, hãy dùng nút hình vuông trong ô nhập tin nhắn."
       },
       "collapseAssistant": {
         "title": "Quay lại dự án",
@@ -3755,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "Xem tổng quan dự án",
-        "body": "Sau phần hướng dẫn, bạn đồng hành sẽ giới thiệu mục tiêu và các giai đoạn. Hãy bắt đầu khi bạn sẵn sàng."
+        "body": "Nếu thấy phong thư, hãy mở thư. Nếu phần tổng quan đã mở, bạn có thể đọc ngay. Khi đã hiểu mục tiêu, chọn “Bắt đầu học dự án”."
       },
       "welcome": {
         "title": "Welcome to your project workbench",
@@ -3810,6 +3834,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "Thảo luận và nhìn lại",
+        "line": "Đầu tiên, chúng ta sẽ trao đổi về vấn đề và các phương án. Khi dự án hoàn thành, chúng ta sẽ cùng nhìn lại lựa chọn của bạn và kết quả.",
+        "hint": "Cả ba chúng tôi đang chờ bạn ở khu vực làm việc."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

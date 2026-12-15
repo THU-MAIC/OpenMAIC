@@ -39,6 +39,7 @@ beforeEach(() => {
   root = createRoot(host);
   mocks.request.mockResolvedValue({
     state: 'running',
+    runId: 'current-app',
     observedAt: '',
     sourceChanged: false,
     preview: {
@@ -55,7 +56,7 @@ afterEach(async () => {
 });
 
 it.each(['dirty', 'modal'] as const)(
-  'accepts first shell readiness during %s input suspension and resumes the same document',
+  'accepts first shell readiness during %s activity and retains the same document',
   async (suspension) => {
     await render();
     const frame = host.querySelector('iframe')!;
@@ -74,7 +75,7 @@ it.each(['dirty', 'modal'] as const)(
     );
     expect(host.querySelector('iframe')).toBe(frame);
     expect(frame.className).not.toContain('invisible');
-    expect(frame.hasAttribute('inert')).toBe(true);
+    expect(frame.hasAttribute('inert')).toBe(suspension === 'modal');
     await act(async () =>
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -85,7 +86,7 @@ it.each(['dirty', 'modal'] as const)(
       ),
     );
     expect(input).toHaveBeenLastCalledWith(
-      { type: 'openmaic-preview-input', enabled: false },
+      { type: 'openmaic-preview-input', enabled: suspension !== 'modal' },
       'https://isolated.example',
     );
     await render();

@@ -34,8 +34,6 @@ CLAUDE.local.md
 /build
 /dist
 
-# generated: synced from packages/@openmaic/importer/dist for runtime URL import
-/public/vendor/maic-importer
 /public/vendor/standalone-player
 
 # misc

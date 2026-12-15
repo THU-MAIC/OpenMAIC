@@ -121,7 +121,7 @@ providers:
 
 Most presets cover one capability, following the built-in registries: the `openai` preset is chat only, and OpenAI images and speech are the `openai-image`, `openai-tts` and `openai-whisper` presets. Declare one provider per capability, and reference the same `${VAR}` when one key covers several. **Token plan presets** (`minimax`, `tokendance`, `volcengine-ark`, `kimi-coding-plan`) cover several capabilities with one key, each at the plan's own endpoint. A `baseUrl` on a provider replaces the endpoint for every capability that provider covers, so give a token plan a `baseUrl` only when all of its capabilities move with it.
 
-Amazon Bedrock (`preset: bedrock`) signs requests with the AWS credential chain of the server (environment, profile or role) and reads the region from `BEDROCK_REGION`, `AWS_REGION` or `AWS_DEFAULT_REGION`; use `AWS_BEARER_TOKEN_BEDROCK` for a declared Bedrock provider or set its `apiKey` explicitly. To keep accepting an existing request body that names `bedrock:<model>`, declare the deployment provider as `providers.bedrock` and authorize that model.
+Amazon Bedrock (`preset: bedrock`) signs requests with the AWS credential chain of the server (environment, profile or role) and reads the region from `BEDROCK_REGION`, `AWS_REGION` or `AWS_DEFAULT_REGION`; use `AWS_BEARER_TOKEN_BEDROCK` for a declared Bedrock provider or set its `apiKey` explicitly. Clients cannot select `bedrock:<model>` in a request. Assign Bedrock through a slot.
 
 ### Slots
 
@@ -201,6 +201,25 @@ The fallback belongs to the assignment and is inherited with it: `course.content
 ### Turning a capability off
 
 Write `null` on its slot. `video: null` turns video generation off by default, and users may still turn it on in the model settings; add `lock: [video]` to keep it off for everyone. `course.content.pbl: null` turns off project-based learning scene generation while the rest of `course.content` keeps working. A call on a slot that is off fails immediately, and the media routes answer `403` instead of choosing another vendor.
+
+### Turning a provider off
+
+`openmaic.yml` turns capabilities off, not vendors. To make one built-in provider unavailable on the whole deployment while the capability keeps working with other providers, set its variable to `false` (in `.env.local` with Docker Compose):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+The provider then stays off whoever assigns it: Model Settings no longer offers it, and a slot assigned to it in `openmaic.yml` or a workspace fails like a slot that is off (the media routes answer `403`). An unset or empty variable turns nothing off by itself; an `enabled: false` entry still left in a retired `server-providers.yml` keeps applying. When migrating from that file, move every entry in it to its variable first, then delete the file. Variables are read at startup. Chat and document providers have no such switch.
+
+| Capability | Variable (`server-providers.yml` id) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| Image | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| Video | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| Web search | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (the same ids in lower case), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### Defaults, locks and the model settings
 
@@ -292,7 +311,7 @@ sign-in, keep the caps and `lifetimeMs` low, and set a budget at the sandbox pro
 allowUserKeys: false
 ```
 
-`allowUserKeys` (default `true`) decides whether users may add providers, keys and token plans of their own. With `false`, users only choose among the providers `openmaic.yml` declares, for the slots it does not lock: Token Plan and adding services are not shown, and providers a workspace added earlier are no longer used. Provider fields in media request bodies are ignored under this setting. Deprecated provider headers return HTTP 400 regardless of this setting. A multi-user deployment that pays for all usage typically sets it and locks the slots it wants fixed.
+`allowUserKeys` (default `true`) decides whether users may add providers, keys and token plans of their own. With `false`, users only choose among the providers `openmaic.yml` declares, for the slots it does not lock: Token Plan and adding services are not shown, and providers a workspace added earlier are no longer used. Deprecated provider headers and request fields return HTTP 400 regardless of this setting. A multi-user deployment that pays for all usage typically sets it and locks the slots it wants fixed.
 
 ### Secrets and OPENMAIC_SECRET_KEY
 
@@ -318,12 +337,26 @@ Providers from `openmaic.yml` can be anything the schema accepts. Providers a wo
 - A custom `baseUrl` is allowed only for presets that offer chat, and a provider with one serves chat slots only. The URL must not contain credentials, a query string or a fragment, and must resolve to a public address unless the server sets `ALLOW_LOCAL_NETWORKS=true`. Requests to it do not follow redirects.
 - Local model servers (Ollama, Lemonade) must name their own endpoint rather than use the preset's `localhost` default.
 - Self-hosted media, search and document services (VoxCPM2, FunASR, Lemonade speech and images, ComfyUI, SearXNG, self-hosted MinerU) run on the server's own network and are deployment-only.
-- Providers the operator switched off with a legacy `<CAP>_<VENDOR>_ENABLED=false` variable are not offered.
+- Providers the operator switched off with `<CAP>_<VENDOR>_ENABLED=false` ([Turning a provider off](#turning-a-provider-off)) are not offered.
 - A workspace cannot declare a provider id that `openmaic.yml` already declares.
 
 A deployment that wants users to reach internal services declares those providers in `openmaic.yml`.
 
 ### API clients and deprecated request fields
+
+In 1.7.0, the connection fields below return HTTP 400 with migration instructions, regardless of `allowUserKeys`. Use slots for normal calls, `provider` for saved-provider tests, and `previewProvider` / `previewModel` for previews. A PDF request may still select a local parser such as `unpdf`. Per-request thinking and Baidu sub-source selections are ignored.
+
+| Route | Retired fields |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (without a saved provider) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (remote only) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | entire POST endpoint |
 
 Generation requests no longer need to carry keys or model choices: browserless API calls such as `/api/generate-classroom` resolve through the same slots as the web app, for the workspace of the caller.
 
@@ -341,9 +374,10 @@ Starting in 1.6.0, startup logs the names of detected legacy provider settings a
 | `MODEL_FALLBACK` | Set `slots.llm.fallback` when declaring the primary model in `slots.llm.model`. |
 | The first configured TTS, ASR, image, video and document provider, and web search in the old priority order | Assign each provider explicitly under `slots`. Use `slots.image` for the provider previously chosen by `DEFAULT_IMAGE_PROVIDER`. |
 | `MODEL_ROUTES` | Rewrite the per-stage selections as slots (see below) |
-| `<CAP>_<VENDOR>_ENABLED=false` | Still honoured: the provider stays off whatever assigns it |
+| `<CAP>_<VENDOR>_ENABLED=false` | Unchanged: the supported switch, see [Turning a provider off](#turning-a-provider-off) |
+| `server-providers.yml` `<section>.<id>.enabled: false` | Retired in 1.7.0. Set the variable for each provider from [Turning a provider off](#turning-a-provider-off), e.g. `tts.azure-tts.enabled: false` → `TTS_AZURE_ENABLED=false`. Move every entry in the file first, then delete the file. An entry left in place still applies and is logged at error level at startup. With the file still in place, a provider it turns off comes back only with an explicit `…_ENABLED=true` |
 
-Provider variables and `server-providers.yml` no longer assign models or supply credentials automatically. Keep environment variables referenced as `${VAR}` in the new file. Existing operator force-off settings still apply.
+Provider variables and `server-providers.yml` no longer assign models or supply credentials automatically. Keep environment variables referenced as `${VAR}` in the new file. `<CAP>_<VENDOR>_ENABLED=false` still applies; `enabled: false` in `server-providers.yml` is retired (see the table).
 
 **Environment variables.** Before:
 
@@ -552,6 +586,12 @@ Classroom chat always runs on Pi, which requires a model with tool (function) ca
 The old director-graph classroom chat has been removed, and `NEXT_PUBLIC_PI_CHAT_ENABLED` no longer selects a chat path. Remove it from your configuration: a production build accepts only unset, an empty string, `true` or `1` (exact match) and fails with migration guidance on any other value. With Docker Compose, the service `env_file` (`.env.local`) supplies runtime values, not build args.
 
 PPTX import is still experimental, and its parsed output is not yet fully integrated into the classroom data flow. All `NEXT_PUBLIC_*` variables above are build-time flags. Docker deployments must also pass them as build args; setting them only as container runtime environment variables is not sufficient.
+
+### Exporter SDK rollout
+
+`OPENMAIC_ENABLE_EXPORTER_SDK` is a server runtime flag that defaults to off. Set it to `true` or `1` on the instances that should use `@openmaic/exporter` for PPTX, Resource Pack, standalone HTML, and classroom ZIP exports. To roll back, unset the flag or set it to `false` to use the app's original export path.
+
+Restart the application instance and refresh the page to apply either change. The same build can run with either setting. For Docker Compose, set the variable in `.env.local` and apply it with `docker compose up -d --force-recreate openmaic`.
 
 ## Other server options
 
@@ -848,7 +888,7 @@ Brave and SearXNG do not require an API key. Web search has no per-generation sw
 
 ### server-providers.yml
 
-Starting in 1.6.0, the server reads this file only for operator force-off entries (`enabled: false` in supported capability sections). Move providers and slot assignments to `openmaic.yml`. The example below shows the old file for migration reference.
+Retired. Providers moved to `openmaic.yml` in 1.6.0, and in 1.7.0 its `enabled: false` entries are retired too: replace every one with the variable in [Turning a provider off](#turning-a-provider-off), then delete the file. Until then they still apply, and startup logs each at error level. The example below shows the old file for migration reference.
 
 ```yaml title="server-providers.yml"
 providers:

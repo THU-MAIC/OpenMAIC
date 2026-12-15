@@ -1,23 +1,10 @@
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
-import {
-  resolveServerWebSearchProviderId,
-  isServerConfiguredProvider,
-  isServerProviderDisabled,
-  resolveWebSearchApiKey,
-  resolveWebSearchBaseUrl,
-  resolveWebSearchModel,
-} from '@/lib/server/provider-config';
 import { TOKEN_PLAN_PRESETS } from '@/lib/config/token-plan-presets';
-import {
-  RequestedProviderRefusedError,
-  resolveMediaSlot,
-  type MediaConnection,
-} from '@/lib/server/model-config/media';
-import { apiError } from '@/lib/server/api-response';
+import { resolveMediaSlot, type MediaConnection } from '@/lib/server/model-config/media';
 import { SlotDisabledError, SlotUnassignedError } from '@/lib/server/model-config/runtime';
 import type { searchWeb } from '@/lib/web-search';
 import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
-import type { BaiduSubSources, WebSearchProviderId } from '@/lib/web-search/types';
+import type { WebSearchProviderId } from '@/lib/web-search/types';
 
 const OFFICIAL_CLIENT_BASE_URLS: Record<WebSearchProviderId, string[]> = {
   tavily: ['https://api.tavily.com', 'https://api.tavily.com/search'],
@@ -106,22 +93,6 @@ export function resolveSafeClientWebSearchBaseUrl(
   return normalized;
 }
 
-export function resolveWebSearchRouteBaseUrl(
-  providerId: WebSearchProviderId,
-  clientBaseUrl?: string,
-): string | undefined {
-  const safeClientBaseUrl = resolveSafeClientWebSearchBaseUrl(providerId, clientBaseUrl);
-  return resolveWebSearchBaseUrl(providerId, safeClientBaseUrl);
-}
-
-export interface RequestedWebSearch {
-  webSearchProviderId?: WebSearchProviderId;
-  webSearchApiKey?: string;
-  webSearchBaseUrl?: string;
-  webSearchModelId?: string;
-  baiduSubSources?: BaiduSubSources;
-}
-
 /** What searchWeb needs besides the query. */
 export type WebSearchConfig = Omit<Parameters<typeof searchWeb>[0], 'query' | 'apiKey'> & {
   apiKey: string;
@@ -139,88 +110,12 @@ export class WebSearchConfigError extends Error {
   }
 }
 
-interface LegacySearchRules {
-  /** Refuse a force-disabled provider (403) instead of skipping it. */
-  refuseDisabled?: boolean;
-  /**
-   * Prefer the operator's configured backend over an unmanaged request
-   * choice, as the 1.1.x `/api/web-search` route did; classroom search honored the
-   * request's own provider and key.
-   */
-  preferServerProvider?: boolean;
-  /**
-   * The provider a request that names none means, after the server's own
-   * (the 1.1.x `/api/web-search` route searched with one, using the request's key).
-   */
-  fallbackProviderId?: WebSearchProviderId;
-}
-
-/** The search model a request names the old way, under the server's pins (one provider has models). */
-function requestedSearchModel(
-  providerId: WebSearchProviderId,
-  input: RequestedWebSearch,
-): string | undefined {
-  return providerId === 'claude'
-    ? resolveWebSearchModel(providerId, input.webSearchModelId)
-    : undefined;
-}
-
-/**
- * The provider a request names the old way (deprecated), with its key and base
- * URL for an unmanaged provider, under the caller's legacy rules.
- */
-function requestedWebSearchConnection(
-  input: RequestedWebSearch,
-  { refuseDisabled = false, preferServerProvider = false, fallbackProviderId }: LegacySearchRules,
-): MediaConnection | undefined {
-  const serverProviderId = resolveServerWebSearchProviderId() as WebSearchProviderId | undefined;
-  const requested = assertWebSearchProviderId(input.webSearchProviderId)
-    ? input.webSearchProviderId
-    : fallbackProviderId && (serverProviderId ?? fallbackProviderId);
-  if (!requested) return undefined;
-  let providerId: WebSearchProviderId = requested;
-  if (
-    preferServerProvider &&
-    serverProviderId &&
-    isServerConfiguredProvider('webSearch', serverProviderId) &&
-    providerId !== serverProviderId &&
-    !isServerConfiguredProvider('webSearch', providerId)
-  ) {
-    providerId = serverProviderId;
-  }
-  // A force-disabled provider is off for everyone (#665): refused, or passed
-  // over for the server's own default where the caller simply skips search.
-  if (isServerProviderDisabled('webSearch', providerId)) {
-    if (!refuseDisabled) return undefined;
-    throw new RequestedProviderRefusedError(
-      apiError('PROVIDER_DISABLED', 403, 'This web search provider is disabled by the server'),
-    );
-  }
-  const managed = isServerConfiguredProvider('webSearch', providerId);
-  // SearXNG base URLs are operator-managed only; never trust client input.
-  const clientBaseUrl = managed || providerId === 'searxng' ? undefined : input.webSearchBaseUrl;
-  const baseUrl = resolveWebSearchRouteBaseUrl(providerId, clientBaseUrl);
-  const model = requestedSearchModel(providerId, input);
-  return {
-    providerId,
-    apiKey: resolveWebSearchApiKey(providerId, managed ? undefined : input.webSearchApiKey),
-    ...(baseUrl ? { baseUrl } : {}),
-    ...(model ? { modelId: model } : {}),
-    managed,
-    userEndpoint: Boolean(clientBaseUrl?.trim()),
-    origin: 'request',
-  };
-}
-
 /**
  * The search configuration for a resolved connection. A base URL from a
  * workspace provider is held to the same official endpoints as a client one
  * (SearXNG aside, which the workspace names itself and resolveMediaSlot checks).
  */
-export function webSearchConfigFromConnection(
-  connection: MediaConnection,
-  requested: RequestedWebSearch = {},
-): WebSearchConfig {
+export function webSearchConfigFromConnection(connection: MediaConnection): WebSearchConfig {
   if (!assertWebSearchProviderId(connection.providerId)) {
     throw new WebSearchConfigError('INVALID_REQUEST', 'Unsupported web search provider');
   }
@@ -252,38 +147,28 @@ export function webSearchConfigFromConnection(
       providerId,
     );
   }
-  // On the legacy default provider the request's model still applies through
-  // its allowlist, as before slots.
-  const model =
-    connection.origin === 'default'
-      ? requestedSearchModel(providerId, requested)
-      : connection.modelId;
+  const model = connection.modelId;
   authorizeMediaModel(connection, 'webSearch', model);
   return {
     providerId,
     apiKey,
     ...(baseUrl ? { baseUrl } : {}),
-    ...(requested.baiduSubSources ? { baiduSubSources: requested.baiduSubSources } : {}),
     ...(model ? { claudeModelId: model } : {}),
   };
 }
 
 /**
- * The web search connection for a workspace: the webSearch slot, else the
- * provider a request names (deprecated), else the server's configured one.
+ * The web search connection from the workspace's resolved webSearch slot.
  * Throws what resolveMediaSlot throws (turned off, unassigned) and
  * WebSearchConfigError.
  */
 export async function resolveWebSearchConnection(
   workspaceId: string | null,
-  requested: RequestedWebSearch = {},
-  rules: LegacySearchRules = {},
 ): Promise<WebSearchConfig> {
   const connection = await resolveMediaSlot('webSearch', {
     workspaceId,
-    legacyRequest: async () => requestedWebSearchConnection(requested, rules),
   });
-  return webSearchConfigFromConnection(connection, requested);
+  return webSearchConfigFromConnection(connection);
 }
 
 /**
@@ -293,10 +178,9 @@ export async function resolveWebSearchConnection(
  */
 export async function resolveClassroomWebSearchConfig(
   workspaceId: string | null,
-  requested: RequestedWebSearch = {},
 ): Promise<WebSearchConfig | undefined> {
   try {
-    return await resolveWebSearchConnection(workspaceId, requested);
+    return await resolveWebSearchConnection(workspaceId);
   } catch (error) {
     if (error instanceof SlotDisabledError || error instanceof SlotUnassignedError)
       return undefined;

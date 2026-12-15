@@ -145,6 +145,8 @@
  * - Upload + Poll: For async providers (AssemblyAI, Deepgram batch)
  */
 
+import 'server-only';
+
 import { createOpenAI } from '@ai-sdk/openai';
 import { experimental_transcribe as transcribe } from 'ai';
 import type { ASRModelConfig } from './types';

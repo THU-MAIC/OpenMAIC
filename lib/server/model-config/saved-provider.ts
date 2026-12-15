@@ -28,8 +28,8 @@ const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /**
  * The saved provider a request names (`provider`, with an optional `model`),
- * as a model reference; undefined when it names none (the request then uses
- * the older fields). Throws SavedProviderError for a malformed id.
+ * as a model reference. Returns undefined when absent and throws
+ * SavedProviderError for a malformed id.
  */
 export function savedProviderRef(provider: unknown, model?: unknown): string | undefined {
   if (provider === undefined || provider === null || provider === '') return undefined;

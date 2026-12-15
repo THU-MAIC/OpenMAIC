@@ -842,6 +842,49 @@ it.each(['openai-tts'])(
   },
 );
 
+it.each([false, true])(
+  'honors the explicit ElevenLabs catalogue when a session clone is listed: %s',
+  async (listedClone) => {
+    const providerId = 'elevenlabs-tts';
+    const clone = { providerId, voiceId: 'session-clone', name: 'Session clone', kind: 'clone' };
+    const voices = [{ id: 'configured', name: 'Configured' }];
+    if (listedClone) voices.push({ id: clone.voiceId, name: clone.name });
+    const deps = {
+      ttsConnection: {
+        providerId,
+        voices,
+        apiKey: 'test-key',
+        managed: true,
+        userEndpoint: false,
+        origin: 'configuration',
+      },
+      registeredVoices: [clone],
+    };
+    const store = makeStore(makeDoc());
+    const list = await runTool(store, 'list_voices', {}, deps);
+    expect
+      .soft((list.details?.voices as Array<{ voiceId: string }>).map((v) => v.voiceId))
+      .toEqual(voices.map((v) => v.id));
+    const result = await runTool(
+      store,
+      'set_roster',
+      {
+        stageId: 'stage-test',
+        agents: [
+          llmAgent({ voice: providerId + '::' + clone.voiceId }),
+          llmAgent({ name: 'Student', role: 'student' }),
+        ],
+      },
+      deps,
+    );
+    expect(result.isError).toBe(listedClone ? undefined : true);
+    const doc = await store.loadDocument('stage-test');
+    expect(doc?.stage.generatedAgentConfigs?.[0]?.voiceConfig?.voiceId).toBe(
+      listedClone ? clone.voiceId : undefined,
+    );
+  },
+);
+
 it('keeps excluded configured Qwen voices out of roster tools while allowing registered clones', async () => {
   const ttsConnection = {
     providerId: 'qwen-tts',
@@ -899,7 +942,7 @@ describe('voice registration instructions and capability awareness', () => {
       'register_voice must not be attempted without a configured backend.',
     );
     expect(listVoices?.description).not.toContain(
-      'A cloned voice registered this session with register_voice appears here too.',
+      'After register_voice, check this list for the clone before binding it.',
     );
   });
 
@@ -918,7 +961,7 @@ describe('voice registration instructions and capability awareness', () => {
     const listVoices = tools.find((t) => t.name === 'list_voices');
     expect(listVoices).toBeDefined();
     expect(listVoices?.description).toContain(
-      'A cloned voice registered this session with register_voice appears here too.',
+      'After register_voice, check this list for the clone before binding it.',
     );
     expect(listVoices?.description).not.toContain(
       'register_voice must not be attempted without a configured backend.',

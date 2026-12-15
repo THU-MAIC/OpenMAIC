@@ -103,7 +103,6 @@ function makeBody() {
       elementId: 'text-1',
     },
     apiKey: '',
-    model: 'test:model',
   };
 }
 
@@ -278,7 +277,9 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
   let originalCoursewareReferenceFlag: string | undefined;
   let originalNativeFlag: string | undefined;
 
-  beforeEach(() => {
+  let POST: typeof import('@/app/api/chat/pi/route').POST;
+
+  beforeEach(async () => {
     originalCoursewareReferenceFlag = process.env[coursewareReferenceFlag];
     originalNativeFlag = process.env[nativeFlag];
     process.env[coursewareReferenceFlag] = 'true';
@@ -300,6 +301,8 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       modelInfo: { outputWindow: 1024, contextWindow: 8192 },
       thinkingConfig: { mode: 'disabled', enabled: false },
     });
+    // Load the fresh route in setup so its first module transform is outside the request timeout.
+    POST = (await import('@/app/api/chat/pi/route')).POST;
   });
 
   afterEach(() => {
@@ -347,7 +350,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     async (mode) => {
       if (mode === 'Native') process.env[nativeFlag] = 'true';
       installAgentShell('Mock state answer.');
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(runtimeBody()));
       await response.text();
       expect(response.status).toBe(200);
@@ -360,12 +362,13 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       expect(prompts).toContain('ordinary student-facing language');
       expect(mocks.directorPrompts.join('\n')).toContain('PAGE-REPORTED STATE');
     },
+    // The first case loads the real route and child graph on a cold CI worker.
+    15_000,
   );
 
   it('keeps static references accepted when browser runtime sampling is unsupported', async () => {
     installAgentShell('Current runtime state is unavailable.');
     const { interactiveState: _unused, ...body } = runtimeBody();
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     expect(response.status).toBe(200);
     expect(response.headers.get('X-OpenMAIC-Element-Reference-Accepted')).toBe('1');
@@ -387,7 +390,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     const { interactiveState: _unused, ...rest } = runtimeBody();
     const body = rest as Record<string, unknown>;
     delete body.elementReference;
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     expect(response.status).toBe(200);
     expect(response.headers.get('X-OpenMAIC-Element-Reference-Accepted')).toBeNull();
@@ -417,7 +419,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       '<main id="experiment">Legacy 1000</main>';
     if (unreferenced) delete body.elementReference;
     else (body.elementReference as { selector: string }).selector = '#experiment';
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     expect(response.status).toBe(200);
     await response.text();
@@ -439,7 +440,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     const body = runtimeBody();
     body.interactiveState.snapshot.requestedAt -= 60000;
     body.interactiveState.snapshot.receivedAt -= 60000;
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     await response.text();
     expect(response.status).toBe(200);
@@ -455,7 +455,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       const body = runtimeBody();
       // The student picked one component; the declared scope is still the whole area.
       body.elementReference.selector = '#density';
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       await response.text();
 
@@ -485,7 +484,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       const body = runtimeBody() as Record<string, unknown>;
       // The follow-up carries no reference at all, exactly like the observed failure.
       delete body.elementReference;
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       await response.text();
 
@@ -521,7 +519,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       status: 'unavailable',
       reason: 'timeout',
     };
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     await response.text();
 
@@ -563,7 +560,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       sceneId: 'scene-other',
       selector: '#angle-slider',
     };
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     await response.text();
     expect(response.status).toBe(200);
@@ -598,7 +594,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     expect(
       Buffer.byteLength(JSON.stringify(body.interactiveState.snapshot.observation), 'utf8'),
     ).toBeLessThan(32768);
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     await response.text();
     expect(response.status).toBe(200);
@@ -626,7 +621,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
         },
         elementReference: slide.elementReference,
       };
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       const stream = await response.text();
       expect(response.status).toBe(200);
@@ -671,7 +665,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
           reason,
         },
       } as never;
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       expect(response.status).toBe(200);
       await response.text();
@@ -683,7 +676,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
   it('rejects a nonexistent slide reference even with valid current activity state', async () => {
     const body = runtimeBody() as Record<string, unknown>;
     body.elementReference = { kind: 'slide_element', sceneId: 'scene-1', elementId: 'element-1' };
-    const { POST } = await import('@/app/api/chat/pi/route');
     expect((await POST(makeRequest(body))).status).toBe(400);
     expect(mocks.resolveModel).not.toHaveBeenCalled();
   });
@@ -693,7 +685,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     const body = makeInteractiveBody() as Record<string, unknown>;
     delete body.elementReference;
     (body.storeState as { scenes: { content: unknown }[] }).scenes[0].content = null;
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/event-stream');
@@ -709,7 +700,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     const { interactiveState: _unused, ...rest } = runtimeBody();
     const body = rest as Record<string, unknown>;
     delete body.elementReference;
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(body));
     expect(response.status).toBe(200);
     await response.text();
@@ -728,7 +718,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       if (kind === 'wrong-source') body.interactiveState.sourceHtmlHash = '0'.repeat(64);
       if (kind === 'wrong-scope') body.interactiveState.snapshot.identity.scopeId = 'density';
       if (kind === 'wrong-scene') body.interactiveState.snapshot.identity.sceneId = 'scene-other';
-      const { POST } = await import('@/app/api/chat/pi/route');
       expect((await POST(makeRequest(body))).status).toBe(400);
       expect(mocks.resolveModel).not.toHaveBeenCalled();
     },
@@ -779,7 +768,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
         if (shape === 'object-content')
           Object.assign(owner, { elements: [{ ...elements[0], content: {} }] });
 
-        const { POST } = await import('@/app/api/chat/pi/route');
         const response = await POST(makeRequest(body));
         expect(response.status).toBe(400);
         expect(await response.json()).toMatchObject({ errorCode: 'INVALID_REQUEST' });
@@ -830,7 +818,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     };
 
     it.each(Object.keys(malformed))('rejects %s with 400 before any model call', async (shape) => {
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(withReferencedElement(kind, malformed[shape])));
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ errorCode: 'INVALID_REQUEST' });
@@ -851,7 +838,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       ['a code element with string lines', (base) => ({ ...codeElement(base), lines: '' })],
     ] as Array<[string, ElementBuilder]>)('still accepts %s', async (_label, build) => {
       installAgentShell('Mock projection answer.');
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(withReferencedElement(kind, build)));
       expect(response.status).toBe(200);
       expect(response.headers.get('X-OpenMAIC-Element-Reference-Accepted')).toBe('1');
@@ -870,7 +856,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       if (shape === 'missing scene canvas')
         Object.assign(body.storeState.scenes[0].content, { canvas: undefined });
 
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ errorCode: 'INVALID_REQUEST' });
@@ -899,7 +884,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       if (position === 'first') scenes.unshift(null);
       else scenes.push(null);
 
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({
@@ -922,7 +906,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     async (_label, member) => {
       const body = makeBody();
       (body.storeState.scenes as unknown[]).push(member);
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({
@@ -942,7 +925,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       throw new Error('Unexpected resolver failure');
     });
     try {
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(whiteboardBody()));
       expect(response.status).toBe(500);
       expect(await response.json()).toMatchObject({ errorCode: 'INTERNAL_ERROR' });
@@ -968,7 +950,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       if (scenario === 'malformed-packet')
         Object.assign(body.interactiveState.snapshot, { status: 'invalid' });
 
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       expect(response.status).toBe(400);
       const error = await response.json();
@@ -991,7 +972,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     const activity = runtimeBody();
     const whiteboard = whiteboardBody();
     installAgentShell('Whiteboard and activity answer.');
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(
       makeRequest({
         ...activity,
@@ -1012,7 +992,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     async (mode) => {
       if (mode === 'Native') process.env[nativeFlag] = 'true';
       installAgentShell('Whiteboard answer.');
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(whiteboardBody()));
       await response.text();
       expect(response.status).toBe(200);
@@ -1028,7 +1007,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
   it('resolves the request snapshot without accessing persistence even with a database', async () => {
     vi.stubEnv('DATABASE_URL', 'postgres://element-reference-test/openmaic');
     installAgentShell('Snapshot answer.');
-    const { POST } = await import('@/app/api/chat/pi/route');
     const response = await POST(makeRequest(whiteboardBody()));
     await response.text();
     expect(response.status).toBe(200);
@@ -1050,7 +1028,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       if (scenario === 'extra-source')
         Object.assign(body.elementReference, { source: 'stage_snapshot' });
       if (scenario === 'flag-off') process.env[coursewareReferenceFlag] = 'false';
-      const { POST } = await import('@/app/api/chat/pi/route');
       const response = await POST(makeRequest(body));
       expect(response.status).toBe(400);
       if (scenario !== 'flag-off')
@@ -1064,7 +1041,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
 
   it('grounds the Legacy Child through the full server orchestration chain', async () => {
     installAgentShell('Legacy grounded answer.');
-    const { POST } = await import('@/app/api/chat/pi/route');
 
     const response = await POST(makeRequest(makeBody()));
     const stream = await response.text();
@@ -1084,7 +1060,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
     installAgentShell('unused legacy answer');
     const { isPiNativeChildRuntimeEnabled } = await import('@/lib/config/feature-flags');
     expect(isPiNativeChildRuntimeEnabled()).toBe(true);
-    const { POST } = await import('@/app/api/chat/pi/route');
 
     const response = await POST(makeRequest(makeBody()));
     const stream = await response.text();
@@ -1103,7 +1078,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       delegations: 2,
       failFirstLegacy: true,
     });
-    const { POST } = await import('@/app/api/chat/pi/route');
 
     const response = await POST(makeRequest(makeBody()));
     const stream = await response.text();
@@ -1122,7 +1096,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
   it('shares request-scoped evidence with every Native Child delegation', async () => {
     process.env[nativeFlag] = 'true';
     installAgentShell('unused legacy answer', 'Native grounded answer.', { delegations: 2 });
-    const { POST } = await import('@/app/api/chat/pi/route');
 
     const response = await POST(makeRequest(makeBody()));
     const stream = await response.text();
@@ -1147,7 +1120,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
       if (native) process.env[nativeFlag] = 'true';
       const answer = 'The slider source default is 45 degrees; current runtime state is unknown.';
       installAgentShell(answer, answer, { delegations: 2 });
-      const { POST } = await import('@/app/api/chat/pi/route');
 
       const response = await POST(makeRequest(makeInteractiveBody()));
       const stream = await response.text();
@@ -1174,7 +1146,6 @@ describe('PPT element reference Route → Director → real call_agent L2', () =
 
   it('routes Chart series values through the Director summary and real Child evidence', async () => {
     installAgentShell('The values decrease from 180 to 88.');
-    const { POST } = await import('@/app/api/chat/pi/route');
     const chart = {
       id: 'chart-1',
       type: 'chart',

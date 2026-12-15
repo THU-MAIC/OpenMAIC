@@ -63,8 +63,8 @@ cp .env.example .env.local
 
 # Start the local development database (a separate PostgreSQL on 127.0.0.1:5432,
 # shared by every checkout on this machine;
-# set OPENMAIC_DB_PORT for another port), then uncomment the local
-# DATABASE_URL line in .env.local:
+# set OPENMAIC_DB_PORT for another port). Then uncomment the local
+# DATABASE_URL line in .env.local and use the same port:
 #   DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
 pnpm db:up
 

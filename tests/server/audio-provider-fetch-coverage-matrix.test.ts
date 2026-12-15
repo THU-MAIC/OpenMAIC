@@ -27,6 +27,7 @@ const AUDIO_DIR = join(process.cwd(), 'lib', 'audio');
 const PROVIDER_MODULES = [
   'tts-providers.ts',
   'asr-providers.ts',
+  'elevenlabs-voice-registration.ts',
   'qwen-voice-clone.ts',
   'voxcpm-registration.ts',
 ];

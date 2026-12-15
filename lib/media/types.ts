@@ -54,7 +54,7 @@
  *      icon: '/openai.svg',
  *      supportedAspectRatios: ['1:1', '16:9', '9:16'],
  *      supportedStyles: ['natural', 'vivid'],
- *      maxResolution: { width: 1024, height: 1024 }
+ *      imageSize: { ratioSizes: { … }, pixels: { … } },
  *    }
  * 3. In lib/server/media/image-registry.ts:
  *    'dall-e': {
@@ -105,6 +105,49 @@ export interface ImageModelInfo {
   name: string;
 }
 
+/** The aspect ratios an image request may name. */
+export type ImageAspectRatio = '16:9' | '4:3' | '1:1' | '9:16';
+
+/** A size in pixels. */
+export interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
+/**
+ * The sizes one image model takes, checked before any provider call
+ * (`validateImageSize` in lib/media/image-size-rules.ts).
+ */
+export interface ImageSizeRules {
+  /**
+   * The size a request that names only an aspect ratio is sent at: the model's
+   * documented size for each ratio. Absent for a model whose documentation
+   * gives no pixel sizes; it is sent the ratio, and its output size is not
+   * known.
+   */
+  ratioSizes?: Readonly<Record<ImageAspectRatio, ImageDimensions>>;
+  /**
+   * Limits on an explicit width × height. Absent: the model is sent an aspect
+   * ratio, never a pixel size, and a request naming a width or height is
+   * rejected. `{}`: any explicit size in whole pixels is sent as given.
+   */
+  pixels?: {
+    /** Total pixels (width × height). */
+    area?: { min?: number; max?: number };
+    /** Each edge. */
+    edge?: { min?: number; max?: number };
+    /** Both edges must be a multiple of this. */
+    multipleOf?: number;
+    /** The long edge divided by the short edge, at most. */
+    maxRatio?: number;
+  };
+}
+
+/** A catalog image model, with its own size rules where they differ from its provider's. */
+export interface ImageCatalogModel extends ImageModelInfo {
+  imageSize?: ImageSizeRules;
+}
+
 export interface ImageProviderConfig {
   /** Unique provider identifier */
   id: ImageProviderId;
@@ -117,16 +160,13 @@ export interface ImageProviderConfig {
   /** Path to provider icon asset */
   icon?: string;
   /** Available models for this provider */
-  models: ImageModelInfo[];
+  models: ImageCatalogModel[];
+  /** The sizes a model without its own `imageSize` takes. */
+  imageSize: ImageSizeRules;
   /** Aspect ratios supported by this provider */
   supportedAspectRatios: Array<'16:9' | '4:3' | '1:1' | '9:16' | '3:4'>;
   /** Optional artistic styles supported by this provider */
   supportedStyles?: string[];
-  /** Maximum supported output resolution */
-  maxResolution?: {
-    width: number;
-    height: number;
-  };
 }
 
 /**
@@ -171,8 +211,11 @@ export interface ImageGenerationOptions {
   width?: number;
   /** Desired output height in pixels */
   height?: number;
-  /** Desired aspect ratio (provider will calculate dimensions if width/height not set) */
-  aspectRatio?: '16:9' | '4:3' | '1:1' | '9:16';
+  /**
+   * Desired aspect ratio. Without width/height, the request is sent at the
+   * model's documented size for it (`validateImageSize`).
+   */
+  aspectRatio?: ImageAspectRatio;
   /** Optional artistic style (must be supported by the chosen provider) */
   style?: string;
   /** Owning stage, for server-side attribution of a generation call. */
@@ -236,10 +279,23 @@ export type VideoProviderId =
  * Used to populate UI controls and validate generation requests.
  */
 /** Output resolutions a video model may accept. */
-export type VideoResolution = '480p' | '720p' | '1080p' | '4k';
+export type VideoResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
 
 /** Aspect ratios a video model may accept; `adaptive` lets the model choose. */
-export type VideoAspectRatio = '16:9' | '4:3' | '1:1' | '9:16' | '3:4' | '21:9' | 'adaptive';
+export type VideoAspectRatio =
+  | '16:9'
+  | '4:3'
+  | '1:1'
+  | '9:16'
+  | '3:4'
+  | '21:9'
+  | '3:2'
+  | '2:3'
+  | '5:2'
+  | '4:5'
+  | '5:4'
+  | '9:21'
+  | 'adaptive';
 
 /**
  * The option values one video model accepts, checked before any provider call
@@ -257,6 +313,25 @@ export interface VideoCapabilities {
   durations: { min: number; max: number; extra?: readonly number[] };
   /** The value an unset field gets. Each one is in its own list above. */
   defaults: { resolution: VideoResolution; aspectRatio: VideoAspectRatio; duration: number };
+  /** Limits on how the values combine; most models have none. */
+  rules?: readonly VideoOptionRule[];
+}
+
+/** One value per video option field. */
+export interface VideoOptionValues {
+  resolution: VideoResolution;
+  aspectRatio: VideoAspectRatio;
+  duration: number;
+}
+
+/**
+ * A limit on how option values combine: when the options, with defaults filled
+ * in, have every value in `when`, each field in `allow` must take one of its
+ * values (e.g. `{ when: { resolution: '1080p' }, allow: { duration: [6] } }`).
+ */
+export interface VideoOptionRule {
+  when: Partial<VideoOptionValues>;
+  allow: { [F in keyof VideoOptionValues]?: readonly VideoOptionValues[F][] };
 }
 
 /** Model metadata for a video generation model */

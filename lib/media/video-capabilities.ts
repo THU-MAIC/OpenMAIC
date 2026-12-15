@@ -15,6 +15,8 @@ import type {
   VideoAspectRatio,
   VideoCapabilities,
   VideoGenerationOptions,
+  VideoOptionRule,
+  VideoOptionValues,
   VideoProviderConfig,
   VideoProviderId,
   VideoResolution,
@@ -159,6 +161,8 @@ export interface VideoOptionIssue {
   value: unknown;
   /** The values the model accepts for this field, as text. */
   supported: string;
+  /** For a combination limit: the values that limit this field, as text. */
+  when?: string;
 }
 
 const FIELD_LABELS: Record<VideoOptionField, string> = {
@@ -177,7 +181,7 @@ function describeIssues(issues: readonly VideoOptionIssue[]): string {
   return issues
     .map(
       (issue) =>
-        `${FIELD_LABELS[issue.field]} ${describeValue(issue.value)} is not supported (supported: ${issue.supported})`,
+        `${FIELD_LABELS[issue.field]} ${describeValue(issue.value)} is not supported${issue.when ? ` with ${issue.when}` : ''} (supported: ${issue.supported})`,
     )
     .join('; ');
 }
@@ -221,9 +225,39 @@ function isUnset(value: unknown): value is null | undefined {
 }
 
 /**
+ * The combination limits the resolved options break. Checked after the
+ * defaults are filled in, so a rule also sees a value the request left unset.
+ */
+function ruleIssues(
+  rules: readonly VideoOptionRule[],
+  values: VideoOptionValues,
+): VideoOptionIssue[] {
+  const issues: VideoOptionIssue[] = [];
+  for (const rule of rules) {
+    const when = Object.entries(rule.when) as [VideoOptionField, string | number][];
+    if (!when.every(([field, value]) => values[field] === value)) continue;
+    const condition = when.map(([field, value]) => `${FIELD_LABELS[field]} ${value}`).join(' and ');
+    for (const [field, allowed] of Object.entries(rule.allow) as [
+      VideoOptionField,
+      readonly (string | number)[],
+    ][]) {
+      if (allowed.includes(values[field])) continue;
+      issues.push({
+        field,
+        value: values[field],
+        supported: field === 'duration' ? `${allowed.join(', ')} s` : allowed.join(', '),
+        when: condition,
+      });
+    }
+  }
+  return issues;
+}
+
+/**
  * Resolve options against capabilities: an unset (`undefined` or `null`)
  * field gets the default; any other value must be one the capabilities list.
- * Throws when a value is not accepted.
+ * The filled-in options must then meet the capabilities' combination rules.
+ * Throws when a value or a combination is not accepted.
  */
 export function resolveVideoOptions(
   capabilities: VideoCapabilities,
@@ -267,12 +301,18 @@ export function resolveVideoOptions(
     throw new UnsupportedVideoOptionsError(identity.providerId, identity.model, issues);
   }
 
-  return {
+  const resolved = {
     ...options,
     resolution: isUnset(resolution) ? defaults.resolution : options.resolution,
     aspectRatio: isUnset(aspectRatio) ? defaults.aspectRatio : options.aspectRatio,
     duration: isUnset(duration) ? defaults.duration : options.duration,
   };
+  // Each field holds one of its listed values now, so the rules see real values.
+  const broken = ruleIssues(capabilities.rules ?? [], resolved as VideoOptionValues);
+  if (broken.length > 0) {
+    throw new UnsupportedVideoOptionsError(identity.providerId, identity.model, broken);
+  }
+  return resolved;
 }
 
 export interface ValidatedVideoOptions {

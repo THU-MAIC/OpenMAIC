@@ -1,5 +1,5 @@
 /** The companion overlay clips at the work area, which can start well below the viewport. */
-export function placeCompanionTooltip(face: HTMLElement, tooltip: HTMLElement) {
+export function placeCompanionTooltip(face: HTMLElement, tooltip: HTMLElement, viewportInset = 6) {
   const faceRect = face.getBoundingClientRect();
   const sx = face.offsetWidth ? faceRect.width / face.offsetWidth || 1 : 1;
   const sy = face.offsetHeight ? faceRect.height / face.offsetHeight || 1 : 1;
@@ -13,9 +13,13 @@ export function placeCompanionTooltip(face: HTMLElement, tooltip: HTMLElement) {
   });
   const host = face.closest('[data-companion-content], [data-companion-area]');
   const area = host && local(host.getBoundingClientRect());
-  const left = Math.max(0, area?.left ?? 0) + 6;
+  // The full-width workbench can extend into the root scrollbar gutter. Keep the
+  // label and its tour outline within the part of the page that is painted.
+  const page = document.documentElement.getBoundingClientRect();
+  const visibleRight = Math.min(window.innerWidth, page.width ? page.right : Infinity);
+  const left = Math.max((Math.max(0, page.left) + viewportInset) / sx, (area?.left ?? 0) + 6);
   const top = Math.max(0, area?.top ?? 0) + 6;
-  const right = Math.min(window.innerWidth / sx, area?.right ?? Infinity) - 6;
+  const right = Math.min((visibleRight - viewportInset) / sx, (area?.right ?? Infinity) - 6);
   const bottom = Math.min(window.innerHeight / sy, area?.bottom ?? Infinity) - 6;
   const rect = local(faceRect);
   const gap = 6;

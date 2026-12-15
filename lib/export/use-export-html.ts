@@ -9,6 +9,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import { createLogger } from '@/lib/logger';
 import type { Scene } from '@/lib/types/stage';
 import type { LegacySpeechAction } from '@/lib/types/action';
+import { useExporterSdk } from './exporter-sdk-provider';
 import {
   STANDALONE_PLAYER_STRING_KEYS,
   type StandalonePlayerStrings,
@@ -64,6 +65,7 @@ export interface ExportHtmlOptions {
 
 export function useExportHtml() {
   const exporting = useExportBusy('html');
+  const useSdk = useExporterSdk();
   const { t, locale } = useI18n();
 
   const exportStandaloneHtml = useCallback(
@@ -100,6 +102,7 @@ export function useExportHtml() {
           lang: locale,
           classroomUrl,
           includeNarration,
+          useExporterSdk: useSdk,
           // Too large for one file: the page plus its media folders, zipped.
           format: 'auto',
           zipReadme: t('export.htmlZipReadme'),
@@ -176,7 +179,7 @@ export function useExportHtml() {
         setExportBusy('html', false);
       }
     },
-    [t, locale],
+    [t, locale, useSdk],
   );
 
   return { exporting, exportStandaloneHtml };

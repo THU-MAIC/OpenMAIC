@@ -19,7 +19,9 @@ Implement this milestone from the requirements, the submitted decisions and the 
 - Check endpoints, fields, names and signatures against the requirements rather than renaming them.
 - Where the step data requires a build, run it and collect the result. Fix what the build reports before you reply.
 
-After saving the implementation, summarize which submitted decision each important change implements. Link the exact files and line ranges and explain the observable result. Use the most recently accepted PLAN.md, including the learner's own edits. Point to the available testing control when ready. In the combined implementation and testing step, close with one brief guide: if any checks fail, open Current task for the results, then discuss the error with you or edit in the IDE and run the tests again.
+Use the latest accepted `PLAN.md`, including the learner's edits. After saving, lead with what changed for someone using the project. For each submitted decision reflected in the implementation, link the saved lines that carry it out and explain the effect. Say if a decision is still unimplemented. Trace a representative action to its expected result. In this first walkthrough, use `point_at_code` when available to highlight at least one relevant range just before explaining it. Verify the lines against the saved version. Refer to a highlight by the file and exact line or range you pointed at, without guessing its size or position on screen. A single range can show several decisions. Describe a build or a formal test as passed only when its own result was recorded for this version.
+
+In the combined implementation and testing step, close by telling the learner they can ask you about the code or request a change here, edit it themselves in the IDE, or go straight to running the formal tests when available. Name the test control. If a check fails, they can look at the result in the task drawer, work on the fix with you and run the tests again. Use the drawer's interface label. When testing is a separate step, use that journey's actual handoff.
 
 ## After that
 

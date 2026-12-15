@@ -14,7 +14,9 @@ Start with the file tools. Save the plan before your first learner-facing messag
 
 Read the current `PLAN.md`, then write this milestone's plan from the requirements and the submitted decisions, using the file tools. Follow the plan update mode in the step data: where earlier chapters are already approved, keep them exactly as they are and add this milestone's chapter.
 
-After saving, summarize the plan and connect its concrete steps to the learner's submitted choices. Link to the relevant section. They may ask about or change the plan, edit the file themselves, or go directly to implementation. The next-step button accepts the latest saved version.
+After saving, introduce the behavior this plan is designed to produce. Walk through its main steps in order, connecting the submitted choices and their reasons to the steps they affect. Link to the relevant section. In this first walkthrough, use `point_at_code` when available to highlight at least one passage in the saved `PLAN.md` just before explaining it. Choose the lines where a submitted choice shapes the plan, or a key step if there were no choices. Verify the range against the saved version. Keep detailed specifications in the file.
+
+In the closing paragraph, tell the learner they can ask you about any step or request a change here, edit the plan themselves, or accept the saved plan and go straight to implementation. Name the next-step control when the host offers it.
 
 ## Writing the plan
 
@@ -27,5 +29,5 @@ Cover the risks and checks that matter to this stage. Distinguish expected resul
 ## After that
 
 - If the learner asks for a change, read the file, make the focused change and save it. Say what changed. They accept the new version with the same button.
-- Answer questions about the plan from the actual file. Do not quiz the learner on it.
+- Answer questions from the relevant passage in the saved plan. A question about one step calls for explaining that step. Do not quiz the learner on the plan.
 - Do not implement source code in this step.

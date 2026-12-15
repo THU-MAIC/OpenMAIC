@@ -115,6 +115,17 @@ describe('generate_video tool', () => {
         resolution: '4k',
       }),
     ).toBe(false);
+    // Values only per-model schemas offer stay out of the generic one.
+    for (const resolution of ['768p', '2k']) {
+      expect(
+        Check(GenerateVideoParams, { stageId: 'stage-owner', prompt: 'motion', resolution }),
+      ).toBe(false);
+    }
+    for (const aspectRatio of ['3:2', '2:3', '5:2', '4:5', '5:4', '9:21']) {
+      expect(
+        Check(GenerateVideoParams, { stageId: 'stage-owner', prompt: 'motion', aspectRatio }),
+      ).toBe(false);
+    }
   });
 
   it('is absent from registration and the allowlist when no provider is configured', () => {
@@ -1252,7 +1263,7 @@ describe('generate_video parameters from the configured model', () => {
   });
 
   function toolFor(
-    providerId: 'seedance' | 'kling' | 'grok-video' | 'openrouter-video',
+    providerId: 'seedance' | 'kling' | 'minimax-video' | 'grok-video' | 'openrouter-video',
     model: string,
   ) {
     const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
@@ -1369,10 +1380,70 @@ describe('generate_video parameters from the configured model', () => {
     );
   });
 
-  it.each([
-    ['openrouter-video', 'google/veo-3.1', { aspectRatio: '4:3', duration: 4 }],
-    ['grok-video', 'grok-imagine-video', { aspectRatio: '16:9', duration: 6 }],
-  ] as const)(
+  it("offers Hailuo's values and refuses 1080p at 10 s before any provider call", async () => {
+    const { tool, generateConfiguredVideo } = toolFor('minimax-video', 'MiniMax-Hailuo-2.3');
+    for (const resolution of ['768p', '1080p']) {
+      expect(validated(tool, { resolution }).resolution).toBe(resolution);
+    }
+    for (const durationSec of [6, 10]) {
+      expect(validated(tool, { durationSec }).durationSec).toBe(durationSec);
+    }
+    expect(() => validated(tool, { resolution: '720p' })).toThrow();
+    expect(() => validated(tool, { aspectRatio: '4:3' })).toThrow();
+    for (const durationSec of [7, 7.5]) {
+      expect(() => validated(tool, { durationSec })).toThrow();
+    }
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9; duration 6, 10 s; resolution 768p, 1080p.',
+    );
+
+    // Each value is listed on its own, so the schema takes the pair; the
+    // combination is refused when the tool runs, naming the limiting value.
+    const args = validated(tool, { resolution: '1080p', durationSec: 10 });
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe(
+      'Unsupported video options: duration 10 is not supported with resolution 1080p (supported: 6 s).',
+    );
+    expect(JSON.stringify(result)).not.toMatch(/minimax|hailuo/i);
+    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+  });
+
+  it('builds a schema from one-value lists (T2V-01) and sends them', async () => {
+    const { tool, generateConfiguredVideo } = toolFor('minimax-video', 'T2V-01');
+    const args = validated(tool, { resolution: '720p', aspectRatio: '16:9', durationSec: 6 });
+    expect(() => validated(tool, { resolution: '1080p' })).toThrow();
+    expect(() => validated(tool, { durationSec: 10 })).toThrow();
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'minimax-video', model: 'T2V-01' }),
+      expect.objectContaining({ aspectRatio: '16:9', resolution: '720p', duration: 6 }),
+    );
+  });
+
+  it('offers the Grok values, the added aspect ratios included, and sends them', async () => {
+    const { tool, generateConfiguredVideo } = toolFor('grok-video', 'grok-imagine-video');
+    expect(tool.description).toContain(
+      'The configured video model accepts aspect ratio 16:9, 1:1, 9:16, 4:3, 3:4, 3:2, 2:3, 21:9, 5:2; duration whole seconds 1–15; resolution 480p, 720p.',
+    );
+    for (const args of [
+      { resolution: '1080p' },
+      { durationSec: 16 },
+      { aspectRatio: 'adaptive' },
+    ]) {
+      expect(() => validated(tool, args)).toThrow();
+    }
+    const args = validated(tool, { aspectRatio: '5:2', resolution: '720p', durationSec: 15 });
+    const result = (await tool.execute('call-1', args)) as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'grok-video', model: 'grok-imagine-video' }),
+      expect.objectContaining({ aspectRatio: '5:2', resolution: '720p', duration: 15 }),
+    );
+  });
+
+  it.each([['openrouter-video', 'google/veo-3.1', { aspectRatio: '4:3', duration: 4 }]] as const)(
     'keeps the generic schema and normalization for legacy %s',
     async (providerId, model, normalized) => {
       const { tool, generateConfiguredVideo } = toolFor(providerId, model);

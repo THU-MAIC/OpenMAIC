@@ -106,7 +106,7 @@ allowUserKeys: false               # يختار المستخدمون من بين
 
 تغطي معظم الإعدادات المسبقة قدرة واحدة وفق السجلات المدمجة: الإعداد `openai` للمحادثة فقط، أما صور OpenAI وتحويل النص إلى كلام والتفريغ الصوتي فهي الإعدادات `openai-image` و`openai-tts` و`openai-whisper`. أعلن مزودًا واحدًا لكل قدرة، وأشر إلى `${VAR}` نفسه عندما يغطي مفتاح واحد عدة قدرات. **إعدادات Token Plan المسبقة** (`minimax` و`tokendance` و`volcengine-ark` و`kimi-coding-plan`) تغطي عدة قدرات بمفتاح واحد، كل منها على عنوان الخطة الخاص. يستبدل `baseUrl` على المزود العنوان لكل القدرات التي يغطيها، لذا لا تضع `baseUrl` لـ Token Plan إلا إذا انتقلت كل قدراته معه.
 
-يوقّع Amazon Bedrock (`preset: bedrock`) الطلبات بسلسلة بيانات اعتماد AWS على الخادم (البيئة أو profile أو role)، ويقرأ المنطقة من `BEDROCK_REGION` أو `AWS_REGION` أو `AWS_DEFAULT_REGION`؛ ولمزود Bedrock معلَن استخدم `AWS_BEARER_TOKEN_BEDROCK` أو اضبط `apiKey` الخاص به صراحةً. ولمواصلة قبول جسم طلب حالي يذكر `bedrock:<model>`، أعلِن مزود النشر باسم `providers.bedrock` وصرّح بذلك النموذج.
+يوقّع Amazon Bedrock (`preset: bedrock`) الطلبات بسلسلة بيانات اعتماد AWS على الخادم (البيئة أو profile أو role)، ويقرأ المنطقة من `BEDROCK_REGION` أو `AWS_REGION` أو `AWS_DEFAULT_REGION`؛ ولمزود Bedrock معلَن استخدم `AWS_BEARER_TOKEN_BEDROCK` أو اضبط `apiKey` الخاص به صراحةً. لا يمكن اختيار `bedrock:<model>` في الطلب. عيّن Bedrock عبر خانة.
 
 ### الخانات
 
@@ -187,6 +187,25 @@ slots:
 
 اكتب `null` في خانتها. `video: null` يوقف توليد الفيديو افتراضيًا، ويظل بإمكان المستخدمين تشغيله في إعدادات النماذج؛ أضف `lock: [video]` لإبقائه موقوفًا للجميع. و`course.content.pbl: null` يوقف توليد مشاهد PBL بينما يواصل باقي `course.content` العمل. يفشل استدعاء الخانة الموقوفة فورًا، وتجيب مسارات الوسائط بـ `403` بدل اختيار مورّد آخر.
 
+### إيقاف مزود
+
+يوقف `openmaic.yml` القدرات لا المورّدين. لجعل مزود مدمج واحد غير متاح في النشر كله مع استمرار القدرة في العمل مع مزودين آخرين، اضبط متغيره على `false` (في `.env.local` عند استخدام Docker Compose):
+
+```bash
+TTS_AZURE_ENABLED=false
+IMAGE_COMFYUI_ENABLED=false
+```
+
+يبقى المزود بعدها موقوفًا أيًا كان من يعيّنه: لا تعرضه إعدادات النماذج، وتفشل الخانة المعيّنة له في `openmaic.yml` أو في مساحة العمل كما تفشل الخانة الموقوفة (تجيب مسارات الوسائط بـ `403`). المتغير غير المضبوط أو الفارغ لا يوقف شيئًا بمفرده؛ ويظل إدخال `enabled: false` المتبقي في الملف المتقاعد `server-providers.yml` ساريًا. عند الانتقال من هذا الملف، انقل جميع إدخالاته إلى متغيراتها أولًا ثم احذف الملف. تُقرأ المتغيرات عند بدء التشغيل. لا يوجد مثل هذا المفتاح لمزودي المحادثة والمستندات.
+
+| القدرة | المتغير (المعرّف في `server-providers.yml`) |
+| --- | --- |
+| TTS | `TTS_OPENAI_ENABLED` (openai-tts), `TTS_AZURE_ENABLED` (azure-tts), `TTS_GLM_ENABLED` (glm-tts), `TTS_QWEN_ENABLED` (qwen-tts), `TTS_VOXCPM_ENABLED` (voxcpm-tts), `TTS_DOUBAO_ENABLED` (doubao-tts), `TTS_ELEVENLABS_ENABLED` (elevenlabs-tts), `TTS_MINIMAX_ENABLED` (minimax-tts), `TTS_XIAOMI_ENABLED` (xiaomi-tts), `TTS_DEEPSEEK_ENABLED` (deepseek-tts), `TTS_GOOGLE_ENABLED` (google-tts), `TTS_LEMONADE_ENABLED` (lemonade-tts), `TTS_BROWSER_NATIVE_ENABLED` (browser-native-tts) |
+| ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
+| الصور | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
+| الفيديو | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
+| البحث على الويب | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (المعرّفات نفسها بأحرف صغيرة), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+
 ### القيم الافتراضية والأقفال وإعدادات النماذج
 
 ما يكتبه `openmaic.yml` تحت `slots` هو **القيمة الافتراضية** للخادم: يمكن للمستخدمين تغييرها في إعدادات النماذج، حيث تقول البطاقة **افتراضي الخادم**، ويلغي **إعادة التعيين إلى افتراضي الخادم** تغييرهم. وما يذكره تحت `lock` **يثبّته المسؤول** للجميع مع شجرته الفرعية كاملة:
@@ -227,7 +246,7 @@ lock: [llm, video]   # هذه الخانات وكل الخانات تحتها
 allowUserKeys: false
 ```
 
-يحدد `allowUserKeys` (الافتراضي `true`) ما إذا كان بإمكان المستخدمين إضافة مزودين ومفاتيح وخطط Token Plan خاصة بهم. مع `false` يختار المستخدمون فقط من بين المزودين الذين يعلنهم `openmaic.yml`، وللخانات غير المقفلة فقط: لا يُعرض Token Plan ولا إضافة الخدمات، ولا تُستخدم بعد ذلك المزودات التي أضافتها مساحات العمل من قبل. يتجاهل الخادم حقول المزوّد في جسم طلبات الوسائط. والنشر متعدد المستخدمين الذي يتحمّل كل الاستخدام يضبطه عادةً ويقفل الخانات التي يريد تثبيتها.
+يحدد `allowUserKeys` (الافتراضي `true`) ما إذا كان بإمكان المستخدمين إضافة مزودين ومفاتيح وخطط Token Plan خاصة بهم. مع `false` يختار المستخدمون فقط من بين المزودين الذين يعلنهم `openmaic.yml`، وللخانات غير المقفلة فقط: لا يُعرض Token Plan ولا إضافة الخدمات، ولا تُستخدم بعد ذلك المزودات التي أضافتها مساحات العمل من قبل. تعيد رؤوس الطلب وحقول الاتصال المتقاعدة HTTP 400 بغض النظر عن هذا الإعداد. والنشر متعدد المستخدمين الذي يتحمّل كل الاستخدام يضبطه عادةً ويقفل الخانات التي يريد تثبيتها.
 
 ### الأسرار و OPENMAIC_SECRET_KEY
 
@@ -253,12 +272,26 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # اختياري: مسار آخر �
 - يُسمح بـ `baseUrl` مخصص فقط للإعدادات المسبقة التي تقدم المحادثة، والمزود الذي يملكه يخدم خانات المحادثة فقط. يجب ألا يحتوي العنوان على بيانات اعتماد أو سلسلة استعلام أو جزء (fragment)، ويجب أن يُحل إلى عنوان عام ما لم يضبط الخادم `ALLOW_LOCAL_NETWORKS=true`. الطلبات إليه لا تتبع عمليات إعادة التوجيه.
 - يجب على خوادم النماذج المحلية (Ollama وLemonade) تسمية عنوانها الخاص بدل `localhost` الافتراضي في الإعداد المسبق.
 - خدمات الوسائط والبحث والمستندات المستضافة ذاتيًا (VoxCPM2 وFunASR وكلام وصور Lemonade وComfyUI وSearXNG وMinerU المستضاف ذاتيًا) تعمل على شبكة الخادم نفسه ومتاحة للنشر فقط.
-- لا يُعرض المزودون الذين أوقفهم المشغّل بمتغير `<CAP>_<VENDOR>_ENABLED=false` القديم.
+- لا يُعرض المزودون الذين أوقفهم المشغّل بمتغير `<CAP>_<VENDOR>_ENABLED=false` (انظر [إيقاف مزود](#إيقاف-مزود)).
 - لا يمكن لمساحة العمل إعلان معرّف مزود أعلنه `openmaic.yml` بالفعل.
 
 إذا أراد النشر أن يصل المستخدمون إلى خدمات داخلية، فليعلن هؤلاء المزودين في `openmaic.yml`.
 
 ### عملاء API وحقول الطلب المهملة
+
+بدءًا من 1.7.0 تعيد حقول الاتصال التالية HTTP 400 مع تعليمات الانتقال بغض النظر عن `allowUserKeys`. استخدم الخانات للاستدعاءات العادية، و`provider` لاختبار مزود محفوظ، و`previewProvider` / `previewModel` للمعاينة. لا يزال بإمكان طلب PDF اختيار محلّل محلي مثل `unpdf`. يتم تجاهل إعدادات التفكير ومصادر Baidu الفرعية في الطلب.
+
+| المسار | الحقول المتقاعدة |
+| --- | --- |
+| `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
+| `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (عند عدم تحديد مزود محفوظ) |
+| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
+| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
+| `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (للمزود البعيد فقط) |
+| `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
+| `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |
+| `POST /api/azure-voices` | مسار POST بالكامل |
 
 لم تعد طلبات التوليد بحاجة إلى حمل مفاتيح أو اختيارات نماذج: استدعاءات API التي تعمل بلا متصفح، مثل `/api/generate-classroom`، تُحل عبر الخانات نفسها التي يستخدمها تطبيق الويب، لمساحة عمل المستدعي.
 
@@ -276,7 +309,8 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # اختياري: مسار آخر �
 | `MODEL_FALLBACK` | حدّد النموذج الأساسي في `slots.llm.model` والنموذج الاحتياطي في `slots.llm.fallback`. |
 | أول مزود مُعد للـ TTS والـ ASR والصور والفيديو والمستندات، والبحث على الويب بترتيب الأولوية القديم | أسند كل مزوّد صراحةً في `slots`. استخدم `slots.image` للمزوّد الذي كان يحدده `DEFAULT_IMAGE_PROVIDER`. |
 | `MODEL_ROUTES` | أسند نماذج المراحل إلى الخانات المقابلة. |
-| `<CAP>_<VENDOR>_ENABLED=false` | ما زال ساريًا: يبقى المزود موقوفًا أيًا كان من يعيّنه |
+| `<CAP>_<VENDOR>_ENABLED=false` | دون تغيير: هذا هو المفتاح المدعوم، انظر [إيقاف مزود](#إيقاف-مزود) |
+| `<section>.<id>.enabled: false` في `server-providers.yml` | متقاعد منذ 1.7.0. اضبط متغير كل مزود من [إيقاف مزود](#إيقاف-مزود)، مثلًا `tts.azure-tts.enabled: false` ← `TTS_AZURE_ENABLED=false`. انقل جميع إدخالات الملف أولًا ثم احذفه. يظل الإدخال المتبقي ساريًا ويُسجَّل بمستوى error عند بدء التشغيل. ما دام الملف موجودًا، لا يعود المزود الذي يوقفه إلا بضبط `…_ENABLED=true` صراحةً |
 
 بدءًا من الإصدار 1.6.0، اضبط المزوّدين والخانات من إعدادات النماذج أو في `openmaic.yml`.
 
@@ -774,7 +808,7 @@ WEB_SEARCH_MINIMAX_BASE_URL=https://api.minimaxi.com  # تجاوز اختيار�
 
 ### server-providers.yml
 
-بدءًا من 1.6.0، يقرأ الخادم من هذا الملف إعدادات التعطيل الإجباري فقط (`enabled: false` في الأقسام المدعومة). انقل المزوّدين وتعيينات الخانات إلى `openmaic.yml`. يوضّح المثال أدناه التنسيق القديم للرجوع إليه أثناء الانتقال.
+متقاعد. انتقل المزودون إلى `openmaic.yml` في 1.6.0، وفي 1.7.0 تقاعدت إدخالات `enabled: false` أيضًا: استبدل كل إدخال بمتغيره في [إيقاف مزود](#إيقاف-مزود) ثم احذف الملف. حتى ذلك الحين تظل الإدخالات سارية، ويُسجَّل كل منها بمستوى error عند بدء التشغيل. يوضّح المثال أدناه التنسيق القديم للرجوع إليه أثناء الانتقال.
 
 
 ```yaml title="server-providers.yml"

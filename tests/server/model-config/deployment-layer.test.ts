@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROVIDER_MIGRATION_NOTICE, PROVIDER_MIGRATION_URL } from '@/lib/config/provider-migration';
 import { deprecatedProviderSettings } from '@/lib/server/provider-config';
 import { loadDeploymentLayer } from '@/lib/server/model-config/deployment-layer';
 
@@ -59,27 +60,76 @@ describe('loadDeploymentLayer', () => {
     expect(notices[0]).not.toMatch(/operator-secret|legacy-routes|legacy-fallback/);
   });
 
-  it('does not warn about a force-off-only server-providers.yml', () => {
+  it('keeps an un-migrated force-off entry and logs each with the switch that replaces it', async () => {
+    vi.stubEnv('TTS_QWEN_ENABLED', '');
+    vi.stubEnv('SEARXNG_ENABLED', '');
     fs.writeFileSync(
       path.join(dir, 'server-providers.yml'),
       'tts:\n  qwen-tts: { enabled: false }\nweb-search:\n  searxng: { enabled: false }\n',
     );
     const { layer, notices } = loadDeploymentLayer();
     expect(layer).toBeNull();
-    expect(notices).toEqual([]);
+    expect(notices).toEqual([
+      `${PROVIDER_MIGRATION_NOTICE} server-providers.yml tts.qwen-tts.enabled: false. Set TTS_QWEN_ENABLED=false instead, then delete server-providers.yml once every entry in it is migrated; until then this entry still turns the provider off unless TTS_QWEN_ENABLED is set to a value that turns it on (non-empty and not false, 0, no or off). Migration: ${PROVIDER_MIGRATION_URL}`,
+      `${PROVIDER_MIGRATION_NOTICE} server-providers.yml web-search.searxng.enabled: false. Set SEARXNG_ENABLED=false instead, then delete server-providers.yml once every entry in it is migrated; until then this entry still turns the provider off unless SEARXNG_ENABLED is set to a value that turns it on (non-empty and not false, 0, no or off). Migration: ${PROVIDER_MIGRATION_URL}`,
+    ]);
+    expect(PROVIDER_MIGRATION_URL).toContain('#migrating-from-the-legacy-configuration');
+    // The entries still turn the providers off (the switch is read once per module load).
+    vi.resetModules();
+    const { isServerProviderDisabled } = await import('@/lib/server/provider-config');
+    expect(isServerProviderDisabled('tts', 'qwen-tts')).toBe(true);
+    expect(isServerProviderDisabled('webSearch', 'searxng')).toBe(true);
+  });
+
+  it('still logs a force-off entry that a matching switch overrides', () => {
+    vi.stubEnv('TTS_QWEN_ENABLED', 'true');
+    fs.writeFileSync(
+      path.join(dir, 'server-providers.yml'),
+      'tts:\n  qwen-tts: { enabled: false }\n',
+    );
+    const { notices } = loadDeploymentLayer();
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('server-providers.yml tts.qwen-tts.enabled: false.');
+    expect(notices[0]).toContain('Set TTS_QWEN_ENABLED=false instead');
+  });
+
+  it('logs a force-off entry that no switch replaces', async () => {
+    fs.writeFileSync(
+      path.join(dir, 'server-providers.yml'),
+      'tts:\n  not-a-provider: { enabled: false }\n',
+    );
+    const { notices } = loadDeploymentLayer();
+    expect(notices).toEqual([
+      `${PROVIDER_MIGRATION_NOTICE} server-providers.yml tts.not-a-provider.enabled: false. No environment variable replaces it: not-a-provider is not a built-in tts provider with an off switch. It still applies until server-providers.yml is deleted. Migration: ${PROVIDER_MIGRATION_URL}`,
+    ]);
+    // It fails closed: the entry still applies.
+    vi.resetModules();
+    const { isServerProviderDisabled } = await import('@/lib/server/provider-config');
+    expect(isServerProviderDisabled('tts', 'not-a-provider')).toBe(true);
   });
 
   it.each([
-    'tts:\n  qwen-tts: { enabled: false, apiKey: example-key }\n',
     'providers:\n  openai: { enabled: false }\n',
     'web-search:\n  searxng: { enabled: true }\n',
   ])('warns when server-providers.yml contains ignored settings (%s)', (yaml) => {
     fs.writeFileSync(path.join(dir, 'server-providers.yml'), yaml);
     const { layer, notices } = loadDeploymentLayer();
     expect(layer).toBeNull();
-    expect(notices.join(' ')).toContain(
-      'Deprecated provider settings detected: server-providers.yml.',
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('Deprecated provider settings detected: server-providers.yml.');
+    expect(notices.join(' ')).not.toContain('.enabled: false');
+  });
+
+  it('reports ignored settings and the force-off entry of the same provider separately', () => {
+    vi.stubEnv('TTS_QWEN_ENABLED', '');
+    fs.writeFileSync(
+      path.join(dir, 'server-providers.yml'),
+      'tts:\n  qwen-tts: { enabled: false, apiKey: example-key }\n',
     );
+    const { notices } = loadDeploymentLayer();
+    expect(notices).toHaveLength(2);
+    expect(notices[0]).toContain('Deprecated provider settings detected: server-providers.yml.');
+    expect(notices[1]).toContain('server-providers.yml tts.qwen-tts.enabled: false.');
     expect(notices.join(' ')).not.toContain('example-key');
   });
 

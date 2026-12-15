@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
 
   let resolved;
   try {
-    resolved = await resolveModelFromRequest(req, body, 'pbl-v2-runtime:evaluate');
+    resolved = await resolveModelFromRequest(req, 'pbl-v2-runtime:evaluate');
   } catch (err) {
     const authorization = modelAuthorizationResponse(err);
     if (authorization) return authorization;

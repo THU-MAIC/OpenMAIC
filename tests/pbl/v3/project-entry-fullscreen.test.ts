@@ -1,20 +1,27 @@
 // @vitest-environment jsdom
 import { act, createElement, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  t: (key: string) => key,
   read: vi.fn(),
+  entrance: vi.fn(),
   finish: undefined as (() => void) | undefined,
   submissions: 0,
 }));
 vi.mock('@/lib/store/stage', () => ({
   useStageStore: (select: (state: unknown) => unknown) => select({ stage: { id: 'course' } }),
 }));
-vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: mocks.t }) }));
 vi.mock('@/components/scene-renderers/pbl/project-hero', () => ({
-  ProjectHero: ({ onStart }: { onStart: () => void }) =>
-    createElement('button', { onClick: onStart }, 'Start'),
+  ProjectHero: ({ onStart, onReport }: { onStart: () => void; onReport?: () => void }) =>
+    createElement(
+      'div',
+      null,
+      createElement('button', { onClick: onStart }, 'Start'),
+      onReport && createElement('button', { onClick: onReport }, 'Report'),
+    ),
 }));
 vi.mock('@/components/scene-renderers/pbl/workspace-layer', () => ({
   PBLWorkspaceLayer: ({ children }: { children: ReactNode }) => children,
@@ -24,14 +31,15 @@ vi.mock('@/lib/pbl/v3/event-stream', async (original) => ({
   readLearningStream: mocks.read,
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/workspace', () => ({
-  pblRequest: async () => ({ hero: {}, started: false }),
-  PBLV3Workspace: function Workspace() {
+  pblRequest: mocks.entrance,
+  PBLV3Workspace: function Workspace({ sceneId }: { sceneId: string }) {
     useLearningStream('study', () => {});
     const [pending, setPending] = useState(false);
     return createElement(
       'button',
       {
         'data-testid': 'workspace-submit',
+        'data-scene': sceneId,
         disabled: pending,
         onClick: () => {
           mocks.submissions++;
@@ -47,11 +55,64 @@ import { useLearningStream } from '@/components/scene-renderers/pbl/v3/use-learn
 import { PBLV3Container } from '@/components/scene-renderers/pbl/v3/project-entry';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+beforeEach(() => {
+  mocks.entrance.mockResolvedValue({ hero: {}, started: false });
+  mocks.read.mockImplementation(() => new Promise(() => {}));
+});
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   mocks.finish = undefined;
   mocks.submissions = 0;
+});
+
+it('opens the saved report from the project page and resumes its classroom only on request', async () => {
+  mocks.entrance.mockResolvedValueOnce({
+    hero: { title: 'Project' },
+    started: true,
+    reportAvailable: true,
+    studyId: 'study',
+  });
+  const fetch = vi.fn(async () =>
+    Response.json({
+      studyId: 'study',
+      project: { title: 'Project' },
+      milestones: [],
+      evidence: [],
+      conversations: [],
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  const page = document.createElement('div');
+  document.body.append(page);
+  const root = createRoot(page);
+  try {
+    await act(async () => root.render(createElement(PBLV3Container, { sceneId: 'scene' })));
+    const report = Array.from(page.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Report',
+    )!;
+    await act(async () => report.click());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/pbl/v3/report?id=study',
+      expect.objectContaining({ method: 'GET' }),
+    );
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-testid="workspace-submit"]')).toBeNull();
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="pblV3.reportCopy.viewWorkbench"]')!
+        .click(),
+    );
+    expect(
+      document.querySelector('[data-testid="workspace-submit"]')?.getAttribute('data-scene'),
+    ).toBe('scene');
+    expect(mocks.read).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    page.remove();
+  }
 });
 
 it.each([
@@ -75,7 +136,6 @@ it.each([
       configurable: true,
       get: () => fullscreen,
     });
-    mocks.read.mockImplementation(() => new Promise(() => {}));
     const root = createRoot(page);
     try {
       await act(async () => root.render(createElement(PBLV3Container, { sceneId: 'scene' })));

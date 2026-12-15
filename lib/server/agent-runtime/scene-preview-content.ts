@@ -1,13 +1,10 @@
 /**
  * Make one persisted scene self-contained for the render service's `/preview`.
  *
- * The render service draws a scene in an isolated page that can load nothing
- * from the network, so it refuses (HTTP 422) a slide whose media slots are not
- * `data:` URLs and an interactive page that references any resource that is
- * neither inline nor a `data:` URL. Persisted courses reference media by
- * asset-pool id (`ast_…`) and interactive pages load the deployment-hosted
- * libraries, so both have to be inlined first. This module does that on a copy
- * of the scene; the stored document is never touched.
+ * The render service draws a scene in an isolated page. The app embeds slide
+ * media referenced by asset-pool ID (`ast_…`) and inlines interactive library
+ * assets to send a self-contained payload. This module prepares a copy of the
+ * scene and leaves the stored document untouched.
  *
  * Slide media slots are the DSL's own slot set (`slideMediaSlotDescriptors`),
  * the same set the render service validates. An asset id is resolved through

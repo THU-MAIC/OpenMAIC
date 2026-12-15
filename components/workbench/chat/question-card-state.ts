@@ -21,6 +21,11 @@ import { useState } from 'react';
 import { useQuestionDraft } from '@/lib/workbench/question-host';
 import type { ChatNode, QuestionOption } from '@/lib/workbench/session-store';
 import { defaultWorkbenchTranslator, type WorkbenchTranslator } from '@/lib/i18n/workbench';
+import {
+  questionAnswerFor,
+  type QuestionAnswer,
+  type QuestionAnswerHandler,
+} from '@/lib/workbench/question-answer';
 
 /**
  * What kind of question this is. Driven by the envelope alone:
@@ -154,7 +159,7 @@ export function pendingQuestion(chat: readonly ChatNode[]): ChatNode | null {
  */
 export function useQuestionAnswer(
   node: ChatNode,
-  onAnswer?: (text: string) => Promise<boolean>,
+  onAnswer?: QuestionAnswerHandler,
   t: WorkbenchTranslator = defaultWorkbenchTranslator,
 ): {
   mode: 'open' | 'single' | 'multi';
@@ -166,7 +171,7 @@ export function useQuestionAnswer(
   hint: string | null;
   answered: boolean;
   /** Send one option's label (single choice: the click IS the answer). */
-  answerWith: (text: string) => void;
+  answerWith: (option: QuestionOption) => void;
   /** Send the picked labels as one message (multi-select confirm). */
   confirm: () => void;
 } {
@@ -181,10 +186,10 @@ export function useQuestionAnswer(
   const picked = draft.picked;
   const locked = isQuestionLocked({ answered, sending, canSend: Boolean(onAnswer) });
 
-  const send = (text: string) => {
+  const send = (text: string, answer: QuestionAnswer | undefined) => {
     if (locked || !onAnswer || !text) return;
     setSending(true);
-    void onAnswer(text).then((ok) => {
+    void onAnswer(text, answer).then((ok) => {
       if (!ok) setSending(false);
     });
   };
@@ -202,12 +207,16 @@ export function useQuestionAnswer(
     locked,
     hint: questionHint(node, t),
     answered,
-    answerWith: send,
+    answerWith: (option) => send(option.label, questionAnswerFor(node.key, 'option', [option.id])),
     // Everything in the draft: canned picks, plus the written answer if its row is on.
     confirm: () => {
       const written = draft.otherPicked ? draft.otherText.trim() : '';
       const labels = answerTextFor(options, picked, t);
-      send([labels, written].filter(Boolean).join(multiAnswerSeparator(t)));
+      const optionIds = options.filter((o) => picked.includes(o.id)).map((o) => o.id);
+      send(
+        [labels, written].filter(Boolean).join(multiAnswerSeparator(t)),
+        questionAnswerFor(node.key, written ? 'free_text' : 'option', optionIds),
+      );
     },
   };
 }

@@ -1539,13 +1539,16 @@
     "voxcpmStopPreview": "미리 듣기 중지",
     "voxcpmPreviewVoice": "음성 미리 듣기",
     "voxcpmDeleteVoice": "음성 삭제",
-    "minimaxVoicesTitle": "MiniMax 사용자 지정 음성",
-    "minimaxReferenceHint": "또렷한 목소리가 담긴 10~60초 길이의 녹음을 업로드하세요. 샘플은 24 kHz 모노 WAV로 변환됩니다.",
+    "accountVoiceTitle": "{{provider}} 음성",
+    "accountVoiceReferenceHint": "또렷한 목소리가 담긴 {{minSeconds}}~60초 길이의 녹음을 업로드하세요. 샘플은 24 kHz 모노 WAV로 변환됩니다.",
     "minimaxActivationHint": "새로 복제한 음성은 첫 미리 듣기 또는 내레이션에서 활성화되며, MiniMax 요금이 부과될 수 있습니다.",
-    "minimaxRemoveLocal": "이 브라우저에서 제거",
-    "minimaxDeleteRemote": "MiniMax에서 삭제",
-    "minimaxDeleteConfirm": "MiniMax 계정에서 “{{name}}” 음성을 영구적으로 삭제할까요? 이 음성을 사용하는 수업과 다른 앱에서도 더 이상 사용할 수 없습니다.",
-    "minimaxDeleteFailed": "MiniMax에서 음성 삭제를 확인하지 못했습니다.",
+    "accountVoiceRemoveLocal": "이 브라우저에서 제거",
+    "accountVoiceDeleteRemote": "{{provider}}에서 삭제",
+    "accountVoiceDeleteConfirm": "{{provider}} 계정에서 “{{name}}” 음성을 영구적으로 삭제할까요? 이 음성을 사용하는 수업과 다른 앱에서도 더 이상 사용할 수 없습니다.",
+    "accountVoiceDeleteFailed": "{{provider}}에서 음성 삭제를 확인하지 못했습니다.",
+    "elevenLabsVoiceVerification": "“{{name}}” 음성을 만들었습니다. ElevenLabs 계정 소유자가 음성 인증을 완료한 후 사용할 수 있습니다.",
+    "elevenLabsVoiceCatalogueHint": "이 서비스는 설정된 음성 목록을 사용합니다. 새로 복제한 음성을 미리 듣거나 선택하려면 관리자에게 해당 ID를 제공업체 설정의 voices 목록에 추가해 달라고 요청하세요.",
+    "elevenLabsVerifiedVoiceCatalogue": "인증이 끝나면 관리자에게 이 ID를 제공업체 설정의 voices 목록에 추가해 달라고 요청하세요.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "업로드",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1848,12 +1851,6 @@
     "persistChangesLost": "저장소가 복구되었지만 사용할 수 없는 동안 변경한 내용은 저장되지 못하고 마지막으로 저장된 버전으로 대체되었습니다.",
     "webSearchApiKeyPlaceholder": "검색 API 키를 입력하세요",
     "webSearchApiKeyPlaceholderServer": "서버 키가 설정되어 있습니다. 선택적으로 재정의할 수 있습니다",
-    "baiduSubSourceWeb": "웹 검색",
-    "baiduSubSourceWebDescription": "바이두 AI 검색의 일반 웹 페이지입니다.",
-    "baiduSubSourceBaike": "바이두 바이커",
-    "baiduSubSourceBaikeDescription": "바이두 바이커의 백과사전 항목입니다.",
-    "baiduSubSourceScholar": "바이두 스칼라",
-    "baiduSubSourceScholarDescription": "바이두 스칼라의 학술 논문입니다.",
     "webSearchServerConfigured": "서버 측 검색 API 키가 설정되어 있습니다",
     "selectProvider": "Select Provider",
     "customProvider": "Custom",
@@ -2422,6 +2419,10 @@
         "no_text_extracted": {
           "label": "추출된 텍스트 없음",
           "description": "이번 분석에서 사용할 수 있는 텍스트를 추출하지 못했습니다. 내용을 확인하거나 다른 파일을 시도하세요."
+        },
+        "pptx_no_text": {
+          "label": "PPTX에서 텍스트를 찾을 수 없음",
+          "description": "이 프레젠테이션에는 편집 가능한 텍스트나 발표자 노트가 없습니다. 이미지로만 구성된 슬라이드는 PPTX OCR을 지원하는 문서 분석 서비스를 설정하세요."
         },
         "processing_interrupted": {
           "label": "분석 미완료",
@@ -3177,6 +3178,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "답변 일시정지",
+    "resumeReply": "답변 계속하기",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3206,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "화면이 원활하게 작동하도록 일부 활동을 생략했습니다. 전체 기록은 저장되어 있습니다.",
     "truncatedEvidence": "여기에는 일부 학습 기록이 표시됩니다. 전체 원본 기록은 보관되어 있습니다.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3245,7 +3248,7 @@
       "eachStage": "각 단계의 진행 순서",
       "yourRole": "직접 결정하고 검토하며, AI는 계획과 코드 작성을 돕습니다.",
       "preview": "미리보기에서 앱을 사용해 구현한 기능을 확인하세요.",
-      "advance": "언제 다음으로 넘어갈지는 직접 정합니다. 다음 단계로 가는 버튼이 나타나면 눌러서 계속하세요. 계획과 코딩 단계에서는 버튼을 누르면 현재 저장된 버전을 승인하게 됩니다.",
+      "advance": "다음 단계로 가는 버튼이 나타나면 준비가 되었을 때 누르세요.",
       "startBlocked": {
         "guide": "학습을 시작하려면 작업 공간 안내를 완료하거나 닫으세요.",
         "connecting": "학습을 시작할 수 있도록 실시간 업데이트에 연결하고 있습니다…",
@@ -3257,6 +3260,9 @@
         "unsaved": "프로젝트 파일에 저장하지 않은 변경 사항이 있습니다. 저장하거나 변경 사항을 버린 후 학습을 시작하세요.",
         "preparing": "작업 공간을 준비하고 있습니다. 잠시 기다린 후 학습을 시작하세요."
       },
+      "readFull": "전체 내용 보기",
+      "milestoneCount": "프로젝트 단계: {{count}}개",
+      "firstDecision": "프로젝트를 시작하면 튜터가 무엇을 결정해야 하는지 알려 줍니다. 선택한 내용을 바로 입력해도 되고, 먼저 튜터와 상의해도 됩니다.",
       "singleFlow": "프로젝트 진행 과정",
       "concepts": "엔지니어링 개념",
       "deliverables": "구현한 기능"
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "진행 중",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,11 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "앱 실행 상태 확인",
+      "setResponseLanguage": "응답 언어 설정",
+      "askLearner": "질문하기",
+      "readOpening": "첫 대화 다시 보기",
+      "input": "입력",
+      "progress": "진행 상황",
+      "output": "출력",
+      "display": "표시",
+      "stopped": "중지됨"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3593,10 +3603,12 @@
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "새 탭에서 임시 미리보기 열기",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "마지막으로 저장한 코드의 미리보기입니다.",
+      "assessing": "테스트에서 앱 실행 환경을 사용 중입니다. 테스트가 끝나면 미리보기가 재개됩니다.",
+      "workspaceBusy": "작업 공간을 사용 중입니다. 사용이 끝나면 미리보기가 재개됩니다.",
+      "wait": "앱 실행 환경을 사용할 수 있을 때까지 기다리는 중입니다.",
       "notice": "저장된 코드를 실행합니다. 작업이 끝나면 열린 미리보기가 자동으로 갱신됩니다.",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "이전에 저장한 버전을 표시하고 있습니다.",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3715,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
-        "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "text": "텍스트",
+        "table": "표",
+        "code": "코드",
+        "shape": "도형",
+        "line": "선",
+        "latex": "수식",
+        "chart": "차트",
+        "edit": "코드 편집",
+        "delete": "지우기",
+        "clear": "모두 지우기",
+        "read": "보기",
         "point": "코드 가리킴",
         "open": "open",
         "close": "close"
@@ -3737,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "파트너 만나기",
+        "body": "아바타를 선택하면 대화가 열립니다. 작품 옆에 대화를 고정하려면 창 오른쪽 위의 고정 버튼을 선택하세요."
+      },
+      "compactAudio": {
+        "title": "설명 음성",
+        "body": "아바타 위에 포인터를 올려 음량과 재생 속도를 조절하세요. 터치 화면에서는 소리 설정을 누르세요."
+      },
       "compactCompanion": {
         "title": "파트너와 현재 과제",
         "body": "아바타를 누르면 대화가 열리고 오른쪽 위에서 고정할 수 있습니다. 옆에는 파트너 상태가 표시됩니다. 첫 답변이 끝나면 결정을 입력할 수 있고, 준비가 되면 다음 단계 버튼이 나타납니다."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "아바타 둘레의 각 호는 한 단계를 나타냅니다. 호에 포인터를 올리면 단계 이름을 볼 수 있습니다."
+        "body": "아바타를 둘러싼 호 하나가 각 단계를 나타냅니다. 호에 포인터를 올리거나 터치 화면에서 가볍게 누르면 단계 이름이 보입니다."
       },
       "compactControls": {
         "title": "듣기와 질문",
-        "body": "아바타에 포인터를 올려 음량과 속도를 조절하세요. 설명이 시작되면 아바타 오른쪽 아래 버튼을 눌러 잠시 멈추거나 이어 들을 수 있습니다. 질문은 아바타 아래에 입력하세요. 터치 화면에서는 소리 설정을 누르세요."
+        "body": "아바타에 포인터를 올리거나 터치 화면에서 소리 설정을 눌러 음량과 속도를 조절하세요. 아바타 오른쪽 아래에서 설명을 잠시 멈추거나 이어 들을 수 있습니다. 작성 중인 답변을 중단하려면 아래 질문란의 네모 버튼을 누르세요. ‘질문’만 보이면 먼저 질문란을 여세요."
+      },
+      "assistantPane": {
+        "title": "대화창 띄우기와 고정하기",
+        "body": "이곳에서 이전 대화를 다시 읽을 수 있습니다. 상단 바에서 창을 고정하거나 띄울 수 있고, 접으면 아바타로 돌아갑니다. 상단의 일시 정지 버튼은 설명 음성만 멈춥니다. 작성 중인 답변을 중단하려면 입력란의 네모 버튼을 누르세요."
       },
       "collapseAssistant": {
         "title": "작품으로 돌아가기",
@@ -3755,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "프로젝트 개요 살펴보기",
-        "body": "안내가 끝나면 파트너가 목표와 각 단계를 보여 줍니다. 준비가 되면 프로젝트를 시작하세요."
+        "body": "봉투가 보이면 열어 보세요. 프로젝트 개요가 이미 열려 있다면 바로 읽을 수 있습니다. 목표를 확인한 뒤 ‘프로젝트 학습 시작’을 누르세요."
       },
       "welcome": {
         "title": "Welcome to your project workbench",
@@ -3810,6 +3834,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "토론과 돌아보기",
+        "line": "먼저 문제와 가능한 선택지를 함께 살펴봐요. 프로젝트가 완성되면 어떤 선택을 했고 결과는 어땠는지 돌아봐요.",
+        "hint": "저희 셋이 작업 공간에서 기다릴게요."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."

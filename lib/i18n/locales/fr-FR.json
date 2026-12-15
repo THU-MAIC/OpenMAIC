@@ -1539,13 +1539,16 @@
     "voxcpmStopPreview": "Arrêter l’écoute",
     "voxcpmPreviewVoice": "Écouter la voix",
     "voxcpmDeleteVoice": "Supprimer la voix",
-    "minimaxVoicesTitle": "Voix MiniMax personnalisées",
-    "minimaxReferenceHint": "Importez un enregistrement de voix clair de 10 à 60 secondes. Il sera converti en WAV mono à 24 kHz.",
+    "accountVoiceTitle": "Voix {{provider}}",
+    "accountVoiceReferenceHint": "Importez un enregistrement de voix clair de {{minSeconds}} à 60 secondes. Il sera converti en WAV mono à 24 kHz.",
     "minimaxActivationHint": "La première écoute ou narration active la nouvelle voix clonée. MiniMax peut facturer cette activation.",
-    "minimaxRemoveLocal": "Retirer de ce navigateur",
-    "minimaxDeleteRemote": "Supprimer de MiniMax",
-    "minimaxDeleteConfirm": "Supprimer définitivement « {{name}} » de votre compte MiniMax ? Les cours et les autres applications ne pourront plus utiliser cette voix.",
-    "minimaxDeleteFailed": "MiniMax n’a pas confirmé la suppression de la voix.",
+    "accountVoiceRemoveLocal": "Retirer de ce navigateur",
+    "accountVoiceDeleteRemote": "Supprimer de {{provider}}",
+    "accountVoiceDeleteConfirm": "Supprimer définitivement « {{name}} » de votre compte {{provider}} ? Les cours et les autres applications ne pourront plus utiliser cette voix.",
+    "accountVoiceDeleteFailed": "{{provider}} n’a pas confirmé la suppression de la voix.",
+    "elevenLabsVoiceVerification": "La voix « {{name}} » a été créée. Le titulaire du compte ElevenLabs doit la vérifier avant qu’elle puisse être utilisée.",
+    "elevenLabsVoiceCatalogueHint": "Ce service utilise une liste de voix configurée. Pour écouter ou sélectionner une nouvelle voix clonée, demandez à votre administrateur d’ajouter son identifiant à la liste voices du fournisseur.",
+    "elevenLabsVerifiedVoiceCatalogue": "Après vérification, demandez à votre administrateur d’ajouter cet identifiant à la liste voices du fournisseur.",
     "qwenCloneVoicesTitle": "Qwen TTS Cloned Voices",
     "qwenCloneUploadShort": "Téléverser",
     "qwenCloneRefAudioHint": "Use a clean 5–60 second voice sample (10–20 seconds recommended). Audio is converted to 24 kHz mono PCM WAV.",
@@ -1848,12 +1851,6 @@
     "persistChangesLost": "Le stockage fonctionne à nouveau, mais les modifications faites pendant l’indisponibilité n’ont pas pu être enregistrées et ont été remplacées par la dernière version sauvegardée.",
     "webSearchApiKeyPlaceholder": "Saisissez votre clé d’API de recherche",
     "webSearchApiKeyPlaceholderServer": "Clé du serveur configurée, remplacement facultatif",
-    "baiduSubSourceWeb": "Recherche web",
-    "baiduSubSourceWebDescription": "Pages web générales issues de Baidu AI Search.",
-    "baiduSubSourceBaike": "Baidu Baike",
-    "baiduSubSourceBaikeDescription": "Articles encyclopédiques issus de Baidu Baike.",
-    "baiduSubSourceScholar": "Baidu Scholar",
-    "baiduSubSourceScholarDescription": "Articles universitaires issus de Baidu Scholar.",
     "webSearchServerConfigured": "Une clé d’API de recherche est configurée côté serveur",
     "selectProvider": "Choisir un fournisseur",
     "customProvider": "Personnalisé",
@@ -2422,6 +2419,10 @@
         "no_text_extracted": {
           "label": "Aucun texte extrait",
           "description": "Aucun texte exploitable n’a été extrait cette fois. Vérifiez le contenu ou essayez un autre fichier."
+        },
+        "pptx_no_text": {
+          "label": "Aucun texte trouvé dans le PPTX",
+          "description": "Cette présentation ne contient ni texte modifiable ni notes du présentateur. Pour les diapositives composées uniquement d’images, configurez un service de traitement de documents compatible avec l’OCR pour PPTX."
         },
         "processing_interrupted": {
           "label": "Analyse non terminée",
@@ -3177,6 +3178,8 @@
       "planner": "Planner",
       "coder": "Coder"
     },
+    "pauseReply": "Mettre la réponse en pause",
+    "resumeReply": "Continuer la réponse",
     "retryResponse": "Retry response",
     "run": {
       "recoveryTitle": "This reply needs to resume",
@@ -3203,7 +3206,7 @@
     "inProgress": "Learning is still in progress.",
     "reportEvidence": "Decisions, artifacts and results",
     "reportConversations": "Learning conversations",
-    "conversationLimited": "Some activity is omitted from this view to keep it responsive. The complete records remain saved.",
+    "conversationLimited": "Pour que cette vue reste fluide, certaines activités sont masquées. L’historique complet reste enregistré.",
     "truncatedEvidence": "Une sélection des traces est affichée ici. Les enregistrements originaux complets sont conservés.",
     "evidenceVersion": "Recorded version",
     "learner": "Learner",
@@ -3245,7 +3248,7 @@
       "eachStage": "Déroulement de chaque étape",
       "yourRole": "Vous prenez les décisions et vérifiez ; l’IA aide à écrire le plan et le code.",
       "preview": "Essayez votre application dans l’aperçu et vérifiez le résultat.",
-      "advance": "C’est vous qui décidez quand avancer : dès que le bouton de l’étape suivante apparaît, cliquez dessus pour continuer. Aux étapes du plan et du code, ce clic accepte la version actuellement enregistrée.",
+      "advance": "Lorsque le bouton de l’étape suivante apparaît, vous pouvez avancer à votre rythme.",
       "startBlocked": {
         "guide": "Terminez ou fermez le guide de l’espace de travail pour commencer à apprendre.",
         "connecting": "Connexion aux mises à jour en direct avant de commencer…",
@@ -3257,6 +3260,9 @@
         "unsaved": "Les fichiers du projet contiennent des modifications non enregistrées. Enregistrez-les ou annulez-les avant de commencer.",
         "preparing": "Préparation de l’espace de travail. Patientez avant de commencer."
       },
+      "readFull": "Lire en entier",
+      "milestoneCount": "Étapes du projet : {{count}}",
+      "firstDecision": "Au début du projet, votre tuteur vous présentera les décisions à prendre. Vous pourrez saisir vos choix ou en discuter d’abord avec lui.",
       "singleFlow": "Déroulement du projet",
       "concepts": "Notions d’ingénierie",
       "deliverables": "Résultats fonctionnels"
@@ -3346,7 +3352,7 @@
       "collect": "Checking the build result",
       "review": "Waiting for your review",
       "complete": "Checking stage completion",
-      "running": "In progress",
+      "running": "En cours",
       "succeeded": "Done",
       "failed": "Failed",
       "interrupted": "Interrupted",
@@ -3539,11 +3545,15 @@
       "loading": "Synchronizing this file and its permissions. Please wait."
     },
     "toolDetails": {
-      "input": "Input",
-      "progress": "Progress",
-      "output": "Output",
-      "display": "Display",
-      "stopped": "Stopped"
+      "inspectApplication": "Vérifier l’état de l’application",
+      "setResponseLanguage": "Définir la langue des réponses",
+      "askLearner": "Vous poser une question",
+      "readOpening": "Relire la discussion initiale",
+      "input": "Entrée",
+      "progress": "Progression",
+      "output": "Sortie",
+      "display": "Affichage",
+      "stopped": "Arrêté"
     },
     "environmentReleasing": "The environment is being released. The editor is read-only. Wait, then click the workbench or use the restore button. Existing browser drafts are kept.",
     "environmentSleeping": "The environment is inactive and the editor is read-only. Click in the workbench to restore automatically, or use Restore project files. Existing browser drafts are kept; type after recovery.",
@@ -3593,10 +3603,12 @@
       "open": "Open application",
       "restart": "Restart application",
       "newTab": "Ouvrir l’aperçu temporaire dans un nouvel onglet",
-      "saveFirst": "Wait for your edits to save before opening the application.",
-      "wait": "Wait for the environment, Agent or assessment to finish.",
+      "unsaved": "L’aperçu affiche le dernier code enregistré.",
+      "assessing": "Les tests utilisent l’environnement de l’application. L’aperçu reprendra à la fin des tests.",
+      "workspaceBusy": "L’espace de travail est occupé. L’aperçu reprendra dès qu’il sera libre.",
+      "wait": "En attente de la disponibilité de l’environnement de l’application.",
       "notice": "Exécute le code enregistré. L’aperçu ouvert s’actualise à la fin du travail.",
-      "changed": "Saved sources changed after this application started. Restart to try the current version.",
+      "changed": "L’aperçu affiche une version enregistrée antérieurement.",
       "expired": "Application access expired. Reopen to renew it.",
       "reopen": "Reopen application",
       "starting": "Starting your application…",
@@ -3715,17 +3727,17 @@
       "next": "Next board",
       "current": "Now",
       "ops": {
-        "text": "Text",
-        "table": "Table",
+        "text": "Texte",
+        "table": "Tableau",
         "code": "Code",
-        "shape": "Shape",
-        "line": "Line",
-        "latex": "Formula",
-        "chart": "Chart",
-        "edit": "Code edit",
-        "delete": "Erase",
-        "clear": "Clear",
-        "read": "Read",
+        "shape": "Forme",
+        "line": "Ligne",
+        "latex": "Formule",
+        "chart": "Graphique",
+        "edit": "Modifier le code",
+        "delete": "Effacer",
+        "clear": "Tout effacer",
+        "read": "Consulter",
         "point": "code pointé",
         "open": "open",
         "close": "close"
@@ -3737,17 +3749,29 @@
     },
     "tour": {
       "done": "Let's go",
+      "compactIntro": {
+        "title": "Votre partenaire",
+        "body": "Sélectionnez l’avatar pour ouvrir la conversation. Pour la garder à côté du projet, utilisez le bouton d’ancrage en haut à droite de la fenêtre."
+      },
+      "compactAudio": {
+        "title": "Voix de la narration",
+        "body": "Survolez l’avatar pour régler le volume et la vitesse de lecture. Sur écran tactile, touchez les réglages audio."
+      },
       "compactCompanion": {
         "title": "Votre partenaire et votre tâche",
         "body": "Ouvrez la conversation avec l’avatar et ancrez-la en haut à droite. Son état apparaît à côté de lui. Les décisions apparaissent après l’introduction, puis l’étape suivante quand elle est disponible."
       },
       "compactProgress": {
         "title": "The ring is your progress",
-        "body": "Chaque arc autour de l’avatar représente une étape. Survolez un arc pour en voir le nom."
+        "body": "Chaque arc autour de l’avatar représente une étape. Survolez un arc, ou touchez-le sur un écran tactile, pour voir le nom de l’étape."
       },
       "compactControls": {
         "title": "Écouter et poser une question",
-        "body": "Survolez l’avatar pour régler le volume et la vitesse. Pendant l’explication, utilisez le bouton en bas à droite de l’avatar pour la mettre en pause ou la reprendre. Saisissez vos questions sous l’avatar. Sur écran tactile, touchez les réglages audio."
+        "body": "Survolez l’avatar ou touchez les réglages audio sur un écran tactile pour régler le volume et la vitesse. Le bouton en bas à droite de l’avatar met la narration en pause ou la reprend. Pour arrêter une réponse en cours, utilisez le bouton carré du champ sous l’avatar. Si seul « Demander » apparaît, ouvrez d’abord le champ."
+      },
+      "assistantPane": {
+        "title": "Conversation flottante ou ancrée",
+        "body": "Relisez la conversation ici. La barre du haut permet d’ancrer la fenêtre, de la détacher ou de la réduire pour revenir à l’avatar. Le bouton pause de cette barre agit uniquement sur la narration. Pour arrêter une réponse en cours de rédaction, utilisez le bouton carré du champ de saisie."
       },
       "collapseAssistant": {
         "title": "Revenir au projet",
@@ -3755,7 +3779,7 @@
       },
       "overviewAfterGuide": {
         "title": "Découvrir le projet",
-        "body": "Après la visite, ton compagnon te présentera l’objectif et les étapes du projet. Commence quand tu veux."
+        "body": "Si vous voyez une enveloppe, ouvrez-la. Si la présentation est déjà ouverte, vous pouvez la lire directement. Une fois l’objectif compris, sélectionnez « Commencer le projet »."
       },
       "welcome": {
         "title": "Welcome to your project workbench",
@@ -3810,6 +3834,11 @@
     "cast": {
       "title": "The companions on this project",
       "hint": "All four are waiting for you at the workbench.",
+      "returningMentor": {
+        "part": "Discussion et bilan",
+        "line": "Nous discuterons d’abord du problème et des pistes possibles. Une fois ton projet prêt, nous reviendrons sur tes choix et leurs résultats.",
+        "hint": "Nous t’attendons tous les trois dans l’espace de travail."
+      },
       "discussion": {
         "part": "Explaining and deciding",
         "line": "I start with you: we look at the problem until it is clear, then decide what to do."
