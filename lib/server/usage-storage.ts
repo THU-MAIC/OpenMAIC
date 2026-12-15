@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
-import { usageOwner } from './usage-context';
+import { usageExecution, usageOwner } from './usage-context';
 import type { UsageFilter } from '@/lib/persistence/usage-records';
 import { createLogger } from '@/lib/logger';
 import { hasBillableTokens, type NormalizedUsage } from '@/lib/usage/normalize';
@@ -88,12 +88,18 @@ export async function recordUsage(input: UsageRecordInput): Promise<void> {
     }
 
     const now = new Date();
+    const execution = usageExecution();
+    const runId =
+      input.runId ?? (execution?.kind === 'generation-run' ? execution.runId : undefined);
+    const materialId =
+      input.materialId ??
+      (execution?.kind === 'material-extraction' ? execution.materialId : undefined);
     const record: UsageRecord = {
       id: randomUUID(),
       nodeId: process.env.OPENMAIC_NODE_ID?.trim() || hostname(),
       ownerId: input.ownerId ?? (await usageOwner()),
-      ...(input.runId ? { runId: input.runId } : {}),
-      ...(input.materialId ? { materialId: input.materialId } : {}),
+      ...(runId ? { runId } : {}),
+      ...(materialId ? { materialId } : {}),
       createdAt: now.getTime(),
       kind,
       source: input.source,
@@ -109,6 +115,11 @@ export async function recordUsage(input: UsageRecordInput): Promise<void> {
       ...(input.unit ? { unit: input.unit } : {}),
     };
 
+    if (execution) {
+      // Before the write, so a host still sees usage the database refused.
+      const { reportGenerationUsage } = await import('@/lib/server/generation-run-hooks/runtime');
+      reportGenerationUsage(record, execution);
+    }
     const { pool } = await usagePersistence();
     const { insertUsageRecord } = await import('@/lib/persistence/usage-records');
     await insertUsageRecord(pool, record);

@@ -5,6 +5,8 @@
  */
 import { createLogger } from '@/lib/logger';
 import { isUpstreamQuotaExhausted } from '@/lib/server/llm-error-response';
+import { withUsageExecution } from '@/lib/server/usage-context';
+import type { UsageRecord } from '@/lib/server/usage-storage';
 
 import { getGenerationRunHooks } from './registry';
 import type {
@@ -107,7 +109,9 @@ export async function runGenerationExecution<T>(
   execute: () => Promise<T>,
 ): Promise<GenerationExecutionResult<T>> {
   const { wrapExecution, name } = getGenerationRunHooks();
-  if (!wrapExecution) return { ran: true, value: await execute() };
+  // Usage recorded anywhere inside is attributed to this execution.
+  const attributed = () => withUsageExecution(context, execute);
+  if (!wrapExecution) return { ran: true, value: await attributed() };
   let running: Promise<T> | undefined;
   let wrapperFailure: { error: unknown } | undefined;
   try {
@@ -115,7 +119,7 @@ export async function runGenerationExecution<T>(
       if (running) {
         return Promise.reject(new Error(`wrapExecution (${name}) ran the execution twice`));
       }
-      running = execute();
+      running = attributed();
       return running;
     });
   } catch (error) {
@@ -330,4 +334,27 @@ export function reportGenerationRunEvent(
       failed(error);
     }
   });
+}
+
+/**
+ * Hand one usage record written inside a claimed execution to the host's
+ * `onUsage`. Not awaited; a throw or a rejection is logged and ignored and
+ * never affects the record or the execution.
+ */
+export function reportGenerationUsage(
+  record: UsageRecord,
+  context: GenerationExecutionContext,
+): void {
+  const { onUsage, name } = getGenerationRunHooks();
+  if (!onUsage) return;
+  const failed = (error: unknown) =>
+    log.warn(`onUsage (${name}) failed on usage record ${record.id}; ignored`, error);
+  try {
+    const result = onUsage(Object.freeze({ ...record }), context);
+    if (result && typeof (result as Promise<void>).then === 'function') {
+      (result as Promise<void>).then(undefined, failed);
+    }
+  } catch (error) {
+    failed(error);
+  }
 }

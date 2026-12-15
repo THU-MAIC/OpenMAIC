@@ -2,7 +2,7 @@
  * Host hooks for server-side generation work: course generation runs and the
  * background extraction of uploaded materials.
  *
- * Four points where a host adds behavior around generation without forking
+ * Five points where a host adds behavior around generation without forking
  * the run engine, for example to meter usage, enforce a quota or keep an
  * audit trail:
  *
@@ -14,6 +14,8 @@
  *   inside that context means for the run.
  * - {@link GenerationRunHooks.onRunEvent}: be told, after the fact, how a run
  *   progressed.
+ * - {@link GenerationRunHooks.onUsage}: be told each usage record a claimed
+ *   execution writes.
  *
  * Registered once, at server bootstrap, from `instrumentation.ts`
  * `register()` (see `./registry.ts`). With nothing registered, generation
@@ -23,6 +25,7 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 
 import type { GenerationRunInput } from '@/lib/server/generation/run/types';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import type { UsageRecord } from '@/lib/server/usage-storage';
 
 /**
  * String key/value pairs a host attaches to a run when it admits it. Stored
@@ -200,4 +203,25 @@ export interface GenerationRunHooks {
    * awaited by the run; a throw or a rejection is logged and ignored.
    */
   readonly onRunEvent?: (event: GenerationRunHookEvent) => void | Promise<void>;
+  /**
+   * Told each usage record written inside a claimed execution (see
+   * `wrapExecution`): every model call of a run's steps, including the outline
+   * stream, retries and the fallback model, and each narration, image, video
+   * and transcription; and the model calls of a material's extraction. The
+   * record carries the execution's `runId` or `materialId` and its
+   * `currentOwnerId`. Observe-only: called just before the record is stored,
+   * not awaited, and a throw or rejection is logged and ignored and never
+   * affects the record or the run. Usage outside a claimed execution is not
+   * reported.
+   *
+   * Records are written in the background, so one can arrive after the
+   * run's `completed` event; settle a run's total later than that event.
+   * Each provider attempt is its own record with a unique `id`: deduplicate
+   * on `id`, never on the content. Not durable: a process that stops before
+   * the call does not repeat it, so the stored usage rows stay the record.
+   */
+  readonly onUsage?: (
+    record: Readonly<UsageRecord>,
+    context: GenerationExecutionContext,
+  ) => void | Promise<void>;
 }
