@@ -65,31 +65,13 @@ export interface VideoOptionChoices {
   defaults: { aspectRatio?: VideoAspectRatio; resolution?: VideoResolution; duration?: number };
 }
 
-/** Static choices, including the compatibility fallback for unlisted IDs. */
+/** Static choices only. A live catalog supplies its own fallback for unlisted IDs. */
 export function videoOptionChoices(providerId: VideoProviderId, model: string): VideoOptionChoices {
   const provider = VIDEO_PROVIDERS[providerId];
-  if (!provider) return { source: 'legacy', defaults: {} };
-  const lookup = findVideoCapabilities(provider, model);
-  if (lookup.capabilities) {
-    const { aspectRatios, resolutions, durations, defaults } = lookup.capabilities;
-    return {
-      source: lookup.source,
-      aspectRatios,
-      resolutions,
-      durations,
-      defaults: { ...defaults },
-    };
-  }
-  const fallback = provider.unlistedModelOptions;
-  if (!fallback) return { source: 'legacy', defaults: {} };
-  const { aspectRatios, resolutions, durations } = fallback;
-  return {
-    source: 'legacy',
-    aspectRatios,
-    resolutions,
-    durations: { values: durations },
-    defaults: { aspectRatio: aspectRatios[0], resolution: resolutions[0], duration: durations[0] },
-  };
+  const lookup = provider && findVideoCapabilities(provider, model);
+  if (!lookup?.capabilities) return { source: 'legacy', defaults: {} };
+  const { aspectRatios, resolutions, durations, defaults } = lookup.capabilities;
+  return { source: lookup.source, aspectRatios, resolutions, durations, defaults: { ...defaults } };
 }
 
 /**
@@ -243,9 +225,8 @@ function ruleIssues(
 
 /**
  * Resolve options against capabilities: an unset (`undefined` or `null`)
- * field gets the default; any other value must be one the capabilities list.
- * The filled-in options must then meet the capabilities' combination rules.
- * Throws when a value or a combination is not accepted.
+ * field gets the default. Only the legacy fallback also defaults unsupported
+ * values. Check any combination rules against the resulting options.
  */
 export function resolveVideoOptions(
   capabilities: VideoCapabilities | VideoOptionChoices,
@@ -268,22 +249,24 @@ export function resolveVideoOptions(
 
   const duration = raw.duration;
   // A failed lookup cannot rule out the model's automatic duration.
-  const allowAuto = 'source' in capabilities && capabilities.source === 'unavailable';
+  const source = 'source' in capabilities ? capabilities.source : undefined;
+  const allowAuto = source === 'unavailable';
   if (!isUnset(duration) && !acceptsDuration(durations, duration, allowAuto)) {
     const supported = supportedDurations(durations) + (allowAuto ? ', or -1' : '');
     issues.push({ field: 'duration', value: duration, supported });
   }
 
+  const resolved = { ...options };
   if (issues.length > 0) {
-    throw new UnsupportedVideoOptionsError(identity.providerId, identity.model, issues);
+    if (source !== 'legacy') {
+      throw new UnsupportedVideoOptionsError(identity.providerId, identity.model, issues);
+    }
+    for (const { field } of issues) delete resolved[field];
   }
 
-  const resolved = {
-    ...options,
-    resolution: options.resolution ?? defaults.resolution,
-    aspectRatio: options.aspectRatio ?? defaults.aspectRatio,
-    duration: options.duration ?? defaults.duration,
-  };
+  resolved.resolution ??= defaults.resolution;
+  resolved.aspectRatio ??= defaults.aspectRatio;
+  resolved.duration ??= defaults.duration;
   if (!('rules' in capabilities) || !capabilities.rules) return resolved;
   const broken = ruleIssues(capabilities.rules, resolved as VideoOptionValues);
   if (broken.length > 0) {
@@ -312,30 +295,15 @@ export function validateVideoOptions(
     ? findVideoCapabilities(provider, model)
     : { source: 'legacy' };
   // Catalog spellings such as 4K correspond to the lowercase resolution in tools.
-  if (live?.resolutions && typeof options.resolution === 'string') {
+  if (live?.source === 'model' && live.resolutions && typeof options.resolution === 'string') {
     options = { ...options, resolution: options.resolution.toLowerCase() as VideoResolution };
   }
   const capabilities = live ?? lookup.capabilities;
-  if (capabilities) {
-    return {
-      options: resolveVideoOptions(capabilities, options, { providerId, model }),
-      source: live?.source ?? lookup.source,
-      ...(lookup.entryId ? { entryId: lookup.entryId } : {}),
-    };
-  }
-
-  const fallback = provider?.unlistedModelOptions;
-  if (!fallback) return { options, source: 'legacy' };
-  const firstIfUnsupported = <T>(values: readonly T[], value?: T) =>
-    value != null && values.includes(value) ? value : values[0];
+  if (!capabilities) return { options, source: 'legacy' };
   return {
-    source: 'legacy',
-    options: {
-      ...options,
-      resolution: firstIfUnsupported(fallback.resolutions, options.resolution),
-      aspectRatio: firstIfUnsupported(fallback.aspectRatios, options.aspectRatio),
-      duration: firstIfUnsupported(fallback.durations, options.duration),
-    },
+    options: resolveVideoOptions(capabilities, options, { providerId, model }),
+    source: live?.source ?? lookup.source,
+    ...(lookup.entryId ? { entryId: lookup.entryId } : {}),
   };
 }
 

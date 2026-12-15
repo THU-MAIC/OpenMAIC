@@ -361,12 +361,6 @@ export interface VideoProviderConfig {
   models: VideoModelInfo[];
   /** Static capabilities for a model without its own entry. */
   videoCapabilities?: VideoCapabilities;
-  /** Compatibility only for model IDs absent from a live catalog. */
-  unlistedModelOptions?: {
-    aspectRatios: readonly VideoAspectRatio[];
-    resolutions: readonly VideoResolution[];
-    durations: readonly number[];
-  };
 }
 
 /**

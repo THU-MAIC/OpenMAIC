@@ -41,7 +41,7 @@ describe('OpenRouter video catalog', () => {
     await expect(openRouterVideoOptions({ ...config, fetchImpl })).rejects.toThrow(/503/);
     await openRouterVideoOptions({ ...config, fetchImpl });
     const choices = await openRouterVideoOptions({ ...config, fetchImpl, apiKey: 'another' });
-    expect(choices?.resolutions).toContain('4k');
+    expect(choices.resolutions).toContain('4k');
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(new Headers(fetchImpl.mock.calls[1][1].headers).has('authorization')).toBe(false);
   });
@@ -63,7 +63,9 @@ describe('OpenRouter video catalog', () => {
       resolutions: ['720p'],
       aspectRatios: ['2:1'],
     });
-    expect(await openRouterVideoOptions({ ...gateway, apiKey: 'another' })).toBeUndefined();
+    expect(await openRouterVideoOptions({ ...gateway, apiKey: 'another' })).toMatchObject({
+      source: 'legacy',
+    });
   });
 });
 

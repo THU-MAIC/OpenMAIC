@@ -58,7 +58,7 @@ export interface VideoProviderAdapter {
     control?: PolledTaskControl,
   ): Promise<VideoGenerationResult>;
   /** Live limits for a model whose options aren't part of the static catalog. */
-  modelOptions?(config: VideoGenerationConfig): Promise<VideoOptionChoices | undefined>;
+  modelOptions?(config: VideoGenerationConfig): Promise<VideoOptionChoices>;
   testConnectivity(config: VideoGenerationConfig): Promise<{ success: boolean; message: string }>;
 }
 

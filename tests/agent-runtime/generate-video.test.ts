@@ -1447,30 +1447,37 @@ describe('generate_video parameters from the configured model', () => {
     );
   });
 
-  it('rejects invalid live options before creating a placeholder and offers the catalog values', async () => {
-    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
+  async function gatewayTool(fetchImpl: () => Promise<Response>) {
     const config = {
       providerId: 'openrouter-video' as const,
+      baseUrl: 'https://gateway.example/v1',
       apiKey: 'test-key',
       model: 'google/veo-3.1',
-      fetchImpl: async () =>
-        Response.json({
-          data: [
-            {
-              id: 'google/veo-3.1',
-              supported_durations: [4, 6, 8],
-              supported_resolutions: ['720p', '1080p', '4K'],
-              supported_aspect_ratios: ['16:9', '9:16'],
-            },
-          ],
-        }),
+      fetchImpl,
     };
+    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
     const tool = buildGenerateVideoTool({
       getConfiguredVideoProviders: () => ({ 'openrouter-video': {} }),
       resolveVideoProviderConfig: () => config,
       videoOptions: await liveVideoOptions(config),
       generateConfiguredVideo,
     });
+    return { tool, generateConfiguredVideo };
+  }
+
+  it('rejects invalid live options before creating a placeholder and offers the catalog values', async () => {
+    const { tool, generateConfiguredVideo } = await gatewayTool(async () =>
+      Response.json({
+        data: [
+          {
+            id: 'google/veo-3.1',
+            supported_durations: [4, 6, 8],
+            supported_resolutions: ['720p', '1080p', '4K'],
+            supported_aspect_ratios: ['16:9', '9:16'],
+          },
+        ],
+      }),
+    );
     const result = (await tool.execute('call-1', {
       stageId: 'stage-owner',
       prompt: 'A river',
@@ -1482,6 +1489,17 @@ describe('generate_video parameters from the configured model', () => {
       resolution: '4k',
     });
     expect(() => validated(tool, { durationSec: 5 })).toThrow();
+  });
+
+  it('reuses the gateway’s missing-catalog result when the agent submits a video', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 404 }));
+    const { tool, generateConfiguredVideo } = await gatewayTool(fetchImpl);
+    await tool.execute('call-1', validated(tool, {}));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ resolution: '480p', duration: 4, aspectRatio: '16:9' }),
+    );
   });
 
   it('allows automatic duration during a catalog outage', () => {

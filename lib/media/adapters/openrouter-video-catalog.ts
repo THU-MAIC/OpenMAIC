@@ -11,6 +11,16 @@ interface CatalogModel {
   supported_aspect_ratios?: string[] | null;
 }
 
+// An unlisted ID (or a gateway 404) is a resolved result. Returning it keeps
+// the agent's schema and submission on the same lookup.
+const UNLISTED_MODEL: VideoOptionChoices = {
+  source: 'legacy',
+  aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+  resolutions: ['480p', '720p', '1080p'],
+  durations: { values: [4, 5, 6, 8, 10] },
+  defaults: { aspectRatio: '16:9', resolution: '480p', duration: 4 },
+};
+
 // Only the public, credential-free list is shared. A gateway can have its own
 // models and may return different lists for different keys.
 let catalog: { expires: number; models: Promise<CatalogModel[]> } | undefined;
@@ -47,10 +57,10 @@ function modelsFor(config: VideoGenerationConfig): Promise<CatalogModel[]> {
 /** The catalog lists discrete values, sometimes for only one field, and no defaults. */
 export async function openRouterVideoOptions(
   config: VideoGenerationConfig,
-): Promise<VideoOptionChoices | undefined> {
+): Promise<VideoOptionChoices> {
   const models = await modelsFor(config);
   const row = models.find((entry) => entry?.id === config.model);
-  if (!row) return undefined;
+  if (!row) return UNLISTED_MODEL;
 
   // Only option values go into the agent schema and outline prompt.
   const durations = row.supported_durations?.filter(

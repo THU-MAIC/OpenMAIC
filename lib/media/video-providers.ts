@@ -232,10 +232,5 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
       { id: 'google/veo-3.1', name: 'Veo 3.1' },
       { id: 'bytedance/seedance-2.5', name: 'Seedance 2.5' },
     ],
-    unlistedModelOptions: {
-      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-      resolutions: ['480p', '720p', '1080p'],
-      durations: [4, 5, 6, 8, 10],
-    },
   },
 };
