@@ -654,9 +654,20 @@ describe('PR2 Native Child route production wiring', () => {
     expect(JSON.stringify(childPayloads[2]?.options.messages)).toContain('committedSeq');
 
     expect(JSON.stringify(events)).not.toContain('visibility_query');
-    const readMessages = JSON.stringify(childPayloads[1]?.options.messages);
-    expect(readMessages).toContain('request_start_snapshot');
-    expect(readMessages).toContain('closed');
+    const readMessages = childPayloads[1]?.options.messages;
+    expect(JSON.stringify(readMessages)).toContain('request_start_snapshot');
+    expect(readMessages).toContainEqual({
+      role: 'tool',
+      content: [
+        expect.objectContaining({
+          toolName: 'wb_read',
+          output: {
+            type: 'text',
+            value: expect.stringContaining('"visibility":"closed"'),
+          },
+        }),
+      ],
+    });
     expect(events).toContainEqual({
       type: 'whiteboard',
       data: { kind: 'projection', stageId: 'stage-1', lastSeq: 0 },
