@@ -69,8 +69,7 @@ import { useI18n } from '@/lib/hooks/use-i18n';
 import type { useHomeDiscovery } from '@/lib/hooks/use-home-discovery';
 import { useCourseThumbnails } from '@/lib/hooks/use-course-thumbnails';
 import { useNearViewport } from '@/lib/hooks/use-near-viewport';
-import { LiveInteractiveCover } from '@/components/discovery/live-interactive-cover';
-import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
+import { CourseCover } from '@/components/discovery/course-cover';
 import { ThumbnailSkeleton } from '@/components/discovery/thumbnail-skeleton';
 import { LibraryUnavailable } from '@/components/discovery/library-unavailable';
 import {
@@ -1192,17 +1191,9 @@ function CourseCard({
         className="ws-course-card w-full text-left"
       >
         <div ref={thumbRef} className="ws-course-card-thumb relative">
-          {cover && (cover.kind === 'interactive' || width > 0) ? (
-            cover.kind === 'slide' ? (
-              <SlideThumbnail
-                slide={cover.slide}
-                size={width}
-                viewportSize={cover.slide.viewportSize ?? 1000}
-                viewportRatio={cover.slide.viewportRatio ?? 0.5625}
-              />
-            ) : (
-              <LiveInteractiveCover scene={cover.scene} size={width} visible={near && width > 0} />
-            )
+          {cover && (cover.kind === 'scene' || width > 0) ? (
+            // A scene cover needs no width; a slide's waits for the card's.
+            <CourseCover cover={cover} size={width} visible={near && width > 0} />
           ) : cover === undefined ? (
             <ThumbnailSkeleton />
           ) : (

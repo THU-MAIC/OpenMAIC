@@ -13,7 +13,7 @@ import { db } from '@/lib/device-storage/database';
 import type { FolderRecord } from '@/lib/types/folder';
 import { courseLibrary } from '@/lib/course-library-client';
 export { FolderNameError } from './folder-name-validation';
-import type { CourseThumbnail } from './course-cover';
+import { coverScene, type CourseThumbnail } from './course-cover';
 import {
   ChatStorageLockUnavailableError,
   saveChatSessions,
@@ -1151,7 +1151,7 @@ function revokeObjectUrl(url: string | undefined) {
   }
 }
 
-/** Release the object URLs a {@link getFirstSlideForStage} thumbnail minted. */
+/** Release the object URLs a course cover's slide minted ({@link loadCourseCover}). */
 export function revokeThumbnailSlideMediaUrls(slide: ThumbnailSlide) {
   for (const slot of slideMediaReferenceSlots(slide)) {
     if (slot.kind !== 'video-media-ref') revokeObjectUrl(slot.read());
@@ -1159,48 +1159,24 @@ export function revokeThumbnailSlideMediaUrls(slide: ThumbnailSlide) {
 }
 
 /**
- * Get one stage's first slide canvas (for its home-page thumbnail), or null
- * when the course has no slide scene. Also resolves generated image/video refs
- * from mediaFiles so the thumbnail shows real media; the caller owns the
- * returned object URLs ({@link revokeThumbnailSlideMediaUrls}).
+ * A slide scene's canvas prepared as a course cover: a copy with its generated
+ * image/video refs resolved from mediaFiles, so the cover shows real media.
+ * The stored document is not touched; the caller owns the object URLs the copy
+ * minted ({@link revokeThumbnailSlideMediaUrls}).
  *
- * `signal` cancels the media byte fetches. An aborted load still settles
- * (with whatever it resolved); the caller discards and revokes it.
+ * `complete` is false when reading a media asset failed (a transient error, not
+ * a missing asset), so the cover shows less than the scene holds and must not
+ * be kept beyond this page. `signal` cancels the media byte fetches. An aborted
+ * preparation still settles (with whatever it resolved); the caller discards
+ * and revokes it.
  */
-export async function getFirstSlideForStage(
-  stageId: string,
-  signal?: AbortSignal,
-): Promise<ThumbnailSlide | null> {
-  return (await loadFirstSlideThumbnail(stageId, signal)).slide;
-}
-
-/**
- * {@link getFirstSlideForStage}, also telling whether the thumbnail is
- * complete: `false` when reading a media asset failed (a transient error, not
- * a missing asset), so the thumbnail shows less than the course holds and must
- * not be kept beyond this page.
- */
-export async function loadFirstSlideThumbnail(
-  stageId: string,
-  signal?: AbortSignal,
-): Promise<{ slide: ThumbnailSlide | null; complete: boolean }> {
-  const document = (await accessDocument(stageId)).document;
-  signal?.throwIfAborted();
-  return slideCoverFromDocument(stageId, document, signal);
-}
-
-/**
- * {@link loadFirstSlideThumbnail}'s slide pipeline over an already-loaded
- * document, so {@link loadCourseCover} reads a course only once.
- */
-async function slideCoverFromDocument(
+async function prepareSlideCover(
   stageId: string,
   document: AppDocument | null,
+  canvas: ThumbnailSlide,
   signal?: AbortSignal,
-): Promise<{ slide: ThumbnailSlide | null; complete: boolean }> {
-  const firstSlide = document?.scenes.find((s) => s.content?.type === 'slide');
-  if (!firstSlide || firstSlide.content.type !== 'slide') return { slide: null, complete: true };
-  const slide = structuredClone(firstSlide.content.canvas);
+): Promise<{ slide: ThumbnailSlide; complete: boolean }> {
+  const slide = structuredClone(canvas);
   let complete = true;
   const onPoolReadError = () => {
     complete = false;
@@ -1367,13 +1343,13 @@ async function slideCoverFromDocument(
 }
 
 /**
- * A course's cover: its first slide ({@link loadFirstSlideThumbnail}), or —
- * only when the course has no slide at all — its first interactive scene,
- * which the surfaces render live in a sandboxed thumbnail iframe. A course
- * with neither has no cover (`null`).
+ * A course's cover: its first scene ({@link coverScene}), whatever its type.
  *
- * Interactive covers read only the already-loaded document, so they are
- * always complete.
+ * A slide is returned prepared ({@link prepareSlideCover}): the one part of a
+ * cover that is not already in the loaded document is its media. Every other
+ * type is returned as the scene, for its thumbnail slot to picture — so such a
+ * cover reads only the already-loaded document and is always complete. A
+ * course without a scene has no cover (`null`).
  */
 export async function loadCourseCover(
   stageId: string,
@@ -1381,15 +1357,17 @@ export async function loadCourseCover(
 ): Promise<{ cover: CourseThumbnail | null; complete: boolean }> {
   const document = (await accessDocument(stageId)).document;
   signal?.throwIfAborted();
-  const slideCover = await slideCoverFromDocument(stageId, document, signal);
-  if (slideCover.slide) {
-    return { cover: { kind: 'slide', slide: slideCover.slide }, complete: slideCover.complete };
+  const scene = coverScene(document?.scenes ?? []);
+  if (scene?.type !== 'slide') {
+    return { cover: scene ? { kind: 'scene', scene } : null, complete: true };
   }
-  const interactive = document?.scenes.find((scene) => scene.content?.type === 'interactive');
-  return {
-    cover: interactive ? { kind: 'interactive', scene: interactive } : null,
-    complete: true,
-  };
+  const { slide, complete } = await prepareSlideCover(
+    stageId,
+    document,
+    scene.content.canvas,
+    signal,
+  );
+  return { cover: { kind: 'slide', slide }, complete };
 }
 
 /**

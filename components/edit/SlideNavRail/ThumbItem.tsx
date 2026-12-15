@@ -263,9 +263,9 @@ function ThumbItemComponent({
  * three-dot menu (Rename / Duplicate / Delete) and inline title rename
  * (also reachable via double-click on the title text).
  *
- * All scene types are first-class — slides render a live
- * `ThumbnailSlide`, non-slide scenes render the same stylised mockups
- * playback's `SceneSidebar` uses. EditShell renders non-slide scenes
- * read-only inside Pro mode (no auto-exit on click).
+ * Every scene type is first-class, each pictured by its scene type's
+ * thumbnail slot (`SCENE_THUMBNAILS`) — the same picture playback's
+ * `SceneSidebar` gives it. EditShell renders non-slide scenes read-only
+ * inside Pro mode (no auto-exit on click).
  */
 export const ThumbItem = memo(ThumbItemComponent);

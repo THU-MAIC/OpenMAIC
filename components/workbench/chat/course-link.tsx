@@ -42,8 +42,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, BookOpen, MoreHorizontal } from 'lucide-react';
-import { LiveInteractiveCover } from '@/components/discovery/live-interactive-cover';
-import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
+import { CourseCover } from '@/components/discovery/course-cover';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useCourseThumbnails } from '@/lib/hooks/use-course-thumbnails';
 import { useNearViewport } from '@/lib/hooks/use-near-viewport';
@@ -59,9 +58,9 @@ const COVER_WIDTH = 64;
 /**
  * The course's cover: its first page, from the same cache the course library
  * reads, at the version the workspace knows (`updatedAt`). A course the
- * workspace cannot date yet, or one without a page, shows the book glyph.
+ * workspace cannot date yet, or one without a scene, shows the book glyph.
  */
-function CourseCover({
+function ChipCover({
   courseId,
   version,
 }: {
@@ -81,21 +80,7 @@ function CourseCover({
   return (
     <span ref={thumbRef} className={styles.courseLink.thumb} aria-hidden="true">
       {cover ? (
-        cover.kind === 'slide' ? (
-          <SlideThumbnail
-            slide={cover.slide}
-            size={COVER_WIDTH}
-            viewportSize={cover.slide.viewportSize ?? 1000}
-            viewportRatio={cover.slide.viewportRatio ?? 0.5625}
-          />
-        ) : (
-          <LiveInteractiveCover
-            scene={cover.scene}
-            size={COVER_WIDTH}
-            compact
-            visible={nearViewport}
-          />
-        )
+        <CourseCover cover={cover} size={COVER_WIDTH} compact visible={nearViewport} />
       ) : (
         <BookOpen className={styles.courseLink.glyph} />
       )}
@@ -174,7 +159,7 @@ export function CourseLink({
       className={cn(styles.courseLink.base, styles.courseLink.block)}
       onClick={() => navigation.openCourse(courseId)}
     >
-      <CourseCover courseId={courseId} version={summary?.updatedAt ?? null} />
+      <ChipCover courseId={courseId} version={summary?.updatedAt ?? null} />
       <span className={styles.courseLink.body}>
         <span className={styles.courseLink.name}>{name}</span>
         {/* No page count rather than a fabricated 0: a deck the agent is still

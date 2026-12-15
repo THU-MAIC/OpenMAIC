@@ -113,8 +113,7 @@ import { NewFolderDialog } from '@/components/discovery/folder-dialogs';
 import { MoveToFolderMenu } from '@/components/discovery/move-to-folder-menu';
 import { LibrarySkeleton } from '@/components/discovery/library-skeleton';
 import { LibraryUnavailable } from '@/components/discovery/library-unavailable';
-import { LiveInteractiveCover } from '@/components/discovery/live-interactive-cover';
-import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
+import { CourseCover } from '@/components/discovery/course-cover';
 import type { CourseThumbnail } from '@/lib/utils/course-cover';
 import { useMediaGenerationStore } from '@/lib/store/media-generation';
 import { toast } from 'sonner';
@@ -248,9 +247,9 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
   // the run is always started from a set that cannot change under it.
   const [preparingGenerate, setPreparingGenerate] = useState(false);
   const [classrooms, setClassrooms] = useState<StageListItem[]>([]);
-  // First-slide thumbnails load lazily, per card near the viewport: the list
-  // renders as soon as /api/stages answers, never behind every course's
-  // document and media.
+  // Covers — each course's first scene — load lazily, per card near the
+  // viewport: the list renders as soon as /api/stages answers, never behind
+  // every course's document and media.
   const { thumbnails, requestThumbnail, retainThumbnails } = useCourseThumbnails();
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -2080,21 +2079,9 @@ function ClassroomCard({
         ref={thumbRef}
         className="home-course-thumbnail relative w-full aspect-[16/9] rounded-2xl bg-slate-100 dark:bg-slate-800/80 overflow-hidden transition-transform duration-200 group-hover:scale-[1.02]"
       >
-        {cover && (cover.kind === 'interactive' || thumbWidth > 0) ? (
-          cover.kind === 'slide' ? (
-            <SlideThumbnail
-              slide={cover.slide}
-              size={thumbWidth}
-              viewportSize={cover.slide.viewportSize ?? 1000}
-              viewportRatio={cover.slide.viewportRatio ?? 0.5625}
-            />
-          ) : (
-            <LiveInteractiveCover
-              scene={cover.scene}
-              size={thumbWidth}
-              visible={nearViewport && thumbWidth > 0}
-            />
-          )
+        {cover && (cover.kind === 'scene' || thumbWidth > 0) ? (
+          // A scene cover needs no width; a slide's waits for the card's.
+          <CourseCover cover={cover} size={thumbWidth} visible={nearViewport && thumbWidth > 0} />
         ) : cover || (cover === undefined && requestThumbnail) ? (
           // Still loading, or loaded and waiting for the card's width.
           <ThumbnailSkeleton />
