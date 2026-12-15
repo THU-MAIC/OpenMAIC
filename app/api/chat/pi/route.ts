@@ -4,7 +4,6 @@
  * POST /api/chat/pi - runs the in-class multi-agent chain as a single
  * server-side Pi agent loop.
  */
-import { startAgentEventNotifyBus } from '@/lib/server/agent-runtime/event-notify-bus';
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { attachInteractiveState } from '@/lib/chat/pi/interactive-state-evidence';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
@@ -229,7 +228,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       hasNativeWhiteboardAction(agent.allowedActions),
     );
     let nativeWhiteboardService: ReturnType<typeof createWhiteboardRuntimeService> | undefined;
-    let nativeWhiteboardLearnerKey: string | undefined;
     if (
       childRuntimeMode === 'native' &&
       enableWhiteboardTools &&
@@ -242,15 +240,12 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
       const learnerKey = principal.ownerId;
       try {
         const provider = await getServerPersistenceProvider(process.env.DATABASE_URL);
-        nativeWhiteboardLearnerKey = learnerKey;
         nativeWhiteboardService = createWhiteboardRuntimeService({
           // Guarded like /api/persistence/runtime/*: a deleted course takes
           // no new runtime from the whiteboard either.
           store: guardedServerRuntimeStore(provider.runtimeStore, provider.pool),
           resolveLearnerKey: () => learnerKey,
         });
-        // Warm LISTEN while the model is working, even without the agent runner.
-        startAgentEventNotifyBus();
       } catch {
         log.warn('Native whiteboard capability unavailable: persistence initialization failed');
       }
@@ -328,7 +323,6 @@ async function chat(req: NextRequest, principal: OwnerPrincipal): Promise<Respon
           nativeWebFetch,
           nativeWhiteboardService,
           nativeWhiteboardStageId: nativeWhiteboardService ? validRequestStartStageId : undefined,
-          nativeWhiteboardLearnerKey,
           requestStartManualVisibilityRevision:
             Number.isSafeInteger(body.storeState.whiteboardManualVisibilityRevision) &&
             (body.storeState.whiteboardManualVisibilityRevision ?? -1) >= 0

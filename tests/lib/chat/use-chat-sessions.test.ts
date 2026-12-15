@@ -415,7 +415,7 @@ describe('lectureActionPersistParams', () => {
 });
 
 describe('runPiSingleRequest', () => {
-  it('waits for a drawing before presenting later narration and answers visibility queries meanwhile', async () => {
+  it('waits for a drawing before presenting later narration', async () => {
     let finishProjection!: () => void;
     const projection = new Promise<void>((resolve) => {
       finishProjection = resolve;
@@ -423,7 +423,6 @@ describe('runPiSingleRequest', () => {
     const events = [
       { type: 'whiteboard', data: { kind: 'projection', stageId: 'stage-1', lastSeq: 0 } },
       { type: 'text_delta', data: { content: 'The drawing shows the result.' } },
-      { type: 'whiteboard', data: { kind: 'visibility_query', stageId: 'stage-1', queryId: 'q1' } },
       { type: 'done', data: {} },
     ];
     const onEvent = vi.fn((event: StatelessEvent) => {
@@ -463,17 +462,12 @@ describe('runPiSingleRequest', () => {
     );
     try {
       await vi.waitFor(() =>
-        expect(onEvent.mock.calls.map(([event]) => event)).toEqual([events[0], events[2]]),
+        expect(onEvent.mock.calls.map(([event]) => event)).toEqual([events[0]]),
       );
       expect(onIterationEnd).not.toHaveBeenCalled();
       finishProjection();
       await request;
-      expect(onEvent.mock.calls.map(([event]) => event)).toEqual([
-        events[0],
-        events[2],
-        events[1],
-        events[3],
-      ]);
+      expect(onEvent.mock.calls.map(([event]) => event)).toEqual(events);
       expect(onIterationEnd).toHaveBeenCalledOnce();
     } finally {
       finishProjection();
@@ -1039,37 +1033,6 @@ describe('Pi Native whiteboard Browser events', () => {
     const aborted = new AbortController();
     aborted.abort();
     expect(consumePiWhiteboardEvent(projection, aborted.signal)).toBe(false);
-  });
-
-  it('answers a current-Stage visibility query with the active Browser state', async () => {
-    useCanvasStore.setState({ whiteboardOpen: true });
-    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    const controller = new AbortController();
-    // A query only reads the board, so it does not end a speech segment.
-    expect(
-      consumePiWhiteboardEvent(
-        {
-          kind: 'visibility_query',
-          queryId: 'query-1',
-          stageId: 'stage-1',
-        },
-        controller.signal,
-      ),
-    ).toBe(false);
-
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(fetchMock).toHaveBeenCalledWith('/api/chat/pi/whiteboard-visibility', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        queryId: 'query-1',
-        stageId: 'stage-1',
-        visibility: 'open',
-      }),
-      signal: controller.signal,
-    });
   });
 });
 

@@ -91,7 +91,6 @@ jobs:
             tests/sandbox/checkpoint-storage.pg.test.ts \
             tests/sandbox/settings.pg.test.ts \
             tests/sandbox/store-lock.pg.test.ts \
-            tests/lib/chat/pi/whiteboard-visibility.pg.test.ts \
             tests/lib/whiteboard/runtime-store.pg.test.ts \
             tests/persistence/document-asset-references.pg.test.ts \
             tests/persistence/asset-reference-backfill.pg.test.ts \

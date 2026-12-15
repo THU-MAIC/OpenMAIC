@@ -39,7 +39,7 @@ import {
 import { decodeHtmlEntities } from '@/lib/export/pptx-rich-text';
 import type { NativeWhiteboardObservation } from '../whiteboard-observation';
 import { estimateTableContent } from '../whiteboard-table-bounds';
-import { queryWhiteboardVisibility } from '../whiteboard-visibility';
+import { requestStartVisibility } from '@/lib/chat/store-state';
 import type { SendEvent } from '../types';
 
 const EmptyParams = Type.Object({}, { additionalProperties: false });
@@ -486,7 +486,7 @@ type NativeWhiteboardToolOptions = {
   send: SendEvent;
   service: WhiteboardRuntimeService;
   stageId: string;
-  learnerKey: string;
+  requestStartWhiteboardOpen?: boolean;
   requestStartManualVisibilityRevision: number;
   /**
    * The board sequence the model's planned calls are based on. Pass the instance that is also told
@@ -785,29 +785,23 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       name: 'wb_read',
       label: 'Read whiteboard',
       description:
-        'Read the authoritative learner whiteboard and current best-effort Browser visibility. Closed visibility never blocks durable drawing and does not require wb_open first.',
+        'Read current whiteboard content. Panel visibility is sampled only at the start of this chat request. Closed visibility never blocks durable drawing and does not require wb_open first.',
       parameters: EmptyParams,
       executionMode: 'sequential',
       prepareArguments: (args) => strictArguments<EmptyParams>(EmptyParams, args, new Set()),
       execute: async (_toolCallId, _params, signal) => {
         try {
           const state = await opts.service.read(opts.stageId);
-          const visibility = await queryWhiteboardVisibility({
-            stageId: opts.stageId,
-            learnerKey: opts.learnerKey,
-            signal,
-            timeoutMs: 1_500,
-            dispatch: (queryId) =>
-              opts.send({
-                type: 'whiteboard',
-                data: { kind: 'visibility_query', queryId, stageId: opts.stageId },
-              }),
-          });
+          if (signal?.aborted) throw abortReason(signal);
           // Calls already planned in this reply did not see this result; it applies next request.
           opts.observation.report(state.lastSeq);
           const result = {
             durable: durableReadResult(state),
-            presentation: { visibility, drawingAllowedWhenVisibilityClosed: true },
+            presentation: {
+              source: 'request_start_snapshot',
+              visibility: requestStartVisibility(opts.requestStartWhiteboardOpen),
+              drawingAllowedWhenVisibilityClosed: true,
+            },
           };
           return textResult(JSON.stringify(result), result);
         } catch (error) {

@@ -250,10 +250,10 @@ export function buildNativeChildPrompt(
     ? [
         '',
         '# Native whiteboard behavior',
-        '- A `wb_read` visibility result of `closed` means the Browser whiteboard is currently hidden; it does not mean whiteboard tools are unavailable or durable drawing is blocked.',
+        '- `wb_read` refreshes board content. Panel visibility is a snapshot from the start of this chat request, even after a handoff. It cannot confirm what the learner sees now.',
         '- Before each model request, a fresh whiteboard state is appended as data at the end of the context; use it to track the current board. Read the board once before editing. The host tracks the board version: each mutation applies to the board you last saw, and mutations in one reply apply in order on top of each other. After `STALE_STATE` the board changed since you last saw it and nothing was written; check the refreshed state and retry only if the change is still needed. Read again after an uncertain result, and otherwise when needed.',
         '- If the user explicitly requests a visible whiteboard drawing, call `wb_open` before the first mutation even when you have not observed the current visibility; then call `wb_read` and the required `wb_draw_*` tools. Do not wait for the user to ask you to open the whiteboard.',
-        '- A `closed` visibility must not stop the requested mutation. Use the available `wb_draw_*` tools instead of substituting an ASCII/text-only drawing.',
+        '- A `closed` snapshot does not mean whiteboard tools are unavailable and must not stop the requested mutation. Use the available `wb_draw_*` tools instead of substituting an ASCII/text-only drawing.',
         '- Do not say the whiteboard is unavailable when the required tools appear in the inventory, and do not claim the requested drawing is complete until the required mutation tool results succeed.',
       ]
     : [];

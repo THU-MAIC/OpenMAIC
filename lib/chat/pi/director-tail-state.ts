@@ -1,4 +1,5 @@
 import type { FoldedWhiteboardRuntimeState } from '@/lib/whiteboard/runtime/types';
+import { requestStartVisibility } from '@/lib/chat/store-state';
 import { tableBounds } from './whiteboard-table-bounds';
 import type { WhiteboardPreview } from './whiteboard-preview';
 import { estimateTokens, type AgentMessage } from '@earendil-works/pi-agent-core';
@@ -165,7 +166,7 @@ export function createDirectorTailStateTransform(opts: {
         requestStart: {
           source: 'request_start_snapshot',
           currentScene: scene ? { id: scene.id, order: scene.order, title: scene.title } : null,
-          whiteboardPanel: opts.body.storeState.whiteboardOpen ? 'open' : 'closed',
+          whiteboardPanel: requestStartVisibility(opts.body.storeState.whiteboardOpen),
         },
         agentResponses: {
           source: 'existing_request_and_loop_summaries',

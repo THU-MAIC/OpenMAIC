@@ -590,7 +590,6 @@ export function buildCallAgentTool(opts: {
   nativeWebFetch?: ClassroomFetchUrlOptions;
   nativeWhiteboardService?: WhiteboardRuntimeService;
   nativeWhiteboardStageId?: string;
-  nativeWhiteboardLearnerKey?: string;
   requestStartManualVisibilityRevision?: number;
   requestStartCurrentScene?: RequestStartCurrentScene;
   isUserCued?: () => boolean;
@@ -761,16 +760,14 @@ export function buildCallAgentTool(opts: {
                   }),
                 ]
               : []),
-            ...(opts.nativeWhiteboardService &&
-            opts.nativeWhiteboardStageId &&
-            opts.nativeWhiteboardLearnerKey
+            ...(opts.nativeWhiteboardService && opts.nativeWhiteboardStageId
               ? buildNativeWhiteboardTools({
                   agent,
                   messageId,
                   send,
                   service: opts.nativeWhiteboardService,
                   stageId: opts.nativeWhiteboardStageId,
-                  learnerKey: opts.nativeWhiteboardLearnerKey,
+                  requestStartWhiteboardOpen: opts.body.storeState.whiteboardOpen,
                   requestStartManualVisibilityRevision:
                     opts.requestStartManualVisibilityRevision ?? 0,
                   observation: whiteboardObservation,
