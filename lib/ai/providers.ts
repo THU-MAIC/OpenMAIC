@@ -1688,6 +1688,13 @@ export function preservesReasoning(providerId: string, modelId: string): boolean
   return getCatalogThinkingCapability(providerId, modelId)?.requestAdapter === 'deepseek';
 }
 
+// Responses can otherwise make every optional agent tool field required.
+export function agentToolSchemaOptions(model: LanguageModel): { strict?: boolean } {
+  return typeof model === 'object' && model.provider === 'openai.responses'
+    ? { strict: false }
+    : {};
+}
+
 /** {@link preservesReasoning} for the AI SDK model instance the driver holds. */
 export function preservesReasoningForModel(model: LanguageModel | string): boolean {
   if (typeof model === 'string') return false;

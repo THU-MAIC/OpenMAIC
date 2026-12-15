@@ -32,7 +32,8 @@ import {
 import { useQuestionDrafts } from '@/lib/workbench/question-host';
 import type { QuestionAnswer } from '@/lib/workbench/question-answer';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
-import { useWorkbenchStore, type ChatNode } from '@/lib/workbench/session-store';
+import { retryQuestion } from '@/lib/server/agent-runtime/course-retry';
+import { foldEvent, useWorkbenchStore, type ChatNode } from '@/lib/workbench/session-store';
 import { useSettingsStore } from '@/lib/store/settings';
 
 const DURATION = AUTO_CONFIRM_SECONDS * 1000;
@@ -285,6 +286,39 @@ describe('the answer form', () => {
       act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)?.click();
       });
+
+    it.each(['review', 'stop'])(
+      'requires manual selection of the course retry option %s',
+      async (choice) => {
+        const data = retryQuestion(
+          'edit_deck',
+          {
+            category: 'validation',
+            fingerprint: 'test',
+            occurrences: 2,
+            toolFailures: 2,
+            repeated: true,
+          },
+          'es-MX',
+        )!;
+        const event = { type: 'user_question', data, id: 7, ts: 100, attempt: 1 };
+        const state = foldEvent(
+          { ...useWorkbenchStore.getState(), chat: [], lastEventId: 0 },
+          event,
+        );
+        const replay = foldEvent(state, event);
+        expect(replay.chat.filter((node) => node.kind === 'question')).toHaveLength(1);
+        const card = replay.chat.find((node) => node.kind === 'question')!;
+        expect(card.text).toBe(data.question);
+        await mount(card);
+        await advance(DURATION * 3);
+        expect(answers).toEqual([]);
+        await click('workbench-question-form-option-' + choice);
+        await click('workbench-question-form-submit');
+        expect(answers).toEqual([data.options!.find((option) => option.id === choice)!.label]);
+        expect(provenances).toEqual([{ questionSeq: 7, source: 'option', optionIds: [choice] }]);
+      },
+    );
 
     it('a picked option is an option answer', async () => {
       await mount(question(), false);

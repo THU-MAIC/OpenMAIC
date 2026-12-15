@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Value } from 'typebox/value';
-import type { AgentTool } from '@earendil-works/pi-agent-core';
+import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 
+import { createAgentCompactionRuntime } from '@/lib/server/agent-runtime/compaction';
+import { withCourseGenerationNotice } from '@/lib/server/agent-runtime/course-generation';
+import { toModelMessages } from '@/lib/agent/runtime/stream-fn';
 import type { CourseDocument, CourseStore } from '@/lib/server/agent-runtime/course-tools';
 import { buildDslCourseToolset, DSL_TOOLS_PROMPT } from '@/lib/server/agent-runtime/course-tools';
 import {
@@ -104,6 +107,415 @@ function deps(store: CourseStore, extra: Record<string, unknown> = {}) {
     ...extra,
   };
 }
+
+describe('course results visible to the model', () => {
+  function caller(store: CourseStore, extra: Record<string, unknown> = {}) {
+    const tools = buildDslCourseToolset(
+      deps(store, {
+        aiCall: async () => JSON.stringify({ elements: [], background: null }),
+        generateActions: async () => [],
+        ...extra,
+      }),
+    );
+    return async (name: string, args: Record<string, unknown> = {}) => {
+      const result = await find(tools, name).execute('call', {
+        stageId: 'stage-test',
+        ...args,
+      } as never);
+      const [message] = toModelMessages([
+        {
+          role: 'toolResult',
+          toolName: name,
+          toolCallId: 'call',
+          timestamp: 1,
+          ...result,
+          isError: (result as { isError?: boolean }).isError === true,
+        },
+      ]);
+      if (message?.role !== 'tool') throw new Error('Expected tool message');
+      const part = message.content[0];
+      if (part?.type !== 'tool-result') throw new Error('Expected tool result');
+      const output = part.output;
+      if (output?.type !== 'text' && output?.type !== 'error-text')
+        throw new Error('Expected text');
+      return {
+        type: output.type,
+        text: output.value,
+        data: () => JSON.parse(output.value.split('\n').at(-1)!),
+      };
+    };
+  }
+
+  it('re-reads the current page id after a reorder, patches speech and voices only missing lines', async () => {
+    const current = state(document([slide('first', 1), slide('second', 2)]));
+    const generateActions = vi.fn(async () => [
+      { type: 'speech', id: 'hidden-action', text: 'Sunlight' },
+    ]);
+    const synthesizeTts = vi.fn(async ({ scene }: { scene: Scene }) => {
+      const line = scene.actions![0] as { text: string; audioId?: string };
+      expect(line.text).toBe('Daylight');
+      if (line.audioId)
+        return { available: true, changed: false, generated: 0, skipped: 1, failed: [] };
+      line.audioId = 'secret-audio';
+      return { available: true, changed: true, generated: 1, skipped: 0, failed: [] };
+    });
+    const call = caller(current.store, { generateActions, synthesizeTts });
+    await call('edit_deck', { op: 'reorder', orderedIds: ['second', 'first'] });
+    const target = (await call('list_scenes')).data().pages[0];
+    const actions = await call('generate_actions', { sceneId: target.id, synthesizeAudio: false });
+    expect(actions.data()).toMatchObject({ success: true, scene: target, actionCount: 1 });
+    expect(actions.data()).not.toHaveProperty('audio');
+    expect(actions.text).not.toMatch(/Sunlight|hidden-action/);
+    expect(synthesizeTts).not.toHaveBeenCalled();
+    const patch = await call('patch_stage', {
+      target: '/scenes/1',
+      intent: 'Edit speech',
+      ops: [
+        { op: 'str_replace', path: '/actions/0/text', oldText: 'Sunlight', newText: 'Daylight' },
+      ],
+    });
+    expect(patch.data()).toMatchObject({ scene: target, appliedOps: 1 });
+    expect(patch.text).not.toMatch(/Sunlight|Daylight|hidden-action/);
+    const voice = await call('generate_tts', { sceneId: patch.data().scene.id });
+    expect(voice.data()).toMatchObject({
+      scene: target,
+      audio: { total: 1, generated: 1, status: 'complete' },
+    });
+    expect(voice.text).not.toContain('secret-audio');
+    const kept = await call('generate_tts', { sceneId: target.id });
+    expect(kept.data().audio).toMatchObject({ generated: 0, skipped: 1 });
+    expect(current.get()?.scenes.find((s) => s.id === 'first')?.actions).toEqual([]);
+  });
+
+  it.each(['generate_actions', 'generate_tts'])(
+    'summarizes partial narration without private action data in %s',
+    async (name) => {
+      const current = state(document([slide('scene-a', 1)]));
+      const call = caller(current.store, {
+        generateActions: async () => [{ type: 'speech', id: 'private-line', text: 'private-text' }],
+        synthesizeTts: async () => ({
+          available: true,
+          changed: true,
+          generated: 1,
+          skipped: 1,
+          failed: [{ id: 'private-line', reason: 'RATE_LIMITED', raw: 'private-body' }],
+        }),
+      });
+      const result = await call(name, { order: 1 });
+      expect(result.type).toBe('text');
+      expect(result.data()).toMatchObject({
+        success: true,
+        scene: { id: 'scene-a' },
+        audio: { total: 3, status: 'partial', generated: 1, skipped: 1, failed: 1 },
+      });
+      expect(result.text).toContain('RATE_LIMITED');
+      expect(result.text).not.toContain('private-');
+    },
+  );
+
+  it.each([true, false])(
+    'separates stored actions from unavailable or failed audio (available=%s)',
+    async (available) => {
+      const current = state(document([slide('scene-a', 1)]));
+      const call = caller(current.store, {
+        generateActions: async () => [{ type: 'speech', id: 'line', text: 'Hello' }],
+        synthesizeTts: async () => ({
+          available,
+          changed: false,
+          generated: 0,
+          skipped: 0,
+          failed: available ? [{ id: 'line', reason: 'RATE_LIMITED' }] : [],
+        }),
+      });
+      const actions = await call('generate_actions', { order: 1 });
+      expect(actions.data()).toMatchObject({
+        success: true,
+        audio: { total: 1, status: available ? 'failed' : 'unavailable' },
+      });
+      const tts = await call('generate_tts', { order: 1 });
+      expect(tts.type).toBe('error-text');
+      expect(tts.data()).toMatchObject({
+        success: false,
+        scene: { id: 'scene-a' },
+        audio: { total: 1 },
+        error: { code: available ? 'narration-failed' : 'unavailable' },
+      });
+    },
+  );
+
+  it('identifies the failed edit and leaves the entire batch unapplied', async () => {
+    const page = slide('scene-a', 1);
+    page.actions = [{ id: 'line', type: 'speech', text: 'Blue light' }] as Scene['actions'];
+    const current = state(document([page]));
+    const result = await caller(current.store)('patch_stage', {
+      intent: 'Change color',
+      target: '/scenes/scene-a',
+      ops: [
+        { op: 'set', path: '/actions/0/text', value: 'Red light' },
+        { op: 'str_replace', path: '/actions/0/text', oldText: 'Orange', newText: 'Yellow' },
+      ],
+    });
+    expect(result.type).toBe('error-text');
+    expect(result.data()).toMatchObject({
+      scene: { id: 'scene-a' },
+      success: false,
+      error: {
+        code: 'anchor-not-found',
+        failedOp: 2,
+        path: '/actions/0/text',
+        suggestedAction: expect.stringContaining('read_stage'),
+      },
+    });
+    expect(current.store.putScene).not.toHaveBeenCalled();
+    expect(current.get()?.scenes[0]).toEqual(page);
+  });
+
+  it('does not expose a storage exception or repeat an uncertain patch', async () => {
+    const current = state(document([slide('scene-a', 1)]));
+    vi.mocked(current.store.putScene).mockRejectedValueOnce(new Error('private-database-host'));
+    const result = await caller(current.store)('patch_stage', {
+      target: '/scenes/1',
+      intent: 'Clear',
+      ops: [{ op: 'set', path: '/actions', value: [] }],
+    });
+    expect(result.type).toBe('error-text');
+    expect(result.text).not.toContain('private-database-host');
+    expect(result.data().error.code).toBe('write-unconfirmed');
+    expect(current.store.putScene).toHaveBeenCalledTimes(1);
+  });
+
+  it('pages long inventories without losing ids or mistaking the page number for an offset', async () => {
+    const pages = Array.from({ length: 103 }, (_, i) => slide('scene-' + i, i + 1));
+    const call = caller(state(document(pages)).store);
+    const first = (await call('list_scenes')).data();
+    expect(first).toMatchObject({ pageCount: 103, nextOffset: 50 });
+    expect(first.pages).toHaveLength(50);
+    const second = (await call('list_scenes', { offset: first.nextOffset })).data();
+    const last = (await call('list_scenes', { offset: second.nextOffset })).data();
+    expect(last).not.toHaveProperty('nextOffset');
+    expect([...first.pages, ...second.pages, ...last.pages].map((p) => p.id)).toEqual(
+      pages.map((p) => p.id),
+    );
+    const reordered = (
+      await call('edit_deck', { op: 'reorder', orderedIds: ['scene-102'] })
+    ).data();
+    expect(reordered.pages).toHaveLength(50);
+    expect(reordered.pages[0].id).toBe('scene-102');
+    expect(reordered.nextOffset).toBe(50);
+  });
+
+  it('can refresh scene ids through list_scenes after lossy compaction without changing the stored history', async () => {
+    const current = state(document([slide('scene-new', 1)]));
+    const call = caller(current.store);
+    const runtime = createAgentCompactionRuntime({
+      streamFn: vi.fn(() => {
+        throw new Error('Unexpected model request');
+      }),
+      contextWindow: 2000,
+      settings: { enabled: true, reserveTokens: 400, keepRecentTokens: 500 },
+    });
+    const history: AgentMessage[] = [
+      { role: 'user', content: 'Update narration', timestamp: 1 },
+      {
+        role: 'assistant',
+        content: [
+          {
+            type: 'toolCall',
+            id: 'old',
+            name: 'list_scenes',
+            arguments: { stageId: 'stage-test' },
+          },
+        ],
+        stopReason: 'toolUse',
+        api: 'test',
+        provider: 'test',
+        model: 'test',
+        timestamp: 1,
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      },
+      {
+        role: 'toolResult',
+        toolName: 'list_scenes',
+        toolCallId: 'old',
+        timestamp: 2,
+        isError: false,
+        content: [{ type: 'text', text: 'scene-old'.repeat(4000) }],
+        details: { pages: [{ id: 'scene-old' }] },
+      },
+    ];
+    const snapshot = structuredClone(history);
+    try {
+      const compressed = await runtime.transformContext(history);
+      expect(JSON.stringify(compressed)).toContain('Oversized historical content omitted');
+      expect(JSON.stringify(compressed)).not.toContain('scene-old');
+      expect(history).toEqual(snapshot);
+      const fresh = await call('list_scenes');
+      const [page] = fresh.data().pages;
+      expect(page.id).toBe('scene-new');
+      const voice = await call('generate_tts', { sceneId: page.id });
+      expect(voice.data()).toMatchObject({ scene: page, audio: { status: 'no-speech', total: 0 } });
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('lists every id in persisted order, including duplicate positions, without exposing page contents', async () => {
+    const current = state(
+      document([slide('b', 2, 'Second'), slide('a', 1, 'First'), slide('c', 2, 'Third')]),
+    );
+    const response = await caller(current.store)('list_scenes');
+    expect(response.data()).toEqual({
+      success: true,
+      operation: 'list_scenes',
+      pageCount: 3,
+      pages: [
+        { id: 'a', order: 1, title: 'First', type: 'slide' },
+        { id: 'b', order: 2, title: 'Second', type: 'slide' },
+        { id: 'c', order: 2, title: 'Third', type: 'slide' },
+      ],
+    });
+    expect(current.get()?.scenes[0]?.id).toBe('b');
+  });
+
+  it('retains the read-only notice and scene ids while a course is generating', async () => {
+    const current = state(document([slide('a', 1, 'Intro')]));
+    const tools = withCourseGenerationNotice(
+      buildDslCourseToolset(deps(current.store)) as unknown as AgentTool[],
+      async () =>
+        new Map([
+          ['stage-test', { state: 'generating' as const, scenesCompleted: 1, scenesTotal: 3 }],
+        ]),
+    );
+    const list = tools.find((t) => t.name === 'list_scenes')!;
+    const result = await list.execute('list', { stageId: 'stage-test' });
+    const first = result.content[0];
+    if (first?.type !== 'text') throw new Error('Expected generation notice');
+    expect(first.text).toContain('read-only');
+    expect(JSON.parse(first.text.split('\n').at(-1)!)).toMatchObject({
+      pages: [{ id: 'a', order: 1 }],
+    });
+    expect(result.details).toMatchObject({ generation: { generating: true }, pageCount: 1 });
+  });
+
+  it('distinguishes an empty course from unavailable or foreign documents', async () => {
+    const empty = await caller(state(document([])).store)('list_scenes');
+    expect(empty.data()).toMatchObject({ success: true, pageCount: 0, pages: [] });
+    const unavailable = await caller(state(null).store)('list_scenes');
+    expect(unavailable.type).toBe('error-text');
+    const foreign = state(document([slide('private-id', 1)]));
+    const denied = await caller(foreign.store, { stageAccess: async () => ({ kind: 'foreign' }) })(
+      'list_scenes',
+    );
+    expect(denied.type).toBe('error-text');
+    expect(denied.text).not.toContain('private-id');
+    expect(foreign.store.loadDocument).not.toHaveBeenCalled();
+  });
+
+  it('can perform every deck edit using only ids returned through the model adapter', async () => {
+    const current = state(document([]));
+    const call = caller(current.store);
+    const generated = await call('generate_scene', {
+      order: 1,
+      title: 'Light',
+      type: 'slide',
+      brief: 'Explain light',
+    });
+    const first = generated.data().scene;
+    expect(generated.data()).toMatchObject({
+      success: true,
+      operation: 'generate_scene',
+      scene: { id: current.get()?.scenes[0]?.id, order: 1, title: 'Light', type: 'slide' },
+      actionCount: 0,
+      pendingMedia: 0,
+    });
+    const inserted = await call('edit_deck', {
+      op: 'insert',
+      atOrder: 9,
+      title: 'Practice',
+      type: 'quiz',
+    });
+    const second = inserted.data().scene;
+    expect(second).toEqual({
+      id: current.get()?.scenes[1]?.id,
+      order: 2,
+      title: 'Practice',
+      type: 'quiz',
+    });
+    const renamed = await call('edit_deck', { op: 'retitle', sceneId: second.id, title: ' Quiz ' });
+    expect(renamed.data()).toMatchObject({ op: 'retitle', scene: { ...second, title: 'Quiz' } });
+    const reordered = await call('edit_deck', { op: 'reorder', orderedIds: [second.id, first.id] });
+    expect(reordered.data().pages).toEqual([
+      { ...second, title: 'Quiz', order: 1 },
+      { ...first, order: 2 },
+    ]);
+    const removed = await call('edit_deck', {
+      op: 'delete',
+      sceneId: reordered.data().pages[0].id,
+    });
+    expect(removed.data()).toEqual({
+      success: true,
+      operation: 'edit_deck',
+      op: 'delete',
+      deletedId: second.id,
+      pageCount: 1,
+    });
+    expect((await call('list_scenes')).data().pages).toEqual([first]);
+  });
+
+  it('refuses stale edits and never reports an incomplete reorder as successful', async () => {
+    const current = state(document([slide('a', 1), slide('b', 2)]));
+    const call = caller(current.store);
+    for (const edit of [
+      { op: 'reorder', orderedIds: ['b', 'missing'] },
+      { op: 'reorder', orderedIds: ['b', 'b'] },
+      { op: 'delete', sceneId: 'missing' },
+      { op: 'retitle', sceneId: 'missing', title: 'Test' },
+    ]) {
+      const response = await call('edit_deck', edit);
+      expect(response.type).toBe('error-text');
+      expect(response.data()).toMatchObject({ success: false, operation: 'edit_deck' });
+      expect(response.text).toContain('list_scenes');
+    }
+    expect(current.store.saveDocument).not.toHaveBeenCalled();
+    const partial = await call('edit_deck', { op: 'reorder', orderedIds: ['b'] });
+    expect(partial.data().pages.map((page: Scene) => page.id)).toEqual(['b', 'a']);
+  });
+
+  it('keeps long multiline titles inside the bounded data field and persists the full title', async () => {
+    const current = state(document([]));
+    const title = 'Intro"\n' + '🌤'.repeat(120) + 'PRIVATE_TAIL';
+    const response = await caller(current.store)('edit_deck', {
+      op: 'insert',
+      title,
+      type: 'slide',
+    });
+    expect(response.data().scene.titleTruncated).toBe(true);
+    expect(response.text).not.toContain('PRIVATE_TAIL');
+    expect(response.text.split('\n')).toHaveLength(2);
+    expect(current.get()?.scenes[0]?.title).toBe(title);
+  });
+
+  it('does not report a saved page when the readback cannot confirm the write', async () => {
+    const current = state(document([]));
+    vi.mocked(current.store.putScene).mockResolvedValueOnce(undefined);
+    const response = await caller(current.store)('generate_scene', {
+      order: 1,
+      title: 'Light',
+      type: 'slide',
+      brief: 'Explain light',
+    });
+    expect(response.type).toBe('error-text');
+    expect(response.data()).toMatchObject({ success: false, error: { code: 'write-unconfirmed' } });
+    expect(current.store.putScene).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('generation and deck tools', () => {
   it('checks the candidate interactive page and feeds bounded errors back to the author', async () => {
@@ -540,6 +952,141 @@ describe('generation and deck tools', () => {
     expect(current.get()?.scenes[0]?.content).toMatchObject({ widgetType: 'simulation' });
   });
 
+  it('persists a slide when a tool call fills both empty widget defaults', async () => {
+    const current = state(document([]));
+    const generate = find(
+      buildGenerationTools(
+        deps(current.store, {
+          aiCall: async () => JSON.stringify({ elements: [], background: null }),
+          generateActions: async () => [],
+        }),
+      ),
+      'generate_scene',
+    );
+    const response = await generate.execute('call', {
+      stageId: 'stage-test',
+      order: 1,
+      title: 'Digestión',
+      type: 'slide',
+      brief: 'Explain digestion',
+      widgetType: 'simulation',
+      widgetOutline: {},
+      design: 'White background',
+      media: [],
+      instruction: '',
+    } as never);
+    expect(response).not.toMatchObject({ isError: true });
+    expect(current.get()?.scenes).toHaveLength(1);
+    expect(current.get()?.scenes[0]).toMatchObject({ type: 'slide', content: { type: 'slide' } });
+    expect(current.get()?.scenes[0].content).not.toHaveProperty('widgetType');
+  });
+
+  it.each([
+    { widgetType: 'simulation', widgetOutline: { concept: 'Water' } },
+    { widgetType: 'diagram', widgetOutline: {} },
+    { widgetType: 'simulation', widgetOutline: [] },
+  ])('still rejects explicit or malformed slide widgets %j', async (widget) => {
+    const current = state(document([]));
+    const generate = find(buildGenerationTools(deps(current.store)), 'generate_scene');
+    expect(
+      await generate.execute('call', {
+        stageId: 'stage-test',
+        order: 1,
+        title: 'Slide',
+        type: 'slide',
+        brief: 'A plain slide',
+        ...widget,
+      } as never),
+    ).toMatchObject({ isError: true, details: { error: 'widget-requires-interactive' } });
+    expect(current.get()?.scenes).toHaveLength(0);
+  });
+
+  it('accepts empty defaults on a quiz without adding a widget or a design', async () => {
+    const current = state(document([]));
+    const generate = find(
+      buildGenerationTools(
+        deps(current.store, {
+          aiCall: async () =>
+            JSON.stringify([{ id: 'q1', type: 'short_answer', question: 'Why?' }]),
+          generateActions: async () => [],
+        }),
+      ),
+      'generate_scene',
+    );
+    const result = await generate.execute('quiz', {
+      stageId: 'stage-test',
+      order: 1,
+      title: 'Quiz',
+      type: 'quiz',
+      brief: 'Explain the sky',
+      widgetType: 'simulation',
+      widgetOutline: {},
+      design: '',
+    } as never);
+    expect(result).not.toMatchObject({ isError: true });
+    expect(current.get()?.scenes[0]?.content).toMatchObject({
+      type: 'quiz',
+      questions: [{ question: 'Why?' }],
+    });
+  });
+
+  it.each(['  ', 'n/a', ' N/A '])(
+    'ignores the interactive design placeholder %j',
+    async (design) => {
+      const current = state(document([]));
+      const generateActions = vi.fn(async () => []);
+      const generate = find(
+        buildGenerationTools(
+          deps(current.store, {
+            aiCall: async () => '<!doctype html><html><body>Simulation</body></html>',
+            generateActions,
+          }),
+        ),
+        'generate_scene',
+      );
+      const result = await generate.execute('interactive', {
+        stageId: 'stage-test',
+        order: 1,
+        title: 'Light',
+        type: 'interactive',
+        brief: 'Scatter light',
+        widgetType: 'simulation',
+        widgetOutline: {},
+        design,
+      } as never);
+      expect(result).not.toMatchObject({ isError: true });
+      expect(current.get()?.scenes[0]?.type).toBe('interactive');
+      expect(generateActions).toHaveBeenCalledWith(
+        expect.objectContaining({ widgetType: 'simulation', widgetOutline: { concept: 'Light' } }),
+        expect.anything(),
+        expect.any(Function),
+        expect.anything(),
+      );
+    },
+  );
+
+  it.each([
+    { type: 'slide', widgetType: 'game', widgetOutline: {} },
+    { type: 'quiz', widgetType: 'simulation', widgetOutline: { concept: 'Gravity' } },
+  ])('keeps rejecting incompatible widget settings for $type', async (fields) => {
+    const current = state(document([]));
+    const aiCall = vi.fn();
+    const generate = find(buildGenerationTools(deps(current.store, { aiCall })), 'generate_scene');
+    const result = await generate.execute('invalid-widget', {
+      stageId: 'stage-test',
+      order: 1,
+      title: 'Light',
+      brief: 'Scatter light',
+      ...fields,
+    } as never);
+    expect(result).toMatchObject({
+      isError: true,
+      details: { error: 'widget-requires-interactive' },
+    });
+    expect(aiCall).not.toHaveBeenCalled();
+    expect(current.store.putScene).not.toHaveBeenCalled();
+  });
+
   it('rejects widgetType on non-interactive pages without writing anything', async () => {
     const current = state(document([]));
     const generate = find(buildGenerationTools(deps(current.store)), 'generate_scene');
@@ -944,6 +1491,102 @@ describe('generation and deck tools', () => {
     for (const name of ['list_scenes', 'read_stage', 'grep_stage']) {
       expect(find(tools, name)).not.toHaveProperty('executionMode');
     }
+  });
+
+  it.each(['generate_actions', 'generate_tts'] as const)(
+    'does not guess the target of %s',
+    async (name) => {
+      const current = state(document([slide('a', 1, 'Intro'), slide('b', 1, 'Duplicate')]));
+      const generateActions = vi.fn(async () => []);
+      const synthesizeTts = vi.fn(async () => ({
+        available: true,
+        changed: false,
+        generated: 0,
+        skipped: 0,
+        failed: [],
+      }));
+      const tool = find(
+        buildDslCourseToolset(deps(current.store, { generateActions, synthesizeTts })),
+        name,
+      );
+      for (const target of [
+        { order: 1 },
+        { sceneId: 'missing', order: 1 },
+        { sceneId: 'a', order: 2 },
+        {},
+      ]) {
+        const response = await tool.execute('invalid', {
+          stageId: 'stage-test',
+          ...target,
+        } as never);
+        expect(response).toMatchObject({ isError: true });
+      }
+      expect(generateActions).not.toHaveBeenCalled();
+      expect(synthesizeTts).not.toHaveBeenCalled();
+      expect(current.store.putScene).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps explicit false flags and ignores a blank style on a uniquely selected page', async () => {
+    const current = state(document([slide('a', 1, 'Intro')]));
+    const generateActions = vi.fn(async () => [{ id: 'speech-a', type: 'speech', text: 'Hello' }]);
+    const synthesizeTts = vi.fn(async () => ({
+      available: true,
+      changed: false,
+      generated: 0,
+      skipped: 1,
+      failed: [],
+    }));
+    const tools = buildDslCourseToolset(deps(current.store, { generateActions, synthesizeTts }));
+    const target = { stageId: 'stage-test', sceneId: '', order: 1 };
+    expect(
+      await find(tools, 'generate_actions').execute('actions', {
+        ...target,
+        styleDirective: '  ',
+        synthesizeAudio: false,
+      } as never),
+    ).not.toMatchObject({ isError: true });
+    expect(generateActions).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.any(Function),
+      expect.objectContaining({ userProfile: undefined }),
+    );
+    expect(synthesizeTts).not.toHaveBeenCalled();
+    await find(tools, 'generate_tts').execute('tts', { ...target, force: false } as never);
+    expect(synthesizeTts).toHaveBeenCalledWith(
+      expect.objectContaining({ scene: expect.objectContaining({ id: 'a' }), force: false }),
+    );
+  });
+
+  it('protects pages with a shared position until an explicit target resolves the ambiguity', async () => {
+    const current = state(document([slide('a', 1), slide('b', 1)]));
+    const aiCall = vi.fn();
+    const tools = buildDslCourseToolset(deps(current.store, { aiCall }));
+    const call = (name: string, args: Record<string, unknown>) =>
+      find(tools, name).execute(name, { stageId: 'stage-test', ...args } as never);
+    expect(
+      await call('generate_scene', {
+        order: 1,
+        title: 'Light',
+        brief: 'Explore light',
+        type: 'slide',
+      }),
+    ).toMatchObject({ isError: true, details: { error: 'ambiguous-order' } });
+    expect(await call('duplicate_scene', { templateOrder: 1, targetOrder: 3 })).toMatchObject({
+      isError: true,
+    });
+    expect(await call('edit_deck', { op: 'delete', order: 1 })).toMatchObject({ isError: true });
+    expect(await call('edit_deck', { op: 'delete', order: 2, sceneId: 'b' })).toMatchObject({
+      isError: true,
+    });
+    expect(aiCall).not.toHaveBeenCalled();
+    expect(current.store.putScene).not.toHaveBeenCalled();
+    expect(current.store.saveDocument).not.toHaveBeenCalled();
+    expect(
+      await call('edit_deck', { op: 'delete', sceneId: 'b', order: 1, content: {}, actions: [] }),
+    ).not.toMatchObject({ isError: true });
+    expect(current.get()?.scenes.map((scene) => scene.id)).toEqual(['a']);
   });
 
   it('names the narration voice and the kept lines in the generate_tts result', async () => {

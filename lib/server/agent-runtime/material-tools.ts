@@ -628,13 +628,14 @@ export function buildMaterialTools(deps: MaterialToolDependencies): AgentTool<ne
     execute: async (_callId, params, signal) => {
       throwIfAborted(signal);
       const copy = await copyNow();
+      const before = params.before?.trim() ? params.before : undefined;
       const query = params.query?.toLowerCase();
       const folderId = params.folderId === 'top-level' ? null : params.folderId;
       if (scopeOf(params.scope) === 'library') {
         const entries = await listLibrary(deps.sessionId, {
           ...(folderId !== undefined ? { folderId } : {}),
           ...(params.query ? { query: params.query } : {}),
-          ...(params.before ? { before: params.before } : {}),
+          ...(before ? { before } : {}),
         });
         throwIfAborted(signal);
         const attached = await attachedIds(
@@ -681,14 +682,12 @@ export function buildMaterialTools(deps: MaterialToolDependencies): AgentTool<ne
         );
       filtered.sort((a, b) => Number(isDerivative(a)) - Number(isDerivative(b)));
       const cursor =
-        params.before === undefined
+        before === undefined
           ? -1
-          : filtered.findIndex((material) => resolvedMaterialId(material) === params.before);
+          : filtered.findIndex((material) => resolvedMaterialId(material) === before);
       const start = cursor + 1;
       const page =
-        params.before !== undefined && cursor < 0
-          ? []
-          : filtered.slice(start, start + SESSION_LIST_PAGE);
+        before !== undefined && cursor < 0 ? [] : filtered.slice(start, start + SESSION_LIST_PAGE);
       const materials = page.map((material) => ({
         ...publicMaterialOf(material, copy),
         ...((material.origin === 'owner' ? material.entry.kind : material.record.kind) === 'source'

@@ -38,7 +38,7 @@ import {
 } from 'ai';
 import { streamLLM } from '@/lib/ai/llm';
 import { mapStreamPart, readStreamDelta } from '@/lib/ai/stream-parts';
-import { preservesReasoningForModel } from '@/lib/ai/providers';
+import { agentToolSchemaOptions, preservesReasoningForModel } from '@/lib/ai/providers';
 import { normalizeUsage } from '@/lib/usage/normalize';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import {
@@ -488,7 +488,7 @@ async function pump(
           }),
           ...(requestStateTail(context) ? [hostStateTailMessage(requestStateTail(context))] : []),
         ],
-        tools: toAiTools(context.tools ?? []),
+        tools: toAiTools(context.tools ?? [], opts.languageModel),
         toolChoice: 'auto',
         // pi's loop owns multi-step; one LLM turn per streamFn call.
         stopWhen: stepCountIs(1),
@@ -681,10 +681,11 @@ export function toModelMessages(
  * calls; pi's loop executes them. typebox schemas are JSON Schema, passed via
  * `jsonSchema()`.
  */
-function toAiTools(tools: PiTool[]): ToolSet {
+function toAiTools(tools: PiTool[], model: LanguageModel): ToolSet {
   const set: ToolSet = {};
   for (const t of tools) {
     set[t.name] = aiTool({
+      ...agentToolSchemaOptions(model),
       description: t.description,
       inputSchema: jsonSchema((t as unknown as { parameters: object }).parameters),
     });

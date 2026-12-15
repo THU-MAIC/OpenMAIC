@@ -253,6 +253,20 @@ describe('generate_image tool', () => {
       return { tool, generateConfiguredImage };
     }
 
+    it.each(['', '   '])(
+      'omits a blank style hint (%j) from the image prompt',
+      async (styleHint) => {
+        const { tool, generateConfiguredImage } = gptImage2Tool('gpt-image-2');
+        const args = { stageId: 'stage-owner', prompt: 'A microscope', styleHint };
+        expect(Check(GenerateImageParams, args)).toBe(true);
+        await tool.execute('style', args, undefined);
+        expect(generateConfiguredImage).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ prompt: 'A microscope', aspectRatio: '16:9' }),
+        );
+      },
+    );
+
     // The tool sizes requests with the same per-model rules as the generation
     // step, so GPT Image 2 never receives the generic 1024x576 that falls
     // below its minimum pixel count. Unset is the tool's 16:9 default.

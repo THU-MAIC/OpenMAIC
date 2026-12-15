@@ -243,6 +243,28 @@ describe('material agent tools', () => {
     const missing = await list.execute('call', { before: 'missing' } as never);
     expect(missing.details).toMatchObject({ materials: [] });
   });
+  it.each(['', '  '])(
+    'treats a blank material cursor (%j) as the first page in either scope',
+    async (before) => {
+      const entry = ownerSource();
+      const listLibrary = vi.fn().mockResolvedValue([entry]);
+      const list = tool(
+        buildMaterialTools({
+          sessionId: 'ses_1',
+          listLibrary,
+          attachedIds: async () => new Set<string>(),
+          listSessionScope: async () => [{ origin: 'owner', entry }],
+        }),
+        'list_materials',
+      );
+      for (const scope of ['session', 'library']) {
+        const response = await list.execute('list', { scope, before } as never);
+        expect(response.details).toMatchObject({ materials: [{ materialId: entry.id }] });
+      }
+      expect(listLibrary).toHaveBeenCalledWith('ses_1', {});
+    },
+  );
+
   it('registers list, read, search, extract, and wait on the material tool surface', () => {
     const tools = buildMaterialTools({ sessionId: 'ses_1' });
     expect(tools.map((candidate) => candidate.name)).toEqual([

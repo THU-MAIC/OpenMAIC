@@ -16,7 +16,7 @@ import type {
 import { InMemorySessionRepo, Session } from '@earendil-works/pi-agent-core';
 import { createAssistantMessageEventStream, type AssistantMessage } from '@earendil-works/pi-ai';
 import type { ClaimedAgentSession } from '@openmaic/storage';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   randomUUID: vi.fn(() => 'runner-test-uuid'),
@@ -269,7 +269,10 @@ const entriesOf = async (tree: Session, type: SessionTreeEntry['type']) =>
 
 let summaryCalls = 0;
 
+// Log assertions inspect the plain message, independent of the host log format.
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
+  vi.stubEnv('LOG_FORMAT', 'text');
   vi.clearAllMocks();
   mocks.courseToolDeps.length = 0;
   summaryCalls = 0;

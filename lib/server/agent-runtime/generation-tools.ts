@@ -14,6 +14,7 @@ import {
   type SceneGenerationContext,
 } from '@openmaic/generation';
 
+import { courseToolResult, narrationFeedback, quotedPageTitle } from './course-tool-feedback';
 import { putSceneBringingCurrent } from './document-writes';
 
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
@@ -23,7 +24,7 @@ import type { Scene } from '@/lib/types/stage';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import type { CourseToolDeps } from './course-tools';
 import { runStageMutation } from './mutation-fence';
-import { shiftCourseOrders } from './course-edit/tools';
+import { resolveScene, shiftCourseOrders } from './course-edit/tools';
 import { createGenerationAiCallFactory, sceneContentStage } from './generation-ai-call';
 import {
   describeNarrationVoice,
@@ -115,6 +116,13 @@ const SceneParams = Type.Object({
   ),
 });
 const ListParams = Type.Object({
+  offset: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        'Zero-based nextOffset returned by the previous list_scenes or reorder result. Restart at 0 after editing.',
+    }),
+  ),
   stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
 });
 const ActionsParams = Type.Object({
@@ -310,7 +318,15 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       }
       const doc = await deps.store.loadDocument(params.stageId);
       if (!doc) return result('No course document yet. Call create_stage first.', {}, true);
-      const existing = doc.scenes.find((scene) => scene.order === params.order);
+      const atOrder = doc.scenes.filter((scene) => scene.order === params.order);
+      if (atOrder.length > 1) {
+        return courseToolResult(
+          { success: false, operation: 'generate_scene', code: 'ambiguous-order' },
+          { error: 'ambiguous-order', order: params.order },
+          'Multiple pages share this order. Resolve their order before regenerating.',
+        );
+      }
+      const existing = atOrder[0];
       const title = params.title.trim();
       const brief = params.brief.trim();
       if (!title || !brief) {
@@ -336,15 +352,28 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           true,
         );
       }
-      if (params.instruction && params.type === 'pbl') {
+      const instruction = params.instruction?.trim() ? params.instruction : undefined;
+      if (instruction && params.type === 'pbl') {
         return result(
           'generate_scene cannot apply an instruction to a PBL page because the planner would drop it. Use patch_stage for a fine edit or regenerate without instruction.',
           { blocked: 'pbl-instruction-not-supported', sceneId: existing?.id },
           true,
         );
       }
+      // Some tool callers fill optional fields with the first enum and an empty
+      // object. Only this exact pair carries no widget intent on a slide or quiz.
+      const emptyWidgetOutline =
+        params.widgetOutline != null &&
+        typeof params.widgetOutline === 'object' &&
+        !Array.isArray(params.widgetOutline) &&
+        Object.keys(params.widgetOutline).length === 0;
+      const emptyWidgetDefaults =
+        (params.type === 'slide' || params.type === 'quiz') &&
+        params.widgetType === 'simulation' &&
+        emptyWidgetOutline;
       if (
         params.type !== 'interactive' &&
+        !emptyWidgetDefaults &&
         (params.widgetType !== undefined || params.widgetOutline !== undefined)
       ) {
         return result(
@@ -365,8 +394,11 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           true,
         );
       }
-      const design = params.design?.trim();
-      if (params.design !== undefined && params.type !== 'slide') {
+      // Some providers fill the optional slide-only field with a literal N/A.
+      const rawDesign = params.design?.trim();
+      const design =
+        params.type !== 'slide' && rawDesign?.toLowerCase() === 'n/a' ? undefined : rawDesign;
+      if (design && params.type !== 'slide') {
         return result(
           'generate_scene only accepts design for slide pages.',
           { error: 'design-requires-slide', type: params.type },
@@ -393,12 +425,11 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         (params.widgetType !== undefined || params.widgetOutline !== undefined)
           ? {
               widgetType: params.widgetType ?? 'simulation',
-              // Mirror the generator fallback so a bare widgetType still generates.
-              widgetOutline: (params.widgetOutline as
-                | SceneOutline['widgetOutline']
-                | undefined) ?? {
-                concept: title,
-              },
+              // An empty configuration needs the same concept as an omitted one.
+              widgetOutline:
+                emptyWidgetOutline || params.widgetOutline === undefined
+                  ? { concept: title }
+                  : (params.widgetOutline as SceneOutline['widgetOutline']),
             }
           : {}),
         ...(params.type === 'pbl'
@@ -412,7 +443,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           : {}),
       };
       const baseline =
-        params.instruction && existing?.type === 'slide'
+        instruction && existing?.type === 'slide'
           ? {
               elements: existing.content.canvas.elements,
               background: existing.content.canvas.background,
@@ -464,7 +495,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           languageDirective: doc.stage.languageDirective ?? '',
           allowProceduralSkill: true,
           ...(assignedImages.length ? { assignedImages, imageMapping } : {}),
-          ...(params.instruction ? { editDirective: params.instruction } : {}),
+          ...(instruction ? { editDirective: instruction } : {}),
           ...(baseline ? { baselineContent: baseline } : {}),
           onFailure: (failure) => {
             contentFailure = failure.code;
@@ -540,21 +571,44 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const afterWrite = await deps.store.loadDocument(params.stageId);
       const skillViolations =
         skill && afterWrite ? checkScenesAgainstSkill(afterWrite.scenes, skill.constraints) : [];
-      const persisted = afterWrite?.scenes.find((item) => item.id === scene.id) ?? scene;
+      const persisted = afterWrite?.scenes.find((item) => item.id === scene.id);
+      if (!persisted) {
+        return courseToolResult(
+          { success: false, operation: 'generate_scene', code: 'write-unconfirmed' },
+          { error: 'write-unconfirmed', order: params.order },
+        );
+      }
+      const actionCount = persisted.actions?.length ?? 0;
       const mediaPlaceholders = collectUnresolvedMediaPlaceholders(persisted);
       deps.onCheckpoint({
         tool: 'generate_scene',
         stageId: params.stageId,
-        sceneId: scene.id,
-        order: scene.order,
-        title: scene.title,
-        sceneType: scene.type,
+        sceneId: persisted.id,
+        order: persisted.order,
+        title: persisted.title,
+        sceneType: persisted.type,
         skill: skill?.id,
         ...(skillViolations.length ? { skillViolations } : {}),
-        detail: `page ${scene.order} persisted`,
+        detail: `page ${persisted.order} persisted`,
       });
-      return result(
-        `Page ${scene.order} "${scene.title}" persisted.${
+      return courseToolResult(
+        {
+          success: true,
+          operation: 'generate_scene',
+          scene: persisted,
+          actionCount,
+          pendingMedia: mediaPlaceholders.length,
+        },
+        {
+          sceneId: persisted.id,
+          order: persisted.order,
+          type: persisted.type,
+          actionCount,
+          skill: skill?.id,
+          ...(skillViolations.length ? { skillViolations } : {}),
+          ...(mediaPlaceholders.length ? { mediaPlaceholders } : {}),
+        },
+        `Page ${persisted.order} ${quotedPageTitle(persisted)} persisted.${
           skillViolations.length
             ? ` SKILL CONSTRAINT CHECK against "${skill?.id}": ${skillViolations.join('; ')}.`
             : ''
@@ -563,15 +617,6 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
             ? ` ${mediaPlaceholders.length} media placeholder(s) still render as skeletons.`
             : ''
         }${runtimeFeedback}`,
-        {
-          sceneId: scene.id,
-          order: scene.order,
-          type: scene.type,
-          actionCount: actions.length,
-          skill: skill?.id,
-          ...(skillViolations.length ? { skillViolations } : {}),
-          ...(mediaPlaceholders.length ? { mediaPlaceholders } : {}),
-        },
       );
     },
   };
@@ -579,14 +624,23 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
   const listScenes: AgentTool<typeof ListParams> = {
     name: 'list_scenes',
     label: 'List pages',
-    description: 'List the pages currently persisted in a stage.',
+    description:
+      'List persisted pages in order. Follow nextOffset for further results. Refresh after edits or missing context.',
     parameters: ListParams,
     async execute(_callId, params) {
       const doc = await deps.store.loadDocument(params.stageId);
-      const pages = [...(doc?.scenes ?? [])]
+      if (!doc)
+        return courseToolResult(
+          { success: false, operation: 'list_scenes', code: 'unavailable' },
+          { error: 'document-unavailable' },
+        );
+      const pages = [...doc.scenes]
         .sort((a, b) => a.order - b.order)
         .map(({ id, order, title, type }) => ({ id, order, title, type }));
-      return result(`Persisted pages: ${pages.length}.`, { pageCount: pages.length, pages });
+      return courseToolResult(
+        { success: true, operation: 'list_scenes', pages, offset: params.offset },
+        { pageCount: pages.length, pages },
+      );
     },
   };
 
@@ -598,10 +652,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     parameters: ActionsParams,
     async execute(_callId, params, signal) {
       const doc = await deps.store.loadDocument(params.stageId);
-      const scene = params.sceneId
-        ? doc?.scenes.find((item) => item.id === params.sceneId)
-        : doc?.scenes.find((item) => item.order === params.order);
-      if (!doc || !scene) return result('Page not found. Call list_scenes.', {}, true);
+      const scene = resolveScene(doc?.scenes ?? [], params);
+      if (!doc || !scene)
+        return courseToolResult(
+          { success: false, operation: 'generate_actions', code: 'page-not-found' },
+          {},
+        );
       const outline = outlineFromScene(scene, doc.outline);
       const actions = filterKnownActions(
         await actionGenerator(
@@ -612,12 +668,16 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
             ctx: actionContext(doc.scenes, scene),
             agents: doc.stage.generatedAgentConfigs,
             languageDirective: doc.stage.languageDirective ?? '',
-            userProfile: params.styleDirective,
+            userProfile: params.styleDirective?.trim() || undefined,
           },
         ),
       );
       if (!actions.length)
-        return result('No known actions were generated; the page was unchanged.', {}, true);
+        return courseToolResult(
+          { success: false, operation: 'generate_actions', code: 'no-actions', scene },
+          {},
+          'No known actions were generated; the page was unchanged.',
+        );
       const next = { ...scene, actions } as Scene;
       await runStageMutation(signal, () =>
         putSceneBringingCurrent(deps.store, params.stageId, next),
@@ -662,11 +722,17 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           : audio?.available === false && actions.some((action) => action.type === 'speech')
             ? ' Narration audio was skipped: no enabled server TTS capability is available.'
             : '';
-      return result(`Persisted ${actions.length} known actions for "${scene.title}".${narration}`, {
-        sceneId: scene.id,
-        actions,
-        ...(audio ? { audio } : {}),
-      });
+      return courseToolResult(
+        {
+          success: true,
+          operation: 'generate_actions',
+          scene: next,
+          actionCount: actions.length,
+          audio: audio && narrationFeedback(next, audio),
+        },
+        { sceneId: scene.id, actions, ...(audio ? { audio } : {}) },
+        `Persisted ${actions.length} known actions for ${quotedPageTitle(scene)}.${narration}`,
+      );
     },
   };
 
@@ -688,9 +754,10 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           order: replay.order,
           replay: true,
         });
-      const template = params.templateSceneId
-        ? scenes.find((scene) => scene.id === params.templateSceneId)
-        : scenes.find((scene) => scene.order === params.templateOrder);
+      const template = resolveScene(scenes, {
+        sceneId: params.templateSceneId,
+        order: params.templateOrder,
+      });
       if (!template) return result('Template page not found.', {}, true);
       const at = Math.min(params.targetOrder, scenes.length + 1);
       const shifted = shiftCourseOrders(
