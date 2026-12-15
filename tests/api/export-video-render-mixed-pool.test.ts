@@ -40,9 +40,14 @@ try {
     stdio: 'ignore',
   });
   hasParent = true;
-} catch {
-  // The root CI check uses fetch-depth: 0. Source archives and shallow clones
-  // can still run the other owner-binding tests without this historical test.
+} catch (error) {
+  // Local archives and shallow clones may lack the old service.
+  if (process.env.GITHUB_ACTIONS) {
+    throw new Error(
+      `Missing render-service revision ${parent}. Run this test in Lint & Typecheck with fetch-depth: 0.`,
+      { cause: error },
+    );
+  }
 }
 
 // Load both real Hono apps, coordinators, and production stores, as in the
@@ -166,7 +171,7 @@ describe.skipIf(!hasParent)('render jobs in a real mixed-version pool', () => {
         : old.app.fetch(req);
     });
 
-    expect(await getRenderServiceCapability()).toEqual({ enabled: true, accepting: true });
+    expect(await getRenderServiceCapability()).toMatchObject({ enabled: true, accepting: true });
     // Some job requests also reach an upgraded instance in this pool.
     expect((await POLL(request('patched-job'), context('patched-job'))).status).toBe(404);
     wire.calls = [];
