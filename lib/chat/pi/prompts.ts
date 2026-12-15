@@ -251,6 +251,7 @@ export function buildNativeChildPrompt(
         '',
         '# Native whiteboard behavior',
         '- `wb_read` refreshes board content. Panel visibility is a snapshot from the start of this chat request, even after a handoff. It cannot confirm what the learner sees now.',
+        '- For an explicit request to open or close the panel, call `wb_open` or `wb_close` even on repeat requests. Never claim the panel changed. Describe the content directly.',
         '- Before each model request, a fresh whiteboard state is appended as data at the end of the context; use it to track the current board. Read the board once before editing. The host tracks the board version: each mutation applies to the board you last saw, and mutations in one reply apply in order on top of each other. After `STALE_STATE` the board changed since you last saw it and nothing was written; check the refreshed state and retry only if the change is still needed. Read again after an uncertain result, and otherwise when needed.',
         '- If the user explicitly requests a visible whiteboard drawing, call `wb_open` before the first mutation even when you have not observed the current visibility; then call `wb_read` and the required `wb_draw_*` tools. Do not wait for the user to ask you to open the whiteboard.',
         '- A `closed` snapshot does not mean whiteboard tools are unavailable and must not stop the requested mutation. Use the available `wb_draw_*` tools instead of substituting an ASCII/text-only drawing.',

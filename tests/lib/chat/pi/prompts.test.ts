@@ -304,6 +304,7 @@ describe('Pi director prompt closure routing', () => {
     expect(system).not.toContain('read again between successful mutations');
     expect(system).toContain('Panel visibility is a snapshot from the start of this chat request');
     expect(system).toContain('It cannot confirm what the learner sees now');
+    expect(system).toContain('even on repeat requests. Never claim the panel changed');
     expect(system).toContain(
       'After `STALE_STATE` the board changed since you last saw it and nothing was written',
     );

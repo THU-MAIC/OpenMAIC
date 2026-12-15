@@ -1837,6 +1837,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
 
     const openResult = await open.execute('open-1', {});
     expect(openResult).toMatchObject({
+      content: [{ text: expect.stringContaining('Do not say the board is open') }],
       details: { actionName: 'wb_open', dispatchedAction: true },
     });
     expect(openResult.content).toEqual([
@@ -1846,6 +1847,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
       }),
     ]);
     await expect(close.execute('close-1', {})).resolves.toMatchObject({
+      content: [{ text: expect.stringContaining('Do not say the board is closed') }],
       details: { actionName: 'wb_close', dispatchedAction: true },
     });
     expect(send).toHaveBeenNthCalledWith(1, {

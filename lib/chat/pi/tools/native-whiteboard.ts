@@ -835,8 +835,8 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       if (signal?.aborted) throw abortReason(signal);
       return textResult(
         name === 'wb_open'
-          ? 'Whiteboard open was accepted for best-effort dispatch. This did not draw or mutate any element. If drawing was requested, continue in the same Child with wb_read and the required wb_draw_* tool before confirming.'
-          : 'Whiteboard close was accepted for best-effort dispatch.',
+          ? 'Open requested. The learner can override it. Do not say the board is open. Describe its contents directly. This did not draw or mutate any element. If drawing was requested, continue in the same Child with wb_read and the required wb_draw_* tool before confirming.'
+          : 'Close requested. The learner can override it. Do not say the board is closed.',
         { actionName: name, dispatchedAction: true },
       );
     },
