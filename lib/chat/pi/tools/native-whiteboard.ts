@@ -16,7 +16,7 @@ import { Value } from 'typebox/value';
 import { createHash } from 'node:crypto';
 import katex from 'katex';
 import { safeKatexOptions } from '@openmaic/dsl';
-import { INPUT_PATH_LIMITS, validateShapeGeometry } from '@openmaic/geometry';
+import { getElementRange, INPUT_PATH_LIMITS, validateShapeGeometry } from '@openmaic/geometry';
 
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import {
@@ -38,6 +38,7 @@ import {
 } from '@/lib/whiteboard/runtime/types';
 import { decodeHtmlEntities } from '@/lib/export/pptx-rich-text';
 import type { NativeWhiteboardObservation } from '../whiteboard-observation';
+import { estimateTableContent } from '../whiteboard-table-bounds';
 import { queryWhiteboardVisibility } from '../whiteboard-visibility';
 import type { SendEvent } from '../types';
 
@@ -442,6 +443,26 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
   );
 }
 
+function intersectingTextIds(
+  table: ReturnType<typeof estimateTableContent>,
+  elements: PPTElement[],
+) {
+  const ids: string[] = [];
+  for (const element of elements) {
+    if (element.type !== 'text') continue;
+    const { minX, minY, maxX, maxY } = getElementRange(element);
+    if (
+      minX < table.x + table.width &&
+      maxX > table.x &&
+      minY < table.y + table.height &&
+      maxY > table.y
+    ) {
+      ids.push(element.id);
+    }
+  }
+  return ids;
+}
+
 function durableReadResult(state: Awaited<ReturnType<WhiteboardRuntimeService['read']>>) {
   const whiteboard = state.whiteboard;
   return {
@@ -716,11 +737,28 @@ function elementMutationTool<TParams>(
         opts,
         payload,
         (state, replayed) => {
-          if (replayed) return { element };
-          const affected = state.whiteboard?.elements.find(
+          if (replayed) {
+            return element.type === 'table'
+              ? { element, estimatedContent: estimateTableContent(element) }
+              : { element };
+          }
+          const elements = state.whiteboard?.elements;
+          if (!elements) return null;
+          const affected = elements.find(
             (candidate) => candidate.id === element.id && candidate.type === element.type,
           );
-          return affected ? { element: affected } : null;
+          if (!affected) return null;
+          if (affected.type === 'table') {
+            // Advisory only: intersecting layout boxes do not imply hidden glyphs.
+            const estimatedContent = estimateTableContent(affected);
+            const ids = intersectingTextIds(estimatedContent, elements);
+            return {
+              element: affected,
+              estimatedContent,
+              ...(ids.length ? { intersectingTextIds: ids } : {}),
+            };
+          }
+          return { element: affected };
         },
         signal,
       );
@@ -948,7 +986,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         name: 'wb_draw_table',
         label: 'Draw whiteboard table',
         description:
-          'Append one non-empty rectangular table to the authoritative learner whiteboard.',
+          'Append one rectangular table. Keep the requested frame. Allow at least 36px per row plus the border. estimatedContent and intersectingTextIds use this lower bound. For subsequent placement check the latest tableBounds by id: content includes overflow, onPaper is clipped. Estimates may miss wrapping.',
         parameters: NativeWhiteboardDrawTableParams,
         prepare: (args) => {
           const params = strictArguments<NativeWhiteboardDrawTableParams>(

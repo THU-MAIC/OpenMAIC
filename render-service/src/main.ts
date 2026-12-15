@@ -68,6 +68,7 @@ import {
   type PreviewStageContext,
   type PreviewViewport,
 } from './preview-renderer.js';
+import { TABLE_BOUNDS_HEADER } from './preview-table-bounds.js';
 import { invalidSlideCanvasElementError, previewabilityError } from './preview-validation.js';
 import type { JobStore } from './job-store.js';
 import type { ArtifactStore } from './artifact-store.js';
@@ -602,8 +603,20 @@ export function createApp(deps: AppDeps): Hono {
         );
       }
       let png: Uint8Array;
+      let bounds: string | undefined;
       try {
-        png = await previewRenderer.render(request);
+        const measure =
+          c.req.header(TABLE_BOUNDS_HEADER) === 'v1' && request.scene.type === 'slide';
+        png = await previewRenderer.render(
+          measure
+            ? {
+                ...request,
+                onTableBounds: (value) => {
+                  bounds = value;
+                },
+              }
+            : request,
+        );
       } finally {
         releaseExecution();
       }
@@ -616,6 +629,7 @@ export function createApp(deps: AppDeps): Hono {
         headers: {
           'Content-Type': 'image/png',
           'Content-Length': String(png.byteLength),
+          ...(bounds ? { [TABLE_BOUNDS_HEADER]: bounds } : {}),
         },
       });
     } catch (error) {

@@ -4,7 +4,11 @@ import { BrowserRuntimeStore, RuntimeAppendConflictError } from '@openmaic/stora
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createChildTailStateTransform } from '@/lib/chat/pi/child-tail-state';
+import { summarizeDirectorElement } from '@/lib/chat/pi/director-tail-state';
+import {
+  createChildTailStateTransform,
+  summarizeChildElement,
+} from '@/lib/chat/pi/child-tail-state';
 import { buildNativeWhiteboardTools } from '@/lib/chat/pi/tools/native-whiteboard';
 import { createNativeWhiteboardObservation } from '@/lib/chat/pi/whiteboard-observation';
 import { settleWhiteboardVisibility } from '@/lib/chat/pi/whiteboard-visibility';
@@ -717,6 +721,83 @@ describe('Native RuntimeStore whiteboard tools', () => {
     expect(JSON.stringify(chart.parameters)).toContain(
       'Use bar for vertical bars with category labels on the x-axis. Use column for horizontal bars with category labels on the y-axis.',
     );
+  });
+
+  it.each([
+    [4, 2, 180],
+    [11, 0, 396],
+    [11, 1, 397],
+    [11, 2, 398],
+    [11, 4, 400],
+    [11, 6, 424],
+  ])(
+    'estimates the minimum table height for %i rows and %ipx borders',
+    async (rows, border, expected) => {
+      const table = build(service()).tools.find((tool) => tool.name === 'wb_draw_table')!;
+      const result = await table.execute('table-height', {
+        x: 100,
+        y: 160,
+        width: 720,
+        height: 180,
+        outline: { width: border, style: 'solid', color: '#000000' },
+        data: Array.from({ length: rows }, () => ['A', 'B']),
+      });
+      expect(result.details).toMatchObject({
+        affected: { element: { height: 180 }, estimatedContent: { height: expected } },
+      });
+    },
+  );
+
+  it('reports intersecting text bounds without moving the table or flagging touching edges', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const store = new BrowserRuntimeStore({
+        indexedDB: new IDBFactory(),
+        payloadValidators: APP_RUNTIME_PAYLOAD_VALIDATORS,
+      });
+      const runtime = createWhiteboardRuntimeService({
+        store,
+        resolveLearnerKey: () => 'learner-1',
+        withMaintenanceLock: (work) => work(),
+      });
+      const { tools } = build(runtime);
+      const text = tools.find((tool) => tool.name === 'wb_draw_text')!;
+      const table = tools.find((tool) => tool.name === 'wb_draw_table')!;
+      await text.execute('old', { x: 110, y: 380, width: 380, height: 40, content: 'Old note' });
+      await text.execute('edge', { x: 820, y: 380, width: 100, height: 40, content: 'Adjacent' });
+      const params = {
+        x: 100,
+        y: 160,
+        width: 720,
+        height: 180,
+        data: Array.from({ length: 11 }, () => ['A', 'B']),
+      };
+      const result = await table.execute('long', params);
+      const elements = (await runtime.read('stage-1')).whiteboard!.elements;
+      expect(elements).toHaveLength(3);
+      const saved = elements[2]!;
+      expect(saved).toMatchObject({ type: 'table', left: 100, top: 160, height: 180 });
+      expect(summarizeDirectorElement(saved).height).toBe(180);
+      expect(summarizeChildElement(saved).height).toBe(180);
+      expect(result.details).toMatchObject({
+        affected: {
+          element: saved,
+          estimatedContent: { height: 398 },
+          intersectingTextIds: [elements[0]!.id],
+        },
+      });
+      expect(result.content).toEqual([
+        { type: 'text', text: expect.stringContaining('intersectingTextIds') },
+      ]);
+      await expect(table.execute('long', params)).resolves.toMatchObject({
+        details: { replayed: true, committedSeq: 2 },
+      });
+      const clear = await table.execute('separate', { ...params, x: 490, width: 320 });
+      expect(clear.details).toMatchObject({ affected: { element: { left: 490 } } });
+      expect(clear.details).not.toHaveProperty('affected.intersectingTextIds');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('escapes model-authored table text before committing it', async () => {
