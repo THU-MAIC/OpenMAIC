@@ -15,9 +15,10 @@
  * - `voiceProfiles`: TTS voice profiles registered from this browser (a
  *   provider setting, like the rest of the settings kept in localStorage);
  * - `autoVoiceCache`: reference clips for re-registering auto voices;
- * - `courseThumbnails`: the home library's derived course thumbnails (a
- *   course's first slide and its media bytes), so a reload shows them without
- *   reading the course again (see `lib/utils/course-thumbnail-cache.ts`).
+ * - `courseThumbnails`: the home library's derived course thumbnails (the
+ *   slide of a course whose cover is one, and its media bytes), so a reload
+ *   shows them without reading the course again (see
+ *   `lib/utils/course-thumbnail-cache.ts`).
  *
  * This is a database of its own (`maic-device-cache`), separate from the
  * pre-server browser database (`MAIC-Database`), which is read-only and kept
@@ -109,10 +110,10 @@ export interface AutoVoiceCacheRecord {
 }
 
 /**
- * A course's home-library thumbnail, derived from the course's cover (its
- * first slide, or the static cover of its first interactive page). Keyed by
- * the owner it was read as and the course; valid only for the course version
- * (`updatedAt`) it was derived from.
+ * A course's home-library thumbnail, derived from the course's cover when it
+ * is a slide (its first scene). Every other cover is drawn from the scene on
+ * each visit and is not kept here. Keyed by the owner it was read as and the
+ * course; valid only for the course version (`updatedAt`) it was derived from.
  */
 export interface CourseThumbnailRecord {
   /** One-way digest of the owner the thumbnail was read as (never the owner id itself). */
@@ -125,7 +126,10 @@ export interface CourseThumbnailRecord {
    * another format (or none: written before formats) is read as a miss.
    */
   format?: number;
-  /** The first slide with its media slots that held bytes emptied, or null: the course has none. */
+  /**
+   * The cover's slide with its media slots that held bytes emptied, or null in
+   * a record written for a course that had no slide.
+   */
   slide: Slide | null;
   /** The bytes of those media slots, by slot index (`slideMediaReferenceSlots` order). */
   media: Array<{ slot: number; blob: Blob }>;
