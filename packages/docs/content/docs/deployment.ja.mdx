@@ -166,6 +166,8 @@ Compose は `RENDER_SERVICE_URL` を通じて OpenMAIC とレンダリングサ�
 
 モデルの設定（`openmaic.yml` とモデル設定）とすべての環境変数は[設定説明](./configuration.mdx)を参照してください。コースを生成するには、少なくとも 1 つのチャットモデルを設定する必要があります。
 
+Next.js のリクエストゲートウェイ（`proxy.ts`）は Node.js で動作します。ビルド時に `NEXT_PUBLIC_WORKBENCH_ENABLED=true` を設定しても、起動時に `OPENMAIC_AGENT_RUNTIME_ENABLED` が無効なら、ゲートウェイは `/workbench` とその配下のパスに `404` を返します。ホームはクラシックモードで開き、`/workspace` からは `/` にリダイレクトされます。
+
 ## アクセス制御
 
 共有デモでは `ACCESS_CODE` を設定してサイト全体にパスワードをかけることができます。詳細は[設定説明 → ACCESS_CODE](./configuration.mdx#access_code--サイト全体のパスワード)を参照してください。
