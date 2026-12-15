@@ -63,6 +63,9 @@ vi.mock('@/lib/web-search/searxng', () => ({
 }));
 
 import { searchWeb } from '@/lib/web-search';
+import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
+import { getWebSearchAdapter, WEB_SEARCH_REGISTRY } from '@/lib/web-search/registry';
+import type { WebSearchProviderId } from '@/lib/web-search/types';
 
 describe('searchWeb', () => {
   beforeEach(() => {
@@ -423,5 +426,24 @@ describe('searchWeb', () => {
       });
       expect(testCase.adapter).toHaveBeenLastCalledWith(expect.objectContaining({ signal }));
     }
+  });
+
+  it('registers an adapter for every cataloged web search provider', () => {
+    expect(Object.keys(WEB_SEARCH_REGISTRY).sort()).toEqual(
+      Object.keys(WEB_SEARCH_PROVIDERS).sort(),
+    );
+  });
+
+  it('rejects unknown and inherited prototype provider ids', async () => {
+    expect(getWebSearchAdapter('toString')).toBeUndefined();
+    expect(getWebSearchAdapter('constructor')).toBeUndefined();
+    expect(getWebSearchAdapter(123)).toBeUndefined();
+
+    await expect(
+      searchWeb({ providerId: 'unknown' as WebSearchProviderId, query: 'q' }),
+    ).rejects.toThrow('Unsupported web search provider: unknown');
+    await expect(
+      searchWeb({ providerId: 'toString' as WebSearchProviderId, query: 'q' }),
+    ).rejects.toThrow('Unsupported web search provider: toString');
   });
 });
