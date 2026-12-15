@@ -4,7 +4,11 @@ import { BrowserRuntimeStore, RuntimeAppendConflictError } from '@openmaic/stora
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createChildTailStateTransform } from '@/lib/chat/pi/child-tail-state';
+import { summarizeDirectorElement } from '@/lib/chat/pi/director-tail-state';
+import {
+  createChildTailStateTransform,
+  summarizeChildElement,
+} from '@/lib/chat/pi/child-tail-state';
 import { buildNativeWhiteboardTools } from '@/lib/chat/pi/tools/native-whiteboard';
 import { createNativeWhiteboardObservation } from '@/lib/chat/pi/whiteboard-observation';
 import { settleWhiteboardVisibility } from '@/lib/chat/pi/whiteboard-visibility';
@@ -710,13 +714,129 @@ describe('Native RuntimeStore whiteboard tools', () => {
     expect(runtime.append).not.toHaveBeenCalled();
   });
 
-  it('describes the existing bar and column orientation in the chart schema', () => {
+  it('rejects incomplete or extra scatter series before append and preserves zero coordinates', async () => {
+    const runtime = service();
+    const chart = build(runtime).tools.find((tool) => tool.name === 'wb_draw_chart')!;
+    const scatter = (series: number[][]) => ({
+      chartType: 'scatter',
+      x: 1,
+      y: 2,
+      width: 300,
+      height: 200,
+      data: { labels: ['A', 'B', 'C'], legends: ['X', 'Y'], series },
+    });
+
+    expect(() => chart.prepareArguments?.(scatter([[1, 2, 3]]))).toThrow('exactly two series');
+    expect(() => chart.prepareArguments?.(scatter([[1], [2], [3]]))).toThrow('exactly two series');
+    expect(() =>
+      chart.prepareArguments?.(
+        scatter([
+          [1, 2, 3],
+          [4, 5],
+        ]),
+      ),
+    ).toThrow('missing Y at point 3');
+    expect(() => chart.prepareArguments?.(scatter([[1], [4, 5]]))).toThrow('missing X at point 2');
+    expect(runtime.append).not.toHaveBeenCalled();
+
+    const params = scatter([
+      [0, 2, 3],
+      [4, 0, 6],
+    ]);
+    expect(chart.prepareArguments?.(params)).toEqual(params);
+    await expect(chart.execute('scatter', params)).resolves.toMatchObject({
+      details: { affected: { element: { chartType: 'scatter', data: params.data } } },
+    });
+  });
+
+  it('describes bar and column orientation and scatter coordinates in the chart schema', () => {
     const runtime = service();
     const chart = build(runtime).tools.find((tool) => tool.name === 'wb_draw_chart')!;
 
-    expect(JSON.stringify(chart.parameters)).toContain(
+    const schema = JSON.stringify(chart.parameters);
+    expect(schema).toContain(
       'Use bar for vertical bars with category labels on the x-axis. Use column for horizontal bars with category labels on the y-axis.',
     );
+    expect(schema).toContain(
+      'For scatter, provide exactly two equal-length arrays (series[0] for X, series[1] for Y).',
+    );
+  });
+
+  it.each([
+    [4, 2, 180],
+    [11, 0, 396],
+    [11, 1, 397],
+    [11, 2, 398],
+    [11, 4, 400],
+    [11, 6, 424],
+  ])(
+    'estimates the minimum table height for %i rows and %ipx borders',
+    async (rows, border, expected) => {
+      const table = build(service()).tools.find((tool) => tool.name === 'wb_draw_table')!;
+      const result = await table.execute('table-height', {
+        x: 100,
+        y: 160,
+        width: 720,
+        height: 180,
+        outline: { width: border, style: 'solid', color: '#000000' },
+        data: Array.from({ length: rows }, () => ['A', 'B']),
+      });
+      expect(result.details).toMatchObject({
+        affected: { element: { height: 180 }, estimatedContent: { height: expected } },
+      });
+    },
+  );
+
+  it('reports intersecting text bounds without moving the table or flagging touching edges', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const store = new BrowserRuntimeStore({
+        indexedDB: new IDBFactory(),
+        payloadValidators: APP_RUNTIME_PAYLOAD_VALIDATORS,
+      });
+      const runtime = createWhiteboardRuntimeService({
+        store,
+        resolveLearnerKey: () => 'learner-1',
+        withMaintenanceLock: (work) => work(),
+      });
+      const { tools } = build(runtime);
+      const text = tools.find((tool) => tool.name === 'wb_draw_text')!;
+      const table = tools.find((tool) => tool.name === 'wb_draw_table')!;
+      await text.execute('old', { x: 110, y: 380, width: 380, height: 40, content: 'Old note' });
+      await text.execute('edge', { x: 820, y: 380, width: 100, height: 40, content: 'Adjacent' });
+      const params = {
+        x: 100,
+        y: 160,
+        width: 720,
+        height: 180,
+        data: Array.from({ length: 11 }, () => ['A', 'B']),
+      };
+      const result = await table.execute('long', params);
+      const elements = (await runtime.read('stage-1')).whiteboard!.elements;
+      expect(elements).toHaveLength(3);
+      const saved = elements[2]!;
+      expect(saved).toMatchObject({ type: 'table', left: 100, top: 160, height: 180 });
+      expect(summarizeDirectorElement(saved).height).toBe(180);
+      expect(summarizeChildElement(saved).height).toBe(180);
+      expect(result.details).toMatchObject({
+        affected: {
+          element: saved,
+          estimatedContent: { height: 398 },
+          intersectingTextIds: [elements[0]!.id],
+        },
+      });
+      expect(result.content).toEqual([
+        { type: 'text', text: expect.stringContaining('intersectingTextIds') },
+      ]);
+      await expect(table.execute('long', params)).resolves.toMatchObject({
+        details: { replayed: true, committedSeq: 2 },
+      });
+      const clear = await table.execute('separate', { ...params, x: 490, width: 320 });
+      expect(clear.details).toMatchObject({ affected: { element: { left: 490 } } });
+      expect(clear.details).not.toHaveProperty('affected.intersectingTextIds');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('escapes model-authored table text before committing it', async () => {

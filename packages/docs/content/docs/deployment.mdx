@@ -175,6 +175,8 @@ Compose connects OpenMAIC to the rendering service through `RENDER_SERVICE_URL`.
 
 See [Configuration](./configuration.mdx) for model configuration (`openmaic.yml` and the model settings) and every environment variable. At least one chat model must be configured before courses can be generated.
 
+The Next.js request gateway (`proxy.ts`) runs on Node.js. If you build with `NEXT_PUBLIC_WORKBENCH_ENABLED=true` but leave `OPENMAIC_AGENT_RUNTIME_ENABLED` off at runtime, the gateway returns `404` for `/workbench` and its subpaths. The home page still opens in Classic mode and `/workspace` redirects to `/`.
+
 ## Access control
 
 Shared demos can use `ACCESS_CODE` to put a password gate in front of the entire site. See [Configuration → ACCESS_CODE](./configuration.mdx#access_code--site-wide-password).

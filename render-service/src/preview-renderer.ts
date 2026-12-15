@@ -21,6 +21,7 @@ import {
   type HostedInteractiveLibraries,
 } from './hosted-interactive-libraries.js';
 import { katexPreviewStylesheet } from './preview-katex.js';
+import { previewTableBounds } from './preview-table-bounds.js';
 import { UNTRUSTED_HTML_CSP, injectUntrustedHtmlCsp } from './untrusted-html-csp.js';
 import {
   collectInteractiveRuntimeErrors,
@@ -50,6 +51,7 @@ export interface PreviewRequest {
   viewport: PreviewViewport;
   signal: AbortSignal;
   deadlineMs: number;
+  onTableBounds?: (header: string) => void;
 }
 
 export interface PreviewRenderer {
@@ -634,6 +636,13 @@ export class ChromiumPreviewRenderer implements PreviewRenderer {
       else await waitForDocumentAssets(page);
 
       const png = await page.screenshot({ type: 'png', optimizeForSpeed: true });
+      if (request.onTableBounds && request.scene.type === 'slide') {
+        // Optional observation must never discard an already captured PNG.
+        const bounds = await previewTableBounds(page, request.scene.content.canvas).catch(
+          () => undefined,
+        );
+        if (bounds) request.onTableBounds(bounds);
+      }
       return new Uint8Array(png);
     };
     return this.withPreviewPage(request, renderPage, libraries);

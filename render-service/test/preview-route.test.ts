@@ -1007,3 +1007,23 @@ describe('POST /preview', () => {
     },
   );
 });
+
+it('only opts into table measurement for v1 and keeps the original PNG response body', async () => {
+  const key = 'x-openmaic-table-bounds';
+  const header = JSON.stringify({ renderer: '0.1.14', boxes: [[0, 10, 5, 120, 74]] });
+  const app = appWith({
+    async render(request) {
+      request.onTableBounds?.(header);
+      return new Uint8Array([137, 80, 78, 71]);
+    },
+  });
+  for (const version of [undefined, 'v1', 'unknown']) {
+    const req = previewRequest();
+    if (version) req.headers.set(key, version);
+    const response = await app.fetch(req);
+    expect(response.status).toBe(200);
+    expect(response.headers.get(key)).toBe(version === 'v1' ? header : null);
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([137, 80, 78, 71]));
+  }
+});

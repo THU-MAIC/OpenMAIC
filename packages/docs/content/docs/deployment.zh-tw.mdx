@@ -166,6 +166,8 @@ Compose 會透過 `RENDER_SERVICE_URL` 讓 OpenMAIC 連線至渲染服務。若�
 
 模型設定（`openmaic.yml` 和模型設定頁）以及全部環境變數請見[設定說明](./configuration.mdx)。至少設定一個對話模型後才能生成課程。
 
+Next.js 請求閘道（`proxy.ts`）在 Node.js 上執行。如果建置時設定了 `NEXT_PUBLIC_WORKBENCH_ENABLED=true`，但啟動時未啟用 `OPENMAIC_AGENT_RUNTIME_ENABLED`，閘道會對 `/workbench` 及其子路徑直接回傳 `404`。首頁仍顯示經典模式，造訪 `/workspace` 會重新導向至 `/`。
+
 ## 存取控制
 
 共享 demo 可以設定 `ACCESS_CODE`，為整個網站加上密碼保護。請見[設定說明 → ACCESS_CODE](./configuration.mdx#access_code--全站存取密碼)。
