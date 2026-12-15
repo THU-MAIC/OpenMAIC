@@ -130,7 +130,11 @@ const NativeWhiteboardDrawChartParams = Type.Object(
       {
         labels: Type.Array(Type.String()),
         legends: Type.Array(Type.String()),
-        series: Type.Array(Type.Array(Type.Number(), { minItems: 1 }), { minItems: 1 }),
+        series: Type.Array(Type.Array(Type.Number(), { minItems: 1 }), {
+          minItems: 1,
+          description:
+            'For scatter, provide exactly two equal-length arrays (series[0] for X, series[1] for Y). Scatter labels may be empty.',
+        }),
       },
       { additionalProperties: false },
     ),
@@ -922,6 +926,21 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
             args,
             DRAW_CHART_KEYS,
           );
+          if (params.chartType === 'scatter') {
+            const { series } = params.data;
+            if (series.length !== 2) {
+              throw new Error(
+                `Scatter data.series requires exactly two series [X, Y] (received ${series.length}).`,
+              );
+            }
+            const [x, y] = series;
+            if (x.length !== y.length) {
+              const missing = x.length < y.length ? 'X' : 'Y';
+              throw new Error(
+                `Scatter data.series requires equal-length X and Y arrays (missing ${missing} at point ${Math.min(x.length, y.length) + 1}).`,
+              );
+            }
+          }
           if (params.chartType === 'radar' && params.data.labels.length === 0) {
             throw new Error('Native whiteboard arguments must match the strict schema.');
           }
