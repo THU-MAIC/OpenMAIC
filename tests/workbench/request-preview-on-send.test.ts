@@ -144,27 +144,6 @@ describe('a new conversation shows its preview as soon as the request is sent', 
     expect(section()?.textContent).toContain('workbench.preview.queued');
   });
 
-  it('explains a wait the runner pickup window cannot explain, even with an empty rail', async () => {
-    vi.setSystemTime(1_000);
-    await show({ status: 'queued', sessionPrompt: 'Make a course' });
-    expect(section()?.getAttribute('data-scene')).toBe('understanding');
-
-    // A shared runner can be full of other owners' work: this owner's rail
-    // stays empty, yet the session sits queued far past the ~1 s pickup scan.
-    await act(async () => {
-      vi.advanceTimersByTime(6_000);
-    });
-    expect(section()?.getAttribute('data-scene')).toBe('queued');
-    expect(section()?.textContent).toContain('workbench.preview.queued');
-
-    // The explanation holds for the rest of the request.
-    await act(async () => {
-      vi.advanceTimersByTime(1_000);
-    });
-    expect(section()?.getAttribute('data-scene')).toBe('queued');
-    expect(section()?.textContent).toContain('workbench.preview.queued');
-  });
-
   it('while the agent only thinks, before any tool call or question', async () => {
     vi.setSystemTime(2_000);
     const state = fold([

@@ -54,13 +54,6 @@ import { PaneFoldButton } from './PaneFoldButton';
 
 const TICK_MS = 250;
 
-/**
- * How long a queued request may sit before its wait is explained: the runner
- * claims fresh work within a scan (~1 s), so only a genuine capacity wait —
- * a shared runner full of other owners' work — stays queued this long.
- */
-const QUEUED_WAIT_THRESHOLD_MS = 5_000;
-
 /** Wall clock for the scheduler, never behind the newest event it has seen. */
 function useRequestClock(track: RequestTrack | null): number {
   const [now, setNow] = useState(() => Date.now());
@@ -152,26 +145,17 @@ export function WorkspaceRequestActivity({
   const now = useRequestClock(track);
   // A queued status alone doesn't mean the request is waiting behind work: a
   // freshly created session sits queued until the runner's scan claims it
-  // (~1 s), which flashed "Queued" on every first message (#2533). Two
-  // signals say the wait is real: another active session on the owner's rail
-  // (contention the server already reports), or the request itself sitting
-  // queued well past the pickup window — a shared runner can be full of other
-  // owners' work while this owner's rail stays empty. Once shown, the copy
+  // (~1 s), which flashed "Queued" on every first message (#2533). The rail's
+  // live session list is the server's word on whether other work really
+  // exists, so the queued copy applies only then — and once it applied, it
   // holds for the request (keyed by session, cleared when the status leaves
-  // queued): the scene never flips back to understanding mid-request.
-  const [queuedAt, setQueuedAt] = useState<{ readonly key: string; readonly at: number } | null>(
-    null,
-  );
+  // queued): the scene never flips back to understanding mid-request,
+  // whichever way the rail list moves.
   const [queuedHold, setQueuedHold] = useState<{ readonly key: string } | null>(null);
   const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
-  if (holdKey === null ? queuedAt !== null : queuedAt?.key !== holdKey) {
-    setQueuedAt(holdKey === null ? null : { key: holdKey, at: now });
-  }
-  const waiting = holdKey !== null && queuedAt?.key === holdKey;
   const held = queuedHold !== null && queuedHold.key === holdKey;
   const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
-  const waitingLong = waiting && queuedAt !== null && now - queuedAt.at >= QUEUED_WAIT_THRESHOLD_MS;
-  const nextHeld = holdKey !== null && (held || hasOtherActiveSession || waitingLong);
+  const nextHeld = holdKey !== null && (held || hasOtherActiveSession);
   if (nextHeld !== held) {
     setQueuedHold(nextHeld ? { key: holdKey } : null);
   }
