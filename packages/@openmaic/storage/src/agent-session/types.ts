@@ -352,6 +352,14 @@ export interface AgentSessionStore {
     patch: FinishAgentSessionPatch,
   ): Promise<boolean>;
   releaseLease(sessionId: string, workerId: string): Promise<void>;
+  /**
+   * How many runner slots are busy: sessions running under a lease the given
+   * staleness cutoff still accepts (the same cutoff semantics
+   * `claimNextSession` applies, where an older heartbeat makes a session
+   * claimable again). The queue probe on the API side compares this against
+   * the runner's concurrency cap.
+   */
+  countLiveLeases(staleBefore: number): Promise<number>;
   /** settle also revokes the worker lease and records cancellation without waiting for acknowledgement. */
   requestCancel(sessionId: string, options?: { settle?: boolean }): Promise<void>;
   getCancelRequestedAt(sessionId: string): Promise<number | null>;

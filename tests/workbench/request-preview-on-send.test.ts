@@ -144,6 +144,79 @@ describe('a new conversation shows its preview as soon as the request is sent', 
     expect(section()?.textContent).toContain('workbench.preview.queued');
   });
 
+  it('shows queued when the queue probe reports every runner slot busy', async () => {
+    vi.setSystemTime(1_000);
+    // Other owners' work on a shared runner never reaches the owner-scoped
+    // rail; the runner's own word does (#2557).
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/api/agent/queue')
+          ? { ok: true, status: 200, json: async () => ({ saturated: true }) }
+          : { ok: false, status: 404, json: async () => ({}) },
+      ),
+    );
+    useRunningSessions.getState().setFromSessions([]);
+    const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
+    expect(section()?.textContent).toContain('workbench.preview.queuedEyebrow');
+    expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
+  });
+
+  it('keeps understanding while the queue probe reports spare capacity', async () => {
+    vi.setSystemTime(1_000);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/api/agent/queue')
+          ? { ok: true, status: 200, json: async () => ({ saturated: false }) }
+          : { ok: false, status: 404, json: async () => ({}) },
+      ),
+    );
+    const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+    expect(section()?.textContent).not.toContain('workbench.preview.queued');
+
+    // Repeated probes with spare capacity never conjure the queued copy.
+    await act(async () => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+    expect(section()?.textContent).not.toContain('workbench.preview.queued');
+    expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
+  });
+
+  it('holds the queued copy once the probe reported saturation, even after slots free up', async () => {
+    vi.setSystemTime(1_000);
+    let saturated = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/api/agent/queue')
+          ? { ok: true, status: 200, json: async () => ({ saturated }) }
+          : { ok: false, status: 404, json: async () => ({}) },
+      ),
+    );
+    await show({ status: 'queued', sessionPrompt: 'Make a course' });
+    expect(section()?.getAttribute('data-scene')).toBe('understanding');
+
+    saturated = true;
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
+
+    saturated = false;
+    await act(async () => {
+      vi.advanceTimersByTime(2_000);
+    });
+    // Still queued: the copy never steps back to understanding mid-request.
+    expect(section()?.getAttribute('data-scene')).toBe('queued');
+    expect(section()?.textContent).toContain('workbench.preview.queued');
+  });
+
   it('while the agent only thinks, before any tool call or question', async () => {
     vi.setSystemTime(2_000);
     const state = fold([

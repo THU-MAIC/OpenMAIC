@@ -931,6 +931,23 @@ export class PgAgentSessionStore
   }
 
   /**
+   * Count sessions currently holding a runner slot: status `running` under a
+   * heartbeat the given cutoff still accepts. A lease the cutoff has expired
+   * occupies no slot — `claimNextSession` takes such a session over, and a
+   * heartbeatless `running` row is exactly as claimable (a lease holder that
+   * died before its first heartbeat), so neither counts as busy work.
+   */
+  async countLiveLeases(staleBefore: number): Promise<number> {
+    const result = await this.queryable.query<{ count: number | string }>(
+      `SELECT count(*) AS count FROM ${this.table('sessions')}
+       WHERE status = 'running' AND deleted_at IS NULL
+         AND lease_heartbeat_at IS NOT NULL AND lease_heartbeat_at >= $1`,
+      [staleBefore],
+    );
+    return Number(result.rows[0]?.count ?? 0);
+  }
+
+  /**
    * Terminal bookkeeping for a cancel-requested session the claim scan just
    * encountered, mirroring what the runner's own cancel path does: the row
    * settles as `cancelled` with the attempt reset and the cancel request

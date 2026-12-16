@@ -54,6 +54,50 @@ import { PaneFoldButton } from './PaneFoldButton';
 
 const TICK_MS = 250;
 
+/** How often the queue probe re-reads the runner's word while a request waits. */
+const QUEUE_PROBE_INTERVAL_MS = 2_000;
+
+/**
+ * The runner's own word on its spare capacity, probed only while a request
+ * sits queued: `true` means every runner slot is busy, so the request waits
+ * behind work — work of other owners on a shared runner included, which the
+ * owner-scoped rail list cannot see (#2557). Anything but a plain `true`
+ * (request failed, offline, runtime off) reads as "no signal", so a probe
+ * that learns nothing never conjures a queued scene.
+ */
+function useRunnerSaturated(active: boolean): boolean {
+  const [saturated, setSaturated] = useState(false);
+  const [prevActive, setPrevActive] = useState(active);
+  // As the request leaves the queue, drop the probe's verdict — derived-state
+  // reset during render, the same pattern the queued hold uses below — so a
+  // later queued request cannot inherit this one's stale "busy" word.
+  if (prevActive !== active) {
+    setPrevActive(active);
+    if (!active) setSaturated(false);
+  }
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    const probe = async () => {
+      try {
+        const response = await fetch('/api/agent/queue', { credentials: 'include' });
+        if (!response.ok) return;
+        const body = (await response.json()) as { saturated?: unknown };
+        if (!cancelled && body.saturated === true) setSaturated(true);
+      } catch {
+        // No signal: the fallback poll of the streams covers the next try.
+      }
+    };
+    void probe();
+    const interval = setInterval(() => void probe(), QUEUE_PROBE_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [active]);
+  return saturated;
+}
+
 /** Wall clock for the scheduler, never behind the newest event it has seen. */
 function useRequestClock(track: RequestTrack | null): number {
   const [now, setNow] = useState(() => Date.now());
@@ -145,17 +189,20 @@ export function WorkspaceRequestActivity({
   const now = useRequestClock(track);
   // A queued status alone doesn't mean the request is waiting behind work: a
   // freshly created session sits queued until the runner's scan claims it
-  // (~1 s), which flashed "Queued" on every first message (#2533). The rail's
-  // live session list is the server's word on whether other work really
-  // exists, so the queued copy applies only then — and once it applied, it
-  // holds for the request (keyed by session, cleared when the status leaves
-  // queued): the scene never flips back to understanding mid-request,
-  // whichever way the rail list moves.
+  // (~1 s), which flashed "Queued" on every first message (#2533). The queued
+  // copy therefore applies only on a server word that other work really
+  // exists — and once it applied, it holds for the request (keyed by session,
+  // cleared when the status leaves queued): the scene never flips back to
+  // understanding mid-request. Two server words: the rail's live session
+  // list, which is owner-scoped and sees the owner's own other sessions; and
+  // the queue probe, which reports the runner's slots busy — the global word
+  // that covers other owners' work on a shared runner, invisible to the rail.
   const [queuedHold, setQueuedHold] = useState<{ readonly key: string } | null>(null);
   const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
   const held = queuedHold !== null && queuedHold.key === holdKey;
   const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
-  const nextHeld = holdKey !== null && (held || hasOtherActiveSession);
+  const runnerSaturated = useRunnerSaturated(holdKey !== null && !held);
+  const nextHeld = holdKey !== null && (held || hasOtherActiveSession || runnerSaturated);
   if (nextHeld !== held) {
     setQueuedHold(nextHeld ? { key: holdKey } : null);
   }
