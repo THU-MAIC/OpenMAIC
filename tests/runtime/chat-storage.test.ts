@@ -1,3 +1,5 @@
+import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import {
@@ -5,7 +7,8 @@ import {
   RuntimeAppendConflictError,
   type RuntimeStore,
 } from '@openmaic/storage';
-import { HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
+import { HttpRuntimeStore, HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
+import { createStorageHttpHandler } from '@openmaic/storage/server';
 import type { RuntimeRecord } from '@openmaic/dsl';
 import type { UIMessage } from 'ai';
 
@@ -126,6 +129,50 @@ function withCreateRace(backing: RuntimeStore): RuntimeStore {
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
+}
+
+function handlerFetch(handler: RequestListener): typeof globalThis.fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const body = await request.text();
+    const fakeRequest = {
+      method: request.method,
+      url: `${url.pathname}${url.search}`,
+      headers: Object.fromEntries(request.headers.entries()),
+      async *[Symbol.asyncIterator]() {
+        if (body !== '') yield Buffer.from(body);
+      },
+    } as unknown as IncomingMessage;
+    return new Promise<Response>((resolve, reject) => {
+      let status = 200;
+      let headers: Record<string, string> = {};
+      const fakeResponse = {
+        get headersSent() {
+          return false;
+        },
+        writeHead(nextStatus: number, nextHeaders?: Record<string, string>) {
+          status = nextStatus;
+          headers = nextHeaders ?? {};
+          return this;
+        },
+        end(chunk?: string | Buffer) {
+          resolve(
+            new Response(status === 204 ? null : chunk?.toString(), {
+              status,
+              headers,
+            }),
+          );
+          return this;
+        },
+        destroy(error?: Error) {
+          reject(error ?? new Error('response destroyed'));
+          return this;
+        },
+      } as unknown as ServerResponse;
+      handler(fakeRequest, fakeResponse);
+    });
+  };
 }
 
 async function runtimeChatRecords(store: RuntimeStore): Promise<RuntimeRecord[]> {
@@ -857,6 +904,85 @@ describe('chat RuntimeStore cutover', () => {
       {
         messages: [{ parts: [{ type: 'text', text: 'Streamed 19' }] }],
         updatedAt: 2_000,
+      },
+    ]);
+  });
+
+  it('uses one record request per streamed autosave over HTTP', async () => {
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (
+          _name: string,
+          optionsOrWork: LockOptions | (() => Promise<unknown>),
+          maybeWork?: () => Promise<unknown>,
+        ) => (typeof optionsOrWork === 'function' ? optionsOrWork : maybeWork!)(),
+      },
+    });
+    const runtime = new BrowserRuntimeStore({
+      indexedDB: new IDBFactory(),
+      dbName: 'chat-http-autosave',
+    });
+    const handler = createStorageHttpHandler(runtime, undefined, {
+      authenticate: async () => ({ learnerKey: LEARNER_KEY }),
+      authorizeDocuments: async () => false,
+    });
+    const serve = handlerFetch(handler);
+    const requests: string[] = [];
+    const store = new HttpRuntimeStore({
+      baseUrl: 'http://chat-storage.invalid',
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        requests.push(`${request.method} ${new URL(request.url).pathname}`);
+        return serve(input, init);
+      },
+    });
+    const legacyStore = new MemoryLegacyChatStore();
+    const streamed = (text: string): ChatSession =>
+      session({
+        status: 'active',
+        messages: [
+          message('message-1', 'user', 'Hello', 1_000),
+          message('message-2', 'assistant', text, 1_010),
+        ],
+        updatedAt: 1_200,
+      });
+
+    await saveChatSessions(STAGE_ID, [streamed('Streamed 0')], {
+      store,
+      learnerKey: LEARNER_KEY,
+      legacyStore,
+    });
+    const afterFirst = requests.length;
+    for (let index = 1; index <= 5; index += 1) {
+      await saveChatSessions(STAGE_ID, [streamed(`Streamed ${index}`)], {
+        store,
+        learnerKey: LEARNER_KEY,
+        legacyStore,
+      });
+    }
+
+    const autosaveRequests = requests.slice(afterFirst);
+    expect(autosaveRequests.filter((entry) => entry === 'POST /runtime/sessions')).toEqual([]);
+    expect(autosaveRequests.filter((entry) => entry.startsWith('PATCH '))).toEqual([]);
+    expect(autosaveRequests.filter((entry) => entry.startsWith('DELETE '))).toEqual([]);
+    expect(
+      autosaveRequests.filter((entry) => entry.startsWith('POST ') && entry.endsWith('/records')),
+    ).toHaveLength(5);
+
+    const runtimeSessions = (await runtime.listSessions(STAGE_ID, LEARNER_KEY)).filter(
+      (candidate) => candidate.kind === 'chat',
+    );
+    expect(runtimeSessions).toHaveLength(1);
+    expect(await runtime.listRecords(runtimeSessions[0]!.id)).toHaveLength(8);
+    await expect(
+      loadChatSessions(STAGE_ID, { store, learnerKey: LEARNER_KEY, legacyStore }),
+    ).resolves.toMatchObject([
+      {
+        messages: [
+          { id: 'message-1' },
+          { id: 'message-2', parts: [{ type: 'text', text: 'Streamed 5' }] },
+        ],
+        updatedAt: 1_200,
       },
     ]);
   });
