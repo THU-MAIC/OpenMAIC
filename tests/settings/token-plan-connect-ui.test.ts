@@ -397,7 +397,7 @@ describe('Token Plan → mainland and international sides', () => {
     );
     expect(international).toBeDefined();
     act(() => international!.click());
-    expect(planNames()).toEqual(['MiniMax', 'Kimi', 'DeepSeek']);
+    expect(planNames()).toEqual(['MiniMax', 'Xiaomi MiMo', 'Kimi', 'DeepSeek']);
   });
 
   it('connects the international Kimi plan as its own provider', async () => {

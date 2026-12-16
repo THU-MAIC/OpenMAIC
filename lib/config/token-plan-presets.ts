@@ -402,7 +402,8 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
   {
     id: 'xiaomi',
     name: 'Xiaomi MiMo',
-    websiteUrl: 'https://mimo.mi.com',
+    websiteUrl: 'https://platform.xiaomimimo.com',
+    consoleKind: 'platform',
     apiKeyPlaceholder: 'tp-...',
     icon: '/logos/xiaomi.svg',
     category: 'token_plan',
@@ -434,7 +435,8 @@ export const TOKEN_PLAN_PRESETS: TokenPlanPreset[] = [
     // mainland China. A Europe subscription has no preset of its own yet.
     id: 'xiaomi-intl',
     name: 'Xiaomi MiMo',
-    websiteUrl: 'https://mimo.mi.com',
+    websiteUrl: 'https://platform.xiaomimimo.com',
+    consoleKind: 'platform',
     apiKeyPlaceholder: 'tp-...',
     icon: '/logos/xiaomi.svg',
     category: 'token_plan',
