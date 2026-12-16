@@ -565,9 +565,12 @@ export function planChatSync(desired: ChatSyncDesired, views: ChatRuntimeView[])
 
   const changes = changesForSession(session, destination.folded);
   const appendCount = changes.changedMessages.length + (changes.stateChanged ? 1 : 0);
+  // A single append is atomic, so streaming updates to one message can land in
+  // the active session. Multi-record updates build a new generation so a failed
+  // append cannot expose a half-applied snapshot.
   if (
     destination.folded.state &&
-    changes.changedMessages.length > 0 &&
+    appendCount > 1 &&
     destination.runtimeSession.status !== 'completed'
   ) {
     return { kind: 'complete-and-refresh', destination };
