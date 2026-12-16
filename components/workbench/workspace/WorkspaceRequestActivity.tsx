@@ -203,8 +203,13 @@ export function WorkspaceRequestActivity({
   const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
   const runnerSaturated = useRunnerSaturated(holdKey !== null && !held);
   const nextHeld = holdKey !== null && (held || hasOtherActiveSession || runnerSaturated);
-  if (nextHeld !== held) {
-    setQueuedHold(nextHeld ? { key: holdKey } : null);
+  // Compare the whole hold, not `nextHeld !== held`: once the status leaves
+  // queued both are false and a stored hold would survive to the next request
+  // of the same mount, which then skips its queue probe and flashes Queued
+  // with an empty rail.
+  const nextHold = nextHeld ? { key: holdKey } : null;
+  if (nextHold?.key !== queuedHold?.key) {
+    setQueuedHold(nextHold);
   }
   const showQueued = nextHeld;
   // When this viewer first had the cast in hand: a page opened or reloaded
