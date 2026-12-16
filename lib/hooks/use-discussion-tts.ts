@@ -196,7 +196,7 @@ export function useDiscussionTTS({
       item: Pick<QueueItem, 'messageId' | 'partId'>,
       state: DiscussionPlaybackEvent['state'],
       errorCode?: string,
-      detail?: Pick<DiscussionPlaybackEvent, 'failureReason' | 'cancelSource'>,
+      detail?: Pick<DiscussionPlaybackEvent, 'failureReason' | 'cancelSource' | 'attempt'>,
     ) => {
       try {
         playbackObserver.current?.({
@@ -215,6 +215,85 @@ export function useDiscussionTTS({
     },
     [],
   );
+
+  // A blocked ordinary line has already left the queue. Keep just its prepared
+  // bytes and identity. Replaying it must never finish a second queue item.
+  const blocked = useRef<{
+    messageId: string;
+    partId: string;
+    src: string;
+    sequence: number;
+    playing?: PlayAttempt;
+  } | null>(null);
+  const [replayState, setReplayState] = useState<'waiting' | 'ready' | 'playing' | null>(null);
+  const refreshReplay = useCallback(() => {
+    const clip = blocked.current;
+    if (!clip) return;
+    const busy =
+      pausedRef.current || isPlayingRef.current || queueRef.current.length || prefetchedRef.current;
+    setReplayState(clip.playing ? 'playing' : busy ? 'waiting' : 'ready');
+  }, []);
+  const skipReplay = useCallback(() => {
+    const clip = blocked.current;
+    if (!clip) return;
+    blocked.current = null;
+    if (clip.playing) releaseDiscussionAudioLine(getDiscussionAudioElement());
+    setReplayState(null);
+  }, []);
+  const replay = useCallback(() => {
+    const clip = blocked.current;
+    const settings = playbackSettingsRef.current;
+    if (
+      !clip ||
+      clip.playing ||
+      pausedRef.current ||
+      isPlayingRef.current ||
+      queueRef.current.length ||
+      prefetchedRef.current ||
+      settings.ttsMuted ||
+      !settings.ttsVolume
+    )
+      return;
+    const audio = getDiscussionAudioElement();
+    const attempt: PlayAttempt = { sequence: ++clip.sequence, trigger: 'retry_click' };
+    const current = () => blocked.current === clip && clip.playing === attempt;
+    clip.playing = attempt;
+    refreshReplay();
+    const { messageId, partId } = clip;
+    diagnose({ messageId, partId, attempt, kind: 'attempt' });
+    audio.src = clip.src;
+    audio.defaultPlaybackRate = audio.playbackRate = settings.playbackSpeed;
+    audio.volume = settings.ttsVolume;
+    let started = false;
+    audio.onplaying = () => {
+      if (!current() || started || audio.paused) return;
+      started = true;
+      observePlayback(clip, 'started', undefined, { attempt });
+    };
+    audio.onended = () => {
+      if (!current()) return;
+      observePlayback(clip, 'ended', undefined, { attempt });
+      skipReplay();
+    };
+    audio.onerror = () => {
+      if (!current()) return;
+      observePlayback(clip, 'failed', 'media', { attempt, failureReason: 'element_error' });
+      skipReplay();
+    };
+    // Keep play() on the trusted click stack. A rejected click is never retried automatically.
+    void audio.play().catch((error: unknown) => {
+      if (!current()) return;
+      const reason = playFailure(error);
+      observePlayback(clip, 'failed', reason === 'not_supported' ? 'media' : 'play', {
+        attempt,
+        failureReason: reason,
+      });
+      if (reason === 'not_supported' || started) return skipReplay();
+      releaseDiscussionAudioLine(audio);
+      clip.playing = undefined;
+      refreshReplay();
+    });
+  }, [diagnose, observePlayback, refreshReplay, skipReplay]);
 
   // A pause can reject an outstanding play(). Its rejection must not retire a clip
   // the learner kept, including when they have already pressed Resume on that clip.
@@ -287,9 +366,10 @@ export function useDiscussionTTS({
       if (failed && holdFailedChunk(item)) return;
       setRecovery(null);
       if (segmentComplete) segmentDoneCounterRef.current++;
+      refreshReplay();
       if (!pausedRef.current) queueMicrotask(() => processQueueRef.current());
     },
-    [holdFailedChunk, observePlayback],
+    [holdFailedChunk, observePlayback, refreshReplay],
   );
 
   const finishBrowserLine = useCallback(
@@ -535,6 +615,7 @@ export function useDiscussionTTS({
       return;
     }
 
+    if (blocked.current?.playing) skipReplay();
     const queued = queueRef.current.shift()!;
     const prefetched = prefetchedRef.current?.queued === queued ? prefetchedRef.current : null;
     if (prefetched) prefetchedRef.current = null;
@@ -547,6 +628,7 @@ export function useDiscussionTTS({
       toast.warning(t('settings.qwenCloneDiscussionUnavailable'));
     }
     isPlayingRef.current = true;
+    refreshReplay();
     currentItemRef.current = item;
 
     // Browser TTS
@@ -589,6 +671,7 @@ export function useDiscussionTTS({
       audio.playbackRate = settings.playbackSpeed;
       audio.volume = settings.ttsMuted ? 0 : settings.ttsVolume;
       audioRef.current = audio;
+      let began = false;
       const finish = (
         failure?: 'play' | 'media',
         reason?: DiscussionPlaybackEvent['failureReason'],
@@ -599,6 +682,23 @@ export function useDiscussionTTS({
         if (failure === 'play' && holdFailedChunk(queued, true)) {
           onAudioStateChangeRef.current?.(item.agentId, 'idle');
           return;
+        }
+        const attempt = activePlay.current?.attempt;
+        const latest = playbackSettingsRef.current;
+        if (
+          !item.chunk &&
+          !began &&
+          reason === 'not_allowed' &&
+          attempt?.trigger === 'auto' &&
+          !latest.ttsMuted &&
+          latest.ttsVolume > 0
+        ) {
+          blocked.current = {
+            messageId: item.messageId,
+            partId: item.partId,
+            src: audioUrl,
+            sequence: attempt.sequence,
+          };
         }
         activePlay.current = null;
         audioRef.current = null;
@@ -613,7 +713,10 @@ export function useDiscussionTTS({
       audio.onended = () => finish();
       audio.onerror = () => finish('media', 'element_error');
       audio.onplaying = () => {
-        if (currentItemRef.current === item && !audio.paused) reportPlaying(item);
+        if (currentItemRef.current === item && !audio.paused) {
+          began = true;
+          reportPlaying(item);
+        }
       };
       audio.onwaiting = () => {
         if (currentItemRef.current === item && !pausedRef.current && !audio.paused)
@@ -674,6 +777,8 @@ export function useDiscussionTTS({
     reportPlaying,
     observePlayback,
     playableItem,
+    refreshReplay,
+    skipReplay,
   ]);
 
   processQueueRef.current = processQueue;
@@ -756,7 +861,8 @@ export function useDiscussionTTS({
   }, [playCurrentAudio]);
 
   const cleanup = useCallback(
-    (cancelSource: PlaybackCancellation = 'unknown') => {
+    (cancelSource: PlaybackCancellation = 'unknown', keepBlocked = false) => {
+      if (!keepBlocked) skipReplay();
       if (activePlay.current) activePlay.current.cancelled ??= cancelSource;
       if (currentItemRef.current)
         observePlayback(currentItemRef.current, 'cancelled', undefined, { cancelSource });
@@ -786,15 +892,18 @@ export function useDiscussionTTS({
       queueRef.current = [];
       isPlayingRef.current = false;
       segmentDoneCounterRef.current = 0;
+      refreshReplay();
       onAudioStateChangeRef.current?.(null, 'idle');
     },
-    [observePlayback],
+    [observePlayback, refreshReplay, skipReplay],
   );
 
   /** Pause TTS audio (browser-native or server). Does NOT stop the SSE stream. */
   const pause = useCallback(() => {
     if (pausedRef.current) return;
     pausedRef.current = true;
+    if (blocked.current?.playing) skipReplay();
+    refreshReplay();
     if (activePlay.current) activePlay.current.cancelled = 'pause';
     if (currentItemRef.current) observePlayback(currentItemRef.current, 'paused');
     if (currentItemRef.current)
@@ -804,12 +913,13 @@ export function useDiscussionTTS({
     } else if (audioRef.current && !audioRef.current.paused) {
       audioRef.current.pause();
     }
-  }, [observePlayback]);
+  }, [observePlayback, refreshReplay, skipReplay]);
 
   /** Resume TTS audio. If the previous utterance already ended while paused, advance the queue. */
   const resume = useCallback(() => {
     if (!pausedRef.current) return;
     pausedRef.current = false;
+    refreshReplay();
     if (currentItemRef.current) observePlayback(currentItemRef.current, 'resumed');
     if (failedRef.current) return;
     if (currentProviderRef.current === 'browser-native-tts') {
@@ -821,7 +931,18 @@ export function useDiscussionTTS({
       processQueueRef.current();
     }
     prefetchNextRef.current();
-  }, [playCurrentAudio, observePlayback]);
+  }, [playCurrentAudio, observePlayback, refreshReplay]);
+
+  useEffect(() => {
+    if (ttsMuted || !ttsVolume || !enabled) skipReplay();
+    else if (blocked.current?.playing) {
+      const audio = getDiscussionAudioElement();
+      audio.volume = ttsVolume;
+      audio.playbackRate = playbackSpeed;
+    }
+  }, [enabled, ttsMuted, ttsVolume, playbackSpeed, skipReplay]);
+
+  useEffect(() => () => skipReplay(), [accountScope, skipReplay]);
 
   // Sync playbackSpeed to currently playing audio in real-time
   useEffect(() => {
@@ -893,6 +1014,9 @@ export function useDiscussionTTS({
     resume,
     shouldHold,
     retryNarration,
+    replayState,
+    replay,
+    skipReplay,
     failedNarration: recovery?.phase === 'failed' ? recovery.chunk : null,
     retryingNarration: !ttsMuted && recovery?.phase === 'retrying' ? recovery.chunk : null,
   };

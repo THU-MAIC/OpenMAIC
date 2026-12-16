@@ -1095,6 +1095,10 @@
     "notReady": "生成完了後に利用できます"
   },
   "classroom": {
+    "blockedClip": "最後に再生できなかった音声",
+    "replayingClip": "再生中…",
+    "replayClip": "もう一度再生",
+    "skipClip": "スキップ",
     "recentClassrooms": "最近の教室",
     "today": "今日",
     "yesterday": "昨日",

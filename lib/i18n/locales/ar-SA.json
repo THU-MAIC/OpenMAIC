@@ -1095,6 +1095,10 @@
     "notReady": "متاح بعد اكتمال التوليد"
   },
   "classroom": {
+    "blockedClip": "آخر مقطع صوتي تم حظره",
+    "replayingClip": "جارٍ إعادة التشغيل…",
+    "replayClip": "إعادة التشغيل",
+    "skipClip": "تخطّي",
     "recentClassrooms": "الأخيرة",
     "today": "اليوم",
     "yesterday": "أمس",

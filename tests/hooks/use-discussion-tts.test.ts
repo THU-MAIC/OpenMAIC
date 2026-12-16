@@ -2071,3 +2071,122 @@ describe('discussion TTS under a mobile autoplay policy', () => {
     expect(audio.play).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('ordinary blocked speech', () => {
+  async function block(id = 'A') {
+    const audio = getDiscussionAudioElement();
+    vi.mocked(audio.play).mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
+    await seal(id);
+    await respond(requests.length - 1);
+    expect(hook.replayState).toBe('ready');
+    return FakeAudio.instances[0];
+  }
+  it('lets B and C finish normally, then plays only A without scheduling or counting it again', async () => {
+    const audio = await block();
+    await seal('B');
+    await seal('C');
+    expect(hook.replayState).toBe('waiting');
+    act(() => hook.replay());
+    expect(audio.play).toHaveBeenCalledOnce();
+    await respond(1);
+    await act(async () => audio.end());
+    await respond(2);
+    await act(async () => audio.end());
+    const done = hook.shouldHold();
+    expect(done).toEqual({ holding: false, segmentDone: 3 });
+    await act(async () => {
+      hook.replay();
+      hook.replay();
+    });
+    expect(audio.src).toBe('data:audio/mp3;base64,' + btoa('audio-0'));
+    expect(audio.play).toHaveBeenCalledTimes(4);
+    expect(playbackEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partId: 'A',
+        state: 'started',
+        attempt: { sequence: 2, trigger: 'retry_click' },
+      }),
+    );
+    act(() => audio.end());
+    expect(hook.replayState).toBeNull();
+    expect(hook.shouldHold()).toEqual(done);
+    expect(requests).toHaveLength(3);
+  });
+  it('keeps only the latest clip at natural completion and allows an explicit second click', async () => {
+    const audio = await block();
+    await block('B');
+    act(() => hook.cleanup('session_end', true));
+    audio.play.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
+    await act(async () => hook.replay());
+    expect(hook.replayState).toBe('ready');
+    expect(audio.play).toHaveBeenCalledTimes(3);
+    await act(async () => hook.replay());
+    expect(audio.src).toContain(btoa('audio-1'));
+    expect(diagnostic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partId: 'B',
+        kind: 'attempt',
+        attempt: { sequence: 3, trigger: 'retry_click' },
+      }),
+    );
+    expect(requests).toHaveLength(2);
+    act(() => hook.skipReplay());
+    expect(audio.src).toBe('');
+  });
+  it('does not replay while paused, on resume or after skip', async () => {
+    const audio = await block();
+    act(() => {
+      hook.pause();
+      hook.replay();
+    });
+    expect(hook.replayState).toBe('waiting');
+    act(() => hook.resume());
+    expect(hook.replayState).toBe('ready');
+    act(() => {
+      hook.skipReplay();
+      hook.replay();
+    });
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(hook.replayState).toBeNull();
+  });
+  it.each([
+    'scene_switch',
+    'new_message',
+    'manual_stop',
+    'soft_close_confirmed',
+    'session_end',
+    'unmount',
+  ] as const)('forgets a pending clip on %s', async (source) => {
+    const audio = await block();
+    act(() => {
+      hook.cleanup(source);
+      hook.replay();
+    });
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(hook.replayState).toBeNull();
+  });
+  it('yields to new speech and ignores late replay callbacks', async () => {
+    const audio = await block();
+    const pending = deferred<void>();
+    audio.play.mockReturnValueOnce(pending.promise);
+    act(() => hook.replay());
+    const late = audio.onended!;
+    await seal('B');
+    await respond(1);
+    await act(async () => {
+      late();
+      pending.reject(new DOMException('', 'AbortError'));
+    });
+    expect(audio.src).toContain(btoa('audio-1'));
+    expect(hook.replayState).toBeNull();
+    expect(hook.shouldHold().holding).toBe(true);
+  });
+  it('discards a replay on mute', async () => {
+    const audio = await block();
+    await act(async () => hook.replay());
+    mocks.settings.ttsMuted = true;
+    act(() => root.render(createElement(Probe)));
+    expect(audio.src).toBe('');
+    expect(hook.replayState).toBeNull();
+  });
+});

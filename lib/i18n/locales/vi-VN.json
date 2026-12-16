@@ -1095,6 +1095,10 @@
     "notReady": "Có thể dùng sau khi tạo xong"
   },
   "classroom": {
+    "blockedClip": "Đoạn âm thanh bị chặn gần nhất",
+    "replayingClip": "Đang phát lại…",
+    "replayClip": "Phát lại",
+    "skipClip": "Bỏ qua",
     "recentClassrooms": "Gần đây",
     "today": "Hôm nay",
     "yesterday": "Hôm qua",

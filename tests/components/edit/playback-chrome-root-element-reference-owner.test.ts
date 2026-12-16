@@ -310,6 +310,10 @@ vi.mock('@/lib/playback', () => ({
     stop() {
       mocks.engineStop();
     }
+    hasLectureInterruption() {
+      return false;
+    }
+    handleEndDiscussion() {}
     handleDiscussionError() {}
     getMode() {
       return mocks.engineMode;
@@ -370,6 +374,7 @@ vi.mock('@/lib/utils/audio-player', () => ({
 vi.mock('@/lib/hooks/use-discussion-tts', () => ({
   useDiscussionTTS: () => ({
     cleanup: mocks.ttsCleanup,
+    skipReplay: vi.fn(),
     pause: vi.fn(),
     resume: vi.fn(),
     handleSegmentSealed: vi.fn(),
@@ -1017,6 +1022,22 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
   });
 
   describe('discussion speech cleanup', () => {
+    it.each([
+      ['turn_complete', true],
+      ['manual_stop', false],
+      ['soft_close_timeout', false],
+      ['error', false],
+    ] as const)('handles a blocked line on %s', async (source, keep) => {
+      await renderOwner();
+      mocks.ttsCleanup.mockClear();
+      const stop = mocks.chatAreaProps?.onStopSession as (payload: {
+        sessionId: string;
+        source: string;
+      }) => Promise<void>;
+      await act(async () => stop({ sessionId: 'qa', source }));
+      expect(mocks.ttsCleanup).toHaveBeenCalledWith('session_end', keep);
+    });
+
     it('stops speech when a live session fails', async () => {
       await renderOwner();
       mocks.ttsCleanup.mockClear();
