@@ -147,12 +147,13 @@ describe('a new conversation shows its preview as soon as the request is sent', 
   it('shows queued when the queue probe reports every runner slot busy', async () => {
     vi.setSystemTime(1_000);
     // Other owners' work on a shared runner never reaches the owner-scoped
-    // rail; the runner's own word does (#2557).
+    // rail; the cluster's own queue-wait word on the session resource does
+    // (#2557).
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/agent/queue')
-          ? { ok: true, status: 200, json: async () => ({ saturated: true }) }
+        String(input).includes('/api/agent/sessions/session-new')
+          ? { ok: true, status: 200, json: async () => ({ queueWait: true }) }
           : { ok: false, status: 404, json: async () => ({}) },
       ),
     );
@@ -164,13 +165,13 @@ describe('a new conversation shows its preview as soon as the request is sent', 
     expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
   });
 
-  it('keeps understanding while the queue probe reports spare capacity', async () => {
+  it('keeps understanding while the session resource reports spare capacity', async () => {
     vi.setSystemTime(1_000);
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/agent/queue')
-          ? { ok: true, status: 200, json: async () => ({ saturated: false }) }
+        String(input).includes('/api/agent/sessions/session-new')
+          ? { ok: true, status: 200, json: async () => ({ queueWait: false }) }
           : { ok: false, status: 404, json: async () => ({}) },
       ),
     );
@@ -187,28 +188,28 @@ describe('a new conversation shows its preview as soon as the request is sent', 
     expect(reports.at(-1)).toMatchObject({ shown: true, live: true, requestKey: 'queued' });
   });
 
-  it('holds the queued copy once the probe reported saturation, even after slots free up', async () => {
+  it('holds the queued copy once the resource reported a wait, even after slots free up', async () => {
     vi.setSystemTime(1_000);
-    let saturated = false;
+    let queueWait = false;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/agent/queue')
-          ? { ok: true, status: 200, json: async () => ({ saturated }) }
+        String(input).includes('/api/agent/sessions/session-new')
+          ? { ok: true, status: 200, json: async () => ({ queueWait }) }
           : { ok: false, status: 404, json: async () => ({}) },
       ),
     );
     await show({ status: 'queued', sessionPrompt: 'Make a course' });
     expect(section()?.getAttribute('data-scene')).toBe('understanding');
 
-    saturated = true;
+    queueWait = true;
     await act(async () => {
       vi.advanceTimersByTime(2_000);
     });
     expect(section()?.getAttribute('data-scene')).toBe('queued');
     expect(section()?.textContent).toContain('workbench.preview.queued');
 
-    saturated = false;
+    queueWait = false;
     await act(async () => {
       vi.advanceTimersByTime(2_000);
     });

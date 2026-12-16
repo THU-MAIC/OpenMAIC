@@ -58,14 +58,19 @@ const TICK_MS = 250;
 const QUEUE_PROBE_INTERVAL_MS = 2_000;
 
 /**
- * The runner's own word on its spare capacity, probed only while a request
- * sits queued: `true` means every runner slot is busy, so the request waits
- * behind work — work of other owners on a shared runner included, which the
- * owner-scoped rail list cannot see (#2557). Anything but a plain `true`
- * (request failed, offline, runtime off) reads as "no signal", so a probe
- * that learns nothing never conjures a queued scene.
+ * The cluster's own word on its spare capacity, probed only while a request
+ * sits queued: `true` means every claimable runner slot of the deployment is
+ * busy, so the request waits behind work — work of other owners on a shared
+ * runner included, which the owner-scoped rail list cannot see (#2557). The
+ * word rides on the session resource itself (`queueWait` on the session's
+ * JSON; the creation response carries it too), so a probe is an ordinary read
+ * of the session the preview is already keyed by, and the capacity behind it
+ * is cluster-wide: each live runner replica's heartbeat speaks for its own
+ * slots. Anything but a plain `true` (request failed, offline, runtime off)
+ * reads as "no signal", so a probe that learns nothing never conjures a
+ * queued scene.
  */
-function useRunnerSaturated(active: boolean): boolean {
+function useRunnerSaturated(sessionId: string | null, active: boolean): boolean {
   const [saturated, setSaturated] = useState(false);
   const [prevActive, setPrevActive] = useState(active);
   // As the request leaves the queue, drop the probe's verdict — derived-state
@@ -76,14 +81,16 @@ function useRunnerSaturated(active: boolean): boolean {
     if (!active) setSaturated(false);
   }
   useEffect(() => {
-    if (!active) return;
+    if (!active || sessionId === null) return;
     let cancelled = false;
     const probe = async () => {
       try {
-        const response = await fetch('/api/agent/queue', { credentials: 'include' });
+        const response = await fetch(`/api/agent/sessions/${sessionId}`, {
+          credentials: 'include',
+        });
         if (!response.ok) return;
-        const body = (await response.json()) as { saturated?: unknown };
-        if (!cancelled && body.saturated === true) setSaturated(true);
+        const body = (await response.json()) as { queueWait?: unknown };
+        if (!cancelled && body.queueWait === true) setSaturated(true);
       } catch {
         // No signal: the fallback poll of the streams covers the next try.
       }
@@ -94,7 +101,7 @@ function useRunnerSaturated(active: boolean): boolean {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [active]);
+  }, [active, sessionId]);
   return saturated;
 }
 
@@ -195,13 +202,17 @@ export function WorkspaceRequestActivity({
   // cleared when the status leaves queued): the scene never flips back to
   // understanding mid-request. Two server words: the rail's live session
   // list, which is owner-scoped and sees the owner's own other sessions; and
-  // the queue probe, which reports the runner's slots busy — the global word
-  // that covers other owners' work on a shared runner, invisible to the rail.
+  // the queue probe, which reports the cluster's runner slots busy — the
+  // global word that covers other owners' work on a shared runner, invisible
+  // to the rail.
   const [queuedHold, setQueuedHold] = useState<{ readonly key: string } | null>(null);
   const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
   const held = queuedHold !== null && queuedHold.key === holdKey;
   const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
-  const runnerSaturated = useRunnerSaturated(holdKey !== null && !held);
+  const runnerSaturated = useRunnerSaturated(
+    sessionId ?? null,
+    holdKey !== null && !held,
+  );
   const nextHeld = holdKey !== null && (held || hasOtherActiveSession || runnerSaturated);
   // Compare the whole hold, not `nextHeld !== held`: once the status leaves
   // queued both are false and a stored hold would survive to the next request
