@@ -31,19 +31,36 @@ if [ "$(id -u)" = "0" ]; then
   chown -R render:render "$XDG_CACHE_HOME"
 fi
 
+# True when any interface other than loopback holds an IPv6 address. Link-local
+# addresses count: they reach neighbours on a shared container network.
+has_ipv6() {
+  cat /proc/net/if_inet6 2>/dev/null | {
+    while read -r _addr _index _prefix _scope _flags dev; do
+      [ "$dev" = "lo" ] || exit 0
+    done
+    exit 1
+  }
+}
+
+lockdown_ipv6() {
+  ip6tables -A OUTPUT -o lo -j ACCEPT || return 1
+  ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT || return 1
+  ip6tables -P OUTPUT DROP || return 1
+}
+
 lockdown() {
   # ESTABLISHED,RELATED lets the Hono API respond to the app's inbound requests;
   # loopback lets the producer's file server + Chromium talk locally. Everything
   # else outbound (new connections, DNS to resolve `openmaic`, etc.) is dropped.
-  # IPv4 rules must all succeed; IPv6 is best-effort (the stack/table may be
-  # absent), but when present we still default-drop so v6 can't be an escape.
+  # IPv4 rules must all succeed. The IPv6 rules must too when the container has
+  # IPv6; without it they are best-effort, as the ip6 table may not exist at all.
   iptables -A OUTPUT -o lo -j ACCEPT || return 1
   iptables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT || return 1
   iptables -P OUTPUT DROP || return 1
-  if command -v ip6tables >/dev/null 2>&1; then
-    ip6tables -A OUTPUT -o lo -j ACCEPT 2>/dev/null || true
-    ip6tables -A OUTPUT -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || true
-    ip6tables -P OUTPUT DROP 2>/dev/null || true
+  if has_ipv6; then
+    lockdown_ipv6 || return 1
+  else
+    lockdown_ipv6 2>/dev/null || true
   fi
   return 0
 }
@@ -58,7 +75,7 @@ if [ "${RENDER_EGRESS_LOCKDOWN:-true}" = "true" ]; then
     exit 1
   fi
   if ! lockdown; then
-    echo "[render-service] FATAL: egress lockdown requested but iptables rules failed to apply (missing CAP_NET_ADMIN or backend mismatch). Refusing to start unisolated. Set RENDER_EGRESS_LOCKDOWN=false to override." >&2
+    echo "[render-service] FATAL: egress lockdown requested but iptables/ip6tables rules failed to apply (missing CAP_NET_ADMIN, backend mismatch, or IPv6 enabled without ip6tables support). Refusing to start unisolated. Set RENDER_EGRESS_LOCKDOWN=false to override." >&2
     exit 1
   fi
   echo "[render-service] egress lockdown active (outbound blocked except loopback)"

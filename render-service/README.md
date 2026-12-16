@@ -265,7 +265,9 @@ that untrusted page contained:
   the Compose file). With `RENDER_EGRESS_LOCKDOWN=true` (the default) the entrypoint
   **fails closed**: if the rules can't be applied (missing capability, backend
   mismatch) the container exits non-zero rather than start an unisolated service
-  the app would still advertise as healthy. An operator who knowingly accepts an
+  the app would still advertise as healthy. The same applies to IPv6:
+  when the container has an IPv6 address outside loopback, the IPv6 rules must
+  apply as well; otherwise disable IPv6 on the container network. An operator who knowingly accepts an
   unisolated standalone setup opts out with `RENDER_EGRESS_LOCKDOWN=false`.
   `scripts/egress-smoke.sh <image>` asserts the boundary end-to-end (lockdown
   active, loopback works, a new outbound connection is blocked).
