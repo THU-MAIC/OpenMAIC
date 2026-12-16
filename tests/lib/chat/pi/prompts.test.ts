@@ -213,11 +213,7 @@ describe('Pi director prompt closure routing', () => {
   });
 
   it.each([
-    [
-      'teacher',
-      '1-2 short sentences',
-      '1-2 short sentences (about 70 characters when replying in Chinese)',
-    ],
+    ['teacher', '1-2 short sentences', '1-2 short sentences, about 8 seconds spoken aloud'],
     ['assistant', '60 Chinese characters', '60 Chinese characters'],
     ['student', '40 Chinese characters', '40 Chinese characters'],
   ] as const)(
@@ -232,9 +228,10 @@ describe('Pi director prompt closure routing', () => {
       const turn = buildNativeChildTurnPrompt('Explain the slope.', role);
       expect(turn).toContain(`Your visible speech MUST be no more than ${turnLimit}`);
       if (role === 'teacher') {
-        expect(prompt).not.toContain('70 characters');
-        expect(prompt).not.toContain('70 Chinese characters');
-        expect(turn).not.toContain('70 Chinese characters');
+        for (const text of [prompt, turn]) {
+          expect(text).toContain('about 8 seconds');
+          expect(text).not.toMatch(/characters|Chinese/);
+        }
         expect(turn).not.toContain('preferred language');
       }
       expect(turn).toContain("learner's latest explicit choice in the conversation");

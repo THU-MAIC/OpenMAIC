@@ -80,7 +80,7 @@ request takes priority over the Director's relay. Without a preference, match
 the learner's language, falling back to the course language when unclear.
 Other course guidance still applies. Quoted terms and one-off translations do
 not switch the ongoing language. The Native teacher has a limit of 1–2 short sentences.
-The turn prompt adds a target of about 70 characters only for Chinese replies.
+Aim for about 8 seconds of speech across all languages.
 Assistant and student limits remain at 60 and 40 Chinese characters respectively.
 Legacy prompts retain their existing limits.
 The skill contains teaching organization and diagram semantics, not

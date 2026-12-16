@@ -366,7 +366,7 @@ function buildLengthGuidelines(role: string, native = false): string {
   if (role === 'teacher') {
     return [
       native
-        ? '- Keep your TOTAL visible speech around 1-2 short sentences.'
+        ? '- Keep your TOTAL visible speech around 1-2 short sentences that take about 8 seconds to say aloud.'
         : '- Keep your TOTAL visible speech around 70 Chinese characters or 1-2 short sentences.',
       '- This is a hard cap, not a suggestion.',
       '- Give the key insight in one crisp sentence, then optionally ask one short question.',
@@ -591,7 +591,7 @@ export function buildNativeChildTurnPrompt(
 function getChildHardCap(role: string, native = false): string {
   if (role === 'teacher') {
     return native
-      ? 'Your visible speech MUST be no more than 1-2 short sentences (about 70 characters when replying in Chinese).'
+      ? 'Your visible speech MUST be no more than 1-2 short sentences, about 8 seconds spoken aloud.'
       : 'Your visible speech MUST be no more than 70 Chinese characters or 1-2 short sentences.';
   }
   if (role === 'assistant') {
