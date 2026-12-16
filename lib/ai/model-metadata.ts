@@ -263,6 +263,13 @@ const minimaxFlashEffort: ThinkingCapability = {
   anthropicThinking: { type: 'adaptive' },
 };
 
+// DeepSeek-Flash accepts thinking: {type:'disabled'}, unlike MiniMax-M4 / MiniMax-M3.1-Flash.
+const deepseekFlashEffort: ThinkingCapability = {
+  ...minimaxFlashEffort,
+  effortValues: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  toggleable: true,
+};
+
 const openaiGpt56Effort: ThinkingCapability = {
   control: 'effort',
   requestAdapter: 'openai',
@@ -459,6 +466,7 @@ const THINKING_CAPABILITIES: Record<string, ThinkingCapability> = {
   // Flash always thinks; sending thinking: {type:'disabled'} returns 400 / 2013.
   [getModelMetadataKey('minimax', 'MiniMax-M4')]: minimaxFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M3.1-Flash')]: minimaxFlashEffort,
+  [getModelMetadataKey('minimax', 'DeepSeek-Flash')]: deepseekFlashEffort,
   [getModelMetadataKey('minimax', 'MiniMax-M2.7')]: fixedThinkingCapability,
   // Same always-on record as M2.7 (requestAdapter none): no extra thinking
   // field is sent. Highspeed variants keep the base model's effect.
