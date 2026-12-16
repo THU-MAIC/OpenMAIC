@@ -322,7 +322,17 @@ export async function runPiDirectorLoop(opts: {
         resultPreview,
         details: context.result.details,
       });
-      const details = context.result.details as { skipped?: boolean; reason?: string } | undefined;
+      const details = context.result.details as
+        | {
+            skipped?: boolean;
+            reason?: string;
+            nativeChildRun?: { status: string; stopReason: string };
+          }
+        | undefined;
+      const retryLimit =
+        context.toolCall.name === 'call_agent' &&
+        details?.nativeChildRun?.status === 'exhausted' &&
+        details.nativeChildRun.stopReason === 'native_tool_retry_limit';
       if (
         ((context.toolCall.name === 'cue_user' &&
           details?.reason === 'no_substantive_teaching_turn') ||
@@ -340,12 +350,12 @@ export async function runPiDirectorLoop(opts: {
       // call_agent already refuses later calls in this batch after cue_user.
       if (
         opts.childRuntimeMode === 'native' &&
-        piAgentResponses.length >= nativeDelegationBudget &&
+        (retryLimit || piAgentResponses.length >= nativeDelegationBudget) &&
         !sessionClosed &&
         !userCued &&
         childProviderError === undefined
       ) {
-        endReason = 'delegation_limit';
+        endReason = retryLimit ? 'native_tool_retry_limit' : 'delegation_limit';
         await cueUser({ fromAgentId: piAgentResponses.at(-1)?.agentId });
       }
       // Pi terminates only when every result in the batch requests it. Keep the

@@ -29,7 +29,7 @@ const teacher: AgentConfig = {
   persona: 'Teach clearly',
   avatar: '',
   color: '#fff',
-  allowedActions: ['wb_open', 'wb_draw_text'],
+  allowedActions: ['wb_open', 'wb_draw_text', 'wb_draw_line'],
   priority: 10,
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -97,7 +97,14 @@ async function run(
   controller = new AbortController(),
   mode: 'native' | 'legacy' = 'legacy',
   onToolEvent?: ToolEventObserver,
-  lifecycle?: Pick<Parameters<typeof runPiDirectorLoop>[0], 'onLifecycleEvent' | 'createRunId'>,
+  lifecycle?: Pick<
+    Parameters<typeof runPiDirectorLoop>[0],
+    | 'onLifecycleEvent'
+    | 'createRunId'
+    | 'nativeWhiteboardService'
+    | 'nativeWhiteboardStageId'
+    | 'nativeWhiteboardLearnerKey'
+  >,
 ) {
   const b = body();
   await runPiDirectorLoop({
@@ -204,6 +211,105 @@ describe('Pi Director completion and request cancellation', () => {
       expect(done(events).cueUserReceived).toBe(true);
     },
   );
+  const invalid = { startX: 410, startY: 80, endX: 410, endY: 80, width: 2, color: '#c00000' };
+  const valid = { ...invalid, endY: 180 };
+  async function draw(batches: (typeof invalid)[][]) {
+    const events: StatelessEvent[] = [];
+    const append = vi.fn(async ({ payload }) => ({
+      committedSeq: 0,
+      replayed: false,
+      state: {
+        sessionId: 'board',
+        lastSeq: 0,
+        whiteboard: {
+          id: 'board',
+          viewportSize: 1000,
+          viewportRatio: 0.5625,
+          elements: [payload.operation.element],
+        },
+      },
+    }));
+    let children = 0,
+      directors = 0;
+    mocks.streamLLM.mockImplementation((_p, source) => {
+      if (source === 'pi-chat-director') {
+        directors++;
+        return result(
+          directors === 1
+            ? [invoke('first'), invoke('second'), finish('tool-calls')]
+            : [call('cue_user', 'cue', {}), finish('tool-calls')],
+        );
+      }
+      const lines = batches[children++];
+      return lines
+        ? result([
+            ...lines.map((args, i) => call('wb_draw_line', 'line-' + children + '-' + i, args)),
+            finish('tool-calls'),
+          ])
+        : speech();
+    });
+    await run(events, new AbortController(), 'native', undefined, {
+      nativeWhiteboardService: {
+        read: async () => ({ sessionId: null, whiteboard: null, lastSeq: null }),
+        append,
+        reconcileOperation: vi.fn(),
+      },
+      nativeWhiteboardStageId: 'stage-1',
+      nativeWhiteboardLearnerKey: 'learner',
+    });
+    return { events, children, directors, append };
+  }
+
+  it('ends repeated invalid line batches before dispatch and skips a queued delegation', async () => {
+    const { events, children, directors, append } = await draw(Array(10).fill([valid, invalid]));
+    expect(children).toBe(4);
+    expect(directors).toBe(1);
+    expect(append).toHaveBeenCalledTimes(3);
+    expect(events.filter((e) => e.type === 'cue_user')).toHaveLength(1);
+    expect(done(events)).toMatchObject({
+      totalAgents: 1,
+      endReason: 'native_tool_retry_limit',
+      cueUserReceived: true,
+      sessionClosed: false,
+    });
+  });
+
+  it('counts replies rather than call IDs and allows a correction on the fourth reply', async () => {
+    const batch = [invalid, invalid, invalid, invalid];
+    const { events, append } = await draw([batch, batch, batch, [valid]]);
+    expect(append).toHaveBeenCalledTimes(1);
+    expect(done(events).endReason).not.toBe('native_tool_retry_limit');
+  });
+
+  it('stops the same invalid line under fresh call IDs regardless of argument key order', async () => {
+    const reordered = {
+      color: invalid.color,
+      width: 2,
+      endY: 80,
+      endX: 410,
+      startY: 80,
+      startX: 410,
+    };
+    const { events, children, append } = await draw([
+      [invalid],
+      [reordered],
+      [invalid],
+      [reordered],
+    ]);
+    expect(children).toBe(4);
+    expect(append).not.toHaveBeenCalled();
+    expect(done(events).endReason).toBe('native_tool_retry_limit');
+  });
+
+  it('allows changing companion lines and repeated valid lines', async () => {
+    const { events, append } = await draw([
+      ...[1, 2, 3, 4].map((width) => [{ ...valid, width }, invalid]),
+      ...Array(5).fill([valid]),
+    ]);
+    expect(append).toHaveBeenCalledTimes(9);
+    expect(done(events).endReason).not.toBe('native_tool_retry_limit');
+  });
+
   it('hands back after eight successful Native delegations even when the Director keeps calling', async () => {
     let children = 0;
     let directors = 0;
