@@ -13,6 +13,7 @@
  * Normalizing a normalized outline changes nothing.
  */
 import { WIDGET_TYPES } from '@openmaic/dsl';
+import { OUTLINE_ASPECT_RATIOS } from '@openmaic/generation';
 
 import type { SceneOutline } from '@/lib/types/generation';
 
@@ -83,21 +84,21 @@ function withoutNulls(value: unknown): unknown {
   );
 }
 
-function mediaGenerations(value: unknown): SceneOutline['mediaGenerations'] {
+/** Parse proposed media before the outline step assigns fresh placeholder IDs. */
+export function parseOutlineMedia(value: unknown): SceneOutline['mediaGenerations'] {
   if (!Array.isArray(value)) return undefined;
   // At most so many requests; the rest go the way invalid items go.
   return value.slice(0, MAX_MEDIA_GENERATIONS).flatMap((item) => {
     const media = record(item);
     const type = oneOf(media?.type, ['image', 'video'] as const);
     const prompt = text(media?.prompt);
-    const elementId = text(media?.elementId);
-    if (!media || !type || prompt === undefined || !elementId) return [];
+    if (!media || !type || prompt === undefined) return [];
     return [
       defined({
         type,
         prompt,
-        elementId,
-        aspectRatio: oneOf(media.aspectRatio, ['16:9', '4:3', '1:1', '9:16'] as const),
+        elementId: text(media.elementId) ?? '',
+        aspectRatio: oneOf(media.aspectRatio, OUTLINE_ASPECT_RATIOS),
         style: text(media.style),
       }),
     ];
@@ -188,7 +189,8 @@ function sceneOutline(value: unknown, index: number): SceneOutline {
     order,
     languageNote: text(raw.languageNote),
     suggestedImageIds: texts(raw.suggestedImageIds, { nonEmpty: true }),
-    mediaGenerations: mediaGenerations(raw.mediaGenerations),
+    // By confirmation each request must have a placeholder.
+    mediaGenerations: parseOutlineMedia(raw.mediaGenerations)?.filter((media) => media.elementId),
     quizConfig: quizConfig(raw.quizConfig),
     interactiveConfig: interactiveConfig(raw.interactiveConfig),
     pblConfig: pblConfig(raw.pblConfig),

@@ -199,13 +199,9 @@ describe('outline step', () => {
       );
     }
 
-    function videoOutline(aspectRatio: string) {
+    function mediaOutline(mediaGenerations: unknown[]) {
       const answer = JSON.parse(OUTLINE_TEXT);
-      answer.outlines[1] = {
-        ...answer.outlines[1],
-        type: 'slide',
-        mediaGenerations: [{ type: 'video', elementId: 'gen_vid_1', prompt: 'A pie', aspectRatio }],
-      };
+      answer.outlines[1] = { ...answer.outlines[1], type: 'slide', mediaGenerations };
       return JSON.stringify(answer);
     }
 
@@ -225,25 +221,38 @@ describe('outline step', () => {
       expect((await offeredRatios()).line).toBe('"16:9", "9:16"');
     });
 
-    it('retries an unsupported video ratio and emits only the corrected scene', async () => {
+    it('rejects only the unsupported video before streaming or saving the scene', async () => {
       mockVeo();
-      streams(videoOutline('4:3'), videoOutline('9:16'));
+      streams(
+        mediaOutline([
+          { type: 'video', elementId: 'gen_vid_1', prompt: 'A pie', aspectRatio: '4:3' },
+          { type: 'video', elementId: 'gen_vid_2', prompt: 'Halves', aspectRatio: '9:16' },
+          { type: 'image', elementId: 'gen_img_1', prompt: 'Slices', aspectRatio: '4:3' },
+        ]),
+      );
       const events: OutlineEvent[] = [];
       const result = await generateOutlines({ ...body, model }, stepContext(events));
 
-      const videos = events.flatMap((event) =>
-        event.type === 'outline' ? (event.data.mediaGenerations ?? []) : [],
-      );
-      expect(videos.map((video) => video.aspectRatio)).toEqual(['9:16']);
-      expect(result.outlines[1]?.mediaGenerations?.[0]?.aspectRatio).toBe('9:16');
+      expect(mocks.streamLLM).toHaveBeenCalledOnce();
+      expect(result.outlines.map((scene) => scene.id)).toEqual(['o1', 'o2']);
+      const kept = [
+        { type: 'video', prompt: 'Halves', aspectRatio: '9:16' },
+        { type: 'image', prompt: 'Slices', aspectRatio: '4:3' },
+      ];
+      const streamed = events.filter((event) => event.type === 'outline');
+      expect(streamed[1]?.data.mediaGenerations).toMatchObject(kept);
+      expect(result.outlines[1]?.mediaGenerations).toMatchObject(kept);
     });
 
-    it('does not return a partial outline when every attempt has an unsupported video ratio', async () => {
+    it('applies the outline schema before checking the video model', async () => {
       mockVeo();
-      streams(videoOutline('4:3'));
-      await expect(generateOutlines({ ...body, model }, stepContext([]))).rejects.toThrow(
-        /aspect ratio/i,
-      );
+      streams(mediaOutline([null, { type: 'video', prompt: 'A pie', aspectRatio: '21:9' }]));
+      const result = await generateOutlines({ ...body, model }, stepContext([]));
+
+      // The schema omits unknown ratios and the step supplies the placeholder ID.
+      expect(result.outlines[1]?.mediaGenerations).toEqual([
+        { type: 'video', prompt: 'A pie', elementId: expect.stringMatching(/^gen_vid_/) },
+      ]);
     });
 
     it.each([

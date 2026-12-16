@@ -32,7 +32,7 @@ import {
 import type { AgentInfo } from '@openmaic/generation';
 import { DEFAULT_LANGUAGE_DIRECTIVE } from '@openmaic/generation';
 import { MAX_PDF_CONTENT_CHARS, MAX_VISION_IMAGES } from '@/lib/constants/generation';
-import { MAX_OUTLINE_SCENES } from '@/lib/server/generation/outline-schema';
+import { MAX_OUTLINE_SCENES, parseOutlineMedia } from '@/lib/server/generation/outline-schema';
 import { nanoid } from 'nanoid';
 import type {
   UserRequirements,
@@ -44,7 +44,7 @@ import { resolveServerGenerationCapabilities } from '@/lib/server/generation-cap
 import { resolveMediaSlot } from '@/lib/server/model-config/media';
 import { videoOptionsForSlot } from '@/lib/server/media/video-registry';
 import { videoOptionChoices } from '@/lib/media/video-capabilities';
-import type { VideoProviderId } from '@/lib/media/types';
+import type { MediaGenerationRequest, VideoProviderId } from '@/lib/media/types';
 import { isNonRetryableHostFailure } from '@/lib/server/generation-run-hooks/runtime';
 import { providerActionRequired } from '@/lib/server/llm-error-response';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
@@ -403,14 +403,6 @@ async function outlineVideoAspectRatios(
   return undefined;
 }
 
-function hasUnsupportedVideoRatio(outline: SceneOutline, allowed?: readonly string[]): boolean {
-  if (!allowed || !Array.isArray(outline.mediaGenerations)) return false;
-  return outline.mediaGenerations.some(
-    (media) =>
-      media?.type === 'video' && media.aspectRatio != null && !allowed.includes(media.aspectRatio),
-  );
-}
-
 /**
  * Build the outline prompts: resolve the vision images, read whether the
  * slots offer media, and pick the template for the mode.
@@ -598,10 +590,18 @@ async function streamOutlines(
   prepared: PreparedOutline,
   ctx: StepContext<OutlineEvent>,
 ): Promise<OutlineResult> {
-  const { model, prompts, visionImages, taskEngineMode, requirement } = prepared;
+  const { model, prompts, visionImages, taskEngineMode, requirement, videoAspectRatios } = prepared;
   const { model: languageModel, modelInfo, thinkingConfig } = model;
   const { log, signal } = ctx;
   const emit = (event: OutlineEvent) => ctx.emit?.(event);
+
+  // Reject only the video. Removing its ratio would submit a different, billable request.
+  function keepMedia({ type, aspectRatio }: MediaGenerationRequest): boolean {
+    if (type !== 'video' || !aspectRatio) return true;
+    if (!videoAspectRatios || videoAspectRatios.includes(aspectRatio)) return true;
+    log.warn(`Skipping outline video with unsupported aspect ratio ${aspectRatio}`);
+    return false;
+  }
 
   // Retryable-failure fallback: after the same-model retries are
   // exhausted, retry once on the stage's configured fallback model.
@@ -745,15 +745,11 @@ async function streamOutlines(
         scanFrom = nextScanFrom;
         for (const outline of newOutlines) {
           if (parsedOutlines.length >= MAX_OUTLINE_SCENES) break;
-          if (hasUnsupportedVideoRatio(outline, prepared.videoAspectRatios)) {
-            // Discard earlier scenes so the last attempt cannot return a partial course.
-            parsedOutlines = [];
-            throw new Error('The outline requested an unsupported video aspect ratio.');
-          }
           // Ensure ID and order
           const enrichedBase = {
             ...outline,
             order: parsedOutlines.length + 1,
+            mediaGenerations: parseOutlineMedia(outline.mediaGenerations)?.filter(keepMedia),
           };
           const normalized = taskEngineMode
             ? normalizeTaskEngineOutline(enrichedBase, requirement)
