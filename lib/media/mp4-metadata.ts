@@ -15,18 +15,21 @@ function* boxes(bytes: Buffer, type: string) {
   }
 }
 
-/**
- * Read the first visual track's display size and playback duration (ISO BMFF).
- * The movie can be longer than the video because of audio padding. Track header
- * durations use the movie timescale. Version 1 widens dates and durations to 64 bits.
- */
-export function readMp4VideoMetadata(bytes: Buffer) {
-  const movie = boxes(bytes, 'moov').next().value;
-  if (!movie) return;
+/** Track durations use the movie timescale. Audio padding can make the movie longer. */
+function trackDuration(movie: Buffer, tkhd: Buffer) {
   const header = boxes(movie, 'mvhd').next().value;
   if (!header || header[0] > 1 || header.length < (header[0] ? 24 : 16)) return;
   const timescale = header.readUInt32BE(header[0] ? 20 : 12);
   if (!timescale) return;
+  const ticks = tkhd[0] ? Number(tkhd.readBigUInt64BE(28)) : tkhd.readUInt32BE(20);
+  if (!ticks || !Number.isSafeInteger(ticks) || ticks === 0xffffffff) return;
+  return ticks / timescale;
+}
+
+/** A fragmented MP4 can declare the visual track's size before its duration is known. */
+export function readMp4VideoMetadata(bytes: Buffer) {
+  const movie = boxes(bytes, 'moov').next().value;
+  if (!movie) return;
 
   for (const track of boxes(movie, 'trak')) {
     const tkhd = boxes(track, 'tkhd').next().value;
@@ -37,8 +40,6 @@ export function readMp4VideoMetadata(bytes: Buffer) {
     const width = tkhd.readUInt16BE(dimensions);
     const height = tkhd.readUInt16BE(dimensions + 4);
     if (!width || !height) continue;
-    const ticks = tkhd[0] ? Number(tkhd.readBigUInt64BE(28)) : tkhd.readUInt32BE(20);
-    if (!ticks || !Number.isSafeInteger(ticks) || ticks === 0xffffffff) return;
-    return { width, height, duration: ticks / timescale };
+    return { width, height, duration: trackDuration(movie, tkhd) };
   }
 }

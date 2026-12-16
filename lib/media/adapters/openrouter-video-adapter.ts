@@ -82,12 +82,15 @@ async function downloadVideo(
     maxBytes: MAX_PROVIDER_MEDIA_BYTES,
     label: 'OpenRouter video download',
   });
-  const metadata = readMp4VideoMetadata(clip) ?? {
-    ...getDimensions(options.aspectRatio),
-    // A gateway may return another format. Zero skips usage when the length is unknown.
-    duration: options.duration && options.duration > 0 ? options.duration : 0,
+  const track = readMp4VideoMetadata(clip);
+  const { width, height } = track ?? getDimensions(options.aspectRatio);
+  return {
+    url: `data:${mimeType};base64,${clip.toString('base64')}`,
+    width,
+    height,
+    // Only a positive requested duration can stand in for a missing one. Zero skips usage.
+    duration: track?.duration ?? Math.max(0, options.duration ?? 0),
   };
-  return { url: `data:${mimeType};base64,${clip.toString('base64')}`, ...metadata };
 }
 
 /** Map a polled job onto the shared polled-task result union. */

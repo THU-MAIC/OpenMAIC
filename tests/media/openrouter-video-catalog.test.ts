@@ -162,8 +162,8 @@ describe('OpenRouter video submissions', () => {
     expect(submitted[0]).toMatchObject({ duration: 4, resolution: '480p', aspect_ratio: '16:9' });
   });
 
-  it('records the downloaded video track, even when the request omitted duration and resolution', async () => {
-    // Minimal MP4 headers. Audio makes the movie slightly longer than the four-second video.
+  async function generateWithTrack(width: number, height: number, durationMs: number) {
+    // Minimal MP4 headers. Audio can make the movie longer than its video track.
     function box(type: string, ...parts: Buffer[]) {
       const bytes = Buffer.concat([Buffer.alloc(8), ...parts]);
       bytes.writeUInt32BE(bytes.length);
@@ -174,23 +174,29 @@ describe('OpenRouter video submissions', () => {
     movie.writeUInt32BE(1000, 12);
     movie.writeUInt32BE(4011, 16);
     const video = Buffer.alloc(84);
-    video.writeUInt32BE(4000, 20);
-    video.writeUInt16BE(3840, 76);
-    video.writeUInt16BE(2160, 80);
+    video.writeUInt32BE(durationMs, 20);
+    video.writeUInt16BE(width, 76);
+    video.writeUInt16BE(height, 80);
     const clip = box('moov', box('mvhd', movie), box('trak', box('tkhd', video)));
     send
       .mockResolvedValueOnce(Response.json({ data: [veo] }))
       .mockResolvedValueOnce(Response.json({ id: 'job', status: 'completed' }))
       .mockResolvedValueOnce(new Response(new Uint8Array(clip)));
-    const response = await generate(veo.id, { aspectRatio: '16:9' });
-    expect((await response.json()).result).toMatchObject({
-      width: 3840,
-      height: 2160,
-      duration: 4,
-    });
+    const response = await generate(veo.id);
+    return (await response.json()).result;
+  }
+
+  it('records the downloaded video track, even when the request omitted duration and resolution', async () => {
+    const result = await generateWithTrack(3840, 2160, 4000);
+    expect(result).toMatchObject({ width: 3840, height: 2160, duration: 4 });
     expect(recordGenerationUsage).toHaveBeenLastCalledWith(
       expect.objectContaining({ quantity: 4 }),
     );
+  });
+
+  it('keeps the track dimensions when the track duration is unknown', async () => {
+    const result = await generateWithTrack(144, 256, 0);
+    expect(result).toMatchObject({ width: 144, height: 256, duration: 0 });
   });
 
   it.each([
