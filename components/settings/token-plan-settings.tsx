@@ -159,7 +159,7 @@ function modelPlanItems(
       items.push({ capability: 'llm', stageId, model });
     }
   }
-  for (const capability of ['image', 'video', 'tts'] as const) {
+  for (const capability of ['image', 'video', 'tts', 'asr'] as const) {
     const target = offered(capability) ? preset.modalities[capability] : undefined;
     if (target) {
       items.push({
@@ -169,7 +169,7 @@ function modelPlanItems(
     }
   }
   // Modalities with no model concept (e.g. web search) do not disclose a model.
-  for (const capability of ['asr', 'document', 'webSearch', 'webFetch'] as const) {
+  for (const capability of ['document', 'webSearch', 'webFetch'] as const) {
     if (preset.modalities[capability] && offered(capability)) items.push({ capability });
   }
   return items;
