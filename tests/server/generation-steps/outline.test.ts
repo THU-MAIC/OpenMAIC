@@ -190,7 +190,27 @@ describe('outline step', () => {
       return { line: video?.match(/Allowed `aspectRatio` values: \[(.*)\]/)?.[1], ctx, video };
     }
 
+    function mockVeo() {
+      mocks.resolveMediaSlot.mockResolvedValue(slot('openrouter-video', 'google/veo-3.1'));
+      mocks.providerFetch.mockResolvedValueOnce(
+        Response.json({
+          data: [{ id: 'google/veo-3.1', supported_aspect_ratios: ['16:9', '9:16'] }],
+        }),
+      );
+    }
+
+    function videoOutline(aspectRatio: string) {
+      const answer = JSON.parse(OUTLINE_TEXT);
+      answer.outlines[1] = {
+        ...answer.outlines[1],
+        type: 'slide',
+        mediaGenerations: [{ type: 'video', elementId: 'gen_vid_1', prompt: 'A pie', aspectRatio }],
+      };
+      return JSON.stringify(answer);
+    }
+
     beforeEach(() => {
+      mocks.providerFetch.mockReset();
       mocks.capabilities.mockResolvedValue(videoOn);
     });
 
@@ -201,13 +221,29 @@ describe('outline step', () => {
     });
 
     it('limits the outline to the live video model’s ratios', async () => {
-      mocks.resolveMediaSlot.mockResolvedValue(slot('openrouter-video', 'google/veo-3.1'));
-      mocks.providerFetch.mockResolvedValueOnce(
-        Response.json({
-          data: [{ id: 'google/veo-3.1', supported_aspect_ratios: ['16:9', '9:16'] }],
-        }),
-      );
+      mockVeo();
       expect((await offeredRatios()).line).toBe('"16:9", "9:16"');
+    });
+
+    it('retries an unsupported video ratio and emits only the corrected scene', async () => {
+      mockVeo();
+      streams(videoOutline('4:3'), videoOutline('9:16'));
+      const events: OutlineEvent[] = [];
+      const result = await generateOutlines({ ...body, model }, stepContext(events));
+
+      const videos = events.flatMap((event) =>
+        event.type === 'outline' ? (event.data.mediaGenerations ?? []) : [],
+      );
+      expect(videos.map((video) => video.aspectRatio)).toEqual(['9:16']);
+      expect(result.outlines[1]?.mediaGenerations?.[0]?.aspectRatio).toBe('9:16');
+    });
+
+    it('does not return a partial outline when every attempt has an unsupported video ratio', async () => {
+      mockVeo();
+      streams(videoOutline('4:3'));
+      await expect(generateOutlines({ ...body, model }, stepContext([]))).rejects.toThrow(
+        /aspect ratio/i,
+      );
     });
 
     it.each([

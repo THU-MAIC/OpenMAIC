@@ -348,6 +348,8 @@ export interface PreparedOutline {
   requirement: string;
   taskEngineMode: boolean;
   prompts: { system: string; user: string };
+  /** The same model limits apply to the prompt and each streamed scene. */
+  videoAspectRatios?: readonly string[];
   /** The images attached to the prompt, resolved to data URLs or concrete URLs. */
   visionImages?: Array<{ id: string; src: string; width?: number; height?: number }>;
 }
@@ -378,10 +380,8 @@ export class OutlineGenerationError extends Error {
 }
 
 /**
- * The outline's aspect ratios the video slot's model accepts, so the outline
- * asks only for values the media step will take. Undefined when the slot or
- * its model cannot be read here: the outline then offers all of its ratios,
- * and the media step still checks each request.
+ * Use the intersection of the outline format and the video model's ratios.
+ * Without a model constraint, leave the prompt and the video step's fallback alone.
  */
 async function outlineVideoAspectRatios(
   workspaceId: string | null,
@@ -394,14 +394,21 @@ async function outlineVideoAspectRatios(
       (await videoOptionsForSlot(connection, model)) ??
       videoOptionChoices(connection.providerId as VideoProviderId, model ?? '');
     const accepted = choices.aspectRatios;
+    if (!accepted || choices.source === 'legacy') return undefined;
     // An empty intersection asks the outline to omit the ratio altogether.
-    return OUTLINE_ASPECT_RATIOS.filter(
-      (ratio) => !accepted || (accepted as readonly string[]).includes(ratio),
-    );
+    return OUTLINE_ASPECT_RATIOS.filter((ratio) => accepted.includes(ratio));
   } catch (error) {
     log.warn('Could not read the video model for the outline aspect ratios:', error);
   }
   return undefined;
+}
+
+function hasUnsupportedVideoRatio(outline: SceneOutline, allowed?: readonly string[]): boolean {
+  if (!allowed || !Array.isArray(outline.mediaGenerations)) return false;
+  return outline.mediaGenerations.some(
+    (media) =>
+      media?.type === 'video' && media.aspectRatio != null && !allowed.includes(media.aspectRatio),
+  );
 }
 
 /**
@@ -576,6 +583,7 @@ async function prepareOutline(
     requirement: requirements.requirement,
     taskEngineMode,
     prompts,
+    videoAspectRatios,
     ...(visionImages ? { visionImages } : {}),
   };
 }
@@ -737,6 +745,11 @@ async function streamOutlines(
         scanFrom = nextScanFrom;
         for (const outline of newOutlines) {
           if (parsedOutlines.length >= MAX_OUTLINE_SCENES) break;
+          if (hasUnsupportedVideoRatio(outline, prepared.videoAspectRatios)) {
+            // Discard earlier scenes so the last attempt cannot return a partial course.
+            parsedOutlines = [];
+            throw new Error('The outline requested an unsupported video aspect ratio.');
+          }
           // Ensure ID and order
           const enrichedBase = {
             ...outline,
