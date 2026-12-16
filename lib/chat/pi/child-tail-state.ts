@@ -81,6 +81,10 @@ export function createChildTailStateTransform(opts: {
   messageId: string;
   /** Told the sequence of the board state appended to each model request. */
   observation?: NativeWhiteboardObservation;
+  onSnapshot?: (
+    snapshot: FoldedWhiteboardRuntimeState | undefined,
+    expected: number | null | undefined,
+  ) => void;
 }) {
   let requestIndex = 0;
   return async (
@@ -119,6 +123,7 @@ export function createChildTailStateTransform(opts: {
       }
     }
     // The state appended to this request is what the model plans its next tool calls against.
+    opts.onSnapshot?.(snapshot, opts.observation?.lastSeq());
     opts.observation?.startRequest(snapshot ? snapshot.lastSeq : undefined);
     const readDurationMs = performance.now() - started;
     // A failed read (no snapshot) is reported too: the model step gets no image.

@@ -53,6 +53,7 @@ import {
 } from './classroom-actions';
 import { buildNativeSpotlightTool } from './native-spotlight';
 import { buildNativeWhiteboardTools, createLineRetryGuard } from './native-whiteboard';
+import { createRedrawGuard } from '../whiteboard-redraw';
 import { createNativeWhiteboardObservation } from '../whiteboard-observation';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
@@ -804,6 +805,14 @@ export function buildCallAgentTool(opts: {
           }
           const availableToolNames = nativeTools.map((tool) => tool.name);
           const sanitizeNativeDelta = createVisibleSpeechDeltaSanitizer();
+          const lineRetry = availableToolNames.includes('wb_draw_line')
+            ? createLineRetryGuard()
+            : undefined;
+          const redraw = availableToolNames.some(
+            (name) => name === 'wb_delete' || name === 'wb_clear',
+          )
+            ? createRedrawGuard()
+            : undefined;
           const nativeResult = await runNativeChild({
             toolObserver:
               opts.onToolEvent || opts.onLifecycleEvent
@@ -844,11 +853,11 @@ export function buildCallAgentTool(opts: {
               spotlightElementIds,
             }),
             tools: nativeTools,
-            shouldStopToolBatch: availableToolNames.includes('wb_draw_line')
-              ? createLineRetryGuard()
-              : undefined,
+            shouldStopToolBatch: (message) =>
+              lineRetry?.(message) || redraw?.shouldStop(message) || false,
             transformContext: availableToolNames.includes('wb_read')
               ? createChildTailStateTransform({
+                  onSnapshot: redraw?.observe,
                   preview: opts.whiteboardPreview,
                   service: opts.nativeWhiteboardService,
                   stageId: opts.nativeWhiteboardStageId,
