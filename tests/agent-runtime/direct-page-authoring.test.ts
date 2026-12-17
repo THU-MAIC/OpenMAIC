@@ -195,4 +195,19 @@ describe('direct page authoring', () => {
       }),
     );
   });
+
+  it('checks the pages in course order when a page goes in before others', async () => {
+    const { insert } = setup({
+      directPageAuthoring: true,
+      getActiveSkill: () => ({ id: 'opens-with-quiz', constraints: { firstSceneType: 'quiz' } }),
+    });
+    await insert({ type: 'slide', title: 'Blank' });
+    const first = await insert({
+      type: 'quiz',
+      title: 'Check',
+      atOrder: 1,
+      content: quiz(['B']),
+    });
+    expect(first.content[0].text).not.toContain('SKILL CONSTRAINT CHECK');
+  });
 });

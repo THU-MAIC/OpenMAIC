@@ -855,12 +855,14 @@ function assistantIndex(chat: ChatNode[], key: string | null): number {
   return streamingAssistantIndex(chat);
 }
 
-/** The index of the tool card that is running right now, or -1. */
+/**
+ * The index of the tool card that is running right now, or -1. A card still
+ * being written by the model has not started, so nothing is attributed to it.
+ */
 function runningToolIndex(chat: ChatNode[]): number {
-  for (let i = chat.length - 1; i >= 0; i -= 1) {
-    if (chat[i].kind === 'tool' && chat[i].toolState === 'running') return i;
-  }
-  return -1;
+  return chat.findLastIndex(
+    (node) => node.kind === 'tool' && node.toolState === 'running' && !node.toolStreaming,
+  );
 }
 
 /** Close any streaming thinking bars — text starting means the reasoning ended. */
@@ -1791,11 +1793,8 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         if (sceneId) {
           const sceneStageId =
             typeof data.stageId === 'string' && data.stageId ? data.stageId : undefined;
-          const lastRunningIdx = [...next.chat]
-            .reverse()
-            .findIndex((n) => n.kind === 'tool' && n.toolState === 'running');
-          if (lastRunningIdx >= 0) {
-            const idx = next.chat.length - 1 - lastRunningIdx;
+          const idx = runningToolIndex(next.chat);
+          if (idx >= 0) {
             next.chat = next.chat.map((n, i) =>
               i === idx ? { ...n, sceneId, ...(sceneStageId ? { sceneStageId } : {}) } : n,
             );

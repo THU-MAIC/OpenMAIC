@@ -604,10 +604,11 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
             );
           }
         }
+        const pages = [...shifted.scenes, created].sort((a, b) => a.order - b.order);
         await runStageMutation(signal, () =>
           deps.store.saveDocument({
             ...doc,
-            scenes: [...shifted.scenes, created].sort((a, b) => a.order - b.order),
+            scenes: pages,
             outline: shifted.outline,
           }),
         );
@@ -615,7 +616,7 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         // lands with its content, whichever tool wrote it.
         const skillCheck =
           params.content !== undefined
-            ? skillConstraintCheck(deps.getActiveSkill?.() ?? null, [...shifted.scenes, created])
+            ? skillConstraintCheck(deps.getActiveSkill?.() ?? null, pages)
             : { text: '', details: {} };
         deps.onCheckpoint({
           tool: 'edit_deck',

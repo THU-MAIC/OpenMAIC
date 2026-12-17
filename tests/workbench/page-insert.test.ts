@@ -77,6 +77,29 @@ describe('a page the agent writes itself', () => {
     expect(cards(state)[0].toolStreaming).toBeUndefined();
   });
 
+  it('links a saved page to the insert that ran, not to one still waiting', () => {
+    const two = {
+      message: {
+        role: 'assistant',
+        stopReason: 'toolUse',
+        content: ['c1', 'c2'].map((id) => ({
+          type: 'toolCall',
+          id,
+          name: 'edit_deck',
+          arguments: args,
+        })),
+      },
+    };
+    const state = fold(
+      ...open,
+      ['message_update', two],
+      ['message_end', two],
+      ['tool_execution_start', { toolCallId: 'c1', toolName: 'edit_deck', args }],
+      ['checkpoint', { tool: 'edit_deck', stageId: 'stage-a', sceneId: 'scene-1', order: 3 }],
+    );
+    expect(cards(state).map((node) => node.sceneId)).toEqual(['scene-1', undefined]);
+  });
+
   it('drops the card when the message fails before the call runs', () => {
     for (const stopReason of ['error', 'aborted']) {
       const state = fold(
