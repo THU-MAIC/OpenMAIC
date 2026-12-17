@@ -30,6 +30,7 @@ const MAX_QUESTION_COUNT = 100;
 const MAX_MEDIA_GENERATIONS = 20;
 
 const QUESTION_TYPES = ['single', 'multiple', 'text'] as const;
+const PROJECT_MODES = ['coding', 'practice'] as const;
 
 function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8');
@@ -152,6 +153,9 @@ function pblConfig(value: unknown): SceneOutline['pblConfig'] {
     projectDescription: text(config.projectDescription),
     targetSkills: texts(config.targetSkills, { nonEmpty: true }),
     issueCount: finite(config.issueCount),
+    projectMode:
+      config.scenarioRoleplay === true ? undefined : oneOf(config.projectMode, PROJECT_MODES),
+    recommendedMode: oneOf(config.recommendedMode, PROJECT_MODES),
     scenarioRoleplay:
       typeof config.scenarioRoleplay === 'boolean' ? config.scenarioRoleplay : undefined,
     scenarioBrief: text(config.scenarioBrief),

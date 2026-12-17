@@ -24,6 +24,7 @@ import { resolveVocationalActive } from '@/lib/config/feature-flags';
 import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
 import { generatePBLV2Project } from '@/lib/pbl/v2/agents/planner';
+import type { ProjectContext } from '@/lib/server/pbl-v3/generation/generate';
 
 import {
   StepRefusal,
@@ -51,6 +52,8 @@ const VISION_RESOLUTION_BUDGET_MS = 15_000;
 const MAX_CONSECUTIVE_UNRESOLVABLE_VISION_IMAGES = 3;
 
 export interface SceneContentInput {
+  ownerId?: string;
+  projectContext?: ProjectContext;
   outline: SceneOutline;
   pdfImages?: PdfImage[];
   imageMapping?: ImageMapping;
@@ -261,6 +264,16 @@ export async function generateSceneContent(
     allowProceduralSkill: vocationalActive,
     ...(effectiveOutline.type === 'pbl'
       ? {
+          generateCodingProject: async (page, call) => {
+            const { codingProjectGenerator } =
+              await import('@/lib/server/pbl-v3/generation/generate');
+            return codingProjectGenerator(
+              input.ownerId,
+              input.projectContext ?? { request: requirements?.requirement },
+              languageDirective || input.targetLanguage,
+              ctx.signal,
+            )(page, call);
+          },
           pblLoopFallback: (plannerInput) =>
             generatePBLV2Project(
               plannerInput,

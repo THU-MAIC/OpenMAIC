@@ -175,6 +175,10 @@ export async function generateSceneOutlinesFromRequirements(
       return { success: false, error: 'Failed to parse scene outlines response' };
     }
 
+    // A planner can suggest a mode. Only an explicit edit can pin one.
+    for (const outline of rawOutlines) {
+      if (outline.pblConfig) delete outline.pblConfig.projectMode;
+    }
     const enriched = rawOutlines.map((outline, index) => ({
       ...outline,
       id: outline.id || nanoid(),

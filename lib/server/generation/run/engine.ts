@@ -16,8 +16,8 @@
  *   when that fails) or the preset ids; the stage is named after the course
  *   title;
  * - scene by scene in outline order: content (the first scene with the full
- *   requirements and 2 retries; later scenes with the task-engine flag only
- *   and 5 retries), actions (every outline for the page index and titles, the
+ *   requirements and 2 retries; later scenes with 5 retries; project pages
+ *   also receive the final course context), actions (every outline for the page index and titles, the
  *   speeches of the scene before, the learner profile, the language
  *   directive, the agents), narration of the speech actions when the tts slot
  *   narrates on the server, with the teacher's voice options and the same
@@ -509,6 +509,7 @@ async function executeClaimedRun(
     const { outlines, languageDirective, taskEngineMode } = outline();
     const stepId = sceneStepId(sceneIndex, 'content');
     const research = output<ResearchOutput>('research');
+    const project = outlines[sceneIndex]!.type === 'pbl';
     return withRouteRetry(
       () =>
         withDeadline(
@@ -523,10 +524,19 @@ async function executeClaimedRun(
                 ...materialImages(),
                 agents: agents().agents.agents,
                 languageDirective,
-                // The first scene is generated with the session's requirements;
-                // the classroom generates the rest with the task-engine flag only.
+                ...(project
+                  ? {
+                      projectContext: {
+                        course: agents().stage.name,
+                        request: input.requirement,
+                        audience: input.learnerProfile?.bio,
+                        materials: output<MaterialOutput>('material-analysis')?.pdfText,
+                        pages: outlines.map((page) => page.title),
+                      },
+                    }
+                  : {}),
                 requirements:
-                  sceneIndex === 0
+                  sceneIndex === 0 || project
                     ? runRequirements(input, research?.webSearch === true)
                     : taskEngineMode
                       ? ({ taskEngineMode: true } as UserRequirements)

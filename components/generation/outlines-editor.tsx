@@ -169,6 +169,16 @@ export function OutlinesEditor({
   const updateOutline = (index: number, updates: Partial<SceneOutline>) => {
     const next = [...outlines];
     next[index] = { ...next[index], ...updates };
+    const config = next[index].pblConfig;
+    if (
+      config?.recommendedMode &&
+      (updates.title !== undefined || updates.description !== undefined || updates.keyPoints)
+    ) {
+      // The suggestion belonged to the old brief. Keep any explicit mode.
+      const updatedConfig = { ...config };
+      delete updatedConfig.recommendedMode;
+      next[index].pblConfig = updatedConfig;
+    }
     onChange(normalizeOrder(next));
   };
 
@@ -597,7 +607,12 @@ function SceneRow({
         {/* Body */}
         <div className="min-w-0 flex-1 space-y-1.5">
           {/* Title row */}
-          <div className="flex items-start justify-between gap-2">
+          <div
+            className={cn(
+              'flex items-start justify-between gap-2',
+              outline.type === 'pbl' && 'max-sm:flex-wrap',
+            )}
+          >
             {!disabled && !outline.title.trim() && (
               // Incomplete marker — a soft amber dot before a blank title. A
               // blank title blocks generation; the gate below counts how many.
@@ -618,7 +633,12 @@ function SceneRow({
                 disabled && 'cursor-default',
               )}
             />
-            <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+            <div
+              className={cn(
+                'flex shrink-0 items-center gap-1.5 pt-0.5',
+                outline.type === 'pbl' && 'max-sm:basis-full',
+              )}
+            >
               {/* Cascading control: type-specific config (left) joined to the type selector (right) */}
               <div className="inline-flex items-center overflow-hidden rounded-full">
                 {!disabled && outline.type === 'quiz' && (
@@ -1246,6 +1266,15 @@ function PblConfigDisclosure({
   const skills = outline.pblConfig?.targetSkills ?? [];
   const scenarioRoleplay = outline.pblConfig?.scenarioRoleplay === true;
   const scenarioBrief = outline.pblConfig?.scenarioBrief ?? '';
+  const mode = scenarioRoleplay ? 'scenario' : (outline.pblConfig?.projectMode ?? 'auto');
+  const recommendation = outline.pblConfig?.recommendedMode;
+  const labels = {
+    auto: t('generation.pblSubtypeAuto'),
+    coding: t('generation.pblSubtypeCoding'),
+    practice: t('generation.pblSubtypeProject'),
+    scenario: t('generation.pblSubtypeScenario'),
+  };
+  const displayedMode = mode === 'auto' ? (recommendation ?? 'auto') : mode;
 
   const baseConfig = (): NonNullable<SceneOutline['pblConfig']> => ({
     ...outline.pblConfig,
@@ -1256,6 +1285,7 @@ function PblConfigDisclosure({
 
   const updateConfig = (updates: Partial<NonNullable<SceneOutline['pblConfig']>>) => {
     const nextConfig = { ...baseConfig(), ...updates };
+    delete nextConfig.recommendedMode;
     if (nextConfig.scenarioRoleplay !== true) {
       delete nextConfig.scenarioRoleplay;
       delete nextConfig.scenarioBrief;
@@ -1265,15 +1295,17 @@ function PblConfigDisclosure({
     });
   };
 
-  const updateSubtype = (nextScenarioRoleplay: boolean) => {
+  const updateSubtype = (nextMode: keyof typeof labels) => {
     const nextConfig = baseConfig();
-    if (nextScenarioRoleplay) {
+    delete nextConfig.projectMode;
+    if (nextMode === 'scenario') {
       nextConfig.scenarioRoleplay = true;
       nextConfig.scenarioBrief =
         scenarioBrief.trim() || projectDescription || outline.description || projectTopic;
     } else {
       delete nextConfig.scenarioRoleplay;
       delete nextConfig.scenarioBrief;
+      if (nextMode !== 'auto') nextConfig.projectMode = nextMode;
     }
     onUpdate({ pblConfig: nextConfig });
   };
@@ -1295,31 +1327,31 @@ function PblConfigDisclosure({
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" className={cascadeSegmentClass(theme)}>
-          <span className="max-w-[8rem] truncate">
-            {scenarioRoleplay
-              ? t('generation.pblSubtypeScenario')
-              : t('generation.pblSubtypeProject')}
-          </span>
+          {mode === 'auto' && recommendation && (
+            <Sparkles className="size-3" aria-label={labels.auto} />
+          )}
+          <span className="max-w-[8rem] truncate">{labels[displayedMode]}</span>
           <ChevronDown className="size-3 opacity-70" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={6} className="w-72 space-y-2.5 p-3">
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        className="max-h-[var(--radix-popover-content-available-height)] w-72 space-y-2.5 overflow-y-auto p-3"
+      >
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">
             {t('generation.pblSubtype')}
           </span>
           <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border/50 bg-muted/30 p-0.5">
-            {[
-              { value: false, label: t('generation.pblSubtypeProject') },
-              { value: true, label: t('generation.pblSubtypeScenario') },
-            ].map((option) => {
-              const active = scenarioRoleplay === option.value;
+            {(['auto', 'coding', 'practice', 'scenario'] as const).map((option) => {
+              const active = mode === option;
               return (
                 <button
-                  key={String(option.value)}
+                  key={option}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => updateSubtype(option.value)}
+                  onClick={() => updateSubtype(option)}
                   className={cn(
                     'rounded px-2 py-1 text-xs font-medium transition-colors',
                     active
@@ -1327,11 +1359,19 @@ function PblConfigDisclosure({
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
-                  {option.label}
+                  {labels[option]}
                 </button>
               );
             })}
           </div>
+          {mode === 'auto' && recommendation && (
+            <p className="text-xs text-muted-foreground">
+              {t('generation.pblRecommendation', { mode: labels[recommendation] })}
+            </p>
+          )}
+          {displayedMode === 'coding' && (
+            <p className="text-xs text-muted-foreground">{t('generation.pblCodingHint')}</p>
+          )}
         </div>
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">

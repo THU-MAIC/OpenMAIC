@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { Type } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import { isActionType } from '@openmaic/dsl';
@@ -87,6 +88,12 @@ const SceneParams = Type.Object({
       'The teaching intent of this one page: what the learner should take away and how the page gets there. The generator reads it as the page description and may turn its wording into page text, so it carries content intent only, not layout, styling or narration-delivery rules (for a slide, the look goes in design). For pbl, the project description.',
   }),
   instruction: Type.Optional(Type.String()),
+  projectMode: Type.Optional(
+    Type.Union([Type.Literal('coding'), Type.Literal('practice')], {
+      description:
+        'PBL only. Omit to recommend a mode. Use coding for an explicitly requested runnable product or practice for an explicitly requested non-coding project. Put the complete learner task, user constraints and intended preview behavior in brief.',
+    }),
+  ),
   materialFacts: Type.Optional(
     Type.Array(Type.String(), {
       description:
@@ -336,9 +343,25 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           true,
         );
       }
+      if (params.projectMode && params.type !== 'pbl') {
+        return result('projectMode requires a PBL page.', { error: 'invalid-project-mode' }, true);
+      }
+      const savedMode =
+        existing?.content.type === 'pbl'
+          ? existing.content.projectV3
+            ? 'coding'
+            : 'practice'
+          : undefined;
+      if (savedMode && params.projectMode && params.projectMode !== savedMode) {
+        return result(
+          'Keep the existing project mode or generate a separate project page.',
+          { blocked: 'pbl-mode-change', sceneId: existing?.id },
+          true,
+        );
+      }
       if (params.instruction && params.type === 'pbl') {
         return result(
-          'generate_scene cannot apply an instruction to a PBL page because the planner would drop it. Use patch_stage for a fine edit or regenerate without instruction.',
+          'Regenerate a PBL project with a complete revised brief instead of a partial instruction.',
           { blocked: 'pbl-instruction-not-supported', sceneId: existing?.id },
           true,
         );
@@ -407,6 +430,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
                 projectTopic: params.title.trim(),
                 projectDescription: params.brief.trim(),
                 targetSkills: params.materialFacts ?? [],
+                projectMode: params.projectMode ?? savedMode,
               },
             }
           : {}),
@@ -460,6 +484,21 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       let contentFailure: SceneContentFailureCode | undefined;
       try {
         content = await generateSceneContent(outline, aiCallFor(sceneContentStage(params.type)), {
+          generateCodingProject: async (page, call) => {
+            const { codingProjectGenerator } =
+              await import('@/lib/server/pbl-v3/generation/generate');
+            return codingProjectGenerator(
+              deps.ownerId,
+              {
+                course: doc.stage.name,
+                request: brief,
+                materials: params.materialFacts?.join('\n'),
+                pages: doc.scenes.map((item) => item.title),
+              },
+              doc.stage.languageDirective,
+              signal ?? deps.abortSignal,
+            )(page, call);
+          },
           agents,
           languageDirective: doc.stage.languageDirective ?? '',
           allowProceduralSkill: true,
@@ -533,6 +572,22 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         doc.stage,
         signal ?? deps.abortSignal,
       );
+      if (scene.content.type === 'pbl' && scene.content.projectV3) {
+        const current = await deps.store.loadDocument(params.stageId);
+        if (
+          !current ||
+          !isDeepStrictEqual(
+            existing,
+            current.scenes.find((item) => item.order === scene.order),
+          )
+        ) {
+          return result(
+            'The target page changed during project verification. Read the course again.',
+            { error: 'project-page-changed' },
+            true,
+          );
+        }
+      }
       await runStageMutation(signal, () =>
         putSceneBringingCurrent(deps.store, params.stageId, scene),
       );

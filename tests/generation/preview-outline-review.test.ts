@@ -228,6 +228,46 @@ describe('the preview of a run that confirms its outline after a countdown', () 
 });
 
 describe('the preview of a run that waits for its outline', () => {
+  it('lets the learner override a recommendation and clears stale role-play fields', async () => {
+    const project = {
+      ...outline(1, 'Build a sun tracker'),
+      type: 'pbl',
+      pblConfig: {
+        projectTopic: 'Sun tracker',
+        projectDescription: 'Plot daylight hours.',
+        targetSkills: ['Plotting'],
+        recommendedMode: 'coding',
+      },
+    };
+    const view = applyRunEvent(
+      streaming('wait'),
+      event(3, 'outline_ready', { revision: 1, outline: { ...ready, outlines: [project] } }),
+    );
+    render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
+    const click = async (label: string) => {
+      const button = [...document.querySelectorAll('button')].find((b) => b.textContent === label);
+      await act(async () => button!.click());
+    };
+    await click(enUS.generation.pblSubtypeCoding);
+    expect(document.body.textContent).toContain(enUS.generation.pblCodingHint);
+    await click(enUS.generation.pblSubtypeScenario);
+    expect(document.body.textContent).toContain(enUS.generation.pblScenarioBrief);
+    await click(enUS.generation.pblSubtypeAuto);
+    expect(document.body.textContent).toContain(enUS.generation.pblCodingHint);
+    await click(enUS.generation.pblSubtypeProject);
+    const title = host.querySelector('textarea') as HTMLTextAreaElement;
+    act(() => typeInto(title, 'Design a sun tracker'));
+    act(() => confirmButton()!.click());
+    await settle();
+    const edits = commands.confirmOutline.mock.calls[0]![1] as (typeof project)[];
+    expect(edits[0]!.pblConfig).toEqual({
+      projectTopic: 'Sun tracker',
+      projectDescription: 'Plot daylight hours.',
+      targetSkills: ['Plotting'],
+      projectMode: 'practice',
+    });
+  });
+
   it('offers the review while the outline streams, without holding', () => {
     render(streaming('wait'));
     act(() => reviewEntry()!.click());

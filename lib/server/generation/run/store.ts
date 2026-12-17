@@ -1270,7 +1270,7 @@ async function endRunIn(
 
 /**
  * Set the pending deadline of the allocations runs hold in their checkpoints
- * (material images, media stored for a scene not written yet) that no
+ * (material images, media and project installations awaiting publication) that no
  * document has committed: the runs `runFilter` selects (on `generation_runs r`).
  */
 async function setRunPendingAssetDeadlineIn(
@@ -1293,6 +1293,12 @@ async function setRunPendingAssetDeadlineIn(
          FROM held, jsonb_each_text(COALESCE(held.output->'imageMapping', '{}'::jsonb)) AS mapping
        UNION SELECT held.output->>'assetId' FROM held WHERE held.output->>'status' = 'stored'
        UNION SELECT held.output->>'posterAssetId' FROM held WHERE held.output->>'status' = 'stored'
+       -- The installer can reuse a pending asset across runs by the same owner.
+       -- Renew it while held, but never shorten another run's publication window.
+       UNION SELECT e.id FROM generation_run_steps s JOIN generation_runs r ON r.id = s.run_id
+         JOIN asset_entries e ON e.id = (s.output #>> '{content,projectV3,assetId}')
+            AND e.principal = 'owner:' || r.owner_id
+        WHERE ${runFilter} AND r.state <> 'ended' AND s.step_id LIKE 'scene:%:content'
      ), targets AS (
        -- Locked in id order, the order every multi-entry asset write takes
        -- (an owner claim re-keying entries), so the two cannot deadlock.

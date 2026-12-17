@@ -505,6 +505,7 @@ export const defaultRunStepServices: RunStepServices = {
           ? { imageMapping: await storedImageMapping(ownerId, input.outline, input.imageMapping) }
           : {}),
         model: await stageModel(ownerId, stage),
+        ownerId,
       },
       { ...ctx, resolveVisionImages: ownerVisionImages(ownerId, ctx.log) },
     );

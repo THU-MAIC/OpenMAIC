@@ -594,6 +594,7 @@ async function streamOutlines(
   const { model: languageModel, modelInfo, thinkingConfig } = model;
   const { log, signal } = ctx;
   const emit = (event: OutlineEvent) => ctx.emit?.(event);
+  let canRunProjects: boolean | undefined;
 
   // Retryable-failure fallback: after the same-model retries are
   // exhausted, retry once on the stage's configured fallback model.
@@ -737,6 +738,16 @@ async function streamOutlines(
         scanFrom = nextScanFrom;
         for (const outline of newOutlines) {
           if (parsedOutlines.length >= MAX_OUTLINE_SCENES) break;
+          // A planner can suggest a mode. Only an explicit edit can pin one.
+          if (outline.pblConfig) {
+            delete outline.pblConfig.projectMode;
+            if (outline.pblConfig.recommendedMode === 'coding') {
+              const { runnableProjectsAvailable } =
+                await import('@/lib/server/pbl-v3/generation/verify');
+              canRunProjects ??= await runnableProjectsAvailable();
+              if (!canRunProjects) outline.pblConfig.recommendedMode = 'practice';
+            }
+          }
           // Ensure ID and order
           const enrichedBase = {
             ...outline,

@@ -40,10 +40,10 @@ export interface GeneratedInteractiveContent {
   widgetConfig?: WidgetConfigBase;
 }
 
-/** AI-generated PBL payload. The persisted project contract is owned by the DSL. */
-export interface GeneratedPBLContent {
-  projectV2: PBLProject;
-}
+/** Executable projects are installed by the host. Only their reference travels with the scene. */
+export type GeneratedPBLContent =
+  | { projectV2: PBLProject; projectV3?: never }
+  | { projectV3: NonNullable<PBLContent['projectV3']>; projectV2?: never };
 
 export type GeneratedSceneContent =
   | GeneratedSlideContent

@@ -69,6 +69,9 @@ import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateOutlines } from '@/lib/server/generation/steps/outline';
 import { generateSceneContent } from '@/lib/server/generation/steps/scene-content';
 import { generateSceneActions } from '@/lib/server/generation/steps/scene-actions';
+import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
+import { installProjectPackage, resolveProject } from '@/lib/server/pbl-v3/project-resolver';
+import { pythonDraft } from '../pbl/v3/author-fixture';
 import {
   nodePostgresTransaction,
   type ConnectableQueryable,
@@ -972,6 +975,75 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       events.filter((event) => event.type === 'step_retry' && event.data.step === step),
     ).toHaveLength(0);
     expect(events.at(-1)).toMatchObject({ type: 'state', data: { state: 'paused', step } });
+  });
+
+  it('retains a later project across a pause and publishes its installed reference on retry', async () => {
+    const initial = fakeServices().services;
+    const project = {
+      ...OUTLINES[1]!,
+      type: 'pbl' as const,
+      title: 'Stairs',
+      pblConfig: {
+        projectTopic: 'Stairs',
+        projectDescription: 'Count blocks',
+        targetSkills: ['Sums'],
+      },
+    };
+    const { bundle } = assembleProject(pythonDraft());
+    let pause = true;
+    const install = vi.fn(installProjectPackage);
+    const { services } = fakeServices({
+      outline: async () => ({
+        outlines: [OUTLINES[0]!, project],
+        courseTitle: 'Sums',
+        languageDirective: 'English',
+        taskEngineMode: false,
+      }),
+      sceneContent: async (owner, input, ctx) => {
+        if (input.outline.type !== 'pbl') return initial.sceneContent(owner, input, ctx);
+        expect(input.projectContext).toMatchObject({
+          request: 'Teach sums',
+          pages: ['Intro', 'Stairs'],
+          audience: 'Grade 8',
+        });
+        return {
+          effectiveOutline: input.outline,
+          content: { projectV3: await install(owner, bundle) },
+        };
+      },
+      sceneActions: async (owner, input, ctx) => {
+        if (input.outline.type !== 'pbl') return initial.sceneActions(owner, input, ctx);
+        if (pause) throw new Error('Paused before project publication');
+        return generateSceneActions({ ...input, model: { modelString: 'test' } as never }, ctx);
+      },
+    });
+    const run = await start(runInput({ requirement: 'Teach sums', outlineReview: 'auto' }));
+    expect(await drive(run.id, services)).toBe('paused');
+    const ref = await install.mock.results[0]!.value;
+    await pool.query(
+      "UPDATE asset_entries SET expires_at = now() + interval '1 minute' WHERE id = $1",
+      [ref.assetId],
+    );
+    await keepGenerationRunAssetsAlive(48 * 60 * 60 * 1000);
+    expect(
+      (
+        await pool.query(
+          "SELECT 1 FROM asset_entries WHERE id = $1 AND expires_at > now() + interval '1 day'",
+          [ref.assetId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    pause = false;
+    await retryGenerationRun(run.id, OWNER, { commandId: 'resume-project' });
+    expect(await drive(run.id, services)).toBe('completed');
+    expect(install).toHaveBeenCalledTimes(1);
+    const stageId = (await readGenerationRun(run.id, OWNER))!.stageId!;
+    const scene = (await documentStore(OWNER).loadDocument(stageId))!.scenes[1]!;
+    expect(scene.content).toEqual({ type: 'pbl', projectV3: ref });
+    expect((await resolveProject(OWNER, stageId, ref, undefined, scene.id)).definition.title).toBe(
+      pythonDraft().title,
+    );
+    await expect(resolveProject(OTHER, stageId, ref)).rejects.toThrow();
   });
 
   it('pauses at a step that fails after its retries, and Retry re-runs only that step', async () => {

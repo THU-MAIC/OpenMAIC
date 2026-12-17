@@ -70,9 +70,13 @@ order:
    `{ src, description, width, height }`. A page generated without `media`
    has no figure. Patching one in later loses the layout the content model
    would have built around it.
-   A `pbl` page is generated the same
-   way and lands as a full PBL project (`projectV2`) from its brief; a failed
-   generation reports an error and writes nothing. Each call is the durable
+   For a `pbl` page include the latest user requirements, audience, relevant
+   material facts and desired deliverable in the brief. For a runnable product,
+   describe what students implement and what should change in the preview.
+   Leave projectMode unset for automatic selection. Use coding or practice only
+   for an explicit preference. Regenerate from the revised brief to change
+   a coding project, never patch its asset reference. A failed generation
+   reports an error and writes nothing. Each call is the durable
    checkpoint for its page: the page survives an interruption only once the
    call has returned. As soon as a page's `generate_scene` succeeds, call
    `generate_tts` on that page, then go on to the next page.

@@ -34,6 +34,25 @@ A `workspaceId` is an opaque owner-scoped key. It does not convey teaching seman
 allow attachment of an arbitrary provider resource. Templates contain language tools:
 Java/Maven projects, Python exercises and other course content remain consumers.
 
+## Verifying generated coding projects
+
+Generation needs a configured sandbox, isolated browser preview and external
+checkpoint storage. Stage confirmations save checkpoints. The code template
+must also include the Python Playwright package and its matching headless
+Chromium binary, accessible to the sandbox user via `python3 -I`. Include
+`java` and `javac` for Java projects. Install dependencies when preparing
+the image. No packages are fetched during generation.
+
+Before publication the host allocates one temporary, private code sandbox
+per verification attempt. It requests disabled Internet access and refuses
+file or command access unless the provider confirms private ingress and
+disabled egress. The browser exercises the protected document against the
+loopback application inside the sandbox. A missing browser or failed check
+blocks publication. No browser grant, study or checkpoint is created.
+The temporary environment uses a separate service identity derived per
+author, subject to the provider lifetime, per-owner and installation-wide
+limits. Verification consumes sandbox capacity even if the candidate fails.
+
 ## PBL workspace lifecycle
 
 PBL uses one inactivity interval: `OPENMAIC_PBL_IDLE_TIMEOUT_MS` (default **1800000**, 30

@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
@@ -72,6 +72,31 @@ export class SandboxService {
       config,
       await SandboxStore.open(),
       new E2BCompatibleSandboxProvider(config),
+    );
+  }
+
+  /** Private, offline generation checks. No study, user-visible workspace, grants or preview tickets.
+   * The derived namespace retains one stable capacity bucket per requesting owner.
+   */
+  static async forProjectVerification(
+    ownerId: string,
+  ): Promise<
+    Pick<
+      SandboxService,
+      'create' | 'destroy' | 'writeText' | 'startCommand' | 'startAssessmentCommand' | 'command'
+    >
+  > {
+    previewConfig();
+    const id = createHmac('sha256', process.env.OPENMAIC_SECRET_KEY!)
+      .update('project-verification-v1:' + ownerId)
+      .digest('hex');
+    const config = await resolvedSandboxConfig();
+    const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');
+    return new SandboxService(
+      'verification:' + id,
+      config,
+      await SandboxStore.open(),
+      new E2BCompatibleSandboxProvider(config, { offline: true }),
     );
   }
 

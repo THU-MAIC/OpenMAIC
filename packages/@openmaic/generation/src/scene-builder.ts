@@ -97,7 +97,9 @@ export function buildCompleteScene(
     };
   }
 
-  if (outline.type === 'pbl' && 'projectV2' in content) {
+  if (outline.type === 'pbl' && ('projectV2' in content || 'projectV3' in content)) {
+    if (content.projectV2 && content.projectV3) return null;
+    if (!content.projectV2 && !content.projectV3) return null;
     return {
       id: sceneId,
       outlineId: outline.id,
@@ -105,8 +107,10 @@ export function buildCompleteScene(
       type: 'pbl',
       title: outline.title,
       order: outline.order,
-      content: { type: 'pbl', projectV2: content.projectV2 },
-      actions,
+      content: content.projectV3
+        ? { type: 'pbl', projectV3: content.projectV3 }
+        : { type: 'pbl', projectV2: content.projectV2 },
+      actions: content.projectV3 ? [] : actions,
       ...timestamps,
     };
   }

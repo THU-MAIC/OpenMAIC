@@ -187,6 +187,10 @@ export interface SceneOutline {
     projectDescription: string;
     targetSkills: string[];
     issueCount?: number;
+    /** Explicit choice. Leave unset for automatic selection at generation time. */
+    projectMode?: 'coding' | 'practice';
+    /** Outline suggestion, subject to the final project brief and runtime capabilities. */
+    recommendedMode?: 'coding' | 'practice';
     /** Opt into role-play scenario planning on top of the standard PBL v2 structure. */
     scenarioRoleplay?: boolean;
     /** Optional scenario brief used only when scenarioRoleplay is true. */
@@ -225,7 +229,7 @@ import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
 /**
  * AI-generated PBL content.
  *
- * PBL generation produces only the v2 project payload.
+ * Legacy in-memory v2 payload. Server scene generation also supports installed projects.
  */
 export interface GeneratedPBLContent {
   projectV2: PBLProjectV2;

@@ -64,7 +64,10 @@ with tempfile.TemporaryFile() as script:
 export class E2BCompatibleSandboxProvider implements SandboxProvider {
   readonly capabilities = { pause: false, desktopStream: false } as const;
 
-  constructor(private readonly config: SandboxConfig) {}
+  constructor(
+    private readonly config: SandboxConfig,
+    private readonly optionsPolicy: { offline?: boolean } = {},
+  ) {}
 
   private get options() {
     return {
@@ -95,6 +98,7 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
       metadata: this.metadata(operationId),
       timeoutMs: this.config.lifetimeMs,
       secure: true,
+      ...(this.optionsPolicy.offline && { allowInternetAccess: false }),
       network: { allowPublicTraffic: false },
     };
     const sandbox =
@@ -165,6 +169,12 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
         'Private sandbox ingress could not be confirmed. File access is refused.',
       );
     }
+    if (
+      this.optionsPolicy.offline &&
+      (info.network.allowOut?.length ||
+        (info.allowInternetAccess !== false && !info.network.denyOut?.includes('0.0.0.0/0')))
+    )
+      throw sandboxConflict('Offline sandbox isolation could not be confirmed.');
     // Reconnect must not extend a billable environment past its current lease.
     const remainingMs = Math.floor(info.endAt.getTime() - Date.now() - 1000);
     if (remainingMs < 1000) throw sandboxConflict('Sandbox lease is expiring.');

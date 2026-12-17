@@ -234,6 +234,24 @@ describe('outline validation', () => {
     expect(parsed.ok && parsed.value[0]!.type).toBe('video');
   });
 
+  it('keeps explicit project choices separate from recommendations on confirmation', () => {
+    const project = (pblConfig: unknown) => {
+      const parsed = parseOutlines([outline({ type: 'pbl', pblConfig })]);
+      return parsed.ok && parsed.value[0]!.pblConfig;
+    };
+    const choice = { projectMode: 'practice', recommendedMode: 'coding' };
+    expect(project(choice)).toEqual(choice);
+    expect(project({ projectMode: 'coding', recommendedMode: 'unknown' })).toEqual({
+      projectMode: 'coding',
+    });
+    expect(project({ projectMode: 'unknown', recommendedMode: 'practice' })).toEqual({
+      recommendedMode: 'practice',
+    });
+    expect(project({ projectMode: 'coding', scenarioRoleplay: true })).toEqual({
+      scenarioRoleplay: true,
+    });
+  });
+
   it('keeps a quiz configuration only when the generator can use it as it is', () => {
     const quiz = (quizConfig: unknown) => {
       const parsed = parseOutlines([outline({ type: 'quiz', quizConfig })]);
