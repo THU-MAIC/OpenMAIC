@@ -1,6 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DSL_VERSION, type PBLV3Reference } from '@openmaic/dsl';
+import { DocumentVersionError } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { upgradeLegacyPBLConfigToProjectV2 } from '@/lib/pbl/legacy/read';
 import { legacyPBLSceneFixture } from '@/tests/fixtures/pbl-v1-scene';
@@ -24,9 +25,9 @@ import {
   DraftConflict,
   type DraftScope,
 } from '@/lib/server/pbl-v3/generation/draft-store';
-import { compileSource, type ProjectSource } from '@/lib/server/pbl-v3/generation/source';
+import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import { exportProjectPackage, installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
-import { pythonDraft } from './author-fixture';
+import { authorSource } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
 
@@ -50,59 +51,8 @@ class DraftPool {
 }
 
 const ownerId = 'user:project-author';
-const {
-  profile,
-  outcome,
-  cases,
-  starter,
-  application,
-  reference,
-  negative,
-  check,
-  preview,
-  contract,
-  guidance,
-  quiz,
-  decision,
-  ...intro
-} = pythonDraft();
-const behavior = {
-  cases,
-  learnerTask: 'Count the blocks.',
-  preview: 'Enter steps.',
-  acceptance: ['Returns the correct total.'],
-};
-const lesson = {
-  ...intro,
-  milestones: [
-    {
-      id: 'm1',
-      behaviorIds: ['result'],
-      decisions: [{ id: 'approach', ...decision }],
-      contract,
-      guidance,
-      quiz,
-    },
-  ],
-};
-const source = {
-  formatVersion: 1,
-  design: { profile, outcome, behaviors: [{ id: 'result', ...behavior }] },
-  lesson,
-  application: { starter, application },
-  preview: { checks: [{ behaviorId: 'result', ...preview }] },
-  assessment: {
-    checks: [
-      {
-        behaviorId: 'result',
-        references: [{ id: 'formula', method: 'Closed form', files: reference }],
-        negative,
-        check,
-        failsCase: 1,
-      },
-    ],
-  },
-} satisfies ProjectSource;
+const source = authorSource();
+const { lesson } = source;
 
 function page(stageId: string, ref: PBLV3Reference, order = 1, id = 'project') {
   return {
@@ -138,29 +88,6 @@ describe('private project author drafts', () => {
   afterAll(async () => {
     vi.unstubAllEnvs();
     await db.close();
-  });
-
-  it('reads an early partial draft as versioned source without rewriting it', async () => {
-    const scope = { ownerId, stageId: 'unversioned', order: 1 };
-    await courses.createDocument(course(scope.stageId));
-    const legacy = {
-      design: { profile, outcome, ...behavior },
-      lesson: { ...intro, contract, guidance, quiz, decision },
-    };
-    await db.query(
-      `INSERT INTO pbl_project_drafts(owner_id,stage_id,target,revision,source)
-       VALUES ($1, $2, 'page:1', 1, $3::jsonb)`,
-      [ownerId, scope.stageId, JSON.stringify(legacy)],
-    );
-    expect((await readDraft(scope)).source).toEqual({
-      formatVersion: 1,
-      design: source.design,
-      lesson,
-    });
-    expect(
-      (await db.query('SELECT source FROM pbl_project_drafts WHERE stage_id=$1', [scope.stageId]))
-        .rows,
-    ).toEqual([{ source: legacy }]);
   });
 
   it('keeps partial work private and rejects a second writer and late verification', async () => {
@@ -364,6 +291,12 @@ describe('private project author drafts', () => {
       ).rows[0]!.version;
     const before = await courses.loadDocument(stageId);
     expect(await storedVersion()).toBe('0.2.0');
+    // Ordinary updates still refuse to rewrite an older document.
+    await expect(courses.mutateScene(stageId, v2.id, () => v2)).rejects.toBeInstanceOf(
+      DocumentVersionError,
+    );
+    expect(await storedVersion()).toBe('0.2.0');
+    expect(await courses.loadDocument(stageId)).toEqual(before);
     await saveDraft(scope, 0, source);
     await markVerified(scope, 1);
     const scene = page(stageId, ref, 2);

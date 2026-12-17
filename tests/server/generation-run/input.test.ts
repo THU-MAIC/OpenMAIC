@@ -245,9 +245,7 @@ describe('outline validation', () => {
     expect(project({ projectMode: 'coding', recommendedMode: 'unknown' })).toEqual({
       projectMode: 'coding',
     });
-    expect(project({ projectMode: 'unknown', recommendedMode: 'practice' })).toEqual({
-      recommendedMode: 'practice',
-    });
+    expect(project({ projectMode: 'unknown', recommendedMode: 'practice' })).toStrictEqual({});
     expect(project({ projectMode: 'coding', scenarioRoleplay: true })).toEqual({
       scenarioRoleplay: true,
     });
@@ -281,19 +279,21 @@ describe('outline validation', () => {
         page('explicit', { projectMode: 'coding' }),
         page('practice', { ...coding, projectMode: 'practice' }),
         page('scenario', { ...forged, scenarioRoleplay: true, scenarioBrief: 'Interview' }),
+        outline({ id: 'nonproject', pblConfig: forged }),
       ]),
     );
-    const practice = { recommendedMode: 'practice' };
-    expect(Object.fromEntries(saved.map(({ id, pblConfig }) => [id, pblConfig]))).toEqual({
+    const practice = {};
+    expect(Object.fromEntries(saved.map(({ id, pblConfig }) => [id, pblConfig]))).toStrictEqual({
       ordinary: practice,
       inserted: practice,
       legacy: practice,
       role: practice,
       slide: practice,
+      nonproject: practice,
       return: coding,
       explicit: coding,
       practice,
-      scenario: { ...practice, scenarioRoleplay: true, scenarioBrief: 'Interview' },
+      scenario: { scenarioRoleplay: true, scenarioBrief: 'Interview' },
     });
   });
 

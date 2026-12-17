@@ -12,7 +12,6 @@ import {
   buildCompleteScene,
   type SceneGenerationContext,
   type AgentInfo,
-  type GeneratedPBLContent,
 } from '@openmaic/generation';
 import { isActionType } from '@openmaic/dsl';
 import type {
@@ -20,6 +19,7 @@ import type {
   GeneratedSlideContent,
   GeneratedQuizContent,
   GeneratedInteractiveContent,
+  GeneratedPBLContent,
 } from '@/lib/types/generation';
 import type { SpeechAction } from '@/lib/types/action';
 import type { PBLContent } from '@/lib/types/stage';

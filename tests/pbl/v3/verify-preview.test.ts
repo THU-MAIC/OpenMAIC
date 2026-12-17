@@ -6,9 +6,9 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { expect, it, vi } from 'vitest';
-import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
+import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import { previewCommand, previewImages } from '@/lib/server/pbl-v3/generation/verify-preview';
-import { alternative, javaDraft, pythonDraft } from './author-fixture';
+import { authorSource, javaDraft, pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
 
@@ -59,13 +59,13 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
         'new InetSocketAddress(' + port + ')',
       );
     }
-    const candidate = assembleProject(draft);
+    const candidate = compileSource(authorSource(draft));
     const root = await mkdtemp(join(tmpdir(), 'pbl-preview-'));
     try {
       for (const [index, patch] of [
         {},
         candidate.reference,
-        alternative(draft.profile).files,
+        candidate.alternatives[0]!.files,
       ].entries()) {
         const solved = index !== 0;
         const cwd = join(root, String(index));

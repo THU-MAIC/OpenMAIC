@@ -264,18 +264,18 @@ describe('the preview of a run that waits for its outline', () => {
       for (const hint of [copy.pblCodingHint, copy.pblProjectHint, copy.pblScenarioHint])
         expect(document.body.textContent).toContain(hint);
       expect(choices()[0]?.getAttribute('aria-pressed')).toBe('true');
-      await pick(copy.pblSubtypeProject);
+      await pick(copy.pblGuidedTasks);
       await pick(copy.pblSubtypeCoding);
-      await pick(copy.pblSubtypeScenario);
+      await pick(copy.pblRoleplay);
       const brief = () =>
         document.querySelectorAll<HTMLTextAreaElement>('[role="dialog"] textarea')[1];
       act(() => typeInto(brief()!, 'Discuss the design.'));
       await pick(copy.pblSubtypeCoding);
       expect(brief()).toBeUndefined();
-      await pick(copy.pblSubtypeScenario);
+      await pick(copy.pblRoleplay);
       expect(brief()!.value).toBe('Discuss the design.');
       if (final === 'coding') await pick(copy.pblSubtypeCoding);
-      if (final === 'practice') await pick(copy.pblSubtypeProject);
+      if (final === 'practice') await pick(copy.pblGuidedTasks);
       const title = host.querySelector('textarea') as HTMLTextAreaElement;
       act(() => typeInto(title, 'Design a sun tracker'));
       act(() => confirmButton()!.click());
@@ -320,17 +320,65 @@ describe('the preview of a run that waits for its outline', () => {
       expect(document.body.textContent).toContain(enUS.generation.pblSubtypeScenario);
       expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
       expect(document.body.textContent).not.toContain(enUS.generation.pblCodingHint);
+      expect(document.body.textContent).not.toContain(enUS.generation.pblProjectHint);
+      expect(document.body.textContent).not.toContain(enUS.generation.pblScenarioHint);
+      expect(document.body.textContent).toContain(enUS.generation.pblSubtype);
       const choices = [
         ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]'),
       ];
-      expect(choices).toHaveLength(2);
+      expect(choices.map((button) => button.textContent)).toEqual(['Project', 'Scenario']);
+      expect(choices[0]!.getAttribute('aria-pressed')).toBe('true');
       await act(async () => choices[1]!.click());
+      const brief = () =>
+        document.querySelectorAll<HTMLTextAreaElement>('[role="dialog"] textarea')[1];
+      expect(brief()!.value).toBe('Planning');
+      act(() => typeInto(brief()!, 'Ask a gardener.'));
+      await act(async () => choices[0]!.click());
+      await act(async () => choices[1]!.click());
+      expect(brief()!.value).toBe('Planning');
       expect(document.body.textContent).toContain(enUS.generation.pblScenarioBrief);
       await act(async () => choices[0]!.click());
       expect(document.body.textContent).not.toContain(enUS.generation.pblScenarioBrief);
       expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
+      act(() => confirmButton()!.click());
+      await settle();
+      const edits = commands.confirmOutline.mock.calls[0]![1] as (typeof project)[];
+      expect(edits[0]!.pblConfig).toStrictEqual(project.pblConfig);
     },
   );
+
+  it('opens a role-play project with its original brief and confirms just the scenario edit', async () => {
+    const pblConfig = {
+      projectTopic: 'Mediation',
+      projectDescription: 'Resolve a dispute.',
+      targetSkills: ['Listening'],
+      scenarioRoleplay: true,
+      scenarioBrief: 'Represent the customer.',
+    };
+    const project = { ...outline(1, 'Discuss a dispute'), type: 'pbl', pblConfig };
+    const view = applyRunEvent(
+      streaming('wait'),
+      event(3, 'outline_ready', { revision: 1, outline: { ...ready, outlines: [project] } }),
+    );
+    render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
+    const trigger = [...host.querySelectorAll('button')].find(
+      (b) => b.textContent === enUS.generation.pblSubtypeScenario,
+    );
+    await act(async () => trigger!.click());
+    const choices = document.querySelectorAll('[role="dialog"] button[aria-pressed]');
+    expect(choices).toHaveLength(2);
+    expect(choices[1]!.getAttribute('aria-pressed')).toBe('true');
+    const brief = document.querySelectorAll<HTMLTextAreaElement>('[role="dialog"] textarea')[1]!;
+    expect(brief.value).toBe(pblConfig.scenarioBrief);
+    act(() => typeInto(brief, 'Represent the seller.'));
+    act(() => confirmButton()!.click());
+    await settle();
+    const edits = commands.confirmOutline.mock.calls[0]![1] as (typeof project)[];
+    expect(edits[0]!.pblConfig).toStrictEqual({
+      ...pblConfig,
+      scenarioBrief: 'Represent the seller.',
+    });
+  });
 
   it('offers the review while the outline streams, without holding', () => {
     render(streaming('wait'));

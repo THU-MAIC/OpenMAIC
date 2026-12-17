@@ -166,6 +166,8 @@ async function loadCourse(
     const doc = await deps.store.loadDocument(stageId);
     if (!doc)
       return { error: `Stage ${JSON.stringify(stageId)} was not found or is not accessible.` };
+    if (doc.scenes.some((scene) => scene.content?.type === 'pbl' && scene.content.projectV3))
+      deps.onCodingProject?.();
     return { stageId, doc };
   } catch (error) {
     return {

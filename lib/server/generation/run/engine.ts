@@ -16,10 +16,11 @@
  *   when that fails) or the preset ids; the stage is named after the course
  *   title;
  * - scene by scene in outline order: content (the first scene with the full
- *   requirements and 2 retries; later scenes with 5 retries; project pages
- *   also receive the final course context), actions (every outline for the page index and titles, the
+ *   requirements and later scenes with the task-engine flag only). Coding
+ *   projects also receive the final course context and handle their own repair.
+ *   Actions use every outline for the page index and titles, the
  *   speeches of the scene before, the learner profile, the language
- *   directive, the agents), narration of the speech actions when the tts slot
+ *   directive and the agents. Narration of the speech actions when the tts slot
  *   narrates on the server, with the teacher's voice options and the same
  *   fallback when a voice clone is missing;
  * - the course document is created with the first scene, later scenes are
@@ -509,19 +510,17 @@ async function executeClaimedRun(
     const { outlines, languageDirective, taskEngineMode } = outline();
     const stepId = sceneStepId(sceneIndex, 'content');
     const research = output<ResearchOutput>('research');
-    const project = outlines[sceneIndex]!.type === 'pbl';
-    const config = outlines[sceneIndex]!.pblConfig;
+    const page = outlines[sceneIndex]!;
+    const config = page.pblConfig;
+    const codingProject =
+      page.type === 'pbl' &&
+      config?.recommendedMode === 'coding' &&
+      !config.scenarioRoleplay &&
+      config.projectMode !== 'practice';
     const retry = retryOptions(stepId, sceneIndex, 500, contentSignal);
     // The author owns its one repair. A retry of the entire step would also
     // replay verification on a model error or an overall step timeout.
-    if (
-      project &&
-      config?.recommendedMode === 'coding' &&
-      !config.scenarioRoleplay &&
-      config.projectMode !== 'practice'
-    ) {
-      retry.maxRetries = 0;
-    }
+    if (codingProject) retry.maxRetries = 0;
     return withRouteRetry(
       () =>
         withDeadline(
@@ -532,11 +531,11 @@ async function executeClaimedRun(
             services.sceneContent(
               owner,
               {
-                outline: outlines[sceneIndex]!,
+                outline: page,
                 ...materialImages(),
                 agents: agents().agents.agents,
                 languageDirective,
-                ...(project
+                ...(codingProject
                   ? {
                       projectDraft: {
                         stageId: agents().stage.id,
@@ -553,7 +552,7 @@ async function executeClaimedRun(
                     }
                   : {}),
                 requirements:
-                  sceneIndex === 0 || project
+                  sceneIndex === 0
                     ? runRequirements(input, research?.webSearch === true)
                     : taskEngineMode
                       ? ({ taskEngineMode: true } as UserRequirements)

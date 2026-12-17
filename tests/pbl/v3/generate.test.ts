@@ -8,7 +8,7 @@ import {
 import { createLogger } from '@/lib/logger';
 import { validateAppScene } from '@/lib/document-store/validators';
 import { generateSceneContent as classic } from '@/lib/server/generation/steps/scene-content';
-import { codingProjectGenerator, recommendProject } from '@/lib/server/pbl-v3/generation/generate';
+import { codingProjectGenerator } from '@/lib/server/pbl-v3/generation/generate';
 import { type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
 import { projectOperation, publishProject } from '@/lib/server/pbl-v3/generation/operations';
 import {
@@ -163,6 +163,8 @@ describe('runnable project generation', () => {
   it('keeps practice, role play and legacy edits off the author path', async () => {
     const coding = vi.fn();
     for (const config of [
+      { recommendedMode: undefined },
+      { recommendedMode: undefined, projectMode: 'coding' as const },
       { projectMode: 'practice' as const },
       { recommendedMode: 'practice' as const, projectMode: 'coding' as const },
       { scenarioRoleplay: true },
@@ -174,21 +176,14 @@ describe('runnable project generation', () => {
       ).catch(() => null);
     }
     expect(coding).not.toHaveBeenCalled();
-    const automatic = { ...outline, pblConfig: undefined };
-    const ai = vi
-      .fn()
-      .mockResolvedValueOnce('{"mode":"practice"}')
-      .mockResolvedValueOnce('{"mode":"coding"}');
-    expect(await recommendProject('author', {}, undefined, automatic, ai)).toBe(false);
-    expect(await recommendProject('author', {}, undefined, automatic, ai)).toBe(true);
+    const ai = vi.fn();
     mocks.available.mockResolvedValue(false);
-    expect(await recommendProject('author', {}, undefined, automatic, ai)).toBe(false);
     await expect(generator(outline, ai)).rejects.toThrow(/configured sandbox/);
-    expect(ai).toHaveBeenCalledTimes(2);
+    expect(ai).not.toHaveBeenCalled();
   });
   it('never silently downgrades a coding commitment', async () => {
     await expect(
-      generator(outline, vi.fn().mockResolvedValue('{"mode":"practice"}')),
+      generator(outline, vi.fn().mockResolvedValue('{"mode":"unsupported"}')),
     ).rejects.toThrow(/testable/);
     expect(record.revision).toBe(0);
     expect(mocks.verify).not.toHaveBeenCalled();
@@ -377,18 +372,7 @@ describe('author revisions', () => {
     expect(JSON.stringify(compileSource(updated).bundle)).not.toContain('Changed private note');
     expect(() => readStoredSource({ ...source, formatVersion: 2 })).toThrow();
   });
-  it('can still edit an early draft without upgrading a classroom', () => {
-    const { id: _id, ...behavior } = source.design.behaviors[0]!;
-    const { title, intro, concepts, contract, decision, guidance, quiz } = pythonDraft();
-    const { behaviorId: _link, ...assessment } = source.assessment.checks[0]!;
-    const normalized = readStoredSource({
-      design: { profile, outcome: source.design.outcome, ...behavior },
-      lesson: { title, intro, concepts, contract, decision, guidance, quiz },
-      application: source.application,
-      assessment,
-      preview,
-    });
-    expect(compileSource(normalized).project.definition.milestones[0]?.id).toBe('m1');
-    expect(putPart(normalized, 'decision', { ...decision, id: 'approach' })).toEqual(normalized);
+  it('rejects stored drafts without an explicit format version', () => {
+    expect(() => readStoredSource({ design: source.design })).toThrow();
   });
 });

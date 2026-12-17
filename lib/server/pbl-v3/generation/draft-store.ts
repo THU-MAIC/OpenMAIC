@@ -69,8 +69,7 @@ async function access<T>(
     if (scope.runId) {
       await scope.fence!(tx);
     } else {
-      // Check before a workbench author can spend a model call or change
-      // a draft on a course still being generated (including a paused run).
+      // Prevent workbench changes and verification during an active or paused run.
       const { assertCourseWritableIn } = await import('@/lib/server/generation/run/store');
       await assertCourseWritableIn(tx, scope.stageId);
     }
@@ -91,7 +90,7 @@ export function readDraft(scope: DraftScope): Promise<DraftRecord> {
       return {
         ...stored,
         source: readStoredSource(stored.source),
-        verified: stored.source.formatVersion === 1 && stored.verified,
+        verified: stored.verified,
       };
     }
     if (!scope.sceneId) return { revision: 0, source: {}, verified: false };
@@ -146,18 +145,13 @@ export async function saveDraft(
   });
 }
 
-export function markVerified(
-  scope: DraftScope,
-  revision: number,
-  checked?: ProjectSource,
-): Promise<void> {
+export function markVerified(scope: DraftScope, revision: number): Promise<void> {
   return access(scope, async (tx, key) => {
     const result = await tx.query(
-      `UPDATE pbl_project_drafts SET verified=true,
-       source=CASE WHEN source ? 'formatVersion' THEN source ELSE COALESCE($6::jsonb,source) END
+      `UPDATE pbl_project_drafts SET verified=true
        WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND revision=$4
          AND asset_id IS NOT DISTINCT FROM $5 RETURNING revision`,
-      [...key, revision, scope.assetId ?? null, checked ? JSON.stringify(checked) : null],
+      [...key, revision, scope.assetId ?? null],
     );
     if (!result.rows.length) throw new DraftConflict();
   });

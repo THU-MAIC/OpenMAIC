@@ -215,8 +215,6 @@ Use `pbl` type when the course involves complex, multi-step project work that be
 - The `pblConfig.targetSkills` should list 2-5 specific skills students will develop
 - The `pblConfig.issueCount` should typically be 2-5 issues
 
-**Learning mode recommendation**: If the learner explicitly asks for a runnable programming project (including a v3 PBL project), include one `pbl` page with `pblConfig.recommendedMode: "coding"`. If only a topic is given, design a small interactive product around that topic. Use Python 3 or Java standard libraries with a self-contained web interface. In `projectDescription`, specify the behavior the learner implements, what the user can do in the preview and how the result demonstrates the target skill. Preserve explicit language and dependency constraints. When a required language, library or service cannot run under these constraints, recommend `"practice"` instead and describe the limitation. Recommend `"coding"` for other small runnable products with testable behavior. Use `"practice"` for remaining projects including designs, reports and role-play. A programming explanation, demonstration or short exercise alone does not warrant a project.
-
 **Role-play scenario PBL (optional PBL sub-type)**:
 
 Some PBL projects are best learned by *practising an interpersonal or situational interaction* rather than by building an artefact — for example practising a difficult conversation, a negotiation, a job interview, a customer-service exchange, a debate, a role-play game (e.g. a murder-mystery / detective case, a social-deduction game like werewolf, or an interactive story), or social / relationship communication. When the core of the learning really is the interaction itself (the learner will converse with one or more in-character roles inside an immersive scene), additionally set inside `pblConfig`:
@@ -345,7 +343,6 @@ Rules:
 ```json
 {
   "projectTopic": "Main topic of the project",
-  "recommendedMode": "coding",
   "projectDescription": "Brief description of what students will build/accomplish",
   "targetSkills": ["Skill 1", "Skill 2", "Skill 3"],
   "issueCount": 3
@@ -357,7 +354,6 @@ For a **role-play scenario** PBL (see PBL Scene Guidelines), additionally includ
 ```json
 {
   "projectTopic": "Practise comforting a stressed friend",
-  "recommendedMode": "practice",
   "projectDescription": "Have a supportive conversation with a friend who is going through a hard week",
   "targetSkills": ["Active listening", "Empathetic responding", "De-escalation"],
   "issueCount": 3,
@@ -383,7 +379,7 @@ Omit `scenarioRoleplay` and `scenarioBrief` entirely for ordinary build-an-artef
 4. `type` is one of `"slide"`, `"quiz"`, `"interactive"`, `"pbl"`.
 5. `quiz` scenes must include `quizConfig`.
 6. `interactive` scenes must include `widgetType` and `widgetOutline` (preferred). `interactiveConfig` is deprecated and only accepted for backwards compatibility.
-7. `pbl` scenes must include `pblConfig` with `projectTopic`, `recommendedMode` (exactly `coding` or `practice`), `projectDescription`, `targetSkills`, `issueCount`.
+7. `pbl` scenes must include `pblConfig` with `projectTopic`, `projectDescription`, `targetSkills`, `issueCount`.
 8. Arrange scenes by inferred duration (typically 1-2 scenes per minute). Insert quizzes at appropriate points. Use interactive scenes sparingly (max 1-2 per course).
 9. **Language**: Infer from the user's requirement text and context. Output all scene content in the inferred language.
 10. Regardless of information completeness, always output conforming JSON - do not ask questions or request more information

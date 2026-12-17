@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buildOutlinePrompt, formatOutlineAspectRatios } from '@openmaic/generation';
+import { buildPrompt, PROMPT_IDS } from '@/lib/prompts';
 import { StepAbortedError } from '@/lib/server/generation/steps/context';
 import {
   generateOutlines,
@@ -12,10 +14,14 @@ import { fakeModel, testLogger } from './helpers';
 
 const mocks = vi.hoisted(() => ({
   streamLLM: vi.fn(),
+  runnableProjects: vi.fn(),
   capabilities: vi.fn(),
   resolveMediaSlot: vi.fn(),
 }));
 
+vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
+  runnableProjectsAvailable: mocks.runnableProjects,
+}));
 vi.mock('@/lib/ai/llm', () => ({ streamLLM: mocks.streamLLM }));
 vi.mock('@/lib/server/generation-capabilities', () => ({
   resolveServerGenerationCapabilities: mocks.capabilities,
@@ -76,6 +82,7 @@ describe('outline step', () => {
   beforeEach(() => {
     vi.resetModules();
     mocks.streamLLM.mockReset();
+    mocks.runnableProjects.mockReset();
     mocks.capabilities.mockReset();
     mocks.resolveMediaSlot.mockReset();
     mocks.resolveMediaSlot.mockRejectedValue(new Error('no video slot in this test'));
@@ -108,28 +115,139 @@ describe('outline step', () => {
       ],
     });
     expect(mocks.capabilities).toHaveBeenCalledWith(null);
+    expect(mocks.runnableProjects).not.toHaveBeenCalled();
+    expect(mocks.streamLLM).toHaveBeenCalledOnce();
+    expect(mocks.streamLLM.mock.calls[0]![0].system).toBe(
+      buildOutlinePrompt(body.requirements).system,
+    );
   });
 
-  it('leaves legacy role play unmarked and never lets the planner pin a coding choice', async () => {
-    const legacy = { projectTopic: 'Gardens', scenarioRoleplay: true, scenarioBrief: 'Interview' };
-    streams(
-      JSON.stringify({
-        outlines: [
-          { id: 'a', type: 'pbl', title: 'Garden', pblConfig: legacy },
-          {
-            id: 'b',
-            type: 'pbl',
-            title: 'Roles',
-            pblConfig: { ...legacy, recommendedMode: 'coding', projectMode: 'coding' },
-          },
-        ],
-      }),
+  const codingRequest =
+    'Create a beginner Python course with a runnable V3 programming project to build a calculator.';
+  const ordinary = {
+    projectTopic: 'Gardens',
+    projectDescription: 'Design a garden',
+    targetSkills: ['Design'],
+  };
+  const scenario = { ...ordinary, scenarioRoleplay: true, scenarioBrief: 'Interview' };
+  const marked = { ...ordinary, recommendedMode: 'coding', projectMode: 'practice' };
+
+  it.each([false, true])(
+    'keeps the original prompts and v2 inputs for ordinary courses (interactive %s)',
+    async (interactiveMode) => {
+      const requirements = { ...body.requirements, interactiveMode };
+      streams(
+        JSON.stringify({
+          outlines: [
+            { type: 'slide', title: 'Intro' },
+            { type: 'pbl', title: 'Garden', pblConfig: marked },
+            {
+              type: 'pbl',
+              title: 'Roles',
+              pblConfig: { ...scenario, recommendedMode: 'practice' },
+            },
+          ],
+        }),
+      );
+      const events: OutlineEvent[] = [];
+      const result = await generateOutlines({ ...body, requirements, model }, stepContext(events));
+      const expected = interactiveMode
+        ? buildPrompt(PROMPT_IDS.INTERACTIVE_OUTLINES, {
+            requirement: requirements.requirement,
+            pdfContent: 'None',
+            availableImages: 'No images available',
+            researchContext: 'None',
+            hasSourceImages: false,
+            imageEnabled: false,
+            videoEnabled: false,
+            mediaEnabled: false,
+            videoAspectRatios: formatOutlineAspectRatios(undefined),
+            teacherContext: '',
+            userProfile: '',
+          })!
+        : buildOutlinePrompt(requirements);
+      expect(mocks.streamLLM).toHaveBeenCalledOnce();
+      expect(mocks.streamLLM.mock.calls[0]![0]).toMatchObject({
+        system: expected.system,
+        prompt: expected.user,
+      });
+      expect(mocks.runnableProjects).not.toHaveBeenCalled();
+      expect(result.outlines.map((entry) => entry.pblConfig)).toStrictEqual([
+        undefined,
+        ordinary,
+        scenario,
+      ]);
+      expect(JSON.stringify(events)).not.toMatch(/projectMode|recommendedMode/);
+    },
+  );
+
+  const unrelated = [
+    { type: 'slide', title: 'Intro', pblConfig: marked },
+    { type: 'pbl', title: 'Roles', pblConfig: { ...marked, ...scenario } },
+    { type: 'pbl', title: 'Garden', pblConfig: ordinary },
+  ];
+  const requested = {
+    type: 'pbl',
+    title: 'Calculator',
+    pblConfig: { ...marked, projectTopic: 'Calculator' },
+  };
+  const course = { ...body.requirements, requirement: codingRequest };
+
+  it.each([false, true])(
+    'only offers coding on a supported, recommended project (interactive %s)',
+    async (interactiveMode) => {
+      mocks.runnableProjects.mockResolvedValue(true);
+      streams(JSON.stringify({ outlines: [...unrelated, requested] }));
+      const result = await generateOutlines(
+        { ...body, model, requirements: { ...course, interactiveMode } },
+        stepContext([]),
+      );
+      expect(mocks.streamLLM.mock.calls[0]![0].system).toContain('pblConfig.recommendedMode');
+      expect(mocks.runnableProjects).toHaveBeenCalledOnce();
+      expect(result.outlines.map((entry) => entry.pblConfig)).toStrictEqual([
+        ordinary,
+        scenario,
+        ordinary,
+        { ...ordinary, projectTopic: 'Calculator', recommendedMode: 'coding' },
+      ]);
+    },
+  );
+
+  it('never probes capabilities for unrelated pages, even in a programming course', async () => {
+    streams(JSON.stringify({ outlines: unrelated }));
+    await generateOutlines({ ...body, model, requirements: course }, stepContext([]));
+    expect(mocks.runnableProjects).not.toHaveBeenCalled();
+  });
+
+  it('keeps the ordinary project shape when no runnable environment is available', async () => {
+    mocks.runnableProjects.mockResolvedValue(false);
+    streams(JSON.stringify({ outlines: [requested] }));
+    const result = await generateOutlines(
+      { ...body, model, requirements: course },
+      stepContext([]),
     );
-    const result = await generateOutlines({ ...body, model }, stepContext([]));
-    expect(result.outlines.map((entry) => entry.pblConfig)).toEqual([
-      legacy,
-      { ...legacy, recommendedMode: 'practice' },
-    ]);
+    expect(mocks.runnableProjects).toHaveBeenCalledOnce();
+    expect(result.outlines[0]!.pblConfig).toStrictEqual({
+      ...ordinary,
+      projectTopic: 'Calculator',
+    });
+  });
+
+  it('leaves the vocational task engine on its own prompt and scene types', async () => {
+    vi.stubEnv('OPENMAIC_ENABLE_VOCATIONAL', 'true');
+    try {
+      streams(JSON.stringify({ outlines: [requested] }));
+      const result = await generateOutlines(
+        { ...body, model, requirements: { ...course, taskEngineMode: true } },
+        stepContext([]),
+      );
+      expect(result.taskEngineMode).toBe(true);
+      expect(result.outlines[0]!.type).toBe('slide');
+      expect(mocks.streamLLM.mock.calls[0]![0].system).not.toContain('recommendedMode');
+      expect(mocks.runnableProjects).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('retries an empty answer, reporting each retry, and then fails with the last error', async () => {

@@ -1,9 +1,9 @@
 import type {
   GeneratedInteractiveContent,
+  GeneratedPBLContent,
   GeneratedQuizContent,
   GeneratedSlideContent,
 } from '@/lib/types/generation';
-import type { GeneratedPBLContent } from '@openmaic/generation';
 import type { SceneContent } from '@/lib/types/stage';
 import { normalizeLegacyPBLContent } from '@/lib/pbl/legacy/read';
 

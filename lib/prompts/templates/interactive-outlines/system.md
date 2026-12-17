@@ -8,7 +8,6 @@ Transform user requirements into an **interactive-first** course structure:
 - **Prefer interactive scenes** (widgets) over slides for hands-on learning
 - Use **slides for introductions, summaries, and conceptual frameworks**
 - Adjust the balance based on course length and subject matter
-- If the learner asks for a runnable programming project (including v3 PBL), reserve one `type: "pbl"` scene for it in addition to the widgets. Include `pblConfig` with projectTopic, projectDescription, targetSkills, issueCount and recommendedMode. For a small testable Python 3 or Java standard-library product with a self-contained web UI, use `recommendedMode: "coding"`. Choose a suitable product from the topic, and describe the learner's implementation and observable preview behavior. If the task needs unsupported tools or external services, use `recommendedMode: "practice"` and explain the limit. Leave short code exercises as widgets.
 
 ---
 

@@ -16,7 +16,7 @@ import { projectBuildCommand } from '../project-package';
 import { validSourcePath } from '../workspace-files';
 import { evaluationCommand, evaluationFor, evaluationOutcome } from '../evaluation';
 import {
-  projectDraftSchema,
+  starterSchema,
   starterLayout,
   type StarterInputs,
   type VerificationInputs,
@@ -61,9 +61,7 @@ type Variant = {
   solved: boolean;
 };
 
-const starterSchema = projectDraftSchema.pick({ profile: true, starter: true, application: true });
-
-/** Compile a draft before the author has supplied any teaching or assessment material. */
+/** Compile a draft before the author has supplied assessment or preview checks. */
 export async function verifyStarter(
   { profile, starter, application }: StarterInputs,
   ownerId: string,
@@ -95,7 +93,7 @@ export async function verifyProject(
   candidate: VerificationInputs,
   ownerId: string,
   signal?: AbortSignal,
-  scope: 'build' | 'tests' | 'preview' | 'all' = 'all',
+  scope: 'tests' | 'preview' | 'all' = 'all',
   screenshots = false,
 ): Promise<ProjectPreviewImage[] | undefined> {
   signal?.throwIfAborted();
@@ -112,13 +110,12 @@ export async function verifyProject(
     );
   const build = projectBuildCommand(runtime.profile, runtime.buildSources, true);
   const variants: Variant[] = [{ phase: 'starter', sources: project.files, solved: false }];
-  if (scope === 'build') return verifyVariants(ownerId, signal, build, variants);
   const tests =
     scope !== 'preview'
       ? evaluationFor(project, project.definition.milestones[0]!.id, Object.keys(project.files))
       : undefined;
   if (tests) {
-    if (failsCase !== undefined && !tests.cases.some((c) => c.id === `case-${failsCase}`))
+    if (!tests.cases.some((c) => c.id === `case-${failsCase}`))
       throw new InvalidCandidate(
         'assessment',
         'Choose an existing one-based behavior case for the incorrect implementation.',
@@ -126,7 +123,7 @@ export async function verifyProject(
     variants.push({ phase: 'negative', sources: { ...project.files, ...negative }, solved: false });
   }
   variants.push({ phase: 'reference', sources: { ...project.files, ...reference }, solved: true });
-  for (const [index, alternative] of (alternatives ?? []).entries()) {
+  for (const [index, alternative] of alternatives.entries()) {
     // The author-supplied identifier and method are never paths or diagnostic text.
     variants.push({
       phase: 'reference-' + (index + 2),

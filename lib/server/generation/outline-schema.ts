@@ -145,17 +145,18 @@ function interactiveConfig(value: unknown): SceneOutline['interactiveConfig'] {
   }) as SceneOutline['interactiveConfig'];
 }
 
-function pblConfig(value: unknown): SceneOutline['pblConfig'] {
+function pblConfig(value: unknown, project: boolean): SceneOutline['pblConfig'] {
   const config = record(value);
   if (!config) return undefined;
+  const selectable = project && config.scenarioRoleplay !== true;
+  const recommendation = oneOf(config.recommendedMode, PROJECT_MODES);
   return defined({
     projectTopic: text(config.projectTopic),
     projectDescription: text(config.projectDescription),
     targetSkills: texts(config.targetSkills, { nonEmpty: true }),
     issueCount: finite(config.issueCount),
-    projectMode:
-      config.scenarioRoleplay === true ? undefined : oneOf(config.projectMode, PROJECT_MODES),
-    recommendedMode: oneOf(config.recommendedMode, PROJECT_MODES),
+    projectMode: selectable ? oneOf(config.projectMode, PROJECT_MODES) : undefined,
+    recommendedMode: selectable && recommendation === 'coding' ? recommendation : undefined,
     scenarioRoleplay:
       typeof config.scenarioRoleplay === 'boolean' ? config.scenarioRoleplay : undefined,
     scenarioBrief: text(config.scenarioBrief),
@@ -195,7 +196,7 @@ function sceneOutline(value: unknown, index: number): SceneOutline {
     mediaGenerations: mediaGenerations(raw.mediaGenerations),
     quizConfig: quizConfig(raw.quizConfig),
     interactiveConfig: interactiveConfig(raw.interactiveConfig),
-    pblConfig: pblConfig(raw.pblConfig),
+    pblConfig: pblConfig(raw.pblConfig, type === 'pbl'),
     widgetType: oneOf(raw.widgetType, WIDGET_TYPES),
     widgetOutline: widgetOutline
       ? (withoutNulls(widgetOutline) as SceneOutline['widgetOutline'])
@@ -257,14 +258,18 @@ export function reviewedOutlines(original: SceneOutline[], edited: SceneOutline[
       .map((page) => page.id),
   );
   return edited.map((page) => {
-    if (page.type !== 'pbl' || !page.pblConfig) return page;
-    const offered = eligible.has(page.id);
-    const { projectMode, ...config } = page.pblConfig;
-    // Editing another page must leave an unmarked legacy project untouched.
-    if (!offered && !projectMode && !config.recommendedMode) return page;
-    const coding =
-      offered && !config.scenarioRoleplay && (projectMode ?? config.recommendedMode) === 'coding';
-    config.recommendedMode = coding ? 'coding' : 'practice';
+    if (!page.pblConfig) return page;
+    const { projectMode, recommendedMode, ...config } = page.pblConfig;
+    if (!projectMode && !recommendedMode) return page;
+    if (
+      page.type === 'pbl' &&
+      eligible.has(page.id) &&
+      !config.scenarioRoleplay &&
+      (projectMode ?? recommendedMode) === 'coding'
+    ) {
+      return { ...page, pblConfig: { ...config, recommendedMode: 'coding' } };
+    }
+    // A downgraded, ordinary or inserted page has exactly the original v2 shape.
     return { ...page, pblConfig: config };
   });
 }

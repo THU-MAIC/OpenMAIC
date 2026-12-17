@@ -296,8 +296,8 @@ export class SandboxService {
       reserved = await this.store.reserve(reservation);
     } catch (error) {
       if (!(error instanceof SandboxError) || error.code !== 'SANDBOX_LIMIT') throw error;
-      // A provider TTL can expire without the owner returning. Only confirmed missing,
-      // already-bound resources release capacity; uncertain creates remain reserved.
+      // A provider TTL can expire without the owner returning. Reconcile only confirmed
+      // releases and expired verification reservations. Keep uncertain creates reserved.
       await this.reconcileCapacity();
       reserved = await this.store.reserve(reservation);
     }

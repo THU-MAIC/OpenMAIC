@@ -5,6 +5,7 @@ import {
   DOCUMENT_WRITING_TOOLS,
   type CourseStore,
 } from '@/lib/server/agent-runtime/course-tools';
+import { ordinaryGenerationTools } from '@/lib/server/agent-runtime/generation-tools';
 import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
 import { DraftConflict, type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
 import type { Scene } from '@/lib/types/stage';
@@ -17,7 +18,6 @@ const mocks = vi.hoisted(() => ({
   bind: vi.fn(),
   check: vi.fn(),
   install: vi.fn(),
-  recommend: vi.fn(),
   model: vi.fn(),
 }));
 vi.mock('@/lib/server/pbl-v3/generation/draft-store', async (load) => ({
@@ -27,7 +27,6 @@ vi.mock('@/lib/server/pbl-v3/generation/draft-store', async (load) => ({
   markVerified: mocks.mark,
   bindDraft: mocks.bind,
 }));
-vi.mock('@/lib/server/pbl-v3/generation/generate', () => ({ recommendProject: mocks.recommend }));
 vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
   runnableProjectsAvailable: async () => true,
   verifyProject: mocks.check,
@@ -86,7 +85,9 @@ function workbench(initial?: Scene, supportsVision = false) {
   const store = { loadDocument, mutateScene, putScene: vi.fn() } as unknown as CourseStore;
   const projectFence = vi.fn(async () => undefined);
   const onCheckpoint = vi.fn();
+  const onCodingProject = vi.fn();
   const tools = buildDslCourseToolset({
+    onCodingProject,
     supportsVision,
     store,
     sessionId: 'session',
@@ -108,6 +109,8 @@ function workbench(initial?: Scene, supportsVision = false) {
     run,
     readKey,
     tool,
+    tools,
+    onCodingProject,
     store,
     projectFence,
     tx,
@@ -434,22 +437,90 @@ describe('coding project workbench', () => {
     expect(mocks.install).not.toHaveBeenCalled();
   });
 
-  it('routes explicit and recommended coding requests to authoring without a second whole-project generator', async () => {
+  it('preserves the ordinary scene schema, wrappers and tool order without author tools', () => {
+    const { tools, tool } = workbench();
+    const ordinary = ordinaryGenerationTools(tools);
+    expect(ordinary.map((t) => t.name)).toEqual(
+      tools.map((t) => t.name).filter((name) => !PROJECT_TOOL_NAMES.some((n) => n === name)),
+    );
+    const generate = ordinary.find((t) => t.name === 'generate_scene')!;
+    expect(generate.execute).toBe(tool('generate_scene').execute);
+    expect(generate.executionMode).toBe('sequential');
+    expect(Object.keys((generate.parameters as { properties: object }).properties)).toEqual([
+      'stageId',
+      'order',
+      'title',
+      'type',
+      'widgetType',
+      'widgetOutline',
+      'brief',
+      'instruction',
+      'materialFacts',
+      'design',
+      'media',
+    ]);
+    expect(JSON.stringify(tool('generate_scene').parameters)).toContain('projectRevision');
+    expect(ordinary.find((t) => t.name === 'list_scenes')).toBe(tool('list_scenes'));
+  });
+
+  it('discovers existing coding projects only on an owned course', async () => {
+    const { run, onCodingProject } = workbench(existing);
+    await run('list_scenes', { stageId: 'foreign' });
+    expect(onCodingProject).not.toHaveBeenCalled();
+    await run('list_scenes');
+    expect(onCodingProject).toHaveBeenCalledOnce();
+    expect(await run('generate_scene', page)).toMatchObject({
+      isError: true,
+      details: { error: 'project-draft-required' },
+    });
+    expect(onCodingProject).toHaveBeenCalledTimes(2);
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
+  it('requires a verified draft for explicit coding and never switches an existing project mode', async () => {
     const { run, store } = workbench();
-    mocks.recommend.mockResolvedValueOnce(true);
-    for (const args of [{ ...page, projectMode: 'coding' }, page]) {
-      expect(await run('generate_scene', args)).toMatchObject({
+    expect(await run('generate_scene', { ...page, projectMode: 'coding' })).toMatchObject({
+      isError: true,
+      details: { error: 'project-draft-required' },
+    });
+    const practice = { ...existing, content: { type: 'pbl', projectV2: {} } } as Scene;
+    for (const [initial, projectMode] of [
+      [existing, 'practice'],
+      [practice, 'coding'],
+    ] as const) {
+      const wb = workbench(initial);
+      expect(await wb.run('generate_scene', { ...page, projectMode })).toMatchObject({
         isError: true,
-        details: { error: 'project-draft-required' },
+        details: { blocked: 'pbl-mode-change' },
       });
+      expect(wb.store.putScene).not.toHaveBeenCalled();
+      expect(wb.store.mutateScene).not.toHaveBeenCalled();
     }
-    expect(mocks.recommend).toHaveBeenCalledTimes(1);
     expect(mocks.model).not.toHaveBeenCalled();
     expect(store.putScene).not.toHaveBeenCalled();
     expect(mocks.install).not.toHaveBeenCalled();
   });
 
-  it('keeps explicit practice, automatic practice and existing practice pages on the standard planner', async () => {
+  it('keeps the ordinary planner failure and instruction diagnostics', async () => {
+    const { run, store } = workbench();
+    expect(await run('generate_scene', { ...page, instruction: 'Make a change.' })).toMatchObject({
+      isError: true,
+      details: { blocked: 'pbl-instruction-not-supported' },
+      content: [{ type: 'text', text: expect.stringContaining('Use patch_stage') }],
+    });
+    expect(mocks.model).not.toHaveBeenCalled();
+    mocks.model.mockRejectedValueOnce(
+      Object.assign(new Error('provider busy'), { statusCode: 429 }),
+    );
+    expect(await run('generate_scene', page)).toMatchObject({
+      isError: true,
+      details: { error: 'pbl-planner-failed', statusCode: 429 },
+    });
+    expect(mocks.model).toHaveBeenCalledOnce();
+    expect(store.putScene).not.toHaveBeenCalled();
+  });
+
+  it('keeps ordinary, role-play and existing practice pages on the standard planner without a classification call', async () => {
     const plannerResponse = JSON.stringify({
       projectInfo: {
         title: 'Estimate supplies',
@@ -469,18 +540,33 @@ describe('coding project workbench', () => {
         },
       ],
     });
-    mocks.recommend.mockResolvedValue(false);
     const practice = { ...existing, content: { type: 'pbl', projectV2: {} } } as Scene;
+    const scenario = {
+      ...existing,
+      content: { type: 'pbl', projectV2: { scenario: { setting: 'A buyer meeting' } } },
+    } as Scene;
+    let ordinaryPrompts: unknown[][] | undefined;
     for (const [initial, mode] of [
-      [undefined, 'practice'],
       [undefined, undefined],
+      [undefined, 'practice'],
       [practice, undefined],
+      [scenario, undefined],
     ] as const) {
-      const { run, store } = workbench(initial);
+      const { run, store, onCodingProject } = workbench(initial);
+      await run('list_scenes');
+      mocks.model.mockClear();
       mocks.model.mockResolvedValueOnce(plannerResponse).mockResolvedValueOnce('[]');
       expect(await run('generate_scene', { ...page, projectMode: mode })).not.toMatchObject({
         isError: true,
       });
+      expect(onCodingProject).not.toHaveBeenCalled();
+      expect(mocks.model).toHaveBeenCalledTimes(2);
+      const prompts = mocks.model.mock.calls.map(([system, user]) => [system, user]);
+      ordinaryPrompts ??= prompts;
+      expect(prompts).toEqual(ordinaryPrompts);
+      expect(JSON.stringify(mocks.model.mock.calls)).not.toMatch(
+        /projectMode|recommendedMode|project-draft-required|write_project/,
+      );
       expect(store.putScene).toHaveBeenCalledWith(
         target.stageId,
         expect.objectContaining({
@@ -491,7 +577,6 @@ describe('coding project workbench', () => {
         }),
       );
     }
-    expect(mocks.recommend).toHaveBeenCalledTimes(1);
     expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.install).not.toHaveBeenCalled();
   });
@@ -546,6 +631,11 @@ describe('coding project workbench', () => {
     const failure = await run('check_project', { projectKey, scope: 'all', revision: 5 });
     expect(failure).toMatchObject({ isError: true });
     expect(JSON.stringify(failure)).not.toContain('private-output');
+    expect(await run('generate_scene', page)).toMatchObject({
+      isError: true,
+      details: { error: 'project-draft-required' },
+    });
+    expect(mocks.model).not.toHaveBeenCalled();
     const controller = new AbortController();
     mocks.check.mockImplementationOnce(async () => controller.abort());
     await expect(

@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { SandboxError } from '@/lib/sandbox/errors';
 import { afterEach, expect, it, vi } from 'vitest';
-import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
+import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import {
   ProjectVerificationUnavailable,
   runnableProjectsAvailable,
   verifyProject,
   verifyStarter,
 } from '@/lib/server/pbl-v3/generation/verify';
-import { alternative, javaDraft, pythonDraft } from './author-fixture';
+import { alternative, authorSource, javaDraft, pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
 const settings = vi.hoisted(() => vi.fn());
@@ -60,7 +60,7 @@ it('needs sandbox, preview and checkpoint support but allocates nothing to check
 });
 
 function setup(fault = '') {
-  const candidate = assembleProject(pythonDraft());
+  const candidate = compileSource(authorSource(pythonDraft(), false));
   let phase = 'starter';
   service.create.mockResolvedValue({ state: 'running', workspaceReady: true });
   service.destroy.mockResolvedValue({ state: 'destroyed' });
@@ -80,7 +80,7 @@ function setup(fault = '') {
     if (fault === 'private-build')
       return { ...ok, stdout: 'PBL_CHECK_COMPILE_ERROR:' + requestId + '\n' };
     if (fault === 'no-receipt') return ok;
-    const checks = candidate.project.evaluations.m1!.cases.map((c) => {
+    const checks = candidate.project.evaluations.steps!.cases.map((c) => {
       const pass =
         c.id === 'protected' ||
         (phase === 'negative' && fault === 'only-first' && c.id === 'case-2') ||
@@ -240,7 +240,7 @@ it('reports missing build tools as an installation problem', async () => {
 });
 
 it.each([pythonDraft(), javaDraft()])(
-  'can build a $profile starter before lesson or tests exist',
+  'can build a $profile starter before assessment and preview checks exist',
   async ({ profile, starter, application }) => {
     setup();
     await verifyStarter({ profile, starter, application }, 'owner');
@@ -263,7 +263,6 @@ it('rejects invalid draft paths before allocation and reports only the affected 
 });
 
 it.each([
-  ['build', 1, 0, 0],
   ['tests', 4, 4, 0],
   ['preview', 3, 0, 3],
   ['all', 4, 4, 3],
@@ -278,14 +277,12 @@ it.each([
     expect(runs.filter((v) => v.command.includes('OPENMAIC_PREVIEW'))).toHaveLength(previews);
     expect(new Set(runs.map((v) => v.cwd)).size).toBe(builds);
     expect(runs).toHaveLength(builds + tests + previews);
-    if (scope !== 'build') {
-      expect(service.writeText).toHaveBeenCalledWith(
-        expect.any(String),
-        'reference-2/blocks.py',
-        extra.files['blocks.py'],
-      );
-      expect(runs.every((v) => !v.cwd.includes(extra.id))).toBe(true);
-    }
+    expect(service.writeText).toHaveBeenCalledWith(
+      expect.any(String),
+      'reference-2/blocks.py',
+      extra.files['blocks.py'],
+    );
+    expect(runs.every((v) => !v.cwd.includes(extra.id))).toBe(true);
     expect(service.destroy).toHaveBeenCalledOnce();
   },
 );

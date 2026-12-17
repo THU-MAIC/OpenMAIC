@@ -1,12 +1,10 @@
 import 'server-only';
 import { z } from 'zod';
-import { canonicalJson, sha256 } from '../project-package';
-import { assembleProject, projectDraftSchema } from './author';
+import { assembleProject, fields, starterSchema } from './author';
 
 // These are independently writable portions of one project. Only the compiler
 // below projects a complete source into the existing runtime package format.
-const fields = projectDraftSchema.shape;
-const text = z.string().trim().min(1).max(2000);
+const text = fields.outcome;
 // Cardinalities are a compiler capability, not the shape of the author format.
 // Always reject overflow so an unsupported branch cannot disappear at publication.
 const id = z
@@ -21,13 +19,12 @@ const behavior = z.strictObject({
   acceptance: z.array(text).min(1).max(8),
   cases: fields.cases,
 });
-export const designSchema = z.strictObject({
+const designSchema = z.strictObject({
   profile: fields.profile,
   outcome: fields.outcome,
   behaviors: one(behavior),
 });
 export const intentSchema = z.discriminatedUnion('mode', [
-  z.strictObject({ mode: z.literal('practice') }),
   z.strictObject({ mode: z.literal('unsupported') }),
   designSchema.extend({ mode: z.literal('coding') }),
 ]);
@@ -46,7 +43,7 @@ const lesson = z.strictObject({
   concepts: fields.concepts,
   milestones: one(milestone),
 });
-const application = projectDraftSchema.pick({ starter: true, application: true });
+const application = starterSchema.omit({ profile: true });
 const assessmentCheck = z.strictObject({
   behaviorId: id,
   references: z
@@ -63,67 +60,24 @@ const assessmentCheck = z.strictObject({
   failsCase: z.number().int().positive(),
   check: fields.check,
 });
-export const parts = {
+const parts = {
   design: designSchema,
   lesson,
   application,
   assessment: z.strictObject({ checks: one(assessmentCheck) }),
   preview: z.strictObject({ checks: one(fields.preview.safeExtend({ behaviorId: id })) }),
 };
-export const projectSourceSchema = z.strictObject({ formatVersion: z.literal(1), ...parts });
-export type ProjectSource = Partial<z.infer<typeof projectSourceSchema>>;
-export type ProjectPart = keyof typeof parts | 'decision' | 'guidance' | 'quiz';
-export const partOrder = Object.keys(parts) as (keyof typeof parts)[];
+const version = { formatVersion: z.literal(1) };
+const projectSourceSchema = z.strictObject({ ...version, ...parts });
+const storedSourceSchema = z.strictObject(parts).partial().extend(version);
+export type CompleteProjectSource = z.infer<typeof projectSourceSchema>;
+export type ProjectSource = Partial<CompleteProjectSource>;
+export type SourcePart = keyof typeof parts;
+export type ProjectPart = SourcePart | 'decision' | 'guidance' | 'quiz';
+export const partOrder = Object.keys(parts) as SourcePart[];
 
-/** Interpret early unversioned drafts in memory. Never rewrite an installed package. */
 export function readStoredSource(raw: unknown): ProjectSource {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-    throw new Error('Invalid author source.');
-  if ('formatVersion' in raw || !Object.keys(raw).length)
-    return projectSourceSchema.partial().parse(raw);
-  const old = z
-    .strictObject({
-      design: behavior
-        .omit({ id: true })
-        .extend({ profile: fields.profile, outcome: fields.outcome }),
-      lesson: lesson.omit({ milestones: true }).extend({
-        contract: fields.contract,
-        guidance: fields.guidance,
-        quiz: fields.quiz,
-        decision: fields.decision,
-      }),
-      application,
-      assessment: assessmentCheck.omit({ behaviorId: true }),
-      preview: fields.preview,
-    })
-    .partial()
-    .parse(raw);
-  const upgraded: ProjectSource = { formatVersion: 1 };
-  const behaviorId = 'result';
-  if (old.design) {
-    const { profile, outcome, ...rest } = old.design;
-    upgraded.design = { profile, outcome, behaviors: [{ id: behaviorId, ...rest }] };
-  }
-  if (old.lesson) {
-    const { title, intro, concepts, decision, ...rest } = old.lesson;
-    upgraded.lesson = {
-      title,
-      intro,
-      concepts,
-      milestones: [
-        {
-          id: 'm1',
-          behaviorIds: [behaviorId],
-          decisions: [{ id: 'approach', ...decision }],
-          ...rest,
-        },
-      ],
-    };
-  }
-  if (old.application) upgraded.application = old.application;
-  if (old.assessment) upgraded.assessment = { checks: [{ behaviorId, ...old.assessment }] };
-  if (old.preview) upgraded.preview = { checks: [{ behaviorId, ...old.preview }] };
-  return upgraded;
+  return storedSourceSchema.parse(raw);
 }
 
 export class PartError extends Error {
@@ -295,39 +249,10 @@ export function compileSource(source: ProjectSource) {
     const part = partOrder.find((p) => !parts[p].safeParse(source[p]).success) ?? 'design';
     throw new PartError(part, `Missing or invalid ${part}.`);
   }
-  const { design, lesson, application, assessment, preview } = parsed.data;
   checkBindings(parsed.data);
   checkPatches(parsed.data);
-  const { references, negative, failsCase, check } = assessment.checks[0]!;
-  const unit = lesson.milestones[0]!;
-  const choice = unit.decisions[0]!;
-  const { behaviorId: _behaviorId, ...interaction } = preview.checks[0]!;
   try {
-    const candidate = assembleProject(
-      {
-        profile: design.profile,
-        outcome: design.outcome,
-        title: lesson.title,
-        intro: lesson.intro,
-        concepts: lesson.concepts,
-        contract: unit.contract,
-        guidance: unit.guidance,
-        quiz: unit.quiz,
-        decision: { prompt: choice.prompt, tradeoff: choice.tradeoff },
-        ...application,
-        reference: references[0]!.files,
-        negative,
-        check,
-        preview: interaction,
-      },
-      design.behaviors[0]!,
-      {
-        milestoneId: unit.id,
-        decisionId: choice.id,
-        sourceHash: sha256(canonicalJson(parsed.data)),
-      },
-    );
-    return { ...candidate, alternatives: references.slice(1), failsCase };
+    return assembleProject(parsed.data);
   } catch {
     throw new PartError(
       'application',

@@ -495,7 +495,6 @@ describe('shipped course-design skills', () => {
     expect(courseDsl?.content).toContain('references/widget.md');
     expect(courseDsl?.content).toContain('references/actions.md');
     expect(courseDsl?.content).toContain('references/pbl.md');
-    expect(courseDsl?.content).toContain('references/coding-project.md');
     expect(courseDsl?.content).toContain('slide-dsl');
     expect(availableSkillsPromptBlock(all)).toContain('<name>stage-dsl</name>');
   });

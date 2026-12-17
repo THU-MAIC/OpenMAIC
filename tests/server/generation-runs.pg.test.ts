@@ -1024,15 +1024,50 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       ].map((entry, i) => ({ ...entry, order: i + 1 })),
     });
     const saved = (await readGenerationRun(run.id, OWNER))!.outline!.outlines;
-    expect(saved.map((p) => p.pblConfig?.recommendedMode)).toEqual([
-      'practice',
-      'practice',
-      'practice',
-      'coding',
-      'practice',
-    ]);
+    expect(saved.filter((p) => p.pblConfig?.recommendedMode === 'coding').map((p) => p.id)).toEqual(
+      ['c'],
+    );
+    for (const page of saved.filter((p) => p.id !== 'c')) {
+      expect(page.pblConfig).not.toHaveProperty('recommendedMode');
+    }
     expect(saved.every((p) => p.pblConfig?.projectMode === undefined)).toBe(true);
   });
+
+  it.each([false, true])(
+    'preserves ordinary project inputs without author context (task engine %s)',
+    async (taskEngineMode) => {
+      const project = { projectTopic: 'Plants', projectDescription: 'Study', targetSkills: [] };
+      const outlines = [
+        project,
+        { ...project, recommendedMode: 'practice' as const },
+        { ...project, scenarioRoleplay: true, scenarioBrief: 'Advise a gardener' },
+      ].map((pblConfig, index) => ({ ...OUTLINES[index]!, type: 'pbl' as const, pblConfig }));
+      const { services, calls } = fakeServices({
+        outline: async () => ({
+          outlines,
+          courseTitle: 'Plants',
+          languageDirective: 'English',
+          taskEngineMode,
+        }),
+      });
+      const run = await start(runInput({ outlineReview: 'auto', taskEngine: taskEngineMode }));
+      expect(await drive(run.id, services)).toBe('completed');
+      expect(calls.sceneContent).toHaveLength(3);
+      expect(calls.sceneContent[0]!.requirements).toMatchObject({
+        requirement: 'Teach photosynthesis',
+        userBio: 'Grade 8',
+      });
+      for (const call of calls.sceneContent) {
+        expect(call).not.toHaveProperty('projectDraft');
+        expect(call).not.toHaveProperty('projectContext');
+        expect(call.outline.pblConfig).not.toHaveProperty('recommendedMode');
+        expect(call.outline.pblConfig).not.toHaveProperty('projectMode');
+        if (call.outline.order > 1) {
+          expect(call.requirements).toEqual(taskEngineMode ? { taskEngineMode: true } : undefined);
+        }
+      }
+    },
+  );
 
   it('does not repeat a committed coding page on a transient error during author repair', async () => {
     const sceneContent = vi
@@ -1073,6 +1108,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         projectTopic: 'Stairs',
         projectDescription: 'Count blocks',
         targetSkills: ['Sums'],
+        recommendedMode: 'coding' as const,
       },
     };
     const source = authorSource();
@@ -1088,6 +1124,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       }),
       sceneContent: async (owner, input, ctx) => {
         if (input.outline.type !== 'pbl') return initial.sceneContent(owner, input, ctx);
+        expect(input.requirements).toBeUndefined();
         expect(input.projectContext).toMatchObject({
           request: 'Teach sums',
           pages: ['Intro', 'Stairs'],

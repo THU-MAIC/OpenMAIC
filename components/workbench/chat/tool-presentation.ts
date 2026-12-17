@@ -171,7 +171,6 @@ export function pageTypeLabel(
   t: WorkbenchTranslator = defaultWorkbenchTranslator,
 ): string {
   if (type === 'quiz') return t('workbench.tool.pageType.quiz');
-  if (type === 'pbl') return t('workbench.tool.pageType.project');
   if (type === 'interactive') {
     return t(
       widgetType === 'procedural-skill'
@@ -790,7 +789,12 @@ export function presentTool(
         (typeof args.type === 'string'
           ? { order: order ?? 0, title: title ?? '', type: args.type }
           : undefined);
-      if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
+      if (
+        args.type === 'pbl' &&
+        (args.projectMode === 'coding' || args.projectRevision !== undefined)
+      ) {
+        chips.push({ label: t('workbench.tool.pageType.project') });
+      } else if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
       if (str(args.instruction)) {
         chips.push({ label: t('workbench.tool.chip.reviseAsDirected'), tone: 'accent' });
       }

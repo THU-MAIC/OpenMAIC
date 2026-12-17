@@ -10,6 +10,7 @@ import {
   validateProjectPackage,
   type ProjectDescriptor,
 } from '../project-package';
+import type { CompleteProjectSource } from './source';
 
 const prose = z.string().trim().min(1).max(2000);
 export const source = z
@@ -27,8 +28,8 @@ export const file = z
       !Object.hasOwn(Object.prototype, name),
     'Use a workspace-relative file name',
   );
-export const files = z.record(file, source);
-export const previewCheck = z
+const files = z.record(file, source);
+const previewCheck = z
   .strictObject({
     method: z.enum(['GET', 'POST']),
     path: z
@@ -62,7 +63,7 @@ export const previewCheck = z
 
 // Only project content comes from the author. The host owns all execution commands,
 // resource locations, checksums, stage transitions and teaching bindings.
-export const projectDraftSchema = z.strictObject({
+export const fields = {
   profile: z.enum(['python3', 'java']),
   title: prose.max(100),
   intro: prose,
@@ -117,19 +118,18 @@ export const projectDraftSchema = z.strictObject({
       (items) => new Set(items.map((c) => c.stdin)).size === items.length,
       'Use distinct inputs.',
     ),
+};
+
+export const starterSchema = z.strictObject({
+  profile: fields.profile,
+  starter: fields.starter,
+  application: fields.application,
 });
-
-export type StarterInputs = Pick<
-  z.infer<typeof projectDraftSchema>,
-  'profile' | 'starter' | 'application'
+export type StarterInputs = z.infer<typeof starterSchema>;
+export type VerificationInputs = Pick<
+  ReturnType<typeof assembleProject>,
+  'project' | 'reference' | 'negative' | 'preview' | 'alternatives' | 'failsCase'
 >;
-
-export type VerificationInputs = Pick<ReturnType<typeof validateProjectPackage>, 'project'> &
-  Pick<z.infer<typeof projectDraftSchema>, 'reference' | 'negative' | 'preview'> & {
-    alternatives?: { id: string; method: string; files: Record<string, string> }[];
-    /** One-based index of the behavior case the incorrect implementation must fail. */
-    failsCase?: number;
-  };
 
 export function starterLayout({ profile, starter, application }: StarterInputs) {
   const java = profile === 'java';
@@ -148,63 +148,37 @@ export function starterLayout({ profile, starter, application }: StarterInputs) 
   return { buildSources, entryPath, argv };
 }
 
-export function assembleProject(
-  input: unknown,
-  design?: {
-    learnerTask: string;
-    preview: string;
-    acceptance: string[];
-    cases: z.infer<typeof projectDraftSchema>['cases'];
-  },
-  binding?: { milestoneId: string; decisionId: string; sourceHash: string },
-) {
-  // Repairs change code, never the examples against which it is judged.
-  const draft = projectDraftSchema.parse(
-    design && input && typeof input === 'object' ? { ...input, cases: design.cases } : input,
-  );
-  const {
-    profile,
-    starter,
-    reference,
-    negative,
-    preview,
-    application,
-    guidance,
-    title,
-    intro,
-    outcome,
-    concepts,
-  } = draft;
-  // Preserve the agreed learner-visible behaviors across repair attempts and
-  // share them with every teaching role, even when the author rewrites files.
-  const contract = design
-    ? [design.learnerTask, draft.contract, design.preview, ...design.acceptance].join('\n\n')
-    : draft.contract;
+export function assembleProject(source: CompleteProjectSource) {
+  const { profile, outcome } = source.design;
+  const behavior = source.design.behaviors[0]!;
+  const { title, intro, concepts } = source.lesson;
+  const unit = source.lesson.milestones[0]!;
+  const { guidance, quiz, id: milestoneId } = unit;
+  const { id: decisionId, ...decision } = unit.decisions[0]!;
+  const { starter, application } = source.application;
+  const { references, negative, check: checkSource, failsCase } = source.assessment.checks[0]!;
+  const reference = references[0]!.files;
+  const { behaviorId: _behaviorId, ...preview } = source.preview.checks[0]!;
+  // Assessment edits cannot redefine the behavior or its expected results.
+  const contract = [
+    behavior.learnerTask,
+    unit.contract,
+    behavior.preview,
+    ...behavior.acceptance,
+  ].join('\n\n');
   const java = profile === 'java';
   const editable = Object.keys(reference).sort();
-  const { buildSources, entryPath, argv: applicationArgv } = starterLayout(draft);
+  const {
+    buildSources,
+    entryPath,
+    argv: applicationArgv,
+  } = starterLayout({ profile, starter, application });
   const protectedPaths = Object.keys(starter)
     .filter((path) => !Object.hasOwn(reference, path))
     .sort();
   if (!protectedPaths.includes(application.frontendPath) || !protectedPaths.includes(entryPath))
     throw new Error('Include the application entry and HTML in starter only.');
-  if (
-    !editable.length ||
-    editable.length !== Object.keys(negative).length ||
-    editable.every((path) => negative[path] === starter[path]) ||
-    editable.every((path) => negative[path] === reference[path]) ||
-    editable.some(
-      (path) =>
-        !buildSources.includes(path) ||
-        !Object.hasOwn(negative, path) ||
-        reference[path] === starter[path],
-    )
-  )
-    throw new Error('Supply distinct solutions replacing exactly the same learner source files.');
-
   const check = java ? 'tests/Check.java' : 'tests/check.py';
-  const milestoneId = binding?.milestoneId ?? 'm1';
-  const decisionId = binding?.decisionId ?? 'approach';
   const evaluation = `tests/${milestoneId}.json`;
   const brief = 'docs/brief.md';
   const skill = 'skills/SKILL.md';
@@ -212,7 +186,7 @@ export function assembleProject(
     'skeleton/PLAN.md': '',
     [brief]: contract,
     [skill]: outcome,
-    [check]: draft.check,
+    [check]: checkSource,
   };
   for (const [name, text] of Object.entries(starter)) files[`skeleton/${name}`] = text;
 
@@ -266,7 +240,7 @@ export function assembleProject(
         stdin: JSON.stringify(protectedPaths),
         stdout: protectedPaths.map((path) => sha256(starter[path]) + '\n').join(''),
       },
-      ...draft.cases.map((c, i) => ({ ...c, id: `case-${i + 1}`, argv })),
+      ...behavior.cases.map((c, i) => ({ ...c, id: `case-${i + 1}`, argv })),
     ],
   });
 
@@ -282,9 +256,9 @@ export function assembleProject(
         application,
         editable,
         // Distinguish author revisions even when only their private proofs differ.
-        ...(binding && { binding }),
-        decision: draft.decision,
-        quiz: draft.quiz,
+        binding: { milestoneId, decisionId, sourceHash: sha256(canonicalJson(source)) },
+        decision,
+        quiz,
       }),
     ).slice(0, 24);
   const version = '1.0.0';
@@ -321,8 +295,8 @@ export function assembleProject(
       {
         id: decisionId,
         kind: 'implementation',
-        desc: draft.decision.tradeoff,
-        decisionPrompt: draft.decision.prompt,
+        desc: decision.tradeoff,
+        decisionPrompt: decision.prompt,
         responseType: 'text',
         requiresRationale: true,
         options: [],
@@ -341,7 +315,7 @@ export function assembleProject(
         teaching: { purpose: intro, concepts, targetOutcome: outcome },
         tests: [check],
         decisions: [decisionId],
-        quiz: draft.quiz,
+        quiz,
         stages: [
           {
             kind: 'dialogue',
@@ -409,5 +383,12 @@ export function assembleProject(
     teaching,
   });
   const installed = validateProjectPackage(indexProjectFiles(id, version, files));
-  return { ...installed, reference, negative, preview };
+  return {
+    ...installed,
+    reference,
+    negative,
+    preview,
+    alternatives: references.slice(1),
+    failsCase,
+  };
 }

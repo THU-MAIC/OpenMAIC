@@ -1,7 +1,9 @@
 import type { z } from 'zod';
-import type { projectDraftSchema } from '@/lib/server/pbl-v3/generation/author';
+import type { fields } from '@/lib/server/pbl-v3/generation/author';
 
-export function pythonDraft(): z.infer<typeof projectDraftSchema> {
+type Example = { [K in keyof typeof fields]: z.infer<(typeof fields)[K]> };
+
+export function pythonDraft(): Example {
   return {
     profile: 'python3',
     title: 'Staircase builder',
@@ -74,7 +76,7 @@ document.querySelector('#run').onclick = async () => {
   };
 }
 
-export function javaDraft(): ReturnType<typeof pythonDraft> {
+export function javaDraft(): Example {
   return {
     profile: 'java',
     title: 'Period picker',
@@ -162,8 +164,8 @@ export function alternative(profile: 'python3' | 'java') {
   return { id: 'second', method: profile === 'python3' ? 'Accumulate' : 'Lookup', files };
 }
 
-/** The test project uses IDs other than the compiler's legacy defaults. */
-export function authorSource() {
+/** Exercise stable author IDs and behavior bindings in the actual compilation path. */
+export function authorSource(draft = pythonDraft(), includeAlternative = true) {
   const {
     profile,
     outcome,
@@ -181,8 +183,9 @@ export function authorSource() {
     negative,
     check,
     preview,
-  } = pythonDraft();
-  const behaviorId = 'count';
+  } = draft;
+  const java = profile === 'java';
+  const behaviorId = java ? 'period' : 'count';
   return {
     formatVersion: 1 as const,
     design: {
@@ -191,9 +194,11 @@ export function authorSource() {
       behaviors: [
         {
           id: behaviorId,
-          learnerTask: 'Compute a sum',
-          preview: 'Enter steps and display total blocks',
-          acceptance: ['Handle the empty sum.'],
+          learnerTask: java ? 'Identify the period of the day' : 'Compute a sum',
+          preview: java
+            ? 'Select an hour to display AM or PM'
+            : 'Enter steps and display total blocks',
+          acceptance: [java ? 'Noon is PM.' : 'Handle the empty sum.'],
           cases,
         },
       ],
@@ -204,7 +209,7 @@ export function authorSource() {
       concepts,
       milestones: [
         {
-          id: 'steps',
+          id: java ? 'clock' : 'steps',
           behaviorIds: [behaviorId],
           contract,
           decisions: [{ id: 'method', ...decision }],
@@ -219,12 +224,16 @@ export function authorSource() {
         {
           behaviorId,
           references: [
-            { id: 'formula', method: 'Closed form', files: reference },
-            alternative(profile),
+            {
+              id: java ? 'branch' : 'formula',
+              method: java ? 'Compare' : 'Closed form',
+              files: reference,
+            },
+            ...(includeAlternative ? [alternative(profile)] : []),
           ],
           negative,
           check,
-          failsCase: 1,
+          failsCase: java ? 2 : 1,
         },
       ],
     },

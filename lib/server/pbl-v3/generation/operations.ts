@@ -27,7 +27,6 @@ import {
   type ProjectPreviewImage,
 } from './verify';
 
-export type { ProjectPart };
 type Check = 'build' | 'tests' | 'preview' | 'all';
 export type ProjectOperation =
   | { action: 'read'; part?: ProjectPart; path?: string; includePrivate?: boolean }
@@ -35,7 +34,7 @@ export type ProjectOperation =
   | { action: 'file'; revision: number; path: string; text: string }
   | { action: 'check'; revision: number; scope: Check; screenshots?: boolean };
 
-export function requireRevision(record: DraftRecord, revision: number) {
+function requireRevision(record: DraftRecord, revision: number) {
   if (record.revision !== revision) throw new DraftConflict();
 }
 
@@ -142,7 +141,7 @@ export async function checkRevision(
     images = await verifyProject(compileSource(source), scope.ownerId, signal, check, screenshots);
   }
   signal?.throwIfAborted();
-  if (check === 'all') await markVerified(scope, revision, source);
+  if (check === 'all') await markVerified(scope, revision);
   else requireRevision(await readDraft(scope), revision);
   return images;
 }

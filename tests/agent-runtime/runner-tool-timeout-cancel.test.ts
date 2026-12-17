@@ -259,6 +259,35 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('runner: model-facing project tools', () => {
+  it.each([
+    ['Explain Python loops', false],
+    ['Create a role-play project about programming interviews', false],
+    ['Create a guided project on plant care', false],
+    ['Create a Python programming course with a runnable project', true],
+  ] as const)('offers the author workflow only for %s', async (prompt, coding) => {
+    const meta = makeMeta({ prompt });
+    const session = await makeEntryTree();
+    mocks.openEntryStorage.mockResolvedValue(session.getStorage());
+    mocks.getAgentSessionStore.mockResolvedValue(makeStore(meta));
+    mocks.assembleRunnerTools.mockImplementationOnce((...groups: AgentTool[][]) => groups.flat());
+    useResponses([[{ type: 'text-delta', text: 'done' }, finish('stop')]]);
+    await runSession({ running: new Map(), shuttingDown: false }, meta);
+    expect(mocks.streamLLM).toHaveBeenCalledOnce();
+    const request = mocks.streamLLM.mock.calls[0]![0];
+    expect(request.system.includes('coding-project.md')).toBe(coding);
+    expect(request.tools.generate_scene).toBeDefined();
+    expect(
+      JSON.stringify(request.tools.generate_scene.inputSchema.jsonSchema).includes(
+        'projectRevision',
+      ),
+    ).toBe(coding);
+    for (const name of ['read_project', 'write_project', 'edit_project_file', 'check_project'])
+      expect(Object.hasOwn(request.tools, name)).toBe(coding);
+    if (!coding) expect(request.system).toBe('system prompt');
+  });
+});
+
 describe('runner: global tool-call execution bound', () => {
   it('ends a never-settling tool call with a timeout error result and keeps the session alive', async () => {
     vi.useFakeTimers();

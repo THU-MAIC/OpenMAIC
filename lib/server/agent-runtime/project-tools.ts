@@ -148,7 +148,10 @@ export function projectFailure(error: unknown) {
 }
 
 /** These tools write only draft state. The sole document writer remains generate_scene. */
-export function buildProjectTools(deps: CourseToolDeps) {
+export function buildProjectTools(
+  deps: CourseToolDeps,
+  rememberDraft: (scope: DraftScope) => void,
+) {
   async function run(target: Target, operation: ProjectOperation, signal?: AbortSignal) {
     const abort =
       signal && deps.abortSignal
@@ -173,12 +176,7 @@ export function buildProjectTools(deps: CourseToolDeps) {
       const { projectOperation } = await import('@/lib/server/pbl-v3/generation/operations');
       const extra: (ProjectPreviewImage | { type: 'text'; text: string })[] = [];
       const wantsImages = operation.action === 'check' && operation.screenshots;
-      if (
-        wantsImages &&
-        operation.action === 'check' &&
-        operation.scope !== 'preview' &&
-        operation.scope !== 'all'
-      )
+      if (wantsImages && operation.scope !== 'preview' && operation.scope !== 'all')
         throw new CodingProjectError('Use preview or all for screenshots.');
       const op =
         operation.action === 'check' && !deps.supportsVision
@@ -189,6 +187,8 @@ export function buildProjectTools(deps: CourseToolDeps) {
       );
       if (wantsImages && !deps.supportsVision) result.screenshotCount = 0;
       const failed = typeof result.error === 'string';
+      if (!failed && typeof result.revision === 'number' && result.revision > 0 && !scope.sceneId)
+        rememberDraft(scope);
       const details = failed ? result : { ...result, projectKey };
       return {
         content: [

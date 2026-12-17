@@ -5,8 +5,8 @@
  * the step's events to the browser.
  *
  * Interactive mode and the server-enabled task engine mode keep their own
- * prompt templates; standard generation is byte-identical to the generation
- * package's outline prompt. The stream is retried on the same model, then
+ * prompt templates. Only requests for a coding project extend the base
+ * outline prompt. The stream is retried on the same model, then
  * once on the stage's fallback model, and every retry is reported as an event.
  */
 import { prepareVisionImages } from '../vision-images';
@@ -40,6 +40,7 @@ import type {
   SceneOutline,
   ImageMapping,
 } from '@/lib/types/generation';
+import { projectIntent } from '@/lib/server/pbl-v3/generation/intent';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
 import { resolveMediaSlot } from '@/lib/server/model-config/media';
 import { videoOptionChoices } from '@/lib/media/video-capabilities';
@@ -58,6 +59,9 @@ import {
   type WorkspaceStepContext,
 } from './context';
 import { resolveVideoStepModel } from './video';
+
+const CODING_PROJECT_INSTRUCTION =
+  'If the learner asks to build a runnable product or requests a v3 programming project, include one "pbl" scene with pblConfig (projectTopic, projectDescription, targetSkills, issueCount). If the requested project has only a topic, design a small interactive product around it. Set pblConfig.recommendedMode to "coding" only for a testable Python 3 or Java standard-library application with a self-contained web UI. Describe what the learner implements and the observable preview interaction. Respect the requested language and dependencies. If required tools or external services are unsupported, explain the limit and omit recommendedMode. Omit it for ordinary projects and role-play. Do not add a project for explanations, demonstrations or short exercises.';
 
 const MAX_STREAM_RETRIES = 2;
 // Hard ceiling on the accumulated stream buffer. Legitimate outline JSON is
@@ -594,6 +598,11 @@ async function streamOutlines(
   const { model: languageModel, modelInfo, thinkingConfig } = model;
   const { log, signal } = ctx;
   const emit = (event: OutlineEvent) => ctx.emit?.(event);
+  // Preserve the standard and interactive templates for every other course.
+  const codingRequested = !taskEngineMode && projectIntent(requirement) === 'coding';
+  const system = codingRequested
+    ? prompts.system + '\n\n' + CODING_PROJECT_INSTRUCTION
+    : prompts.system;
   let canRunProjects: boolean | undefined;
 
   // Retryable-failure fallback: after the same-model retries are
@@ -601,7 +610,7 @@ async function streamOutlines(
   let streamParams = visionImages?.length
     ? {
         model: languageModel,
-        system: prompts.system,
+        system,
         messages: [
           {
             role: 'user' as const,
@@ -615,7 +624,7 @@ async function streamOutlines(
       }
     : {
         model: languageModel,
-        system: prompts.system,
+        system,
         prompt: prompts.user,
         maxOutputTokens: modelInfo?.outputWindow,
         abortSignal: signal,
@@ -738,22 +747,6 @@ async function streamOutlines(
         scanFrom = nextScanFrom;
         for (const outline of newOutlines) {
           if (parsedOutlines.length >= MAX_OUTLINE_SCENES) break;
-          // Only a planner recommendation with a working host can offer coding.
-          if (outline.pblConfig) {
-            delete outline.pblConfig.projectMode;
-            if (outline.pblConfig.recommendedMode === 'coding') {
-              if (outline.pblConfig.scenarioRoleplay) {
-                outline.pblConfig.recommendedMode = 'practice';
-              } else {
-                const { runnableProjectsAvailable } =
-                  await import('@/lib/server/pbl-v3/generation/verify');
-                canRunProjects ??= await runnableProjectsAvailable({
-                  workspaceId: ctx.workspaceId,
-                });
-                if (!canRunProjects) outline.pblConfig.recommendedMode = 'practice';
-              }
-            }
-          }
           // Ensure ID and order
           const enrichedBase = {
             ...outline,
@@ -762,6 +755,23 @@ async function streamOutlines(
           const normalized = taskEngineMode
             ? normalizeTaskEngineOutline(enrichedBase, requirement)
             : sanitizeNonTaskEngineOutline(enrichedBase);
+          const config = normalized.pblConfig;
+          if (config) {
+            // Only a user can choose. A planner may recommend coding for
+            // this one project, subject to the host's runtime capabilities.
+            delete config.projectMode;
+            const candidate =
+              codingRequested &&
+              normalized.type === 'pbl' &&
+              !config.scenarioRoleplay &&
+              config.recommendedMode === 'coding';
+            if (candidate && canRunProjects === undefined) {
+              const { runnableProjectsAvailable } =
+                await import('@/lib/server/pbl-v3/generation/verify');
+              canRunProjects = await runnableProjectsAvailable({ workspaceId: ctx.workspaceId });
+            }
+            if (!candidate || !canRunProjects) delete config.recommendedMode;
+          }
           const enriched = ensureUniqueOutlineId(normalized, usedOutlineIds);
           parsedOutlines.push(enriched);
           emit({ type: 'outline', data: enriched, index: parsedOutlines.length - 1 });

@@ -107,6 +107,8 @@ export interface CourseToolDeps {
   /** Guard project draft transactions with the same session lease as document writes. */
   projectFence?: (tx: Queryable) => Promise<void>;
   supportsVision?: boolean;
+  /** Called after an authorized read discovers a runnable project. */
+  onCodingProject?: () => void;
   /** Cancel generation, preview, and synthesis when the run stops. */
   abortSignal?: AbortSignal;
   /** Test seam for the neutral TTS path. */
@@ -282,7 +284,6 @@ export const DSL_TOOLS_PROMPT = [
   'When the user asks for a new course and has not chosen a skill, read the `stage-design` skill before planning; topic skills build on it.',
   'The user is waiting to see the classroom take shape, so get its first page persisted as early as possible: once create_stage and set_roster are done, generate page 1 before any work that page does not need. Research the first page relies on still comes first. Make media just in time for the page that uses it, the images for page N right before generating page N, and never generate a batch of images or videos for the whole course up front.',
   'Use generate_scene once per page: each successful call is a durable checkpoint. For a slide, pass design (how the page looks) alongside brief and materialFacts (what it says); never mix the two. Use list_scenes to inspect persisted pages and generate_actions to rebuild playback actions for one page.',
-  'For a runnable coding project, read stage-dsl/references/coding-project.md first. Use read_project, write_project, edit_project_file and check_project to prepare the draft. Only generate_scene with projectKey and the verified projectRevision publishes it.',
   'A course is one deck. Before writing its first slide, settle one design style for the whole course: background treatment, palette with a role for each colour, type scale, title placement, and the recurring layout grammar (panel and card treatment, column patterns, spacing). Each slide is generated on its own and sees only its own call, so restate that same style in every slide design and vary only the layout the page content calls for. When editing a course that already has pages, keep its established style, read from its existing pages, unless the user asks to change it.',
   'Use duplicate_scene to copy a layout and edit_deck for retitle/insert/delete/reorder. Page-list writers keep the saved outline numbering aligned with the real pages.',
   'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material + generate_scene for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',

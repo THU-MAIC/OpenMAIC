@@ -42,6 +42,14 @@ and omits private project resources.
 
 ## Generating and editing a coding project
 
+Classic generation offers coding guidance to the outline planner only for
+a programming project request. A recommendation requires both a suitable
+page and a working host. Switching to a regular project removes the mode
+fields at confirmation. The workbench agent chooses the activity directly,
+without a second model call. It receives the authoring instructions and
+tools on a coding request or after reading a course with a runnable project.
+Ordinary pages need no sandbox, build or additional confirmation.
+
 Classic course generation and the workbench use the same [author source](../../server/pbl-v3/generation/source.ts).
 An owner can save an incomplete draft. Only a complete, verified revision can
 produce a new immutable installation. The runtime package format stays the same.

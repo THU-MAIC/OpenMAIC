@@ -392,15 +392,17 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         const pinned = this.pinnedToTransaction(queryable);
         const current = await pinned.getScene(stageId, sceneId);
         const next = mutate(current && sanitizeSceneContent(current));
-        // An older document is migrated on read only. Keep its first full
-        // save on this connection, without replaying mutate or the hook.
         if (next) {
-          await putSceneBringingCurrent(
-            pinned,
-            stageId,
-            sanitizeSceneContent(next),
-            sanitizedDocument,
-          );
+          const scene = sanitizeSceneContent(next);
+          const content = (
+            scene as SceneLike & { content?: { type?: string; projectV3?: unknown } }
+          ).content;
+          if (content?.type === 'pbl' && content.projectV3) {
+            // Publish the draft against a migrated document on this transaction.
+            await putSceneBringingCurrent(pinned, stageId, scene, sanitizedDocument);
+          } else {
+            await pinned.putScene(stageId, scene);
+          }
         }
         await after?.(queryable, next !== null);
         return next !== null;

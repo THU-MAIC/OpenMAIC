@@ -224,16 +224,7 @@ export interface GeneratedQuizContent {
 
 // ==================== PBL Generation Types ====================
 
-import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
-
-/**
- * AI-generated PBL content.
- *
- * Legacy in-memory v2 payload. Server scene generation also supports installed projects.
- */
-export interface GeneratedPBLContent {
-  projectV2: PBLProjectV2;
-}
+export type { GeneratedPBLContent } from '@openmaic/generation';
 
 // ==================== Interactive Generation Types ====================
 

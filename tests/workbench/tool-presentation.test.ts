@@ -616,8 +616,15 @@ describe('allowlist ↔ presentation reconciliation', () => {
       errorText: '项目草稿已保留，请在沙盒名额释放后重试。',
     });
     expect(JSON.stringify(card)).not.toMatch(/internal-key|raw tool output/);
-    const published = presentTool(
+    const ordinary = presentTool(
       toolNode({ toolName: 'generate_scene', toolArgs: { order: 2, type: 'pbl' } }),
+    );
+    expect(ordinary.chips).toContainEqual({ label: '图文' });
+    const published = presentTool(
+      toolNode({
+        toolName: 'generate_scene',
+        toolArgs: { order: 2, type: 'pbl', projectRevision: 4, projectKey: 'verified' },
+      }),
     );
     expect(published.chips).toContainEqual({ label: '项目' });
   });

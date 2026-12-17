@@ -75,8 +75,7 @@ Pointer write against what `detail:"source"` just returned.
 | Fix quiz questions, options, answers, scoring   | `patch_stage` | `set` / `remove` against `/content/questions/...`; additions rewrite the complete array |
 | Change an interactive page                      | `patch_stage` | `set` / `remove` / `str_replace` against `/content/widgetConfig/...` or `/content/html` |
 | Reword / insert / remove / reorder narration    | `patch_stage` | scene-root pointers under `/actions/...`; rewrite a complete array for insertion/reorder |
-| Edit a practice project brief, roles, milestones, microtasks | `patch_stage` | `set` / `remove` against `/content/projectV2/...` |
-| Create or revise a runnable coding project | `read_project`, `write_project`, `edit_project_file`, `check_project` | Read `stage-dsl/references/coding-project.md` first. Change just the requested part or public file, verify the revision, then publish with `generate_scene` using `projectKey` and `projectRevision`. |
+| Edit a PBL brief, roles, milestones, microtasks | `patch_stage` | `set` / `remove` against `/content/projectV2/...`                                 |
 | Rename / insert / delete / reorder whole pages  | `edit_deck`                      | `retitle` / `insert` / `delete` / `reorder`                                       |
 | Rewrite one page from scratch                   | `generate_scene` + `instruction` | **only** on explicit user intent for a full-page rewrite                         |
 
@@ -98,10 +97,7 @@ Rules of the matrix:
   the id, and inserts at `afterId` or `index` (one or the other).
 - Nothing normalises your values. No colour, font or theme is rewritten toward a
   house style, so an edit that looks wrong is your value, not the tool's.
-- Use an empty order for a new coding project. Never insert a practice stub for
-  it or patch `projectV3`. If the authoring source is unavailable, leave the
-  project intact and explain the limitation.
-- For other pages, `edit_deck insert` creates an empty stub. Fill it with `generate_scene` using
+- `edit_deck insert` creates an empty stub; fill it with `generate_scene` using
   that new page's explicit `type` and `brief`, or patch an already valid scene.
 - A slide that `generate_scene` writes or rewrites into an existing course
   carries a `design` that restates the course's established style — its

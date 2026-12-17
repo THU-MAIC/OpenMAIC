@@ -4,17 +4,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
-import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
+import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import { evaluationCommand, evaluationFor, evaluationPassed } from '@/lib/server/pbl-v3/evaluation';
 import { packagedStageSkill, projectBuildCommand } from '@/lib/server/pbl-v3/project-package';
-import { alternative, javaDraft, pythonDraft } from './author-fixture';
+import { alternative, authorSource, javaDraft, pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
+
+function compileExample(draft: ReturnType<typeof pythonDraft>) {
+  return compileSource(authorSource(draft, false));
+}
 
 describe('generated project packages', () => {
   it('binds a formal decision, teaching, tests and Preview to the same task without packaging solutions', () => {
     const draft = pythonDraft();
-    const { project, bundle } = assembleProject(draft);
+    const { project, bundle } = compileExample(draft);
     expect(project.coursePackage?.descriptor.runtime.offline).toBe(true);
     const milestone = project.definition.milestones[0]!;
     expect(milestone.stages.map((stage) => stage.kind)).toEqual([
@@ -35,10 +39,12 @@ describe('generated project packages', () => {
     });
     expect(project.definition.protectedPaths).toEqual(['serve.py', 'steps.html']);
     expect(milestone.quiz).toEqual(draft.quiz);
+    expect(milestone.contract).toContain(draft.contract);
+    expect(milestone.contract).toContain('Enter steps and display total blocks');
     const roles = ['discussion', 'planner', 'coder', 'mentor'] as const;
     const notes = roles.map((role, i) => {
-      const skill = packagedStageSkill(project, milestone.stages[i]!, `m1:${i}`, role);
-      expect(skill.documents).toEqual([{ path: 'docs/brief.md', text: draft.contract }]);
+      const skill = packagedStageSkill(project, milestone.stages[i]!, `${milestone.id}:${i}`, role);
+      expect(skill.documents).toEqual([{ path: 'docs/brief.md', text: milestone.contract }]);
       expect(skill.sections).toHaveLength(1);
       return skill.sections[0]?.text;
     });
@@ -51,21 +57,15 @@ describe('generated project packages', () => {
     expect(project.files).toEqual({ ...draft.starter, 'PLAN.md': '' });
     for (const variant of [draft.reference, draft.negative])
       expect(Object.values(bundle.files).join('\n')).not.toContain(variant['blocks.py']);
-    expect(assembleProject(draft).bundle.entry.checksum).toBe(bundle.entry.checksum);
+    expect(compileExample(draft).bundle.entry.checksum).toBe(bundle.entry.checksum);
   });
 
-  it('keeps the planned expectations even if the author rewrites both solution and answer', () => {
-    const draft = pythonDraft();
-    const cases = structuredClone(draft.cases);
-    draft.cases[0]!.stdout = '36\n';
-    [draft.negative, draft.reference] = [draft.reference, draft.negative];
-    const { project } = assembleProject(draft, {
-      learnerTask: 'Count blocks',
-      preview: 'Show total',
-      acceptance: ['Sum rows'],
-      cases,
-    });
-    expect(project.evaluations.m1!.cases[1]!.stdout).toBe('21\n');
+  it('uses design expectations even after an assessment rewrite', () => {
+    const source = authorSource();
+    const proof = source.assessment.checks[0]!;
+    [proof.negative, proof.references[0]!.files] = [proof.references[0]!.files, proof.negative];
+    const { project } = compileSource(source);
+    expect(project.evaluations.steps!.cases[1]!.stdout).toBe('21\n');
   });
 
   it('allows a multi-file mistake to affect only one learner file', () => {
@@ -73,18 +73,18 @@ describe('generated project packages', () => {
     draft.starter['steps/input.py'] = 'def parse(n): return 0';
     draft.negative['steps/input.py'] = draft.reference['steps/input.py'] =
       'def parse(n): return int(n)';
-    expect(assembleProject(draft).project.definition.decisions[0].gatesGlobs).toEqual([
+    expect(compileExample(draft).project.definition.decisions[0].gatesGlobs).toEqual([
       'blocks.py',
       'steps/input.py',
     ]);
-    expect(() => assembleProject({ ...draft, negative: draft.reference })).toThrow();
+    expect(() => compileExample({ ...draft, negative: draft.reference })).toThrow();
   });
 
   it('rejects protected edits, out-of-tree patches and broken preview checks', () => {
     const draft = pythonDraft();
     for (const path of ['serve.py', 'steps.html', '../extra.py', 'other.py', 'PLAN.md'])
       expect(() =>
-        assembleProject({
+        compileExample({
           ...draft,
           reference: { ...draft.reference, [path]: 'new' },
           negative: { ...draft.negative, [path]: 'wrong' },
@@ -92,32 +92,32 @@ describe('generated project packages', () => {
       ).toThrow();
     for (const preview of [
       { path: '//other' },
-      { method: 'POST', body: 'invalid' },
+      { method: 'POST' as const, body: 'invalid' },
       { actions: [] },
     ])
       expect(() =>
-        assembleProject({ ...draft, preview: { ...draft.preview, ...preview } }),
+        compileExample({ ...draft, preview: { ...draft.preview, ...preview } }),
       ).toThrow();
-    expect(() => assembleProject({ ...draft, cases: [draft.cases[0], draft.cases[0]] })).toThrow();
+    expect(() => compileExample({ ...draft, cases: [draft.cases[0]!, draft.cases[0]!] })).toThrow();
   });
 
   it('uses the Java profile for a different application, file layout and preview interaction', () => {
-    const { project, preview } = assembleProject(javaDraft());
+    const { project, preview } = compileExample(javaDraft());
     expect(project.application).toMatchObject({
       frontendPath: 'ui/times.html',
       argv: ['java', '-cp', expect.any(String), 'App'],
       port: 8921,
     });
     expect(preview.actions).toEqual([{ selector: '[data-hour="12"]' }]);
-    expect(project.evaluations.m1?.prepare).toContain('{resources}/tests/Check.java');
+    expect(project.evaluations.clock?.prepare).toContain('{resources}/tests/Check.java');
   });
 
   // Handwritten fixtures only. Generated artifacts must be run in an isolated environment.
   it.runIf(process.env.PBL_PACKAGE_TOOLCHAINS === '1').each([pythonDraft(), javaDraft()])(
     'builds and tests both $profile solutions and rejects the starter, mistake and adapter edits',
     async (draft) => {
-      const { project, reference, negative } = assembleProject(draft);
-      const spec = evaluationFor(project, 'm1');
+      const { project, reference, negative } = compileExample(draft);
+      const spec = evaluationFor(project, project.definition.milestones[0]!.id);
       const root = await mkdtemp(join(tmpdir(), 'pbl-author-'));
       try {
         for (const [i, patch] of [
