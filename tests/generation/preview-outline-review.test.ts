@@ -228,48 +228,72 @@ describe('the preview of a run that confirms its outline after a countdown', () 
 });
 
 describe('the preview of a run that waits for its outline', () => {
-  it('offers only a one-way change from a coding recommendation to ordinary project work', async () => {
-    const project = {
-      ...outline(1, 'Build a sun tracker'),
-      type: 'pbl',
-      pblConfig: {
+  it.each(['coding', 'practice', 'scenario'])(
+    'keeps the coding recommendation available until confirming %s',
+    async (final) => {
+      const project = {
+        ...outline(1, 'Build a sun tracker'),
+        type: 'pbl',
+        pblConfig: {
+          projectTopic: 'Sun tracker',
+          projectDescription: 'Plot daylight hours.',
+          targetSkills: ['Plotting'],
+          recommendedMode: 'coding',
+        },
+      };
+      const view = applyRunEvent(
+        streaming('wait'),
+        event(3, 'outline_ready', { revision: 1, outline: { ...ready, outlines: [project] } }),
+      );
+      render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
+      const copy = enUS.generation;
+      const trigger = [...host.querySelectorAll('button')].find(
+        (b) => b.textContent === copy.pblSubtypeCoding,
+      )!;
+      await act(async () => trigger.click());
+      const choices = () => [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]'),
+      ];
+      const pick = async (label: string) => {
+        const btn = choices().find((b) => b.getAttribute('aria-label') === label)!;
+        await act(async () => btn.click());
+        expect(btn.getAttribute('aria-pressed')).toBe('true');
+        expect(choices()).toHaveLength(3);
+        expect(commands.confirmOutline).not.toHaveBeenCalled();
+      };
+      for (const hint of [copy.pblCodingHint, copy.pblProjectHint, copy.pblScenarioHint])
+        expect(document.body.textContent).toContain(hint);
+      expect(choices()[0]?.getAttribute('aria-pressed')).toBe('true');
+      await pick(copy.pblSubtypeProject);
+      await pick(copy.pblSubtypeCoding);
+      await pick(copy.pblSubtypeScenario);
+      const brief = () =>
+        document.querySelectorAll<HTMLTextAreaElement>('[role="dialog"] textarea')[1];
+      act(() => typeInto(brief()!, 'Discuss the design.'));
+      await pick(copy.pblSubtypeCoding);
+      expect(brief()).toBeUndefined();
+      await pick(copy.pblSubtypeScenario);
+      expect(brief()!.value).toBe('Discuss the design.');
+      if (final === 'coding') await pick(copy.pblSubtypeCoding);
+      if (final === 'practice') await pick(copy.pblSubtypeProject);
+      const title = host.querySelector('textarea') as HTMLTextAreaElement;
+      act(() => typeInto(title, 'Design a sun tracker'));
+      act(() => confirmButton()!.click());
+      await settle();
+      const edits = commands.confirmOutline.mock.calls[0]![1] as (typeof project)[];
+      expect(edits[0]!.pblConfig).toEqual({
         projectTopic: 'Sun tracker',
         projectDescription: 'Plot daylight hours.',
         targetSkills: ['Plotting'],
+        ...(final !== 'coding' && { projectMode: 'practice' }),
+        ...(final === 'scenario' && {
+          scenarioRoleplay: true,
+          scenarioBrief: 'Discuss the design.',
+        }),
         recommendedMode: 'coding',
-      },
-    };
-    const view = applyRunEvent(
-      streaming('wait'),
-      event(3, 'outline_ready', { revision: 1, outline: { ...ready, outlines: [project] } }),
-    );
-    render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
-    const click = async (label: string) => {
-      const button = [...document.querySelectorAll('button')].find((b) => b.textContent === label);
-      await act(async () => button!.click());
-    };
-    await click(enUS.generation.pblSubtypeCoding);
-    expect(document.body.textContent).toContain(enUS.generation.pblCodingHint);
-    expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeScenario);
-    await click(enUS.generation.pblSubtypeProject);
-    expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
-    await click(enUS.generation.pblSubtypeScenario);
-    expect(document.body.textContent).toContain(enUS.generation.pblScenarioBrief);
-    expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
-    await click(enUS.generation.pblSubtypeProject);
-    const title = host.querySelector('textarea') as HTMLTextAreaElement;
-    act(() => typeInto(title, 'Design a sun tracker'));
-    act(() => confirmButton()!.click());
-    await settle();
-    const edits = commands.confirmOutline.mock.calls[0]![1] as (typeof project)[];
-    expect(edits[0]!.pblConfig).toEqual({
-      projectTopic: 'Sun tracker',
-      projectDescription: 'Plot daylight hours.',
-      targetSkills: ['Plotting'],
-      projectMode: 'practice',
-      recommendedMode: 'coding',
-    });
-  });
+      });
+    },
+  );
 
   it.each(['practice', undefined])(
     'never offers coding for a %s project',
@@ -296,6 +320,15 @@ describe('the preview of a run that waits for its outline', () => {
       expect(document.body.textContent).toContain(enUS.generation.pblSubtypeScenario);
       expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
       expect(document.body.textContent).not.toContain(enUS.generation.pblCodingHint);
+      const choices = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]'),
+      ];
+      expect(choices).toHaveLength(2);
+      await act(async () => choices[1]!.click());
+      expect(document.body.textContent).toContain(enUS.generation.pblScenarioBrief);
+      await act(async () => choices[0]!.click());
+      expect(document.body.textContent).not.toContain(enUS.generation.pblScenarioBrief);
+      expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
     },
   );
 

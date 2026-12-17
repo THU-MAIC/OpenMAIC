@@ -741,12 +741,17 @@ async function streamOutlines(
           // Only a planner recommendation with a working host can offer coding.
           if (outline.pblConfig) {
             delete outline.pblConfig.projectMode;
-            if (outline.pblConfig.scenarioRoleplay) outline.pblConfig.recommendedMode = 'practice';
             if (outline.pblConfig.recommendedMode === 'coding') {
-              const { runnableProjectsAvailable } =
-                await import('@/lib/server/pbl-v3/generation/verify');
-              canRunProjects ??= await runnableProjectsAvailable({ workspaceId: ctx.workspaceId });
-              if (!canRunProjects) outline.pblConfig.recommendedMode = 'practice';
+              if (outline.pblConfig.scenarioRoleplay) {
+                outline.pblConfig.recommendedMode = 'practice';
+              } else {
+                const { runnableProjectsAvailable } =
+                  await import('@/lib/server/pbl-v3/generation/verify');
+                canRunProjects ??= await runnableProjectsAvailable({
+                  workspaceId: ctx.workspaceId,
+                });
+                if (!canRunProjects) outline.pblConfig.recommendedMode = 'practice';
+              }
             }
           }
           // Ensure ID and order

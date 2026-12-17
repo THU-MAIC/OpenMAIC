@@ -139,9 +139,9 @@ export interface SceneOutline {
     projectDescription: string;
     targetSkills: string[];
     issueCount?: number;
-    /** Explicit choice. Leave unset for automatic selection at generation time. */
+    /** Explicit choice during review. The run resolves it at confirmation. */
     projectMode?: 'coding' | 'practice';
-    /** Outline suggestion, subject to the final project brief and runtime capabilities. */
+    /** Planner recommendation during review, then the confirmed mode for this page. */
     recommendedMode?: 'coding' | 'practice';
     scenarioRoleplay?: boolean;
     scenarioBrief?: string;

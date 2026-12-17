@@ -110,6 +110,28 @@ describe('outline step', () => {
     expect(mocks.capabilities).toHaveBeenCalledWith(null);
   });
 
+  it('leaves legacy role play unmarked and never lets the planner pin a coding choice', async () => {
+    const legacy = { projectTopic: 'Gardens', scenarioRoleplay: true, scenarioBrief: 'Interview' };
+    streams(
+      JSON.stringify({
+        outlines: [
+          { id: 'a', type: 'pbl', title: 'Garden', pblConfig: legacy },
+          {
+            id: 'b',
+            type: 'pbl',
+            title: 'Roles',
+            pblConfig: { ...legacy, recommendedMode: 'coding', projectMode: 'coding' },
+          },
+        ],
+      }),
+    );
+    const result = await generateOutlines({ ...body, model }, stepContext([]));
+    expect(result.outlines.map((entry) => entry.pblConfig)).toEqual([
+      legacy,
+      { ...legacy, recommendedMode: 'practice' },
+    ]);
+  });
+
   it('retries an empty answer, reporting each retry, and then fails with the last error', async () => {
     streams('');
     const events: OutlineEvent[] = [];

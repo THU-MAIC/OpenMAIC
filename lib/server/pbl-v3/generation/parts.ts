@@ -90,7 +90,7 @@ export async function authorPart(
     );
   if (intent.data.mode !== 'coding')
     throw new CodingProjectError(
-      'This project needs a small testable Python or Java application without external services. Start a new course with a supported task or choose project practice in its outline.',
+      'This project needs a small testable Python or Java application without external services. Start a new course with a supported task or choose guided tasks in its outline.',
       'PROJECT_UNSUPPORTED',
     );
   const { mode: _mode, ...design } = intent.data;

@@ -238,3 +238,33 @@ export function normalizeSceneOutlines(value: unknown): NormalizedOutlines {
   if (jsonBytes(outlines) > MAX_OUTLINE_JSON_BYTES) return tooLarge;
   return { ok: true, value: outlines };
 }
+
+/**
+ * Resolve the final edit once, against the revision locked by the run store.
+ * Only the original page may offer coding, even after a reorder. A page
+ * recreated without its recommendation defaults to ordinary project work.
+ */
+export function reviewedOutlines(original: SceneOutline[], edited: SceneOutline[]): SceneOutline[] {
+  const eligible = new Set(
+    original
+      .filter(
+        ({ type, pblConfig: config }) =>
+          type === 'pbl' &&
+          config?.recommendedMode === 'coding' &&
+          !config.scenarioRoleplay &&
+          config.projectMode !== 'practice',
+      )
+      .map((page) => page.id),
+  );
+  return edited.map((page) => {
+    if (page.type !== 'pbl' || !page.pblConfig) return page;
+    const offered = eligible.has(page.id);
+    const { projectMode, ...config } = page.pblConfig;
+    // Editing another page must leave an unmarked legacy project untouched.
+    if (!offered && !projectMode && !config.recommendedMode) return page;
+    const coding =
+      offered && !config.scenarioRoleplay && (projectMode ?? config.recommendedMode) === 'coding';
+    config.recommendedMode = coding ? 'coding' : 'practice';
+    return { ...page, pblConfig: config };
+  });
+}

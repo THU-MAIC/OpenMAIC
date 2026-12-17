@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
@@ -1256,17 +1256,25 @@ function PblConfigDisclosure({
   const skills = outline.pblConfig?.targetSkills ?? [];
   const scenarioRoleplay = outline.pblConfig?.scenarioRoleplay === true;
   const scenarioBrief = outline.pblConfig?.scenarioBrief ?? '';
-  const coding =
-    !scenarioRoleplay &&
-    outline.pblConfig?.recommendedMode === 'coding' &&
-    outline.pblConfig.projectMode !== 'practice';
+  // Recommendation is page eligibility. Only the selection changes while reviewing.
+  const canCode = outline.pblConfig?.recommendedMode === 'coding';
+  const coding = canCode && !scenarioRoleplay && outline.pblConfig?.projectMode !== 'practice';
+  const previousBrief = useRef('');
+  const hintId = useId();
   const mode = coding ? 'coding' : scenarioRoleplay ? 'scenario' : 'practice';
   const labels = {
     coding: t('generation.pblSubtypeCoding'),
     practice: t('generation.pblSubtypeProject'),
     scenario: t('generation.pblSubtypeScenario'),
   };
-  const options = coding ? (['coding', 'practice'] as const) : (['practice', 'scenario'] as const);
+  const hints = {
+    coding: t('generation.pblCodingHint'),
+    practice: t('generation.pblProjectHint'),
+    scenario: t('generation.pblScenarioHint'),
+  };
+  const options = canCode
+    ? (['coding', 'practice', 'scenario'] as const)
+    : (['practice', 'scenario'] as const);
 
   const baseConfig = (): NonNullable<SceneOutline['pblConfig']> => ({
     ...outline.pblConfig,
@@ -1287,13 +1295,21 @@ function PblConfigDisclosure({
   };
 
   const updateSubtype = (nextMode: keyof typeof labels) => {
-    if (nextMode === 'coding' || nextMode === mode) return;
+    if (nextMode === mode || (nextMode === 'coding' && !canCode)) return;
     const nextConfig = baseConfig();
-    nextConfig.projectMode = 'practice';
+    if (canCode) {
+      if (nextMode === 'coding') delete nextConfig.projectMode;
+      else nextConfig.projectMode = 'practice';
+      if (scenarioRoleplay) previousBrief.current = scenarioBrief;
+    }
     if (nextMode === 'scenario') {
       nextConfig.scenarioRoleplay = true;
       nextConfig.scenarioBrief =
-        scenarioBrief.trim() || projectDescription || outline.description || projectTopic;
+        scenarioBrief.trim() ||
+        (canCode && previousBrief.current.trim()) ||
+        projectDescription ||
+        outline.description ||
+        projectTopic;
     } else {
       delete nextConfig.scenarioRoleplay;
       delete nextConfig.scenarioBrief;
@@ -1326,41 +1342,61 @@ function PblConfigDisclosure({
       <PopoverContent
         align="start"
         sideOffset={6}
-        className="max-h-[var(--radix-popover-content-available-height)] w-72 space-y-2.5 overflow-y-auto p-3"
+        className="max-h-[var(--radix-popover-content-available-height)] w-[min(21rem,calc(100vw-1.5rem))] space-y-2.5 overflow-y-auto p-3"
       >
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">
             {t('generation.pblSubtype')}
           </span>
-          <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border/50 bg-muted/30 p-0.5">
+          <div className="grid gap-1" role="group" aria-label={t('generation.pblSubtype')}>
             {options.map((option) => {
               const active = mode === option;
               return (
                 <button
                   key={option}
                   type="button"
+                  aria-label={labels[option]}
+                  aria-describedby={`${hintId}-${option}`}
                   aria-pressed={active}
                   onClick={() => updateSubtype(option)}
                   className={cn(
-                    'rounded px-2 py-1 text-xs font-medium transition-colors',
+                    'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500',
                     active
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
+                      ? 'border-amber-500/50 bg-amber-500/5'
+                      : 'border-border/60 hover:bg-muted/60',
                   )}
                 >
-                  {labels[option]}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium">
+                      {labels[option]}
+                      {option === 'coding' && (
+                        <span className="rounded bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          {t('generation.pblRecommendation')}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      id={`${hintId}-${option}`}
+                      className="mt-0.5 block text-xs leading-4 text-muted-foreground"
+                    >
+                      {hints[option]}
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'grid size-4 shrink-0 place-items-center rounded-full border',
+                      active
+                        ? 'border-amber-600 bg-amber-600 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-amber-950'
+                        : 'border-muted-foreground/40',
+                    )}
+                  >
+                    {active && <Check className="size-3" strokeWidth={3} />}
+                  </span>
                 </button>
               );
             })}
           </div>
-          {coding && (
-            <p className="text-xs text-muted-foreground">
-              {t('generation.pblRecommendation', { mode: labels.coding })}
-            </p>
-          )}
-          {coding && (
-            <p className="text-xs text-muted-foreground">{t('generation.pblCodingHint')}</p>
-          )}
         </div>
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">

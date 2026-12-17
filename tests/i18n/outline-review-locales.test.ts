@@ -86,6 +86,8 @@ const outlineReviewKeys = [
   'generation.pblSubtypeCoding',
   'generation.pblRecommendation',
   'generation.pblCodingHint',
+  'generation.pblProjectHint',
+  'generation.pblScenarioHint',
   'generation.projectUnsupported',
   'generation.projectUnavailable',
   'generation.projectSandboxBusy',

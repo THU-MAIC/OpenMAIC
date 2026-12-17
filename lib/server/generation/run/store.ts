@@ -27,6 +27,7 @@ import { startOwnerMaterialExtractions } from '@/lib/persistence/owner-materials
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
+import { reviewedOutlines } from '@/lib/server/generation/outline-schema';
 import { reportGenerationRunEvent } from '@/lib/server/generation-run-hooks/runtime';
 import type { GenerationRunAttributes } from '@/lib/server/generation-run-hooks/types';
 import type { SceneOutline } from '@/lib/types/generation';
@@ -1404,33 +1405,6 @@ async function runCommand(
     );
     await notifyOwner(tx, run.owner_id);
     return result;
-  });
-}
-
-/** Only the stored outline may offer coding. A review can opt out, never opt in. */
-function reviewedOutlines(original: SceneOutline[], edited: SceneOutline[]): SceneOutline[] {
-  const eligible = new Set(
-    original
-      .filter(
-        ({ type, pblConfig: config }) =>
-          type === 'pbl' &&
-          config?.recommendedMode === 'coding' &&
-          !config.scenarioRoleplay &&
-          config.projectMode !== 'practice',
-      )
-      .map((page) => page.id),
-  );
-  return edited.map((page) => {
-    if (page.type !== 'pbl' || !page.pblConfig) return page;
-    const config = { ...page.pblConfig };
-    const coding =
-      eligible.has(page.id) &&
-      config.recommendedMode === 'coding' &&
-      !config.scenarioRoleplay &&
-      config.projectMode !== 'practice';
-    config.recommendedMode = coding ? 'coding' : 'practice';
-    delete config.projectMode;
-    return { ...page, pblConfig: config };
   });
 }
 
