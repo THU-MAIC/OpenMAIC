@@ -107,11 +107,16 @@ export const projectDraftSchema = z.strictObject({
     .array(
       z.strictObject({
         label: prose.max(160),
-        stdin: z.string(),
-        stdout: z.string(),
+        stdin: z.string().max(4096),
+        stdout: z.string().min(1).max(4096),
       }),
     )
-    .min(2),
+    .min(2)
+    .max(8)
+    .refine(
+      (items) => new Set(items.map((c) => c.stdin)).size === items.length,
+      'Use distinct inputs.',
+    ),
 });
 
 export type VerificationInputs = Pick<ReturnType<typeof validateProjectPackage>, 'project'> &
@@ -128,14 +133,22 @@ application: {entry, frontendPath, port, healthPath}. entry is a Python script p
 frontendPath names a complete standalone starter .html document with inline CSS and JS tailored to the task. Use same-origin fetch to the server which calls learner code. Render the result and useful initial/error states. No simulated results.
 preview: {method: "GET" or "POST", path: "/..." including query, body: JSON string only for POST, expected: distinctive response substring, actions: [{selector: CSS selector, value?: text to fill, omit for click}], visible: distinctive text rendered after interaction}. The same HTTP request and 1-8 UI actions ending in a click must succeed with 2xx and no script errors on both starter and reference. Only the reference returns and displays the expected result.
 check: source text for a private program reading stdin, calling the same learner code and printing the actual result. For Python use imports from the workspace root. For Java use a public Check class in the default package. No server startup, network, verdicts or embedded answers.
-cases: [{label, stdin, stdout}] with public behavior labels and exact stdout including newlines. Cover at least two distinct inputs including a boundary. Both starter and negative must fail via output mismatch.`;
+The host supplies design.cases unchanged. Do not emit cases or disclose them in the project. The check program must read the given input format and print the computed output in the specified format including newlines. Both starter and negative must fail via output mismatch.`;
 }
 
 export function assembleProject(
   input: unknown,
-  design?: { learnerTask: string; preview: string; acceptance: string[] },
+  design?: {
+    learnerTask: string;
+    preview: string;
+    acceptance: string[];
+    cases: z.infer<typeof projectDraftSchema>['cases'];
+  },
 ) {
-  const draft = projectDraftSchema.parse(input);
+  // Repairs change code, never the examples against which it is judged.
+  const draft = projectDraftSchema.parse(
+    design && input && typeof input === 'object' ? { ...input, cases: design.cases } : input,
+  );
   const {
     profile,
     starter,
@@ -181,8 +194,6 @@ export function assembleProject(
     )
   )
     throw new Error('Supply distinct solutions replacing exactly the same learner source files.');
-  if (new Set(draft.cases.map((c) => c.stdin)).size < 2)
-    throw new Error('Check at least two distinct inputs.');
 
   const check = java ? 'tests/Check.java' : 'tests/check.py';
   const evaluation = 'tests/m1.json';
@@ -364,6 +375,7 @@ export function assembleProject(
   };
   const runtime: ProjectDescriptor['runtime'] = {
     profile,
+    offline: true,
     sourceRoots: [],
     buildSources,
     assessmentWorkspace: 'snapshot',

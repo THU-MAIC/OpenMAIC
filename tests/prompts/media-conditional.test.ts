@@ -124,6 +124,13 @@ describe('interactive-outlines media prompt conditions', () => {
   // emit `mediaGenerations` and images silently never generate (issue #626).
   const INTERACTIVE = APP_PROMPT_IDS.INTERACTIVE_OUTLINES;
 
+  test('preserves an explicit request for a runnable project alongside widgets', () => {
+    const text = combined(buildOutlinePrompt({}, INTERACTIVE));
+    expect(text).toContain('type: "pbl"');
+    expect(text).toContain('recommendedMode: "coding"');
+    expect(text).toContain('recommendedMode: "practice"');
+  });
+
   test('omits media generation instructions when image and video generation are disabled', () => {
     const text = combined(buildOutlinePrompt({ hasSourceImages: false }, INTERACTIVE));
 

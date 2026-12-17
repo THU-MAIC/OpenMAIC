@@ -1,12 +1,9 @@
 import 'server-only';
 import { z } from 'zod';
-import {
-  parseJsonResponse,
-  PBLGenerationError,
-  type SceneContentOptions,
-} from '@openmaic/generation';
-import { installProjectPackage } from '../project-resolver';
-import { assembleProject, authorInstructions } from './author';
+import { parseJsonResponse, type SceneContentOptions } from '@openmaic/generation';
+import { installGeneratedProjectPackage } from '../project-resolver';
+import { assembleProject, authorInstructions, projectDraftSchema } from './author';
+import { CodingProjectError } from './error';
 import { ProjectVerificationUnavailable, runnableProjectsAvailable, verifyProject } from './verify';
 
 export interface ProjectContext {
@@ -28,6 +25,7 @@ const intent = z.discriminatedUnion('mode', [
     learnerTask: text,
     preview: text,
     acceptance: z.array(text).min(1).max(8),
+    cases: projectDraftSchema.shape.cases,
   }),
 ]);
 
@@ -36,13 +34,7 @@ const plan = `${scope}
 Decide the learning activity for this final project page. Its latest objective and explicit project mode take priority over the earlier course request and recommendation.
 Return {"mode":"practice"} for discussion, role play, a proposal, a code explanation, a short exercise, or an ambiguous deliverable. Prefer practice when a small self-contained runnable coding product does not fit.
 Choose coding when the learner will implement meaningful, testable behavior for an interactive product. Respect a requested language. Available profiles are python3 and java with their standard libraries and a self-contained HTML frontend. No external services, model access, credentials, package installs or persistent infrastructure. If the learner specifically requires an unsupported runnable product, return {"mode":"unsupported"}.
-For coding return {"mode":"coding","profile":"python3" or "java","outcome":"who uses the product and what they achieve","learnerTask":"the precise behavior the learner implements, tied to the lesson","preview":"the complete UI to supply, controls, initial state, interactions, and how learner code changes the display","acceptance":["concrete input and expected observable result for each required behavior including an edge case"]}. Design the experience for this particular project. Avoid choosing an implementation for the learner.`;
-
-// An author already gets one repair. Replaying the entire scene automatically
-// after a failed verification could allocate a second set of workspaces.
-export class CodingProjectError extends PBLGenerationError {
-  readonly httpStatus = 422;
-}
+For coding return {"mode":"coding","profile":"python3" or "java","outcome":"who uses the product and what they achieve","learnerTask":"the precise behavior the learner implements, tied to the lesson","preview":"the complete UI to supply, controls, initial state, interactions, and how learner code changes the display","acceptance":["observable behavior requirements"],"cases":[{"label":"short public behavior name","stdin":"exact private input string","stdout":"exact output string ending in a newline"}]}. Define 2 to 8 deterministic test cases with distinct inputs, including a boundary. Use simple machine-readable values. Keep case data out of the teaching text. Design the experience for this particular project. Avoid choosing an implementation for the learner.`;
 
 type Generator = NonNullable<SceneContentOptions['generateCodingProject']>;
 
@@ -55,11 +47,18 @@ export function codingProjectGenerator(
   return async (outline, aiCall) => {
     signal?.throwIfAborted();
     const config = outline.pblConfig;
-    const required = config?.projectMode === 'coding';
-    if (!ownerId || !(await runnableProjectsAvailable())) {
-      if (!required && config?.recommendedMode !== 'coding') return null;
+    if (
+      config?.scenarioRoleplay ||
+      config?.projectMode === 'practice' ||
+      config?.recommendedMode === 'practice'
+    )
+      return null;
+    const required = config?.projectMode === 'coding' || config?.recommendedMode === 'coding';
+    if (!ownerId || !(await runnableProjectsAvailable({ ownerId }))) {
+      if (!required) return null;
       throw new CodingProjectError(
-        'Coding projects require a configured sandbox, preview and checkpoints. Enable them or choose project practice.',
+        'Coding projects require an agent with tool calling, a configured sandbox, preview and checkpoints. Check the configuration and retry.',
+        'PROJECT_UNAVAILABLE',
       );
     }
     const request = {
@@ -77,7 +76,17 @@ export function codingProjectGenerator(
         project: config,
       },
     };
-    const result = intent.safeParse(parseJsonResponse(await aiCall(plan, JSON.stringify(request))));
+    const result = intent.safeParse(
+      parseJsonResponse(
+        await aiCall(
+          required
+            ? plan +
+                '\nThis is a coding project. Design a small working application around the latest topic. Return unsupported if the brief cannot be met.'
+            : plan,
+          JSON.stringify(request),
+        ),
+      ),
+    );
     signal?.throwIfAborted();
     if (!result.success)
       throw new CodingProjectError(
@@ -87,7 +96,8 @@ export function codingProjectGenerator(
     if (design.mode === 'practice' && !required) return null;
     if (design.mode !== 'coding') {
       throw new CodingProjectError(
-        'This project needs a small testable Python or Java application without external services. Change its requirements or choose project practice.',
+        'This project needs a small testable Python or Java application without external services. Start a new course with a supported task or choose project practice in its outline.',
+        'PROJECT_UNSUPPORTED',
       );
     }
 
@@ -110,17 +120,18 @@ ${authorInstructions()}`;
       } catch (error) {
         signal?.throwIfAborted();
         if (error instanceof ProjectVerificationUnavailable) {
-          throw new CodingProjectError(error.message);
+          throw new CodingProjectError(error.message, 'PROJECT_UNAVAILABLE');
         }
         const failure = error instanceof Error ? error.message.slice(0, 500) : 'Invalid project';
         repair = { candidate: raw.slice(0, 48000), failure };
         continue;
       }
       signal?.throwIfAborted();
-      const ref = await installProjectPackage(ownerId, candidate.bundle).catch(() => {
+      const ref = await installGeneratedProjectPackage(ownerId, candidate.bundle).catch(() => {
         signal?.throwIfAborted();
         throw new CodingProjectError(
           'Project verification passed but installation failed. Check available storage and retry this page.',
+          'PROJECT_UNAVAILABLE',
         );
       });
       signal?.throwIfAborted();

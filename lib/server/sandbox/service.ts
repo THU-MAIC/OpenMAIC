@@ -64,14 +64,17 @@ export class SandboxService {
    * The returned service is scoped to that owner: it never reaches another owner's resources.
    * Operators bound spend with ACCESS_CODE, `maxActivePerOwner`, `maxActive` and lifetimes.
    */
-  static async forOwner(principal: OwnerPrincipal): Promise<SandboxService> {
+  static async forOwner(
+    principal: OwnerPrincipal,
+    policy?: { offline?: boolean },
+  ): Promise<SandboxService> {
     const config = await resolvedSandboxConfig();
     const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');
     return new SandboxService(
       principal.ownerId,
       config,
       await SandboxStore.open(),
-      new E2BCompatibleSandboxProvider(config),
+      new E2BCompatibleSandboxProvider(config, policy),
     );
   }
 
@@ -312,18 +315,44 @@ export class SandboxService {
 
   private async reconcileCapacity() {
     const rows = await this.store.reconciliationCandidates(this.config.fingerprint);
-    // Bounded parallel metadata reads, no allocation/deletion and no new scheduler.
+    // Normal user environments are only inspected. Abandoned verification
+    // environments have no interactive owner who could retry their cleanup.
     // Failures keep the reservation. Successful live checks rotate the oldest-first batch.
     await Promise.allSettled(
       rows.map((candidate) =>
         this.store.exclusive(candidate.id, async () => {
-          const row = await this.store.get(candidate.owner_id, candidate.id);
-          if (
-            !row.resource_id ||
-            row.state === 'destroyed' ||
-            row.connection_fingerprint !== this.config.fingerprint
-          )
+          let row = await this.store.get(candidate.owner_id, candidate.id);
+          if (row.state === 'destroyed' || row.connection_fingerprint !== this.config.fingerprint)
             return;
+          if (
+            /^verification:[0-9a-f]{64}$/.test(row.owner_id) &&
+            row.workspace_id === 'verification-' + row.id
+          ) {
+            // Never race a live create. Unknown allocations have already
+            // returned to the caller and no verification can use them.
+            const expired = Date.now() - row.updated_at.getTime() > this.config.lifetimeMs + 60_000;
+            if (
+              !row.resource_id &&
+              (row.state === 'unknown' || (row.state === 'creating' && expired))
+            ) {
+              const resources = await this.provider.find(row.id);
+              if (resources.length === 1) {
+                const resource = resources[0]!;
+                row = await this.store.transition(row, [row.state], 'destroying', resource.id);
+              } else if (resources.length === 0 && expired) {
+                // These one-shot creates cannot renew a lease before binding.
+                // Require both a full lease plus grace and a successful lookup.
+                await this.store.transition(row, [row.state], 'destroyed');
+                return;
+              } else return;
+            }
+            if (row.resource_id && row.state === 'destroying') {
+              await this.provider.destroy(row.resource_id, row.id);
+              await this.store.transition(row, ['destroying'], 'destroyed');
+              return;
+            }
+          }
+          if (!row.resource_id) return;
           const resource = await this.provider.inspect(row.resource_id, row.id);
           await this.store.transition(
             row,

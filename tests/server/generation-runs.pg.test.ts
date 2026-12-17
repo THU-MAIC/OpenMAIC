@@ -977,6 +977,91 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect(events.at(-1)).toMatchObject({ type: 'state', data: { state: 'paused', step } });
   });
 
+  it('allows opting out but never promoting an ordinary or newly inserted page on confirmation', async () => {
+    const page = (id: string, recommendedMode: 'practice' | 'coding') => ({
+      ...OUTLINES[0]!,
+      id,
+      type: 'pbl' as const,
+      pblConfig: {
+        projectTopic: 'Stairs',
+        projectDescription: 'Count',
+        targetSkills: [],
+        recommendedMode,
+      },
+    });
+    const { services } = fakeServices({
+      outline: async () => ({
+        outlines: [
+          page('a', 'practice'),
+          page('b', 'coding'),
+          page('c', 'coding'),
+          page('d', 'coding'),
+        ].map((entry, i) => ({ ...entry, order: i + 1 })),
+        courseTitle: 'Sums',
+        languageDirective: 'English',
+        taskEngineMode: false,
+      }),
+    });
+    const run = await start();
+    expect(await drive(run.id, services)).toBe('waiting');
+    const edit = (id: string, projectMode: 'coding' | 'practice') => {
+      const next = page(id, 'coding');
+      return { ...next, pblConfig: { ...next.pblConfig, projectMode } };
+    };
+    await confirm(run.id, OWNER, {
+      commandId: 'review',
+      outlineRevision: 1,
+      outlines: [
+        edit('b', 'practice'),
+        edit('a', 'coding'),
+        edit('inserted', 'coding'),
+        page('c', 'coding'),
+        {
+          ...page('d', 'coding'),
+          pblConfig: { projectTopic: 'New', projectDescription: 'Changed type', targetSkills: [] },
+        },
+      ].map((entry, i) => ({ ...entry, order: i + 1 })),
+    });
+    const saved = (await readGenerationRun(run.id, OWNER))!.outline!.outlines;
+    expect(saved.map((p) => p.pblConfig?.recommendedMode)).toEqual([
+      'practice',
+      'practice',
+      'practice',
+      'coding',
+      'practice',
+    ]);
+    expect(saved.every((p) => p.pblConfig?.projectMode === undefined)).toBe(true);
+  });
+
+  it('does not repeat a committed coding page on a transient error during author repair', async () => {
+    const sceneContent = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error('unavailable'), { statusCode: 503 }));
+    const { services } = fakeServices({
+      outline: async () => ({
+        outlines: [
+          {
+            ...OUTLINES[0]!,
+            type: 'pbl',
+            pblConfig: {
+              projectTopic: 'Test',
+              projectDescription: 'Count',
+              targetSkills: [],
+              recommendedMode: 'coding',
+            },
+          },
+        ],
+        courseTitle: 'Sums',
+        languageDirective: 'English',
+        taskEngineMode: false,
+      }),
+      sceneContent,
+    });
+    const run = await start(runInput({ outlineReview: 'auto' }));
+    expect(await drive(run.id, services)).toBe('paused');
+    expect(sceneContent).toHaveBeenCalledTimes(1);
+  });
+
   it('retains a later project across a pause and publishes its installed reference on retry', async () => {
     const initial = fakeServices().services;
     const project = {

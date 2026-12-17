@@ -315,10 +315,17 @@ export async function generateSceneContent(
       return generateQuizContent(outline, aiCall, languageDirective, log, options.onFailure);
     case 'pbl': {
       const config = outline.pblConfig;
-      if (!config?.scenarioRoleplay && config?.projectMode !== 'practice') {
+      if (
+        !config?.scenarioRoleplay &&
+        config?.projectMode !== 'practice' &&
+        config?.recommendedMode !== 'practice'
+      ) {
         const projectV3 = await options.generateCodingProject?.(outline, aiCall);
         if (projectV3) return { projectV3 };
-        if (config?.projectMode === 'coding') {
+        if (
+          config?.projectMode === 'coding' ||
+          (config?.recommendedMode === 'coding' && options.generateCodingProject)
+        ) {
           throw new PBLGenerationError('This host cannot generate a runnable coding project.');
         }
       }

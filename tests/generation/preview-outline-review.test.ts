@@ -228,7 +228,7 @@ describe('the preview of a run that confirms its outline after a countdown', () 
 });
 
 describe('the preview of a run that waits for its outline', () => {
-  it('lets the learner override a recommendation and clears stale role-play fields', async () => {
+  it('offers only a one-way change from a coding recommendation to ordinary project work', async () => {
     const project = {
       ...outline(1, 'Build a sun tracker'),
       type: 'pbl',
@@ -250,10 +250,12 @@ describe('the preview of a run that waits for its outline', () => {
     };
     await click(enUS.generation.pblSubtypeCoding);
     expect(document.body.textContent).toContain(enUS.generation.pblCodingHint);
+    expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeScenario);
+    await click(enUS.generation.pblSubtypeProject);
+    expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
     await click(enUS.generation.pblSubtypeScenario);
     expect(document.body.textContent).toContain(enUS.generation.pblScenarioBrief);
-    await click(enUS.generation.pblSubtypeAuto);
-    expect(document.body.textContent).toContain(enUS.generation.pblCodingHint);
+    expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
     await click(enUS.generation.pblSubtypeProject);
     const title = host.querySelector('textarea') as HTMLTextAreaElement;
     act(() => typeInto(title, 'Design a sun tracker'));
@@ -265,8 +267,37 @@ describe('the preview of a run that waits for its outline', () => {
       projectDescription: 'Plot daylight hours.',
       targetSkills: ['Plotting'],
       projectMode: 'practice',
+      recommendedMode: 'coding',
     });
   });
+
+  it.each(['practice', undefined])(
+    'never offers coding for a %s project',
+    async (recommendedMode) => {
+      const project = {
+        ...outline(1, 'Design a park'),
+        type: 'pbl',
+        pblConfig: {
+          projectTopic: 'Parks',
+          projectDescription: 'Planning',
+          targetSkills: [],
+          recommendedMode,
+        },
+      };
+      const view = applyRunEvent(
+        streaming('wait'),
+        event(3, 'outline_ready', { revision: 1, outline: { ...ready, outlines: [project] } }),
+      );
+      render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
+      const trigger = [...host.querySelectorAll('button')].find(
+        (b) => b.textContent === enUS.generation.pblSubtypeProject,
+      );
+      await act(async () => trigger!.click());
+      expect(document.body.textContent).toContain(enUS.generation.pblSubtypeScenario);
+      expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
+      expect(document.body.textContent).not.toContain(enUS.generation.pblCodingHint);
+    },
+  );
 
   it('offers the review while the outline streams, without holding', () => {
     render(streaming('wait'));

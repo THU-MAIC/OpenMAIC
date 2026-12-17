@@ -36,7 +36,8 @@ Java/Maven projects, Python exercises and other course content remain consumers.
 
 ## Verifying generated coding projects
 
-Generation needs a configured sandbox, isolated browser preview and external
+Generation needs an enabled agent runtime with a tool-capable agent model,
+a configured sandbox, isolated browser preview and external
 checkpoint storage. Stage confirmations save checkpoints. The code template
 must also include the Python Playwright package and its matching headless
 Chromium binary, accessible to the sandbox user via `python3 -I`. Include

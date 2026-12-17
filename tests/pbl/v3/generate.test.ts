@@ -26,7 +26,9 @@ vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
   verifyProject: mocks.verify,
   ProjectVerificationUnavailable: class extends Error {},
 }));
-vi.mock('@/lib/server/pbl-v3/project-resolver', () => ({ installProjectPackage: mocks.install }));
+vi.mock('@/lib/server/pbl-v3/project-resolver', () => ({
+  installGeneratedProjectPackage: mocks.install,
+}));
 vi.mock('@/lib/ai/llm', () => ({ callLLM: mocks.model }));
 
 const outline: SceneOutline = {
@@ -45,6 +47,7 @@ const design = JSON.stringify({
   learnerTask: 'Compute a sum',
   preview: 'Enter steps and display total blocks',
   acceptance: ['Six steps require 21 blocks.', 'Zero needs no blocks.'],
+  cases: pythonDraft().cases,
 });
 const generator = codingProjectGenerator('owner', {}, 'English');
 const draft = JSON.stringify(pythonDraft());
@@ -71,7 +74,7 @@ describe('runnable project generation', () => {
     const { content } = await classic(
       {
         ownerId: 'teacher',
-        outline,
+        outline: { ...outline, pblConfig: { ...outline.pblConfig!, recommendedMode: 'coding' } },
         projectContext: {
           course: 'Arithmetic',
           pages: ['Sequences', 'Sums', outline.title],
@@ -162,7 +165,11 @@ describe('runnable project generation', () => {
     const ai = vi.fn().mockResolvedValue('{"mode":"practice"}');
     expect(await generator(outline, ai)).toBeNull();
     const coding = vi.fn();
-    for (const config of [{ projectMode: 'practice' as const }, { scenarioRoleplay: true }]) {
+    for (const config of [
+      { projectMode: 'practice' as const },
+      { recommendedMode: 'practice' as const, projectMode: 'coding' as const },
+      { scenarioRoleplay: true },
+    ]) {
       await generateSceneContent(
         { ...outline, pblConfig: { ...outline.pblConfig!, ...config } },
         vi.fn().mockRejectedValue(new Error('legacy planner')),
@@ -170,6 +177,17 @@ describe('runnable project generation', () => {
       ).catch(() => null);
     }
     expect(coding).not.toHaveBeenCalled();
+    expect(mocks.verify).not.toHaveBeenCalled();
+  });
+
+  it('never silently downgrades an accepted coding recommendation', async () => {
+    const ai = vi.fn().mockResolvedValue('{"mode":"practice"}');
+    await expect(
+      generator(
+        { ...outline, pblConfig: { ...outline.pblConfig!, recommendedMode: 'coding' } },
+        ai,
+      ),
+    ).rejects.toThrow(/testable/);
     expect(mocks.verify).not.toHaveBeenCalled();
   });
 

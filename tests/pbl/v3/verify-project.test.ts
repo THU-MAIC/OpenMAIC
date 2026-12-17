@@ -10,6 +10,13 @@ import { pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
 const settings = vi.hoisted(() => vi.fn());
+const resolveDriver = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/server/agent-runtime/agent-driver-model', () => ({
+  resolveAgentDriverModel: resolveDriver,
+}));
+vi.mock('@/lib/server/model-config/runtime', () => ({
+  backgroundWorkspaceId: async () => 'workspace',
+}));
 const service = vi.hoisted(() => ({
   create: vi.fn(),
   writeText: vi.fn(),
@@ -30,13 +37,21 @@ it('needs sandbox, preview and checkpoint support but allocates nothing to check
   vi.stubEnv('DATABASE_URL', 'postgres://example.invalid/test');
   const configured = { configured: true, previewConfigured: true, checkpointConfigured: true };
   settings.mockResolvedValue(configured);
-  expect(await runnableProjectsAvailable()).toBe(true);
+  const available = () => runnableProjectsAvailable({ workspaceId: 'workspace' });
+  vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'false');
+  expect(await available()).toBe(false);
+  expect(settings).not.toHaveBeenCalled();
+  vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+  resolveDriver.mockRejectedValueOnce(new Error('Agent disabled'));
+  expect(await available()).toBe(false);
+  expect(await runnableProjectsAvailable({ ownerId: 'author' })).toBe(true);
+  expect(resolveDriver).toHaveBeenLastCalledWith('workspace');
   for (const key of Object.keys(configured)) {
     settings.mockResolvedValue({ ...configured, [key]: false });
-    expect(await runnableProjectsAvailable()).toBe(false);
+    expect(await available()).toBe(false);
   }
   settings.mockRejectedValue(new Error('Unavailable'));
-  expect(await runnableProjectsAvailable()).toBe(false);
+  expect(await available()).toBe(false);
   expect(service.create).not.toHaveBeenCalled();
 });
 

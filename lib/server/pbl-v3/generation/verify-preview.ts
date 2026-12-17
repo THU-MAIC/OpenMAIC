@@ -68,6 +68,20 @@ try:
         finally: connection.close()
         time.sleep(.15)
     else: sys.exit(11)
+    # Native ingress connects from outside the sandbox. A loopback-only
+    # listener passes the local probe but cannot serve a browser via that route.
+    if sys.platform.startswith('linux'):
+        def wildcard_listener():
+            for filename in ('/proc/net/tcp', '/proc/net/tcp6'):
+                table = pathlib.Path(filename)
+                if not table.exists(): continue
+                for row in table.read_text().splitlines()[1:]:
+                    fields = row.split()
+                    address, port = fields[1].split(':')
+                    if fields[3] == '0A' and int(address,16) == 0 and int(port,16) == app['port']:
+                        return True
+            return False
+        if not wildcard_listener(): sys.exit(11)
     exercise(browser)
     if server.poll() is not None: sys.exit(11)
 finally:

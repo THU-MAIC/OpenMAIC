@@ -588,7 +588,7 @@ async function prepareOutline(
  */
 async function streamOutlines(
   prepared: PreparedOutline,
-  ctx: StepContext<OutlineEvent>,
+  ctx: WorkspaceStepContext<OutlineEvent>,
 ): Promise<OutlineResult> {
   const { model, prompts, visionImages, taskEngineMode, requirement } = prepared;
   const { model: languageModel, modelInfo, thinkingConfig } = model;
@@ -738,13 +738,14 @@ async function streamOutlines(
         scanFrom = nextScanFrom;
         for (const outline of newOutlines) {
           if (parsedOutlines.length >= MAX_OUTLINE_SCENES) break;
-          // A planner can suggest a mode. Only an explicit edit can pin one.
+          // Only a planner recommendation with a working host can offer coding.
           if (outline.pblConfig) {
             delete outline.pblConfig.projectMode;
+            if (outline.pblConfig.scenarioRoleplay) outline.pblConfig.recommendedMode = 'practice';
             if (outline.pblConfig.recommendedMode === 'coding') {
               const { runnableProjectsAvailable } =
                 await import('@/lib/server/pbl-v3/generation/verify');
-              canRunProjects ??= await runnableProjectsAvailable();
+              canRunProjects ??= await runnableProjectsAvailable({ workspaceId: ctx.workspaceId });
               if (!canRunProjects) outline.pblConfig.recommendedMode = 'practice';
             }
           }

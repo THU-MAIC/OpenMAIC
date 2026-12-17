@@ -54,6 +54,7 @@ const descriptorSchema = z
     runtime: z
       .object({
         profile: z.enum(['python3', 'java']),
+        offline: z.literal(true).optional(),
         assessmentWorkspace: z.enum(['snapshot', 'exclusive']).optional(),
         sourceRoots: z.array(path).max(16),
         buildSources: z.array(path).min(1).max(128).optional(),

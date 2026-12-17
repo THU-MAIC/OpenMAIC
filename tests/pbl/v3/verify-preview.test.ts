@@ -32,12 +32,12 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
     if (draft.profile === 'python3') {
       draft.starter['serve.py'] = draft.starter['serve.py']!.replace(
         "'0.0.0.0', 8713",
-        "'127.0.0.1', " + port,
+        "'0.0.0.0', " + port,
       );
     } else {
       draft.starter['src/App.java'] = draft.starter['src/App.java']!.replace(
         'new InetSocketAddress(8921)',
-        'new InetSocketAddress("127.0.0.1", ' + port + ')',
+        'new InetSocketAddress(' + port + ')',
       );
     }
     const candidate = assembleProject(draft);

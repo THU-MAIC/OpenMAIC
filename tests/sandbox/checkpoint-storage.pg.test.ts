@@ -249,6 +249,68 @@ describe.skipIf(!contractUrl)('isolated checkpoint metadata and collection', () 
     expect(provider.create).toHaveBeenCalledTimes(1);
   });
 
+  it('reclaims only abandoned verification creates after discovery or lease expiry', async () => {
+    const ownerId = 'verification:' + 'a'.repeat(64);
+    const config = {
+      fingerprint: 'checks',
+      maxActive: 20,
+      maxActivePerOwner: 1,
+      lifetimeMs: 300000,
+    };
+    const uncertain = async (id: string) => {
+      const old = (
+        await store.reserve({
+          ownerId,
+          id,
+          workspaceId: 'verification-' + id,
+          fingerprint: 'checks',
+          maxActive: 1,
+          maxActiveTotal: 20,
+          profile: 'code',
+        })
+      ).row;
+      await store.transition(old, ['creating'], 'unknown');
+    };
+    const id = randomUUID();
+    await uncertain(id);
+    const provider = {
+      find: vi.fn().mockResolvedValue([]),
+      destroy: vi.fn().mockRejectedValueOnce(new Error('lost acknowledgement')),
+      initializeWorkspace: vi.fn(),
+      renew: vi.fn(),
+      create: vi.fn(async () => ({ id: randomUUID(), state: 'running' })),
+    };
+    const service = Reflect.construct(SandboxService, [
+      ownerId,
+      config,
+      store,
+      provider,
+    ]) as SandboxService;
+    const next = randomUUID();
+    const retry = () => service.create(next, 'verification-' + next);
+    await expect(retry()).rejects.toMatchObject({ code: 'SANDBOX_LIMIT' });
+    expect(provider.create).not.toHaveBeenCalled();
+    provider.find.mockResolvedValueOnce([{ id: 'late', state: 'running' }]);
+    await expect(retry()).rejects.toMatchObject({ code: 'SANDBOX_LIMIT' });
+    expect(provider.destroy).toHaveBeenCalledWith('late', id);
+    expect((await retry()).state).toBe('running');
+    expect(provider.destroy).toHaveBeenCalledTimes(2);
+    expect((await store.get(ownerId, id)).state).toBe('destroyed');
+    await store.transition(await store.get(ownerId, next), ['running'], 'destroyed');
+    const stale = randomUUID();
+    await uncertain(stale);
+    await pool.query(
+      "UPDATE sandbox_environments SET updated_at = now() - interval '10 minutes' WHERE id=$1",
+      [stale],
+    );
+    provider.find.mockRejectedValueOnce(new Error('discovery down'));
+    await expect(service.create(randomUUID(), 'blocked')).rejects.toMatchObject({
+      code: 'SANDBOX_LIMIT',
+    });
+    expect((await service.create(randomUUID(), 'after-expiry')).state).toBe('running');
+    expect((await store.get(ownerId, stale)).state).toBe('destroyed');
+  });
+
   it('releases the lock after a stalled upload aborts and never commits its late result', async () => {
     const target = (
       await store.reserve({

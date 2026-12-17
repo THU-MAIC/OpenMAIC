@@ -1297,7 +1297,8 @@ async function setRunPendingAssetDeadlineIn(
        -- Renew it while held, but never shorten another run's publication window.
        UNION SELECT e.id FROM generation_run_steps s JOIN generation_runs r ON r.id = s.run_id
          JOIN asset_entries e ON e.id = (s.output #>> '{content,projectV3,assetId}')
-            AND e.principal = 'owner:' || r.owner_id
+            AND e.principal LIKE 'owner:%'
+            AND r.${OWNED_BY('substr(e.principal, 7)')}
         WHERE ${runFilter} AND r.state <> 'ended' AND s.step_id LIKE 'scene:%:content'
      ), targets AS (
        -- Locked in id order, the order every multi-entry asset write takes
@@ -1398,6 +1399,33 @@ async function runCommand(
   });
 }
 
+/** Only the stored outline may offer coding. A review can opt out, never opt in. */
+function reviewedOutlines(original: SceneOutline[], edited: SceneOutline[]): SceneOutline[] {
+  const eligible = new Set(
+    original
+      .filter(
+        ({ type, pblConfig: config }) =>
+          type === 'pbl' &&
+          config?.recommendedMode === 'coding' &&
+          !config.scenarioRoleplay &&
+          config.projectMode !== 'practice',
+      )
+      .map((page) => page.id),
+  );
+  return edited.map((page) => {
+    if (page.type !== 'pbl' || !page.pblConfig) return page;
+    const config = { ...page.pblConfig };
+    const coding =
+      eligible.has(page.id) &&
+      config.recommendedMode === 'coding' &&
+      !config.scenarioRoleplay &&
+      config.projectMode !== 'practice';
+    config.recommendedMode = coding ? 'coding' : 'practice';
+    delete config.projectMode;
+    return { ...page, pblConfig: config };
+  });
+}
+
 /**
  * Confirm the outline at `outlineRevision`, optionally replacing it with the
  * owner's edit (a new revision). The run goes on generating; nothing holds a
@@ -1435,7 +1463,7 @@ export async function confirmGenerationRunOutline(
       if (refusal) throw refusal;
       const edited = command.outlines !== undefined;
       const outline: GenerationRunOutline = edited
-        ? { ...run.outline, outlines: command.outlines! }
+        ? { ...run.outline, outlines: reviewedOutlines(run.outline.outlines, command.outlines!) }
         : run.outline;
       const revision = edited ? run.outline_revision + 1 : run.outline_revision;
       const updated = await applyPatch(

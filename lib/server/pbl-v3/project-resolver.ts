@@ -8,7 +8,7 @@ import {
 } from '@/lib/persistence/server-provider';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
-import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
+import { fenceOwnerWrite, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 import { installedProject, type InstalledProject } from './catalog';
 import { canonicalJson, packageBuiltin, sha256, validateProjectPackage } from './project-package';
@@ -27,12 +27,27 @@ export async function installProjectPackage(
   input: unknown,
   persistence?: ServerPersistenceProvider,
 ): Promise<PBLV3Reference> {
+  return installPackage(ownerId, input, persistence, false);
+}
+
+/** Background generation can outlive a claim. Interactive imports must still fence retired owners. */
+export async function installGeneratedProjectPackage(ownerId: string, input: unknown) {
+  return installPackage(ownerId, input, undefined, true);
+}
+
+async function installPackage(
+  initialOwner: string,
+  input: unknown,
+  persistence: ServerPersistenceProvider | undefined,
+  background: boolean,
+): Promise<PBLV3Reference> {
   const { bundle } = validateProjectPackage(input);
   const bytes = canonicalJson(bundle),
     hash = `sha256-${sha256(bytes)}`;
   const store = persistence ?? (await provider());
   return store.withTransaction(async (db) => {
-    await fenceOwnerWrite(db, ownerId);
+    const ownerId = background ? await forwardOwnerWrite(db, initialOwner) : initialOwner;
+    if (!background) await fenceOwnerWrite(db, ownerId);
     // Deduplicate only inside this authenticated owner's partition, including retries before publication.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       `pbl-package:${ownerId}:${bundle.entry.checksum}`,

@@ -25,6 +25,10 @@ export function providerFailureText(failure: {
   messageKey?: string;
   message?: string;
 }): FailureText | undefined {
+  if (failure.errorCode === 'PROJECT_UNSUPPORTED') return { key: 'generation.projectUnsupported' };
+  if (failure.errorCode === 'PROJECT_UNAVAILABLE') return { key: 'generation.projectUnavailable' };
+  if (failure.errorCode === 'PROJECT_VERIFICATION_FAILED')
+    return { key: 'generation.projectVerificationFailed' };
   if (failure.errorCode === 'PROVIDER_ACTION_REQUIRED' && failure.message) {
     return failure.messageKey
       ? { key: failure.messageKey, fallback: failure.message }

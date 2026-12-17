@@ -15,6 +15,7 @@ describe('generated project packages', () => {
   it('binds a formal decision, teaching, tests and Preview to the same task without packaging solutions', () => {
     const draft = pythonDraft();
     const { project, bundle } = assembleProject(draft);
+    expect(project.coursePackage?.descriptor.runtime.offline).toBe(true);
     const milestone = project.definition.milestones[0]!;
     expect(milestone.stages.map((stage) => stage.kind)).toEqual([
       'dialogue',
@@ -51,6 +52,20 @@ describe('generated project packages', () => {
     for (const variant of [draft.reference, draft.negative])
       expect(Object.values(bundle.files).join('\n')).not.toContain(variant['blocks.py']);
     expect(assembleProject(draft).bundle.entry.checksum).toBe(bundle.entry.checksum);
+  });
+
+  it('keeps the planned expectations even if the author rewrites both solution and answer', () => {
+    const draft = pythonDraft();
+    const cases = structuredClone(draft.cases);
+    draft.cases[0]!.stdout = '36\n';
+    [draft.negative, draft.reference] = [draft.reference, draft.negative];
+    const { project } = assembleProject(draft, {
+      learnerTask: 'Count blocks',
+      preview: 'Show total',
+      acceptance: ['Sum rows'],
+      cases,
+    });
+    expect(project.evaluations.m1!.cases[1]!.stdout).toBe('21\n');
   });
 
   it('allows a multi-file mistake to affect only one learner file', () => {

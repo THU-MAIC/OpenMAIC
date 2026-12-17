@@ -510,6 +510,18 @@ async function executeClaimedRun(
     const stepId = sceneStepId(sceneIndex, 'content');
     const research = output<ResearchOutput>('research');
     const project = outlines[sceneIndex]!.type === 'pbl';
+    const config = outlines[sceneIndex]!.pblConfig;
+    const retry = retryOptions(stepId, sceneIndex, 500, contentSignal);
+    // The author owns its one repair. A retry of the entire step would also
+    // replay verification on a model error or an overall step timeout.
+    if (
+      project &&
+      config?.recommendedMode === 'coding' &&
+      !config.scenarioRoleplay &&
+      config.projectMode !== 'practice'
+    ) {
+      retry.maxRetries = 0;
+    }
     return withRouteRetry(
       () =>
         withDeadline(
@@ -545,7 +557,7 @@ async function executeClaimedRun(
               { log, signal: callSignal },
             ),
         ),
-      retryOptions(stepId, sceneIndex, 500, contentSignal),
+      retry,
     );
   };
   // Content generated ahead, by scene index (a holder: closures assign it).

@@ -3,6 +3,9 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
+import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
+import { resolveAgentDriverModel } from '@/lib/server/agent-runtime/agent-driver-model';
+import { backgroundWorkspaceId } from '@/lib/server/model-config/runtime';
 import { SandboxService } from '@/lib/server/sandbox/service';
 import { sandboxSettingsView } from '@/lib/server/sandbox/settings';
 import { WORKSPACE_ROOT } from '@/lib/server/sandbox/workspace-archive';
@@ -14,12 +17,20 @@ import { previewCommand } from './verify-preview';
 export class ProjectVerificationUnavailable extends Error {}
 class InvalidCandidate extends Error {}
 
-export async function runnableProjectsAvailable(): Promise<boolean> {
-  if (!process.env.DATABASE_URL) return false;
+export async function runnableProjectsAvailable(
+  scope: { workspaceId: string | null } | { ownerId: string },
+): Promise<boolean> {
+  if (!isAgentRuntimeConfigured()) return false;
   try {
     // Confirming a plan or finishing a milestone requires a durable checkpoint.
     const settings = await sandboxSettingsView();
-    return settings.configured && settings.previewConfigured && settings.checkpointConfigured;
+    if (!settings.configured || !settings.previewConfigured || !settings.checkpointConfigured)
+      return false;
+    // Resolve the same tool-capable model as the first teaching turn without calling it.
+    await resolveAgentDriverModel(
+      'workspaceId' in scope ? scope.workspaceId : await backgroundWorkspaceId(scope.ownerId),
+    );
+    return true;
   } catch {
     return false;
   }

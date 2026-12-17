@@ -169,16 +169,6 @@ export function OutlinesEditor({
   const updateOutline = (index: number, updates: Partial<SceneOutline>) => {
     const next = [...outlines];
     next[index] = { ...next[index], ...updates };
-    const config = next[index].pblConfig;
-    if (
-      config?.recommendedMode &&
-      (updates.title !== undefined || updates.description !== undefined || updates.keyPoints)
-    ) {
-      // The suggestion belonged to the old brief. Keep any explicit mode.
-      const updatedConfig = { ...config };
-      delete updatedConfig.recommendedMode;
-      next[index].pblConfig = updatedConfig;
-    }
     onChange(normalizeOrder(next));
   };
 
@@ -1266,15 +1256,17 @@ function PblConfigDisclosure({
   const skills = outline.pblConfig?.targetSkills ?? [];
   const scenarioRoleplay = outline.pblConfig?.scenarioRoleplay === true;
   const scenarioBrief = outline.pblConfig?.scenarioBrief ?? '';
-  const mode = scenarioRoleplay ? 'scenario' : (outline.pblConfig?.projectMode ?? 'auto');
-  const recommendation = outline.pblConfig?.recommendedMode;
+  const coding =
+    !scenarioRoleplay &&
+    outline.pblConfig?.recommendedMode === 'coding' &&
+    outline.pblConfig.projectMode !== 'practice';
+  const mode = coding ? 'coding' : scenarioRoleplay ? 'scenario' : 'practice';
   const labels = {
-    auto: t('generation.pblSubtypeAuto'),
     coding: t('generation.pblSubtypeCoding'),
     practice: t('generation.pblSubtypeProject'),
     scenario: t('generation.pblSubtypeScenario'),
   };
-  const displayedMode = mode === 'auto' ? (recommendation ?? 'auto') : mode;
+  const options = coding ? (['coding', 'practice'] as const) : (['practice', 'scenario'] as const);
 
   const baseConfig = (): NonNullable<SceneOutline['pblConfig']> => ({
     ...outline.pblConfig,
@@ -1285,7 +1277,6 @@ function PblConfigDisclosure({
 
   const updateConfig = (updates: Partial<NonNullable<SceneOutline['pblConfig']>>) => {
     const nextConfig = { ...baseConfig(), ...updates };
-    delete nextConfig.recommendedMode;
     if (nextConfig.scenarioRoleplay !== true) {
       delete nextConfig.scenarioRoleplay;
       delete nextConfig.scenarioBrief;
@@ -1296,8 +1287,9 @@ function PblConfigDisclosure({
   };
 
   const updateSubtype = (nextMode: keyof typeof labels) => {
+    if (nextMode === 'coding' || nextMode === mode) return;
     const nextConfig = baseConfig();
-    delete nextConfig.projectMode;
+    nextConfig.projectMode = 'practice';
     if (nextMode === 'scenario') {
       nextConfig.scenarioRoleplay = true;
       nextConfig.scenarioBrief =
@@ -1305,7 +1297,6 @@ function PblConfigDisclosure({
     } else {
       delete nextConfig.scenarioRoleplay;
       delete nextConfig.scenarioBrief;
-      if (nextMode !== 'auto') nextConfig.projectMode = nextMode;
     }
     onUpdate({ pblConfig: nextConfig });
   };
@@ -1327,10 +1318,8 @@ function PblConfigDisclosure({
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" className={cascadeSegmentClass(theme)}>
-          {mode === 'auto' && recommendation && (
-            <Sparkles className="size-3" aria-label={labels.auto} />
-          )}
-          <span className="max-w-[8rem] truncate">{labels[displayedMode]}</span>
+          {coding && <Sparkles className="size-3" aria-hidden />}
+          <span className="max-w-[8rem] truncate">{labels[mode]}</span>
           <ChevronDown className="size-3 opacity-70" />
         </button>
       </PopoverTrigger>
@@ -1344,7 +1333,7 @@ function PblConfigDisclosure({
             {t('generation.pblSubtype')}
           </span>
           <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border/50 bg-muted/30 p-0.5">
-            {(['auto', 'coding', 'practice', 'scenario'] as const).map((option) => {
+            {options.map((option) => {
               const active = mode === option;
               return (
                 <button
@@ -1364,12 +1353,12 @@ function PblConfigDisclosure({
               );
             })}
           </div>
-          {mode === 'auto' && recommendation && (
+          {coding && (
             <p className="text-xs text-muted-foreground">
-              {t('generation.pblRecommendation', { mode: labels[recommendation] })}
+              {t('generation.pblRecommendation', { mode: labels.coding })}
             </p>
           )}
-          {displayedMode === 'coding' && (
+          {coding && (
             <p className="text-xs text-muted-foreground">{t('generation.pblCodingHint')}</p>
           )}
         </div>

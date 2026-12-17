@@ -302,6 +302,11 @@ becomes explicitly retryable through the existing expiry rule.
 
 ## Runtime profiles and private resources
 
+Generated self-contained projects set `runtime.offline: true`. This requires the
+provider to disable Internet access on creation and restoration of the learner
+sandbox as well as during author verification. Omission retains the deployment
+default for existing packages. A package cannot request Internet access.
+
 Version 1 registers `python3` and `java`. The platform generates builds from
 `buildSources` (Python AST checks or `javac`). A build also includes newly created,
 authorized same-language source files under the declared source roots, while
