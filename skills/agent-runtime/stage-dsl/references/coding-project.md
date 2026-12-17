@@ -5,6 +5,8 @@ application. Support Python 3 or Java with standard libraries and a standalone
 HTML interface. Explain unsupported requirements such as external APIs,
 credentials or installed dependencies. Keep the user's project intent intact.
 
+The final page defines the deliverable. If its useful core works offline, implement that core. Explain any unavailable optional service in the project overview and interface. Identify a local rule as such, never as a live model. Never ask learners for credentials. If a live service is indispensable, explain the limitation instead of simulating it. For random products keep assessment and preview reproducible with fixed inputs or an observable invariant across draws.
+
 ## Create or resume
 
 1. Use the same `stageId` and 1-based `order` throughout. Start with

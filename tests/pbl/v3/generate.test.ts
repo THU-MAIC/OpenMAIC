@@ -130,6 +130,10 @@ describe('runnable project generation', () => {
     expect(mocks.model.mock.calls.map(([input]) => JSON.parse(input.prompt).part)).toEqual(
       partOrder,
     );
+    expect(mocks.model.mock.calls[1][0].system).toContain('"behaviorIds":["count"]');
+    for (const index of [3, 4]) {
+      expect(mocks.model.mock.calls[index][0].system).toContain('behaviorId:"count"');
+    }
     expect(mocks.model.mock.calls[0][0].prompt).toContain('Use the masonry handout');
     expect(mocks.model.mock.calls[0][0].prompt).toContain('Each row adds one block');
     expect(mocks.model.mock.calls[1][0].prompt).toContain('Enter steps and display total blocks');

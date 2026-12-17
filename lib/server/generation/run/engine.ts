@@ -521,11 +521,12 @@ async function executeClaimedRun(
     // The author owns its one repair. A retry of the entire step would also
     // replay verification on a model error or an overall step timeout.
     if (codingProject) retry.maxRetries = 0;
+    const deadlines = generationRunConfig();
     return withRouteRetry(
       () =>
         withDeadline(
           stepId,
-          generationRunConfig().sceneContentDeadlineMs,
+          codingProject ? deadlines.codingProjectDeadlineMs : deadlines.sceneContentDeadlineMs,
           contentSignal,
           (callSignal) =>
             services.sceneContent(

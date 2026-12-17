@@ -42,10 +42,13 @@ and omits private project resources.
 
 ## Generating and editing a coding project
 
-Classic generation offers coding guidance to the outline planner only for
-a programming project request. A recommendation requires both a suitable
-page and a working host. Switching to a regular project removes the mode
-fields at confirmation. The workbench agent chooses the activity directly,
+The existing outline planner chooses which pages are projects. Classic runs
+use the request to scope extra guidance, then check each newly planned
+project for a runnable implementation task, including when the planner
+omits its mode. This local check is heuristic. On a capable host a matching
+page defaults to coding. Authors can switch away and back during review.
+Confirmation strips the mode fields from ordinary pages. The workbench
+agent chooses the activity directly,
 without a second model call. It receives the authoring instructions and
 tools on a coding request or after reading a course with a runnable project.
 Ordinary pages need no sandbox, build or additional confirmation.
@@ -82,7 +85,11 @@ standard libraries and a self-contained web UI. No dependency downloads or
 external services are available in these [sandboxes](../../server/sandbox/README.md#verifying-generated-coding-projects).
 
 The workbench author writes each part directly. Classic generation calls
-its model outside the tool. Both use the same validation and revision check.
+its model outside the tool. Five sequential author calls, one possible
+repair and sandbox verification share a ten-minute default in Classic.
+Other pages keep their five-minute default. An explicit
+`OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` applies to both.
+Both use the same validation and revision check.
 A page key identifies the target seen by the author. Changing only one
 decision preserves all other parts and invalidates verification. A full check
 is required before publishing that revision. The previous page remains usable

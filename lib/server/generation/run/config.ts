@@ -48,6 +48,8 @@ export interface GenerationRunConfig {
    * created, so no route timeout caps this step.
    */
   sceneContentDeadlineMs: number;
+  /** Five sequential author calls and sandbox checks share one attempt. */
+  codingProjectDeadlineMs: number;
 }
 
 /** Read on every call, so a test (or an operator restart) sees the environment as it is. */
@@ -66,6 +68,10 @@ export function generationRunConfig(): GenerationRunConfig {
     sceneContentDeadlineMs: positiveIntegerFromEnv(
       'OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS',
       300_000,
+    ),
+    codingProjectDeadlineMs: positiveIntegerFromEnv(
+      'OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS',
+      600_000,
     ),
   };
 }

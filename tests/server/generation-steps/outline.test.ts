@@ -213,6 +213,108 @@ describe('outline step', () => {
     },
   );
 
+  const appPage = {
+    type: 'pbl',
+    title: '项目实战：编程作品',
+    description: '学生完成一个可运行的小游戏，输入问题并选择数量。',
+    pblConfig: {
+      projectTopic: '互动游戏',
+      projectDescription: '用 Python 制作浏览器小游戏。离线时使用本地规则，外部接口仅作扩展。',
+      targetSkills: ['Python', '条件判断'],
+    },
+  };
+
+  it.each([
+    ['初学者 Python 编程课，需要 V3 编程项目，做一个小游戏，可以调用 AI 分析结果', undefined],
+    ['做一门课，带一个 V3 项目', 'practice'],
+    ['教我学习 Python 列表', undefined],
+    ['教我从零开发一个可交互的小游戏', undefined],
+    ['入门 Python', 'coding'],
+    ['用例子教我随机数', undefined],
+  ])(
+    'recognizes the planned product even when the request or mode is implicit (%s)',
+    async (requirement, recommendedMode) => {
+      mocks.runnableProjects.mockResolvedValue(true);
+      const page = { ...appPage, pblConfig: { ...appPage.pblConfig, recommendedMode } };
+      streams(JSON.stringify({ outlines: [...unrelated, page] }));
+      const events: OutlineEvent[] = [];
+      const requirements = { ...body.requirements, requirement };
+      const result = await generateOutlines({ ...body, model, requirements }, stepContext(events));
+      expect(mocks.streamLLM).toHaveBeenCalledOnce();
+      expect(mocks.runnableProjects).toHaveBeenCalledOnce();
+      expect(result.outlines.slice(0, 3).map((o) => o.pblConfig)).toStrictEqual([
+        ordinary,
+        scenario,
+        ordinary,
+      ]);
+      const selected = { ...appPage.pblConfig, recommendedMode: 'coding' };
+      expect(result.outlines.at(-1)?.pblConfig).toStrictEqual(selected);
+      expect(events.at(-1)).toMatchObject({ type: 'outline', data: { pblConfig: selected } });
+      if (requirement === '教我学习 Python 列表') {
+        expect(mocks.streamLLM.mock.calls[0]![0].system).toBe(
+          buildOutlinePrompt(requirements).system,
+        );
+      }
+    },
+  );
+
+  it.each([
+    '只要普通项目，Python 编程知识',
+    '创建一个 Python V2 项目',
+    'Python 编程课，不要项目',
+    'Python 项目，必须调用真实模型，不能离线',
+    '用 Django 编写游戏项目',
+    '用 Python 项目做情景模拟',
+  ])(
+    'respects an explicit exclusion even if the planner suggests coding (%s)',
+    async (requirement) => {
+      streams(
+        JSON.stringify({
+          outlines: [
+            { ...appPage, pblConfig: { ...appPage.pblConfig, recommendedMode: 'coding' } },
+          ],
+        }),
+      );
+      const result = await generateOutlines(
+        { ...body, model, requirements: { ...body.requirements, requirement } },
+        stepContext([]),
+      );
+      expect(mocks.runnableProjects).not.toHaveBeenCalled();
+      expect(result.outlines[0]?.pblConfig).toStrictEqual(appPage.pblConfig);
+    },
+  );
+
+  it('leaves an explicit practice recommendation, a design and a discussion on the original path', async () => {
+    const pages = [
+      {
+        ...appPage,
+        pblConfig: {
+          ...ordinary,
+          projectDescription: 'Develop a game with an installed library',
+          recommendedMode: 'practice',
+        },
+      },
+      { type: 'pbl', title: '设计方案', description: '只提交一份网页原型', pblConfig: ordinary },
+      {
+        type: 'pbl',
+        title: '复盘讨论',
+        description: '分析现有的 Python 代码，写一份报告',
+        pblConfig: ordinary,
+      },
+    ];
+    streams(JSON.stringify({ outlines: pages }));
+    const result = await generateOutlines(
+      { ...body, model, requirements: course },
+      stepContext([]),
+    );
+    expect(result.outlines.map((o) => o.pblConfig)).toStrictEqual([
+      { ...ordinary, projectDescription: 'Develop a game with an installed library' },
+      ordinary,
+      ordinary,
+    ]);
+    expect(mocks.runnableProjects).not.toHaveBeenCalled();
+  });
+
   it('never probes capabilities for unrelated pages, even in a programming course', async () => {
     streams(JSON.stringify({ outlines: unrelated }));
     await generateOutlines({ ...body, model, requirements: course }, stepContext([]));

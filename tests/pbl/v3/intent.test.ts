@@ -1,10 +1,15 @@
 import { expect, it } from 'vitest';
-import { projectIntent } from '@/lib/server/pbl-v3/generation/intent';
+import { projectIntent, recommendsCoding } from '@/lib/server/pbl-v3/generation/intent';
 
 it.each([
   '给我一门面向初学者的 Python 编程课程，包含 V3 编程项目，主题是抽牌',
   '写一门关于函数的课程，最后有个 v3 项目',
   '用 Python 开发一个小游戏',
+  '写一个能计算找零的 Python 小游戏',
+  'Python 基础，学习列表，能构建一个简单的网页游戏',
+  '请教我从零开发一个可交互的小游戏',
+  'Teach me how to build a web app',
+  'Create a course on how to build an interactive calculator',
   '创建 Python 课程，要 V3 项目，不需要登录，项目是抽牌',
   '需要一个 V3 编程项目，不要角色扮演',
   '要 v3 项目，不用第三方库，项目是一个小游戏',
@@ -40,6 +45,9 @@ it.each([
   'A project on product design',
   'Python project management',
   'A short coding exercise',
+  '制作一个可交互的小游戏原型，用 Figma 完成',
+  '产品设计，做一个小游戏策划案',
+  'JavaScript 课，做一个小游戏',
   'Python coding basics. Include a quiz.',
 ])('preserves ordinary course generation for %s', (request) => {
   expect(projectIntent(request)).not.toBe('coding');
@@ -55,4 +63,24 @@ it('uses only the active course request across workbench turns', () => {
   expect(projectIntent('创建一门世界历史课', coding)).toBe('ordinary');
   expect(projectIntent('Build another course on geology', coding)).toBe('ordinary');
   expect(projectIntent('取消项目', coding)).toBe('ordinary');
+});
+
+it.each([
+  ['教我 Python', '阅读一份可运行的程序，提交报告', false],
+  ['教我 Python', '用 Python 写函数统计分数，在浏览器中展示结果', true],
+  ['入门 Python，不用 Flask，只用标准库', '实现一个网页小程序', true],
+  ['入门 Python，不要角色扮演', '制作一个计算器', true],
+  ['产品设计', '制作一个小游戏原型', false],
+  ['教我 Python', '讨论一个可运行的计算器', false],
+])('checks the actual task within a course (%s, %s)', (request, title, expected) => {
+  const page = {
+    id: 'p',
+    type: 'pbl' as const,
+    order: 1,
+    title,
+    description: title,
+    keyPoints: [],
+    pblConfig: { projectTopic: title, projectDescription: title, targetSkills: [] },
+  };
+  expect(recommendsCoding(request, page)).toBe(expected);
 });

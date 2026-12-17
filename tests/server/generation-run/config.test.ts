@@ -25,11 +25,13 @@ describe('generationRunConfig sceneContentDeadlineMs', () => {
 
   it('defaults to 300_000 ms', () => {
     expect(generationRunConfig().sceneContentDeadlineMs).toBe(300_000);
+    expect(generationRunConfig().codingProjectDeadlineMs).toBe(600_000);
   });
 
   it('reads the deadline from the environment', () => {
-    process.env[ENV_VAR] = '600000';
-    expect(generationRunConfig().sceneContentDeadlineMs).toBe(600_000);
+    process.env[ENV_VAR] = '420000';
+    expect(generationRunConfig().sceneContentDeadlineMs).toBe(420_000);
+    expect(generationRunConfig().codingProjectDeadlineMs).toBe(420_000);
   });
 
   it('rejects a non-positive value', () => {
