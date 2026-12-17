@@ -320,24 +320,6 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
   const aiCallFor = (stage: Parameters<typeof routed>[0]) => deps.aiCall ?? routed(stage);
   const actionGenerator = deps.generateActions ?? generateSceneActions;
 
-  // A missing mode on a fresh page normally means ordinary practice. Once
-  // the author has actually written or resumed a coding draft at that order,
-  // omitting its revision must not silently replace it with a practice page.
-  const draftPositions = new Set<string>();
-  const position = ({ stageId, order }: { stageId: string; order: number }) =>
-    JSON.stringify([stageId, order]);
-  async function hasDraft(target: { stageId: string; order: number }) {
-    if (deps.chosePractice?.()) return false;
-    if (draftPositions.has(position(target))) return true;
-    // A worker restart loses this set. A prior call only narrows the lookup.
-    // Check the current owner and slot before treating it as a pending draft.
-    if (!deps.hasProjectHistory?.(target)) return false;
-    const { readDraft } = await import('@/lib/server/pbl-v3/generation/draft-store');
-    const draft = await readDraft(projectScope(deps, target));
-    if (!draft.revision) return false;
-    deps.onCodingProject?.();
-    return true;
-  }
   const generateScene: AgentTool<typeof CodingSceneParams> = {
     name: 'generate_scene',
     label: 'Generate page',
@@ -572,10 +554,27 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
             projectV3: await publishProject(scope, revision, abort, deps.needsProjectModel?.()),
           };
         } else {
+          // A vacant order may hold an unfinished project from another session.
+          // Only an implicit PBL creation needs this owner-scoped existence probe.
+          let drafting = projectMode === 'coding';
           if (
-            projectMode === 'coding' ||
-            (!existing && params.type === 'pbl' && !projectMode && (await hasDraft(params)))
+            !existing &&
+            params.type === 'pbl' &&
+            !projectMode &&
+            deps.ownerId &&
+            deps.projectFence &&
+            !deps.chosePractice?.()
           ) {
+            try {
+              const { hasPendingDraft } =
+                await import('@/lib/server/pbl-v3/generation/draft-store');
+              drafting = await hasPendingDraft(projectScope(deps, params));
+              if (drafting) deps.onCodingProject?.();
+            } catch (error) {
+              return projectFailure(error);
+            }
+          }
+          if (drafting) {
             return result(
               'This coding project needs a verified draft. Read stage-dsl/references/coding-project.md and call read_project. Write missing parts with write_project, run check_project with scope all, then publish with projectKey and projectRevision.',
               { error: 'project-draft-required', order: params.order },
@@ -654,7 +653,9 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
             }),
           );
       const built = buildCompleteScene(outline, content, actions, params.stageId, {
-        sceneId: existing?.id ?? sceneIdFor(doc.scenes, params.order),
+        // Study identity outlives a deleted page. Let the builder allocate a
+        // fresh ID for a new coding project. Edits keep the bound scene ID.
+        sceneId: existing?.id ?? (scope ? undefined : sceneIdFor(doc.scenes, params.order)),
       });
       if (!built) return result('Page assembly failed; nothing was written.', {}, true);
       const scene = built as Scene;
@@ -667,7 +668,6 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       if (scope && revision !== undefined) {
         try {
           await commitProjectScene(deps, scope, revision, existing, scene, abort);
-          draftPositions.delete(position(scope));
         } catch (error) {
           abort?.throwIfAborted();
           return projectFailure(error);
@@ -878,7 +878,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     listScenes,
     generateActionsTool,
     duplicateScene,
-    ...buildProjectTools(deps, (scope) => draftPositions.add(position(scope))),
+    ...buildProjectTools(deps),
   ] as unknown as AgentTool<never, never>[];
 }
 

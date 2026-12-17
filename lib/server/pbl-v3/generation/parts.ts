@@ -66,7 +66,8 @@ export async function authorPart(
     '{{behaviorId}}',
     JSON.stringify(design?.behaviors[0]?.id ?? 'result'),
   );
-  const model = design?.model ?? pageNeedsModel(context.request ?? '', context.page);
+  const model =
+    design?.model ?? pageNeedsModel(context.request ?? '', context.page, context.multipleProducts);
   const system =
     skill +
     '\n\n' +

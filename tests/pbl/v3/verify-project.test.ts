@@ -73,6 +73,7 @@ function setup(fault = '') {
     if (command.includes('OPENMAIC_PREVIEW')) {
       if (fault === 'second-button' && phase === 'reference-2') return { ...ok, exitCode: 13 };
       if (fault === 'browser') return { ...ok, exitCode: 10 };
+      if (fault === 'inert') return { ...ok, exitCode: 16 };
       if (fault === 'button' && phase === 'reference') return { ...ok, exitCode: 13 };
       return { ...ok, stdout: 'preview-ok\n' };
     }
@@ -179,6 +180,15 @@ it.each([
   ['browser', 'Chromium'],
 ])('rejects %s failures and always releases the sandbox', async (fault, message) => {
   await expect(verifyProject(setup(fault), 'owner')).rejects.toThrow(message);
+  expect(service.destroy).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['inert', 'application'],
+  ['button', 'preview'],
+  ['reference', 'assessment'],
+])('targets %s failures at %s', async (fault, part) => {
+  await expect(verifyProject(setup(fault), 'owner')).rejects.toMatchObject({ part });
   expect(service.destroy).toHaveBeenCalledOnce();
 });
 

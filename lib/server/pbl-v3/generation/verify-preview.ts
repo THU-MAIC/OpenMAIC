@@ -39,8 +39,9 @@ export async function previewImages(input: string): Promise<ProjectPreviewImage[
 }
 
 // Only opted-in projects receive a unique loopback endpoint. Match the model
-// request to the browser payload and require an unpredictable answer in the UI.
-const modelProbe = String.raw`import secrets, threading
+// request to independent evidence from the controls and primary response.
+// The reply must make it all the way back into the UI.
+const modelProbe = String.raw`import re, secrets, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 endpoint = '/' + secrets.token_hex(24) + '/v1'
@@ -85,17 +86,33 @@ class Model(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps({'choices':[{'message':{'role':'assistant','content':marker}}]}).encode())
 
-def verify_model(page, errors):
+def includes_input(question, value):
+    if not value: return False
+    # A numeric entry must match a whole number in the task.
+    if re.fullmatch(r'[+-]?\d+(?:[.,]\d+)?', value):
+        return re.search(r'(?<![\d.])' + re.escape(value) + r'(?!\d|[.,]\d)', question)
+    return value in question
+
+def verify_model(page, errors, primary, inputs):
     global active
     try:
         if requests or calls: sys.exit(14)
         if not config['reference']: return
+        # Do not use either assist request as the source of truth. The
+        # application owns its business fields and projects the outcome
+        # it renders into a single string, even for randomized results.
+        outcome = primary.text().strip()
+        if outcome.startswith('{'): outcome = json.loads(outcome)['result']
+        if not isinstance(outcome, str) or not outcome.strip() or not inputs: sys.exit(14)
         button = page.locator('#project-ai')
         button.click(trial=True)
         if requests or calls: sys.exit(14)
         # Model access is optional during study. A denied request must not
         # discard the user's work or trigger an automatic second attempt.
         before = page.locator('body').inner_text()
+        def rendered():
+            return ' '.join(outcome.split()) in ' '.join(page.locator('body').inner_text().split())
+        if not rendered(): sys.exit(14)
         with page.expect_response(assist) as failed:
             active = True
             button.click()
@@ -103,7 +120,11 @@ def verify_model(page, errors):
         if failed.value.status != 503: sys.exit(14)
         button.click(trial=True)
         page.wait_for_function('text => document.body.innerText !== text', arg=before)
-        if len(requests) != 1 or calls or errors: sys.exit(14)
+        if len(requests) != 1 or calls or errors or not rendered(): sys.exit(14)
+        expected = requests[0].post_data_json
+        if (expected['result'] != outcome
+                or not all(includes_input(expected['question'], value) for value in inputs)):
+            sys.exit(14)
         with page.expect_request(assist) as pending:
             active = True
             button.click()
@@ -118,7 +139,7 @@ def verify_model(page, errors):
         answer = page.locator('#project-answer').filter(has_text=marker)
         answer.wait_for(state='visible')
         if (marker not in answer.inner_text() or errors or len(requests) != 2
-                or requests[0].post_data_json != data or calls != [data]):
+                or expected != data or calls != [data]):
             sys.exit(14)
     except Exception:
         sys.exit(14)
@@ -188,29 +209,53 @@ def exercise(browser):
     if result.is_visible(): sys.exit(13)
     before = capture(page)
     def submit():
+        inputs, choices = [], []
         for action in check['actions'][:-1]:
             target = page.locator('css=' + action['selector'])
-            if 'value' not in action: target.click()
-            elif target.evaluate("el => el.tagName === 'SELECT'"): target.select_option(value=action['value'])
-            else: target.fill(action['value'])
+            if 'value' not in action:
+${model ? '                choices.append(target.inner_text().strip())' : ''}
+                target.click()
+            elif target.evaluate("el => el.tagName === 'SELECT'"):
+                target.select_option(value=action['value'])
+${model ? "                choices.append(target.locator('option:checked').inner_text().strip())" : ''}
+            else:
+                target.fill(action['value'])
+${model ? '                inputs.append(target.input_value().strip())' : ''}
         # A request from setup or a result visible before the final click is not evidence.
         if result.is_visible(): sys.exit(13)
-        with page.expect_request(lambda r: r.url == origin + check['path'] and r.method == check['method']) as request:
-            page.locator('css=' + check['actions'][-1]['selector']).click()
-        return request.value.response()
-    response = submit()
+        button = page.locator('css=' + check['actions'][-1]['selector'])
+${model ? '        inputs = list(filter(bool, inputs)) or list(filter(bool, choices)) or [button.inner_text().strip()]' : ''}
+        # A missing selector or a different request may be a bad demo.
+        # A successful click without any request points to a broken handler.
+        sent, clicked = [], False
+        def observe(req):
+            if req.resource_type in ('fetch', 'xhr'): sent.append(True)
+        page.on('request', observe)
+        try:
+            with page.expect_request(lambda r: r.url == origin + check['path'] and r.method == check['method']) as request:
+                button.click()
+                clicked = True
+        except BrowserTimeout:
+            sys.exit(16 if errors or (clicked and not sent) else 13)
+        finally:
+            page.remove_listener('request', observe)
+        return request.value.response(), inputs
+    response, inputs = submit()
     if response is None or not response.ok: sys.exit(12)
     if 'body' in check and response.request.post_data_json != json.loads(check['body']):
         # Distinguish an incorrect demo from an application sending random input.
         # Never accept either mismatch as evidence.
         page.goto(document)
-        repeated = submit()
+        repeated, _ = submit()
         if repeated and repeated.request.post_data_json != response.request.post_data_json: sys.exit(15)
         sys.exit(12)
     if (check['expected'] in response.text()) != config['reference']: sys.exit(12)
-    if config['reference']: result.wait_for(state='visible')
+    if config['reference']:
+        try: result.wait_for(state='visible')
+        except BrowserTimeout: sys.exit(16 if errors else 13)
 ${model ? '    if requests or calls: sys.exit(14)' : ''}
-    if errors or result.is_visible() != config['reference']: sys.exit(13)
+    if errors: sys.exit(16)
+    if result.is_visible() != config['reference']: sys.exit(13)
     if before:
         after = capture(page)
         if after:
@@ -219,10 +264,10 @@ ${model ? '    if requests or calls: sys.exit(14)' : ''}
                     output.write(before + '\\n' + after)
             except OSError:
                 pass
-${model ? '    verify_model(page, errors)' : ''}
+${model ? '    verify_model(page, errors, response, inputs)' : ''}
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
     session = sync_playwright().start()
     browser = session.chromium.launch(headless=True, timeout=8000)
 except Exception:

@@ -549,6 +549,12 @@ async function executeClaimedRun(
                         audience: input.learnerProfile?.bio,
                         materials: output<MaterialOutput>('material-analysis')?.pdfText,
                         pages: outlines.map((page) => page.title),
+                        multipleProducts: outlines.some(
+                          (other) =>
+                            other !== page &&
+                            other.type === 'pbl' &&
+                            other.pblConfig?.recommendedMode === 'coding',
+                        ),
                       },
                     }
                   : {}),

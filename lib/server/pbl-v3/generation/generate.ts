@@ -6,7 +6,7 @@ import { CodingProjectError } from './error';
 import { checkRevision, publishProject, requireRuntime, writePart } from './operations';
 import { pageNeedsModel } from './intent';
 import { authorPart } from './parts';
-import { PartError, partOrder, type SourcePart } from './source';
+import { checkApplication, PartError, partOrder, type SourcePart } from './source';
 import { InvalidCandidate, ProjectVerificationUnavailable } from './verify';
 
 export interface ProjectContext {
@@ -15,6 +15,7 @@ export interface ProjectContext {
   audience?: string;
   materials?: string;
   pages?: string[];
+  multipleProducts?: boolean;
   language?: string;
   page?: Pick<SceneOutline, 'order' | 'title' | 'description' | 'keyPoints' | 'pblConfig'>;
 }
@@ -53,7 +54,11 @@ export function codingProjectGenerator(
     const request = pageContext(context, context.language, outline);
     try {
       let draft = await readDraft(scope);
-      const needsModel = pageNeedsModel(request.request ?? '', request.page);
+      const needsModel = pageNeedsModel(
+        request.request ?? '',
+        request.page,
+        request.multipleProducts,
+      );
       if (needsModel && draft.source.design && !draft.source.design.model)
         throw new CodingProjectError(
           'This saved project was designed without in-app AI. Generate a new project to include the model action.',
@@ -68,6 +73,8 @@ export function codingProjectGenerator(
       // A subsequent manual Retry continues from the last successful part.
       while (!draft.verified) {
         try {
+          // A previously saved starter may predate the learner-file check.
+          if (!repair && draft.source.application) checkApplication(draft.source);
           if (repair) {
             const { part, message } = repair;
             await complete(

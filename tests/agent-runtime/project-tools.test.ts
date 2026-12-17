@@ -13,6 +13,7 @@ import type { Scene } from '@/lib/types/stage';
 import { pythonDraft, authorSource } from '../pbl/v3/author-fixture';
 
 const mocks = vi.hoisted(() => ({
+  pending: vi.fn(),
   read: vi.fn(),
   save: vi.fn(),
   mark: vi.fn(),
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/server/pbl-v3/generation/draft-store', async (load) => ({
   ...(await load<typeof import('@/lib/server/pbl-v3/generation/draft-store')>()),
+  hasPendingDraft: mocks.pending,
   readDraft: mocks.read,
   saveDraft: mocks.save,
   markVerified: mocks.mark,
@@ -67,7 +69,7 @@ const { lesson } = parts;
 function workbench(
   initial?: Scene,
   supportsVision = false,
-  context: Pick<CourseToolDeps, 'needsProjectModel' | 'hasProjectHistory' | 'chosePractice'> = {},
+  context: Pick<CourseToolDeps, 'needsProjectModel' | 'chosePractice'> = {},
 ) {
   let current = initial ?? null;
   const tx = { query: vi.fn() };
@@ -132,13 +134,21 @@ let draft: DraftRecord;
 beforeEach(() => {
   vi.resetAllMocks();
   draft = { revision: 0, source: {}, verified: false };
+  mocks.pending.mockImplementation(
+    async (scope) =>
+      scope.ownerId === 'owner' &&
+      scope.stageId === target.stageId &&
+      scope.order === target.order &&
+      draft.revision > 0,
+  );
   mocks.read.mockImplementation(async () => draft);
   mocks.save.mockImplementation(async (_, revision, source) => {
     draft = { source, revision: revision + 1, verified: false };
     return draft;
   });
-  mocks.mark.mockImplementation(async () => {
-    draft = { ...draft, verified: true };
+  mocks.mark.mockImplementation(async (_, revision, verified = true) => {
+    expect(revision).toBe(draft.revision);
+    draft = { ...draft, verified };
   });
   mocks.install.mockResolvedValue(ref);
 });
@@ -201,22 +211,48 @@ describe('coding project workbench', () => {
     expect(mocks.install).not.toHaveBeenCalled();
   });
 
-  it('recovers a pending project after a restart without a new read_project call', async () => {
-    const { run } = workbench(undefined, false, {
-      hasProjectHistory: (slot) => slot.stageId === target.stageId && slot.order === target.order,
-    });
-    draft = { revision: 1, source: { design: parts.design }, verified: false };
-    expect(await run('generate_scene', page)).toMatchObject({
-      isError: true,
-      details: { error: 'project-draft-required' },
-    });
+  it.each([
+    { revision: 1, source: { design: parts.design }, verified: false },
+    { revision: 5, source: parts, verified: false },
+    { revision: 5, source: parts, verified: true },
+  ])(
+    'discovers a pending project without chat history (revision $revision, verified $verified)',
+    async (saved) => {
+      draft = saved;
+      const { run, onCodingProject, store } = workbench();
+      await run('list_scenes');
+      expect(onCodingProject).not.toHaveBeenCalled();
+      expect(await run('generate_scene', page)).toMatchObject({
+        isError: true,
+        details: { error: 'project-draft-required' },
+      });
+      expect(onCodingProject).toHaveBeenCalledOnce();
+      expect(mocks.model).not.toHaveBeenCalled();
+      expect(store.putScene).not.toHaveBeenCalled();
+      expect(mocks.read).not.toHaveBeenCalled();
+      expect(await run('read_project')).toMatchObject({
+        details: {
+          projectKey: expect.any(String),
+          revision: saved.revision,
+          verified: saved.verified,
+        },
+      });
+      mocks.model.mockRejectedValueOnce(new Error('ordinary planner'));
+      expect(await run('generate_scene', { ...page, order: 1 })).toMatchObject({
+        details: { error: 'pbl-planner-failed' },
+      });
+      expect(mocks.model).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('leaves the slot untouched if its pending project cannot be checked', async () => {
+    const { run, store } = workbench();
+    mocks.pending.mockRejectedValueOnce(new Error('private diagnostic'));
+    const result = await run('generate_scene', page);
+    expect(result).toMatchObject({ isError: true, details: { error: 'project-operation-failed' } });
+    expect(JSON.stringify(result)).not.toContain('private diagnostic');
     expect(mocks.model).not.toHaveBeenCalled();
-    expect(mocks.read).toHaveBeenCalledOnce();
-    mocks.model.mockRejectedValueOnce(new Error('ordinary planner'));
-    expect(await run('generate_scene', { ...page, order: 1 })).toMatchObject({
-      details: { error: 'pbl-planner-failed' },
-    });
-    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(store.putScene).not.toHaveBeenCalled();
   });
 
   it('carries the active in-app model request through design and publication', async () => {
@@ -231,7 +267,22 @@ describe('coding project workbench', () => {
       await run('write_project', { ...design, revision: 0 });
       expect(draft.source.design).toStrictEqual({ ...parts.design, model: true });
       needsModel = false;
-      await run('write_project', { ...design, revision: 1 });
+      draft = {
+        source: { ...parts, design: { ...parts.design, model: true } },
+        revision: 1,
+        verified: true,
+      };
+      expect(
+        await run('generate_scene', { ...page, projectKey, projectRevision: 1 }),
+      ).toMatchObject({
+        isError: true,
+      });
+      expect(mocks.install).not.toHaveBeenCalled();
+      await run('write_project', {
+        ...design,
+        value: { ...parts.design, model: true },
+        revision: 1,
+      });
       expect(draft.source.design).toStrictEqual(parts.design);
       draft = { source: parts, revision: 5, verified: true };
       needsModel = true;
@@ -342,22 +393,23 @@ describe('coding project workbench', () => {
     });
     expect(mocks.model).not.toHaveBeenCalled();
     expect(draft.source).toEqual(parts);
+    const sceneId = scene()!.id;
     expect(mocks.bind).toHaveBeenCalledWith(
       tx,
       { ...target, ownerId: 'owner', fence: projectFence },
       5,
-      'scene-p3',
+      sceneId,
       ref.assetId,
     );
     expect(store.putScene).not.toHaveBeenCalled();
     expect(scene()).toMatchObject({
-      id: 'scene-p3',
+      id: sceneId,
       content: { type: 'pbl', projectV3: ref },
       actions: [],
     });
     expect(onCheckpoint).toHaveBeenCalledTimes(1);
     expect(onCheckpoint).toHaveBeenCalledWith(
-      expect.objectContaining({ ...target, sceneId: 'scene-p3', tool: 'generate_scene' }),
+      expect.objectContaining({ ...target, sceneId, tool: 'generate_scene' }),
     );
   });
 
@@ -643,9 +695,12 @@ describe('coding project workbench', () => {
             type: 'pbl',
             projectV2: expect.objectContaining({ title: 'Estimate supplies' }),
           },
+          id: initial?.id ?? 'scene-p3',
         }),
       );
     }
+    // Only the implicit project on a vacant page probes for a pending draft.
+    expect(mocks.pending).toHaveBeenCalledOnce();
     expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.install).not.toHaveBeenCalled();
   });

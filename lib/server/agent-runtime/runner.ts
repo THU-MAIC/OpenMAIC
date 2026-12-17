@@ -2020,21 +2020,8 @@ async function executeSession(
             locale: () => runLocale,
             store: ownerScopedStore,
             projectFence: mutationFence,
-            needsProjectModel: () => projectRequest.mode === 'coding' && projectRequest.needsModel,
+            needsProjectModel: () => projectRequest.needsModel,
             chosePractice: () => projectRequest.mode === 'practice',
-            hasProjectHistory: ({ stageId, order }) =>
-              projectRequest.mode === 'coding' &&
-              recovery.cursorMessages.some(
-                (message) =>
-                  message.role === 'assistant' &&
-                  message.content.some(
-                    (part) =>
-                      part.type === 'toolCall' &&
-                      projectToolNames.has(part.name) &&
-                      part.arguments.stageId === stageId &&
-                      part.arguments.order === order,
-                  ),
-              ),
             onCodingProject: () => {
               authoring = true;
             },
@@ -2214,7 +2201,7 @@ async function executeSession(
             (authoring
               ? '\nFor a requested small, testable Python 3 or Java programming product, use a runnable PBL page. Read stage-dsl/references/coding-project.md first. Use read_project, write_project, edit_project_file and check_project. Only generate_scene with projectKey and the verified projectRevision publishes it. This replaces the generic projectV2, page stub and TTS instructions for this page only. For ordinary projects and role-play keep the existing flow. Never convert an existing project or silently replace a failed coding page.' +
                 (projectModelEnabled()
-                  ? ' Managed in-app AI is enabled. For an AI feature in the product set model:true in design and follow stage-dsl/references/project-model.md.'
+                  ? ' Managed in-app AI is enabled. Only for a requested live feature in this specific product set model:true in design and follow stage-dsl/references/project-model.md.'
                   : ' Use ordinary guided tasks for new projects requiring unavailable in-app AI.')
               : '') +
             (sandboxTools.length

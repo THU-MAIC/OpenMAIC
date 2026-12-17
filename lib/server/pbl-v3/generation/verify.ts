@@ -13,7 +13,6 @@ import { sandboxSettingsView } from '@/lib/server/sandbox/settings';
 import { WORKSPACE_ROOT } from '@/lib/server/sandbox/workspace-archive';
 import { applicationLaunchCommand } from '../application-command';
 import { projectBuildCommand } from '../project-package';
-import { validSourcePath } from '../workspace-files';
 import { evaluationCommand, evaluationFor, evaluationOutcome } from '../evaluation';
 import {
   starterSchema,
@@ -23,6 +22,7 @@ import {
 } from './author';
 import { previewCommand, previewImages, type ProjectPreviewImage } from './verify-preview';
 import { CodingProjectError } from './error';
+import { validStarterPath } from './source';
 
 export type { ProjectPreviewImage };
 
@@ -190,6 +190,11 @@ function checkAssessment(
 }
 
 function checkPreview(phase: string, preview: SandboxCommandResult) {
+  if (preview.exitCode === 16)
+    throw new InvalidCandidate(
+      'application',
+      'Fix the frontend script and connect the final action to the application server. Both the starter and solved app must send a request and display the actual result. Keep learner paths and signatures.',
+    );
   if (preview.exitCode === 15)
     throw new InvalidCandidate(
       'application',
@@ -198,7 +203,7 @@ function checkPreview(phase: string, preview: SandboxCommandResult) {
   if (preview.exitCode === 14)
     throw new InvalidCandidate(
       'application',
-      'After the main result, make #project-ai call /api/assist with question and result, use the provided complete helper and show its exact answer in #project-answer. On HTTP error show a retry message and enable manual retry with the same inputs.',
+      'After the main result, make #project-ai call /api/assist with question and result, use the provided complete helper and show its exact answer in #project-answer. Use the current entered values in question (for button-only controls, the chosen label). Display and send the exact result string from the primary response. On HTTP error show a retry message and enable manual retry with the same inputs.',
     );
   if (preview.exitCode === 10)
     throw new ProjectVerificationUnavailable(
@@ -237,9 +242,7 @@ async function verifyVariants(
     const paths = Object.keys(sources);
     if (
       paths.length > 256 ||
-      paths.some(
-        (path) => !validSourcePath(path) || /^(skills|docs|tests|rubric)(\/|$)/.test(path),
-      ) ||
+      !paths.every(validStarterPath) ||
       Object.values(sources).reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) > 1_048_576
     )
       throw new InvalidCandidate(

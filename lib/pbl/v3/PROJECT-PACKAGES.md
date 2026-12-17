@@ -388,8 +388,10 @@ compiler adds a protected Python client and a Java adapter for Java projects.
 The [application contract](../../../skills/agent-runtime/stage-dsl/references/project-model.md)
 separates deterministic code assessment from an explicit request for feedback
 on the current result. Verification uses a local test endpoint inside the
-offline sandbox. It checks the request, matches the two inputs and requires
-the returned unpredictable text to be visible in Preview. The check runs without an external model. The [learner template](../../server/sandbox/README.md#in-app-models)
+offline sandbox. It compares the question to the entered values or choices,
+and the result to the primary response and visible output. A denied request
+must allow a manual retry with identical data. The model must receive that
+same payload and its unpredictable answer must appear in Preview. The check runs without an external model. The [learner template](../../server/sandbox/README.md#in-app-models)
 must provide an authorized proxy at runtime. Archives contain neither tokens
 nor provider settings.
 

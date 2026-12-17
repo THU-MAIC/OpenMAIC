@@ -12,6 +12,7 @@ import {
 } from './draft-store';
 import { CodingProjectError } from './error';
 import {
+  checkPatches,
   compileSource,
   PartError,
   partOrder,
@@ -126,7 +127,10 @@ export async function writePart(
   const next = putPart(current.source, part, value);
   // A replacement application can change the API and selectors. In a
   // Classic run regenerate its demo, preserving the assessment and cases.
-  if (scope.runId && part === 'application' && current.source.application) delete next.preview;
+  if (scope.runId && part === 'application' && current.source.application) {
+    if (next.assessment) checkPatches(next, 'application');
+    delete next.preview;
+  }
   requireProjectModel(next);
   signal?.throwIfAborted();
   return saveDraft(scope, current.revision, next);
@@ -166,8 +170,9 @@ export async function checkRevision(
     }
   } catch (error) {
     signal?.throwIfAborted();
-    if (current.verified && error instanceof InvalidCandidate)
-      await markVerified(scope, revision, false);
+    // A concurrent check may have verified this revision since our read.
+    // The store compares the revision before changing its verdict.
+    if (error instanceof InvalidCandidate) await markVerified(scope, revision, false);
     throw error;
   }
   signal?.throwIfAborted();
@@ -182,7 +187,7 @@ export async function publishProject(
   scope: DraftScope,
   revision: number,
   signal?: AbortSignal,
-  needsModel = false,
+  needsModel?: boolean,
 ) {
   signal?.throwIfAborted();
   const draft = await readDraft(scope);
@@ -191,6 +196,10 @@ export async function publishProject(
       'Run all checks on the current project revision before publishing.',
     );
   await requireRuntime(scope.ownerId);
+  if (needsModel === false && draft.source.design?.model)
+    throw new CodingProjectError(
+      'Remove the model action from this design and verify the offline revision before publishing.',
+    );
   if (needsModel && !draft.source.design?.model)
     throw new CodingProjectError(
       'Enable model:true in the design for the requested AI action and verify this revision again.',

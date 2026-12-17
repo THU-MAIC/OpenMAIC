@@ -109,12 +109,10 @@ export interface CourseToolDeps {
   supportsVision?: boolean;
   /** Called after an authorized read discovers a runnable project. */
   onCodingProject?: () => void;
-  /** Active user turn, independent of what the author model writes. */
-  needsProjectModel?: () => boolean;
+  /** The active user requested or ruled out the model. Undefined leaves it to this product. */
+  needsProjectModel?: () => boolean | undefined;
   /** Only an explicit change of activity can supersede an unpublished draft. */
   chosePractice?: () => boolean;
-  /** A matching earlier project operation warrants checking the saved draft. */
-  hasProjectHistory?: (target: { stageId: string; order: number }) => boolean;
   /** Cancel generation, preview, and synthesis when the run stops. */
   abortSignal?: AbortSignal;
   /** Test seam for the neutral TTS path. */

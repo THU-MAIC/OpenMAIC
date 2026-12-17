@@ -2,7 +2,11 @@ import 'server-only';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { PROJECT_LIMITS } from '@/lib/pbl/v3/package-policy';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
-import { canonicalizeOwner, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
+import {
+  canonicalizeOwner,
+  canonicalizeStoredOwner,
+  forwardOwnerWrite,
+} from '@/lib/persistence/owner-merges';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { readStoredSource, type ProjectSource } from './source';
 
@@ -76,6 +80,18 @@ async function access<T>(
     await checkPage(tx, scope, scope.sceneId, scope.assetId);
     return work(tx, [owner, scope.stageId, target(scope)]);
   });
+}
+
+// An authorized workbench can discover its pending page without reading
+// private source or taking a write lock. Actual draft operations still fence.
+export async function hasPendingDraft(scope: Pick<DraftScope, 'ownerId' | 'stageId' | 'order'>) {
+  const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+  const owner = await canonicalizeStoredOwner(scope.ownerId);
+  const { rows } = await pool.query(
+    'SELECT 1 FROM pbl_project_drafts WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND scene_id IS NULL',
+    [owner, scope.stageId, target(scope)],
+  );
+  return rows.length > 0;
 }
 
 export function readDraft(scope: DraftScope): Promise<DraftRecord> {

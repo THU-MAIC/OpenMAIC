@@ -70,6 +70,7 @@ const CODING_PROJECT_INSTRUCTION = `For a requested runnable product or v3 progr
 On the programming page, pblConfig.recommendedMode is REQUIRED. Example:
 {"type":"pbl","title":"Build a score tracker","pblConfig":{"projectTopic":"Score tracker","recommendedMode":"coding","projectDescription":"Implement the scoring rule in Python. Enter a move in the browser and see the score update.","targetSkills":["conditions"],"issueCount":3}}
 Use "coding" for a small testable Python 3 or Java standard-library application with a standalone web interface. Describe the student's implementation and the observable interaction. Name the product in the course language. Never put a version label in a title.
+For multiple products describe each separately. A lesson about AI or the use of AI to prepare a course does not require a model in the product.
 Keep the learner's core offline and testable. Never ask for keys. If an unsupported language, dependency or external service is indispensable, explain the limitation and use "practice". Omit the recommendation for other projects and role-play.`;
 
 const MAX_STREAM_RETRIES = 2;

@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
-import { applicationFiles, assembleProject, fields, starterSchema } from './author';
+import { validSourcePath } from '../workspace-files';
+import { applicationFiles, assembleProject, fields, starterLayout, starterSchema } from './author';
 
 // These are independently writable portions of one project. Only the compiler
 // below projects a complete source into the existing runtime package format.
@@ -166,11 +167,7 @@ export function putPart(source: ProjectSource, part: ProjectPart, input: unknown
   )
     throw new PartError(part, 'Keep the existing milestone and decision IDs.');
   checkBindings(next, part);
-  if (part === 'application') {
-    const { starter, application: app } = next.application!;
-    if (!Object.hasOwn(starter, app.frontendPath))
-      throw new PartError(part, 'Include the declared frontend in starter.');
-  }
+  if (part === 'application') checkApplication(next);
   if (next.design?.model && next.application) {
     try {
       applicationFiles(next.design, next.application.starter);
@@ -204,7 +201,41 @@ function checkBindings(
   }
 }
 
-function checkPatches(source: ProjectSource) {
+export function validStarterPath(path: string) {
+  return validSourcePath(path) && !/^(skills|docs|tests|rubric)(\/|$)/.test(path);
+}
+
+// Check the author's files before injecting any protected host files. A server
+// and a UI alone leave the assessment author with no legal patch target.
+export function checkApplication({ design, application }: ProjectSource) {
+  if (!design || !application || !Object.keys(application.starter).every(validStarterPath))
+    throw new PartError('application', 'Include starter files only in the application workspace.');
+  const { profile } = design;
+  let layout;
+  try {
+    layout = starterLayout({ profile, ...application });
+  } catch {
+    throw new PartError('application', 'Include the declared server entry and HTML in starter.');
+  }
+  const entry =
+    profile === 'java'
+      ? application.application.entry.replaceAll('.', '/') + '.java'
+      : layout.entryPath;
+  const targets = layout.buildSources.filter(
+    (path) => path !== entry && !(profile === 'java' && path.endsWith('/' + entry)),
+  );
+  if (!targets.length)
+    throw new PartError(
+      'application',
+      'Put the learner stub in a separate source file matching the lesson contract. Import it from the server.',
+    );
+  return targets;
+}
+
+export function checkPatches(
+  source: ProjectSource,
+  changed: 'assessment' | 'application' = 'assessment',
+) {
   const { assessment, application, design } = source;
   if (!assessment || !application || !design)
     throw new PartError('assessment', 'Define the behavior and starter files before assessment.');
@@ -212,23 +243,10 @@ function checkPatches(source: ProjectSource) {
   if (failsCase > design.behaviors[0]!.cases.length)
     throw new PartError('assessment', 'Choose a 1-based failure case within the design.');
   const paths = Object.keys(references[0]!.files).sort();
-  const ext = design.profile === 'java' ? '.java' : '.py';
-  const entry =
-    design.profile === 'java'
-      ? application.application.entry.replaceAll('.', '/') + '.java'
-      : application.application.entry;
-  if (
-    !paths.length ||
-    paths.some(
-      (p) =>
-        !p.endsWith(ext) ||
-        !Object.hasOwn(application.starter, p) ||
-        p === entry ||
-        (design.profile === 'java' && p.endsWith('/' + entry)),
-    )
-  ) {
+  const targets = checkApplication(source);
+  if (!paths.length || paths.some((p) => !targets.includes(p))) {
     throw new PartError(
-      'assessment',
+      changed,
       'Only replace learner source files from starter. Keep the server and UI unchanged.',
     );
   }
@@ -244,7 +262,7 @@ function checkPatches(source: ProjectSource) {
       patches.length + 1
   ) {
     throw new PartError(
-      'assessment',
+      changed,
       'Supply distinct reference IDs and implementations and one counterexample, replacing exactly the same learner paths.',
     );
   }

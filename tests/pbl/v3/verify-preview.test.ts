@@ -111,6 +111,21 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
           };
           // The correct response came from an earlier action. The final click does nothing.
           await expect(run(previewCommand({ ...candidate, preview }, true))).rejects.toThrow();
+          // A working selector with no handler is an application failure.
+          // A different endpoint or a missing selector is a bad demo.
+          for (const preview of [
+            { ...candidate.preview, path: '/wrong' },
+            { ...candidate.preview, actions: [{ selector: '#missing' }] },
+          ]) {
+            await expect(
+              run(previewCommand({ ...candidate, preview }, true)),
+            ).rejects.toMatchObject({ code: 13 });
+          }
+          await writeFile(
+            join(cwd, 'steps.html'),
+            files['steps.html']!.replace('.onclick', '.unused'),
+          );
+          await expect(run(previewCommand(candidate, true))).rejects.toMatchObject({ code: 16 });
           // Repeating the same input distinguishes a wrong check from
           // random data in the application request. Neither may pass.
           const post = { ...candidate.preview, method: 'POST' as const, body: '{"n":6}' };
@@ -194,14 +209,21 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
       ).replace('    def do_GET', pythonAssist + '    def do_GET');
     }
     const html = draft.application.frontendPath;
+    if (java) {
+      draft.starter[html] = draft.starter[html]!.replace(
+        'const response = await fetch',
+        'document.querySelector("h1").dataset.choice = b.textContent; const response = await fetch',
+      );
+    }
     draft.starter[html] += `
 <button id="project-ai">Explain</button><output id="project-answer"></output>
 <script>
 document.querySelector('#project-ai').onclick = async () => {
-  const result = document.querySelector('${java ? 'h1' : '#total'}').textContent;
+  const question = ${java ? "document.querySelector('h1').dataset.choice" : "document.querySelector('#steps').value"};
+  const result = document.querySelector('${java ? 'h1' : '#total'}').textContent.split(' ').pop();
   const response = await fetch('/api/assist', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({question:'Explain',result})
+    body: JSON.stringify({question,result})
   });
   const output = document.querySelector('#project-answer');
   if (!response.ok) { output.textContent = 'Try again'; return; }
@@ -230,10 +252,35 @@ document.querySelector('#project-ai').onclick = async () => {
       for (const [path, text] of Object.entries(candidate.reference))
         await writeFile(join(cwd, path), text);
       expect((await run(true)).stdout.trim()).toBe('preview-ok');
+      const ui = draft.starter[html]!;
+      // Each page sends the very same data to its backend and the model.
+      // The input control and the primary response are independent witnesses.
+      for (const payload of [
+        "{question:'Explain',result:'sample'}",
+        java ? "{question:'Breakfast',result}" : "{question:'16',result}",
+        "{question,result:'old output'}",
+      ]) {
+        await writeFile(join(cwd, html), ui.replace('{question,result}', payload));
+        await expect(run(true)).rejects.toMatchObject({ code: 14 });
+      }
       if (java) return;
 
-      const ui = draft.starter[html]!;
       const backend = draft.starter['serve.py']!;
+      // Capture this run's random result rather than predicting it in a check.
+      const random = backend.replace(
+        'self.wfile.write(text.encode())',
+        `import secrets, json
+        self.wfile.write(json.dumps({'result': text + '-' + secrets.token_hex(8)}).encode())`,
+      );
+      const product = ui.replace('await response.text()', '(await response.json()).result');
+      await writeFile(join(cwd, html), product);
+      await writeFile(join(cwd, 'serve.py'), random);
+      expect((await run(true)).stdout.trim()).toBe('preview-ok');
+      await writeFile(
+        join(cwd, html),
+        product.replace('{question,result}', "{question,result:'21'}"),
+      );
+      await expect(run(true)).rejects.toMatchObject({ code: 14 });
       for (const [page, server] of [
         [ui + '<script>document.querySelector("#project-ai").click()</script>', backend],
         [ui, backend.replace("complete(data['question'], data['result'])", "'local answer'")],

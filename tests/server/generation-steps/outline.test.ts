@@ -263,6 +263,7 @@ describe('outline step', () => {
     'Python 编程课，不要项目',
     '用 Django 编写游戏项目',
     '用 Python 项目做情景模拟',
+    '讲解 Python 基础，结课只需阅读现成程序并口头讲解，无需动手开发',
   ])(
     'respects an explicit exclusion even if the planner suggests coding (%s)',
     async (requirement) => {
@@ -281,6 +282,45 @@ describe('outline step', () => {
       expect(result.outlines[0]?.pblConfig).toStrictEqual(appPage.pblConfig);
     },
   );
+
+  it.each([
+    '先讨论游戏策划案，最后做一个 V3 编程项目，用 Python 实现网页计算器',
+    'Python 入门，做一个编程项目，先讲解项目需求，然后制作一个计算器',
+    '先分析报告，再做一个 V3 编程项目，实现网页计算器',
+    '第一节做角色扮演模拟客户需求，第二节用 Python 实现网页计算器',
+    '先讲 AI 生成内容的原理，最后用 Python 实现可运行的网页计算器',
+  ])('uses the actual deliverable in a mixed course (%s)', async (requirement) => {
+    vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
+    try {
+      mocks.runnableProjects.mockResolvedValue(true);
+      const activity = (description: string) => ({
+        type: 'pbl',
+        title: 'Python',
+        description,
+        pblConfig: { ...marked, projectTopic: 'Calculator', projectDescription: description },
+      });
+      streams(
+        JSON.stringify({
+          outlines: [
+            activity('阅读 Python 计算器示例，分组解释其实现原理，口头分享'),
+            activity('用 Python 标准库实现一个可运行的网页计算器'),
+          ],
+        }),
+      );
+      const result = await generateOutlines(
+        { ...body, model, requirements: { ...body.requirements, requirement } },
+        stepContext([]),
+      );
+      expect(result.outlines.map((p) => p.pblConfig?.recommendedMode)).toEqual([
+        undefined,
+        'coding',
+      ]);
+      expect(mocks.streamLLM).toHaveBeenCalledOnce();
+      expect(mocks.runnableProjects).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it.each([true, false])(
     'only offers live AI products with a configured project model (%s)',
@@ -311,6 +351,33 @@ describe('outline step', () => {
       }
     },
   );
+
+  it('keeps an offline product available alongside a separate AI product', async () => {
+    vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
+    try {
+      mocks.runnableProjects.mockResolvedValue(true);
+      const requirement = '先用 Python 做计算器，再做一个能调用 AI 的简历点评工具';
+      const outlines = ['用 Python 做一个计算器', '用 Python 开发一个 AI 简历点评工具'].map(
+        (title) => ({
+          type: 'pbl',
+          title,
+          description: title,
+          pblConfig: { ...marked, projectTopic: title, projectDescription: title },
+        }),
+      );
+      streams(JSON.stringify({ outlines }));
+      const result = await generateOutlines(
+        { ...body, model, requirements: { ...body.requirements, requirement } },
+        stepContext([]),
+      );
+      expect(result.outlines.map((p) => p.pblConfig?.recommendedMode)).toEqual([
+        'coding',
+        undefined,
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('leaves an explicit practice recommendation, a design and a discussion on the original path', async () => {
     const pages = [

@@ -9,6 +9,9 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
+import { buildDslCourseToolset, type CourseStore } from '@/lib/server/agent-runtime/course-tools';
+import { LearningStore } from '@/lib/server/pbl-v3/store';
+import * as verification from '@/lib/server/pbl-v3/generation/verify';
 import {
   CourseGeneratingError,
   claimNextGenerationRun,
@@ -19,6 +22,7 @@ import {
 } from '@/lib/server/generation/run/store';
 import {
   bindDraft,
+  hasPendingDraft,
   readDraft,
   saveDraft,
   markVerified,
@@ -90,6 +94,29 @@ describe('private project author drafts', () => {
     await db.close();
   });
 
+  it('revokes a concurrent success for the same revision only', async () => {
+    const { checkRevision } = await import('@/lib/server/pbl-v3/generation/operations');
+    const scope = { ownerId, stageId: 'overlap', order: 1 };
+    await courses.createDocument(course(scope.stageId));
+    const draft = await saveDraft(scope, 0, source);
+    const pending = Promise.withResolvers<never>();
+    const probe = vi.spyOn(verification, 'verifyProject').mockReturnValueOnce(pending.promise);
+    try {
+      const check = checkRevision(scope, draft, 'all');
+      await markVerified(scope, draft.revision);
+      pending.reject(new verification.InvalidCandidate('preview', 'Missing result'));
+      await expect(check).rejects.toThrow(verification.InvalidCandidate);
+      expect((await readDraft(scope)).verified).toBe(false);
+
+      const newer = await saveDraft(scope, draft.revision, source);
+      await markVerified(scope, newer.revision);
+      await expect(markVerified(scope, draft.revision, false)).rejects.toThrow(DraftConflict);
+      expect((await readDraft(scope)).verified).toBe(true);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
   it('keeps partial work private and rejects a second writer and late verification', async () => {
     const scope = { ownerId, stageId: 'collaboration', order: 1 };
     await courses.createDocument(course(scope.stageId));
@@ -101,6 +128,9 @@ describe('private project author drafts', () => {
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(results.find((r) => r.status === 'rejected')?.reason).toBeInstanceOf(DraftConflict);
+    expect(await hasPendingDraft(scope)).toBe(true);
+    expect(await hasPendingDraft({ ...scope, ownerId: 'user:other' })).toBe(false);
+    expect(await hasPendingDraft({ ...scope, order: 2 })).toBe(false);
     expect(await readDraft(scope)).toEqual({ revision: 1, source: partial, verified: false });
     await expect(readDraft({ ...scope, ownerId: 'user:other' })).rejects.toThrow(DraftConflict);
     await expect(saveDraft({ ...scope, ownerId: 'user:other' }, 1, source)).rejects.toThrow(
@@ -135,7 +165,9 @@ describe('private project author drafts', () => {
     expect(await courses.getScene(stageId, scene.id)).toBeNull();
     await markVerified(scope, 1);
     await expect(publish(2)).rejects.toThrow(DraftConflict);
+    expect(await hasPendingDraft(scope)).toBe(true);
     await publish(1);
+    expect(await hasPendingDraft(scope)).toBe(false);
     await expect(readDraft(scope)).rejects.toThrow(DraftConflict);
     expect(await readDraft(existing)).toEqual({ revision: 1, source, verified: true });
     await expect(readDraft({ ...existing, assetId: 'different' })).rejects.toThrow(DraftConflict);
@@ -162,6 +194,58 @@ describe('private project author drafts', () => {
     expect(
       (await db.query('SELECT 1 FROM pbl_project_drafts WHERE stage_id=$1', [stageId])).rows,
     ).toHaveLength(0);
+  });
+
+  it('recovers a draft across sessions and keeps prior studies separate after page deletion', async () => {
+    const stageId = 'recreate';
+    const scope = { ownerId, stageId, order: 1 };
+    const input = { stageId, order: 1, type: 'pbl', title: 'Stairs', brief: 'Compute blocks.' };
+    await courses.createDocument(course(stageId));
+    const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL!);
+    const studies = new LearningStore(pool);
+    const available = vi.spyOn(verification, 'runnableProjectsAvailable').mockResolvedValue(true);
+    const publish = async () => {
+      await saveDraft(scope, 0, source);
+      await markVerified(scope, 1);
+      // A new session has no local project calls. It must rediscover the draft.
+      const tools = buildDslCourseToolset({
+        store: courses as CourseStore,
+        ownerId,
+        projectFence: async () => {},
+        stageAccess: async () => ({ kind: 'owned' }),
+        onCheckpoint: vi.fn(),
+      });
+      const call = (name: string, args: object) =>
+        tools.find((tool) => tool.name === name)!.execute('call', args as never);
+      expect(await call('generate_scene', input)).toMatchObject({
+        details: { error: 'project-draft-required' },
+      });
+      const read = await call('read_project', { stageId, order: 1 });
+      const { projectKey, revision } = read.details as { projectKey: string; revision: number };
+      const args = { ...input, projectKey, projectRevision: revision };
+      expect(await call('generate_scene', args)).not.toMatchObject({ isError: true });
+      // The stale empty-position key cannot publish again.
+      expect(await call('generate_scene', args)).toMatchObject({
+        details: { error: 'project-conflict' },
+      });
+      const id = (await courses.loadDocument(stageId))!.scenes[0]!.id;
+      return { id, remove: () => call('edit_deck', { stageId, op: 'delete', sceneId: id }) };
+    };
+    try {
+      const first = await publish();
+      await db.query(
+        `INSERT INTO pbl_v3_studies(id,owner_id,stage_id,scene_id,project_id,project_version,state)
+          VALUES ('prior',$1,$2,$3,$4,$5,'{"status":"completed","collected":{},"position":{}}')`,
+        [ownerId, stageId, first.id, ref.id, ref.version],
+      );
+      expect(await first.remove()).not.toMatchObject({ isError: true });
+      // Even an identical package at the same position is a new assignment.
+      const next = await publish();
+      expect(await studies.findForScene(ownerId, stageId, first.id)).toMatchObject({ id: 'prior' });
+      expect(await studies.findForScene(ownerId, stageId, next.id)).toBeNull();
+    } finally {
+      available.mockRestore();
+    }
   });
 
   it('keeps the published package unchanged during edits and atomically replaces its binding', async () => {

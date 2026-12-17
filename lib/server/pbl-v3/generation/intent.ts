@@ -11,10 +11,31 @@ export type ProjectIntent = 'ordinary' | 'programming' | 'coding';
 const freshCourse =
   /(?:创建|新建|生成|另|换|改做|做一|设计)[^,。!?]{0,24}(?:课|课程)|\b(?:create|make|new|another|different|build)\b[^,.!?]{0,36}\b(?:lesson|course|class)\b/;
 
-function requestsPractice(request: string): boolean {
-  return /(?<!不要|无需|不用|不做|不改成)(?:角色扮演|情[景境]模拟|模拟面试|面试模拟|普通项目|分步任务|\brole[ -]?play(?:ing)?\b|\bguided tasks\b|\bv2\b)/i.test(
-    request.normalize('NFKC'),
+const guidedTasks = /(?<!不要|无需|不用|不做|不改成)(?:普通项目|分步任务|\bguided tasks\b|\bv2\b)/;
+function requestsPractice(text: string): boolean {
+  return (
+    guidedTasks.test(text) ||
+    /(?<!不要|无需|不用|不做|不改成)(?:角色扮演|情[景境]模拟|模拟面试|面试模拟|\brole[ -]?play(?:ing)?\b)/.test(
+      text,
+    )
   );
+}
+
+const declines =
+  /(?:不需要|不含|不要|无需|不做|不加|不写|不包含|去掉|取消|不涉及|不要求|不用)(?:再|任何|做|加入?|写|有|包含|生成|一个|的|\s){0,8}(?:动手(?:开发|编[程码])|编程|代码|项目|pbl|v3)|\b(?:no|without|avoid|skip|do not|don't)\s+(?:(?:a|any|add|create|include|programming|coding|runnable)\s+)*(?:projects?|pbl|coding|code|programming|v3)\b/;
+
+// An earlier lesson can discuss a proposal, analyze code or role-play a
+// customer interview. Only its own clause describes that activity. Do not
+// let it veto a separate implementation or count as one in its own right.
+const separator = /[,。!?;；\n]|[.]\s+/;
+const explanation =
+  /项目管理|项目经理|项目(?:的)?(?:讲解|分析|复盘|汇报)|(?:讲解?|讨论|复盘|阅读|解释|介绍|分析)[^,。!?\n]{0,20}(?:项目|源码|示例|程序|代码|如何|实现)|\b(?:project management|project manager|code review|walkthrough|read|discuss|explain|review)\b/;
+function activity(text: string) {
+  const clauses = text.split(separator);
+  const work = clauses.filter(
+    (part) => !requestsPractice(part) && !nonCodingTask.test(part) && !explanation.test(part),
+  );
+  return { work: work.join('\n'), mixed: work.length !== clauses.length };
 }
 
 function requestIntent(
@@ -22,32 +43,26 @@ function requestIntent(
   previous: ProjectIntent = 'ordinary',
 ): ProjectIntent | 'excluded' {
   const text = request.normalize('NFKC').toLowerCase();
-  const declines =
-    /(?:不需要|不含|不要|无需|不做|不加|不写|不包含|去掉|取消|不涉及|不要求|不用)(?:再|任何|做|加入?|写|有|包含|生成|一个|的|\s){0,8}(?:编程|代码|项目|pbl|v3)|\b(?:no|without|avoid|skip|do not|don't)\s+(?:(?:a|any|add|create|include|programming|coding|runnable)\s+)*(?:projects?|pbl|coding|code|programming|v3)\b/;
-  if (declines.test(text)) return 'excluded';
-  if (nonCodingTask.test(text) || unsupportedRuntime.test(text)) return 'excluded';
-  if (otherLanguage.test(text) && !supportedLanguage.test(text)) return 'excluded';
-  const project =
-    /项目|專案|编程作品|プロジェクト|프로젝트|\b(?:pbl|projects?|projet|proyecto|projeto|projekt)\b/.test(
-      text,
-    );
-  if (requestsPractice(text)) return 'excluded';
-  if (project && /\bv3\b/.test(text)) return 'coding';
-  if (
-    /项目管理|项目经理|项目(?:的)?(?:讲解|分析|复盘|汇报)|(?:讲解|分析|复盘|阅读|介绍)[^,。!?]{0,12}(?:项目|源码)|\b(?:project management|project manager|code review|walkthrough)\b/.test(
-      text,
-    )
-  )
+  if (declines.test(text) || guidedTasks.test(text) || unsupportedRuntime.test(text))
     return 'excluded';
-
+  if (otherLanguage.test(text) && !supportedLanguage.test(text)) return 'excluded';
+  const { work, mixed } = activity(text);
   const context = freshCourse.test(text) ? 'ordinary' : previous;
   const programming =
     /编程|动手编码|写代码|程式[设設][计計]|寫程式|プログラミング|프로그래밍|\b(?:python[23]?|java|code|coding|programming|programar|programmation)\b/.test(
       text,
     );
+  const project =
+    /项目|專案|编程作品|プロジェクト|프로젝트|\b(?:pbl|projects?|projet|proyecto|projeto|projekt)\b/.test(
+      work,
+    );
+  if (project && /\bv3\b/.test(work)) return 'coding';
   const hasContext = programming || context !== 'ordinary';
+  if (buildsProduct(work) && (hasContext || interactiveProduct.test(work))) return 'coding';
+  // Descriptive context can suppress the planner hint. Only an explicit
+  // choice rules out a runnable task the planner found on another page.
+  if (mixed) return requestsPractice(text) ? 'excluded' : 'ordinary';
   if (project && hasContext) return 'coding';
-  if (buildsProduct(text) && (hasContext || interactiveProduct.test(text))) return 'coding';
   if (context === 'coding') return context;
   return programming ? 'programming' : context;
 }
@@ -61,7 +76,7 @@ const supportedLanguage = /\b(?:python[23]?|java)\b/;
 const interactiveProduct =
   /可运行|可交互|网页应用|小游戏|小程序|计时器|计算器|\b(?:interactive|runnable|web app|calculator|timer)\b/;
 function buildsProduct(text: string) {
-  return /(?:制作|做一?[个款套]|写一?[个款套]|开发|实现|完成一[个款套]|编写|构建|搭建)[^课,。!?]{0,30}(?:程序|应用|工具|游戏|网页|网站|系统|器)|\b(?:build|make|create|implement|develop|write)\b[^,.!?]{0,40}\b(?:app|application|tool|game|calculator|timer|website|program)\b/.test(
+  return /(?:制作|做(?:一?[个款套])?|写一?[个款套]|开发|实现(?!原理|过程|思路|方式)|完成一[个款套]|编写|构建|搭建)[^课,。!?\n]{0,30}(?:程序|应用|工具|游戏|网页|网站|系统|助手|器)|\b(?:build|make|create|implement|develop|write)\b[^,.!?\n]{0,40}\b(?:app|application|tool|game|calculator|timer|website|program|assistant)\b/.test(
     text,
   );
 }
@@ -82,14 +97,16 @@ export function recommendsCoding(request: string, page: SceneOutline): boolean {
   if (page.type !== 'pbl' || !config || config.scenarioRoleplay) return false;
   const intent = requestIntent(request);
   if (intent === 'excluded') return false;
-  const task = [page.title, page.description, config.projectTopic, config.projectDescription]
+  const content = [page.title, page.description, config.projectTopic, config.projectDescription]
     .filter((s) => typeof s === 'string')
     .join('\n')
     .normalize('NFKC')
     .toLowerCase();
-  if (unsupportedRuntime.test(task) || nonCodingTask.test(task)) return false;
+  if (unsupportedRuntime.test(content) || declines.test(content) || guidedTasks.test(content))
+    return false;
+  const { work: task, mixed } = activity(content);
+  if (mixed && !buildsProduct(task)) return false;
   if (otherLanguage.test(task) && !supportedLanguage.test(task)) return false;
-  if (/无需编程|不用写代码|no coding|without code/.test(task)) return false;
 
   // Respect an explicit structured choice with programming context. A page
   // that only describes a discussion, design or report has no such evidence.
@@ -103,7 +120,7 @@ export function recommendsCoding(request: string, page: SceneOutline): boolean {
   if (intent === 'ordinary' && !code) return false;
   if (buildsProduct(task)) return true;
   const implementation =
-    /动手编程|编程项目|编写代码|写函数|实现|开发|coding project|programming project|\b(?:implement|program|develop)\b/.test(
+    /动手编程|编程项目|编写代码|写函数|实现(?!原理|过程|思路|方式)|开发|coding project|programming project|\b(?:implement|program|develop)\b/.test(
       task,
     );
   return (
@@ -122,30 +139,57 @@ export function projectModelEnabled() {
 const declinesModel =
   /(?:不要|不需要|无需|不用|不接入|不调用|禁止|去掉|取消)[^,。!?\n]{0,10}(?:ai|大模型|模型调用)|\b(?:no|without|disable|remove) (?:live )?(?:ai|llm)\b/i;
 const severalProjects =
-  /(?:[两二三四五六七八九多]|[2-9])个(?:编程|可运行的?)?(?:项目|作品)|\b(?:two|three|multiple|several|[2-9]) (?:coding |programming )?projects?\b/i;
+  /(?:[两二三四五六七八九多]|[2-9])个\s*(?:(?:python|java)\s*)?(?:编程|可运行的?)?(?:项目|作品)|\b(?:two|three|multiple|several|[2-9]) (?:python |java |coding |programming )*projects?\b/i;
 const anotherProject =
   /(?:另一个|再做一个|第二个)(?:编程)?(?:项目|作品)|\banother (?:coding |programming )?project\b/i;
 
-export function requestsProjectModel(text: string, previous = false): boolean {
-  const request = text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(
-      /(?:请)?(?:用|使用|通过|让|借助)\s*(?:ai|大模型)\s*(?:帮我|为我|给我)?(?:创建|生成|制作|设计|写)[^,。!?\n]{0,16}(?:课|教程|教材)|\b(?:use|using) (?:an? )?ai to (?:create|make|generate|write) (?:an? )?(?:course|lesson)\b/g,
-      '',
-    );
-  if (declinesModel.test(request) || severalProjects.test(request)) return false;
-  return (
-    (previous && !freshCourse.test(text.toLowerCase()) && !anotherProject.test(text)) ||
-    /(?:调用|接入|使用|用|通过|请求|借助|结合|让|由|连接|集成)\s*(?:实时|真实|在线|内置|平台提供的)?\s*(?:ai|大模型|语言模型|模型|llm)(?!\s*(?:帮我|为我|给我|制作课|创建课|生成课|备课|写课))|(?:ai|大模型|llm)\s*(?:来|实时|自动|进行|辅助)?\s*(?:解读|分析|解析|解答|回答|建议|点评|推荐|反馈|助手|问答|对话|聊天|生成(?!内容基础|课程|教材|课件)|调用|评分|功能)|\b(?:ai[- ]powered|(?:use[sd]?|using|call[sd]?|with|integrate)\s+(?:an? |the )?(?:live |real )?(?:ai|llm|language model)|ai (?:feedback|analysis|assistant|interpretation|explanation))\b/.test(
-      request,
-    )
+// An instruction to the teacher is not an action in the finished app.
+const modelLesson =
+  /(?:讲解?|学习|介绍|讨论|了解|解释)[^,。!?\n]{0,12}(?:ai|模型)|原理|备课|课件|教材|\b(?:explain|teach|discuss|introduction|principles)\b/;
+const courseAuthor =
+  /(?:用|通过|让|借助)\s*(?:ai|大模型)[^,。!?\n]{0,20}(?:创建|生成|制作|设计|写)[^,。!?\n]{0,16}(?:课|教程)|\b(?:use|using) (?:an? )?ai to (?:create|make|generate|write) (?:an? )?(?:course|lesson)\b/;
+const modelFeature =
+  /(?:调用|接入|使用|用|通过|请求|借助|结合|让|由|连接|集成)\s*(?:实时|真实|在线|内置|平台提供的)?\s*(?:ai|大模型|语言模型|模型|llm)(?!\s*(?:帮我|为我|给我|制作课|创建课|生成课|备课|写课))|(?:ai|大模型|llm)\s*[\u4e00-\u9fff]{0,6}\s*(?:解读|分析|解析|解答|回答|建议|点评|推荐|反馈|助手|问答|对话|聊天|生成(?!内容基础|课程|教材|课件)|调用|评分|功能)|\b(?:ai[- ]powered|(?:use[sd]?|using|call[sd]?|with|integrate)\s+(?:an? |the )?(?:live |real )?(?:ai|llm|language model)|ai (?:feedback|analysis|assistant|interpretation|explanation))\b/;
+
+// A choice applies to one product. With multiple deliverables the planner
+// must describe each product's action on that page, never apply it globally.
+function modelChoice(
+  text: string,
+  previous?: boolean,
+  scope: 'course' | 'page' = 'course',
+): boolean | undefined {
+  const request = text.normalize('NFKC').toLowerCase();
+  const parts = request.split(separator);
+  const refused = declinesModel.test(request);
+  const requested = parts.some(
+    (part) =>
+      !declinesModel.test(part) &&
+      modelFeature.test(part) &&
+      !courseAuthor.test(part) &&
+      (!modelLesson.test(part) || buildsProduct(part)),
   );
+  // The page may repeat its product in the title, topic and description.
+  // Split separate deliverables only at course level. Respect a blanket refusal.
+  if (
+    scope === 'course' &&
+    (severalProjects.test(request) ||
+      parts.slice(1).some((part) => anotherProject.test(part)) ||
+      parts.filter(buildsProduct).length > 1)
+  )
+    return refused && !requested ? false : undefined;
+  if (refused) return false;
+  if (requested) return true;
+  return freshCourse.test(request) || anotherProject.test(request) ? undefined : previous;
+}
+
+export function requestsProjectModel(text: string, previous = false): boolean {
+  return modelChoice(text, previous) === true;
 }
 
 export function pageNeedsModel(
   request: string,
   page?: Pick<SceneOutline, 'title' | 'description' | 'pblConfig'>,
+  multipleProducts = false,
 ) {
   const config = page?.pblConfig;
   const content = [
@@ -154,17 +198,22 @@ export function pageNeedsModel(
     config?.projectTopic,
     config?.projectDescription,
   ].join('\n');
-  if (declinesModel.test(request) || declinesModel.test(content)) return false;
-  return requestsProjectModel(content) || requestsProjectModel(request);
+  const course = modelChoice(request);
+  const product = modelChoice(content, undefined, 'page');
+  return course !== false && (product ?? (!multipleProducts && course === true));
 }
 
-type AuthorRequest = { mode: ProjectIntent | 'practice'; needsModel: boolean };
+type AuthorRequest = {
+  mode: ProjectIntent | 'practice';
+  needsModel?: boolean;
+  canRestoreCoding?: boolean;
+};
 
 // Only a previously requested coding project can be resumed by its UI label.
 // Replaying the same user messages on worker recovery yields the same choice.
 export function authorRequest(
   text: string,
-  previous: AuthorRequest = { mode: 'ordinary', needsModel: false },
+  previous: AuthorRequest = { mode: 'ordinary' },
 ): AuthorRequest {
   const request = text.normalize('NFKC').toLowerCase();
   const newTask = freshCourse.test(request) || anotherProject.test(request);
@@ -175,16 +224,14 @@ export function authorRequest(
     !/(?:不要|取消|不用|不做|无需|不想|don't|do not|without|no )[^,。!?\n]{0,12}(?:动手编[程码]|build with code)/.test(
       request,
     );
-  if (returning && useCode && !requestsPractice(request))
-    return { mode: 'coding', needsModel: requestsProjectModel(request, previous.needsModel) };
-  if (
-    mode !== 'coding' &&
-    !newTask &&
-    (returning || (previous.mode === 'coding' && requestsPractice(request)))
-  )
-    return { mode: 'practice', needsModel: previous.needsModel && !declinesModel.test(request) };
-  return {
-    mode,
-    needsModel: mode === 'coding' && requestsProjectModel(request, previous.needsModel),
-  };
+  const needsModel = modelChoice(request, previous.needsModel);
+  if (returning && previous.canRestoreCoding && useCode && !requestsPractice(request))
+    return { mode: 'coding', needsModel };
+  if (mode !== 'coding' && (returning || requestsPractice(request)))
+    return {
+      mode: 'practice',
+      needsModel,
+      canRestoreCoding: !newTask && (previous.mode === 'coding' || previous.canRestoreCoding),
+    };
+  return { mode, needsModel: mode === 'coding' || needsModel === false ? needsModel : undefined };
 }

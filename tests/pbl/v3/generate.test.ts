@@ -25,7 +25,7 @@ import {
 import { validateProjectPackage } from '@/lib/server/pbl-v3/project-package';
 import { withRouteRetry } from '@/lib/server/generation/run/retry';
 import type { SceneOutline } from '@/lib/types/generation';
-import { pythonDraft, alternative, authorSource } from './author-fixture';
+import { pythonDraft, javaDraft, alternative, authorSource } from './author-fixture';
 
 const mocks = vi.hoisted(() => ({
   available: vi.fn(),
@@ -246,6 +246,62 @@ describe('runnable project generation', () => {
     await expect(publishProject(scope, record.revision)).rejects.toThrow(/checks/);
   });
 
+  it.each([pythonDraft(), javaDraft()])(
+    'checks the $profile application before asking for any assessment',
+    async (draft) => {
+      const candidate = authorSource(draft);
+      const replies = { ...candidate, design: { ...candidate.design, mode: 'coding' } };
+      const ai = vi.fn<AICallFn>(async (_, prompt) =>
+        JSON.stringify(replies[JSON.parse(prompt).part as keyof typeof replies]),
+      );
+      await generator(outline, ai);
+      expect(ai.mock.calls.map(([, prompt]) => JSON.parse(prompt).part)).toEqual(partOrder);
+      for (const path of Object.keys(draft.starter)) {
+        const broken = { ...draft.starter };
+        delete broken[path];
+        expect(() =>
+          putPart(candidate, 'application', { ...candidate.application, starter: broken }),
+        ).toThrow(expect.objectContaining({ part: 'application' }));
+      }
+    },
+  );
+
+  it.each([false, true])(
+    'repairs a missing learner file before assessment (resumed: %s)',
+    async (resume) => {
+      const broken = structuredClone(source.application);
+      delete broken.starter['blocks.py'];
+      broken.starter['serve.py'] = starter['serve.py']!.replace(
+        'from blocks import count',
+        starter['blocks.py']!,
+      );
+      if (resume)
+        record = {
+          source: { formatVersion: 1, design: source.design, lesson, application: broken },
+          revision: 3,
+          verified: false,
+        };
+      let invalid = !resume;
+      const ai = vi.fn<AICallFn>(async (_, prompt) => {
+        if (invalid && JSON.parse(prompt).part === 'application') {
+          invalid = false;
+          return JSON.stringify(broken);
+        }
+        return answer(prompt);
+      });
+      await generator(outline, ai);
+      expect(ai.mock.calls.map(([, prompt]) => JSON.parse(prompt).part)).toEqual([
+        ...(resume ? [] : ['design', 'lesson', 'application']),
+        'application',
+        'assessment',
+        'preview',
+      ]);
+      expect(record.source).toEqual(source);
+      expect(mocks.verify).toHaveBeenCalledOnce();
+      expect(mocks.install).toHaveBeenCalledOnce();
+    },
+  );
+
   it('repairs only the failed part without relaxing tests', async () => {
     const ai = author();
     mocks.verify.mockRejectedValueOnce(new InvalidCandidate('preview', 'UI result missing'));
@@ -267,6 +323,20 @@ describe('runnable project generation', () => {
     ]);
     expect(record.source.assessment).toEqual(source.assessment);
     expect(record.verified).toBe(true);
+  });
+
+  it('keeps the last draft if an application repair would invalidate the assessment', async () => {
+    record = { source, revision: 5, verified: false };
+    const changed = structuredClone(source.application);
+    changed.starter['renamed.py'] = starter['blocks.py']!;
+    delete changed.starter['blocks.py'];
+    const ai = author().mockResolvedValueOnce(JSON.stringify(changed));
+    mocks.verify.mockRejectedValueOnce(new InvalidCandidate('application', 'no request'));
+    const resume = codingProjectGenerator({ ...scope, runId: 'run' }, {}, undefined, vi.fn());
+    await expect(resume(outline, ai)).rejects.toThrow(/verification \(application\)/);
+    expect(record).toEqual({ source, revision: 5, verified: false });
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(ai).toHaveBeenCalledOnce();
   });
 
   it('resumes partial work after an interrupted model call', async () => {
@@ -394,6 +464,16 @@ describe('author revisions', () => {
       text: starter['blocks.py'],
     });
   });
+  it('keeps profile changes editable without counting a host helper as a learner file', () => {
+    const next = putPart(source, 'design', { ...source.design, profile: 'java', model: true });
+    const draft = javaDraft();
+    delete draft.starter['src/Clock.java'];
+    expect(() =>
+      putPart(next, 'application', { starter: draft.starter, application: draft.application }),
+    ).toThrow(/learner stub/);
+    expect(() => putPart(next, 'application', authorSource(javaDraft()).application)).not.toThrow();
+  });
+
   it('checks every declared method and counterexample against the actual learner paths', () => {
     const assessment = source.assessment.checks[0]!;
     expect(() =>

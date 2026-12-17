@@ -148,10 +148,7 @@ export function projectFailure(error: unknown) {
 }
 
 /** These tools write only draft state. The sole document writer remains generate_scene. */
-export function buildProjectTools(
-  deps: CourseToolDeps,
-  rememberDraft: (scope: DraftScope) => void,
-) {
+export function buildProjectTools(deps: CourseToolDeps) {
   async function run(target: Target, operation: ProjectOperation, signal?: AbortSignal) {
     const abort =
       signal && deps.abortSignal
@@ -185,20 +182,21 @@ export function buildProjectTools(
       if (
         op.action === 'write' &&
         op.part === 'design' &&
-        deps.needsProjectModel?.() &&
         op.value &&
         typeof op.value === 'object' &&
         !Array.isArray(op.value)
       ) {
-        op.value = { ...op.value, model: true };
+        const choice = deps.needsProjectModel?.();
+        if (choice !== undefined) {
+          const { model: _model, ...design } = op.value as Record<string, unknown>;
+          op.value = choice ? { ...design, model: true } : design;
+        }
       }
       const result = await runStageMutation(abort, () =>
         projectOperation(scope, op, abort, (item) => extra.push(item)),
       );
       if (wantsImages && !deps.supportsVision) result.screenshotCount = 0;
       const failed = typeof result.error === 'string';
-      if (!failed && typeof result.revision === 'number' && result.revision > 0 && !scope.sceneId)
-        rememberDraft(scope);
       const details = failed ? result : { ...result, projectKey };
       return {
         content: [
