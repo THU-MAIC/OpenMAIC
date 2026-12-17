@@ -193,6 +193,10 @@ describe('every tool has a verb of its own', () => {
     ['read_stage_outline', '读取课堂大纲'],
     // Pages, narration and audio.
     ['generate_scene', '生成页面'],
+    ['read_project', '读取项目草稿'],
+    ['write_project', '更新项目草稿'],
+    ['edit_project_file', '修改项目文件'],
+    ['check_project', '验证项目'],
     ['duplicate_scene', '复制页面'],
     ['generate_actions', '生成旁白'],
     ['generate_tts', '合成语音'],
@@ -597,6 +601,27 @@ describe('material library rows', () => {
 });
 
 describe('allowlist ↔ presentation reconciliation', () => {
+  it('keeps draft payloads collapsed and explains capacity without suggesting payment', () => {
+    const card = presentTool(
+      toolNode({
+        toolName: 'check_project',
+        toolState: 'failed',
+        toolArgs: { order: 2, projectKey: 'internal-key' },
+        toolDetails: { error: 'PROJECT_SANDBOX_BUSY' },
+        toolResultText: 'raw tool output',
+      }),
+    );
+    expect(card).toMatchObject({
+      hidePayload: true,
+      errorText: '项目草稿已保留，请在沙盒名额释放后重试。',
+    });
+    expect(JSON.stringify(card)).not.toMatch(/internal-key|raw tool output/);
+    const published = presentTool(
+      toolNode({ toolName: 'generate_scene', toolArgs: { order: 2, type: 'pbl' } }),
+    );
+    expect(published.chips).toContainEqual({ label: '项目' });
+  });
+
   const runnerTools = [
     ...DSL_COURSE_TOOL_NAMES,
     ...GENERATION_TOOL_NAMES,

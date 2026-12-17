@@ -171,6 +171,7 @@ export function pageTypeLabel(
   t: WorkbenchTranslator = defaultWorkbenchTranslator,
 ): string {
   if (type === 'quiz') return t('workbench.tool.pageType.quiz');
+  if (type === 'pbl') return t('workbench.tool.pageType.project');
   if (type === 'interactive') {
     return t(
       widgetType === 'procedural-skill'
@@ -740,6 +741,36 @@ export function presentTool(
               errorText: recovery
                 ? `${errorLine(t('workbench.tool.error.historyRead'), node.toolResultText)}${t('workbench.tool.recoverySeparator')}${recovery}`
                 : errorLine(t('workbench.tool.error.historyRead'), node.toolResultText),
+            }
+          : {}),
+      };
+    }
+
+    case 'read_project':
+    case 'write_project':
+    case 'edit_project_file':
+    case 'check_project': {
+      const labels = {
+        read_project: t('workbench.tool.label.readProject'),
+        write_project: t('workbench.tool.label.writeProject'),
+        edit_project_file: t('workbench.tool.label.editProjectFile'),
+        check_project: t('workbench.tool.label.checkProject'),
+      };
+      const order = num(args.order);
+      if (order) chips.push({ label: t('workbench.tool.chip.pageOrder', { order }) });
+      return {
+        icon: name === 'check_project' ? Wrench : name === 'read_project' ? BookOpen : Pencil,
+        label: labels[name],
+        subject: plan.find((page) => page.order === order)?.title,
+        chips,
+        hidePayload: true,
+        ...(failed
+          ? {
+              errorText: t(
+                d.error === 'PROJECT_SANDBOX_BUSY'
+                  ? 'workbench.tool.error.projectBusy'
+                  : 'workbench.tool.error.project',
+              ),
             }
           : {}),
       };

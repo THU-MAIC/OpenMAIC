@@ -221,6 +221,7 @@
       "truncated": "結果過長，已截斷"
     },
     "pageType": {
+      "project": "專案",
       "quiz": "測驗",
       "practice": "實訓",
       "interactive": "互動",
@@ -250,6 +251,10 @@
       "readChat": "讀取對話",
       "generateOutline": "規劃課堂",
       "generateScene": "生成頁面",
+      "readProject": "讀取專案草稿",
+      "writeProject": "更新專案草稿",
+      "editProjectFile": "修改專案檔案",
+      "checkProject": "驗證專案",
       "generateSceneOrder": "生成第 {{order}} 頁",
       "duplicateScene": "複製頁面",
       "generateActions": "生成旁白",
@@ -359,6 +364,8 @@
       "historyRead": "歷史紀錄讀取失敗",
       "generateOutline": "課堂沒能規劃出來",
       "generateScene": "第 {{order}} 頁沒有寫成",
+      "project": "無法完成這個步驟",
+      "projectBusy": "已保留專案草稿，請在沙盒有空位後重試。",
       "duplicateScene": "頁面沒能複製",
       "generateActions": "旁白沒能生成",
       "noTtsProvider": "這台部署沒有設定語音合成，這一頁仍然沒有聲音",

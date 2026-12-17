@@ -215,6 +215,7 @@
       "truncated": "Resultado longo demais; foi cortado"
     },
     "pageType": {
+      "project": "Projeto",
       "quiz": "Quiz",
       "practice": "Prática",
       "interactive": "Interativa",
@@ -244,6 +245,10 @@
       "readChat": "Ler conversa",
       "generateOutline": "Planejar a sala",
       "generateScene": "Gerar página",
+      "readProject": "Ler o rascunho do projeto",
+      "writeProject": "Atualizar o rascunho do projeto",
+      "editProjectFile": "Editar arquivo do projeto",
+      "checkProject": "Verificar projeto",
       "generateSceneOrder": "Gerar a página {{order}}",
       "duplicateScene": "Duplicar página",
       "generateActions": "Gerar narração",
@@ -353,6 +358,8 @@
       "historyRead": "Não foi possível ler o histórico",
       "generateOutline": "Não foi possível planejar a sala",
       "generateScene": "Não foi possível gerar a página {{order}}",
+      "project": "Não foi possível concluir esta etapa do projeto",
+      "projectBusy": "Rascunho salvo. Tente novamente quando um ambiente de execução estiver livre.",
       "duplicateScene": "Não foi possível duplicar a página",
       "generateActions": "Não foi possível gerar a narração",
       "noTtsProvider": "A síntese de voz não está configurada, então esta página continua sem áudio",

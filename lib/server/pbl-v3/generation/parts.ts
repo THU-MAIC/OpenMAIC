@@ -6,7 +6,10 @@ import { CodingProjectError } from './error';
 import type { ProjectContext } from './generate';
 import { intentSchema, PartError, putPart, type ProjectPart, type ProjectSource } from './source';
 
-const skill = readFileSync(path.join(process.cwd(), 'skills/pbl/project-author/SKILL.md'), 'utf8');
+const skill = readFileSync(
+  path.join(process.cwd(), 'skills/agent-runtime/stage-dsl/references/project-author.md'),
+  'utf8',
+);
 const instructions: Record<ProjectPart, string> = {
   design: `Decide the activity for the final project page. Return {"mode":"practice"} for discussion, role play, a proposal, explanation, short exercise or ambiguous deliverable. When coding is explicitly requested, design a working product around the topic. For an unsupported requirement return {"mode":"unsupported"}. Only Python 3 or Java with standard libraries and an inline HTML/CSS/JS frontend are available. No installs, persistent infrastructure, credentials, external APIs or model access.
 For a runnable application return {"mode":"coding","profile":"python3" or "java","outcome":"who uses the product and why","learnerTask":"the behavior the student implements","preview":"controls, interaction and what changes on the screen","acceptance":["observable criteria"],"cases":[{"label":"short public behavior name","stdin":"private input string","stdout":"exact output string ending in a newline"}]}. Use 2 to 8 deterministic cases with distinct inputs including a boundary. Prefer simple machine-readable values.`,

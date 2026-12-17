@@ -215,6 +215,7 @@
       "truncated": "결과가 너무 길어 잘렸습니다"
     },
     "pageType": {
+      "project": "프로젝트",
       "quiz": "퀴즈",
       "practice": "실습",
       "interactive": "인터랙티브",
@@ -244,6 +245,10 @@
       "readChat": "대화 읽기",
       "generateOutline": "수업 기획",
       "generateScene": "페이지 생성",
+      "readProject": "프로젝트 초안 읽기",
+      "writeProject": "프로젝트 초안 업데이트",
+      "editProjectFile": "프로젝트 파일 편집",
+      "checkProject": "프로젝트 검증",
       "generateSceneOrder": "{{order}}번째 페이지 생성",
       "duplicateScene": "페이지 복제",
       "generateActions": "내레이션 생성",
@@ -353,6 +358,8 @@
       "historyRead": "기록을 읽지 못했습니다",
       "generateOutline": "수업을 기획하지 못했습니다",
       "generateScene": "{{order}}번째 페이지를 생성하지 못했습니다",
+      "project": "프로젝트 작업을 완료하지 못했습니다",
+      "projectBusy": "초안을 저장했습니다. 샌드박스에 빈자리가 생기면 다시 시도하세요.",
       "duplicateScene": "페이지를 복제하지 못했습니다",
       "generateActions": "내레이션을 생성하지 못했습니다",
       "noTtsProvider": "음성 합성이 설정되지 않아 이 페이지에는 소리가 없습니다",
