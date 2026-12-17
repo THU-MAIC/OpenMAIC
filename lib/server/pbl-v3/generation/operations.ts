@@ -1,5 +1,4 @@
 import 'server-only';
-import type { AICallFn } from '@openmaic/generation';
 import { installGeneratedProjectPackage } from '../project-resolver';
 import { file, source as fileText } from './author';
 import {
@@ -11,12 +10,11 @@ import {
   type DraftScope,
 } from './draft-store';
 import { CodingProjectError } from './error';
-import type { ProjectContext } from './generate';
-import { authorPart } from './parts';
 import {
   compileSource,
   PartError,
   partOrder,
+  putPart,
   type ProjectPart,
   type ProjectSource,
 } from './source';
@@ -26,15 +24,16 @@ import {
   runnableProjectsAvailable,
   verifyProject,
   verifyStarter,
+  type ProjectPreviewImage,
 } from './verify';
 
 export type { ProjectPart };
 type Check = 'build' | 'tests' | 'preview' | 'all';
 export type ProjectOperation =
-  | { action: 'read'; part?: ProjectPart; path?: string }
-  | { action: 'write'; revision: number; part: ProjectPart; instruction: string }
+  | { action: 'read'; part?: ProjectPart; path?: string; includePrivate?: boolean }
+  | { action: 'write'; revision: number; part: ProjectPart; value: unknown }
   | { action: 'file'; revision: number; path: string; text: string }
-  | { action: 'check'; revision: number; scope: Check };
+  | { action: 'check'; revision: number; scope: Check; screenshots?: boolean };
 
 export function requireRevision(record: DraftRecord, revision: number) {
   if (record.revision !== revision) throw new DraftConflict();
@@ -48,7 +47,7 @@ export async function requireRuntime(ownerId: string) {
     );
 }
 
-/** Only these read projections may be sent to workbench tools and their replay log. */
+/** Keep routine author reads small. Full private parts are opt-in. */
 function inspect(source: ProjectSource, op: Extract<ProjectOperation, { action: 'read' }>) {
   const { part, path } = op;
   if (path !== undefined) {
@@ -59,25 +58,23 @@ function inspect(source: ProjectSource, op: Extract<ProjectOperation, { action: 
   }
   if (!part) return {};
   const { design, lesson, application, assessment, preview } = source;
-  const quiz = lesson?.quiz.map(({ q, options }) => ({ q, options }));
+  const unit = lesson?.milestones[0];
+  const quiz = unit?.quiz.map(({ q, options }) => ({ q, options }));
   switch (part) {
     case 'design':
       return {
         part,
         value: design && {
-          profile: design.profile,
-          outcome: design.outcome,
-          learnerTask: design.learnerTask,
-          preview: design.preview,
-          acceptance: design.acceptance,
-          caseCount: design.cases.length,
+          ...design,
+          behaviors: design.behaviors.map(({ cases, ...b }) => ({ ...b, caseCount: cases.length })),
         },
       };
     case 'lesson':
-      return { part, value: lesson && { ...lesson, quiz } };
+      return { part, value: lesson && { ...lesson, milestones: [{ ...unit, quiz }] } };
     case 'decision':
+      return { part, value: unit?.decisions[0] };
     case 'guidance':
-      return { part, value: lesson?.[part] };
+      return { part, value: unit?.guidance };
     case 'quiz':
       return { part, value: quiz };
     case 'application':
@@ -92,14 +89,17 @@ function inspect(source: ProjectSource, op: Extract<ProjectOperation, { action: 
       return {
         part,
         value: assessment && {
-          referenceCount: assessment.references.length,
-          learnerPaths: Object.keys(assessment.references[0]!.files),
+          referenceCount: assessment.checks[0]!.references.length,
+          learnerPaths: Object.keys(assessment.checks[0]!.references[0]!.files),
         },
       };
     case 'preview':
       return {
         part,
-        value: preview && { method: preview.method, actionCount: preview.actions.length },
+        value: preview && {
+          method: preview.checks[0]!.method,
+          actionCount: preview.checks[0]!.actions.length,
+        },
       };
   }
 }
@@ -112,12 +112,10 @@ export async function writePart(
   scope: DraftScope,
   current: DraftRecord,
   part: ProjectPart,
-  instruction: string,
-  aiCall: AICallFn,
-  context: ProjectContext,
+  value: unknown,
   signal?: AbortSignal,
 ) {
-  const next = await authorPart(current.source, part, instruction, context, aiCall, signal);
+  const next = putPart(current.source, part, value);
   signal?.throwIfAborted();
   return saveDraft(scope, current.revision, next);
 }
@@ -127,7 +125,9 @@ export async function checkRevision(
   current: DraftRecord,
   check: Check,
   signal?: AbortSignal,
+  screenshots = false,
 ) {
+  let images: ProjectPreviewImage[] | undefined;
   const { source, revision } = current;
   signal?.throwIfAborted();
   if (check === 'build') {
@@ -139,11 +139,12 @@ export async function checkRevision(
       signal,
     );
   } else {
-    await verifyProject(compileSource(source), scope.ownerId, signal, check);
+    images = await verifyProject(compileSource(source), scope.ownerId, signal, check, screenshots);
   }
   signal?.throwIfAborted();
-  if (check === 'all') await markVerified(scope, revision);
+  if (check === 'all') await markVerified(scope, revision, source);
   else requireRevision(await readDraft(scope), revision);
+  return images;
 }
 
 /** Staging an installation never edits the course. Its transaction must still bind this
@@ -173,14 +174,39 @@ export async function publishProject(scope: DraftScope, revision: number, signal
 export async function projectOperation(
   scope: DraftScope,
   op: ProjectOperation,
-  aiCall: AICallFn,
-  context: ProjectContext,
   signal?: AbortSignal,
+  // Author-only observations use the normal tool result channel.
+  sendToAuthor?: (content: ProjectPreviewImage | { type: 'text'; text: string }) => void,
 ): Promise<Record<string, unknown>> {
   try {
     signal?.throwIfAborted();
     const current = await readDraft(scope);
-    if (op.action === 'read') return { ...status(current), ...inspect(current.source, op) };
+    if (op.action === 'read') {
+      const details = inspect(current.source, op);
+      if (op.includePrivate) {
+        const part = op.part;
+        const source = current.source;
+        if (
+          !part ||
+          op.path ||
+          part === 'decision' ||
+          part === 'guidance' ||
+          part === 'application'
+        )
+          throw new CodingProjectError(
+            'Request one private part: design, lesson, quiz, assessment or preview.',
+          );
+        const value = part === 'quiz' ? source.lesson?.milestones[0]?.quiz : source[part];
+        if (value)
+          sendToAuthor?.({
+            type: 'text',
+            text:
+              '\nPrivate author data. Keep it out of learner content and chat.\n' +
+              JSON.stringify({ part, value }),
+          });
+      }
+      return { ...status(current), ...details };
+    }
     requireRevision(current, op.revision);
     if (op.action === 'file') {
       const app = current.source.application;
@@ -202,19 +228,25 @@ export async function projectOperation(
     }
     if (op.action === 'write') {
       if (op.part === 'design') await requireRuntime(scope.ownerId);
-      return status(
-        await writePart(scope, current, op.part, op.instruction, aiCall, context, signal),
-      );
+      return status(await writePart(scope, current, op.part, op.value, signal));
     }
     await requireRuntime(scope.ownerId);
-    await checkRevision(scope, current, op.scope, signal);
+    const images = await checkRevision(scope, current, op.scope, signal, op.screenshots);
+    for (const image of images ?? []) sendToAuthor?.(image);
     return {
       ...status(current),
       verified: current.verified || op.scope === 'all',
       passed: op.scope,
+      ...(op.screenshots && { screenshotCount: images?.length ?? 0 }),
     };
   } catch (error) {
     signal?.throwIfAborted();
+    if (error instanceof DraftConflict && error.reason === 'missing-source')
+      return {
+        error: 'project-source-unavailable',
+        message:
+          'This classroom has a runtime project but no editable author source. Keep the page intact. Do not retry or regenerate it.',
+      };
     if (error instanceof DraftConflict)
       return {
         error: 'project-conflict',

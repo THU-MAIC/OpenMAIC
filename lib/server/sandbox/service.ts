@@ -93,7 +93,13 @@ export class SandboxService {
   ): Promise<
     Pick<
       SandboxService,
-      'create' | 'destroy' | 'writeText' | 'startCommand' | 'startAssessmentCommand' | 'command'
+      | 'create'
+      | 'destroy'
+      | 'writeText'
+      | 'readText'
+      | 'startCommand'
+      | 'startAssessmentCommand'
+      | 'command'
     >
   > {
     previewConfig();

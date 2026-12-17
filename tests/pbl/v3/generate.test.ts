@@ -13,6 +13,7 @@ import { type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
 import { projectOperation, publishProject } from '@/lib/server/pbl-v3/generation/operations';
 import {
   compileSource,
+  readStoredSource,
   putPart,
   partOrder,
   type ProjectSource,
@@ -24,7 +25,7 @@ import {
 import { validateProjectPackage } from '@/lib/server/pbl-v3/project-package';
 import { withRouteRetry } from '@/lib/server/generation/run/retry';
 import type { SceneOutline } from '@/lib/types/generation';
-import { pythonDraft, alternative } from './author-fixture';
+import { pythonDraft, alternative, authorSource } from './author-fixture';
 
 const mocks = vi.hoisted(() => ({
   available: vi.fn(),
@@ -81,37 +82,10 @@ const outline: SceneOutline = {
   },
 };
 const scope = { ownerId: 'teacher', stageId: 'course', order: 3 };
-const {
-  profile,
-  outcome,
-  cases,
-  starter,
-  application,
-  reference,
-  negative,
-  check,
-  preview,
-  ...lesson
-} = pythonDraft();
-const source = {
-  design: {
-    profile,
-    outcome,
-    cases,
-    learnerTask: 'Compute a sum',
-    preview: 'Enter steps and display total blocks',
-    acceptance: ['Handle the empty sum.'],
-  },
-  lesson,
-  application: { starter, application },
-  preview,
-  assessment: {
-    references: [{ id: 'formula', method: 'Closed form', files: reference }, alternative(profile)],
-    negative,
-    check,
-    failsCase: 1,
-  },
-};
+const { profile, starter, reference, negative, check, preview, quiz } = pythonDraft();
+const source = authorSource();
+const { lesson } = source;
+const unit = lesson.milestones[0]!;
 const responses = { ...source, design: { mode: 'coding', ...source.design } };
 const answer = (prompt: string) =>
   JSON.stringify(responses[JSON.parse(prompt).part as keyof typeof responses]);
@@ -166,6 +140,7 @@ describe('runnable project generation', () => {
       'teacher',
       undefined,
       'all',
+      false,
     );
     expect(mocks.verify.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.install.mock.invocationCallOrder[0]!,
@@ -233,7 +208,7 @@ describe('runnable project generation', () => {
       .mockImplementationOnce(async () => JSON.stringify(responses.design))
       .mockRejectedValueOnce(new Error('Offline'));
     await expect(generator(outline, ai)).rejects.toThrow('Offline');
-    expect(record.source).toEqual({ design: source.design });
+    expect(record.source).toEqual({ formatVersion: 1, design: source.design });
     await generator(outline, ai);
     expect(ai.mock.calls.map((c) => JSON.parse(c[1]).part)).toEqual([
       'design',
@@ -278,29 +253,30 @@ describe('author revisions', () => {
     record = { revision: 7, verified: true, source };
     const before = compileSource(record.source);
     const decision = {
+      id: 'method',
       prompt: 'Which approach would you use for large inputs and why?',
       tradeoff: 'Time versus simplicity.',
     };
-    const ai = vi.fn().mockResolvedValue(JSON.stringify(decision));
-    const changed = await projectOperation(
-      scope,
-      { action: 'write', part: 'decision', instruction: 'Revise the decision', revision: 7 },
-      ai,
-      {},
-    );
+    const changed = await projectOperation(scope, {
+      action: 'write',
+      part: 'decision',
+      value: decision,
+      revision: 7,
+    });
     expect(changed).toMatchObject({ revision: 8, verified: false, missing: [] });
-    expect(ai).toHaveBeenCalledTimes(1);
-    expect(ai.mock.calls[0][1]).not.toContain(reference['blocks.py']);
-    expect(record.source).toEqual({ ...source, lesson: { ...lesson, decision } });
+    expect(record.source).toEqual({
+      ...source,
+      lesson: { ...lesson, milestones: [{ ...unit, decisions: [decision] }] },
+    });
     const after = compileSource(record.source);
     expect(after.project.files).toEqual(before.project.files);
     expect(after.project.evaluations).toEqual(before.project.evaluations);
     expect(after.bundle.entry.checksum).not.toBe(before.bundle.entry.checksum);
     await expect(publishProject(scope, 7)).rejects.toThrow(/current/);
-    await projectOperation(scope, { action: 'check', revision: 8, scope: 'tests' }, ai, {});
+    await projectOperation(scope, { action: 'check', revision: 8, scope: 'tests' });
     await expect(publishProject(scope, 8)).rejects.toThrow(/all checks/);
     expect(mocks.install).not.toHaveBeenCalled();
-    await projectOperation(scope, { action: 'check', revision: 8, scope: 'all' }, ai, {});
+    await projectOperation(scope, { action: 'check', revision: 8, scope: 'all' });
     await expect(publishProject(scope, 8)).resolves.toMatchObject({
       checksum: after.bundle.entry.checksum,
     });
@@ -309,68 +285,110 @@ describe('author revisions', () => {
     record = {
       revision: 3,
       verified: false,
-      source: { design: source.design, lesson, application: source.application },
+      source: { formatVersion: 1, design: source.design, lesson, application: source.application },
     };
-    const ai = vi.fn();
     expect(
-      await projectOperation(scope, { action: 'check', scope: 'build', revision: 3 }, ai, {}),
+      await projectOperation(scope, { action: 'check', scope: 'build', revision: 3 }),
     ).toMatchObject({ verified: false, passed: 'build' });
     expect(mocks.build).toHaveBeenCalledTimes(1);
     for (const path of ['../x', 'constructor', '__proto__', 'missing.py']) {
       expect(
-        await projectOperation(scope, { action: 'file', revision: 3, path, text: 'bad' }, ai, {}),
+        await projectOperation(scope, { action: 'file', revision: 3, path, text: 'bad' }),
       ).toHaveProperty('error');
     }
     expect(
-      await projectOperation(
-        scope,
-        { action: 'file', revision: 3, path: 'blocks.py', text: 'def count(n):return -2' },
-        ai,
-        {},
-      ),
+      await projectOperation(scope, {
+        action: 'file',
+        revision: 3,
+        path: 'blocks.py',
+        text: 'def count(n):return -2',
+      }),
     ).toMatchObject({ revision: 4 });
     expect(
-      await projectOperation(scope, { action: 'check', scope: 'all', revision: 3 }, ai, {}),
+      await projectOperation(scope, { action: 'check', scope: 'all', revision: 3 }),
     ).toHaveProperty('error', 'project-conflict');
     expect(mocks.verify).not.toHaveBeenCalled();
   });
-  it('does not replay private files, quiz solutions or checks to workbench tools', async () => {
+  it('omits private files, quiz solutions and checks from default workbench reads', async () => {
     record = { revision: 4, source, verified: false };
     for (const part of partOrder) {
-      const result = JSON.stringify(
-        await projectOperation(scope, { action: 'read', part }, vi.fn(), {}),
-      );
+      const result = JSON.stringify(await projectOperation(scope, { action: 'read', part }));
       for (const privateDatum of [
         reference['blocks.py'],
         negative['blocks.py'],
         check,
         preview.visible,
-        lesson.quiz[0]!.explain,
+        quiz[0]!.explain,
         '"stdin"',
         '"answer"',
       ])
         expect(result).not.toContain(privateDatum);
     }
-    expect(
-      await projectOperation(scope, { action: 'read', path: 'blocks.py' }, vi.fn(), {}),
-    ).toMatchObject({ text: starter['blocks.py'] });
+    expect(await projectOperation(scope, { action: 'read', path: 'blocks.py' })).toMatchObject({
+      text: starter['blocks.py'],
+    });
   });
   it('checks every declared method and counterexample against the actual learner paths', () => {
-    const assessment = source.assessment;
-    expect(() => putPart(source, 'assessment', { ...assessment, failsCase: 9 })).toThrow(
-      /failure case/,
-    );
+    const assessment = source.assessment.checks[0]!;
+    expect(() =>
+      putPart(source, 'assessment', { checks: [{ ...assessment, failsCase: 9 }] }),
+    ).toThrow(/failure case/);
     expect(() =>
       putPart(source, 'assessment', {
-        ...assessment,
-        references: [
-          assessment.references[0],
-          { ...alternative(profile), files: { 'serve.py': 'x' } },
+        checks: [
+          {
+            ...assessment,
+            references: [
+              assessment.references[0],
+              { ...alternative(profile), files: { 'serve.py': 'x' } },
+            ],
+          },
         ],
       }),
     ).toThrow(/paths/);
-    expect(() =>
-      putPart(source, 'lesson', { ...lesson, quiz: [{ ...lesson.quiz[0], answer: 8 }] }),
-    ).toThrow(/zero-based/);
+    expect(() => putPart(source, 'quiz', [{ ...quiz[0], answer: 8 }])).toThrow(/zero-based/);
+  });
+  it('binds real author IDs and rejects unsupported cardinalities and dangling links before publication', () => {
+    const { project, bundle } = compileSource(source);
+    expect(project.definition.milestones[0]).toMatchObject({ id: 'steps', decisions: ['method'] });
+    expect(project.coursePackage!.descriptor.runtime.evaluations).toEqual({
+      steps: 'tests/steps.json',
+    });
+    expect(Object.keys(bundle.files)).toContain('tests/steps.json');
+    for (const milestones of [
+      [unit, unit],
+      [{ ...unit, decisions: [...unit.decisions, ...unit.decisions] }],
+      [{ ...unit, behaviorIds: ['wrong'] }],
+    ]) {
+      expect(() => putPart(source, 'lesson', { ...lesson, milestones })).toThrow();
+      expect(() => compileSource({ ...source, lesson: { ...lesson, milestones } })).toThrow();
+    }
+    expect(() => putPart(source, 'decision', { ...unit.decisions[0], id: 'new' })).toThrow(
+      /existing decision/,
+    );
+    for (const part of ['assessment', 'preview'] as const) {
+      expect(() =>
+        putPart(source, part, { checks: [{ ...source[part].checks[0], behaviorId: 'unknown' }] }),
+      ).toThrow(/behavior ID/);
+    }
+    const updated = structuredClone(source);
+    updated.assessment.checks[0]!.references[0]!.method = 'Changed private note';
+    expect(compileSource(updated).bundle.entry.id).not.toBe(bundle.entry.id);
+    expect(JSON.stringify(compileSource(updated).bundle)).not.toContain('Changed private note');
+    expect(() => readStoredSource({ ...source, formatVersion: 2 })).toThrow();
+  });
+  it('can still edit an early draft without upgrading a classroom', () => {
+    const { id: _id, ...behavior } = source.design.behaviors[0]!;
+    const { title, intro, concepts, contract, decision, guidance, quiz } = pythonDraft();
+    const { behaviorId: _link, ...assessment } = source.assessment.checks[0]!;
+    const normalized = readStoredSource({
+      design: { profile, outcome: source.design.outcome, ...behavior },
+      lesson: { title, intro, concepts, contract, decision, guidance, quiz },
+      application: source.application,
+      assessment,
+      preview,
+    });
+    expect(compileSource(normalized).project.definition.milestones[0]?.id).toBe('m1');
+    expect(putPart(normalized, 'decision', { ...decision, id: 'approach' })).toEqual(normalized);
   });
 });

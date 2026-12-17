@@ -1,15 +1,34 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import sharp from 'sharp';
 import { expect, it, vi } from 'vitest';
 import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
-import { previewCommand } from '@/lib/server/pbl-v3/generation/verify-preview';
+import { previewCommand, previewImages } from '@/lib/server/pbl-v3/generation/verify-preview';
 import { alternative, javaDraft, pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
+
+it('does not forward logs, broken frames, other image formats or a different viewport', async () => {
+  const image = sharp({ create: { width: 1280, height: 720, channels: 3, background: 'white' } });
+  const encode = async (input: typeof image) => (await input.toBuffer()).toString('base64');
+  const jpeg = await encode(image.clone().jpeg());
+  for (const bad of [
+    'private diagnostics',
+    jpeg + '!',
+    '/9j/' + 'A'.repeat(120000),
+    await encode(image.clone().png()),
+    await encode(image.clone().resize(50).jpeg()),
+    jpeg.slice(0, 100),
+  ]) {
+    expect(await previewImages(jpeg + '\n' + bad)).toBeUndefined();
+  }
+  expect(await previewImages('arbitrary output')).toBeUndefined();
+  expect(await previewImages(jpeg)).toBeUndefined();
+});
 
 async function loopbackPort() {
   const server = createServer();
@@ -61,8 +80,17 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
             env: { NODE_ENV: 'test', PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: cwd },
             timeout: 45000,
           });
-        const { stdout } = await run(previewCommand(candidate, solved));
+        const { stdout, stderr } = await run(
+          previewCommand(candidate, solved, index === 1 ? 'shots.txt' : undefined),
+        );
         expect(stdout.trim()).toBe('preview-ok');
+        expect(stderr).not.toContain('/9j/');
+        const shots = readFile(join(cwd, 'shots.txt'), 'utf8');
+        if (index === 1) {
+          const images = await previewImages(await shots);
+          expect(images).toHaveLength(2);
+          expect(images![0]!.data === images![1]!.data).toBe(false);
+        } else await expect(shots).rejects.toMatchObject({ code: 'ENOENT' });
         if (index === 1 && draft.profile === 'python3') {
           const preview = {
             ...candidate.preview,

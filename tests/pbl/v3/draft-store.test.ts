@@ -60,27 +60,49 @@ const {
   negative,
   check,
   preview,
-  ...lesson
+  contract,
+  guidance,
+  quiz,
+  decision,
+  ...intro
 } = pythonDraft();
-const source: ProjectSource = {
-  design: {
-    profile,
-    outcome,
-    cases,
-    learnerTask: 'Count the blocks.',
-    preview: 'Enter steps.',
-    acceptance: ['Returns the correct total.'],
-  },
+const behavior = {
+  cases,
+  learnerTask: 'Count the blocks.',
+  preview: 'Enter steps.',
+  acceptance: ['Returns the correct total.'],
+};
+const lesson = {
+  ...intro,
+  milestones: [
+    {
+      id: 'm1',
+      behaviorIds: ['result'],
+      decisions: [{ id: 'approach', ...decision }],
+      contract,
+      guidance,
+      quiz,
+    },
+  ],
+};
+const source = {
+  formatVersion: 1,
+  design: { profile, outcome, behaviors: [{ id: 'result', ...behavior }] },
   lesson,
   application: { starter, application },
-  preview,
+  preview: { checks: [{ behaviorId: 'result', ...preview }] },
   assessment: {
-    references: [{ id: 'formula', method: 'Closed form', files: reference }],
-    negative,
-    check,
-    failsCase: 1,
+    checks: [
+      {
+        behaviorId: 'result',
+        references: [{ id: 'formula', method: 'Closed form', files: reference }],
+        negative,
+        check,
+        failsCase: 1,
+      },
+    ],
   },
-};
+} satisfies ProjectSource;
 
 function page(stageId: string, ref: PBLV3Reference, order = 1, id = 'project') {
   return {
@@ -118,11 +140,34 @@ describe('private project author drafts', () => {
     await db.close();
   });
 
+  it('reads an early partial draft as versioned source without rewriting it', async () => {
+    const scope = { ownerId, stageId: 'unversioned', order: 1 };
+    await courses.createDocument(course(scope.stageId));
+    const legacy = {
+      design: { profile, outcome, ...behavior },
+      lesson: { ...intro, contract, guidance, quiz, decision },
+    };
+    await db.query(
+      `INSERT INTO pbl_project_drafts(owner_id,stage_id,target,revision,source)
+       VALUES ($1, $2, 'page:1', 1, $3::jsonb)`,
+      [ownerId, scope.stageId, JSON.stringify(legacy)],
+    );
+    expect((await readDraft(scope)).source).toEqual({
+      formatVersion: 1,
+      design: source.design,
+      lesson,
+    });
+    expect(
+      (await db.query('SELECT source FROM pbl_project_drafts WHERE stage_id=$1', [scope.stageId]))
+        .rows,
+    ).toEqual([{ source: legacy }]);
+  });
+
   it('keeps partial work private and rejects a second writer and late verification', async () => {
     const scope = { ownerId, stageId: 'collaboration', order: 1 };
     await courses.createDocument(course(scope.stageId));
     expect(await readDraft(scope)).toEqual({ revision: 0, source: {}, verified: false });
-    const partial = { preview };
+    const partial = { formatVersion: 1 as const, design: source.design };
     const results = await Promise.allSettled([
       saveDraft(scope, 0, partial),
       saveDraft(scope, 0, partial),
@@ -148,7 +193,7 @@ describe('private project author drafts', () => {
     ).toHaveLength(0);
   });
 
-  it('publishes only the exact verified source, follows reorders and never grants it to a copy', async () => {
+  it('publishes only the exact verified source, follows reorders and forks copies independently', async () => {
     const stageId = 'workbench';
     const scope = { ownerId, stageId, order: 1 };
     await courses.createDocument(course(stageId));
@@ -175,12 +220,18 @@ describe('private project author drafts', () => {
     await expect(readDraft(existing)).rejects.toThrow(DraftConflict);
     const moved = { ...existing, order: 2 };
     expect((await readDraft(moved)).source).toEqual(source);
+    const unpublished = { ...source, lesson: { ...lesson, title: 'A private revision' } };
+    await saveDraft(moved, 1, unpublished);
+    await markVerified(moved, 2);
     await courses.putScene(stageId, page(stageId, ref, 1, 'copy'));
-    await expect(readDraft({ ...existing, sceneId: 'copy' })).rejects.toThrow(DraftConflict);
-    await expect(saveDraft({ ...existing, sceneId: 'copy' }, 0, source)).rejects.toThrow(
-      DraftConflict,
-    );
+    const copy = { ...existing, sceneId: 'copy' };
+    await expect(saveDraft(copy, 0, source)).rejects.toThrow(DraftConflict);
+    expect(await readDraft(copy)).toEqual({ revision: 1, source, verified: false });
+    await saveDraft(copy, 1, { ...source, lesson: { ...lesson, title: 'Copy' } });
+    expect((await readDraft(moved)).source).toEqual(unpublished);
     await courses.deleteScene(stageId, scene.id);
+    expect((await readDraft(copy)).source.lesson?.title).toBe('Copy');
+    await courses.deleteScene(stageId, 'copy');
     expect(
       (await db.query('SELECT 1 FROM pbl_project_drafts WHERE stage_id=$1', [stageId])).rows,
     ).toHaveLength(0);
@@ -196,9 +247,13 @@ describe('private project author drafts', () => {
       inTransaction: (tx) => bindDraft(tx, scope, 1, 'project', ref.assetId!),
     });
     const existing = { ...scope, sceneId: 'project', assetId: ref.assetId! };
-    const edited = { ...source, lesson: { ...lesson, title: 'Updated staircase project' } };
+    // An edit to a private field must not overwrite the published source of
+    // the previous installation, even if the learner-facing files are equal.
+    const edited = structuredClone(source);
+    edited.assessment.checks[0]!.references[0]!.method = 'Pairwise summation';
     await saveDraft(existing, 1, edited);
     const replacement = await installProjectPackage(ownerId, compileSource(edited).bundle);
+    expect(replacement.assetId).not.toBe(ref.assetId);
     const replace = () =>
       courses.mutateScene(
         stageId,
@@ -209,6 +264,11 @@ describe('private project author drafts', () => {
     await expect(replace()).rejects.toThrow(DraftConflict);
     expect(await exportProjectPackage(ownerId, stageId, ref)).toEqual(compileSource(source).bundle);
     await markVerified(existing, 2);
+    await expect(
+      courses.putScene(stageId, page(stageId, ref), {
+        inTransaction: (tx) => bindDraft(tx, existing, 2, 'project', ref.assetId!),
+      }),
+    ).rejects.toThrow(DraftConflict);
     expect(await replace()).toBe(true);
     await expect(readDraft(existing)).rejects.toThrow(DraftConflict);
     expect(await readDraft({ ...existing, assetId: replacement.assetId! })).toEqual({
@@ -219,6 +279,61 @@ describe('private project author drafts', () => {
     expect(await exportProjectPackage(ownerId, stageId, replacement)).toEqual(
       compileSource(edited).bundle,
     );
+  });
+
+  it('restores a published source only through a live installation of the same owner', async () => {
+    const anonymous = 'anon:0b5a3f4e-8c1d-4e2f-9a3b-1c2d3e4f5a6c';
+    const author = 'user:claimed-author';
+    const original = await getOwnerScopedDocumentStore(anonymous);
+    const scope = { ownerId: anonymous, stageId: 'original', order: 1 };
+    const installed = await installProjectPackage(anonymous, compileSource(source).bundle);
+    await original.createDocument(course(scope.stageId));
+    await saveDraft(scope, 0, source);
+    await markVerified(scope, 1);
+    const publish = (rollback: boolean) =>
+      original.putScene(scope.stageId, page(scope.stageId, installed), {
+        inTransaction: async (tx) => {
+          await bindDraft(tx, scope, 1, 'project', installed.assetId!);
+          if (rollback) throw new Error('Cancelled');
+        },
+      });
+    await expect(publish(true)).rejects.toThrow('Cancelled');
+    expect(
+      (
+        await db.query('SELECT published_source FROM pbl_project_installations WHERE asset_id=$1', [
+          installed.assetId,
+        ])
+      ).rows,
+    ).toEqual([{ published_source: null }]);
+    await publish(false);
+    // The signed-in owner already holds an identical, runtime-only import.
+    const claimed = await getOwnerScopedDocumentStore(author);
+    const prior = await installProjectPackage(author, compileSource(source).bundle);
+    await claimed.createDocument(course('prior-import', [page('prior-import', prior)]));
+    await claimOwner(anonymous, author);
+    const archive = await exportProjectPackage(author, scope.stageId, installed);
+    expect(JSON.stringify(archive)).not.toContain('Closed form');
+
+    const reimport = async (ownerId: string, stageId: string) => {
+      const ref = await installProjectPackage(ownerId, archive);
+      const store = await getOwnerScopedDocumentStore(ownerId);
+      await store.createDocument(course(stageId, [page(stageId, ref)]));
+      return { ownerId, stageId, order: 1, sceneId: 'project', assetId: ref.assetId! };
+    };
+    const foreign = await reimport('user:other', 'foreign-import');
+    expect(foreign.assetId).not.toBe(installed.assetId);
+    await expect(readDraft(foreign)).rejects.toThrow(DraftConflict);
+    await expect(readDraft({ ...foreign, assetId: installed.assetId })).rejects.toThrow(
+      DraftConflict,
+    );
+    const own = await reimport(author, 'own-import');
+    expect(own.assetId).toBe(installed.assetId);
+    await claimed.deleteDocument(scope.stageId);
+    expect(await readDraft(own)).toEqual({ revision: 1, verified: false, source });
+    await claimed.deleteDocument(own.stageId);
+    const retired = await reimport(author, 'later-import');
+    expect(retired.assetId).toBe(prior.assetId);
+    await expect(readDraft(retired)).rejects.toThrow(DraftConflict);
   });
 
   it('migrates a stale course with its new project and runs each publication hook only once', async () => {

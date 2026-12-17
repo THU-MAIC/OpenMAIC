@@ -1996,6 +1996,7 @@ async function executeSession(
             locale: () => runLocale,
             store: ownerScopedStore,
             projectFence: mutationFence,
+            supportsVision: driver.connection.modelInfo?.capabilities?.vision === true,
             backgroundStore: mediaJobStore,
             imageConnection: capabilities.connections.image,
             videoConnection: capabilities.connections.video,

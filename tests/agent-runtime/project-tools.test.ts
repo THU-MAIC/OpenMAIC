@@ -8,7 +8,7 @@ import {
 import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
 import { DraftConflict, type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
 import type { Scene } from '@/lib/types/stage';
-import { pythonDraft } from '../pbl/v3/author-fixture';
+import { pythonDraft, authorSource } from '../pbl/v3/author-fixture';
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
@@ -61,39 +61,10 @@ const existing = {
   content: { type: 'pbl', projectV3: ref },
   actions: [],
 } as Scene;
-const {
-  profile,
-  outcome,
-  cases,
-  starter,
-  application,
-  reference,
-  negative,
-  check,
-  preview,
-  ...lesson
-} = pythonDraft();
-const parts = {
-  design: {
-    profile,
-    outcome,
-    cases,
-    learnerTask: page.brief,
-    preview: outcome,
-    acceptance: [outcome],
-  },
-  lesson,
-  application: { starter, application },
-  assessment: {
-    references: [{ id: 'formula', method: 'Formula', files: reference }],
-    negative,
-    check,
-    failsCase: 1,
-  },
-  preview,
-};
-
-function workbench(initial?: Scene) {
+const { starter, reference, negative, check, decision: oldDecision } = pythonDraft();
+const parts = authorSource();
+const { lesson } = parts;
+function workbench(initial?: Scene, supportsVision = false) {
   let current = initial ?? null;
   const tx = { query: vi.fn() };
   const loadDocument = vi.fn(async () => ({
@@ -116,6 +87,7 @@ function workbench(initial?: Scene) {
   const projectFence = vi.fn(async () => undefined);
   const onCheckpoint = vi.fn();
   const tools = buildDslCourseToolset({
+    supportsVision,
     store,
     sessionId: 'session',
     ownerId: 'owner',
@@ -160,10 +132,6 @@ beforeEach(() => {
     draft = { ...draft, verified: true };
   });
   mocks.install.mockResolvedValue(ref);
-  mocks.model.mockImplementation(async (_, body) => {
-    const { part } = JSON.parse(body) as { part: keyof typeof parts };
-    return JSON.stringify(part === 'design' ? { ...parts.design, mode: 'coding' } : parts[part]);
-  });
 });
 
 describe('coding project workbench', () => {
@@ -210,9 +178,54 @@ describe('coding project workbench', () => {
   it('resumes a partial draft, verifies it, and attaches only its reference in the page transaction', async () => {
     const first = workbench();
     const projectKey = await first.readKey();
-    const instruction = 'Use the masonry handout. Show the count in the preview.';
+    const write = first.tool('write_project').parameters;
     expect(
-      await first.run('write_project', { projectKey, revision: 0, part: 'design', instruction }),
+      Value.Check(write, {
+        ...target,
+        projectKey,
+        revision: 0,
+        part: 'design',
+        instruction: 'Write',
+      }),
+    ).toBe(false);
+    expect(
+      Value.Check(write, {
+        ...target,
+        projectKey,
+        revision: 0,
+        part: 'design',
+        value: parts.design,
+      }),
+    ).toBe(true);
+    expect(JSON.stringify(write)).not.toContain('"additionalProperties":true');
+    expect(
+      Value.Check(write, {
+        ...target,
+        projectKey,
+        revision: 1,
+        part: 'quiz',
+        value: lesson.milestones[0]!.quiz,
+      }),
+    ).toBe(true);
+    const invalid = await first.run('write_project', {
+      projectKey,
+      revision: 0,
+      part: 'design',
+      value: { profile: 'do-not-echo' },
+    });
+    expect(invalid).toMatchObject({
+      isError: true,
+      details: { error: 'project-invalid', part: 'design' },
+    });
+    expect(JSON.stringify(invalid)).not.toContain('do-not-echo');
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(
+      await first.run('write_project', {
+        projectKey,
+        revision: 0,
+        part: 'design',
+        value: parts.design,
+      }),
     ).toMatchObject({
       details: {
         projectKey,
@@ -226,14 +239,17 @@ describe('coding project workbench', () => {
       ownerId: 'owner',
       fence: first.projectFence,
     });
-    const modelInput = JSON.parse(mocks.model.mock.calls[0]![1]);
-    expect(modelInput).toMatchObject({ course: 'Sums', language: 'English', instruction });
-    expect(JSON.stringify(modelInput)).not.toContain('private-person');
+    expect(mocks.model).not.toHaveBeenCalled();
     const { run, scene, onCheckpoint, store, tx, projectFence } = workbench();
     expect(await run('read_project')).toMatchObject({ details: { projectKey, revision: 1 } });
-    for (const part of ['lesson', 'application', 'assessment', 'preview']) {
+    for (const part of ['lesson', 'application', 'assessment', 'preview'] as const) {
       expect(
-        await run('write_project', { projectKey, revision: draft.revision, part, instruction }),
+        await run('write_project', {
+          projectKey,
+          revision: draft.revision,
+          part,
+          value: parts[part],
+        }),
       ).not.toMatchObject({ isError: true });
     }
     expect(scene()).toBeNull();
@@ -252,7 +268,8 @@ describe('coding project workbench', () => {
     ).not.toMatchObject({
       isError: true,
     });
-    expect(mocks.model).toHaveBeenCalledTimes(5);
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(draft.source).toEqual(parts);
     expect(mocks.bind).toHaveBeenCalledWith(
       tx,
       { ...target, ownerId: 'owner', fence: projectFence },
@@ -296,17 +313,25 @@ describe('coding project workbench', () => {
       assetId: ref.assetId,
       fence: projectFence,
     });
-    const decision = { ...lesson.decision, prompt: 'Which approach would you take, and why?' };
-    mocks.model.mockResolvedValueOnce(JSON.stringify(decision));
+    const decision = {
+      ...oldDecision,
+      id: 'method',
+      prompt: 'Which approach would you take, and why?',
+    };
+
     expect(
       await run('write_project', {
         projectKey,
         part: 'decision',
         revision: 5,
-        instruction: 'Clarify the decision.',
+        value: decision,
       }),
     ).toMatchObject({ details: { revision: 6, verified: false } });
-    expect(draft.source).toEqual({ ...parts, lesson: { ...lesson, decision } });
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(draft.source).toEqual({
+      ...parts,
+      lesson: { ...lesson, milestones: [{ ...lesson.milestones[0], decisions: [decision] }] },
+    });
     expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
       isError: true,
     });
@@ -337,6 +362,33 @@ describe('coding project workbench', () => {
     });
   });
 
+  it('sends requested private parts and images as author tool content, with lightweight details', async () => {
+    draft = { source: parts, revision: 5, verified: false };
+    const { run, readKey } = workbench(existing, true);
+    const projectKey = await readKey();
+    const read = await run('read_project', { part: 'assessment', includePrivate: true });
+    expect(read.content).toHaveLength(2);
+    expect(JSON.stringify(read.content[1])).toContain('Closed form');
+    expect(JSON.stringify(read.details)).not.toContain('Closed form');
+    const image = { type: 'image', data: 'private-image', mimeType: 'image/jpeg' };
+    mocks.check.mockResolvedValueOnce([image, image]);
+    const args = { projectKey, revision: 5, scope: 'preview', screenshots: true };
+    const result = await run('check_project', args);
+    expect(mocks.check.mock.calls[0]?.[4]).toBe(true);
+    expect(result.content.slice(1)).toEqual([image, image]);
+    expect(result.details).toMatchObject({ verified: false, screenshotCount: 2 });
+    expect(JSON.stringify(result.details)).not.toContain('private-image');
+    expect(await workbench(existing).run('check_project', args)).toMatchObject({
+      details: { screenshotCount: 0 },
+    });
+    expect(mocks.check.mock.calls[1]?.[4]).toBe(false);
+    expect(await run('check_project', { ...args, scope: 'tests' })).toMatchObject({
+      isError: true,
+    });
+    expect(mocks.check).toHaveBeenCalledTimes(2);
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
   it('rejects a different page at the same order and revision before model, sandbox or installation work', async () => {
     draft = { source: parts, revision: 5, verified: true };
     const { run, readKey, change, onCheckpoint } = workbench(existing);
@@ -346,7 +398,7 @@ describe('coding project workbench', () => {
     const replacementKey = await readKey();
     expect(replacementKey).not.toBe(projectKey);
     for (const [name, args] of [
-      ['write_project', { revision: 5, part: 'decision', instruction: 'Revise.' }],
+      ['write_project', { revision: 5, part: 'decision', value: oldDecision }],
       ['edit_project_file', { revision: 5, path: 'blocks.py', text: 'def count(n): return -2' }],
       ['check_project', { revision: 5, scope: 'all' }],
       ['generate_scene', { ...page, projectRevision: 5 }],
@@ -461,6 +513,11 @@ describe('coding project workbench', () => {
     expect(mocks.read).not.toHaveBeenCalled();
     const { run, readKey } = workbench(existing);
     const projectKey = await readKey();
+    mocks.read.mockRejectedValueOnce(new DraftConflict('missing-source'));
+    expect(await run('read_project')).toMatchObject({
+      isError: true,
+      details: { error: 'project-source-unavailable' },
+    });
     mocks.read.mockRejectedValue(new DraftConflict());
     expect(await run('read_project')).toMatchObject({
       isError: true,
@@ -481,7 +538,7 @@ describe('coding project workbench', () => {
         projectKey,
         revision: 4,
         part: 'quiz',
-        instruction: 'Clarify.',
+        value: [],
       }),
     ).toMatchObject({ isError: true, details: { error: 'project-conflict' } });
     expect(mocks.model).not.toHaveBeenCalled();

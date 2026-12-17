@@ -156,6 +156,7 @@ export function assembleProject(
     acceptance: string[];
     cases: z.infer<typeof projectDraftSchema>['cases'];
   },
+  binding?: { milestoneId: string; decisionId: string; sourceHash: string },
 ) {
   // Repairs change code, never the examples against which it is judged.
   const draft = projectDraftSchema.parse(
@@ -202,7 +203,9 @@ export function assembleProject(
     throw new Error('Supply distinct solutions replacing exactly the same learner source files.');
 
   const check = java ? 'tests/Check.java' : 'tests/check.py';
-  const evaluation = 'tests/m1.json';
+  const milestoneId = binding?.milestoneId ?? 'm1';
+  const decisionId = binding?.decisionId ?? 'approach';
+  const evaluation = `tests/${milestoneId}.json`;
   const brief = 'docs/brief.md';
   const skill = 'skills/SKILL.md';
   const files: Record<string, string> = {
@@ -220,7 +223,7 @@ export function assembleProject(
     const path = `skills/${name}`;
     files[path] = notes[i]!;
     return {
-      stage: `m1:${i}`,
+      stage: `${milestoneId}:${i}`,
       role,
       entrypoint: skill,
       sections: [{ name, path }],
@@ -278,6 +281,8 @@ export function assembleProject(
         concepts,
         application,
         editable,
+        // Distinguish author revisions even when only their private proofs differ.
+        ...(binding && { binding }),
         decision: draft.decision,
         quiz: draft.quiz,
       }),
@@ -314,7 +319,7 @@ export function assembleProject(
     },
     decisions: [
       {
-        id: 'approach',
+        id: decisionId,
         kind: 'implementation',
         desc: draft.decision.tradeoff,
         decisionPrompt: draft.decision.prompt,
@@ -327,7 +332,7 @@ export function assembleProject(
     ],
     milestones: [
       {
-        id: 'm1',
+        id: milestoneId,
         type: 'task',
         title,
         goal: outcome,
@@ -335,7 +340,7 @@ export function assembleProject(
         deliverables: editable,
         teaching: { purpose: intro, concepts, targetOutcome: outcome },
         tests: [check],
-        decisions: ['approach'],
+        decisions: [decisionId],
         quiz: draft.quiz,
         stages: [
           {
@@ -385,7 +390,7 @@ export function assembleProject(
     sourceRoots: [],
     buildSources,
     assessmentWorkspace: 'snapshot',
-    evaluations: { m1: evaluation },
+    evaluations: { [milestoneId]: evaluation },
     application: {
       title,
       description: outcome,

@@ -851,7 +851,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     listScenes,
     generateActionsTool,
     duplicateScene,
-    ...buildProjectTools(deps, aiCallFor(sceneContentStage('pbl'))),
+    ...buildProjectTools(deps),
   ] as unknown as AgentTool<never, never>[];
 }
 

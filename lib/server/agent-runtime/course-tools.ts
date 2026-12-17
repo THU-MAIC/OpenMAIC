@@ -106,6 +106,7 @@ export interface CourseToolDeps {
   ownerId?: string;
   /** Guard project draft transactions with the same session lease as document writes. */
   projectFence?: (tx: Queryable) => Promise<void>;
+  supportsVision?: boolean;
   /** Cancel generation, preview, and synthesis when the run stops. */
   abortSignal?: AbortSignal;
   /** Test seam for the neutral TTS path. */

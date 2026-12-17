@@ -4,7 +4,7 @@ import type { SceneOutline } from '@/lib/types/generation';
 import { DraftConflict, readDraft, type DraftScope } from './draft-store';
 import { CodingProjectError } from './error';
 import { checkRevision, publishProject, requireRuntime, writePart } from './operations';
-import { projectRequest } from './parts';
+import { authorPart, projectRequest } from './parts';
 import { PartError, partOrder } from './source';
 import {
   InvalidCandidate,
@@ -83,32 +83,18 @@ export function codingProjectGenerator(
     try {
       let draft = await readDraft(scope);
       let repair: PartError | InvalidCandidate | undefined;
+      const complete = async (part: PartError['part'], instruction: string) => {
+        const value = await authorPart(draft.source, part, instruction, request, aiCall, signal);
+        draft = await writePart(scope, draft, part, value, signal);
+      };
       // One targeted repair per attempt, including malformed model output.
       // A subsequent manual Retry continues from the last successful part.
       while (!draft.verified) {
         try {
-          if (repair) {
-            draft = await writePart(
-              scope,
-              draft,
-              repair.part,
-              repair.message,
-              aiCall,
-              request,
-              signal,
-            );
-          }
+          if (repair) await complete(repair.part, repair.message);
           for (const part of partOrder) {
             if (!draft.source[part])
-              draft = await writePart(
-                scope,
-                draft,
-                part,
-                'Complete this part for the final project page.',
-                aiCall,
-                request,
-                signal,
-              );
+              await complete(part, 'Complete this part for the final project page.');
           }
           await checkRevision(scope, draft, 'all', signal);
           break;

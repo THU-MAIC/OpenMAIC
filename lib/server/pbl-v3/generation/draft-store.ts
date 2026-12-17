@@ -1,9 +1,10 @@
 import 'server-only';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { PROJECT_LIMITS } from '@/lib/pbl/v3/package-policy';
+import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { canonicalizeOwner, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
-import type { ProjectSource } from './source';
+import { readStoredSource, type ProjectSource } from './source';
 
 export type DraftScope = {
   ownerId: string;
@@ -17,7 +18,7 @@ export type DraftScope = {
 export type DraftRecord = { revision: number; source: ProjectSource; verified: boolean };
 
 export class DraftConflict extends Error {
-  constructor() {
+  constructor(readonly reason: 'changed' | 'missing-source' = 'changed') {
     super('The project or its source changed or is unavailable. Read the page again.');
   }
 }
@@ -85,10 +86,36 @@ export function readDraft(scope: DraftScope): Promise<DraftRecord> {
         WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND asset_id IS NOT DISTINCT FROM $4`,
       [...key, scope.assetId ?? null],
     );
-    if (rows[0]) return rows[0];
-    // An import, a copy, or a pre-existing runtime project has no author source.
-    if (scope.sceneId) throw new DraftConflict();
-    return { revision: 0, source: {}, verified: false };
+    if (rows[0]) {
+      const stored = rows[0];
+      return {
+        ...stored,
+        source: readStoredSource(stored.source),
+        verified: stored.source.formatVersion === 1 && stored.verified,
+      };
+    }
+    if (!scope.sceneId) return { revision: 0, source: {}, verified: false };
+
+    // A duplicate or a reimport can share the owner's immutable installation.
+    // Fork the published source on first edit access, never a newer draft.
+    // A pasted ID or a foreign archive cannot supply the source or authorize it.
+    const copy = await tx.query<DraftRecord>(
+      `INSERT INTO pbl_project_drafts(owner_id,stage_id,target,revision,source,scene_id,asset_id)
+       SELECT $1, $2, $3, 1, p.published_source, s.id, p.asset_id
+       FROM document_scenes s
+       JOIN document_asset_refs r ON r.stage_id=s.stage_id AND r.scene_id=s.id AND r.scope='scene'
+       JOIN pbl_project_installations p ON p.asset_id=r.asset_id
+       JOIN asset_entries e ON e.id=p.asset_id
+       WHERE s.stage_id=$2 AND s.id=$4 AND p.asset_id=$5 AND p.published_source IS NOT NULL
+         AND e.principal=$6 AND e.content_hash=p.content_hash AND e.revision=1
+         AND s.data #>> '{content,projectV3,checksum}'=p.checksum
+         AND s.data #>> '{content,projectV3,id}'=p.project_id
+         AND s.data #>> '{content,projectV3,version}'=p.project_version
+       ON CONFLICT DO NOTHING RETURNING revision, source, verified`,
+      [...key, scope.sceneId, scope.assetId, assetPrincipalForOwner(key[0]).key],
+    );
+    if (!copy.rows[0]) throw new DraftConflict('missing-source');
+    return { ...copy.rows[0], source: readStoredSource(copy.rows[0].source) };
   });
 }
 
@@ -119,13 +146,18 @@ export async function saveDraft(
   });
 }
 
-export function markVerified(scope: DraftScope, revision: number): Promise<void> {
+export function markVerified(
+  scope: DraftScope,
+  revision: number,
+  checked?: ProjectSource,
+): Promise<void> {
   return access(scope, async (tx, key) => {
     const result = await tx.query(
-      `UPDATE pbl_project_drafts SET verified=true
+      `UPDATE pbl_project_drafts SET verified=true,
+       source=CASE WHEN source ? 'formatVersion' THEN source ELSE COALESCE($6::jsonb,source) END
        WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND revision=$4
          AND asset_id IS NOT DISTINCT FROM $5 RETURNING revision`,
-      [...key, revision, scope.assetId ?? null],
+      [...key, revision, scope.assetId ?? null, checked ? JSON.stringify(checked) : null],
     );
     if (!result.rows.length) throw new DraftConflict();
   });
@@ -147,10 +179,18 @@ export async function bindDraft(
   );
   if (!owned.rows.length) throw new DraftConflict();
   await checkPage(tx, scope, sceneId, assetId);
+  // The compiler identifies the full author source, including private parts.
+  // Reusing the installation must never overwrite a different published source.
   const result = await tx.query(
-    `UPDATE pbl_project_drafts SET target=$6, scene_id=$7, asset_id=$8, run_id=NULL
-     WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND revision=$4 AND verified
-       AND asset_id IS NOT DISTINCT FROM $5 RETURNING revision`,
+    `WITH bound AS (
+       UPDATE pbl_project_drafts SET target=$6, scene_id=$7, asset_id=$8, run_id=NULL
+       WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND revision=$4 AND verified
+         AND asset_id IS NOT DISTINCT FROM $5 RETURNING asset_id, source
+     )
+     UPDATE pbl_project_installations p SET published_source=b.source
+       FROM bound b
+      WHERE p.asset_id=b.asset_id AND (p.published_source IS NULL OR p.published_source=b.source)
+      RETURNING p.asset_id`,
     [
       owner,
       scope.stageId,

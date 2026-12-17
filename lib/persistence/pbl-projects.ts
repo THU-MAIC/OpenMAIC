@@ -39,6 +39,17 @@ CREATE TABLE pbl_project_drafts (
 CREATE INDEX pbl_project_drafts_asset_idx ON pbl_project_drafts(asset_id);
 CREATE INDEX pbl_project_drafts_run_idx ON pbl_project_drafts(run_id) WHERE run_id IS NOT NULL;`,
     },
+    {
+      version: 3,
+      name: 'published-project-source',
+      transaction: true,
+      // Only a successful publication records a snapshot. An existing draft
+      // can already contain later edits, so never backfill from that draft.
+      // This column follows the owner's installation through claims and GC.
+      up: `
+ALTER TABLE pbl_project_installations
+ ADD COLUMN published_source JSONB CHECK (jsonb_typeof(published_source) = 'object');`,
+    },
   ],
 };
 export const ensurePBLProjectSchema = (db: Queryable) =>

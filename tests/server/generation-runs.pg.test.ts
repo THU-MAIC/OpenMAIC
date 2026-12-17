@@ -69,10 +69,10 @@ import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { generateOutlines } from '@/lib/server/generation/steps/outline';
 import { generateSceneContent } from '@/lib/server/generation/steps/scene-content';
 import { generateSceneActions } from '@/lib/server/generation/steps/scene-actions';
-import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
+import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import { markVerified, readDraft, saveDraft } from '@/lib/server/pbl-v3/generation/draft-store';
 import { installProjectPackage, resolveProject } from '@/lib/server/pbl-v3/project-resolver';
-import { pythonDraft } from '../pbl/v3/author-fixture';
+import { authorSource, pythonDraft } from '../pbl/v3/author-fixture';
 import {
   nodePostgresTransaction,
   type ConnectableQueryable,
@@ -1075,18 +1075,8 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         targetSkills: ['Sums'],
       },
     };
-    const { bundle } = assembleProject(pythonDraft());
-    const { profile, outcome, cases } = pythonDraft();
-    const source = {
-      design: {
-        profile,
-        outcome,
-        cases,
-        learnerTask: 'Count blocks',
-        preview: 'Enter steps',
-        acceptance: ['Display total'],
-      },
-    };
+    const source = authorSource();
+    const { bundle } = compileSource(source);
     let pause = true;
     const install = vi.fn(installProjectPackage);
     const { services } = fakeServices({

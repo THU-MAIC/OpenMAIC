@@ -21,8 +21,10 @@ import {
   type StarterInputs,
   type VerificationInputs,
 } from './author';
-import { previewCommand } from './verify-preview';
+import { previewCommand, previewImages, type ProjectPreviewImage } from './verify-preview';
 import { CodingProjectError } from './error';
+
+export type { ProjectPreviewImage };
 
 export class ProjectVerificationUnavailable extends Error {}
 export class InvalidCandidate extends Error {
@@ -94,7 +96,8 @@ export async function verifyProject(
   ownerId: string,
   signal?: AbortSignal,
   scope: 'build' | 'tests' | 'preview' | 'all' = 'all',
-): Promise<void> {
+  screenshots = false,
+): Promise<ProjectPreviewImage[] | undefined> {
   signal?.throwIfAborted();
   const { project, reference, alternatives, negative, failsCase } = candidate;
   const runtime = project.coursePackage?.descriptor.runtime;
@@ -131,10 +134,11 @@ export async function verifyProject(
       solved: true,
     });
   }
-  await verifyVariants(ownerId, signal, build, variants, {
+  return verifyVariants(ownerId, signal, build, variants, {
     tests,
     failsCase,
     preview: scope === 'tests' ? undefined : candidate,
+    screenshots,
   });
 }
 
@@ -217,6 +221,7 @@ async function verifyVariants(
     tests?: ReturnType<typeof evaluationFor>;
     failsCase?: number;
     preview?: VerificationInputs;
+    screenshots?: boolean;
   } = {},
 ) {
   for (const { phase, sources } of variants) {
@@ -257,6 +262,7 @@ async function verifyVariants(
     };
     deadline.throwIfAborted();
     let release = true;
+    let images: ProjectPreviewImage[] | undefined;
     try {
       const env = await service.create(id, verificationWorkspaceId(id)).catch((error) => {
         if (error instanceof SandboxError && error.code === 'SANDBOX_LIMIT') {
@@ -298,8 +304,21 @@ async function verifyVariants(
           );
           checkAssessment(variant, checks.tests, requestId, observed, checks.failsCase);
         }
-        if (checks.preview && phase !== 'negative')
-          checkPreview(phase, await run(phase, previewCommand(checks.preview, solved)));
+        if (checks.preview && phase !== 'negative') {
+          // Only the first complete implementation is shown to the author.
+          const file =
+            checks.screenshots && phase === 'reference' ? `preview-${randomUUID()}.txt` : undefined;
+          checkPreview(phase, await run(phase, previewCommand(checks.preview, solved, file)));
+          if (file) {
+            // Avoid saving images in durable command receipts. The temporary file
+            // disappears with the workspace, including on cancellation or failure.
+            const read = AbortSignal.any([deadline, AbortSignal.timeout(5000)]);
+            images = await service
+              .readText(id, phase + '/' + file, read)
+              .then(previewImages)
+              .catch(() => undefined);
+          }
+        }
       }
     } finally {
       // An allocation may have succeeded even when its acknowledgement was lost.
@@ -307,6 +326,7 @@ async function verifyVariants(
         throw new ProjectVerificationUnavailable('Could not confirm verification sandbox release.');
     }
     deadline.throwIfAborted();
+    return images;
   } catch (error) {
     signal?.throwIfAborted();
     if (

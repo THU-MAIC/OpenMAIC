@@ -48,7 +48,8 @@ async function installPackage(
   return store.withTransaction(async (db) => {
     const ownerId = background ? await forwardOwnerWrite(db, initialOwner) : initialOwner;
     if (!background) await fenceOwnerWrite(db, ownerId);
-    // Deduplicate only inside this authenticated owner's partition, including retries before publication.
+    // A claim can bring two identical installations into this partition. Prefer
+    // the one that can restore editing when this owner reimports the archive.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       `pbl-package:${ownerId}:${bundle.entry.checksum}`,
     ]);
@@ -57,7 +58,7 @@ async function installPackage(
        WHERE p.checksum=$1 AND p.content_hash=$2 AND e.content_hash=$2 AND e.principal=$3
        AND e.revision=1 AND e.unreferenced_at IS NULL
        AND (e.expires_at IS NULL OR e.expires_at>now())
-       ORDER BY e.id LIMIT 1 FOR UPDATE OF e`,
+       ORDER BY (p.published_source IS NOT NULL) DESC, e.id LIMIT 1 FOR UPDATE OF e`,
       [bundle.entry.checksum, hash, assetPrincipalForOwner(ownerId).key],
     );
     let assetId: string | undefined = existing.rows[0]?.asset_id;

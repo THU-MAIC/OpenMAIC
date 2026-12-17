@@ -341,6 +341,13 @@ const SHIPPED: readonly (readonly [
     'd4ff0acb24e7b8420b2dcdd3268135882d9a946c9502b44672842483b8ef558b',
   ],
   [
+    'pbl-projects',
+    3,
+    'published-project-source',
+    true,
+    'c7f0365872b522ddda2dcada3b6f602cf5ebc61ca1e6edecedd26bd9689913b4',
+  ],
+  [
     'pbl-v3',
     1,
     'learning-runtime',

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import sharp from 'sharp';
 import { SandboxError } from '@/lib/sandbox/errors';
 import { afterEach, expect, it, vi } from 'vitest';
 import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
@@ -22,6 +23,7 @@ vi.mock('@/lib/server/model-config/runtime', () => ({
 const service = vi.hoisted(() => ({
   create: vi.fn(),
   writeText: vi.fn(),
+  readText: vi.fn(),
   startCommand: vi.fn(),
   destroy: vi.fn(),
   command: vi.fn(),
@@ -117,6 +119,55 @@ it('runs the classroom checks on three versions and both previews without changi
     expect(cmd).toContain('content-security-policy');
     expect(cmd).not.toContain(candidate.reference['blocks.py']);
   }
+});
+
+it('returns optional images only from a verified preview and strips embedded non-image bytes', async () => {
+  const pixels = await sharp({
+    create: { width: 1280, height: 720, channels: 3, background: 'red' },
+  })
+    .jpeg()
+    .toBuffer();
+  const encoded = Buffer.concat([pixels, Buffer.from('private trailing bytes')]).toString('base64');
+  service.readText.mockResolvedValue(encoded + '\n' + encoded);
+  const candidate = { ...setup(), alternatives: [alternative('python3')] };
+  const images = await verifyProject(candidate, 'owner', undefined, 'all', true);
+  expect(images).toHaveLength(2);
+  for (const image of images!) {
+    expect(image).toMatchObject({ type: 'image', mimeType: 'image/jpeg' });
+    const data = Buffer.from(image.data, 'base64');
+    expect(data.includes('private trailing bytes')).toBe(false);
+    expect(data.byteLength).toBeLessThanOrEqual(80 * 1024);
+  }
+  expect(service.readText).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.stringMatching(/^reference\/preview-[\da-f-]+\.txt$/),
+    expect.any(AbortSignal),
+  );
+  expect(await verifyProject(candidate, 'owner')).toBeUndefined();
+  expect(await verifyProject(candidate, 'owner', undefined, 'tests', true)).toBeUndefined();
+  expect(service.readText).toHaveBeenCalledOnce();
+  service.readText.mockRejectedValueOnce(new Error('File missing'));
+  expect(await verifyProject(candidate, 'owner', undefined, 'preview', true)).toBeUndefined();
+  await expect(verifyProject(setup('button'), 'owner', undefined, 'preview', true)).rejects.toThrow(
+    'UI actions',
+  );
+  expect(service.readText).toHaveBeenCalledTimes(2);
+});
+
+it('releases the workspace if cancelled during image transfer and never returns a verdict', async () => {
+  const controller = new AbortController();
+  const candidate = setup();
+  service.readText.mockImplementationOnce(async (_id, _path, signal: AbortSignal) => {
+    controller.abort();
+    signal.throwIfAborted();
+  });
+  await expect(
+    verifyProject(candidate, 'owner', controller.signal, 'all', true),
+  ).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(service.readText).toHaveBeenCalledOnce();
+  expect(service.destroy).toHaveBeenCalledOnce();
 });
 
 it.each([

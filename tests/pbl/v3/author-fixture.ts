@@ -161,3 +161,73 @@ export function alternative(profile: 'python3' | 'java') {
         };
   return { id: 'second', method: profile === 'python3' ? 'Accumulate' : 'Lookup', files };
 }
+
+/** The test project uses IDs other than the compiler's legacy defaults. */
+export function authorSource() {
+  const {
+    profile,
+    outcome,
+    cases,
+    title,
+    intro,
+    concepts,
+    contract,
+    decision,
+    guidance,
+    quiz,
+    starter,
+    application,
+    reference,
+    negative,
+    check,
+    preview,
+  } = pythonDraft();
+  const behaviorId = 'count';
+  return {
+    formatVersion: 1 as const,
+    design: {
+      profile,
+      outcome,
+      behaviors: [
+        {
+          id: behaviorId,
+          learnerTask: 'Compute a sum',
+          preview: 'Enter steps and display total blocks',
+          acceptance: ['Handle the empty sum.'],
+          cases,
+        },
+      ],
+    },
+    lesson: {
+      title,
+      intro,
+      concepts,
+      milestones: [
+        {
+          id: 'steps',
+          behaviorIds: [behaviorId],
+          contract,
+          decisions: [{ id: 'method', ...decision }],
+          guidance,
+          quiz,
+        },
+      ],
+    },
+    application: { starter, application },
+    assessment: {
+      checks: [
+        {
+          behaviorId,
+          references: [
+            { id: 'formula', method: 'Closed form', files: reference },
+            alternative(profile),
+          ],
+          negative,
+          check,
+          failsCase: 1,
+        },
+      ],
+    },
+    preview: { checks: [{ behaviorId, ...preview }] },
+  };
+}
