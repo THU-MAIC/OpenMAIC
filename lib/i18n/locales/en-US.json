@@ -1095,10 +1095,6 @@
     "notReady": "Available after generation completes"
   },
   "classroom": {
-    "blockedClip": "Last blocked audio clip",
-    "replayingClip": "Replaying clip…",
-    "replayClip": "Replay",
-    "skipClip": "Skip",
     "recentClassrooms": "Recent",
     "today": "Today",
     "yesterday": "Yesterday",

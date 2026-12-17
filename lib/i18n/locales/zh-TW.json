@@ -1095,10 +1095,6 @@
     "notReady": "生成完成後可分享"
   },
   "classroom": {
-    "blockedClip": "最近一段未播放的語音",
-    "replayingClip": "正在重播…",
-    "replayClip": "點擊重播",
-    "skipClip": "略過",
     "recentClassrooms": "近期教室",
     "today": "今天",
     "yesterday": "昨天",

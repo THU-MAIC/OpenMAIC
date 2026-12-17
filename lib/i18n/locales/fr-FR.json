@@ -1095,10 +1095,6 @@
     "notReady": "Disponible une fois la génération terminée"
   },
   "classroom": {
-    "blockedClip": "Dernier extrait audio bloqué",
-    "replayingClip": "Lecture en cours…",
-    "replayClip": "Réécouter",
-    "skipClip": "Passer",
     "recentClassrooms": "Récents",
     "today": "Aujourd’hui",
     "yesterday": "Hier",

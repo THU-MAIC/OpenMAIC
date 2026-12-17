@@ -1095,10 +1095,6 @@
     "notReady": "Доступно после завершения генерации"
   },
   "classroom": {
-    "blockedClip": "Последний заблокированный аудиофрагмент",
-    "replayingClip": "Идёт повтор…",
-    "replayClip": "Повторить",
-    "skipClip": "Пропустить",
     "recentClassrooms": "Недавние",
     "today": "Сегодня",
     "yesterday": "Вчера",

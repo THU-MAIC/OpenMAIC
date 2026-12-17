@@ -1095,10 +1095,6 @@
     "notReady": "Verfügbar, sobald die Generierung abgeschlossen ist"
   },
   "classroom": {
-    "blockedClip": "Zuletzt blockierter Audioclip",
-    "replayingClip": "Wiedergabe läuft…",
-    "replayClip": "Erneut abspielen",
-    "skipClip": "Überspringen",
     "recentClassrooms": "Zuletzt verwendet",
     "today": "Heute",
     "yesterday": "Gestern",

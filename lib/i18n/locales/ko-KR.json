@@ -1095,10 +1095,6 @@
     "notReady": "생성이 완료된 후 이용 가능합니다"
   },
   "classroom": {
-    "blockedClip": "마지막으로 차단된 음성",
-    "replayingClip": "다시 재생 중…",
-    "replayClip": "다시 재생",
-    "skipClip": "건너뛰기",
     "recentClassrooms": "최근",
     "today": "오늘",
     "yesterday": "어제",

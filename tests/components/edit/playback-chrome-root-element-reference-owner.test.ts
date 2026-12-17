@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   engineContinuePlayback: vi.fn(),
   handleUserInterrupt: vi.fn(),
   ttsCleanup: vi.fn(),
+  prime: vi.fn(),
   endActiveSession: vi.fn(),
   chatAreaProps: undefined as Record<string, unknown> | undefined,
 }));
@@ -310,10 +311,6 @@ vi.mock('@/lib/playback', () => ({
     stop() {
       mocks.engineStop();
     }
-    hasLectureInterruption() {
-      return false;
-    }
-    handleEndDiscussion() {}
     handleDiscussionError() {}
     getMode() {
       return mocks.engineMode;
@@ -374,7 +371,7 @@ vi.mock('@/lib/utils/audio-player', () => ({
 vi.mock('@/lib/hooks/use-discussion-tts', () => ({
   useDiscussionTTS: () => ({
     cleanup: mocks.ttsCleanup,
-    skipReplay: vi.fn(),
+    prime: mocks.prime,
     pause: vi.fn(),
     resume: vi.fn(),
     handleSegmentSealed: vi.fn(),
@@ -1021,23 +1018,23 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     expect(container.querySelector('[data-testid="owner-pill"]')).not.toBeNull();
   });
 
-  describe('discussion speech cleanup', () => {
-    it.each([
-      ['turn_complete', true],
-      ['manual_stop', false],
-      ['soft_close_timeout', false],
-      ['error', false],
-    ] as const)('handles a blocked line on %s', async (source, keep) => {
-      await renderOwner();
-      mocks.ttsCleanup.mockClear();
-      const stop = mocks.chatAreaProps?.onStopSession as (payload: {
-        sessionId: string;
-        source: string;
-      }) => Promise<void>;
-      await act(async () => stop({ sessionId: 'qa', source }));
-      expect(mocks.ttsCleanup).toHaveBeenCalledWith('session_end', keep);
-    });
+  it('primes on microphone activation and after clearing the previous turn on send', async () => {
+    await renderOwner();
+    mocks.prime.mockClear();
+    const activate = mocks.roundtableProps?.onUserInputActivity as (kind: string) => void;
+    act(() => activate('text_input'));
+    expect(mocks.prime).not.toHaveBeenCalled();
+    act(() => activate('recording_start'));
+    expect(mocks.prime).toHaveBeenCalledOnce();
+    mocks.prime.mockClear();
+    mocks.ttsCleanup.mockClear();
+    click('send');
+    expect(mocks.ttsCleanup).toHaveBeenCalledWith('new_message');
+    expect(mocks.ttsCleanup).toHaveBeenCalledBefore(mocks.prime);
+    expect(mocks.prime).toHaveBeenCalledBefore(mocks.sendMessage);
+  });
 
+  describe('discussion speech cleanup', () => {
     it('stops speech when a live session fails', async () => {
       await renderOwner();
       mocks.ttsCleanup.mockClear();

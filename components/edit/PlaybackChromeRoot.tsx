@@ -552,29 +552,26 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
      * Unified session cleanup — called by both roundtable stop button and chat area end button.
      * Handles: engine transition, flash, roundtable state clearing.
      */
-    const doSessionCleanup = useCallback(
-      (keepBlocked = false) => {
-        const activeType = chatSessionType;
+    const doSessionCleanup = useCallback(() => {
+      const activeType = chatSessionType;
 
-        // Engine cleanup — guard to avoid double flash from onDiscussionEnd
-        manualStopRef.current = true;
-        engineRef.current?.handleEndDiscussion();
-        manualStopRef.current = false;
+      // Engine cleanup — guard to avoid double flash from onDiscussionEnd
+      manualStopRef.current = true;
+      engineRef.current?.handleEndDiscussion();
+      manualStopRef.current = false;
 
-        // Show end flash with correct session type
-        if (activeType === 'qa' || activeType === 'discussion') {
-          setEndFlashSessionType(activeType);
-          setShowEndFlash(true);
-          setTimeout(() => setShowEndFlash(false), 1800);
-        }
+      // Show end flash with correct session type
+      if (activeType === 'qa' || activeType === 'discussion') {
+        setEndFlashSessionType(activeType);
+        setShowEndFlash(true);
+        setTimeout(() => setShowEndFlash(false), 1800);
+      }
 
-        // Stop any in-flight discussion TTS audio
-        discussionTTS.cleanup('session_end', keepBlocked);
+      // Stop any in-flight discussion TTS audio
+      discussionTTS.cleanup('session_end');
 
-        resetLiveState();
-      },
-      [chatSessionType, resetLiveState, discussionTTS],
-    );
+      resetLiveState();
+    }, [chatSessionType, resetLiveState, discussionTTS]);
 
     // Shared stop-discussion handler (used by both Roundtable and Canvas toolbar)
     const handleStopDiscussion = useCallback(async () => {
@@ -601,7 +598,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         const engine = engineRef.current;
         const hadLectureInterruption = engine?.hasLectureInterruption() ?? false;
 
-        doSessionCleanup(payload.source === 'turn_complete');
+        doSessionCleanup();
 
         if (!engine) return;
         const eligible = shouldAutoResumeLecture({
@@ -883,7 +880,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         const engine = new PlaybackEngine([currentScene], actionEngine, audioPlayerRef.current, {
           beforeSpeech: pauseInteractiveMedia,
           onModeChange: (mode) => {
-            if (mode === 'playing') discussionTTS.skipReplay();
             setEngineMode(mode);
           },
           onProgress: (snapshot) => {
@@ -968,7 +964,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             }
             setDiscussionTrigger(null);
             // Stop any in-flight discussion TTS audio
-            if (!manualStopRef.current) discussionTTS.cleanup('session_end');
+            discussionTTS.cleanup('session_end');
             // Clear roundtable state (idempotent — may already be cleared by doSessionCleanup)
             resetLiveState();
             // Only show flash for engine-initiated ends (not manual stop — that's handled by doSessionCleanup)
@@ -1151,10 +1147,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     /**
      * Start a discussion in ChatArea, which sends it through the classroom chat hook
      */
-    const { skipReplay } = discussionTTS;
     const handleDiscussionSSE = useCallback(
       async (topic: string, prompt?: string, agentId?: string) => {
-        skipReplay();
         // Start discussion display in ChatArea (lecture speech is preserved independently)
         chatAreaRef.current?.startDiscussion({
           topic,
@@ -1169,7 +1163,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         // Optimistic thinking: show thinking dots immediately (same as onMessageSend)
         setThinkingState({ stage: 'director' });
       },
-      [skipReplay],
+      [],
     );
 
     // First speech text for idle display (extracted here for playbackView)
@@ -2175,32 +2169,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 isPresenting && !mobile && 'absolute inset-x-0 bottom-0 z-20',
               )}
             >
-              {discussionTTS.replayState && (
-                <div className="flex flex-wrap items-center justify-center gap-2 bg-background px-3 py-1 text-sm text-foreground">
-                  <span role="status">
-                    {t(
-                      discussionTTS.replayState === 'playing'
-                        ? 'classroom.replayingClip'
-                        : 'classroom.blockedClip',
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={discussionTTS.replayState !== 'ready'}
-                    className="min-h-10 rounded-lg bg-primary px-3 text-primary-foreground disabled:opacity-50"
-                    onClick={discussionTTS.replay}
-                  >
-                    {t('classroom.replayClip')}
-                  </button>
-                  <button
-                    type="button"
-                    className="min-h-10 rounded-lg px-3 hover:bg-muted"
-                    onClick={discussionTTS.skipReplay}
-                  >
-                    {t('classroom.skipClip')}
-                  </button>
-                </div>
-              )}
               <Roundtable
                 mobile={mobile}
                 onMobileBack={exitMobileClassroom}
@@ -2277,6 +2245,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                   // Flush any buffered / in-flight TTS audio from the previous
                   // agent turn so it doesn't leak into the next round.
                   discussionTTS.cleanup('new_message');
+                  discussionTTS.prime();
                   // Clear soft-paused state — user is continuing the topic
                   if (isTopicPending) {
                     setIsTopicPending(false);
@@ -2325,7 +2294,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 }}
                 onStopDiscussion={handleStopDiscussion}
                 onContinueDiscussion={handleContinueDiscussion}
-                onUserInputActivity={() => {
+                onUserInputActivity={(kind) => {
+                  if (kind === 'recording_start') discussionTTS.prime();
                   handleContinueDiscussion();
                 }}
                 onInputActivate={() => {
@@ -2497,7 +2467,6 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             onLiveSessionError={handleLiveSessionError}
             onLiveSessionStopping={discussionTTS.cleanup}
             onSoftCloseSession={() => {
-              discussionTTS.skipReplay();
               setThinkingState(null);
               setSpeechProgress(null);
               setIsCueUser(false);

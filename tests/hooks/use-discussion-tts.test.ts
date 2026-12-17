@@ -2008,9 +2008,7 @@ describe('discussion TTS under a mobile autoplay policy', () => {
    * What this can and cannot show: it shows that one element serves every line
    * instead of one per line (the bug), and it shows the hook's behaviour when a
    * play() is refused. It cannot show that the first play() of the discussion
-   * element is allowed on a real device — that element is created after an
-   * awaited TTS fetch, so whether the mobile rule covers it is a question only a
-   * device can answer.
+   * element is allowed on a real device. That requires a device check.
    */
   class PolicyAudio extends FakeAudio {
     activated = false;
@@ -2072,121 +2070,60 @@ describe('discussion TTS under a mobile autoplay policy', () => {
   });
 });
 
-describe('ordinary blocked speech', () => {
-  async function block(id = 'A') {
+describe('discussion audio activation', () => {
+  it('primes once during overlapping taps without synthesizing or counting silence', async () => {
+    hook.prime();
+    hook.prime();
+    const audio = FakeAudio.instances[0];
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(audio.src).toMatch(/^data:audio\/wav/);
+    audio.end();
+    expect(audio.src).toBe('');
+    expect(requests).toHaveLength(0);
+    expect(playbackEvent).not.toHaveBeenCalled();
+    expect(diagnostic).not.toHaveBeenCalled();
+    expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 0 });
+    await seal('A');
+    await respond(0);
+    expect(FakeAudio.instances).toHaveLength(1);
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(audio.src).toContain(btoa('audio-0'));
+  });
+
+  it('ignores a late rejection when a real line has taken over, even when paused', async () => {
+    const audio = getDiscussionAudioElement();
+    const pending = deferred<void>();
+    vi.mocked(audio.play).mockReturnValueOnce(pending.promise);
+    hook.prime();
+    await seal('A');
+    await respond(0);
+    act(() => hook.pause());
+    hook.prime();
+    await act(async () => pending.reject(new DOMException('', 'AbortError')));
+    expect(audio.src).toContain(btoa('audio-0'));
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    await act(async () => hook.resume());
+    expect(audio.play).toHaveBeenCalledTimes(3);
+  });
+
+  it('allows the next gesture to try again after a refusal', async () => {
     const audio = getDiscussionAudioElement();
     vi.mocked(audio.play).mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
-    await seal(id);
-    await respond(requests.length - 1);
-    expect(hook.replayState).toBe('ready');
-    return FakeAudio.instances[0];
-  }
-  it('lets B and C finish normally, then plays only A without scheduling or counting it again', async () => {
-    const audio = await block();
-    await seal('B');
-    await seal('C');
-    expect(hook.replayState).toBe('waiting');
-    act(() => hook.replay());
-    expect(audio.play).toHaveBeenCalledOnce();
-    await respond(1);
-    await act(async () => audio.end());
-    await respond(2);
-    await act(async () => audio.end());
-    const done = hook.shouldHold();
-    expect(done).toEqual({ holding: false, segmentDone: 3 });
-    await act(async () => {
-      hook.replay();
-      hook.replay();
-    });
-    expect(audio.src).toBe('data:audio/mp3;base64,' + btoa('audio-0'));
-    expect(audio.play).toHaveBeenCalledTimes(4);
-    expect(playbackEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        partId: 'A',
-        state: 'started',
-        attempt: { sequence: 2, trigger: 'retry_click' },
-      }),
-    );
-    act(() => audio.end());
-    expect(hook.replayState).toBeNull();
-    expect(hook.shouldHold()).toEqual(done);
-    expect(requests).toHaveLength(3);
-  });
-  it('keeps only the latest clip at natural completion and allows an explicit second click', async () => {
-    const audio = await block();
-    await block('B');
-    act(() => hook.cleanup('session_end', true));
-    audio.play.mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
-    await act(async () => hook.replay());
-    expect(hook.replayState).toBe('ready');
-    expect(audio.play).toHaveBeenCalledTimes(3);
-    await act(async () => hook.replay());
-    expect(audio.src).toContain(btoa('audio-1'));
-    expect(diagnostic).toHaveBeenCalledWith(
-      expect.objectContaining({
-        partId: 'B',
-        kind: 'attempt',
-        attempt: { sequence: 3, trigger: 'retry_click' },
-      }),
-    );
-    expect(requests).toHaveLength(2);
-    act(() => hook.skipReplay());
+    await act(async () => hook.prime());
     expect(audio.src).toBe('');
+    hook.prime();
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(playbackEvent).not.toHaveBeenCalled();
   });
-  it('does not replay while paused, on resume or after skip', async () => {
-    const audio = await block();
-    act(() => {
-      hook.pause();
-      hook.replay();
-    });
-    expect(hook.replayState).toBe('waiting');
-    act(() => hook.resume());
-    expect(hook.replayState).toBe('ready');
-    act(() => {
-      hook.skipReplay();
-      hook.replay();
-    });
-    expect(audio.play).toHaveBeenCalledOnce();
-    expect(hook.replayState).toBeNull();
-  });
-  it.each([
-    'scene_switch',
-    'new_message',
-    'manual_stop',
-    'soft_close_confirmed',
-    'session_end',
-    'unmount',
-  ] as const)('forgets a pending clip on %s', async (source) => {
-    const audio = await block();
-    act(() => {
-      hook.cleanup(source);
-      hook.replay();
-    });
-    expect(audio.play).toHaveBeenCalledOnce();
-    expect(hook.replayState).toBeNull();
-  });
-  it('yields to new speech and ignores late replay callbacks', async () => {
-    const audio = await block();
-    const pending = deferred<void>();
-    audio.play.mockReturnValueOnce(pending.promise);
-    act(() => hook.replay());
-    const late = audio.onended!;
-    await seal('B');
-    await respond(1);
-    await act(async () => {
-      late();
-      pending.reject(new DOMException('', 'AbortError'));
-    });
-    expect(audio.src).toContain(btoa('audio-1'));
-    expect(hook.replayState).toBeNull();
-    expect(hook.shouldHold().holding).toBe(true);
-  });
-  it('discards a replay on mute', async () => {
-    const audio = await block();
-    await act(async () => hook.replay());
+
+  it('does not prime muted or zero-volume playback', () => {
     mocks.settings.ttsMuted = true;
     act(() => root.render(createElement(Probe)));
-    expect(audio.src).toBe('');
-    expect(hook.replayState).toBeNull();
+    hook.prime();
+    mocks.settings.ttsMuted = false;
+    mocks.settings.ttsVolume = 0;
+    act(() => root.render(createElement(Probe)));
+    hook.prime();
+    expect(FakeAudio.instances).toHaveLength(0);
   });
 });
