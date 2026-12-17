@@ -40,6 +40,43 @@ Skills/materials and evaluation resources, never learner source changes,
 conversations, progress or checkpoints. Standalone HTML exports only briefings
 and omits private project resources.
 
+## Generating and editing a coding project
+
+Classic course generation and the workbench use the same [author source](../../server/pbl-v3/generation/source.ts).
+An owner can save an incomplete draft. Only a complete, verified revision can
+produce a new immutable installation. The runtime package format stays the same.
+
+| Part | Author fields | Use |
+| --- | --- | --- |
+| Design | `profile`, `outcome`, `learnerTask`, `preview`, `acceptance`, `cases[{label,stdin,stdout}]` | Describes the product, learner task and observable behavior. Examples stay fixed during code repairs. |
+| Lesson | `title`, `intro`, `concepts`, `contract`, `decision{prompt,tradeoff}`, `guidance{discussion,plan,implementation,recap}`, `quiz[{q,options,answer,explain}]` | Connects the implementation decision and rationale to a plan, learner files, checks and reflection. Quiz answers use zero-based indices. |
+| Application | `starter`, `application{entry,frontendPath,port,healthPath}` | Supplies all initial files including a running stub, protected server and self-contained HTML. |
+| Assessment | `references[{id,method,files}]`, `negative`, `failsCase`, `check` | Each patch replaces the same learner files. The counterexample must fail the specified one-based behavior case by output mismatch. |
+| Preview | `method`, `path`, optional `body`, `expected`, `actions[{selector,value?}]`, `visible` | Fill, select or click controls. The final click must cause the declared request. Check the response and visible result. |
+
+The generator supports one milestone and one open implementation decision.
+Different algorithms must meet the same behavior contract. Each declared
+reference (one to three) must pass the tests and the interactive preview. The
+starter must run but fail both behavior and preview expectations. The host
+derives editable paths, stage bindings, assessment and launch commands, the
+file index, checksums and installed asset reference. Use Python 3 or Java
+standard libraries and a self-contained web UI. No dependency downloads or
+external services are available in these [sandboxes](../../server/sandbox/README.md#verifying-generated-coding-projects).
+
+The [workbench tools](../../../skills/agent-runtime/stage-dsl/references/coding-project.md)
+read a page key and revision before editing. Changing only the decision
+preserves all other parts and invalidates verification. A full check is
+required before publishing that revision. The previous page remains usable
+until the scene and draft binding commit together. Existing studies keep
+their original installation. Classic generation writes the parts in order
+and can retry a failed part from the saved draft.
+
+Only the latest draft is kept for the owning course and page. Reference
+patches, the counterexample and the browser test stay out of the runtime
+package. The full archive **does** include the executable checks and test
+cases used in class. Importing a package or copying a scene does not grant
+access to the original draft.
+
 ## Authoring a project
 
 For a complete, independently authored minimal course, see

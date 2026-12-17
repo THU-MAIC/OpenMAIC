@@ -1263,6 +1263,7 @@
     "pblCodingHint": "Escribe código, ejecuta pruebas y revisa el resultado. El cambio a un proyecto sin código es definitivo para este esquema.",
     "projectUnsupported": "Crea un curso con una aplicación pequeña en Python o Java sin servicios externos o elige un proyecto normal en el esquema.",
     "projectUnavailable": "Revisa el modelo docente, el entorno aislado, la vista previa y el almacenamiento. Vuelve a intentarlo.",
+    "projectSandboxBusy": "Todos los entornos aislados están en uso. Se guardó el borrador de tu proyecto. Vuelve a intentarlo en esta página cuando se libere un entorno.",
     "projectVerificationFailed": "El proyecto no pasó la prueba de ejecución o vista previa. Vuelve a intentarlo.",
     "pblProjectTopic": "Tema del proyecto",
     "pblProjectTopicPlaceholder": "Tema del proyecto",

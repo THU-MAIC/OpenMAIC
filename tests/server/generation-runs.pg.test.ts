@@ -70,6 +70,7 @@ import { generateOutlines } from '@/lib/server/generation/steps/outline';
 import { generateSceneContent } from '@/lib/server/generation/steps/scene-content';
 import { generateSceneActions } from '@/lib/server/generation/steps/scene-actions';
 import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
+import { markVerified, readDraft, saveDraft } from '@/lib/server/pbl-v3/generation/draft-store';
 import { installProjectPackage, resolveProject } from '@/lib/server/pbl-v3/project-resolver';
 import { pythonDraft } from '../pbl/v3/author-fixture';
 import {
@@ -1075,6 +1076,17 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       },
     };
     const { bundle } = assembleProject(pythonDraft());
+    const { profile, outcome, cases } = pythonDraft();
+    const source = {
+      design: {
+        profile,
+        outcome,
+        cases,
+        learnerTask: 'Count blocks',
+        preview: 'Enter steps',
+        acceptance: ['Display total'],
+      },
+    };
     let pause = true;
     const install = vi.fn(installProjectPackage);
     const { services } = fakeServices({
@@ -1091,9 +1103,13 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
           pages: ['Intro', 'Stairs'],
           audience: 'Grade 8',
         });
+        const target = { ...input.projectDraft!, ownerId: owner, order: input.outline.order };
+        const { revision } = await saveDraft(target, 0, source);
+        await markVerified(target, revision);
         return {
           effectiveOutline: input.outline,
           content: { projectV3: await install(owner, bundle) },
+          projectRevision: revision,
         };
       },
       sceneActions: async (owner, input, ctx) => {
@@ -1125,6 +1141,15 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     const stageId = (await readGenerationRun(run.id, OWNER))!.stageId!;
     const scene = (await documentStore(OWNER).loadDocument(stageId))!.scenes[1]!;
     expect(scene.content).toEqual({ type: 'pbl', projectV3: ref });
+    await expect(
+      readDraft({
+        ownerId: OWNER,
+        stageId,
+        sceneId: scene.id,
+        order: project.order,
+        assetId: ref.assetId,
+      }),
+    ).resolves.toEqual({ revision: 1, source, verified: true });
     expect((await resolveProject(OWNER, stageId, ref, undefined, scene.id)).definition.title).toBe(
       pythonDraft().title,
     );

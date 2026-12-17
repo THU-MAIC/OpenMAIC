@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
+import { SandboxError } from '@/lib/sandbox/errors';
 import { afterEach, expect, it, vi } from 'vitest';
 import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
 import {
   ProjectVerificationUnavailable,
   runnableProjectsAvailable,
   verifyProject,
+  verifyStarter,
 } from '@/lib/server/pbl-v3/generation/verify';
-import { pythonDraft } from './author-fixture';
+import { alternative, javaDraft, pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
 const settings = vi.hoisted(() => vi.fn());
@@ -67,13 +69,20 @@ function setup(fault = '') {
     expect(cwd).toBe('/home/user/project/' + phase);
     const ok = { id: requestId, state: 'exited', exitCode: 0, stdout: '', stderr: '' };
     if (command.includes('OPENMAIC_PREVIEW')) {
+      if (fault === 'second-button' && phase === 'reference-2') return { ...ok, exitCode: 13 };
       if (fault === 'browser') return { ...ok, exitCode: 10 };
       if (fault === 'button' && phase === 'reference') return { ...ok, exitCode: 13 };
       return { ...ok, stdout: 'preview-ok\n' };
     }
     if (!command.includes('PBL_RESULT:')) return ok;
+    if (fault === 'private-build')
+      return { ...ok, stdout: 'PBL_CHECK_COMPILE_ERROR:' + requestId + '\n' };
+    if (fault === 'no-receipt') return ok;
     const checks = candidate.project.evaluations.m1!.cases.map((c) => {
-      const pass = c.id === 'protected' || (phase === 'reference') !== (phase === fault);
+      const pass =
+        c.id === 'protected' ||
+        (phase === 'negative' && fault === 'only-first' && c.id === 'case-2') ||
+        phase.startsWith('reference') !== (phase === fault);
       const crash = fault === 'crash' && !pass;
       return {
         id: c.id,
@@ -104,7 +113,7 @@ it('runs the classroom checks on three versions and both previews without changi
   const previews = commands.filter((cmd) => cmd.includes('OPENMAIC_PREVIEW'));
   expect(previews).toHaveLength(2);
   for (const cmd of previews) {
-    expect(cmd).toContain('page.expect_response');
+    expect(cmd).toContain('page.expect_request');
     expect(cmd).toContain('content-security-policy');
     expect(cmd).not.toContain(candidate.reference['blocks.py']);
   }
@@ -120,6 +129,26 @@ it.each([
 ])('rejects %s failures and always releases the sandbox', async (fault, message) => {
   await expect(verifyProject(setup(fault), 'owner')).rejects.toThrow(message);
   expect(service.destroy).toHaveBeenCalledOnce();
+});
+
+it('keeps a busy sandbox separate from failed code or a provider payment error', async () => {
+  const candidate = setup();
+  service.create.mockRejectedValueOnce(new SandboxError('SANDBOX_LIMIT', 429, 'limit'));
+  await expect(verifyProject(candidate, 'owner')).rejects.toMatchObject({
+    code: 'PROJECT_SANDBOX_BUSY',
+  });
+  expect(service.destroy).not.toHaveBeenCalled();
+  expect(service.startCommand).not.toHaveBeenCalled();
+});
+
+it('routes compiler errors in a private check to assessment repair, and missing receipts to retry', async () => {
+  await expect(verifyProject(setup('private-build'), 'owner')).rejects.toMatchObject({
+    part: 'assessment',
+    message: expect.stringContaining('check script'),
+  });
+  await expect(verifyProject(setup('no-receipt'), 'owner')).rejects.toBeInstanceOf(
+    ProjectVerificationUnavailable,
+  );
 });
 
 it('does not retry an uncertain allocation and masks provider details', async () => {
@@ -156,5 +185,92 @@ it('reports missing build tools as an installation problem', async () => {
   await expect(verifyProject(candidate, 'owner')).rejects.toBeInstanceOf(
     ProjectVerificationUnavailable,
   );
+  expect(service.destroy).toHaveBeenCalledOnce();
+});
+
+it.each([pythonDraft(), javaDraft()])(
+  'can build a $profile starter before lesson or tests exist',
+  async ({ profile, starter, application }) => {
+    setup();
+    await verifyStarter({ profile, starter, application }, 'owner');
+    expect(service.startCommand).toHaveBeenCalledOnce();
+    const build = service.startCommand.mock.calls[0]![1];
+    expect(build.command).toContain(profile === 'java' ? 'javac -d .classes' : 'ast.parse');
+    expect(build.command).not.toMatch(/PBL_RESULT|OPENMAIC_PREVIEW/);
+    expect(service.destroy).toHaveBeenCalledOnce();
+  },
+);
+
+it('rejects invalid draft paths before allocation and reports only the affected section', async () => {
+  const draft = pythonDraft();
+  draft.starter['../outside'] = 'private body';
+  await expect(verifyStarter(draft, 'owner')).rejects.toMatchObject({
+    part: 'application',
+    message: expect.not.stringContaining('private body'),
+  });
+  expect(service.create).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['build', 1, 0, 0],
+  ['tests', 4, 4, 0],
+  ['preview', 3, 0, 3],
+  ['all', 4, 4, 3],
+] as const)(
+  'runs just the %s checks in distinct source trees for both references',
+  async (scope, builds, tests, previews) => {
+    const extra = { ...alternative('python3'), id: '../private-name' };
+    const candidate = { ...setup(), alternatives: [extra], failsCase: 1 };
+    await verifyProject(candidate, 'owner', undefined, scope);
+    const runs = service.startCommand.mock.calls.map(([, v]) => v);
+    expect(runs.filter((v) => v.command.includes('PBL_RESULT:'))).toHaveLength(tests);
+    expect(runs.filter((v) => v.command.includes('OPENMAIC_PREVIEW'))).toHaveLength(previews);
+    expect(new Set(runs.map((v) => v.cwd)).size).toBe(builds);
+    expect(runs).toHaveLength(builds + tests + previews);
+    if (scope !== 'build') {
+      expect(service.writeText).toHaveBeenCalledWith(
+        expect.any(String),
+        'reference-2/blocks.py',
+        extra.files['blocks.py'],
+      );
+      expect(runs.every((v) => !v.cwd.includes(extra.id))).toBe(true);
+    }
+    expect(service.destroy).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  ['reference-2', 'assessment'],
+  ['second-button', 'preview'],
+])('rejects a broken additional solution (%s) with targeted feedback', async (fault, part) => {
+  const candidate = { ...setup(fault), alternatives: [alternative('python3')] };
+  await expect(verifyProject(candidate, 'owner')).rejects.toMatchObject({
+    part,
+    message: expect.stringContaining('reference-2'),
+  });
+  expect(service.destroy).toHaveBeenCalledOnce();
+});
+
+it('requires the intended failure even when the negative fails a different test', async () => {
+  const candidate = { ...setup('only-first'), failsCase: 2 };
+  await expect(verifyProject(candidate, 'owner')).rejects.toMatchObject({
+    part: 'assessment',
+    message: 'The negative must fail case-2 by output mismatch.',
+  });
+  expect(service.destroy).toHaveBeenCalledOnce();
+  await verifyProject({ ...candidate, failsCase: 1 }, 'owner');
+});
+
+it('does not feed private build diagnostics to the author', async () => {
+  const candidate = setup();
+  service.startCommand.mockResolvedValueOnce({
+    state: 'exited',
+    exitCode: 1,
+    stderr: 'private solution',
+  });
+  await expect(verifyProject(candidate, 'owner')).rejects.toMatchObject({
+    part: 'application',
+    message: expect.not.stringContaining('private solution'),
+  });
   expect(service.destroy).toHaveBeenCalledOnce();
 });

@@ -1263,6 +1263,7 @@
     "pblCodingHint": "Écrivez du code, testez-le et affichez le résultat. Le passage au projet classique est définitif pour ce plan.",
     "projectUnsupported": "Créez un cours avec une petite application Python ou Java sans services externes ou choisissez un projet classique dans le plan.",
     "projectUnavailable": "Vérifiez le modèle pédagogique, le bac à sable, l’aperçu et le stockage, puis réessayez.",
+    "projectSandboxBusy": "Tous les bacs à sable sont occupés. Le brouillon de votre projet est enregistré. Réessayez sur cette page dès qu’un bac à sable se libère.",
     "projectVerificationFailed": "Le projet a échoué aux tests ou à l’aperçu. Réessayez sur cette page.",
     "pblProjectTopic": "Sujet du projet",
     "pblProjectTopicPlaceholder": "Sujet du projet",

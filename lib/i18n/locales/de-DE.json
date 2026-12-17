@@ -1263,6 +1263,7 @@
     "pblCodingHint": "Code schreiben, testen und das Ergebnis ansehen. In diesem Entwurf kannst du nach dem Wechsel zur Projektarbeit nicht zurückwechseln.",
     "projectUnsupported": "Erstelle einen neuen Kurs mit einer kleinen Python- oder Java-App ohne externe Dienste oder wähle Projektarbeit im Entwurf.",
     "projectUnavailable": "Prüfe Modell, Sandbox, Vorschau und Speicher. Versuche es dann auf dieser Seite erneut.",
+    "projectSandboxBusy": "Alle Sandbox-Plätze sind belegt. Dein Projektentwurf ist gespeichert. Versuche es auf dieser Seite erneut, sobald eine Sandbox frei ist.",
     "projectVerificationFailed": "Die Ausführung oder Vorschau ist fehlgeschlagen. Versuche es erneut.",
     "pblProjectTopic": "Projektthema",
     "pblProjectTopicPlaceholder": "Projektthema",

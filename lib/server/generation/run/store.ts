@@ -1262,6 +1262,14 @@ async function endRunIn(
     { type: 'state', data: { state: 'ended', step: null } },
   ];
   const seq = await insertEvents(tx, runId, events);
+  // Published drafts belong to their scenes. A cancelled first page may
+  // have private author work even though it never created a course.
+  const drafts = await tx.query<{ present: string | null }>(
+    "SELECT to_regclass('pbl_project_drafts')::text AS present",
+  );
+  if (drafts.rows[0]?.present) {
+    await tx.query('DELETE FROM pbl_project_drafts WHERE run_id=$1', [runId]);
+  }
   // What the run kept alive and no course names is released now.
   await setRunPendingAssetDeadlineIn(tx, 'r.id = $1', [runId], 'now()');
   await notifyOwner(tx, ownerId);

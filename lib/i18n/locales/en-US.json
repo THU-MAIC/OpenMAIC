@@ -1263,6 +1263,7 @@
     "pblCodingHint": "Write code, run tests and preview your work. Switching to project work is permanent for this outline.",
     "projectUnsupported": "Start a new course with a small Python or Java app that needs no external services, or choose project work in its outline.",
     "projectUnavailable": "The coding environment is unavailable. Check the teaching model, sandbox, preview and storage, then retry this page.",
+    "projectSandboxBusy": "All sandbox slots are in use. Your project draft is saved. Retry this page when a sandbox becomes available.",
     "projectVerificationFailed": "The coding project failed its execution or preview checks. Retry this page.",
     "pblProjectTopic": "Project topic",
     "pblProjectTopicPlaceholder": "Project topic",

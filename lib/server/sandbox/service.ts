@@ -1,9 +1,14 @@
 import 'server-only';
 
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
+import {
+  SandboxError,
+  sandboxConflict,
+  sandboxInvalid,
+  sandboxNotFound,
+} from '@/lib/sandbox/errors';
 import {
   MAX_TEXT_FILE_BYTES,
   MAX_COMMAND_BYTES,
@@ -18,6 +23,7 @@ import {
   isLearningWorkspace,
   dispatchWorkspaceMutation,
   preservesLearningApplications,
+  verificationWorkspaceId,
   type WorkspaceMutation,
 } from './managed-workspace';
 import { issuePreviewGrant, previewConfig, verifyPreviewGrant } from './preview';
@@ -57,6 +63,7 @@ export class SandboxService {
     private readonly config: SandboxConfig,
     private readonly store: SandboxStore,
     private readonly provider: SandboxProvider,
+    private readonly verification = false,
   ) {}
 
   /**
@@ -79,7 +86,7 @@ export class SandboxService {
   }
 
   /** Private, offline generation checks. No study, user-visible workspace, grants or preview tickets.
-   * The derived namespace retains one stable capacity bucket per requesting owner.
+   * Share the requester's existing admission limits with their learning workspaces.
    */
   static async forProjectVerification(
     ownerId: string,
@@ -90,16 +97,14 @@ export class SandboxService {
     >
   > {
     previewConfig();
-    const id = createHmac('sha256', process.env.OPENMAIC_SECRET_KEY!)
-      .update('project-verification-v1:' + ownerId)
-      .digest('hex');
     const config = await resolvedSandboxConfig();
     const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');
     return new SandboxService(
-      'verification:' + id,
+      ownerId,
       config,
       await SandboxStore.open(),
       new E2BCompatibleSandboxProvider(config, { offline: true }),
+      true,
     );
   }
 
@@ -165,6 +170,8 @@ export class SandboxService {
   private async binding(id: string): Promise<SandboxRow> {
     assertSandboxId(id);
     const row = await this.store.get(this.ownerId, id);
+    if (this.verification !== (row.workspace_id === verificationWorkspaceId(id)))
+      throw sandboxNotFound();
     if (row.connection_fingerprint !== this.config.fingerprint) {
       throw sandboxConflict(
         'This environment belongs to a different provider configuration. Restore that configuration to manage it.',
@@ -255,7 +262,12 @@ export class SandboxService {
       throw sandboxInvalid('Unknown runtime profile.');
     if (profile === 'desktop' && !this.config.desktopTemplate)
       throw new SandboxError('SANDBOX_UNSUPPORTED', 422, 'Desktop runtime is not configured.');
-    if (typeof workspaceId !== 'string' || !WORKSPACE.test(workspaceId)) {
+    if (
+      typeof workspaceId !== 'string' ||
+      (this.verification
+        ? workspaceId !== verificationWorkspaceId(requestId) || profile !== 'code'
+        : !WORKSPACE.test(workspaceId))
+    ) {
       throw sandboxInvalid(
         'workspaceId must be 1-128 letters, numbers, dots, colons, underscores or dashes.',
       );
@@ -324,10 +336,7 @@ export class SandboxService {
           let row = await this.store.get(candidate.owner_id, candidate.id);
           if (row.state === 'destroyed' || row.connection_fingerprint !== this.config.fingerprint)
             return;
-          if (
-            /^verification:[0-9a-f]{64}$/.test(row.owner_id) &&
-            row.workspace_id === 'verification-' + row.id
-          ) {
+          if (row.workspace_id === verificationWorkspaceId(row.id)) {
             // Never race a live create. Unknown allocations have already
             // returned to the caller and no verification can use them.
             const expired = Date.now() - row.updated_at.getTime() > this.config.lifetimeMs + 60_000;
@@ -1349,6 +1358,7 @@ export class SandboxService {
     const config = await resolvedSandboxConfig();
     const store = await SandboxStore.open();
     const row = await store.get(grant.ownerId, grant.environmentId);
+    if (row.workspace_id === verificationWorkspaceId(row.id)) throw sandboxNotFound();
     let frontend: string | undefined;
     if (isLearningWorkspace(row.workspace_id)) {
       const { assertLearningPreview } = await import('@/lib/server/pbl-v3/application');

@@ -495,6 +495,7 @@ describe('shipped course-design skills', () => {
     expect(courseDsl?.content).toContain('references/widget.md');
     expect(courseDsl?.content).toContain('references/actions.md');
     expect(courseDsl?.content).toContain('references/pbl.md');
+    expect(courseDsl?.content).toContain('references/coding-project.md');
     expect(courseDsl?.content).toContain('slide-dsl');
     expect(availableSkillsPromptBlock(all)).toContain('<name>stage-dsl</name>');
   });
@@ -571,7 +572,7 @@ describe('shipped course-design skills', () => {
     const stageDsl = all.find((s) => s.id === 'stage-dsl')!;
     const readTool = createNativeSkillReadTool(all, () => undefined);
 
-    for (const ref of ['quiz.md', 'widget.md', 'actions.md', 'pbl.md']) {
+    for (const ref of ['quiz.md', 'widget.md', 'actions.md', 'pbl.md', 'coding-project.md']) {
       const res = await readTool.execute(`read-${ref}`, { path: `stage-dsl/references/${ref}` });
       const absRes = await readTool.execute(`abs-${ref}`, {
         path: join(dirname(stageDsl.filePath), 'references', ref),

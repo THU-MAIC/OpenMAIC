@@ -6,8 +6,8 @@ import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { assembleProject } from '@/lib/server/pbl-v3/generation/author';
 import { evaluationCommand, evaluationFor, evaluationPassed } from '@/lib/server/pbl-v3/evaluation';
-import { packagedStageSkill } from '@/lib/server/pbl-v3/project-package';
-import { javaDraft, pythonDraft } from './author-fixture';
+import { packagedStageSkill, projectBuildCommand } from '@/lib/server/pbl-v3/project-package';
+import { alternative, javaDraft, pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
 
@@ -114,32 +114,40 @@ describe('generated project packages', () => {
 
   // Handwritten fixtures only. Generated artifacts must be run in an isolated environment.
   it.runIf(process.env.PBL_PACKAGE_TOOLCHAINS === '1').each([pythonDraft(), javaDraft()])(
-    'executes the $profile evaluation against all three snapshots and detects adapter edits',
+    'builds and tests both $profile solutions and rejects the starter, mistake and adapter edits',
     async (draft) => {
       const { project, reference, negative } = assembleProject(draft);
       const spec = evaluationFor(project, 'm1');
-      const cwd = await mkdtemp(join(tmpdir(), 'pbl-author-'));
+      const root = await mkdtemp(join(tmpdir(), 'pbl-author-'));
       try {
         for (const [i, patch] of [
           {},
           negative,
           reference,
+          alternative(draft.profile).files,
           { ...reference, [draft.application.frontendPath]: 'edited' },
         ].entries()) {
+          const cwd = join(root, String(i));
           const snapshot = { ...project.files, ...patch };
           for (const [path, text] of Object.entries(snapshot)) {
             await mkdir(dirname(join(cwd, path)), { recursive: true });
             await writeFile(join(cwd, path), text);
           }
+          const build = projectBuildCommand(
+            draft.profile,
+            project.coursePackage!.descriptor.runtime.buildSources!,
+            true,
+          );
+          await promisify(execFile)('/bin/sh', ['-c', build], { cwd });
           const { stdout } = await promisify(execFile)(
             '/bin/sh',
             ['-c', evaluationCommand(spec, 'check', snapshot)],
             { cwd },
           );
-          expect(evaluationPassed(spec, 'check', stdout)).toBe(i === 2);
+          expect(evaluationPassed(spec, 'check', stdout)).toBe(i === 2 || i === 3);
         }
       } finally {
-        await rm(cwd, { recursive: true, force: true });
+        await rm(root, { recursive: true, force: true });
       }
     },
     30000,

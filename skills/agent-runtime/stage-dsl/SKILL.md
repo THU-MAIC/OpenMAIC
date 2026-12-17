@@ -26,7 +26,7 @@ stage
     │   ├── slide.canvas
     │   ├── quiz.questions[]
     │   ├── interactive.html / widgetConfig
-    │   └── pbl.projectV2
+    │   └── pbl.projectV2 or pbl.projectV3 (read-only reference)
     └── actions[]              ordered playback verbs
 ```
 
@@ -160,6 +160,7 @@ new real URL/src or leave that field untouched.
 | Interactive HTML or typed widget configuration | [`references/widget.md`](references/widget.md) |
 | Narration, spotlight, whiteboard, video, discussion, or widget playback actions | [`references/actions.md`](references/actions.md) |
 | PBL projectV2 roles, milestones, microtasks, packaged design, or runtime-owned fields | [`references/pbl.md`](references/pbl.md) |
+| Runnable coding projects, verified drafts and projectV3 references | [`references/coding-project.md`](references/coding-project.md) |
 
 ## Validation boundary
 

@@ -40,6 +40,12 @@ export function learningWorkspaceId(studyId: string) {
   return `pbl-${studyId}`;
 }
 
+// '@' is outside the public workspace alphabet. Verification must keep the
+// real owner for admission, but never expose solution files as an owner IDE.
+export function verificationWorkspaceId(id: string) {
+  return '@verification:' + id;
+}
+
 /** The PBL allocator owns this namespace, including not-yet-created and retired environments. */
 export function isLearningWorkspace(workspaceId: string) {
   return /^pbl-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(workspaceId);

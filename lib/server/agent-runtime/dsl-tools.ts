@@ -465,7 +465,7 @@ export function validationError(scene: Scene, previous?: Scene): string | null {
   const previousRef = previous?.content.type === 'pbl' ? previous.content.projectV3 : undefined;
   const nextRef = scene.content.type === 'pbl' ? scene.content.projectV3 : undefined;
   if (!isDeepStrictEqual(previousRef, nextRef)) {
-    return '/content/projectV3: project references are read-only. Use generate_scene with the revised project brief.';
+    return '/content/projectV3: project references are read-only. Use read_project to inspect the editable draft and check_project before publishing it with generate_scene.';
   }
   if (scene.content.type === 'quiz') {
     const content = scene.content as unknown as Record<string, unknown>;

@@ -17,7 +17,11 @@ import type { InstalledProject } from './catalog';
 import { evaluationCommand } from './evaluation';
 import { stageSkill } from './skills';
 import type { StageGuide } from './teaching-prompt';
-import { applicationLaunchCommand, applicationProbeCommand } from './application-command';
+import {
+  applicationLaunchCommand,
+  applicationProbeCommand,
+  JAVA_APPLICATION_CLASSES,
+} from './application-command';
 import { validSourcePath } from './workspace-files';
 
 export { PROJECT_LIMITS, safeProjectPath } from '@/lib/pbl/v3/package-policy';
@@ -131,6 +135,24 @@ const evaluationSchema = z
 function invalid(message: string): never {
   throw new SandboxError('PBL_PACKAGE_INVALID', 400, message);
 }
+
+export function projectBuildCommand(
+  profile: ProjectDescriptor['runtime']['profile'],
+  buildSources: readonly string[],
+  verification = false,
+) {
+  const quote = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
+  // Verification compiles each variant in its own working directory.
+  const classes = verification ? '.classes' : JAVA_APPLICATION_CLASSES;
+  const buildCommand =
+    profile === 'java'
+      ? `javac -d ${classes} ${buildSources.map((name) => quote(`./${name}`)).join(' ')}`
+      : `python3 -c ${quote(`import ast,pathlib; [ast.parse(pathlib.Path(p).read_bytes(),filename=p) for p in ${JSON.stringify(buildSources)}]`)}`;
+  if (Buffer.byteLength(buildCommand) > MAX_COMMAND_BYTES)
+    return invalid('Build sources exceed the sandbox 32 KiB command limit.');
+  return buildCommand;
+}
+
 function parseJson(text: string | undefined, name: string): unknown {
   try {
     return JSON.parse(text ?? '');
@@ -476,14 +498,9 @@ export function validateProjectPackage(
     )
   )
     return invalid('Build sources must name starter source files for this runtime profile.');
-  const quote = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
   const buildCommand = buildSources
-    ? config.runtime.profile === 'java'
-      ? `javac -d /tmp/pbl-project-build ${buildSources.map((name) => quote(`./${name}`)).join(' ')}`
-      : `python3 -c ${quote(`import ast,pathlib; [ast.parse(pathlib.Path(p).read_bytes(),filename=p) for p in ${JSON.stringify(buildSources)}]`)}`
+    ? projectBuildCommand(config.runtime.profile, buildSources)
     : undefined;
-  if (buildCommand && Buffer.byteLength(buildCommand) > MAX_COMMAND_BYTES)
-    return invalid('Build sources exceed the sandbox 32 KiB command limit.');
   const keys = new Set<string>();
   for (const item of config.teaching) {
     const stage = projectStages(config).find((s) => s.key === item.stage)?.stage;

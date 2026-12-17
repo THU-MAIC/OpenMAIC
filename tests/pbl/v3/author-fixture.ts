@@ -149,3 +149,15 @@ public class App {
     ],
   };
 }
+
+/** Same observable contracts, different implementation decisions. */
+export function alternative(profile: 'python3' | 'java') {
+  const files: Record<string, string> =
+    profile === 'python3'
+      ? { 'blocks.py': 'def count(n): return sum(range(1, n + 1))' }
+      : {
+          'src/Clock.java':
+            'public class Clock { public static String period(int h) { return new String[]{"AM", "PM"}[h / 12]; } }',
+        };
+  return { id: 'second', method: profile === 'python3' ? 'Accumulate' : 'Lookup', files };
+}

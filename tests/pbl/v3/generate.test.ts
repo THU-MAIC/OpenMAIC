@@ -8,23 +8,58 @@ import {
 import { createLogger } from '@/lib/logger';
 import { validateAppScene } from '@/lib/document-store/validators';
 import { generateSceneContent as classic } from '@/lib/server/generation/steps/scene-content';
-import { buildGenerationTools } from '@/lib/server/agent-runtime/generation-tools';
-import { codingProjectGenerator } from '@/lib/server/pbl-v3/generation/generate';
+import { codingProjectGenerator, recommendProject } from '@/lib/server/pbl-v3/generation/generate';
+import { type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
+import { projectOperation, publishProject } from '@/lib/server/pbl-v3/generation/operations';
+import {
+  compileSource,
+  putPart,
+  partOrder,
+  type ProjectSource,
+} from '@/lib/server/pbl-v3/generation/source';
+import {
+  InvalidCandidate,
+  ProjectVerificationUnavailable,
+} from '@/lib/server/pbl-v3/generation/verify';
 import { validateProjectPackage } from '@/lib/server/pbl-v3/project-package';
 import { withRouteRetry } from '@/lib/server/generation/run/retry';
 import type { SceneOutline } from '@/lib/types/generation';
-import { pythonDraft } from './author-fixture';
+import { pythonDraft, alternative } from './author-fixture';
 
 const mocks = vi.hoisted(() => ({
   available: vi.fn(),
   verify: vi.fn(),
+  build: vi.fn(),
   install: vi.fn(),
   model: vi.fn(),
 }));
+let record: DraftRecord;
+vi.mock('@/lib/server/pbl-v3/generation/draft-store', () => ({
+  DraftConflict: class extends Error {},
+  readDraft: async () => record,
+  saveDraft: async (_: unknown, revision: number, source: ProjectSource) => {
+    expect(record.revision).toBe(revision);
+    record = { revision: revision + 1, verified: false, source };
+    return record;
+  },
+  markVerified: async (_: unknown, revision: number) => {
+    expect(record.revision).toBe(revision);
+    record = { ...record, verified: true };
+  },
+}));
 vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
   runnableProjectsAvailable: mocks.available,
+  verifyStarter: mocks.build,
   verifyProject: mocks.verify,
   ProjectVerificationUnavailable: class extends Error {},
+  InvalidCandidate: class extends Error {
+    constructor(
+      readonly part: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  },
 }));
 vi.mock('@/lib/server/pbl-v3/project-resolver', () => ({
   installGeneratedProjectPackage: mocks.install,
@@ -38,21 +73,53 @@ const outline: SceneOutline = {
   title: 'Build a staircase estimator',
   description: 'Implement the block count and display the total.',
   keyPoints: ['Series'],
-  pblConfig: { projectTopic: 'Stairs', projectDescription: 'Count blocks', targetSkills: ['Sums'] },
+  pblConfig: {
+    projectTopic: 'Stairs',
+    projectDescription: 'Count blocks',
+    targetSkills: ['Sums'],
+    recommendedMode: 'coding',
+  },
 };
-const design = JSON.stringify({
-  mode: 'coding',
-  profile: 'python3',
-  outcome: 'Estimate materials',
-  learnerTask: 'Compute a sum',
-  preview: 'Enter steps and display total blocks',
-  acceptance: ['Six steps require 21 blocks.', 'Zero needs no blocks.'],
-  cases: pythonDraft().cases,
-});
-const generator = codingProjectGenerator('owner', {}, 'English');
-const draft = JSON.stringify(pythonDraft());
+const scope = { ownerId: 'teacher', stageId: 'course', order: 3 };
+const {
+  profile,
+  outcome,
+  cases,
+  starter,
+  application,
+  reference,
+  negative,
+  check,
+  preview,
+  ...lesson
+} = pythonDraft();
+const source = {
+  design: {
+    profile,
+    outcome,
+    cases,
+    learnerTask: 'Compute a sum',
+    preview: 'Enter steps and display total blocks',
+    acceptance: ['Handle the empty sum.'],
+  },
+  lesson,
+  application: { starter, application },
+  preview,
+  assessment: {
+    references: [{ id: 'formula', method: 'Closed form', files: reference }, alternative(profile)],
+    negative,
+    check,
+    failsCase: 1,
+  },
+};
+const responses = { ...source, design: { mode: 'coding', ...source.design } };
+const answer = (prompt: string) =>
+  JSON.stringify(responses[JSON.parse(prompt).part as keyof typeof responses]);
+const author = () => vi.fn<AICallFn>(async (_, prompt) => answer(prompt));
+const generator = codingProjectGenerator(scope, { language: 'English' }, undefined, vi.fn());
 
 beforeEach(() => {
+  record = { source: {}, revision: 0, verified: false };
   vi.resetAllMocks();
   mocks.available.mockResolvedValue(true);
   mocks.install.mockImplementation(async (_, input) => {
@@ -69,12 +136,13 @@ beforeEach(() => {
 });
 
 describe('runnable project generation', () => {
-  it('keeps later-page context, verifies before installation and persists only a reference', async () => {
-    mocks.model.mockResolvedValueOnce({ text: design }).mockResolvedValueOnce({ text: draft });
-    const { content } = await classic(
+  it('writes separate parts with the final page context and only checkpoints a verified reference and revision', async () => {
+    mocks.model.mockImplementation(async ({ prompt }) => ({ text: answer(prompt) }));
+    const { content, projectRevision } = await classic(
       {
         ownerId: 'teacher',
-        outline: { ...outline, pblConfig: { ...outline.pblConfig!, recommendedMode: 'coding' } },
+        outline,
+        projectDraft: { stageId: 'course', runId: 'run' },
         projectContext: {
           course: 'Arithmetic',
           pages: ['Sequences', 'Sums', outline.title],
@@ -85,24 +153,28 @@ describe('runnable project generation', () => {
       },
       { log: createLogger('test'), resolveVisionImages: async () => [] },
     );
+    expect(mocks.model.mock.calls.map(([input]) => JSON.parse(input.prompt).part)).toEqual(
+      partOrder,
+    );
     expect(mocks.model.mock.calls[0][0].prompt).toContain('Use the masonry handout');
     expect(mocks.model.mock.calls[0][0].prompt).toContain('Each row adds one block');
     expect(mocks.model.mock.calls[1][0].prompt).toContain('Enter steps and display total blocks');
+    expect(mocks.model.mock.calls[1][0].prompt).not.toContain('"stdin"');
+    expect(mocks.model.mock.calls[4][0].prompt).not.toContain(reference['blocks.py']);
     expect(mocks.verify).toHaveBeenCalledWith(
-      expect.objectContaining({ reference: pythonDraft().reference }),
+      expect.objectContaining({ reference, alternatives: [alternative(profile)], failsCase: 1 }),
       'teacher',
       undefined,
+      'all',
     );
     expect(mocks.verify.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.install.mock.invocationCallOrder[0]!,
     );
-    expect(mocks.install).toHaveBeenCalledWith('teacher', expect.anything());
+    expect(projectRevision).toBe(5);
     expect(mocks.install.mock.calls[0][1].files['docs/brief.md']).toContain(
       'Enter steps and display total blocks',
     );
-    expect(JSON.stringify(mocks.install.mock.calls[0])).not.toContain(
-      pythonDraft().reference['blocks.py'],
-    );
+    expect(JSON.stringify(mocks.install.mock.calls[0])).not.toContain(reference['blocks.py']);
     const actions = await generateSceneActions(outline, content, vi.fn());
     expect(actions).toEqual([]);
     const scene = buildCompleteScene(outline, content, actions, 'course')!;
@@ -113,57 +185,7 @@ describe('runnable project generation', () => {
     expect(validateAppScene(scene)).toEqual({ valid: true });
   });
 
-  it('shares the verified route with the workbench and never overwrites a changed target', async () => {
-    const store = {
-      loadDocument: vi.fn().mockResolvedValue({ stage: { name: 'Sums' }, scenes: [] }),
-      putScene: vi.fn(),
-    };
-    const aiCall = vi
-      .fn()
-      .mockResolvedValueOnce(design)
-      .mockResolvedValueOnce(draft)
-      .mockResolvedValueOnce(design)
-      .mockResolvedValueOnce(draft);
-    const generate = buildGenerationTools({
-      store: store as never,
-      ownerId: 'author',
-      aiCall,
-      onCheckpoint: vi.fn(),
-      stageAccess: async () => ({ kind: 'owned' }),
-    }).find((item) => item.name === 'generate_scene')!;
-    const page = {
-      stageId: 'course',
-      type: 'pbl',
-      title: outline.title,
-      order: 3,
-      brief: outline.description,
-      materialFacts: ['Three blocks in row three'],
-      projectMode: 'coding',
-    } as never;
-    await generate.execute('first', page);
-    expect(aiCall.mock.calls[0][1]).toContain('Three blocks in row three');
-    expect(store.putScene).toHaveBeenCalledWith(
-      'course',
-      expect.objectContaining({
-        content: expect.objectContaining({ projectV3: expect.anything() }),
-      }),
-    );
-    mocks.verify.mockImplementationOnce(async () => {
-      store.loadDocument.mockResolvedValue({
-        stage: { name: 'Sums' },
-        scenes: [{ order: 3, title: 'Changed' }],
-      });
-    });
-    expect(await generate.execute('late', page)).toMatchObject({
-      isError: true,
-      details: { error: 'project-page-changed' },
-    });
-    expect(store.putScene).toHaveBeenCalledTimes(1);
-  });
-
-  it('rechecks the final intent and keeps practice and role play on the existing path', async () => {
-    const ai = vi.fn().mockResolvedValue('{"mode":"practice"}');
-    expect(await generator(outline, ai)).toBeNull();
+  it('keeps practice, role play and legacy edits off the author path', async () => {
     const coding = vi.fn();
     for (const config of [
       { projectMode: 'practice' as const },
@@ -177,48 +199,51 @@ describe('runnable project generation', () => {
       ).catch(() => null);
     }
     expect(coding).not.toHaveBeenCalled();
-    expect(mocks.verify).not.toHaveBeenCalled();
-  });
-
-  it('never silently downgrades an accepted coding recommendation', async () => {
-    const ai = vi.fn().mockResolvedValue('{"mode":"practice"}');
-    await expect(
-      generator(
-        { ...outline, pblConfig: { ...outline.pblConfig!, recommendedMode: 'coding' } },
-        ai,
-      ),
-    ).rejects.toThrow(/testable/);
-    expect(mocks.verify).not.toHaveBeenCalled();
-  });
-
-  it('distinguishes missing capabilities from a failed commitment', async () => {
+    const automatic = { ...outline, pblConfig: undefined };
+    const ai = vi
+      .fn()
+      .mockResolvedValueOnce('{"mode":"practice"}')
+      .mockResolvedValueOnce('{"mode":"coding"}');
+    expect(await recommendProject('author', {}, undefined, automatic, ai)).toBe(false);
+    expect(await recommendProject('author', {}, undefined, automatic, ai)).toBe(true);
     mocks.available.mockResolvedValue(false);
-    const call = vi.fn();
-    expect(await generator(outline, call)).toBeNull();
-    await expect(
-      generator(
-        { ...outline, pblConfig: { ...outline.pblConfig!, recommendedMode: 'coding' } },
-        call,
-      ),
-    ).rejects.toThrow(/configured sandbox/);
-    await expect(
-      generator({ ...outline, pblConfig: { ...outline.pblConfig!, projectMode: 'coding' } }, call),
-    ).rejects.toThrow(/configured sandbox/);
-    expect(call).not.toHaveBeenCalled();
+    expect(await recommendProject('author', {}, undefined, automatic, ai)).toBe(false);
+    await expect(generator(outline, ai)).rejects.toThrow(/configured sandbox/);
+    expect(ai).toHaveBeenCalledTimes(2);
   });
-
-  it('repairs one rejected draft and rechecks before installing', async () => {
-    const ai = vi.fn<AICallFn>().mockResolvedValueOnce(design).mockResolvedValue(draft);
-    mocks.verify.mockRejectedValueOnce(new Error('UI result missing'));
+  it('never silently downgrades a coding commitment', async () => {
+    await expect(
+      generator(outline, vi.fn().mockResolvedValue('{"mode":"practice"}')),
+    ).rejects.toThrow(/testable/);
+    expect(record.revision).toBe(0);
+    expect(mocks.verify).not.toHaveBeenCalled();
+  });
+  it('repairs only the failed part without relaxing tests', async () => {
+    const ai = author();
+    mocks.verify.mockRejectedValueOnce(new InvalidCandidate('preview', 'UI result missing'));
     await generator(outline, ai);
-    expect(ai.mock.calls[2][1]).toContain('UI result missing');
+    expect(ai.mock.calls.map((c) => JSON.parse(c[1]).part)).toEqual([...partOrder, 'preview']);
+    expect(ai.mock.calls.at(-1)![1]).toContain('UI result missing');
+    expect(record.source.design).toEqual(source.design);
     expect(mocks.verify).toHaveBeenCalledTimes(2);
     expect(mocks.install).toHaveBeenCalledTimes(1);
   });
-
-  it('does not retry the entire scene or downgrade after exhausting the one repair', async () => {
-    mocks.verify.mockRejectedValue(new Error('wrong output'));
-    const ai = vi.fn<AICallFn>().mockResolvedValueOnce(design).mockResolvedValue(draft);
+  it('resumes partial work after an interrupted model call', async () => {
+    const ai = author()
+      .mockImplementationOnce(async () => JSON.stringify(responses.design))
+      .mockRejectedValueOnce(new Error('Offline'));
+    await expect(generator(outline, ai)).rejects.toThrow('Offline');
+    expect(record.source).toEqual({ design: source.design });
+    await generator(outline, ai);
+    expect(ai.mock.calls.map((c) => JSON.parse(c[1]).part)).toEqual([
+      'design',
+      'lesson',
+      ...partOrder.slice(1),
+    ]);
+  });
+  it('does not retry the entire scene or downgrade after the one repair', async () => {
+    mocks.verify.mockRejectedValue(new InvalidCandidate('assessment', 'wrong output'));
+    const ai = author();
     await expect(
       withRouteRetry(() => generator(outline, ai), {
         maxRetries: 5,
@@ -227,17 +252,125 @@ describe('runnable project generation', () => {
         sleep: async () => {},
       }),
     ).rejects.toThrow(/did not pass verification/);
-    expect(ai).toHaveBeenCalledTimes(3);
+    expect(ai).toHaveBeenCalledTimes(6);
     expect(mocks.install).not.toHaveBeenCalled();
+    mocks.verify.mockResolvedValue(undefined);
+    await generator(outline, ai);
+    expect(ai).toHaveBeenCalledTimes(6);
   });
-
-  it('does not install a cancelled verification', async () => {
+  it('neither pays for another rewrite on a sandbox outage nor installs a cancelled check', async () => {
+    const ai = author();
+    mocks.verify.mockRejectedValueOnce(new ProjectVerificationUnavailable('No sandbox'));
+    await expect(generator(outline, ai)).rejects.toThrow('No sandbox');
     const abort = new AbortController();
     mocks.verify.mockImplementationOnce(async () => abort.abort());
-    const ai = vi.fn().mockResolvedValueOnce(design).mockResolvedValueOnce(draft);
     await expect(
-      codingProjectGenerator('owner', {}, 'English', abort.signal)(outline, ai),
+      codingProjectGenerator(scope, {}, abort.signal, vi.fn())(outline, ai),
     ).rejects.toThrow();
+    expect(ai).toHaveBeenCalledTimes(5);
+    expect(record.verified).toBe(false);
     expect(mocks.install).not.toHaveBeenCalled();
+  });
+});
+
+describe('author revisions', () => {
+  it('replaces just a decision, invalidates the old proof and requires a fresh full check', async () => {
+    record = { revision: 7, verified: true, source };
+    const before = compileSource(record.source);
+    const decision = {
+      prompt: 'Which approach would you use for large inputs and why?',
+      tradeoff: 'Time versus simplicity.',
+    };
+    const ai = vi.fn().mockResolvedValue(JSON.stringify(decision));
+    const changed = await projectOperation(
+      scope,
+      { action: 'write', part: 'decision', instruction: 'Revise the decision', revision: 7 },
+      ai,
+      {},
+    );
+    expect(changed).toMatchObject({ revision: 8, verified: false, missing: [] });
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(ai.mock.calls[0][1]).not.toContain(reference['blocks.py']);
+    expect(record.source).toEqual({ ...source, lesson: { ...lesson, decision } });
+    const after = compileSource(record.source);
+    expect(after.project.files).toEqual(before.project.files);
+    expect(after.project.evaluations).toEqual(before.project.evaluations);
+    expect(after.bundle.entry.checksum).not.toBe(before.bundle.entry.checksum);
+    await expect(publishProject(scope, 7)).rejects.toThrow(/current/);
+    await projectOperation(scope, { action: 'check', revision: 8, scope: 'tests' }, ai, {});
+    await expect(publishProject(scope, 8)).rejects.toThrow(/all checks/);
+    expect(mocks.install).not.toHaveBeenCalled();
+    await projectOperation(scope, { action: 'check', revision: 8, scope: 'all' }, ai, {});
+    await expect(publishProject(scope, 8)).resolves.toMatchObject({
+      checksum: after.bundle.entry.checksum,
+    });
+  });
+  it('can build a partial draft and only replace an existing starter path', async () => {
+    record = {
+      revision: 3,
+      verified: false,
+      source: { design: source.design, lesson, application: source.application },
+    };
+    const ai = vi.fn();
+    expect(
+      await projectOperation(scope, { action: 'check', scope: 'build', revision: 3 }, ai, {}),
+    ).toMatchObject({ verified: false, passed: 'build' });
+    expect(mocks.build).toHaveBeenCalledTimes(1);
+    for (const path of ['../x', 'constructor', '__proto__', 'missing.py']) {
+      expect(
+        await projectOperation(scope, { action: 'file', revision: 3, path, text: 'bad' }, ai, {}),
+      ).toHaveProperty('error');
+    }
+    expect(
+      await projectOperation(
+        scope,
+        { action: 'file', revision: 3, path: 'blocks.py', text: 'def count(n):return -2' },
+        ai,
+        {},
+      ),
+    ).toMatchObject({ revision: 4 });
+    expect(
+      await projectOperation(scope, { action: 'check', scope: 'all', revision: 3 }, ai, {}),
+    ).toHaveProperty('error', 'project-conflict');
+    expect(mocks.verify).not.toHaveBeenCalled();
+  });
+  it('does not replay private files, quiz solutions or checks to workbench tools', async () => {
+    record = { revision: 4, source, verified: false };
+    for (const part of partOrder) {
+      const result = JSON.stringify(
+        await projectOperation(scope, { action: 'read', part }, vi.fn(), {}),
+      );
+      for (const privateDatum of [
+        reference['blocks.py'],
+        negative['blocks.py'],
+        check,
+        preview.visible,
+        lesson.quiz[0]!.explain,
+        '"stdin"',
+        '"answer"',
+      ])
+        expect(result).not.toContain(privateDatum);
+    }
+    expect(
+      await projectOperation(scope, { action: 'read', path: 'blocks.py' }, vi.fn(), {}),
+    ).toMatchObject({ text: starter['blocks.py'] });
+  });
+  it('checks every declared method and counterexample against the actual learner paths', () => {
+    const assessment = source.assessment;
+    expect(() => putPart(source, 'assessment', { ...assessment, failsCase: 9 })).toThrow(
+      /failure case/,
+    );
+    expect(() =>
+      putPart(source, 'assessment', {
+        ...assessment,
+        references: [
+          assessment.references[0],
+          { ...alternative(profile), files: { 'serve.py': 'x' } },
+        ],
+      }),
+    ).toThrow(/paths/);
+    expect(() =>
+      putPart(source, 'lesson', { ...lesson, quiz: [{ ...lesson.quiz[0], answer: 8 }] }),
+    ).toThrow(/zero-based/);
   });
 });

@@ -12,7 +12,7 @@ export function previewCommand({ project, preview }: VerificationInputs, referen
     'base64',
   );
   return `python3 -I -B <<'OPENMAIC_PREVIEW'
-import base64, http.client, json, pathlib, subprocess, sys, time
+import base64, http.client, json, os, pathlib, signal, subprocess, sys, tempfile, time
 config = json.loads(base64.b64decode('${config}'))
 app, check = config['app'], config['preview']
 origin = 'https://project.invalid'
@@ -38,13 +38,17 @@ def exercise(browser):
     page.goto(document)
     result = page.get_by_text(check['visible']).first
     if result.is_visible(): sys.exit(13)
-    with page.expect_response(lambda r: r.url == origin + check['path'] and r.request.method == check['method']) as reply:
-        for action in check['actions']:
-            target = page.locator('css=' + action['selector'])
-            if 'value' in action: target.fill(action['value'])
-            else: target.click()
-    response = reply.value
-    if not response.ok: sys.exit(12)
+    for action in check['actions'][:-1]:
+        target = page.locator('css=' + action['selector'])
+        if 'value' not in action: target.click()
+        elif target.evaluate("el => el.tagName === 'SELECT'"): target.select_option(value=action['value'])
+        else: target.fill(action['value'])
+    # A request from setup or a result visible before the final click is not evidence.
+    if result.is_visible(): sys.exit(13)
+    with page.expect_request(lambda r: r.url == origin + check['path'] and r.method == check['method']) as request:
+        page.locator('css=' + check['actions'][-1]['selector']).click()
+    response = request.value.response()
+    if response is None or not response.ok: sys.exit(12)
     if 'body' in check and response.request.post_data_json != json.loads(check['body']): sys.exit(12)
     if (check['expected'] in response.text()) != config['reference']: sys.exit(12)
     if config['reference']: result.wait_for(state='visible')
@@ -56,7 +60,10 @@ try:
     browser = session.chromium.launch(headless=True, timeout=8000)
 except Exception:
     sys.exit(10)
-server = subprocess.Popen(['/bin/sh', '-c', config['command']], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+# A server and any children it starts belong to this one implementation.
+scratch = tempfile.TemporaryDirectory()
+server = subprocess.Popen(['/bin/sh', '-c', config['command']], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    env={**os.environ, 'TMPDIR': scratch.name}, start_new_session=True)
 try:
     deadline = time.monotonic() + 12
     while server.poll() is None and time.monotonic() < deadline:
@@ -85,8 +92,10 @@ try:
     exercise(browser)
     if server.poll() is not None: sys.exit(11)
 finally:
-    server.kill()
+    try: os.killpg(server.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
     server.wait()
+    scratch.cleanup()
     browser.close()
     session.stop()
 print('preview-ok')

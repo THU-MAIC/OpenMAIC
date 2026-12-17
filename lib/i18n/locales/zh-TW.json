@@ -1263,6 +1263,7 @@
     "pblCodingHint": "撰寫程式、執行測試並預覽作品。改為專案實作後，本次無法再切回程式設計。",
     "projectUnsupported": "這個專案超出支援範圍。請新建課程，改用不需外部服務的 Python 或 Java 小作品，或在大綱選擇專案實作。",
     "projectUnavailable": "程式環境暫時無法使用。請檢查教學模型、沙盒、預覽和儲存設定後重試本頁。",
+    "projectSandboxBusy": "可用的沙盒名額已滿，專案草稿已保留。請在沙盒釋出後重試本頁。",
     "projectVerificationFailed": "專案未通過執行或預覽檢查。請重試本頁。",
     "pblProjectTopic": "專案主題",
     "pblProjectTopicPlaceholder": "專案主題",

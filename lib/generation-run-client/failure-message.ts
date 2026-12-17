@@ -27,6 +27,7 @@ export function providerFailureText(failure: {
 }): FailureText | undefined {
   if (failure.errorCode === 'PROJECT_UNSUPPORTED') return { key: 'generation.projectUnsupported' };
   if (failure.errorCode === 'PROJECT_UNAVAILABLE') return { key: 'generation.projectUnavailable' };
+  if (failure.errorCode === 'PROJECT_SANDBOX_BUSY') return { key: 'generation.projectSandboxBusy' };
   if (failure.errorCode === 'PROJECT_VERIFICATION_FAILED')
     return { key: 'generation.projectVerificationFailed' };
   if (failure.errorCode === 'PROVIDER_ACTION_REQUIRED' && failure.message) {

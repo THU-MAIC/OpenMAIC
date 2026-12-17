@@ -50,9 +50,12 @@ file or command access unless the provider confirms private ingress and
 disabled egress. The browser exercises the protected document against the
 loopback application inside the sandbox. A missing browser or failed check
 blocks publication. No browser grant, study or checkpoint is created.
-The temporary environment uses a separate service identity derived per
-author, subject to the provider lifetime, per-owner and installation-wide
-limits. Verification consumes sandbox capacity even if the candidate fails.
+Verification reserves one slot under the requesting author's own identity.
+Learning and verification count toward the same per-owner and installation
+limits. They never share a workspace. The temporary workspace is inaccessible
+from ordinary owner and agent APIs, even to the same owner. When capacity is
+full, the draft remains available for retry. Verification never stops a
+learner's environment. Unconfirmed releases continue to count toward capacity.
 
 ## PBL workspace lifecycle
 

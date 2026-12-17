@@ -9,6 +9,7 @@ export class CodingProjectError extends PBLGenerationError {
     readonly code:
       | 'PROJECT_UNSUPPORTED'
       | 'PROJECT_UNAVAILABLE'
+      | 'PROJECT_SANDBOX_BUSY'
       | 'PROJECT_VERIFICATION_FAILED' = 'PROJECT_VERIFICATION_FAILED',
   ) {
     super(message, { statusCode: 422 });

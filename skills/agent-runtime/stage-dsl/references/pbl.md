@@ -1,16 +1,15 @@
 # PBL projectV2 field reference
 
-This chapter describes the current PBL payload at
-`scene.content.projectV2`.
+This chapter covers practice projects at `scene.content.projectV2`.
+For a runnable coding project or a page containing `projectV3`, read
+[`coding-project.md`](coding-project.md). Leave the reference untouched.
 
 It is derived from the app's PBL v2 types, `applyPblEdit`, the shared DSL PBL
 contract, and `validateAppScene`.
 
-Authoring paths: `generate_scene` with `type:"pbl"` mints a complete
-`projectV2` from the page brief (v2 single-call planner) — this is the normal
-way a PBL page is created; `patch_stage` then fine-tunes the project's
-authoring fields, and `edit_deck` inserts a blank pbl stub when the page must
-be created empty first.
+Use `generate_scene` with `type:"pbl"` and `projectMode:"practice"` to
+create a practice project from the page brief. Use `patch_stage` to fine-tune
+its authoring fields. For an empty practice stub, use `edit_deck`.
 
 PBL has the widest gap between authoring types and the persisted write
 barrier. Read the validation section before patching.

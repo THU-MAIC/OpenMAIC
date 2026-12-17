@@ -538,6 +538,11 @@ async function executeClaimedRun(
                 languageDirective,
                 ...(project
                   ? {
+                      projectDraft: {
+                        stageId: agents().stage.id,
+                        runId: lease.runId,
+                        fence: (tx: Queryable) => fenceGenerationRunWriteIn(tx, lease),
+                      },
                       projectContext: {
                         course: agents().stage.name,
                         request: input.requirement,
@@ -1207,7 +1212,22 @@ async function executeClaimedRun(
     // transaction (a retried append rewrites the same scene id).
     // The engine's view of the run moves only once the whole write committed.
     let committed: StoredRun | undefined;
+    const revision = output<SceneContentResult>(
+      sceneStepId(sceneIndex, 'content'),
+    )?.projectRevision;
     const inTransaction = async (tx: Queryable) => {
+      if (revision !== undefined) {
+        const ref = scene.content.type === 'pbl' ? scene.content.projectV3 : undefined;
+        if (!ref?.assetId) throw new Error('The project has no installed reference.');
+        const { bindDraft } = await import('@/lib/server/pbl-v3/generation/draft-store');
+        await bindDraft(
+          tx,
+          { ownerId: owner, stageId: stage.id, order: scene.order, runId: lease.runId },
+          revision,
+          scene.id,
+          ref.assetId,
+        );
+      }
       committed = await commitGenerationRunIn(tx, lease, change);
     };
     if (sceneIndex === 0) {

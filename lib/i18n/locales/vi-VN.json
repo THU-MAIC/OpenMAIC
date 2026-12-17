@@ -1263,6 +1263,7 @@
     "pblCodingHint": "Viết mã, chạy thử và xem trước sản phẩm. Khi đã chuyển sang dự án thông thường, bạn không thể quay lại lập trình trong đề cương này.",
     "projectUnsupported": "Tạo khóa học mới với ứng dụng Python hoặc Java nhỏ không dùng dịch vụ ngoài, hoặc chọn dự án thông thường trong đề cương.",
     "projectUnavailable": "Kiểm tra mô hình giảng dạy, môi trường chạy, bản xem trước và bộ nhớ rồi thử lại.",
+    "projectSandboxBusy": "Tất cả môi trường chạy đều đang được sử dụng. Bản nháp dự án của bạn đã được lưu. Hãy thử lại trên trang này khi có môi trường trống.",
     "projectVerificationFailed": "Dự án không vượt qua kiểm tra chạy hoặc xem trước. Hãy thử lại trang này.",
     "pblProjectTopic": "Chủ đề dự án",
     "pblProjectTopicPlaceholder": "Chủ đề dự án",

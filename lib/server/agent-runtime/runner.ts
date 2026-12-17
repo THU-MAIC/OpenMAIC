@@ -27,6 +27,7 @@ import {
   type AgentSessionUserMessage,
   type ClaimedAgentSession,
 } from '@openmaic/storage';
+import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { abortable } from './abortable';
 import { buildAgent } from '@/lib/agent/runtime/build-agent';
@@ -1857,13 +1858,14 @@ async function executeSession(
     // that carries them never persists a JSON-null key (reference semantics).
     // `getAgentSessionStore` above already guards on DATABASE_URL, so the
     // provider can only be reached with a configured connection string.
+    const mutationFence = async (transaction: Queryable) => {
+      assertCurrentStageMutationActive();
+      await store.assertActiveLease(id, WORKER_ID, attempt, transaction);
+      assertCurrentStageMutationActive();
+    };
     const ownerScopedStore = (await getBackgroundDocumentStore(
       meta.ownerId,
-      async (transaction) => {
-        assertCurrentStageMutationActive();
-        await store.assertActiveLease(id, WORKER_ID, attempt, transaction);
-        assertCurrentStageMutationActive();
-      },
+      mutationFence,
     )) as CourseStore;
     // The detached media jobs' document store: same owner binding and write
     // boundary as the run's store, but fenced only by the stage-mutation
@@ -1993,6 +1995,7 @@ async function executeSession(
           const dslTools = buildDslCourseToolset({
             locale: () => runLocale,
             store: ownerScopedStore,
+            projectFence: mutationFence,
             backgroundStore: mediaJobStore,
             imageConnection: capabilities.connections.image,
             videoConnection: capabilities.connections.video,

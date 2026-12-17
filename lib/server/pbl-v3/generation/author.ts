@@ -12,12 +12,12 @@ import {
 } from '../project-package';
 
 const prose = z.string().trim().min(1).max(2000);
-const source = z
+export const source = z
   .string()
   .min(1)
   .max(64000)
   .refine((value) => !!value.trim() && !value.includes('\0'));
-const file = z
+export const file = z
   .string()
   .refine(
     (name) =>
@@ -27,8 +27,8 @@ const file = z
       !Object.hasOwn(Object.prototype, name),
     'Use a workspace-relative file name',
   );
-const files = z.record(file, source);
-const previewCheck = z
+export const files = z.record(file, source);
+export const previewCheck = z
   .strictObject({
     method: z.enum(['GET', 'POST']),
     path: z
@@ -119,21 +119,33 @@ export const projectDraftSchema = z.strictObject({
     ),
 });
 
-export type VerificationInputs = Pick<ReturnType<typeof validateProjectPackage>, 'project'> &
-  Pick<z.infer<typeof projectDraftSchema>, 'reference' | 'negative' | 'preview'>;
+export type StarterInputs = Pick<
+  z.infer<typeof projectDraftSchema>,
+  'profile' | 'starter' | 'application'
+>;
 
-export function authorInstructions() {
-  return `Return exactly one JSON object with these fields. All paths are relative to the workspace.
-profile ("python3" or "java") matching the requested design, title, intro (objective), outcome (observable result), concepts (array of short strings), contract (learner files, functions, input/output example, acceptance criteria and edge behavior).
-decision: {prompt, tradeoff}. One open implementation decision requiring a rationale. All reasonable approaches must satisfy the same observable contract. Put all required questions here.
-guidance: {discussion, plan, implementation, recap}. Write project-specific teaching notes for each: teach the concept and tradeoff, link the decision to a plan, connect editable paths to visible behavior, reflect on actual evidence. No platform roles, controls, tools, flow rules, private checks or solutions.
-quiz: [{q, options: string[], answer: zero-based index, explain}]. Check transfer of the learned concepts.
-starter, reference, negative: each a JSON object mapping paths to full source strings. Design the project layout for this task. starter contains the entire launchable project except PLAN.md. reference replaces only learner code files with a working solution. negative replaces those same files with a plausible incorrect solution. Neither patch touches the server or UI. All three compile and run. Starter and incorrect code return wrong outputs without throwing or hanging.
-application: {entry, frontendPath, port, healthPath}. entry is a Python script path or fully qualified Java main class, port an integer 1024..65535 except 49983. Use standard libraries only. Bind 0.0.0.0 and return HTTP 200 on the health path. No dependencies, external requests, credentials or install steps.
-frontendPath names a complete standalone starter .html document with inline CSS and JS tailored to the task. Use same-origin fetch to the server which calls learner code. Render the result and useful initial/error states. No simulated results.
-preview: {method: "GET" or "POST", path: "/..." including query, body: JSON string only for POST, expected: distinctive response substring, actions: [{selector: CSS selector, value?: text to fill, omit for click}], visible: distinctive text rendered after interaction}. The same HTTP request and 1-8 UI actions ending in a click must succeed with 2xx and no script errors on both starter and reference. Only the reference returns and displays the expected result.
-check: source text for a private program reading stdin, calling the same learner code and printing the actual result. For Python use imports from the workspace root. For Java use a public Check class in the default package. No server startup, network, verdicts or embedded answers.
-The host supplies design.cases unchanged. Do not emit cases or disclose them in the project. The check program must read the given input format and print the computed output in the specified format including newlines. Both starter and negative must fail via output mismatch.`;
+export type VerificationInputs = Pick<ReturnType<typeof validateProjectPackage>, 'project'> &
+  Pick<z.infer<typeof projectDraftSchema>, 'reference' | 'negative' | 'preview'> & {
+    alternatives?: { id: string; method: string; files: Record<string, string> }[];
+    /** One-based index of the behavior case the incorrect implementation must fail. */
+    failsCase?: number;
+  };
+
+export function starterLayout({ profile, starter, application }: StarterInputs) {
+  const java = profile === 'java';
+  const buildSources = Object.keys(starter)
+    .filter((path) => path.endsWith(java ? '.java' : '.py'))
+    .sort();
+  const entry = java ? application.entry.replaceAll('.', '/') + '.java' : application.entry;
+  const entryPath = buildSources.find(
+    (path) => path === entry || (java && path.endsWith('/' + entry)),
+  );
+  if (!entryPath || !Object.hasOwn(starter, application.frontendPath))
+    throw new Error('Include the application entry and HTML in starter only.');
+  const argv = java
+    ? ['java', '-cp', JAVA_APPLICATION_CLASSES, application.entry]
+    : ['python3', application.entry];
+  return { buildSources, entryPath, argv };
 }
 
 export function assembleProject(
@@ -169,17 +181,11 @@ export function assembleProject(
     : draft.contract;
   const java = profile === 'java';
   const editable = Object.keys(reference).sort();
-  const buildSources = Object.keys(starter)
-    .filter((path) => path.endsWith(java ? '.java' : '.py'))
-    .sort();
+  const { buildSources, entryPath, argv: applicationArgv } = starterLayout(draft);
   const protectedPaths = Object.keys(starter)
     .filter((path) => !Object.hasOwn(reference, path))
     .sort();
-  const entry = java ? application.entry.replaceAll('.', '/') + '.java' : application.entry;
-  if (
-    !protectedPaths.includes(application.frontendPath) ||
-    !protectedPaths.some((path) => path === entry || (java && path.endsWith('/' + entry)))
-  )
+  if (!protectedPaths.includes(application.frontendPath) || !protectedPaths.includes(entryPath))
     throw new Error('Include the application entry and HTML in starter only.');
   if (
     !editable.length ||
@@ -386,9 +392,7 @@ export function assembleProject(
       frontendPath: application.frontendPath,
       port: application.port,
       healthPath: application.healthPath,
-      argv: java
-        ? ['java', '-cp', JAVA_APPLICATION_CLASSES, application.entry]
-        : ['python3', application.entry],
+      argv: applicationArgv,
     },
   };
   files['project.json'] = canonicalJson({

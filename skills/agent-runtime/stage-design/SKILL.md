@@ -70,16 +70,20 @@ order:
    `{ src, description, width, height }`. A page generated without `media`
    has no figure. Patching one in later loses the layout the content model
    would have built around it.
-   For a `pbl` page include the latest user requirements, audience, relevant
-   material facts and desired deliverable in the brief. For a runnable product,
-   describe what students implement and what should change in the preview.
-   Leave projectMode unset for automatic selection. Use coding or practice only
-   for an explicit preference. Regenerate from the revised brief to change
-   a coding project, never patch its asset reference. A failed generation
-   reports an error and writes nothing. Each call is the durable
+   Include a `pbl` page only when the plan calls for a project. For discussion,
+   role play or a proposal use `projectMode:"practice"`. For an uncertain choice,
+   leave the mode unset and include the audience, relevant material facts,
+   learner task and desired deliverable in the brief.
+   For a runnable coding product, or if the tool returns `project-draft-required`,
+   read `stage-dsl/references/coding-project.md`. Follow its `read_project`,
+   `write_project` and `check_project` sequence. Publish once with `projectKey`
+   and the verified `projectRevision`. Draft work leaves the page unchanged. A request to
+   prepare a draft does not count as a failed page attempt.
+   Each successful `generate_scene` is the durable
    checkpoint for its page: the page survives an interruption only once the
    call has returned. As soon as a page's `generate_scene` succeeds, call
-   `generate_tts` on that page, then go on to the next page.
+   `generate_tts` on that page, then go on to the next page. Runnable projects
+   have no scene narration and need no TTS.
 
    **First page first.** The user is waiting to see the classroom take shape,
    so get page 1 persisted as early as possible: once the stage and roster
@@ -126,7 +130,7 @@ and not re-synthesized ships as a silent page.
 Every settled page has to be persisted — a stage is done when the deck is
 complete, not when it is planned or half built.
 
-Every speech action must have audio. Call `generate_tts` once on each page in
+Every speech action must have audio. Call `generate_tts` once on each narrated page in
 its default mode: it fills only the lines missing audio and reports how many
 were generated, skipped, or failed, so there is no need to read each page's
 source to check `audioId`. Re-run it only where it reported failures or where

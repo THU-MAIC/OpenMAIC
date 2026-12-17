@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   pendingSceneFailureText,
+  sceneFailureText,
   runFailureText,
 } from '@/lib/generation-run-client/failure-message';
 import { runFailureCode } from '@/lib/server/generation/run/failure-code';
@@ -61,6 +62,7 @@ describe('the provider quota guidance of a paused run, in the classroom', () => 
   it.each([
     ['PROJECT_UNSUPPORTED', 'projectUnsupported'],
     ['PROJECT_UNAVAILABLE', 'projectUnavailable'],
+    ['PROJECT_SANDBOX_BUSY', 'projectSandboxBusy'],
     ['PROJECT_VERIFICATION_FAILED', 'projectVerificationFailed'],
   ] as const)(
     'identifies %s in preview and in the classroom without leaking raw details',
@@ -76,6 +78,16 @@ describe('the provider quota guidance of a paused run, in the classroom', () => 
       expect(pendingSceneFailureText(failure, 'o2')).toBeUndefined();
     },
   );
+
+  it('keeps sandbox capacity separate from provider quota and rate limits', () => {
+    const failure = runFailureCode(
+      new CodingProjectError('All sandbox slots are in use.', 'PROJECT_SANDBOX_BUSY'),
+    );
+    expect(failure).toMatchObject({ errorCode: 'PROJECT_SANDBOX_BUSY', statusCode: 422 });
+    expect(sceneFailureText({ ...failure, statusCode: 429 })).toEqual({
+      key: 'generation.projectSandboxBusy',
+    });
+  });
 
   it('leaves unclassified and host-specific quota errors alone', () => {
     expect(

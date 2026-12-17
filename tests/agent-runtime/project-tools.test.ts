@@ -1,0 +1,521 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Value } from 'typebox/value';
+import {
+  buildDslCourseToolset,
+  DOCUMENT_WRITING_TOOLS,
+  type CourseStore,
+} from '@/lib/server/agent-runtime/course-tools';
+import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
+import { DraftConflict, type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
+import type { Scene } from '@/lib/types/stage';
+import { pythonDraft } from '../pbl/v3/author-fixture';
+
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  save: vi.fn(),
+  mark: vi.fn(),
+  bind: vi.fn(),
+  check: vi.fn(),
+  install: vi.fn(),
+  recommend: vi.fn(),
+  model: vi.fn(),
+}));
+vi.mock('@/lib/server/pbl-v3/generation/draft-store', async (load) => ({
+  ...(await load<typeof import('@/lib/server/pbl-v3/generation/draft-store')>()),
+  readDraft: mocks.read,
+  saveDraft: mocks.save,
+  markVerified: mocks.mark,
+  bindDraft: mocks.bind,
+}));
+vi.mock('@/lib/server/pbl-v3/generation/generate', () => ({ recommendProject: mocks.recommend }));
+vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
+  runnableProjectsAvailable: async () => true,
+  verifyProject: mocks.check,
+  InvalidCandidate: class extends Error {},
+  ProjectVerificationUnavailable: class extends Error {},
+}));
+vi.mock('@/lib/server/pbl-v3/project-resolver', () => ({
+  installGeneratedProjectPackage: mocks.install,
+}));
+vi.mock('@/lib/server/agent-runtime/generation-ai-call', () => ({
+  createGenerationAiCallFactory: () => () => mocks.model,
+  sceneContentStage: () => 'scene-content:pbl',
+}));
+
+const target = { stageId: 'course', order: 3 };
+const page = { type: 'pbl', title: 'Stairs', brief: 'Compute a block count.' };
+const ref = {
+  id: 'stairs',
+  version: '1.0.0',
+  assetId: 'ast_checked',
+  checksum: 'sha256-' + 'a'.repeat(64),
+};
+const existing = {
+  ...target,
+  id: 'existing',
+  outlineId: 'kept',
+  createdAt: 123,
+  whiteboards: [],
+  title: page.title,
+  type: 'pbl',
+  content: { type: 'pbl', projectV3: ref },
+  actions: [],
+} as Scene;
+const {
+  profile,
+  outcome,
+  cases,
+  starter,
+  application,
+  reference,
+  negative,
+  check,
+  preview,
+  ...lesson
+} = pythonDraft();
+const parts = {
+  design: {
+    profile,
+    outcome,
+    cases,
+    learnerTask: page.brief,
+    preview: outcome,
+    acceptance: [outcome],
+  },
+  lesson,
+  application: { starter, application },
+  assessment: {
+    references: [{ id: 'formula', method: 'Formula', files: reference }],
+    negative,
+    check,
+    failsCase: 1,
+  },
+  preview,
+};
+
+function workbench(initial?: Scene) {
+  let current = initial ?? null;
+  const tx = { query: vi.fn() };
+  const loadDocument = vi.fn(async () => ({
+    stage: {
+      name: 'Sums',
+      languageDirective: 'English',
+      generatedAgentConfigs: [{ name: 'private-person' }],
+    },
+    scenes: current ? [current] : [],
+  }));
+  const mutateScene = vi.fn<NonNullable<CourseStore['mutateScene']>>(
+    async (_stage, _id, mutate, after) => {
+      const next = mutate(current);
+      await after?.(tx, !!next);
+      if (next) current = next;
+      return !!next;
+    },
+  );
+  const store = { loadDocument, mutateScene, putScene: vi.fn() } as unknown as CourseStore;
+  const projectFence = vi.fn(async () => undefined);
+  const onCheckpoint = vi.fn();
+  const tools = buildDslCourseToolset({
+    store,
+    sessionId: 'session',
+    ownerId: 'owner',
+    projectFence,
+    onCheckpoint,
+    stageAccess: async (id) => ({ kind: id === target.stageId ? 'owned' : 'foreign' }),
+  });
+  const tool = (name: string) => tools.find((t) => t.name === name)!;
+  const run = (name: string, args: Record<string, unknown> = {}, signal?: AbortSignal) =>
+    tool(name).execute('call', { ...target, ...args } as never, signal);
+  const readKey = async () => {
+    const read = await run('read_project');
+    const { projectKey } = read.details as { projectKey: string };
+    expect(projectKey).toBeTruthy();
+    return projectKey;
+  };
+  return {
+    run,
+    readKey,
+    tool,
+    store,
+    projectFence,
+    tx,
+    onCheckpoint,
+    scene: () => current,
+    change: (next: Scene) => {
+      current = next;
+    },
+  };
+}
+
+let draft: DraftRecord;
+beforeEach(() => {
+  vi.resetAllMocks();
+  draft = { revision: 0, source: {}, verified: false };
+  mocks.read.mockImplementation(async () => draft);
+  mocks.save.mockImplementation(async (_, revision, source) => {
+    draft = { source, revision: revision + 1, verified: false };
+    return draft;
+  });
+  mocks.mark.mockImplementation(async () => {
+    draft = { ...draft, verified: true };
+  });
+  mocks.install.mockResolvedValue(ref);
+  mocks.model.mockImplementation(async (_, body) => {
+    const { part } = JSON.parse(body) as { part: keyof typeof parts };
+    return JSON.stringify(part === 'design' ? { ...parts.design, mode: 'coding' } : parts[part]);
+  });
+});
+
+describe('coding project workbench', () => {
+  it('owner-gates every sequential draft tool without taking over the editor or accepting caller identity', async () => {
+    const { run, tool, store } = workbench();
+    for (const name of PROJECT_TOOL_NAMES) {
+      expect(tool(name).executionMode).toBe('sequential');
+      expect(DOCUMENT_WRITING_TOOLS.has(name)).toBe(false);
+      expect(await run(name, { stageId: 'foreign' })).toMatchObject({
+        isError: true,
+        details: { refused: true },
+      });
+      expect(await run(name, { stageId: ' ' })).toMatchObject({ isError: true });
+    }
+    expect(store.loadDocument).not.toHaveBeenCalled();
+    expect(
+      Value.Check(tool('read_project').parameters, {
+        ...target,
+        ownerId: 'other',
+        assetId: 'other',
+      }),
+    ).toBe(false);
+    expect(
+      Value.Check(tool('write_project').parameters, {
+        ...target,
+        part: 'design',
+        instruction: 'Write it.',
+      }),
+    ).toBe(false);
+    expect(
+      Value.Check(tool('check_project').parameters, { ...target, revision: 0, scope: 'all' }),
+    ).toBe(false);
+    expect(
+      Value.Check(tool('check_project').parameters, {
+        ...target,
+        projectKey: 'observed',
+        revision: 0,
+        scope: 'all',
+      }),
+    ).toBe(true);
+    expect(mocks.read).not.toHaveBeenCalled();
+  });
+
+  it('resumes a partial draft, verifies it, and attaches only its reference in the page transaction', async () => {
+    const first = workbench();
+    const projectKey = await first.readKey();
+    const instruction = 'Use the masonry handout. Show the count in the preview.';
+    expect(
+      await first.run('write_project', { projectKey, revision: 0, part: 'design', instruction }),
+    ).toMatchObject({
+      details: {
+        projectKey,
+        revision: 1,
+        verified: false,
+        missing: ['lesson', 'application', 'assessment', 'preview'],
+      },
+    });
+    expect(mocks.read).toHaveBeenCalledWith({
+      ...target,
+      ownerId: 'owner',
+      fence: first.projectFence,
+    });
+    const modelInput = JSON.parse(mocks.model.mock.calls[0]![1]);
+    expect(modelInput).toMatchObject({ course: 'Sums', language: 'English', instruction });
+    expect(JSON.stringify(modelInput)).not.toContain('private-person');
+    const { run, scene, onCheckpoint, store, tx, projectFence } = workbench();
+    expect(await run('read_project')).toMatchObject({ details: { projectKey, revision: 1 } });
+    for (const part of ['lesson', 'application', 'assessment', 'preview']) {
+      expect(
+        await run('write_project', { projectKey, revision: draft.revision, part, instruction }),
+      ).not.toMatchObject({ isError: true });
+    }
+    expect(scene()).toBeNull();
+    expect(await run('check_project', { projectKey, revision: 5, scope: 'tests' })).toMatchObject({
+      details: { verified: false },
+    });
+    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
+      isError: true,
+    });
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(await run('check_project', { projectKey, revision: 5, scope: 'all' })).toMatchObject({
+      details: { verified: true },
+    });
+    expect(
+      await run('generate_scene', { ...page, projectKey, projectRevision: 5 }),
+    ).not.toMatchObject({
+      isError: true,
+    });
+    expect(mocks.model).toHaveBeenCalledTimes(5);
+    expect(mocks.bind).toHaveBeenCalledWith(
+      tx,
+      { ...target, ownerId: 'owner', fence: projectFence },
+      5,
+      'scene-p3',
+      ref.assetId,
+    );
+    expect(store.putScene).not.toHaveBeenCalled();
+    expect(scene()).toMatchObject({
+      id: 'scene-p3',
+      content: { type: 'pbl', projectV3: ref },
+      actions: [],
+    });
+    expect(onCheckpoint).toHaveBeenCalledTimes(1);
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ ...target, sceneId: 'scene-p3', tool: 'generate_scene' }),
+    );
+  });
+
+  it('edits one part or starter file on an existing source, invalidating proof and keeping the page identity', async () => {
+    draft = { source: parts, revision: 5, verified: true };
+    const { run, projectFence, scene, readKey } = workbench(existing);
+    const projectKey = await readKey();
+    const reads = await Promise.all(
+      Object.keys(parts).map((part) => run('read_project', { part })),
+    );
+    for (const hidden of [
+      '"stdin"',
+      '"answer"',
+      '"explain"',
+      reference['blocks.py']!,
+      negative['blocks.py']!,
+      check,
+    ]) {
+      expect(JSON.stringify(reads.map((r) => r.details))).not.toContain(hidden);
+    }
+    expect(mocks.read).toHaveBeenCalledWith({
+      ...target,
+      ownerId: 'owner',
+      sceneId: 'existing',
+      assetId: ref.assetId,
+      fence: projectFence,
+    });
+    const decision = { ...lesson.decision, prompt: 'Which approach would you take, and why?' };
+    mocks.model.mockResolvedValueOnce(JSON.stringify(decision));
+    expect(
+      await run('write_project', {
+        projectKey,
+        part: 'decision',
+        revision: 5,
+        instruction: 'Clarify the decision.',
+      }),
+    ).toMatchObject({ details: { revision: 6, verified: false } });
+    expect(draft.source).toEqual({ ...parts, lesson: { ...lesson, decision } });
+    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
+      isError: true,
+    });
+    expect(await run('read_project', { path: 'blocks.py' })).toMatchObject({
+      details: { text: starter['blocks.py'] },
+    });
+    expect(
+      await run('edit_project_file', {
+        projectKey,
+        path: 'blocks.py',
+        text: 'def count(n): return -2',
+        revision: 6,
+      }),
+    ).toMatchObject({ details: { revision: 7, verified: false } });
+    expect(await run('check_project', { projectKey, scope: 'all', revision: 7 })).toMatchObject({
+      details: { verified: true },
+    });
+    expect(
+      await run('generate_scene', { ...page, projectKey, projectRevision: 7 }),
+    ).not.toMatchObject({
+      isError: true,
+    });
+    expect(scene()).toMatchObject({
+      id: 'existing',
+      outlineId: 'kept',
+      createdAt: 123,
+      whiteboards: [],
+    });
+  });
+
+  it('rejects a different page at the same order and revision before model, sandbox or installation work', async () => {
+    draft = { source: parts, revision: 5, verified: true };
+    const { run, readKey, change, onCheckpoint } = workbench(existing);
+    const projectKey = await readKey();
+    // A reordered copy may even reference the same immutable package.
+    change({ ...existing, id: 'other-page' });
+    const replacementKey = await readKey();
+    expect(replacementKey).not.toBe(projectKey);
+    for (const [name, args] of [
+      ['write_project', { revision: 5, part: 'decision', instruction: 'Revise.' }],
+      ['edit_project_file', { revision: 5, path: 'blocks.py', text: 'def count(n): return -2' }],
+      ['check_project', { revision: 5, scope: 'all' }],
+      ['generate_scene', { ...page, projectRevision: 5 }],
+    ] as const) {
+      expect(await run(name, { ...args, projectKey })).toMatchObject({
+        isError: true,
+        details: { error: 'project-conflict' },
+      });
+      expect(await run(name, args)).toMatchObject({
+        isError: true,
+        details: { error: 'project-conflict' },
+      });
+    }
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(mocks.install).not.toHaveBeenCalled();
+    expect(onCheckpoint).not.toHaveBeenCalled();
+    change(existing);
+    expect(await readKey()).toBe(projectKey);
+  });
+
+  it('rejects an empty slot key after another project fills that order', async () => {
+    const { run, readKey, change } = workbench();
+    const projectKey = await readKey();
+    change(existing);
+    draft = { source: parts, revision: 5, verified: true };
+    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
+      isError: true,
+      details: { error: 'project-conflict' },
+    });
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it('routes explicit and recommended coding requests to authoring without a second whole-project generator', async () => {
+    const { run, store } = workbench();
+    mocks.recommend.mockResolvedValueOnce(true);
+    for (const args of [{ ...page, projectMode: 'coding' }, page]) {
+      expect(await run('generate_scene', args)).toMatchObject({
+        isError: true,
+        details: { error: 'project-draft-required' },
+      });
+    }
+    expect(mocks.recommend).toHaveBeenCalledTimes(1);
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(store.putScene).not.toHaveBeenCalled();
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it('keeps explicit practice, automatic practice and existing practice pages on the standard planner', async () => {
+    const plannerResponse = JSON.stringify({
+      projectInfo: {
+        title: 'Estimate supplies',
+        description: 'Plan a staircase.',
+        learningObjective: 'Explain a numerical estimate.',
+        gains: ['Read a plan', 'Estimate supplies', 'Justify a decision'],
+        proficiency: 'beginner',
+      },
+      instructorRole: { name: 'Coach' },
+      milestones: [
+        {
+          title: 'Make a proposal',
+          briefing: 'Review the steps.',
+          completionCriteria: 'State an estimate.',
+          debrief: 'Check the reasoning.',
+          microtasks: [{ title: 'Explain the estimate' }],
+        },
+      ],
+    });
+    mocks.recommend.mockResolvedValue(false);
+    const practice = { ...existing, content: { type: 'pbl', projectV2: {} } } as Scene;
+    for (const [initial, mode] of [
+      [undefined, 'practice'],
+      [undefined, undefined],
+      [practice, undefined],
+    ] as const) {
+      const { run, store } = workbench(initial);
+      mocks.model.mockResolvedValueOnce(plannerResponse).mockResolvedValueOnce('[]');
+      expect(await run('generate_scene', { ...page, projectMode: mode })).not.toMatchObject({
+        isError: true,
+      });
+      expect(store.putScene).toHaveBeenCalledWith(
+        target.stageId,
+        expect.objectContaining({
+          content: {
+            type: 'pbl',
+            projectV2: expect.objectContaining({ title: 'Estimate supplies' }),
+          },
+        }),
+      );
+    }
+    expect(mocks.recommend).toHaveBeenCalledTimes(1);
+    expect(mocks.read).not.toHaveBeenCalled();
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it('leaves practice, built-in and imported projects without matching source untouched', async () => {
+    for (const content of [
+      { type: 'pbl', projectV2: {} },
+      { type: 'pbl', projectV3: { ...ref, assetId: undefined } },
+    ]) {
+      const { run, store } = workbench({ ...existing, content } as Scene);
+      expect(await run('read_project')).toMatchObject({ isError: true });
+      expect(
+        await run('generate_scene', { ...page, projectKey: 'invalid', projectRevision: 1 }),
+      ).toMatchObject({
+        isError: true,
+      });
+      expect(store.mutateScene).not.toHaveBeenCalled();
+    }
+    expect(mocks.read).not.toHaveBeenCalled();
+    const { run, readKey } = workbench(existing);
+    const projectKey = await readKey();
+    mocks.read.mockRejectedValue(new DraftConflict());
+    expect(await run('read_project')).toMatchObject({
+      isError: true,
+      details: { error: 'project-conflict' },
+    });
+    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 1 })).toMatchObject({
+      isError: true,
+    });
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it('propagates stale writes, rejected checks and cancellation without publishing private errors', async () => {
+    draft = { source: parts, revision: 5, verified: false };
+    const { run, onCheckpoint, readKey } = workbench();
+    const projectKey = await readKey();
+    expect(
+      await run('write_project', {
+        projectKey,
+        revision: 4,
+        part: 'quiz',
+        instruction: 'Clarify.',
+      }),
+    ).toMatchObject({ isError: true, details: { error: 'project-conflict' } });
+    expect(mocks.model).not.toHaveBeenCalled();
+    mocks.check.mockRejectedValueOnce(new Error('private-output'));
+    const failure = await run('check_project', { projectKey, scope: 'all', revision: 5 });
+    expect(failure).toMatchObject({ isError: true });
+    expect(JSON.stringify(failure)).not.toContain('private-output');
+    const controller = new AbortController();
+    mocks.check.mockImplementationOnce(async () => controller.abort());
+    await expect(
+      run('check_project', { projectKey, scope: 'all', revision: 5 }, controller.signal),
+    ).rejects.toThrow();
+    expect(mocks.mark).not.toHaveBeenCalled();
+    expect(onCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('refuses concurrent edits and rolls back a failed source binding without checkpointing', async () => {
+    draft = { source: parts, revision: 5, verified: true };
+    const { run, change, scene, onCheckpoint, readKey } = workbench(existing);
+    const projectKey = await readKey();
+    const edited = { ...existing, title: 'User edit' };
+    mocks.install.mockImplementationOnce(async () => {
+      change(edited);
+      return ref;
+    });
+    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
+      isError: true,
+    });
+    expect(mocks.bind).not.toHaveBeenCalled();
+    mocks.bind.mockRejectedValueOnce(new DraftConflict());
+    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
+      isError: true,
+    });
+    expect(scene()).toEqual(edited);
+    expect(onCheckpoint).not.toHaveBeenCalled();
+  });
+});

@@ -122,6 +122,7 @@ export class SandboxStore {
   async list(ownerId: string): Promise<SandboxRow[]> {
     const result = await this.persistence.pool.query<SandboxRow>(
       `SELECT * FROM sandbox_environments WHERE owner_id = $1
+       AND workspace_id <> '@verification:' || id
        AND state <> 'destroyed' ORDER BY created_at DESC`,
       [ownerId],
     );
@@ -294,7 +295,7 @@ export class SandboxStore {
         `SELECT * FROM sandbox_environments WHERE connection_fingerprint=$1
        AND ((resource_id IS NOT NULL AND state IN ('running','paused','missing','destroying'))
          OR (resource_id IS NULL AND state IN ('creating', 'unknown')
-           AND owner_id ~ '^verification:[0-9a-f]{64}$' AND workspace_id = 'verification-' || id))
+           AND workspace_id = '@verification:' || id))
        ORDER BY updated_at LIMIT 5`,
         [fingerprint],
       )
