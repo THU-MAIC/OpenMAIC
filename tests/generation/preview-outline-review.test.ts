@@ -248,7 +248,7 @@ describe('the preview of a run that waits for its outline', () => {
       render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
       const copy = enUS.generation;
       const trigger = [...host.querySelectorAll('button')].find(
-        (b) => b.textContent === copy.pblSubtypeCoding,
+        (b) => b.getAttribute('aria-label') === copy.pblSubtypeCoding,
       )!;
       await act(async () => trigger.click());
       const choices = () => [
@@ -258,24 +258,38 @@ describe('the preview of a run that waits for its outline', () => {
         const btn = choices().find((b) => b.getAttribute('aria-label') === label)!;
         await act(async () => btn.click());
         expect(btn.getAttribute('aria-pressed')).toBe('true');
+        expect(trigger.getAttribute('aria-label')).toBe(label);
         expect(choices()).toHaveLength(3);
         expect(commands.confirmOutline).not.toHaveBeenCalled();
       };
-      for (const hint of [copy.pblCodingHint, copy.pblProjectHint, copy.pblScenarioHint])
-        expect(document.body.textContent).toContain(hint);
+      const options = [
+        [copy.pblSubtypeCoding, copy.pblCodingHint, '🧑‍💻'],
+        [copy.pblSubtypeProject, copy.pblProjectHint, '🚀'],
+        [copy.pblSubtypeScenario, copy.pblScenarioHint, '🎭'],
+      ] as const;
+      expect(choices()).toHaveLength(options.length);
+      for (const [index, [name, hint, icon]] of options.entries()) {
+        const button = choices()[index]!;
+        expect(button.getAttribute('aria-label')).toBe(name);
+        expect(button.textContent).toContain(name);
+        expect(button.querySelector('[aria-hidden]')?.textContent).toBe(icon);
+        const description = document.getElementById(button.getAttribute('aria-describedby')!);
+        expect(description?.textContent).toBe(hint);
+        expect(button.contains(description)).toBe(true);
+      }
       expect(choices()[0]?.getAttribute('aria-pressed')).toBe('true');
-      await pick(copy.pblGuidedTasks);
+      await pick(copy.pblSubtypeProject);
       await pick(copy.pblSubtypeCoding);
-      await pick(copy.pblRoleplay);
+      await pick(copy.pblSubtypeScenario);
       const brief = () =>
         document.querySelectorAll<HTMLTextAreaElement>('[role="dialog"] textarea')[1];
       act(() => typeInto(brief()!, 'Discuss the design.'));
       await pick(copy.pblSubtypeCoding);
       expect(brief()).toBeUndefined();
-      await pick(copy.pblRoleplay);
+      await pick(copy.pblSubtypeScenario);
       expect(brief()!.value).toBe('Discuss the design.');
       if (final === 'coding') await pick(copy.pblSubtypeCoding);
-      if (final === 'practice') await pick(copy.pblGuidedTasks);
+      if (final === 'practice') await pick(copy.pblSubtypeProject);
       const title = host.querySelector('textarea') as HTMLTextAreaElement;
       act(() => typeInto(title, 'Design a sun tracker'));
       act(() => confirmButton()!.click());
@@ -314,19 +328,23 @@ describe('the preview of a run that waits for its outline', () => {
       );
       render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
       const trigger = [...host.querySelectorAll('button')].find(
-        (b) => b.textContent === enUS.generation.pblSubtypeProject,
+        (b) => b.getAttribute('aria-label') === enUS.generation.pblSubtypeProject,
       );
       await act(async () => trigger!.click());
       expect(document.body.textContent).toContain(enUS.generation.pblSubtypeScenario);
       expect(document.body.textContent).not.toContain(enUS.generation.pblSubtypeCoding);
       expect(document.body.textContent).not.toContain(enUS.generation.pblCodingHint);
-      expect(document.body.textContent).not.toContain(enUS.generation.pblProjectHint);
-      expect(document.body.textContent).not.toContain(enUS.generation.pblScenarioHint);
-      expect(document.body.textContent).toContain(enUS.generation.pblSubtype);
+      expect(document.body.textContent).toContain(enUS.generation.pblProjectHint);
+      expect(document.body.textContent).toContain(enUS.generation.pblScenarioHint);
+      expect(document.body.textContent).toContain(enUS.generation.pblLearningMode);
+      expect(document.body.textContent).not.toContain(enUS.generation.pblRecommendation);
       const choices = [
         ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-pressed]'),
       ];
-      expect(choices.map((button) => button.textContent)).toEqual(['Project', 'Scenario']);
+      expect(choices.map((button) => button.getAttribute('aria-label'))).toEqual([
+        enUS.generation.pblSubtypeProject,
+        enUS.generation.pblSubtypeScenario,
+      ]);
       expect(choices[0]!.getAttribute('aria-pressed')).toBe('true');
       await act(async () => choices[1]!.click());
       const brief = () =>
@@ -362,7 +380,7 @@ describe('the preview of a run that waits for its outline', () => {
     );
     render(applyRunEvent(view, event(4, 'state', { state: 'awaiting_outline_confirmation' })));
     const trigger = [...host.querySelectorAll('button')].find(
-      (b) => b.textContent === enUS.generation.pblSubtypeScenario,
+      (b) => b.getAttribute('aria-label') === enUS.generation.pblSubtypeScenario,
     );
     await act(async () => trigger!.click());
     const choices = document.querySelectorAll('[role="dialog"] button[aria-pressed]');

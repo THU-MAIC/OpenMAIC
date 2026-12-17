@@ -473,7 +473,7 @@ function SceneRow({
 }: SceneRowProps) {
   const { t } = useI18n();
   const theme = TYPE_THEME[outline.type] ?? TYPE_THEME.slide;
-  const canCode = outline.type === 'pbl' && outline.pblConfig?.recommendedMode === 'coding';
+  const isProject = outline.type === 'pbl';
   const [keyPointDraft, setKeyPointDraft] = useState('');
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
@@ -599,7 +599,10 @@ function SceneRow({
         <div className="min-w-0 flex-1 space-y-1.5">
           {/* Title row */}
           <div
-            className={cn('flex items-start justify-between gap-2', canCode && 'max-sm:flex-wrap')}
+            className={cn(
+              'flex items-start justify-between gap-2',
+              isProject && 'max-sm:flex-wrap',
+            )}
           >
             {!disabled && !outline.title.trim() && (
               // Incomplete marker — a soft amber dot before a blank title. A
@@ -624,7 +627,7 @@ function SceneRow({
             <div
               className={cn(
                 'flex shrink-0 items-center gap-1.5 pt-0.5',
-                canCode && 'max-sm:basis-full',
+                isProject && 'max-sm:basis-full',
               )}
             >
               {/* Cascading control: type-specific config (left) joined to the type selector (right) */}
@@ -639,13 +642,8 @@ function SceneRow({
                     theme={theme}
                   />
                 )}
-                {!disabled && outline.type === 'pbl' && (
-                  <PblConfigDisclosure
-                    outline={outline}
-                    onUpdate={onUpdate}
-                    theme={theme}
-                    canCode={canCode}
-                  />
+                {!disabled && isProject && (
+                  <PblConfigDisclosure outline={outline} onUpdate={onUpdate} theme={theme} />
                 )}
                 <TypePill
                   type={outline.type}
@@ -1243,19 +1241,25 @@ function InteractiveConfigDisclosure({
   );
 }
 
-type ProjectMode = 'coding' | 'practice' | 'scenario';
+const projectModeIcons = { coding: '🧑‍💻', practice: '🚀', scenario: '🎭' } as const;
+type ProjectMode = keyof typeof projectModeIcons;
 
-function CodingModeSelector({
+function ProjectModeSelector({
   mode,
+  canCode,
   labels,
   onChange,
 }: {
   mode: ProjectMode;
+  canCode: boolean;
   labels: Record<ProjectMode, string>;
   onChange: (mode: ProjectMode) => void;
 }) {
   const { t } = useI18n();
   const hintId = useId();
+  const options: ProjectMode[] = canCode
+    ? ['coding', 'practice', 'scenario']
+    : ['practice', 'scenario'];
   const hints = {
     coding: t('generation.pblCodingHint'),
     practice: t('generation.pblProjectHint'),
@@ -1267,7 +1271,7 @@ function CodingModeSelector({
         {t('generation.pblLearningMode')}
       </span>
       <div className="grid gap-1" role="group" aria-label={t('generation.pblLearningMode')}>
-        {(['coding', 'practice', 'scenario'] as const).map((option) => {
+        {options.map((option) => {
           const active = mode === option;
           return (
             <button
@@ -1284,8 +1288,11 @@ function CodingModeSelector({
                   : 'border-border/60 hover:bg-muted/60',
               )}
             >
+              <span aria-hidden className="self-start text-base leading-5">
+                {projectModeIcons[option]}
+              </span>
               <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-semibold leading-5">
                   {labels[option]}
                   {option === 'coding' && (
                     <span className="rounded bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
@@ -1323,15 +1330,14 @@ function PblConfigDisclosure({
   outline,
   onUpdate,
   theme,
-  canCode,
 }: {
   outline: SceneOutline;
-  canCode: boolean;
   onUpdate: (updates: Partial<SceneOutline>) => void;
   theme: (typeof TYPE_THEME)[SceneType];
 }) {
   const { t } = useI18n();
   const [skillDraft, setSkillDraft] = useState('');
+  const canCode = outline.pblConfig?.recommendedMode === 'coding';
   const projectTopic = outline.pblConfig?.projectTopic ?? '';
   const projectDescription = outline.pblConfig?.projectDescription ?? '';
   const skills = outline.pblConfig?.targetSkills ?? [];
@@ -1344,13 +1350,11 @@ function PblConfigDisclosure({
     : canCode && outline.pblConfig?.projectMode !== 'practice'
       ? 'coding'
       : 'practice';
-  const labels = canCode
-    ? {
-        coding: t('generation.pblSubtypeCoding'),
-        practice: t('generation.pblGuidedTasks'),
-        scenario: t('generation.pblRoleplay'),
-      }
-    : undefined;
+  const labels = {
+    coding: t('generation.pblSubtypeCoding'),
+    practice: t('generation.pblSubtypeProject'),
+    scenario: t('generation.pblSubtypeScenario'),
+  };
 
   const baseConfig = (): NonNullable<SceneOutline['pblConfig']> => ({
     ...outline.pblConfig,
@@ -1409,60 +1413,23 @@ function PblConfigDisclosure({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className={cascadeSegmentClass(theme)}>
-          {mode === 'coding' && <Sparkles className="size-3" aria-hidden />}
-          <span className="max-w-[8rem] truncate">
-            {labels
-              ? labels[mode]
-              : scenarioRoleplay
-                ? t('generation.pblSubtypeScenario')
-                : t('generation.pblSubtypeProject')}
-          </span>
+        <button type="button" className={cascadeSegmentClass(theme)} aria-label={labels[mode]}>
+          <span aria-hidden>{projectModeIcons[mode]}</span>
+          <span className="max-w-[8rem] truncate">{labels[mode]}</span>
           <ChevronDown className="size-3 opacity-70" />
         </button>
       </PopoverTrigger>
       <PopoverContent
         align="start"
         sideOffset={6}
-        className={
-          canCode
-            ? 'max-h-[var(--radix-popover-content-available-height)] w-[min(21rem,calc(100vw-1.5rem))] space-y-2.5 overflow-y-auto p-3'
-            : 'w-72 space-y-2.5 p-3'
-        }
+        className="max-h-[var(--radix-popover-content-available-height)] w-[min(23rem,calc(100vw-1.5rem))] space-y-2.5 overflow-y-auto p-3"
       >
-        {labels ? (
-          <CodingModeSelector mode={mode} labels={labels} onChange={updateSubtype} />
-        ) : (
-          <div className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              {t('generation.pblSubtype')}
-            </span>
-            <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border/50 bg-muted/30 p-0.5">
-              {[
-                { value: false, label: t('generation.pblSubtypeProject') },
-                { value: true, label: t('generation.pblSubtypeScenario') },
-              ].map((option) => {
-                const active = scenarioRoleplay === option.value;
-                return (
-                  <button
-                    key={String(option.value)}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => updateSubtype(option.value ? 'scenario' : 'practice')}
-                    className={cn(
-                      'rounded px-2 py-1 text-xs font-medium transition-colors',
-                      active
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground',
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+        <ProjectModeSelector
+          mode={mode}
+          canCode={canCode}
+          labels={labels}
+          onChange={updateSubtype}
+        />
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">
             {t('generation.pblProjectTopic')}
