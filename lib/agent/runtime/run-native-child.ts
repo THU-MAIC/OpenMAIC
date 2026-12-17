@@ -21,10 +21,7 @@ const EMPTY_USAGE = {
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-type InternalTerminalCause =
-  | 'native_duplicate_tool_call'
-  | 'native_provider_transport_budget'
-  | 'native_tool_retry_limit';
+type InternalTerminalCause = 'native_duplicate_tool_call' | 'native_provider_transport_budget';
 
 export interface NativeChildRunResult {
   status: 'completed' | 'failed' | 'exhausted' | 'cancelled';
@@ -48,8 +45,6 @@ export interface RunNativeChildOptions {
   abortSignal?: AbortSignal;
   timeoutMs?: number;
   maxProviderTransports?: number;
-  /** Child-specific policy, evaluated once before dispatching a response's tools. */
-  shouldStopToolBatch?: (message: AssistantMessage) => boolean;
   onVisibleTextDelta?: (delta: string) => Promise<string> | string;
   onDispatchedAction?: () => void;
 }
@@ -276,15 +271,6 @@ export async function runNativeChild(opts: RunNativeChildOptions): Promise<Nativ
   const unsubscribe = child.subscribe(async (event: AgentEvent, signal) => {
     if (event.type === 'agent_end') {
       runFinished = true;
-      return;
-    }
-    if (
-      event.type === 'message_end' &&
-      event.message.role === 'assistant' &&
-      event.message.stopReason === 'toolUse' &&
-      opts.shouldStopToolBatch?.(event.message)
-    ) {
-      claimInternalTerminal('native_tool_retry_limit');
       return;
     }
     if (event.type === 'tool_execution_start') {

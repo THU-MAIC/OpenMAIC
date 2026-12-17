@@ -52,7 +52,7 @@ import {
   type PiWhiteboardRuntimeState,
 } from './classroom-actions';
 import { buildNativeSpotlightTool } from './native-spotlight';
-import { buildNativeWhiteboardTools, createLineRetryGuard } from './native-whiteboard';
+import { buildNativeWhiteboardTools } from './native-whiteboard';
 import { createNativeWhiteboardObservation } from '../whiteboard-observation';
 import { legacyShapeCompatibilityError } from '@/lib/whiteboard/legacy-shape';
 import type { WhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
@@ -844,9 +844,6 @@ export function buildCallAgentTool(opts: {
               spotlightElementIds,
             }),
             tools: nativeTools,
-            shouldStopToolBatch: availableToolNames.includes('wb_draw_line')
-              ? createLineRetryGuard()
-              : undefined,
             transformContext: availableToolNames.includes('wb_read')
               ? createChildTailStateTransform({
                   preview: opts.whiteboardPreview,

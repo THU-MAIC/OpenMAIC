@@ -663,7 +663,11 @@ describe('Native RuntimeStore whiteboard tools', () => {
         endX: 12,
         endY: 34,
       }),
-    ).toThrow('distinct start and end points');
+    ).toThrow(
+      new Error(
+        'wb_draw_line requires distinct start and end points. Change an endpoint or skip this line.',
+      ),
+    );
     expect(runtime.append).not.toHaveBeenCalled();
     expect(harness.send).not.toHaveBeenCalled();
   });

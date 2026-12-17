@@ -10,8 +10,6 @@ import type {
   PPTTextElement,
 } from '@openmaic/dsl';
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
-import { canonicalJson } from '@/lib/whiteboard/runtime/validate';
 import { RuntimeAppendConflictError } from '@openmaic/storage';
 import { Type, type Static, type TObject, type TSchema } from 'typebox';
 import { Value } from 'typebox/value';
@@ -396,42 +394,6 @@ function strictArguments<T>(schema: TSchema, args: unknown, keys: ReadonlySet<st
     throw new Error('Native whiteboard arguments must match the strict schema.');
   }
   return args as T;
-}
-
-function lineArguments(args: unknown) {
-  return strictArguments<NativeWhiteboardDrawLineParams>(
-    NativeWhiteboardDrawLineParams,
-    args,
-    DRAW_LINE_KEYS,
-  );
-}
-
-function hasCoincidentEndpoints(line: NativeWhiteboardDrawLineParams) {
-  return line.startX === line.endX && line.startY === line.endY;
-}
-
-// Compare the whole batch: writing the same valid companion line changes the board
-// version without correcting the invalid line. A different companion is progress.
-function invalidLineBatch(message: AssistantMessage): string | undefined {
-  const calls = message.content.filter((part) => part.type === 'toolCall');
-  if (!calls.length || calls.some((call) => call.name !== 'wb_draw_line')) return;
-  try {
-    const lines = calls.map((call) => lineArguments(call.arguments));
-    if (lines.some(hasCoincidentEndpoints)) return canonicalJson(lines);
-  } catch {
-    // Other schema errors belong to the normal tool validation path.
-  }
-}
-
-export function createLineRetryGuard() {
-  let previous: string | undefined;
-  let repeats = 0;
-  return (message: AssistantMessage) => {
-    const batch = invalidLineBatch(message);
-    repeats = batch && batch === previous ? repeats + 1 : 0;
-    previous = batch;
-    return repeats >= 3;
-  };
 }
 
 function escapeText(value: string): string {
@@ -1102,10 +1064,14 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         description: 'Append one line or arrow to the authoritative learner whiteboard.',
         parameters: NativeWhiteboardDrawLineParams,
         prepare: (args) => {
-          const params = lineArguments(args);
-          if (hasCoincidentEndpoints(params)) {
+          const params = strictArguments<NativeWhiteboardDrawLineParams>(
+            NativeWhiteboardDrawLineParams,
+            args,
+            DRAW_LINE_KEYS,
+          );
+          if (params.startX === params.endX && params.startY === params.endY) {
             throw new Error(
-              'wb_draw_line requires distinct start and end points. Change an endpoint or skip this line. Repeating the same invalid drawing will end this turn.',
+              'wb_draw_line requires distinct start and end points. Change an endpoint or skip this line.',
             );
           }
           return params;
