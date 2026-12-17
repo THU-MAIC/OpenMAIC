@@ -187,6 +187,13 @@ const SHIPPED: readonly (readonly [
     '857da1dbde2235b46e7a94e7c93ec59c217f7b8a9df6571027d5ae00c9fab96f',
   ],
   [
+    'agent-session',
+    5,
+    'runner_workers',
+    true,
+    '2efe27feb3a47abe8f50f1808bf2f70cc5b4c8f7019b4cc4e7fac6f53edb6099',
+  ],
+  [
     'agent-session-material',
     1,
     'baseline',

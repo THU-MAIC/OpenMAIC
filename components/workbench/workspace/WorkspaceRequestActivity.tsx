@@ -209,10 +209,7 @@ export function WorkspaceRequestActivity({
   const holdKey = status === 'queued' ? (sessionId ?? '__no_session__') : null;
   const held = queuedHold !== null && queuedHold.key === holdKey;
   const hasOtherActiveSession = [...runningSessionIds].some((id) => id !== sessionId);
-  const runnerSaturated = useRunnerSaturated(
-    sessionId ?? null,
-    holdKey !== null && !held,
-  );
+  const runnerSaturated = useRunnerSaturated(sessionId ?? null, holdKey !== null && !held);
   const nextHeld = holdKey !== null && (held || hasOtherActiveSession || runnerSaturated);
   // Compare the whole hold, not `nextHeld !== held`: once the status leaves
   // queued both are false and a stored hold would survive to the next request

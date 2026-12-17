@@ -468,10 +468,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
       `CREATE TABLE IF NOT EXISTS ${o}`,
     )
     .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.urls}`, `CREATE TABLE IF NOT EXISTS ${u}`)
-    .replaceAll(
-      `CREATE TABLE IF NOT EXISTS ${names.workers}`,
-      `CREATE TABLE IF NOT EXISTS ${w}`,
-    )
+    .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.workers}`, `CREATE TABLE IF NOT EXISTS ${w}`)
     .replaceAll(OWNER_EVENT_TYPE_CONSTRAINT_V2_SENTINEL, OWNER_EVENT_TYPE_CONSTRAINT_V2)
     .replaceAll(TITLE_STATE_CONSTRAINT_SENTINEL, TITLE_STATE_CONSTRAINT);
 }
