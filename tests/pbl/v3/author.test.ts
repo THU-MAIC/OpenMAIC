@@ -21,11 +21,11 @@ describe('generated project packages', () => {
     const { project, bundle } = compileExample(draft);
     expect(project.coursePackage?.descriptor.runtime.offline).toBe(true);
     const milestone = project.definition.milestones[0]!;
-    expect(milestone.stages.map((stage) => stage.kind)).toEqual([
-      'dialogue',
-      'produce',
-      'produce',
-      'mentor_say',
+    expect(milestone.stages).toMatchObject([
+      { kind: 'dialogue' },
+      { kind: 'produce', writes: 'plan', reads: ['contract', 'decisions.chosen', 'plan'] },
+      { kind: 'produce', writes: 'code', reads: ['contract', 'decisions.chosen', 'plan', 'code'] },
+      { kind: 'mentor_say' },
     ]);
     expect(project.definition.decisions[0]).toMatchObject({
       id: milestone.decisions[0],

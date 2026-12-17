@@ -340,7 +340,7 @@ export function assembleProject(source: CompleteProjectSource) {
           {
             kind: 'produce',
             agent: 'planner',
-            reads: ['contract', 'decisions.chosen'],
+            reads: ['contract', 'decisions.chosen', 'plan'],
             writes: 'plan',
             skill: 'planner-plan-review',
             planUpdateMode: 'incremental',
@@ -350,7 +350,7 @@ export function assembleProject(source: CompleteProjectSource) {
           {
             kind: 'produce',
             agent: 'coder',
-            reads: ['contract', 'decisions.chosen', 'plan'],
+            reads: ['contract', 'decisions.chosen', 'plan', 'code'],
             writes: 'code',
             skill: 'coder-implementation-review',
             compileBeforeReview: true,
