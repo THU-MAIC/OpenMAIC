@@ -1,3 +1,4 @@
+import { isPageInsert } from './page-insert';
 import type { ChatNode, SessionStatus } from './session-store';
 
 /**
@@ -110,6 +111,20 @@ export interface RequestTrack {
 
 const PAGE_TOOLS = new Set(['generate_scene', 'generate_tts', 'generate_actions']);
 
+/** The page a step works on, from its arguments or, once it landed, its result. */
+function pageOrderOf(node: ChatNode): number | undefined {
+  const order = isPageInsert(node)
+    ? (node.toolArgs?.atOrder ?? asOrder(node.toolDetails))
+    : PAGE_TOOLS.has(node.toolName ?? '')
+      ? node.toolArgs?.order
+      : undefined;
+  return typeof order === 'number' ? order : undefined;
+}
+
+function asOrder(details: unknown): unknown {
+  return (details as { order?: unknown } | undefined)?.order;
+}
+
 function nodeTimes(node: ChatNode): number[] {
   return [node.at, node.startedAt, node.endedAt, node.toolStartedAt, node.toolEndedAt].filter(
     (value): value is number => typeof value === 'number' && Number.isFinite(value),
@@ -205,7 +220,7 @@ export function requestTrack(
     clock = Math.max(clock, ts);
     const settled = node.toolState === 'done' || node.toolState === 'failed';
     const endedAt = settled ? (node.toolEndedAt ?? ts) : undefined;
-    const order = node.toolArgs?.order;
+    const order = pageOrderOf(node);
     steps.push({
       node,
       id: node.toolCallId || node.key,
@@ -213,7 +228,7 @@ export function requestTrack(
       ts,
       ...(endedAt !== undefined ? { endedAt } : {}),
       failed: node.toolState === 'failed',
-      ...(PAGE_TOOLS.has(node.toolName) && typeof order === 'number' ? { order } : {}),
+      ...(order !== undefined ? { order } : {}),
       ...(node.sceneId ? { sceneId: node.sceneId } : {}),
     });
     if (node.sceneId && firstSceneAt === null) firstSceneAt = endedAt ?? lastTs;

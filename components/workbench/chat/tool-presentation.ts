@@ -49,6 +49,7 @@
  *    through the markdown renderer and never through `dangerouslySetInnerHTML`.
  *    (Assistant TEXT is markdown; tool output is not.)
  */
+import { isPageInsert } from '@/lib/workbench/page-insert';
 import {
   AudioLines,
   Clapperboard,
@@ -964,6 +965,28 @@ export function presentTool(
     }
 
     case 'edit_deck': {
+      // A page the agent writes itself reads like any other page being made.
+      if (isPageInsert({ toolName: 'edit_deck', toolArgs: args })) {
+        const order = num(d.order) ?? num(args.atOrder);
+        const type = str(d.type) ?? str(args.type);
+        if (type) chips.push({ label: pageTypeLabel(type, undefined, t) });
+        return {
+          icon: Layers,
+          label: order
+            ? t('workbench.tool.label.generateSceneOrder', { order })
+            : t('workbench.tool.label.generateScene'),
+          subject: str(d.title) ?? str(args.title),
+          chips,
+          ...(failed
+            ? {
+                errorText: errorLine(
+                  t('workbench.tool.error.generateScene', { order: order ?? '?' }),
+                  node.toolResultText,
+                ),
+              }
+            : {}),
+        };
+      }
       return {
         icon: Pencil,
         label: t('workbench.tool.label.editDeck'),
