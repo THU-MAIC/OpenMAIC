@@ -31,7 +31,11 @@ same prompt. `imageElementEnabled` covers assigned and generated images.
 
 PBL scenes use the same `AICallFn` seam for single-call planning. Hosts that
 need an agentic fallback may inject `pblLoopFallback`; provider selection and
-fallback execution remain caller-owned. The two planner templates ship under
+fallback execution remain caller-owned. The planner parses one JSON object
+(with an optional enclosing Markdown fence) and retries malformed or invalid
+output once. Without a fallback, exhausted output validation reports
+`invalid-model-output` through `onFailure` before throwing `PBLGenerationError`.
+Provider errors and cancellations do not trigger this notification. The two planner templates ship under
 `prompts-pbl/` and resolve relative to the installed package.
 
 ## Interactive libraries
