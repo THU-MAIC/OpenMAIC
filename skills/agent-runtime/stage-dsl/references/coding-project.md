@@ -41,16 +41,26 @@ all four places. Host supplies format version, commands and asset references.
 The shapes below use field names as placeholders. Send actual JSON values.
 
 - `design` — `{profile, outcome, behaviors:[{id, learnerTask, preview, acceptance, cases:[{label, stdin, stdout}]}]}`.
-  Use `python3` or `java`. Describe the learner's code task, product-specific
-  UI and user-visible behavior. Acceptance is an array of observable criteria.
+  Set `profile` to `"python3"` or `"java"`. Write exactly one behavior.
+  For a new task, choose a small deterministic product rule that leaves a
+  meaningful design choice in learner code, such as how to represent data or
+  update state. Changing approach should change a concrete implementation step
+  or cost at the learner's level. Specify the task, UI and observable acceptance
+  criteria without prescribing a method. Use an array of strings for `acceptance`.
   Supply 2–8 deterministic cases with distinct input strings and exact output
   strings including newlines. Include an edge case. Labels are public.
 - `lesson` — `{title, intro, concepts, milestones:[{id, behaviorIds, contract, decisions:[{id, prompt, tradeoff}], guidance, quiz}]}`.
-  Use arrays of strings for concepts and behaviorIds. State exact learner paths,
-  signatures, boundary conditions and a public example in the contract. The
-  decision asks how and why, with equivalent ways to meet one contract. Put
-  all required questions there. Use `{discussion, plan, implementation, recap}`
-  for guidance and `[{q, options, answer, explain}]` for quiz. Each question
+  Write one milestone with one decision. Use arrays of strings for concepts
+  and behaviorIds. State exact learner paths, signatures, boundary conditions
+  and a public example in the contract. In `prompt`, give a concrete product
+  situation and ask one open question: what would the learner do, why and at
+  what cost? Keep all required questions there. In `tradeoff`, compare benefits
+  and costs neutrally at the task's actual scale. Allow different designs under one contract.
+  Ask about user-visible differences only if learner code controls them and
+  the contract permits them. Avoid syntax preferences, false alternatives and
+  choices the starter makes. In guidance `{discussion, plan, implementation, recap}`,
+  trace the choice through a plan step, an editable code responsibility and its
+  consequence in recap. Use `[{q, options, answer, explain}]` for quiz. Each question
   needs distinct option strings and a zero-based integer answer. Teach the
   topic without platform roles, buttons, progression or tool instructions.
 - `application` — `{starter:{"path":"complete source"}, application:{entry, frontendPath, port, healthPath}}`.
