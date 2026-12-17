@@ -283,6 +283,8 @@ describe('runner: model-facing project tools', () => {
     expect(mocks.streamLLM).toHaveBeenCalledOnce();
     const request = mocks.streamLLM.mock.calls[0]![0];
     expect(request.system.includes('coding-project.md')).toBe(coding);
+    expect(request.system.includes('projectKey')).toBe(coding);
+    expect(request.system.includes('projectRevision')).toBe(coding);
     if (template) expect(request.system).toContain('project-model.md');
     expect(request.tools.generate_scene).toBeDefined();
     expect(

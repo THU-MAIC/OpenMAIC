@@ -42,23 +42,26 @@ The shapes below use field names as placeholders. Send actual JSON values.
 
 - `design` — `{profile, outcome, behaviors:[{id, learnerTask, preview, acceptance, cases:[{label, stdin, stdout}]}]}`.
   Set `profile` to `"python3"` or `"java"`. Write exactly one behavior.
-  For a new task, choose a small deterministic product rule that leaves a
-  meaningful design choice in learner code, such as how to represent data or
-  update state. Changing approach should change a concrete implementation step
-  or cost at the learner's level. Specify the task, UI and observable acceptance
-  criteria without prescribing a method. Use an array of strings for `acceptance`.
+  For a new task, let learner code produce the core result of a normal user action.
+  Choose a small deterministic rule with distinct implementation strategies at
+  the learner's level. Specify the actual inputs, UI and observable results,
+  leaving data representation and state changes open. Avoid inventing faulty
+  inputs or future features to create a choice.
+  Use an array of strings for `acceptance`.
   Supply 2–8 deterministic cases with distinct input strings and exact output
   strings including newlines. Include an edge case. Labels are public.
 - `lesson` — `{title, intro, concepts, milestones:[{id, behaviorIds, contract, decisions:[{id, prompt, tradeoff}], guidance, quiz}]}`.
-  Write one milestone with one decision. Use arrays of strings for concepts
-  and behaviorIds. State exact learner paths, signatures, boundary conditions
-  and a public example in the contract. In `prompt`, give a concrete product
-  situation and ask one open question: what would the learner do, why and at
-  what cost? Keep all required questions there. In `tradeoff`, compare benefits
-  and costs neutrally at the task's actual scale. Allow different designs under one contract.
+  Write the complete object with exactly these fields, including on retry.
+  Use one milestone, one decision and string arrays for concepts and behaviorIds.
+  State exact learner paths, signatures, boundary conditions
+  and a public example in the contract. In `prompt`, describe normal use and ask
+  one open question: how would the learner implement the core rule, why and at what cost?
+  Keep all required questions there. Reserve edge cases for tests unless handling
+  them is the learning goal. Avoid choices fixed by the starter or limited to
+  syntax or check placement. In `tradeoff`, compare viable strategies neutrally
+  under one contract at the task's actual scale.
   Ask about user-visible differences only if learner code controls them and
-  the contract permits them. Avoid syntax preferences, false alternatives and
-  choices the starter makes. In guidance `{discussion, plan, implementation, recap}`,
+  the contract permits them. In guidance `{discussion, plan, implementation, recap}`,
   trace the choice through a plan step, an editable code responsibility and its
   consequence in recap. Use `[{q, options, answer, explain}]` for quiz. Each question
   needs distinct option strings and a zero-based integer answer. Teach the
@@ -114,8 +117,6 @@ The shapes below use field names as placeholders. Send actual JSON values.
 
 ## Publish
 
-Only when `verified` is true for the current revision, call `generate_scene`
-with the same `stageId`, `order` and `projectKey`, `type:"pbl"`, `projectMode:"coding"`,
-`projectRevision` set to that revision, and the agreed public `title` and
-`brief`. Preserve the page title on a targeted edit. Publication attaches
-the checked project to the page. Confirm the result with `list_scenes`.
+Publish only the current verified revision, following the system prompt for
+coding pages. Preserve the page title on a targeted edit. Confirm the
+published page with `list_scenes`.

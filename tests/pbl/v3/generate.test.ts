@@ -494,6 +494,16 @@ describe('author revisions', () => {
     ).toThrow(/paths/);
     expect(() => putPart(source, 'quiz', [{ ...quiz[0], answer: 8 }])).toThrow(/zero-based/);
   });
+  it('distinguishes multiple preview checks from multiple actions in one demo', () => {
+    const demo = source.preview.checks[0]!;
+    expect(() => putPart(source, 'preview', { checks: [demo, demo] })).toThrow(
+      /preview\.checks.*one.*actions/,
+    );
+    const actions = Array.from({ length: 9 }, () => ({ selector: 'button' }));
+    expect(() => putPart(source, 'preview', { checks: [{ ...demo, actions }] })).toThrow(
+      /preview\.checks\.0\.actions \(too_big\)/,
+    );
+  });
   it('binds real author IDs and rejects unsupported cardinalities and dangling links before publication', () => {
     const { project, bundle } = compileSource(source);
     expect(project.definition.milestones[0]).toMatchObject({ id: 'steps', decisions: ['method'] });

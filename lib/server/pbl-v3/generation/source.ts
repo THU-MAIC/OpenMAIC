@@ -104,6 +104,11 @@ export function putPart(source: ProjectSource, part: ProjectPart, input: unknown
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
     const { path, code } = parsed.error.issues[0]!;
+    if (part === 'preview' && code === 'too_big' && path.length === 1 && path[0] === 'checks')
+      throw new PartError(
+        part,
+        'Use exactly one entry in preview.checks. Put the steps of one demo in its actions array, ending with the click that sends the request.',
+      );
     // Never embed input values or arbitrary object keys into diagnostics.
     const field = path
       .filter(
