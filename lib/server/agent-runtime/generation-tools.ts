@@ -326,6 +326,18 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
   const draftPositions = new Set<string>();
   const position = ({ stageId, order }: { stageId: string; order: number }) =>
     JSON.stringify([stageId, order]);
+  async function hasDraft(target: { stageId: string; order: number }) {
+    if (deps.chosePractice?.()) return false;
+    if (draftPositions.has(position(target))) return true;
+    // A worker restart loses this set. A prior call only narrows the lookup.
+    // Check the current owner and slot before treating it as a pending draft.
+    if (!deps.hasProjectHistory?.(target)) return false;
+    const { readDraft } = await import('@/lib/server/pbl-v3/generation/draft-store');
+    const draft = await readDraft(projectScope(deps, target));
+    if (!draft.revision) return false;
+    deps.onCodingProject?.();
+    return true;
+  }
   const generateScene: AgentTool<typeof CodingSceneParams> = {
     name: 'generate_scene',
     label: 'Generate page',
@@ -556,15 +568,13 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           scope = projectScope(deps, params, existing);
           if (params.projectKey !== projectKeyFor(scope)) return projectConflict();
           const { publishProject } = await import('@/lib/server/pbl-v3/generation/operations');
-          content = { projectV3: await publishProject(scope, revision, abort) };
+          content = {
+            projectV3: await publishProject(scope, revision, abort, deps.needsProjectModel?.()),
+          };
         } else {
           if (
             projectMode === 'coding' ||
-            (!existing &&
-              params.type === 'pbl' &&
-              !projectMode &&
-              draftPositions.size &&
-              draftPositions.has(position(params)))
+            (!existing && params.type === 'pbl' && !projectMode && (await hasDraft(params)))
           ) {
             return result(
               'This coding project needs a verified draft. Read stage-dsl/references/coding-project.md and call read_project. Write missing parts with write_project, run check_project with scope all, then publish with projectKey and projectRevision.',

@@ -182,6 +182,16 @@ export function buildProjectTools(
         operation.action === 'check' && !deps.supportsVision
           ? { ...operation, screenshots: false }
           : operation;
+      if (
+        op.action === 'write' &&
+        op.part === 'design' &&
+        deps.needsProjectModel?.() &&
+        op.value &&
+        typeof op.value === 'object' &&
+        !Array.isArray(op.value)
+      ) {
+        op.value = { ...op.value, model: true };
+      }
       const result = await runStageMutation(abort, () =>
         projectOperation(scope, op, abort, (item) => extra.push(item)),
       );

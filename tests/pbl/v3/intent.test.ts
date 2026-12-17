@@ -1,10 +1,17 @@
 import { expect, it } from 'vitest';
-import { projectIntent, recommendsCoding } from '@/lib/server/pbl-v3/generation/intent';
+import {
+  pageNeedsModel,
+  projectIntent,
+  recommendsCoding,
+  requestsProjectModel,
+} from '@/lib/server/pbl-v3/generation/intent';
 
 it.each([
   '给我一门面向初学者的 Python 编程课程，包含 V3 编程项目，主题是抽牌',
   '写一门关于函数的课程，最后有个 v3 项目',
   '用 Python 开发一个小游戏',
+  '教我 Python，最后做个可运行的抽牌小游戏',
+  '请用 Python 写个计时器，能在浏览器运行',
   '写一个能计算找零的 Python 小游戏',
   'Python 基础，学习列表，能构建一个简单的网页游戏',
   '请教我从零开发一个可交互的小游戏',
@@ -72,6 +79,10 @@ it.each([
   ['入门 Python，不要角色扮演', '制作一个计算器', true],
   ['产品设计', '制作一个小游戏原型', false],
   ['教我 Python', '讨论一个可运行的计算器', false],
+  ['教我 Python', '提出实现一个小游戏的设计方案', false],
+  ['教我 Python', '编写一份小游戏开发计划', false],
+  ['教我 Python', '用 JavaScript 构建一个网页应用', false],
+  ['教我 Python', '用 Python 写函数输出两个数字相加的结果', false],
 ])('checks the actual task within a course (%s, %s)', (request, title, expected) => {
   const page = {
     id: 'p',
@@ -83,4 +94,27 @@ it.each([
     pblConfig: { projectTopic: title, projectDescription: title, targetSkills: [] },
   };
   expect(recommendsCoding(request, page)).toBe(expected);
+});
+
+it('only requests the managed capability for live features of the product', () => {
+  expect(requestsProjectModel('可以调用AI来结合用户的问题给出解析')).toBe(true);
+  expect(requestsProjectModel('Python 项目，必须调用真实模型')).toBe(true);
+  expect(requestsProjectModel('Build an AI-powered study tool')).toBe(true);
+  expect(requestsProjectModel('AI 概念入门，做个小游戏')).toBe(false);
+  expect(requestsProjectModel('继续生成', true)).toBe(true);
+  expect(requestsProjectModel('取消 AI 解读，只做计算', true)).toBe(false);
+  expect(requestsProjectModel('创建一门新的物理课', true)).toBe(false);
+});
+
+it('keeps author requests and other products from enabling the managed model', () => {
+  const page = { title: 'Python 计数器', description: '统计输入数字' };
+  expect(pageNeedsModel('请用AI帮我生成一门 Python 课程，做个计算器', page)).toBe(false);
+  expect(pageNeedsModel('创建一门 AI 生成内容基础课程，做个 Python 计数器', page)).toBe(false);
+  const multiple = '制作两个项目，一个计数器，一个调用 AI 分析成绩';
+  expect(pageNeedsModel(multiple, page)).toBe(false);
+  expect(pageNeedsModel(multiple, { ...page, description: '调用 AI 分析成绩' })).toBe(true);
+  expect(
+    pageNeedsModel('请用AI对当前结果做分析', { ...page, description: '取消AI分析，使用本地规则' }),
+  ).toBe(false);
+  expect(pageNeedsModel('不要调用 AI', { ...page, description: '使用 AI 分析成绩' })).toBe(false);
 });

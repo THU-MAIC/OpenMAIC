@@ -6,11 +6,24 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import sharp from 'sharp';
 import { expect, it, vi } from 'vitest';
+import { MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
 import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import { previewCommand, previewImages } from '@/lib/server/pbl-v3/generation/verify-preview';
 import { authorSource, javaDraft, pythonDraft } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
+
+it('keeps the model probe out of ordinary previews and within the command budget', () => {
+  for (const draft of [pythonDraft(), javaDraft()]) {
+    const candidate = compileSource(authorSource(draft));
+    const ordinary = previewCommand(candidate, true);
+    expect(ordinary).not.toContain('OPENAI_API_KEY');
+    expect(ordinary).not.toContain('/api/assist');
+    const model = previewCommand(candidate, true, 'shots.txt', true);
+    expect(model).toContain('OPENAI_API_KEY');
+    expect(Buffer.byteLength(model)).toBeLessThan(MAX_COMMAND_BYTES);
+  }
+});
 
 it('does not forward logs, broken frames, other image formats or a different viewport', async () => {
   const image = sharp({ create: { width: 1280, height: 720, channels: 3, background: 'white' } });
@@ -98,6 +111,31 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
           };
           // The correct response came from an earlier action. The final click does nothing.
           await expect(run(previewCommand({ ...candidate, preview }, true))).rejects.toThrow();
+          // Repeating the same input distinguishes a wrong check from
+          // random data in the application request. Neither may pass.
+          const post = { ...candidate.preview, method: 'POST' as const, body: '{"n":6}' };
+          await writeFile(
+            join(cwd, 'serve.py'),
+            files['serve.py']!.replace(
+              '    def do_GET(self):',
+              '    def do_POST(self): self.do_GET()\n    def do_GET(self):',
+            ),
+          );
+          for (const [value, code] of [
+            ['42', 12],
+            ['Math.random()', 15],
+          ] as const) {
+            await writeFile(
+              join(cwd, 'steps.html'),
+              files['steps.html']!.replace(
+                'encodeURIComponent(n))',
+                "encodeURIComponent(n),{method:'POST',body:JSON.stringify({n:" + value + '})})',
+              ),
+            );
+            await expect(
+              run(previewCommand({ ...candidate, preview: post }, true)),
+            ).rejects.toMatchObject({ code });
+          }
           const dropdown = files['steps.html']!.replace(
             /<input [^>]+>/,
             '<select id="steps"><option>2</option><option>6</option></select>',
@@ -108,6 +146,113 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
       }
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  },
+  100000,
+);
+
+// The two handcrafted adapters use the same fixture-only ASCII fields and fixed order.
+const pythonAssist = `    def do_POST(self):
+        import json
+        from openmaic_model import complete
+        data = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        answer = complete(data['question'], data['result'])
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps({'answer': answer}).encode())
+`;
+
+const javaAssist = String.raw`server.createContext("/api/assist", e -> {
+      String[] values = new String(e.getRequestBody().readAllBytes()).split("\"");
+      String answer = OpenMAICModel.complete(values[3], values[7]);
+      byte[] body = ("{\"answer\":\"" + answer + "\"}").getBytes();
+      e.getResponseHeaders().set("Content-Type", "application/json");
+      e.sendResponseHeaders(200, body.length);
+      e.getResponseBody().write(body);
+      e.close();
+    });
+    `;
+
+it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDraft()])(
+  'proves an explicit $profile model request and visible answer with no external service',
+  async (draft) => {
+    const port = await loopbackPort();
+    draft.application.port = port;
+    const java = draft.profile === 'java';
+    // Linux preview ingress checks the app's wildcard listener. The model stays on loopback.
+    const host = process.platform === 'linux' ? '0.0.0.0' : '127.0.0.1';
+    if (java) {
+      draft.starter['src/App.java'] = draft.starter['src/App.java']!.replace(
+        'new InetSocketAddress(8921)',
+        `new InetSocketAddress("${host}", ${port})`,
+      ).replace('server.start();', javaAssist + 'server.start();');
+    } else {
+      draft.starter['serve.py'] = draft.starter['serve.py']!.replace(
+        "'0.0.0.0', 8713",
+        `'${host}', ${port}`,
+      ).replace('    def do_GET', pythonAssist + '    def do_GET');
+    }
+    const html = draft.application.frontendPath;
+    draft.starter[html] += `
+<button id="project-ai">Explain</button><output id="project-answer"></output>
+<script>
+document.querySelector('#project-ai').onclick = async () => {
+  const result = document.querySelector('${java ? 'h1' : '#total'}').textContent;
+  const response = await fetch('/api/assist', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({question:'Explain',result})
+  });
+  const output = document.querySelector('#project-answer');
+  if (!response.ok) { output.textContent = 'Try again'; return; }
+  output.textContent = (await response.json()).answer;
+};
+</script>`;
+    const source = authorSource(draft);
+    const candidate = compileSource({ ...source, design: { ...source.design, model: true } });
+    const cwd = await mkdtemp(join(tmpdir(), 'pbl-model-preview-'));
+    const run = (reference: boolean) =>
+      promisify(execFile)(
+        '/bin/sh',
+        ['-c', previewCommand(candidate, reference, undefined, true)],
+        {
+          cwd,
+          env: { NODE_ENV: 'test', PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: cwd },
+          timeout: 45000,
+        },
+      );
+    try {
+      for (const [path, text] of Object.entries(candidate.project.files)) {
+        await mkdir(dirname(join(cwd, path)), { recursive: true });
+        await writeFile(join(cwd, path), text);
+      }
+      expect((await run(false)).stdout.trim()).toBe('preview-ok');
+      for (const [path, text] of Object.entries(candidate.reference))
+        await writeFile(join(cwd, path), text);
+      expect((await run(true)).stdout.trim()).toBe('preview-ok');
+      if (java) return;
+
+      const ui = draft.starter[html]!;
+      const backend = draft.starter['serve.py']!;
+      for (const [page, server] of [
+        [ui + '<script>document.querySelector("#project-ai").click()</script>', backend],
+        [ui, backend.replace("complete(data['question'], data['result'])", "'local answer'")],
+        [ui, backend.replace("data['result']", "'unrelated result'")],
+        [
+          ui.replace(
+            "output.textContent = 'Try again'",
+            "document.querySelector('#project-ai').disabled = true",
+          ),
+          backend,
+        ],
+        [ui.replace('id="project-answer"', 'id="project-answer" hidden'), backend],
+      ] as const) {
+        await writeFile(join(cwd, html), page);
+        await writeFile(join(cwd, 'serve.py'), server);
+        await expect(run(true)).rejects.toMatchObject({ code: 14 });
+      }
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
     }
   },
   100000,

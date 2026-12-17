@@ -43,9 +43,9 @@ vi.mock('@/lib/server/pbl-v3/generation/draft-store', () => ({
     record = { revision: revision + 1, verified: false, source };
     return record;
   },
-  markVerified: async (_: unknown, revision: number) => {
+  markVerified: async (_: unknown, revision: number, verified = true) => {
     expect(record.revision).toBe(revision);
-    record = { ...record, verified: true };
+    record = { ...record, verified };
   },
 }));
 vi.mock('@/lib/server/pbl-v3/generation/verify', () => ({
@@ -192,6 +192,60 @@ describe('runnable project generation', () => {
     expect(record.revision).toBe(0);
     expect(mocks.verify).not.toHaveBeenCalled();
   });
+  it('binds the requested AI action to verified, protected code even when the author omits the flag', async () => {
+    vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'model-template');
+    try {
+      const ai = author();
+      await codingProjectGenerator(
+        scope,
+        { request: 'Build a calculator with AI feedback' },
+        undefined,
+        vi.fn(),
+      )(outline, ai);
+      expect(record.source.design?.model).toBe(true);
+      expect(ai.mock.calls[2]![0]).toContain('/api/assist');
+      const { project } = compileSource(record.source);
+      expect(project.coursePackage?.descriptor.runtime.model).toBe(true);
+      expect(project.coursePackage?.descriptor.runtime.offline).toBeUndefined();
+      expect(project.definition.protectedPaths).toContain('openmaic_model.py');
+      expect(project.files['openmaic_model.py']).toContain('chat/completions');
+      expect(() =>
+        putPart(record.source, 'application', {
+          ...source.application,
+          starter: { ...starter, 'openmaic_model.py': 'overwrite' },
+        }),
+      ).toThrow(/host-provided/);
+      vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
+      await expect(publishProject(scope, record.revision)).rejects.toMatchObject({
+        code: 'PROJECT_UNAVAILABLE',
+      });
+      expect(mocks.install).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('cannot use an old ordinary revision to satisfy a new model request', async () => {
+    await generator(outline, author());
+    expect(record.source.design?.model).toBeUndefined();
+    expect(compileSource(record.source).project.files).not.toHaveProperty('openmaic_model.py');
+    await expect(publishProject(scope, record.revision, undefined, true)).rejects.toThrow(
+      /model:true/,
+    );
+  });
+
+  it('revokes verification for a failed recheck of the same revision, preserving it on infrastructure errors', async () => {
+    await generator(outline, author());
+    const op = { action: 'check', scope: 'all', revision: record.revision } as const;
+    mocks.verify.mockRejectedValueOnce(new ProjectVerificationUnavailable('no capacity'));
+    expect(await projectOperation(scope, op)).toMatchObject({ error: 'project-unavailable' });
+    expect(record.verified).toBe(true);
+    mocks.verify.mockRejectedValueOnce(new InvalidCandidate('application', 'broken'));
+    expect(await projectOperation(scope, op)).toMatchObject({ error: 'project-invalid' });
+    expect(record.verified).toBe(false);
+    await expect(publishProject(scope, record.revision)).rejects.toThrow(/checks/);
+  });
+
   it('repairs only the failed part without relaxing tests', async () => {
     const ai = author();
     mocks.verify.mockRejectedValueOnce(new InvalidCandidate('preview', 'UI result missing'));
@@ -202,6 +256,19 @@ describe('runnable project generation', () => {
     expect(mocks.verify).toHaveBeenCalledTimes(2);
     expect(mocks.install).toHaveBeenCalledTimes(1);
   });
+  it('refreshes the browser demo after application repair while preserving the assessment', async () => {
+    const ai = author();
+    mocks.verify.mockRejectedValueOnce(new InvalidCandidate('application', 'inconsistent request'));
+    await codingProjectGenerator({ ...scope, runId: 'run' }, {}, undefined, vi.fn())(outline, ai);
+    expect(ai.mock.calls.map((c) => JSON.parse(c[1]).part)).toEqual([
+      ...partOrder,
+      'application',
+      'preview',
+    ]);
+    expect(record.source.assessment).toEqual(source.assessment);
+    expect(record.verified).toBe(true);
+  });
+
   it('resumes partial work after an interrupted model call', async () => {
     const ai = author()
       .mockImplementationOnce(async () => JSON.stringify(responses.design))

@@ -225,7 +225,6 @@ describe('outline step', () => {
   };
 
   it.each([
-    ['初学者 Python 编程课，需要 V3 编程项目，做一个小游戏，可以调用 AI 分析结果', undefined],
     ['做一门课，带一个 V3 项目', 'practice'],
     ['教我学习 Python 列表', undefined],
     ['教我从零开发一个可交互的小游戏', undefined],
@@ -262,7 +261,6 @@ describe('outline step', () => {
     '只要普通项目，Python 编程知识',
     '创建一个 Python V2 项目',
     'Python 编程课，不要项目',
-    'Python 项目，必须调用真实模型，不能离线',
     '用 Django 编写游戏项目',
     '用 Python 项目做情景模拟',
   ])(
@@ -281,6 +279,36 @@ describe('outline step', () => {
       );
       expect(mocks.runnableProjects).not.toHaveBeenCalled();
       expect(result.outlines[0]?.pblConfig).toStrictEqual(appPage.pblConfig);
+    },
+  );
+
+  it.each([true, false])(
+    'only offers live AI products with a configured project model (%s)',
+    async (enabled) => {
+      vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', enabled ? 'code-with-relay' : undefined);
+      try {
+        mocks.runnableProjects.mockResolvedValue(true);
+        const requirement =
+          '初学者 Python 编程课，需要 V3 编程项目，做一个小游戏，可以调用 AI 分析结果';
+        streams(JSON.stringify({ outlines: [...unrelated, appPage] }));
+        const result = await generateOutlines(
+          { ...body, model, requirements: { ...body.requirements, requirement } },
+          stepContext([]),
+        );
+        expect(mocks.streamLLM).toHaveBeenCalledOnce();
+        expect(mocks.runnableProjects).toHaveBeenCalledOnce();
+        expect(result.outlines.slice(0, 3).map((o) => o.pblConfig)).toStrictEqual([
+          ordinary,
+          scenario,
+          ordinary,
+        ]);
+        expect(result.outlines.at(-1)?.pblConfig).toStrictEqual(
+          enabled ? { ...appPage.pblConfig, recommendedMode: 'coding' } : appPage.pblConfig,
+        );
+        if (enabled) expect(mocks.streamLLM.mock.calls[0]![0].system).toContain('live AI action');
+      } finally {
+        vi.unstubAllEnvs();
+      }
     },
   );
 

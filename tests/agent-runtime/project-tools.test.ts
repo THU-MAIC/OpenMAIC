@@ -4,6 +4,7 @@ import {
   buildDslCourseToolset,
   DOCUMENT_WRITING_TOOLS,
   type CourseStore,
+  type CourseToolDeps,
 } from '@/lib/server/agent-runtime/course-tools';
 import { ordinaryGenerationTools } from '@/lib/server/agent-runtime/generation-tools';
 import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
@@ -63,7 +64,11 @@ const existing = {
 const { starter, reference, negative, check, decision: oldDecision } = pythonDraft();
 const parts = authorSource();
 const { lesson } = parts;
-function workbench(initial?: Scene, supportsVision = false) {
+function workbench(
+  initial?: Scene,
+  supportsVision = false,
+  context: Pick<CourseToolDeps, 'needsProjectModel' | 'hasProjectHistory' | 'chosePractice'> = {},
+) {
   let current = initial ?? null;
   const tx = { query: vi.fn() };
   const loadDocument = vi.fn(async () => ({
@@ -87,6 +92,7 @@ function workbench(initial?: Scene, supportsVision = false) {
   const onCheckpoint = vi.fn();
   const onCodingProject = vi.fn();
   const tools = buildDslCourseToolset({
+    ...context,
     onCodingProject,
     supportsVision,
     store,
@@ -176,6 +182,69 @@ describe('coding project workbench', () => {
       }),
     ).toBe(true);
     expect(mocks.read).not.toHaveBeenCalled();
+  });
+
+  it('respects a user switch to ordinary practice after authoring in the same empty position', async () => {
+    let practice = false;
+    const { run, readKey } = workbench(undefined, false, { chosePractice: () => practice });
+    const projectKey = await readKey();
+    await run('write_project', { projectKey, revision: 0, part: 'design', value: parts.design });
+    expect(await run('generate_scene', page)).toMatchObject({
+      details: { error: 'project-draft-required' },
+    });
+    practice = true;
+    mocks.model.mockRejectedValueOnce(new Error('ordinary planner'));
+    expect(await run('generate_scene', page)).toMatchObject({
+      details: { error: 'pbl-planner-failed' },
+    });
+    expect(mocks.model).toHaveBeenCalledOnce();
+    expect(mocks.install).not.toHaveBeenCalled();
+  });
+
+  it('recovers a pending project after a restart without a new read_project call', async () => {
+    const { run } = workbench(undefined, false, {
+      hasProjectHistory: (slot) => slot.stageId === target.stageId && slot.order === target.order,
+    });
+    draft = { revision: 1, source: { design: parts.design }, verified: false };
+    expect(await run('generate_scene', page)).toMatchObject({
+      isError: true,
+      details: { error: 'project-draft-required' },
+    });
+    expect(mocks.model).not.toHaveBeenCalled();
+    expect(mocks.read).toHaveBeenCalledOnce();
+    mocks.model.mockRejectedValueOnce(new Error('ordinary planner'));
+    expect(await run('generate_scene', { ...page, order: 1 })).toMatchObject({
+      details: { error: 'pbl-planner-failed' },
+    });
+    expect(mocks.read).toHaveBeenCalledOnce();
+  });
+
+  it('carries the active in-app model request through design and publication', async () => {
+    vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'project-template');
+    try {
+      let needsModel = true;
+      const { run, readKey } = workbench(undefined, false, {
+        needsProjectModel: () => needsModel,
+      });
+      const projectKey = await readKey();
+      const design = { projectKey, part: 'design', value: parts.design };
+      await run('write_project', { ...design, revision: 0 });
+      expect(draft.source.design).toStrictEqual({ ...parts.design, model: true });
+      needsModel = false;
+      await run('write_project', { ...design, revision: 1 });
+      expect(draft.source.design).toStrictEqual(parts.design);
+      draft = { source: parts, revision: 5, verified: true };
+      needsModel = true;
+      expect(
+        await run('generate_scene', { ...page, projectKey, projectRevision: 5 }),
+      ).toMatchObject({
+        isError: true,
+      });
+      expect(mocks.install).not.toHaveBeenCalled();
+      expect(mocks.model).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('resumes a partial draft, verifies it, and attaches only its reference in the page transaction', async () => {

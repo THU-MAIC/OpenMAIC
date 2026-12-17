@@ -63,7 +63,7 @@ lists the exact part values accepted by `write_project`.
 
 | Part | Author fields | Use |
 | --- | --- | --- |
-| Design | `profile`, `outcome`, `behaviors[{id, learnerTask, preview, acceptance, cases}]` | Cases contain a public label and private stdin/stdout. Keep them fixed during repairs. |
+| Design | `profile`, optional `model: true`, `outcome`, `behaviors[{id, learnerTask, preview, acceptance, cases}]` | Cases contain a public label and private stdin/stdout. Keep them fixed during repairs. |
 | Lesson | `title`, `intro`, `concepts`, `milestones[{id, behaviorIds, contract, decisions, guidance, quiz}]` | Each decision has an ID, prompt and tradeoff. A rationale, plan, learner files, checks and reflection address the linked behavior. |
 | Application | `starter`, `application{entry,frontendPath,port,healthPath}` | Supply all initial files including a running stub, protected server and self-contained HTML. |
 | Assessment | `checks[{behaviorId, references, negative, failsCase, check}]` | Each reference specifies an ID, method and learner files to replace. The counterexample must fail a specific one-based case by output mismatch. |
@@ -87,6 +87,8 @@ external services are available in these [sandboxes](../../server/sandbox/README
 The workbench author writes each part directly. Classic generation calls
 its model outside the tool. Five sequential author calls, one possible
 repair and sandbox verification share a ten-minute default in Classic.
+A replacement application also refreshes the browser demo, since its
+controls and request format may have changed. Assessment cases stay fixed.
 Other pages keep their five-minute default. An explicit
 `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` applies to both.
 Both use the same validation and revision check.
@@ -380,6 +382,16 @@ Generated self-contained projects set `runtime.offline: true`. This requires the
 provider to disable Internet access on creation and restoration of the learner
 sandbox as well as during author verification. Omission retains the deployment
 default for existing packages. A package cannot request Internet access.
+
+An AI-enabled product declares `runtime.model: true` instead of `offline`. The
+compiler adds a protected Python client and a Java adapter for Java projects.
+The [application contract](../../../skills/agent-runtime/stage-dsl/references/project-model.md)
+separates deterministic code assessment from an explicit request for feedback
+on the current result. Verification uses a local test endpoint inside the
+offline sandbox. It checks the request, matches the two inputs and requires
+the returned unpredictable text to be visible in Preview. The check runs without an external model. The [learner template](../../server/sandbox/README.md#in-app-models)
+must provide an authorized proxy at runtime. Archives contain neither tokens
+nor provider settings.
 
 Version 1 registers `python3` and `java`. The platform generates builds from
 `buildSources` (Python AST checks or `javac`). A build also includes newly created,

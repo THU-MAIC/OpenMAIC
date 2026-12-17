@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { assembleProject, fields, starterSchema } from './author';
+import { applicationFiles, assembleProject, fields, starterSchema } from './author';
 
 // These are independently writable portions of one project. Only the compiler
 // below projects a complete source into the existing runtime package format.
@@ -21,6 +21,7 @@ const behavior = z.strictObject({
 });
 const designSchema = z.strictObject({
   profile: fields.profile,
+  model: z.literal(true).optional(),
   outcome: fields.outcome,
   behaviors: one(behavior),
 });
@@ -169,6 +170,13 @@ export function putPart(source: ProjectSource, part: ProjectPart, input: unknown
     const { starter, application: app } = next.application!;
     if (!Object.hasOwn(starter, app.frontendPath))
       throw new PartError(part, 'Include the declared frontend in starter.');
+  }
+  if (next.design?.model && next.application) {
+    try {
+      applicationFiles(next.design, next.application.starter);
+    } catch {
+      throw new PartError('application', 'Omit the host-provided model client files.');
+    }
   }
   if (part === 'assessment') checkPatches(next);
   return next;

@@ -38,12 +38,105 @@ export async function previewImages(input: string): Promise<ProjectPreviewImage[
   }
 }
 
+// Only opted-in projects receive a throwaway loopback token. Match the model
+// request to the browser payload and require an unpredictable answer in the UI.
+const modelProbe = String.raw`import secrets, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+token = secrets.token_hex(24)
+marker = secrets.token_hex(16)
+assist = origin + '/api/assist'
+requests, calls = [], []
+active = False
+
+def serve_model(route):
+    if route.request.url != assist: return serve(route)
+    requests.append(route.request)
+    if not active or len(requests) > 2:
+        return route.fulfill(status=409, json={'error':'unexpected request'})
+    if len(requests) == 1:
+        return route.fulfill(status=503, json={'error':'temporarily unavailable'})
+    try:
+        return serve(route)
+    except Exception:
+        return route.abort()
+
+class Model(BaseHTTPRequestHandler):
+    def log_message(self, *args): pass
+
+    def do_POST(self):
+        calls.append(None)
+        try:
+            length = int(self.headers.get('Content-Length', 0))
+            if (self.path != '/v1/chat/completions' or not 0 < length <= 65536
+                    or self.headers.get('Authorization') != 'Bearer ' + token
+                    or self.headers.get_content_type() != 'application/json'
+                    or len(requests) != 2 or len(calls) != 1):
+                return self.send_error(400)
+            body = json.loads(self.rfile.read(length))
+            system, user = body['messages']
+            if (body['model'] != 'project' or body['stream'] is not False or body['max_tokens'] != 768
+                    or system['role'] != 'system' or not system['content'].strip() or user['role'] != 'user'):
+                return self.send_error(400)
+            calls[0] = json.loads(user['content'])
+        except (AttributeError, KeyError, ValueError, TypeError):
+            return self.send_error(400)
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps({'choices':[{'message':{'role':'assistant','content':marker}}]}).encode())
+
+def verify_model(page, errors):
+    global active
+    try:
+        if requests or calls: sys.exit(14)
+        if not config['reference']: return
+        button = page.locator('#project-ai')
+        button.click(trial=True)
+        if requests or calls: sys.exit(14)
+        # Model access is optional during study. A denied request must not
+        # discard the user's work or trigger an automatic second attempt.
+        before = page.locator('body').inner_text()
+        with page.expect_response(assist) as failed:
+            active = True
+            button.click()
+        active = False
+        if failed.value.status != 503: sys.exit(14)
+        button.click(trial=True)
+        page.wait_for_function('text => document.body.innerText !== text', arg=before)
+        if len(requests) != 1 or calls or errors: sys.exit(14)
+        with page.expect_request(assist) as pending:
+            active = True
+            button.click()
+        req = pending.value
+        data = req.post_data_json
+        if (req.method != 'POST' or req.headers.get('content-type','').split(';')[0].strip().lower() != 'application/json'
+                or set(data) != {'question','result'}
+                or not all(isinstance(v, str) and v.strip() for v in data.values())):
+            sys.exit(14)
+        response = req.response()
+        if not response or not response.ok or response.json()['answer'] != marker: sys.exit(14)
+        answer = page.locator('#project-answer').filter(has_text=marker)
+        answer.wait_for(state='visible')
+        if (marker not in answer.inner_text() or errors or len(requests) != 2
+                or requests[0].post_data_json != data or calls != [data]):
+            sys.exit(14)
+    except Exception:
+        sys.exit(14)
+
+mock = ThreadingHTTPServer(('127.0.0.1', 0), Model)
+threading.Thread(target=mock.serve_forever, args=(.05,), daemon=True).start()
+env.update(OPENAI_API_KEY=token, OPENAI_MODEL='project',
+           OPENAI_BASE_URL='http://127.0.0.1:%d/v1' % mock.server_port)
+`;
+
 // Runs only inside the offline sandbox. The standalone document uses the same URL and CSP
 // as the preview gateway. Route the browser's requests to the real project on loopback.
 export function previewCommand(
   { project, preview }: VerificationInputs,
   reference: boolean,
   screenshotFile?: string,
+  model = false,
 ) {
   const app = project.application!;
   const runtime = project.coursePackage!.descriptor.runtime;
@@ -88,27 +181,36 @@ def capture(page):
 def exercise(browser):
     page = browser.new_page(service_workers='block', viewport=config['viewport'])
     page.set_default_timeout(5000)
-    page.route('**/*', serve)
+    page.route('**/*', ${model ? 'serve_model' : 'serve'})
     errors = []
     page.on('pageerror', lambda _: errors.append(True))
     page.goto(document)
     result = page.get_by_text(check['visible']).first
     if result.is_visible(): sys.exit(13)
     before = capture(page)
-    for action in check['actions'][:-1]:
-        target = page.locator('css=' + action['selector'])
-        if 'value' not in action: target.click()
-        elif target.evaluate("el => el.tagName === 'SELECT'"): target.select_option(value=action['value'])
-        else: target.fill(action['value'])
-    # A request from setup or a result visible before the final click is not evidence.
-    if result.is_visible(): sys.exit(13)
-    with page.expect_request(lambda r: r.url == origin + check['path'] and r.method == check['method']) as request:
-        page.locator('css=' + check['actions'][-1]['selector']).click()
-    response = request.value.response()
+    def submit():
+        for action in check['actions'][:-1]:
+            target = page.locator('css=' + action['selector'])
+            if 'value' not in action: target.click()
+            elif target.evaluate("el => el.tagName === 'SELECT'"): target.select_option(value=action['value'])
+            else: target.fill(action['value'])
+        # A request from setup or a result visible before the final click is not evidence.
+        if result.is_visible(): sys.exit(13)
+        with page.expect_request(lambda r: r.url == origin + check['path'] and r.method == check['method']) as request:
+            page.locator('css=' + check['actions'][-1]['selector']).click()
+        return request.value.response()
+    response = submit()
     if response is None or not response.ok: sys.exit(12)
-    if 'body' in check and response.request.post_data_json != json.loads(check['body']): sys.exit(12)
+    if 'body' in check and response.request.post_data_json != json.loads(check['body']):
+        # Distinguish an incorrect demo from an application sending random input.
+        # Never accept either mismatch as evidence.
+        page.goto(document)
+        repeated = submit()
+        if repeated and repeated.request.post_data_json != response.request.post_data_json: sys.exit(15)
+        sys.exit(12)
     if (check['expected'] in response.text()) != config['reference']: sys.exit(12)
     if config['reference']: result.wait_for(state='visible')
+${model ? '    if requests or calls: sys.exit(14)' : ''}
     if errors or result.is_visible() != config['reference']: sys.exit(13)
     if before:
         after = capture(page)
@@ -118,6 +220,7 @@ def exercise(browser):
                     output.write(before + '\\n' + after)
             except OSError:
                 pass
+${model ? '    verify_model(page, errors)' : ''}
 
 try:
     from playwright.sync_api import sync_playwright
@@ -127,8 +230,10 @@ except Exception:
     sys.exit(10)
 # A server and any children it starts belong to this one implementation.
 scratch = tempfile.TemporaryDirectory()
+env = {**os.environ, 'TMPDIR': scratch.name}
+${model ? modelProbe : ''}
 server = subprocess.Popen(['/bin/sh', '-c', config['command']], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    env={**os.environ, 'TMPDIR': scratch.name}, start_new_session=True)
+    env=env, start_new_session=True)
 try:
     deadline = time.monotonic() + 12
     while server.poll() is None and time.monotonic() < deadline:
@@ -160,6 +265,7 @@ finally:
     try: os.killpg(server.pid, signal.SIGKILL)
     except ProcessLookupError: pass
     server.wait()
+${model ? '    mock.shutdown(); mock.server_close()' : ''}
     scratch.cleanup()
     browser.close()
     session.stop()

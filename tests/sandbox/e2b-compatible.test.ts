@@ -418,6 +418,26 @@ it.each([
   expect(provider.capabilities).toEqual({ pause: false, desktopStream: false });
 });
 
+it('selects a restricted model template only for opted-in learning sandboxes', async () => {
+  const provider = new E2BCompatibleSandboxProvider(sandboxConfig(), { model: true });
+  vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
+  await expect(provider.create('op', 'code')).rejects.toThrow(/template/);
+  expect(sdk.create).not.toHaveBeenCalled();
+  vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'code-with-proxy');
+  sdk.create.mockResolvedValue({ sandboxId: 'resource' });
+  await provider.create('op', 'code');
+  expect(sdk.create).toHaveBeenCalledWith(
+    'code-with-proxy',
+    expect.objectContaining({ allowInternetAccess: false, network: { allowPublicTraffic: false } }),
+  );
+  expect(sdk.create.mock.calls[0]![1]).not.toHaveProperty('envs');
+  await new E2BCompatibleSandboxProvider(sandboxConfig(), { offline: true }).create(
+    'verify',
+    'code',
+  );
+  expect(sdk.create.mock.calls[1]![0]).toBe('code-template');
+});
+
 it('refuses access to a verification sandbox until both network boundaries are confirmed', async () => {
   const provider = new E2BCompatibleSandboxProvider(sandboxConfig(), { offline: true });
   sdk.create.mockResolvedValue({ sandboxId: 'resource' });

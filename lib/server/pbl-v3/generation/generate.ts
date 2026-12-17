@@ -4,6 +4,7 @@ import type { SceneOutline } from '@/lib/types/generation';
 import { DraftConflict, readDraft, type DraftScope } from './draft-store';
 import { CodingProjectError } from './error';
 import { checkRevision, publishProject, requireRuntime, writePart } from './operations';
+import { pageNeedsModel } from './intent';
 import { authorPart } from './parts';
 import { PartError, partOrder, type SourcePart } from './source';
 import { InvalidCandidate, ProjectVerificationUnavailable } from './verify';
@@ -52,6 +53,12 @@ export function codingProjectGenerator(
     const request = pageContext(context, context.language, outline);
     try {
       let draft = await readDraft(scope);
+      const needsModel = pageNeedsModel(request.request ?? '', request.page);
+      if (needsModel && draft.source.design && !draft.source.design.model)
+        throw new CodingProjectError(
+          'This saved project was designed without in-app AI. Generate a new project to include the model action.',
+          'PROJECT_UNSUPPORTED',
+        );
       let repair: PartError | InvalidCandidate | undefined;
       const complete = async (part: SourcePart, instruction: string) => {
         const value = await authorPart(draft.source, part, instruction, request, aiCall, signal);
@@ -84,7 +91,7 @@ export function codingProjectGenerator(
           repair = error;
         }
       }
-      const ref = await publishProject(scope, draft.revision, signal);
+      const ref = await publishProject(scope, draft.revision, signal, needsModel);
       onVerified(draft.revision);
       return ref;
     } catch (error) {

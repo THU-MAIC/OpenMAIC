@@ -10,6 +10,7 @@ import {
   validateProjectPackage,
   type ProjectDescriptor,
 } from '../project-package';
+import { modelClientFiles } from './model-client';
 import type { CompleteProjectSource } from './source';
 
 const prose = z.string().trim().min(1).max(2000);
@@ -148,6 +149,17 @@ export function starterLayout({ profile, starter, application }: StarterInputs) 
   return { buildSources, entryPath, argv };
 }
 
+export function applicationFiles(
+  design: CompleteProjectSource['design'],
+  app: StarterInputs['starter'],
+) {
+  if (!design.model) return app;
+  const client = modelClientFiles(design.profile);
+  if (Object.keys(client).some((name) => Object.hasOwn(app, name)))
+    throw new Error('Reserved project model files.');
+  return { ...app, ...client };
+}
+
 export function assembleProject(source: CompleteProjectSource) {
   const { profile, outcome } = source.design;
   const behavior = source.design.behaviors[0]!;
@@ -155,7 +167,8 @@ export function assembleProject(source: CompleteProjectSource) {
   const unit = source.lesson.milestones[0]!;
   const { guidance, quiz, id: milestoneId } = unit;
   const { id: decisionId, ...decision } = unit.decisions[0]!;
-  const { starter, application } = source.application;
+  const { application } = source.application;
+  const starter = applicationFiles(source.design, source.application.starter);
   const { references, negative, check: checkSource, failsCase } = source.assessment.checks[0]!;
   const reference = references[0]!.files;
   const { behaviorId: _behaviorId, ...preview } = source.preview.checks[0]!;
@@ -360,7 +373,7 @@ export function assembleProject(source: CompleteProjectSource) {
   };
   const runtime: ProjectDescriptor['runtime'] = {
     profile,
-    offline: true,
+    ...(source.design.model ? { model: true as const } : { offline: true as const }),
     sourceRoots: [],
     buildSources,
     assessmentWorkspace: 'snapshot',

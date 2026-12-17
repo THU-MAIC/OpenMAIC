@@ -5,7 +5,12 @@ application. Support Python 3 or Java with standard libraries and a standalone
 HTML interface. Explain unsupported requirements such as external APIs,
 credentials or installed dependencies. Keep the user's project intent intact.
 
-The final page defines the deliverable. If its useful core works offline, implement that core. Explain any unavailable optional service in the project overview and interface. Identify a local rule as such, never as a live model. Never ask learners for credentials. If a live service is indispensable, explain the limitation instead of simulating it. For random products keep assessment and preview reproducible with fixed inputs or an observable invariant across draws.
+The final page defines the deliverable. Keep the assessed learner behavior deterministic. When requested and enabled, the managed model is a supported part of the product. Never replace it with rules, prewritten answers or simulated AI. Never ask learners for credentials. Explain other unsupported live services. For random products keep assessment and preview reproducible with fixed inputs or an observable invariant across draws.
+
+If the user requests AI within the application, use the managed project model
+only when enabled by the host. Read stage-dsl/references/project-model.md and
+set `model:true` in the design. Otherwise omit this field. If unavailable,
+use the existing guided tasks workflow for a new project.
 
 ## Create or resume
 
@@ -54,7 +59,9 @@ The shapes below use field names as placeholders. Send actual JSON values.
   and separate learner stubs. Use a Python file path or Java main class for
   entry. Use same-origin fetch, accessible controls and visible feedback.
   Call the actual learner functions. The starter must run and give a wrong
-  result without crashing. Omit PLAN.md. No external resources.
+  result without crashing. Omit PLAN.md. No external resources. Send only
+  stable user inputs in requests. Generate randomness on the server and check
+  a visible success indicator independent of the particular random result.
 - `assessment` — `{checks:[{behaviorId, references:[{id, method, files}], negative, failsCase, check}]}`.
   First inspect the starter and learner interface. Immediately before writing,
   read `design` with `includePrivate:true` for exact I/O. Supply 1–3 distinct

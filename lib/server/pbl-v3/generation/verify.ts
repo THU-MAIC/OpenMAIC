@@ -135,6 +135,7 @@ export async function verifyProject(
     tests,
     failsCase,
     preview: scope === 'tests' ? undefined : candidate,
+    model: runtime.model,
     screenshots,
   });
 }
@@ -189,6 +190,16 @@ function checkAssessment(
 }
 
 function checkPreview(phase: string, preview: SandboxCommandResult) {
+  if (preview.exitCode === 15)
+    throw new InvalidCandidate(
+      'application',
+      'Identical browser inputs sent different request bodies. Keep learner code and signatures. Move ALL randomness to the server. POST only the actual user inputs and choices, never random numbers or arrays. No preview-only modes. Return and display a stable success indicator only for valid results. A new browser check will follow.',
+    );
+  if (preview.exitCode === 14)
+    throw new InvalidCandidate(
+      'application',
+      'After the main result, make #project-ai call /api/assist with question and result, use the provided complete helper and show its exact answer in #project-answer. On HTTP error show a retry message and enable manual retry with the same inputs.',
+    );
   if (preview.exitCode === 10)
     throw new ProjectVerificationUnavailable(
       'The code sandbox requires Python Playwright and Chromium.',
@@ -218,6 +229,7 @@ async function verifyVariants(
     tests?: ReturnType<typeof evaluationFor>;
     failsCase?: number;
     preview?: VerificationInputs;
+    model?: boolean;
     screenshots?: boolean;
   } = {},
 ) {
@@ -305,7 +317,10 @@ async function verifyVariants(
           // Only the first complete implementation is shown to the author.
           const file =
             checks.screenshots && phase === 'reference' ? `preview-${randomUUID()}.txt` : undefined;
-          checkPreview(phase, await run(phase, previewCommand(checks.preview, solved, file)));
+          checkPreview(
+            phase,
+            await run(phase, previewCommand(checks.preview, solved, file, checks.model)),
+          );
           if (file) {
             // Avoid saving images in durable command receipts. The temporary file
             // disappears with the workspace, including on cancellation or failure.

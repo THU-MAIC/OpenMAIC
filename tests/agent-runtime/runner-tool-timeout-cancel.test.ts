@@ -260,12 +260,19 @@ afterEach(() => {
 });
 
 describe('runner: model-facing project tools', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   it.each([
-    ['Explain Python loops', false],
-    ['Create a role-play project about programming interviews', false],
-    ['Create a guided project on plant care', false],
-    ['Create a Python programming course with a runnable project', true],
-  ] as const)('offers the author workflow only for %s', async (prompt, coding) => {
+    ['Explain Python loops', false, ''],
+    ['Create a role-play project about programming interviews', false, ''],
+    ['Create a guided project on plant care', false, ''],
+    ['Create a Python programming course with a runnable project', true, ''],
+    ['Create a Python project with AI feedback', true, 'model-template'],
+    ['Create a Python project with AI feedback', false, ''],
+    ['Create a Python course with two projects, one with AI feedback', true, ''],
+  ] as const)('exposes author tools for %s: %s', async (prompt, coding, template) => {
+    vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', template);
     const meta = makeMeta({ prompt });
     const session = await makeEntryTree();
     mocks.openEntryStorage.mockResolvedValue(session.getStorage());
@@ -276,6 +283,7 @@ describe('runner: model-facing project tools', () => {
     expect(mocks.streamLLM).toHaveBeenCalledOnce();
     const request = mocks.streamLLM.mock.calls[0]![0];
     expect(request.system.includes('coding-project.md')).toBe(coding);
+    if (template) expect(request.system).toContain('project-model.md');
     expect(request.tools.generate_scene).toBeDefined();
     expect(
       JSON.stringify(request.tools.generate_scene.inputSchema.jsonSchema).includes(

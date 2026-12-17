@@ -1,0 +1,8 @@
+# Managed in-app AI
+
+The host supplies a protected model client at the workspace root. Do not write or replace it. No credentials, model selection, external URLs or SDKs. Use a root Python server with `from openmaic_model import complete` and `complete(question, result)`, or a default-package Java server with `OpenMAICModel.complete(question, result)`. It returns a plain string or throws.
+
+Implement two separate actions in the application.
+
+1. The primary action runs the learner's deterministic behavior and displays the current product result. Keep the user's question or task and the actual outcome together. Any random items are chosen once and retained. The preview check exercises only this action. Use a public nonempty question in the preview. Test a deterministic indicator of success, never a random value.
+2. After success show an enabled button with id `project-ai`. Only on an explicit click send a same-origin JSON POST to `/api/assist` with exactly `{question, result}`, two nonempty strings. Include the actual user question or task (max 1200 characters) and a concise description of this exact output, including relevant names, values and context (max 4000 characters). The server calls the provided client once with these same two strings and returns JSON `{answer: text}`. Render the returned answer verbatim via textContent in a visible element with id `project-answer`. Disable the button while pending. On failure show a clear retry message, keep the question and outcome intact and re-enable the button. Never auto-retry, regenerate the outcome or simulate a reply. Clear stale replies on a new result.

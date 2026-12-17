@@ -57,6 +57,25 @@ from ordinary owner and agent APIs, even to the same owner. When capacity is
 full, the draft remains available for retry. Verification never stops a
 learner's environment. Unconfirmed releases continue to count toward capacity.
 
+### In-app models
+
+Optional. Set `OPENMAIC_PROJECT_MODEL_TEMPLATE` only to a dedicated code template
+with a host-managed, sandbox-local model relay. Without this capability new
+AI-dependent products stay on the ordinary project path. A declared model
+project cannot start in a generic template. Other projects and verification
+continue to use the regular code image.
+
+The operator supplies the relay. Keep Internet access disabled, use a
+host-controlled transport and provision a new limited credential per sandbox.
+Set `OPENAI_BASE_URL` to the loopback endpoint ending in `/v1`, `OPENAI_MODEL`
+to `project` and `OPENAI_API_KEY` to the scoped token in that environment.
+Never place an upstream API key in the image, workspace or browser. Enforce
+authorization, quotas and revocation outside the sandbox. Learner code can
+read sandbox environment variables. Verify the binding again on resume.
+The client sends a non-streaming `POST /chat/completions` with a system
+message and a user message encoding the question and current result.
+Test a real invocation, denial and retry before enabling this capability.
+
 ## PBL workspace lifecycle
 
 PBL uses one inactivity interval: `OPENMAIC_PBL_IDLE_TIMEOUT_MS` (default **1800000**, 30

@@ -40,7 +40,13 @@ import type {
   SceneOutline,
   ImageMapping,
 } from '@/lib/types/generation';
-import { projectIntent, recommendsCoding } from '@/lib/server/pbl-v3/generation/intent';
+import {
+  projectIntent,
+  recommendsCoding,
+  projectModelEnabled,
+  pageNeedsModel,
+  requestsProjectModel,
+} from '@/lib/server/pbl-v3/generation/intent';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
 import { resolveMediaSlot } from '@/lib/server/model-config/media';
 import { videoOptionChoices } from '@/lib/media/video-capabilities';
@@ -64,7 +70,7 @@ const CODING_PROJECT_INSTRUCTION = `For a requested runnable product or v3 progr
 On the programming page, pblConfig.recommendedMode is REQUIRED. Example:
 {"type":"pbl","title":"Build a score tracker","pblConfig":{"projectTopic":"Score tracker","recommendedMode":"coding","projectDescription":"Implement the scoring rule in Python. Enter a move in the browser and see the score update.","targetSkills":["conditions"],"issueCount":3}}
 Use "coding" for a small testable Python 3 or Java standard-library application with a standalone web interface. Describe the student's implementation and the observable interaction. Name the product in the course language. Never put a version label in a title.
-If the product can work independently, keep "coding" and explicitly scope it to the offline version. State in the visible description which local rule replaces an optional service and that no live service is connected. Never ask for keys. If an unsupported language, dependency or live service is indispensable, explain the limitation and use "practice". Omit the recommendation for other projects and role-play.`;
+Keep the learner's core offline and testable. Never ask for keys. If an unsupported language, dependency or external service is indispensable, explain the limitation and use "practice". Omit the recommendation for other projects and role-play.`;
 
 const MAX_STREAM_RETRIES = 2;
 // Hard ceiling on the accumulated stream buffer. Legitimate outline JSON is
@@ -604,7 +610,12 @@ async function streamOutlines(
   // Preserve the standard and interactive templates for every other course.
   const codingRequested = !taskEngineMode && projectIntent(requirement) === 'coding';
   const system = codingRequested
-    ? prompts.system + '\n\n' + CODING_PROJECT_INSTRUCTION
+    ? prompts.system +
+      '\n\n' +
+      CODING_PROJECT_INSTRUCTION +
+      (requestsProjectModel(requirement) && projectModelEnabled()
+        ? '\nThe requested in-app AI is supported. Use "coding" with a testable local behavior and a separate user-triggered live AI action using the question and actual result. State this in the project description. The host provides a managed model. Do not replace it with local rules or ask for credentials.'
+        : '')
     : prompts.system;
   let canRunProjects: boolean | undefined;
 
@@ -769,7 +780,9 @@ async function streamOutlines(
                 await import('@/lib/server/pbl-v3/generation/verify');
               canRunProjects = await runnableProjectsAvailable({ workspaceId: ctx.workspaceId });
             }
-            if (candidate && canRunProjects) config.recommendedMode = 'coding';
+            const missingModel =
+              candidate && pageNeedsModel(requirement, normalized) && !projectModelEnabled();
+            if (candidate && canRunProjects && !missingModel) config.recommendedMode = 'coding';
             else delete config.recommendedMode;
           }
           const enriched = ensureUniqueOutlineId(normalized, usedOutlineIds);

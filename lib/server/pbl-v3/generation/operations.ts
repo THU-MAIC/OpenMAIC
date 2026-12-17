@@ -1,6 +1,7 @@
 import 'server-only';
+import { projectModelEnabled } from './intent';
 import { installGeneratedProjectPackage } from '../project-resolver';
-import { file, source as fileText } from './author';
+import { applicationFiles, file, source as fileText } from './author';
 import {
   DraftConflict,
   markVerified,
@@ -107,6 +108,14 @@ function status({ source, revision, verified }: DraftRecord) {
   return { revision, verified, missing: partOrder.filter((part) => !source[part]) };
 }
 
+function requireProjectModel(source: ProjectSource) {
+  if (source.design?.model && !projectModelEnabled())
+    throw new CodingProjectError(
+      'This host does not provide a project model. Enable the project model and retry.',
+      'PROJECT_UNAVAILABLE',
+    );
+}
+
 export async function writePart(
   scope: DraftScope,
   current: DraftRecord,
@@ -115,6 +124,10 @@ export async function writePart(
   signal?: AbortSignal,
 ) {
   const next = putPart(current.source, part, value);
+  // A replacement application can change the API and selectors. In a
+  // Classic run regenerate its demo, preserving the assessment and cases.
+  if (scope.runId && part === 'application' && current.source.application) delete next.preview;
+  requireProjectModel(next);
   signal?.throwIfAborted();
   return saveDraft(scope, current.revision, next);
 }
@@ -129,16 +142,33 @@ export async function checkRevision(
   let images: ProjectPreviewImage[] | undefined;
   const { source, revision } = current;
   signal?.throwIfAborted();
-  if (check === 'build') {
-    if (!source.design || !source.application)
-      throw new PartError('application', 'Write the design and starter first.');
-    await verifyStarter(
-      { profile: source.design.profile, ...source.application },
-      scope.ownerId,
-      signal,
-    );
-  } else {
-    images = await verifyProject(compileSource(source), scope.ownerId, signal, check, screenshots);
+  try {
+    if (check === 'build') {
+      if (!source.design || !source.application)
+        throw new PartError('application', 'Write the design and starter first.');
+      await verifyStarter(
+        {
+          profile: source.design.profile,
+          ...source.application,
+          starter: applicationFiles(source.design, source.application.starter),
+        },
+        scope.ownerId,
+        signal,
+      );
+    } else {
+      images = await verifyProject(
+        compileSource(source),
+        scope.ownerId,
+        signal,
+        check,
+        screenshots,
+      );
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (current.verified && error instanceof InvalidCandidate)
+      await markVerified(scope, revision, false);
+    throw error;
   }
   signal?.throwIfAborted();
   if (check === 'all') await markVerified(scope, revision);
@@ -148,7 +178,12 @@ export async function checkRevision(
 
 /** Staging an installation never edits the course. Its transaction must still bind this
  * exact verified revision alongside the scene or roll back the whole document write. */
-export async function publishProject(scope: DraftScope, revision: number, signal?: AbortSignal) {
+export async function publishProject(
+  scope: DraftScope,
+  revision: number,
+  signal?: AbortSignal,
+  needsModel = false,
+) {
   signal?.throwIfAborted();
   const draft = await readDraft(scope);
   if (!revision || draft.revision !== revision || !draft.verified)
@@ -156,6 +191,11 @@ export async function publishProject(scope: DraftScope, revision: number, signal
       'Run all checks on the current project revision before publishing.',
     );
   await requireRuntime(scope.ownerId);
+  if (needsModel && !draft.source.design?.model)
+    throw new CodingProjectError(
+      'Enable model:true in the design for the requested AI action and verify this revision again.',
+    );
+  requireProjectModel(draft.source);
   const { bundle } = compileSource(draft.source);
   signal?.throwIfAborted();
   const ref = await installGeneratedProjectPackage(scope.ownerId, bundle).catch(() => {

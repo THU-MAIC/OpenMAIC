@@ -73,7 +73,7 @@ export class SandboxService {
    */
   static async forOwner(
     principal: OwnerPrincipal,
-    policy?: { offline?: boolean },
+    policy?: { offline?: boolean; model?: boolean },
   ): Promise<SandboxService> {
     const config = await resolvedSandboxConfig();
     const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');

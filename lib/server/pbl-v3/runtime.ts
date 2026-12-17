@@ -1013,6 +1013,7 @@ export async function commandStudy(
     }
     const service = await SandboxService.forOwner(principal, {
       offline: project.coursePackage?.descriptor.runtime.offline,
+      ...(project.coursePackage?.descriptor.runtime.model && { model: true }),
     });
     if (command.type !== 'prepare')
       assertEnvironmentReady(await touchEnvironment(store, row, service));

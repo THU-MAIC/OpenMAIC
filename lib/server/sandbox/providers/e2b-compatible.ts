@@ -66,7 +66,7 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
 
   constructor(
     private readonly config: SandboxConfig,
-    private readonly optionsPolicy: { offline?: boolean } = {},
+    private readonly optionsPolicy: { offline?: boolean; model?: boolean } = {},
   ) {}
 
   private get options() {
@@ -91,14 +91,23 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
   }
 
   async create(operationId: string, profile: SandboxProfile): Promise<SandboxResource> {
-    const template = profile === 'desktop' ? this.config.desktopTemplate : this.config.template;
+    let template = profile === 'desktop' ? this.config.desktopTemplate : this.config.template;
+    if (this.optionsPolicy.model) {
+      if (profile === 'desktop' || this.optionsPolicy.offline)
+        throw sandboxConflict('Project models require a dedicated code environment.');
+      // An operator-provided loopback proxy issues a scoped token per sandbox.
+      // Never forward a model provider key from the generation configuration.
+      template = process.env.OPENMAIC_PROJECT_MODEL_TEMPLATE?.trim() || '';
+    }
     if (!template) throw sandboxConflict('Runtime template is not configured.');
     const options = {
       ...this.options,
       metadata: this.metadata(operationId),
       timeoutMs: this.config.lifetimeMs,
       secure: true,
-      ...(this.optionsPolicy.offline && { allowInternetAccess: false }),
+      ...((this.optionsPolicy.offline || this.optionsPolicy.model) && {
+        allowInternetAccess: false,
+      }),
       network: { allowPublicTraffic: false },
     };
     const sandbox =
@@ -170,7 +179,7 @@ export class E2BCompatibleSandboxProvider implements SandboxProvider {
       );
     }
     if (
-      this.optionsPolicy.offline &&
+      (this.optionsPolicy.offline || this.optionsPolicy.model) &&
       (info.network.allowOut?.length ||
         (info.allowInternetAccess !== false && !info.network.denyOut?.includes('0.0.0.0/0')))
     )

@@ -145,13 +145,13 @@ export async function saveDraft(
   });
 }
 
-export function markVerified(scope: DraftScope, revision: number): Promise<void> {
+export function markVerified(scope: DraftScope, revision: number, verified = true): Promise<void> {
   return access(scope, async (tx, key) => {
     const result = await tx.query(
-      `UPDATE pbl_project_drafts SET verified=true
+      `UPDATE pbl_project_drafts SET verified=$6
        WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND revision=$4
          AND asset_id IS NOT DISTINCT FROM $5 RETURNING revision`,
-      [...key, revision, scope.assetId ?? null],
+      [...key, revision, scope.assetId ?? null, verified],
     );
     if (!result.rows.length) throw new DraftConflict();
   });

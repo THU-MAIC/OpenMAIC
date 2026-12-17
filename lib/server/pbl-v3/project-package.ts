@@ -59,6 +59,7 @@ const descriptorSchema = z
       .object({
         profile: z.enum(['python3', 'java']),
         offline: z.literal(true).optional(),
+        model: z.boolean().optional(),
         assessmentWorkspace: z.enum(['snapshot', 'exclusive']).optional(),
         sourceRoots: z.array(path).max(16),
         buildSources: z.array(path).min(1).max(128).optional(),
@@ -93,7 +94,8 @@ const descriptorSchema = z
           .strict()
           .optional(),
       })
-      .strict(),
+      .strict()
+      .refine((runtime) => !(runtime.offline && runtime.model)),
     teaching: z.array(binding).min(1).max(256),
   })
   .strict();
