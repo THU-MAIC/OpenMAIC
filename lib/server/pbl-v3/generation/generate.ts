@@ -20,16 +20,6 @@ export interface ProjectContext {
   page?: Pick<SceneOutline, 'order' | 'title' | 'description' | 'keyPoints' | 'pblConfig'>;
 }
 
-function pageContext(
-  context: ProjectContext,
-  language: string | undefined,
-  outline: ProjectContext['page'],
-) {
-  if (!outline) return { ...context, language };
-  const { order, title, description, keyPoints, pblConfig } = outline;
-  return { ...context, language, page: { order, title, description, keyPoints, pblConfig } };
-}
-
 type Generator = NonNullable<SceneContentOptions['generateCodingProject']>;
 
 /** Classic courses have no conversational author. Drive the same narrow writes,
@@ -43,7 +33,7 @@ export function codingProjectGenerator(
 ): Generator {
   return async (outline, aiCall) => {
     signal?.throwIfAborted();
-    const config = outline.pblConfig;
+    const { order, title, description, keyPoints, pblConfig: config } = outline;
     if (
       config?.scenarioRoleplay ||
       config?.projectMode === 'practice' ||
@@ -51,7 +41,10 @@ export function codingProjectGenerator(
     )
       return null;
     await requireRuntime(scope.ownerId);
-    const request = pageContext(context, context.language, outline);
+    const request = {
+      ...context,
+      page: { order, title, description, keyPoints, pblConfig: config },
+    };
     try {
       let draft = await readDraft(scope);
       const needsModel = pageNeedsModel(

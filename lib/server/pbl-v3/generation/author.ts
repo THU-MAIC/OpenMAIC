@@ -138,15 +138,14 @@ export function starterLayout({ profile, starter, application }: StarterInputs) 
     .filter((path) => path.endsWith(java ? '.java' : '.py'))
     .sort();
   const entry = java ? application.entry.replaceAll('.', '/') + '.java' : application.entry;
-  const entryPath = buildSources.find(
-    (path) => path === entry || (java && path.endsWith('/' + entry)),
-  );
+  const isEntry = (path: string) => path === entry || (java && path.endsWith('/' + entry));
+  const entryPath = buildSources.find(isEntry);
   if (!entryPath || !Object.hasOwn(starter, application.frontendPath))
     throw new Error('Include the application entry and HTML in starter only.');
   const argv = java
     ? ['java', '-cp', JAVA_APPLICATION_CLASSES, application.entry]
     : ['python3', application.entry];
-  return { buildSources, entryPath, argv };
+  return { buildSources, entryPath, isEntry, argv };
 }
 
 export function applicationFiles(

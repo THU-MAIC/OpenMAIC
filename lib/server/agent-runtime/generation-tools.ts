@@ -23,6 +23,7 @@ import {
   projectKeyFor,
   projectKeySchema,
   projectScope,
+  isProjectTool,
   PROJECT_TOOL_NAMES,
   validProjectTarget,
 } from './project-tools';
@@ -882,12 +883,10 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
   ] as unknown as AgentTool<never, never>[];
 }
 
-const projectTools: ReadonlySet<string> = new Set(PROJECT_TOOL_NAMES);
-
 /** Keep the existing tool order, owner checks and execution wrappers for ordinary turns. */
 export function ordinaryGenerationTools(tools: readonly AgentTool[]): AgentTool[] {
   return tools
-    .filter((tool) => !projectTools.has(tool.name))
+    .filter((tool) => !isProjectTool(tool.name))
     .map((tool) => (tool.name === 'generate_scene' ? { ...tool, parameters: SceneParams } : tool));
 }
 

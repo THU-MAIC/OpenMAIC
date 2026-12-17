@@ -6,7 +6,7 @@ import type { SceneOutline } from '@/lib/types/generation';
  * In the workbench the learner can describe the subject and the deliverable
  * in separate turns. A fresh course or a refusal ends the previous request.
  */
-export type ProjectIntent = 'ordinary' | 'programming' | 'coding';
+type ProjectIntent = 'ordinary' | 'programming' | 'coding';
 
 const freshCourse =
   /(?:创建|新建|生成|另|换|改做|做一|设计)[^,。!?]{0,24}(?:课|课程)|\b(?:create|make|new|another|different|build)\b[^,.!?]{0,36}\b(?:lesson|course|class)\b/;

@@ -52,7 +52,7 @@ import type { Scene, SlideContent } from '@/lib/types/stage';
 import { resolveAgentDriverModel } from './agent-driver-model';
 import { authorRequest, projectModelEnabled } from '@/lib/server/pbl-v3/generation/intent';
 import { ordinaryGenerationTools } from './generation-tools';
-import { PROJECT_TOOL_NAMES } from './project-tools';
+import { isProjectTool } from './project-tools';
 import { buildAskUserTool } from './ask-user';
 import { createAgentCompactionRuntime, type AgentCompactionRuntime } from './compaction';
 import { agentRuntimeConfig as config } from './config';
@@ -1952,7 +1952,6 @@ async function executeSession(
     // Project tools are offered to the model only on a relevant request or
     // after reading an owned course containing a runnable project. Use raw
     // user text here, never the contents of materials or pasted tool results.
-    const projectToolNames: ReadonlySet<string> = new Set(PROJECT_TOOL_NAMES);
     let projectRequest = authorRequest('');
     const consumeProjectRequest = (text: string) => {
       projectRequest = authorRequest(text, projectRequest);
@@ -2384,7 +2383,7 @@ async function executeSession(
         : async ({ toolCall }) => {
             if (authoring) return;
             if (
-              projectToolNames.has(toolCall.name) ||
+              isProjectTool(toolCall.name) ||
               (toolCall.name === 'generate_scene' &&
                 (toolCall.arguments.projectMode === 'coding' ||
                   toolCall.arguments.projectRevision !== undefined ||

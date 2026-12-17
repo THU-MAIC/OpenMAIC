@@ -106,7 +106,6 @@ export function readDraft(scope: DraftScope): Promise<DraftRecord> {
       return {
         ...stored,
         source: readStoredSource(stored.source),
-        verified: stored.verified,
       };
     }
     if (!scope.sceneId) return { revision: 0, source: {}, verified: false };

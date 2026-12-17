@@ -241,7 +241,11 @@ ${model ? '        inputs = list(filter(bool, inputs)) or list(filter(bool, choi
             page.remove_listener('request', observe)
         return request.value.response(), inputs
     response, inputs = submit()
-    if response is None or not response.ok: sys.exit(12)
+    # Only the primary application request reaches this point. The model
+    # probe exercises its own denial and retry separately.
+    if response is None: sys.exit(12)
+    if 500 <= response.status < 600: sys.exit(17)
+    if not response.ok: sys.exit(12)
     if 'body' in check and response.request.post_data_json != json.loads(check['body']):
         # Distinguish an incorrect demo from an application sending random input.
         # Never accept either mismatch as evidence.

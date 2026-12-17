@@ -270,9 +270,6 @@ export async function generateSceneContent(
     ...(effectiveOutline.type === 'pbl'
       ? {
           generateCodingProject: async (page, call) => {
-            // Only a planner-approved page is eligible in an outline-based run.
-            // An inserted page or a legacy outline stays on the ordinary project path.
-            if (page.pblConfig?.recommendedMode !== 'coding') return null;
             if (!input.ownerId || !input.projectDraft)
               throw new CodingProjectError('The project requires a saved course generation run.');
             const { codingProjectGenerator } =

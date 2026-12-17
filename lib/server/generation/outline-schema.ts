@@ -149,14 +149,13 @@ function pblConfig(value: unknown, project: boolean): SceneOutline['pblConfig'] 
   const config = record(value);
   if (!config) return undefined;
   const selectable = project && config.scenarioRoleplay !== true;
-  const recommendation = oneOf(config.recommendedMode, PROJECT_MODES);
   return defined({
     projectTopic: text(config.projectTopic),
     projectDescription: text(config.projectDescription),
     targetSkills: texts(config.targetSkills, { nonEmpty: true }),
     issueCount: finite(config.issueCount),
     projectMode: selectable ? oneOf(config.projectMode, PROJECT_MODES) : undefined,
-    recommendedMode: selectable && recommendation === 'coding' ? recommendation : undefined,
+    recommendedMode: selectable && config.recommendedMode === 'coding' ? 'coding' : undefined,
     scenarioRoleplay:
       typeof config.scenarioRoleplay === 'boolean' ? config.scenarioRoleplay : undefined,
     scenarioBrief: text(config.scenarioBrief),

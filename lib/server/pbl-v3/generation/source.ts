@@ -217,13 +217,7 @@ export function checkApplication({ design, application }: ProjectSource) {
   } catch {
     throw new PartError('application', 'Include the declared server entry and HTML in starter.');
   }
-  const entry =
-    profile === 'java'
-      ? application.application.entry.replaceAll('.', '/') + '.java'
-      : layout.entryPath;
-  const targets = layout.buildSources.filter(
-    (path) => path !== entry && !(profile === 'java' && path.endsWith('/' + entry)),
-  );
+  const targets = layout.buildSources.filter((path) => !layout.isEntry(path));
   if (!targets.length)
     throw new PartError(
       'application',

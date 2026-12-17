@@ -266,6 +266,10 @@ export const PROJECT_TOOL_NAMES = [
   'check_project',
 ] as const;
 
+export function isProjectTool(name: string) {
+  return PROJECT_TOOL_NAMES.some((tool) => tool === name);
+}
+
 /** The page and its editable source must commit together, against the same
  * snapshot used to authorize publication. A stale revision aborts both writes. */
 export async function commitProjectScene(

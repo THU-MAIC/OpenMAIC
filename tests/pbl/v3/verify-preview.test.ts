@@ -104,6 +104,22 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
           expect(images).toHaveLength(2);
           expect(images![0]!.data === images![1]!.data).toBe(false);
         } else await expect(shots).rejects.toMatchObject({ code: 'ENOENT' });
+        if (!solved && draft.profile === 'python3') {
+          // Health still succeeds. Only the request made by the button fails.
+          for (const [status, code] of [
+            [500, 17],
+            [404, 12],
+          ] as const) {
+            await writeFile(
+              join(cwd, 'serve.py'),
+              files['serve.py']!.replace(
+                'self.send_response(200)',
+                `self.send_response(${status} if url.path == '/blocks' else 200)`,
+              ),
+            );
+            await expect(run(previewCommand(candidate, false))).rejects.toMatchObject({ code });
+          }
+        }
         if (index === 1 && draft.profile === 'python3') {
           const preview = {
             ...candidate.preview,

@@ -190,6 +190,11 @@ function checkAssessment(
 }
 
 function checkPreview(phase: string, preview: SandboxCommandResult) {
+  if (preview.exitCode === 17)
+    throw new InvalidCandidate(
+      'application',
+      `The ${phase} application returned HTTP 5xx on the primary action. Fix the server handler so the starter and working implementation both respond successfully. Keep learner paths and signatures.`,
+    );
   if (preview.exitCode === 16)
     throw new InvalidCandidate(
       'application',
