@@ -147,7 +147,32 @@ export function projectFailure(error: unknown) {
       );
 }
 
-/** These tools write only draft state. The sole document writer remains generate_scene. */
+export function draftRequired(order: number) {
+  return {
+    ...refusal(
+      'project-draft-required',
+      'This coding project needs a verified draft. Read stage-dsl/references/coding-project.md and call read_project. Write missing parts with write_project, run check_project with scope all, then publish with projectKey and projectRevision.',
+    ),
+    details: { error: 'project-draft-required', order },
+  };
+}
+
+/** Implicit PBL creation at a vacant order must preserve an unfinished project,
+ * even after a session restart. An explicit ordinary choice still wins. */
+export async function pendingProjectGuard(deps: CourseToolDeps, target: Target) {
+  if (!deps.ownerId || !deps.projectFence || deps.chosePractice?.()) return;
+  try {
+    const { hasPendingDraft } = await import('@/lib/server/pbl-v3/generation/draft-store');
+    if (await hasPendingDraft(projectScope(deps, target))) {
+      deps.onCodingProject?.();
+      return draftRequired(target.order);
+    }
+  } catch (error) {
+    return projectFailure(error);
+  }
+}
+
+/** These tools write only draft state. Publication commits the scene separately. */
 export function buildProjectTools(deps: CourseToolDeps) {
   async function run(target: Target, operation: ProjectOperation, signal?: AbortSignal) {
     const abort =
@@ -246,7 +271,7 @@ export function buildProjectTools(deps: CourseToolDeps) {
     name: 'check_project',
     label: 'Check project',
     description:
-      'Verify a coding draft in the project sandbox. Use build, tests or preview for focused feedback. Only all verifies this revision for publication with generate_scene.',
+      'Verify a coding draft in the project sandbox. Use build, tests or preview for focused feedback. Only all verifies this revision for publication.',
     parameters: Check,
     executionMode: 'sequential',
     execute: (_, { stageId, order, projectKey, revision, scope, screenshots }, signal) =>
@@ -267,7 +292,7 @@ export const PROJECT_TOOL_NAMES = [
 ] as const;
 
 export function isProjectTool(name: string) {
-  return PROJECT_TOOL_NAMES.some((tool) => tool === name);
+  return name === 'publish_project' || PROJECT_TOOL_NAMES.some((tool) => tool === name);
 }
 
 /** The page and its editable source must commit together, against the same

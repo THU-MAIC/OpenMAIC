@@ -326,7 +326,7 @@ describe('outline step', () => {
   it.each([true, false])(
     'only offers live AI products with a configured project model (%s)',
     async (enabled) => {
-      vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', enabled ? 'code-with-relay' : undefined);
+      vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', enabled ? 'test-project-model' : undefined);
       try {
         mocks.runnableProjects.mockResolvedValue(true);
         const requirement =

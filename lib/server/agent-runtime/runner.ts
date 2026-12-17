@@ -44,6 +44,7 @@ import {
   SESSION_INTERRUPT_REASONS,
   SESSION_RESUME_REASONS,
 } from '@/lib/agent-runtime/lifecycle';
+import { isDirectPageAuthoringEnabled } from '@/lib/config/feature-flags';
 import { createLogger } from '@/lib/logger';
 import { parseCourseRefs, type CourseRef } from '@/lib/workbench/course-refs';
 import { parseElementRefs, type ElementRef } from '@/lib/workbench/element-refs';
@@ -2015,6 +2016,7 @@ async function executeSession(
           // The tts slot for this run's owner: narration, the voice catalog and
           // voice registration all use its provider.
           const ttsConnection = capabilities.connections.tts;
+          const directPageAuthoring = isDirectPageAuthoringEnabled();
           const dslTools = buildDslCourseToolset({
             locale: () => runLocale,
             store: ownerScopedStore,
@@ -2038,6 +2040,7 @@ async function executeSession(
             ownerId: meta.ownerId,
             abortSignal: abort.signal,
             getActiveSkill: () => activeSkill,
+            directPageAuthoring,
           });
           const curriculumTools = buildCurriculumTools({
             store: ownerScopedStore,
@@ -2196,13 +2199,17 @@ async function executeSession(
 
           const ordinary = ordinaryGenerationTools(runtime.tools);
           const systemPromptForTurn = () =>
-            buildRunnerCoursePrompt(runtime.systemPromptBlocks) +
+            buildRunnerCoursePrompt(runtime.systemPromptBlocks, { directPageAuthoring }) +
             (authoring
               ? '\nFor a requested small, testable Python 3 or Java programming product, use a runnable PBL page. Read stage-dsl/references/coding-project.md first. Use read_project, write_project, edit_project_file and check_project. ' +
-                'After check_project with scope:"all" returns verified:true for the current revision, publish with generate_scene using the same stageId, order and projectKey, type:"pbl", projectMode:"coding", projectRevision set to that revision, and the agreed public title and brief. ' +
+                'After check_project with scope:"all" returns verified:true for the current revision, publish with ' +
+                (directPageAuthoring
+                  ? 'publish_project'
+                  : 'generate_scene (type:"pbl", projectMode:"coding")') +
+                ' using the same stageId, order and projectKey, projectRevision set to that revision, and the agreed public title and brief. ' +
                 'This replaces the generic projectV2, page stub and TTS instructions for this page only. For ordinary projects and role-play keep the existing flow. Never convert an existing project or silently replace a failed coding page.' +
                 (projectModelEnabled()
-                  ? ' Managed in-app AI is enabled. Only for a requested live feature in this specific product set model:true in design and follow stage-dsl/references/project-model.md.'
+                  ? ' Managed in-app AI is enabled. Only for a requested live feature in this specific product set model:true in design and follow the project-model.md guide beside coding-project.md.'
                   : ' Use ordinary guided tasks for new projects requiring unavailable in-app AI.')
               : '') +
             (sandboxTools.length

@@ -68,7 +68,7 @@ The shapes below use field names as placeholders. Send actual JSON values.
   topic without platform roles, buttons, progression or tool instructions.
 - `application` — `{starter:{"path":"complete source"}, application:{entry, frontendPath, port, healthPath}}`.
   Provide the whole standalone HTML page with inline CSS and JS, a server
-  listening on 0.0.0.0 (port 1024–65535 except 49983, health returns 200),
+  listening on 0.0.0.0 (use an available application port in 1024–65535, excluding the runtime control port, health returns 200),
   and separate learner stubs. Use a Python file path or Java main class for
   entry. Use same-origin fetch, accessible controls and visible feedback.
   Call the actual learner functions. The starter must run and give a wrong

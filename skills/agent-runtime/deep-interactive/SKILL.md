@@ -31,11 +31,10 @@ learner has nothing to manipulate on it.
 | `game`            | make repeated decisions under a rule set and see the score move  |
 | `visualization3d` | inspect a spatial object or scene from angles a slide cannot show |
 
-## widgetOutline
+## Planning the widget
 
-Every `interactive` scene must carry a `widgetOutline` populated for its type —
-an interactive scene with an empty widget outline degrades to a generic page and
-defeats the whole point.
+Settle the widget of every `interactive` scene before building it — a scene
+built without that plan degrades to a generic page and defeats the whole point.
 
 - `simulation`: `concept`, `keyVariables` (the actual sliders/inputs)
 - `diagram`: `diagramType`, `nodes` (with `label`, and `parentId` for hierarchy)
@@ -50,8 +49,8 @@ Titles name what the learner does or discovers, not the topic heading.
 - Good: 「拖动倾角，看射程怎么变」「顺着数据流走一遍」「猜下一步会发生什么」
 - Bad: 「抛体运动」「数据流概述」「知识点回顾」
 
-## keyPoints
+## The brief of an interactive scene
 
-For an interactive scene, `keyPoints` describe the **interaction and what it
+The brief describes the **interaction and what it
 reveals** — what the learner changes, what they observe, what conclusion the
 observation forces. Not a bullet list of facts to be read out.

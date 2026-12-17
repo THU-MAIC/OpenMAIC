@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { PAGE_AUTHORING_GUIDE } from '@/lib/server/agent-runtime/page-authoring';
+
 const readSkill = (name: string) =>
   readFileSync(resolve(process.cwd(), `skills/agent-runtime/${name}/SKILL.md`), 'utf8').replace(
     /\s+/g,
@@ -10,8 +12,6 @@ const readSkill = (name: string) =>
 
 describe('stage-design generation recovery contract', () => {
   it('bounds retries per page without abandoning the stage', () => {
-    const skill = readSkill('stage-design');
-
     for (const instruction of [
       '`stageId + order`',
       'does not reset the attempt',
@@ -19,6 +19,12 @@ describe('stage-design generation recovery contract', () => {
       'do not repeat the same call',
       '`invalid-model-output`',
       'retry once',
+    ]) {
+      expect(PAGE_AUTHORING_GUIDE, instruction).toContain(instruction);
+    }
+
+    const skill = readSkill('stage-design').toLowerCase();
+    for (const instruction of [
       'continue with later pages in the same stage',
       '`ask_user` after every failed page',
       'silently drop the page from the settled plan',

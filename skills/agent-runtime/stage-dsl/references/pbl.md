@@ -6,11 +6,8 @@ This chapter describes the current PBL payload at
 It is derived from the app's PBL v2 types, `applyPblEdit`, the shared DSL PBL
 contract, and `validateAppScene`.
 
-Authoring paths: `generate_scene` with `type:"pbl"` mints a complete
-`projectV2` from the page brief (v2 single-call planner) — this is the normal
-way a PBL page is created; `patch_stage` then fine-tunes the project's
-authoring fields, and `edit_deck` inserts a blank pbl stub when the page must
-be created empty first.
+A PBL page is created the way the system prompt's "Writing pages" section
+describes; `patch_stage` then fine-tunes the project's authoring fields.
 
 PBL has the widest gap between authoring types and the persisted write
 barrier. Read the validation section before patching.
@@ -35,6 +32,96 @@ barrier. Read the validation section before patching.
 
 Do not author new `projectConfig` data. It is retained for old scenes and the
 current runtime uses `projectV2`.
+
+## Creating a project page
+
+This section is for writing a whole `projectV2` yourself. Design the project
+first, then fill in the fields.
+
+The project turns what earlier pages taught into one named outcome the learner
+reaches in a sitting of 15 to 45 minutes: something built, an analysis, a
+decision, a plan. Milestones are stages of reaching it, not chapters of another
+lesson, and the last one brings everything together and checks it.
+
+- Write two to four tasks per milestone, each one substantive step. Its
+  `description` says what the learner produces and what separates good work from
+  weak work, so it can be judged. Do not split "run it" or "print it" into tasks
+  of their own.
+- `hints` and `description` guide and never solve: no line, method name or
+  template the learner could copy as the answer.
+- Leave the learner real choices, such as their own data, case or approach.
+- The learner sees only the project text, the instructor chat and a submission
+  box. Put any data, rules or material a task needs in its text, and never point
+  to an attachment or a panel.
+- `briefing`, `completionCriteria` and `debrief` are in the instructor's voice,
+  speaking to the learner.
+- The instructor `name` is a short guide title for this topic, `description` is
+  a tooltip written to the learner, and `systemPrompt` holds the persona plus the
+  project title, description and objective, so the instructor can always say what
+  the project is.
+- `gains` has three to five things the learner can do afterwards.
+- Set `synthesisCheck.coreConcept` on the one or two milestones that carry the
+  core idea.
+
+Start state: project `status` is `active`, the first milestone is `active` and
+later ones `locked`, every task is `todo` with `assignee` `user`, `order` counts
+from 0 in both lists, and ids are unique. Leave out `threads`, `submissions`,
+`evaluations`, `engagementEvents` and the timestamps: the insert adds them.
+
+```json
+{
+  "projectV2": {
+    "uiPhase": "hero",
+    "title": "...",
+    "description": "...",
+    "learningObjective": "...",
+    "gains": ["...", "...", "..."],
+    "proficiency": "beginner",
+    "language": "en-US",
+    "tags": [],
+    "status": "active",
+    "roles": [
+      {
+        "id": "role-instructor",
+        "type": "instructor",
+        "name": "...",
+        "description": "...",
+        "systemPrompt": "..."
+      }
+    ],
+    "milestones": [
+      {
+        "id": "ms-1",
+        "title": "...",
+        "description": "...",
+        "status": "active",
+        "order": 0,
+        "briefing": "...",
+        "completionCriteria": "...",
+        "debrief": "...",
+        "synthesisCheck": { "coreConcept": "..." },
+        "microtasks": [
+          {
+            "id": "mt-1-1",
+            "title": "...",
+            "description": "...",
+            "status": "todo",
+            "assignee": "user",
+            "hints": ["..."],
+            "order": 0
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+A role-play project also carries `scenario` with exactly one character
+(`id`, `name`, `persona`, `situation`) and lays its milestones out as one `prep`,
+one or more `roleplay`, and one `wrapup` in `scenarioStage`. Every role-play task
+needs a `successWhen`: the observable thing the learner says or does. Keep
+anything the learner is meant to find out in `characterObjective` only.
 
 ## Validation boundary
 

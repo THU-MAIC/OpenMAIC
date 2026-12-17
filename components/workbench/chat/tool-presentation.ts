@@ -49,6 +49,7 @@
  *    through the markdown renderer and never through `dangerouslySetInnerHTML`.
  *    (Assistant TEXT is markdown; tool output is not.)
  */
+import { isPageInsert } from '@/lib/workbench/page-insert';
 import {
   AudioLines,
   Clapperboard,
@@ -777,6 +778,7 @@ export function presentTool(
 
     // ── The plan ─────────────────────────────────────────────────────────────
     // ── One page ─────────────────────────────────────────────────────────────
+    case 'publish_project':
     case 'generate_scene': {
       const order = num(d.order) ?? num(args.order);
       // The settled page brief is an explicit tool argument now (no planned
@@ -790,8 +792,9 @@ export function presentTool(
           ? { order: order ?? 0, title: title ?? '', type: args.type }
           : undefined);
       if (
-        args.type === 'pbl' &&
-        (args.projectMode === 'coding' || args.projectRevision !== undefined)
+        name === 'publish_project' ||
+        (args.type === 'pbl' &&
+          (args.projectMode === 'coding' || args.projectRevision !== undefined))
       ) {
         chips.push({ label: t('workbench.tool.pageType.project') });
       } else if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
@@ -999,6 +1002,28 @@ export function presentTool(
     }
 
     case 'edit_deck': {
+      // A page the agent writes itself reads like any other page being made.
+      if (isPageInsert({ toolName: 'edit_deck', toolArgs: args })) {
+        const order = num(d.order) ?? num(args.atOrder);
+        const type = str(d.type) ?? str(args.type);
+        if (type) chips.push({ label: pageTypeLabel(type, undefined, t) });
+        return {
+          icon: Layers,
+          label: order
+            ? t('workbench.tool.label.generateSceneOrder', { order })
+            : t('workbench.tool.label.generateScene'),
+          subject: str(d.title) ?? str(args.title),
+          chips,
+          ...(failed
+            ? {
+                errorText: errorLine(
+                  t('workbench.tool.error.generateScene', { order: order ?? '?' }),
+                  node.toolResultText,
+                ),
+              }
+            : {}),
+        };
+      }
       return {
         icon: Pencil,
         label: t('workbench.tool.label.editDeck'),

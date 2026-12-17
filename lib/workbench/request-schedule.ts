@@ -37,6 +37,7 @@
  * track's newest timestamp) and re-renders at `nextChangeAt`.
  */
 import type { RequestQuestion, RequestStep, RequestTrack } from './request-activity';
+import { isPageInsert } from './page-insert';
 import { skillLoadId } from './skill-load';
 
 export interface RequestScheduleOptions {
@@ -345,7 +346,8 @@ export function scheduleRequestPreview(
     latestQuestion !== null && latestQuestion.ts <= now && latestQuestion.answeredAt === null;
   const question = scene === 'asking' && questionOpen ? latestQuestion : null;
   const pages = visibleSteps.filter(
-    (step) => step.tool === 'generate_scene' && step.order !== undefined,
+    (step) =>
+      (step.tool === 'generate_scene' || isPageInsert(step.node)) && step.order !== undefined,
   );
   const latestPage = pages[pages.length - 1];
   const page = latestPage ? { order: latestPage.order as number, step: latestPage } : null;

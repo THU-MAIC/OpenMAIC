@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Value } from 'typebox/value';
+import zh from '@/lib/i18n/locales/zh-CN.json';
 import {
   buildDslCourseToolset,
   DOCUMENT_WRITING_TOOLS,
@@ -69,7 +70,7 @@ const { lesson } = parts;
 function workbench(
   initial?: Scene,
   supportsVision = false,
-  context: Pick<CourseToolDeps, 'needsProjectModel' | 'chosePractice'> = {},
+  context: Pick<CourseToolDeps, 'needsProjectModel' | 'chosePractice' | 'directPageAuthoring'> = {},
 ) {
   let current = initial ?? null;
   const tx = { query: vi.fn() };
@@ -255,6 +256,37 @@ describe('coding project workbench', () => {
     expect(store.putScene).not.toHaveBeenCalled();
   });
 
+  it('publishes only a verified revision in direct mode without using a page generator', async () => {
+    const { run, readKey, tools, tool, scene, onCheckpoint } = workbench(existing, false, {
+      directPageAuthoring: true,
+    });
+    expect(ordinaryGenerationTools(tools).some((t) => t.name === 'publish_project')).toBe(false);
+    expect(tool('publish_project').executionMode).toBe('sequential');
+    const projectKey = await readKey();
+    const args = { title: page.title, brief: page.brief, projectKey, projectRevision: 5 };
+    expect(Value.Check(tool('publish_project').parameters, { ...target, ...args })).toBe(true);
+    draft = { source: parts, revision: 5, verified: false };
+    expect(await run('publish_project', args)).toMatchObject({ isError: true });
+    expect(mocks.install).not.toHaveBeenCalled();
+    draft.verified = true;
+    expect(await run('publish_project', args)).not.toMatchObject({ isError: true });
+    expect(scene()).toMatchObject({ id: existing.id, content: { projectV3: ref } });
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: 'publish_project', sceneId: existing.id }),
+    );
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending coding page when direct authoring attempts an implicit project insert', async () => {
+    const { run } = workbench(undefined, false, { directPageAuthoring: true });
+    mocks.pending.mockResolvedValueOnce(true);
+    expect(await run('edit_deck', { op: 'insert', type: 'pbl', atOrder: 1 })).toMatchObject({
+      isError: true,
+      details: { error: 'project-draft-required', order: 1 },
+    });
+    expect(mocks.model).not.toHaveBeenCalled();
+  });
+
   it('carries the active in-app model request through design and publication', async () => {
     vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'project-template');
     try {
@@ -389,7 +421,7 @@ describe('coding project workbench', () => {
     expect(
       await run('generate_scene', {
         ...page,
-        title: '项目实战：楼梯计算器',
+        title: `${zh.generation.pblSubtypeProject}：Staircase calculator`,
         projectKey,
         projectRevision: 5,
       }),
@@ -409,7 +441,7 @@ describe('coding project workbench', () => {
     expect(store.putScene).not.toHaveBeenCalled();
     expect(scene()).toMatchObject({
       id: sceneId,
-      title: '楼梯计算器',
+      title: 'Staircase calculator',
       content: { type: 'pbl', projectV3: ref },
       actions: [],
     });

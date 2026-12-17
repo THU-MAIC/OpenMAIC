@@ -10,6 +10,8 @@ import {
   requestsProjectModel,
 } from '@/lib/server/pbl-v3/generation/intent';
 
+// These multilingual fixtures exercise language-specific intent patterns,
+// including word order, negation and the boundary between a lesson and a product.
 it.each([
   '给我一门面向初学者的 Python 编程课程，包含 V3 编程项目，主题是抽牌',
   '写一门关于函数的课程，最后有个 v3 项目',
