@@ -57,20 +57,20 @@ never replaces reading the transcript in order.
 
 Treat unsupported or contradicted hypotheses as absent from the final profile.
 
-## Step 5 — transfer the profile into generation inputs
+## Step 5 — transfer the profile into every page
 
-Plan the course in the conversation, then `create_stage` and call
-`generate_scene` once per page with an explicit brief. Put the complete,
-evidence-backed style profile into each page's `brief` under a `## 讲课风格`
-section, alongside any independently verified subject facts the requested
-course needs. Include the load-bearing instructions: opening ritual, phrasing
+Plan the course in the conversation, then `create_stage` and build each page
+from an explicit brief. Apply the complete, evidence-backed style profile to
+every page, alongside any independently verified subject facts the requested
+course needs. Carry the load-bearing instructions: opening ritual, phrasing
 habits, example pattern, pacing, interaction rhythm, and visual presentation.
+Write the delivery part of the profile into the teacher's persona as well.
 
-For every page, put the relevant evidence and concrete style directions in
-`generate_scene.materialFacts`. Examples: 「以复习上节课的问题开场」、「先用一个具体例子建立
-直觉，再给出公式」、「页尾用已核验的口头禅式小结」。Do not merely
-refer to a profile by name: the page generator only receives the text placed
-in each page's `brief` and `materialFacts`.
+For every page, work out the concrete directions the evidence supports.
+Examples: "open with a question reviewing the last lesson", "build
+intuition with one concrete example before the formula", "close the page with
+a summary in the teacher's verified catchphrase". Do not merely
+refer to a profile by name: spell out what it asks of this page.
 
 ## Hard rules
 

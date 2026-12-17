@@ -733,12 +733,12 @@ describe('generation and deck tools', () => {
 
   it('tells the agent to keep one course-wide design style across slide designs', () => {
     const guidance = DSL_TOOLS_PROMPT;
-    expect(guidance).toContain('pass design (how the page looks)');
+    expect(guidance).toContain('It holds how the page looks: the course style restated in full');
     expect(guidance).toContain('settle one design style for the whole course');
     for (const part of ['palette', 'type scale', 'title placement', 'layout grammar']) {
       expect(guidance).toContain(part);
     }
-    expect(guidance).toContain('restate that same style in every slide design');
+    expect(guidance).toContain('keep that same style on every slide');
     expect(guidance).toContain('keep its established style');
   });
 
