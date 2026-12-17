@@ -963,3 +963,20 @@ export function checkScenesAgainstSkill(
     Object.keys(checkable).length > 0 ? checkable : null,
   );
 }
+
+/**
+ * The same check as the agent and the checkpoint see it, for every tool that
+ * saves a page. The text is empty when there is nothing to report.
+ */
+export function skillConstraintCheck(
+  skill: Pick<LoadedSkill, 'id' | 'constraints'> | null,
+  scenes: readonly CheckableScene[],
+): { text: string; details: { skill?: string; skillViolations?: string[] } } {
+  if (!skill) return { text: '', details: {} };
+  const skillViolations = checkScenesAgainstSkill(scenes, skill.constraints);
+  if (skillViolations.length === 0) return { text: '', details: { skill: skill.id } };
+  return {
+    text: ` SKILL CONSTRAINT CHECK against "${skill.id}": ${skillViolations.join('; ')}.`,
+    details: { skill: skill.id, skillViolations },
+  };
+}

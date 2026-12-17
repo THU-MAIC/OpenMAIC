@@ -31,7 +31,7 @@ import {
   synthesizeSceneNarration,
 } from './scene-tts';
 import { toGenerationContent } from './generation-content';
-import { checkScenesAgainstSkill } from './skills';
+import { skillConstraintCheck } from './skills';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
 import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { isMediaPlaceholder } from '@/lib/store/media-generation';
@@ -538,8 +538,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       );
       const skill = deps.getActiveSkill?.() ?? null;
       const afterWrite = await deps.store.loadDocument(params.stageId);
-      const skillViolations =
-        skill && afterWrite ? checkScenesAgainstSkill(afterWrite.scenes, skill.constraints) : [];
+      const skillCheck = skillConstraintCheck(skill, afterWrite?.scenes ?? []);
       const persisted = afterWrite?.scenes.find((item) => item.id === scene.id) ?? scene;
       const mediaPlaceholders = collectUnresolvedMediaPlaceholders(persisted);
       deps.onCheckpoint({
@@ -549,16 +548,11 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         order: scene.order,
         title: scene.title,
         sceneType: scene.type,
-        skill: skill?.id,
-        ...(skillViolations.length ? { skillViolations } : {}),
+        ...skillCheck.details,
         detail: `page ${scene.order} persisted`,
       });
       return result(
-        `Page ${scene.order} "${scene.title}" persisted.${
-          skillViolations.length
-            ? ` SKILL CONSTRAINT CHECK against "${skill?.id}": ${skillViolations.join('; ')}.`
-            : ''
-        }${
+        `Page ${scene.order} "${scene.title}" persisted.${skillCheck.text}${
           mediaPlaceholders.length
             ? ` ${mediaPlaceholders.length} media placeholder(s) still render as skeletons.`
             : ''
@@ -568,8 +562,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           order: scene.order,
           type: scene.type,
           actionCount: actions.length,
-          skill: skill?.id,
-          ...(skillViolations.length ? { skillViolations } : {}),
+          ...skillCheck.details,
           ...(mediaPlaceholders.length ? { mediaPlaceholders } : {}),
         },
       );
@@ -729,11 +722,22 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     },
   };
 
-  return [generateScene, listScenes, generateActionsTool, duplicateScene] as unknown as AgentTool<
-    never,
-    never
-  >[];
+  const tools = [
+    generateScene,
+    listScenes,
+    generateActionsTool,
+    duplicateScene,
+  ] as unknown as AgentTool<never, never>[];
+  return deps.directPageAuthoring
+    ? tools.filter((tool) => !PAGE_GENERATOR_TOOL_NAMES.has((tool as { name: string }).name))
+    : tools;
 }
+
+/** The tools that call a model to write a page; absent when the agent writes pages itself. */
+export const PAGE_GENERATOR_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'generate_scene',
+  'generate_actions',
+]);
 
 export const GENERATION_TOOL_NAMES = [
   'generate_scene',

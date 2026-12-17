@@ -35,8 +35,12 @@ import type { Scene } from '@/lib/types/stage';
 import { STAGE_WRITER_TOOL_NAMES } from '@/lib/agent-runtime/stage-writer-tools';
 import { buildDslCourseTools, DSL_COURSE_TOOL_NAMES } from './dsl-tools';
 import { CURRICULUM_ALLOWLIST } from './curriculum-tools';
-import { buildGenerationTools, GENERATION_TOOL_NAMES } from './generation-tools';
-import { PAGE_AUTHORING_GUIDE } from './page-authoring';
+import {
+  buildGenerationTools,
+  GENERATION_TOOL_NAMES,
+  PAGE_GENERATOR_TOOL_NAMES,
+} from './generation-tools';
+import { DIRECT_PAGE_AUTHORING_GUIDE, PAGE_AUTHORING_GUIDE } from './page-authoring';
 import { buildCourseAudioAndDeckTools, COURSE_AUDIO_DECK_TOOL_NAMES } from './course-edit/tools';
 import {
   buildMaterialMediaTool,
@@ -111,6 +115,8 @@ export interface CourseToolDeps {
   capabilities?: ResolvedCapabilityMap;
   /** Present when the healthy render service advertises interactive checks. */
   checkInteractiveRuntime?: InteractiveRuntimeClient;
+  /** The agent writes every page itself; the page generators are not registered. */
+  directPageAuthoring?: boolean;
 }
 
 /**
@@ -246,11 +252,13 @@ export function buildDslCourseToolset(
 
 /** The exact registered tool names of this slice's toolset. */
 export function buildCourseAllowlist(
-  videoDeps: Partial<GenerateVideoToolDeps> = {},
+  videoDeps: Partial<GenerateVideoToolDeps> & Pick<CourseToolDeps, 'directPageAuthoring'> = {},
 ): ReadonlySet<string> {
   return new Set([
     ...DSL_COURSE_TOOL_NAMES,
-    ...GENERATION_TOOL_NAMES,
+    ...GENERATION_TOOL_NAMES.filter(
+      (name) => !videoDeps.directPageAuthoring || !PAGE_GENERATOR_TOOL_NAMES.has(name),
+    ),
     IMPORT_PPTX_TOOL_NAME,
     GENERATE_IMAGE_TOOL_NAME,
     ...(hasConfiguredVideoGeneration(videoDeps) ? [GENERATE_VIDEO_TOOL_NAME] : []),
@@ -277,11 +285,18 @@ const STAGE_TOOLS_GUIDE = [
   'Use list_scenes to inspect persisted pages.',
   'A course is one deck. Before writing its first slide, settle one design style for the whole course: background treatment, palette with a role for each colour, type scale, title placement, and the recurring layout grammar (panel and card treatment, column patterns, spacing). Then keep that same style on every slide and vary only the layout the page content calls for. When editing a course that already has pages, keep its established style, read from its existing pages, unless the user asks to change it.',
   'Use duplicate_scene to copy a layout and edit_deck for retitle/insert/delete/reorder. Page-list writers keep the saved outline numbering aligned with the real pages.',
-  'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material + generate_scene for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',
+  'To fill an uploaded .pptx into an existing stage as appended pages with its original slides kept, read the `pptx-import` skill first (it carries the import-and-repair sequence) and use `import_pptx` after `create_stage` — never extract_material and rebuild the pages for a layout-preserving import. The stage keeps its own title; the PPT is content, not the classroom identity.',
   'Use use_material_media before placing session image, video, or audio bytes into a page.',
 ].join(' ');
 
 export const DSL_TOOLS_PROMPT = [STAGE_TOOLS_GUIDE, PAGE_AUTHORING_GUIDE].join('\n\n');
+
+/** The stage tools block with the page-writing guide this run follows. */
+export function dslToolsPrompt(directPageAuthoring = false): string {
+  return directPageAuthoring
+    ? [STAGE_TOOLS_GUIDE, DIRECT_PAGE_AUTHORING_GUIDE].join('\n\n')
+    : DSL_TOOLS_PROMPT;
+}
 
 /** Base runner identity/environment lines, shared by every runner prompt. */
 export const COURSE_SYSTEM_PROMPT = [

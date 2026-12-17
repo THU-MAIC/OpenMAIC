@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { Type } from 'typebox';
+import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 
 import type { PPTElement } from '@openmaic/dsl';
@@ -41,6 +41,8 @@ import {
   synthesizeSceneNarration,
 } from '../scene-tts';
 import { runStageMutation } from '../mutation-fence';
+import { skillConstraintCheck } from '../skills';
+import { pageContentGaps } from './page-content-gaps';
 
 const Target = {
   stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
@@ -95,6 +97,19 @@ const DeckParams = Type.Object({
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * `op` is the argument a model most often leaves out of a long page insert, and
+ * asking again costs the whole page. Only an insert carries `content`, so a call
+ * with content and no `op` has one reading. Nothing else is guessed.
+ */
+function withInferredInsert(args: unknown): Static<typeof DeckParams> {
+  const inferred =
+    isRecord(args) && args.op === undefined && isRecord(args.content)
+      ? { ...args, op: 'insert' }
+      : args;
+  return inferred as Static<typeof DeckParams>;
 }
 
 function buildInsertedScene(
@@ -505,6 +520,7 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
     description:
       'Retitle, insert, delete, or reorder pages without regenerating their content. op "insert" optionally accepts initial `content` and `actions` so a new page can be populated atomically in one turn.',
     parameters: DeckParams,
+    prepareArguments: withInferredInsert,
     async execute(_callId, params, signal) {
       const doc = await deps.store.loadDocument(params.stageId);
       if (!doc) return result('No course document yet. Call create_stage first.', {}, true);
@@ -562,6 +578,17 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           const built = buildInsertedScene(blank, params.stageId, params.content, params.actions);
           if (!built.ok) return result(built.error, { error: 'invalid-insert-payload' }, true);
           created = built.scene;
+          const gaps =
+            deps.directPageAuthoring && params.content !== undefined
+              ? pageContentGaps(created)
+              : [];
+          if (gaps.length > 0) {
+            return result(
+              `edit_deck insert rejected, nothing was written: ${gaps.join('; ')}.`,
+              { error: 'incomplete-page', gaps },
+              true,
+            );
+          }
           addedElements = built.addedElements;
           const shouldCheckRuntime =
             deps.checkInteractiveRuntime &&
@@ -584,19 +611,30 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
             outline: shifted.outline,
           }),
         );
+        // The structural check of the active skill runs after every page that
+        // lands with its content, whichever tool wrote it.
+        const skillCheck =
+          params.content !== undefined
+            ? skillConstraintCheck(deps.getActiveSkill?.() ?? null, [...shifted.scenes, created])
+            : { text: '', details: {} };
         deps.onCheckpoint({
           tool: 'edit_deck',
           stageId: params.stageId,
           sceneId: created.id,
           order: at,
+          title: created.title,
+          sceneType: created.type,
+          ...skillCheck.details,
           detail: `inserted ${created.id}`,
         });
         const elementNotes = addedElements.map(formatAddedElementNote);
         return result(
-          `Inserted page "${created.title}" at order ${at}.${elementNotes.length ? `\nNotes: ${elementNotes.join('; ')}` : ''}${runtimeFeedback}`,
+          `Inserted page "${created.title}" at order ${at}.${skillCheck.text}${elementNotes.length ? `\nNotes: ${elementNotes.join('; ')}` : ''}${runtimeFeedback}`,
           {
             sceneId: created.id,
             order: at,
+            ...(params.content !== undefined ? { title: created.title, type: created.type } : {}),
+            ...skillCheck.details,
             ...(addedElements.length ? { elements: addedElements } : {}),
           },
         );
