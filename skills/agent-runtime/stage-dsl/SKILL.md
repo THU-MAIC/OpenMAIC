@@ -45,7 +45,7 @@ reorder, and retitle pages with `edit_deck`.
 | Search visible text or source | `grep_stage` | literal search over the whole stage |
 | List stages in folders | `list_folder_stages` | returns the explicit `stageId` required by every stage tool |
 | Insert, delete, reorder, or retitle pages | `edit_deck` | page-list operations stay outside the document patcher |
-| Plan and build a new stage | conversation + `create_stage` + `generate_scene` | settle the page plan in conversation, then call `generate_scene` once per page with an explicit brief |
+| Plan and build a new stage | conversation + `create_stage` | settle the page plan in conversation, then build one page at a time as the system prompt's "Writing pages" section describes |
 | Set the classroom cast | `set_roster` | write the settled roster before page generation |
 
 ## Addressing with read_stage

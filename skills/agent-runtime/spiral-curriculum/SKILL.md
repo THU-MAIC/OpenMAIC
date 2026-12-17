@@ -140,8 +140,8 @@ description: "Design a multi-stage OpenMAIC course series around a small concept
 
 1. `create_folder` 创建系列文件夹；
 2. 每课调用 `create_stage`，传入该 `folderId`；
-3. 每课先 `set_roster`，再按批准计划逐页 `generate_scene`；
-4. 需要补写旁白时逐页 `generate_actions`，修改旁白后补 `generate_tts`；
+3. In each lesson, call `set_roster` first, then build the pages one at a time from the approved plan.
+4. Write missing narration page by page where needed, and call `generate_tts` after changing narration.
 5. 使用 `list_scenes`、`read_stage_outline` 和 `read_stage` 验收持久化结果；
 6. 开始后续课堂前更新概念记忆。
 

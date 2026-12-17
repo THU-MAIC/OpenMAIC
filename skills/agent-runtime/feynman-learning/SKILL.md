@@ -127,7 +127,7 @@ description: "Turn any concept, lesson, slide deck, or source material into a Fe
 
 ## 搭建与验收
 
-按 `/stage-design` 的顺序创建课堂：`create_stage` → `set_roster` → 按批准计划逐页 `generate_scene` → `list_scenes` → `read_stage` 验收。页面需要补写或重建旁白时使用 `generate_actions`，并确保最终 speech actions 都有音频；修改旁白文字后调用 `generate_tts`。
+Create the classroom in the order `/stage-design` gives: `create_stage`, `set_roster`, then build the pages one at a time from the approved plan, then check the result with `list_scenes` and `read_stage`. Write or rewrite narration where a page needs it, and make sure every final speech action has audio: call `generate_tts` after changing narration text.
 
 完成前逐页检查：
 

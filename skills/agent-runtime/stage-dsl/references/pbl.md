@@ -6,11 +6,8 @@ This chapter describes the current PBL payload at
 It is derived from the app's PBL v2 types, `applyPblEdit`, the shared DSL PBL
 contract, and `validateAppScene`.
 
-Authoring paths: `generate_scene` with `type:"pbl"` mints a complete
-`projectV2` from the page brief (v2 single-call planner) — this is the normal
-way a PBL page is created; `patch_stage` then fine-tunes the project's
-authoring fields, and `edit_deck` inserts a blank pbl stub when the page must
-be created empty first.
+A PBL page is created the way the system prompt's "Writing pages" section
+describes; `patch_stage` then fine-tunes the project's authoring fields.
 
 PBL has the widest gap between authoring types and the persisted write
 barrier. Read the validation section before patching.

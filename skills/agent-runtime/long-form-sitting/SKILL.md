@@ -15,7 +15,7 @@ nobody checks. This skill is the long-form path: the sitting is a planning
 quantity, and everything else follows from it.
 
 `stage-design` still governs how the stage is built — plan in conversation,
-roster, one `generate_scene` per page, audio before done. `curriculum-planner`
+roster, one page at a time, audio before done. `curriculum-planner`
 governs the series layer when the sitting is too long for one classroom. This
 skill governs what the plan contains when minutes are named. When the request
 names no duration, none of this applies: keep the default density and state
@@ -33,7 +33,7 @@ overrule — 「默认按 60 分钟规划，要改直接说」. Then:
   (2-4 modules per stage is normal): a 4-12 module sitting becomes two or
   three stages, each still self-contained. Say at the confirmation which you
   chose and how the modules group into stages. A 240-minute deck is ~108
-  pages of `generate_scene` calls in one classroom; a series of two or three
+  pages built in one classroom; a series of two or three
   stages is usually the better shape, and the user should see that choice
   before it is built.
 
@@ -75,9 +75,9 @@ A page's speech length is **planned, not discovered**: spoken minutes × the
 language's speech rate ≈ the narration it must carry. Use about 250-280
 characters per spoken minute for Chinese and 140-160 words per minute for
 English as starting rates. State the per-page budget in the settled plan and
-check the page against it; never put a budget directive in `brief` or
-`materialFacts`, which are page-content fields whose wording can become
-learner-visible slide text. After `generate_scene` succeeds but **before the
+check the page against it; never put a budget directive in the page's
+content, where its wording can become learner-visible slide text. After the page
+is saved but **before the
 first `generate_tts` call**, inspect the page's `/actions` speech text and patch
 it until the spoken length meets the budget — patching `/actions` clears that
 line's audio. For workshops, activity and exercise minutes are learner time,
@@ -91,12 +91,12 @@ wrap-up, the same way a missing page is named.
 
 ## 5. The plan is the ledger
 
-Every `generate_scene` call sees only its own brief, so the settled plan must
-carry what earlier pages established. Record the raw dependency in the plan —
-「承接第 4 页：久期的定义」 — and, when calling `generate_scene`, translate it
+Each page is written on its own, so the settled plan must carry what earlier
+pages established. Record the raw dependency in the plan —
+"builds on page 4: the definition of duration" — and, when building the page, translate it
 into a learner-facing prerequisite ("the learner already knows what duration
 means, including how yield moves it"). Never put the raw ledger label in
-`brief`: its wording can become learner-visible slide text. When writing page
+the page's brief: its wording can become learner-visible slide text. When writing page
 N's brief, reread the settled plan rather than your memory of page N-1. The
 runtime has no supported stage-level note tool, and compaction can remove the
 plan from the model's view; if the remaining ledger is no longer visible,

@@ -9,9 +9,8 @@ description: Building one page that looks like a page the course already has —
 The design already exists on another page. Your job is to put **new content into
 that design** without redrawing it: copy the page, then swap what it says.
 
-Copy-then-edit is the only clone path in this runtime. `generate_scene` always
-re-rolls a page from its outline entry — the model invents a fresh element tree
-every time — so calling it on a copied page destroys exactly the design you came
+Copy-then-edit is the only clone path in this runtime. Rebuilding a
+page invents a fresh element tree every time, so rebuilding a copied page destroys exactly the design you came
 for. Nothing here validates the shape of your result either: the design is
 preserved because you copied it, and the judgement about which elements are
 content and which are the skeleton is yours.
@@ -48,8 +47,7 @@ content and which are the skeleton is yours.
    `combinedText`, so you read the whole page's words in one call and get the
    pointer to fix with them. Search it for source-topic residue; the read reports,
    and you decide what is stale, then `set`, `remove`, or `delete_element` it.
-6. **`generate_actions` on the copy** to give it narration (audio is on by
-   default). A duplicated page arrives silent.
+6. **Write the copy's narration**, with audio. A duplicated page arrives silent.
 
 Work one page at a time and re-read before you edit. Every `patch_stage` result
 already carries the page's fresh inventory, so a run of edits on the same page
@@ -141,10 +139,9 @@ text running off it.
 
 ## Finish the page
 
-`generate_actions` on the copy, with a `styleDirective` when the surrounding
-pages have a register worth matching. Narration is written from the page's
-persisted content plus its outline entry, and that entry's brief came from the
-model page — so the content you just wrote has to be unambiguous on its own, and
+Write the copy's narration, matching the register of the surrounding pages when
+they have one worth matching. The copy's outline entry inherited its brief from
+the model page — so the content you just wrote has to be unambiguous on its own, and
 the title has to be the new page's title. Then read the result back
 with `read_stage detail:"source"` and check both halves
 of the result: every speech action carries an `audioId`, and every speech line is
@@ -172,8 +169,8 @@ so the audio matches the words.
 
 ## Hard rules
 
-- **Copy, then edit. Never `generate_scene` on a copied page.** It re-rolls the
-  element tree from the outline entry and the borrowed design is gone.
+- **Copy, then edit. Never rebuild a copied page.** It gets a fresh element
+  tree and the borrowed design is gone.
 - **Content changes; design does not.** No geometry path, no style path, no new
   element and no restacking while cloning, unless the layout genuinely has to grow
   and you have read the neighbouring boxes first.
