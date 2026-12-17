@@ -387,7 +387,12 @@ describe('coding project workbench', () => {
       details: { verified: true },
     });
     expect(
-      await run('generate_scene', { ...page, projectKey, projectRevision: 5 }),
+      await run('generate_scene', {
+        ...page,
+        title: '项目实战：楼梯计算器',
+        projectKey,
+        projectRevision: 5,
+      }),
     ).not.toMatchObject({
       isError: true,
     });
@@ -404,6 +409,7 @@ describe('coding project workbench', () => {
     expect(store.putScene).not.toHaveBeenCalled();
     expect(scene()).toMatchObject({
       id: sceneId,
+      title: '楼梯计算器',
       content: { type: 'pbl', projectV3: ref },
       actions: [],
     });

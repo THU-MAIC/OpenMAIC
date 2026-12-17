@@ -45,6 +45,7 @@ import {
 import { toGenerationContent } from './generation-content';
 import { checkScenesAgainstSkill } from './skills';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
+import { codingPageTitle } from '@/lib/server/pbl-v3/generation/title';
 import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { isMediaPlaceholder } from '@/lib/store/media-generation';
 import { createLogger } from '@/lib/logger';
@@ -466,7 +467,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const outline: SceneOutline = {
         id: existing?.outlineId ?? `p${params.order}`,
         order: params.order,
-        title,
+        title: revision !== undefined && !existing ? codingPageTitle(title) : title,
         type: params.type,
         description: brief,
         keyPoints: params.materialFacts ?? [],

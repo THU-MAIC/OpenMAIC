@@ -47,6 +47,7 @@ import {
   pageNeedsModel,
   requestsProjectModel,
 } from '@/lib/server/pbl-v3/generation/intent';
+import { codingPageTitle } from '@/lib/server/pbl-v3/generation/title';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
 import { resolveMediaSlot } from '@/lib/server/model-config/media';
 import { videoOptionChoices } from '@/lib/media/video-capabilities';
@@ -783,8 +784,10 @@ async function streamOutlines(
             }
             const missingModel =
               candidate && pageNeedsModel(requirement, normalized) && !projectModelEnabled();
-            if (candidate && canRunProjects && !missingModel) config.recommendedMode = 'coding';
-            else delete config.recommendedMode;
+            if (candidate && canRunProjects && !missingModel) {
+              config.recommendedMode = 'coding';
+              normalized.title = codingPageTitle(normalized.title, config.projectTopic);
+            } else delete config.recommendedMode;
           }
           const enriched = ensureUniqueOutlineId(normalized, usedOutlineIds);
           parsedOutlines.push(enriched);

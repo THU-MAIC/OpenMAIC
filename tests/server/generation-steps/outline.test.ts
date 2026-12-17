@@ -247,8 +247,9 @@ describe('outline step', () => {
         ordinary,
       ]);
       const selected = { ...appPage.pblConfig, recommendedMode: 'coding' };
-      expect(result.outlines.at(-1)?.pblConfig).toStrictEqual(selected);
-      expect(events.at(-1)).toMatchObject({ type: 'outline', data: { pblConfig: selected } });
+      const product = { title: '编程作品', pblConfig: selected };
+      expect(result.outlines.at(-1)).toMatchObject(product);
+      expect(events.at(-1)).toMatchObject({ type: 'outline', data: product });
       if (requirement === '教我学习 Python 列表') {
         expect(mocks.streamLLM.mock.calls[0]![0].system).toBe(
           buildOutlinePrompt(requirements).system,
@@ -345,12 +346,47 @@ describe('outline step', () => {
         expect(result.outlines.at(-1)?.pblConfig).toStrictEqual(
           enabled ? { ...appPage.pblConfig, recommendedMode: 'coding' } : appPage.pblConfig,
         );
+        expect(result.outlines.at(-1)?.title).toBe(enabled ? '编程作品' : appPage.title);
         if (enabled) expect(mocks.streamLLM.mock.calls[0]![0].system).toContain('live AI action');
       } finally {
         vi.unstubAllEnvs();
       }
     },
   );
+
+  it('uses a product title only for newly recommended coding pages', async () => {
+    mocks.runnableProjects.mockResolvedValue(true);
+    const titles = [
+      '项目实战：记分器',
+      '记分器（项目实战）',
+      '【项目实战：记分器】',
+      '记分器（Python项目实战）',
+      '项目实战',
+      '制作记分器',
+    ];
+    const pages = titles.map((title) => ({ ...appPage, title }));
+    const practice = { type: 'pbl', title: titles[0], pblConfig: ordinary };
+    streams(JSON.stringify({ outlines: [...pages, practice] }));
+    const events: OutlineEvent[] = [];
+    const result = await generateOutlines(
+      { ...body, model, requirements: course },
+      stepContext(events),
+    );
+    const expected = [
+      '记分器',
+      '记分器',
+      '【记分器】',
+      '记分器（Python）',
+      appPage.pblConfig.projectTopic,
+      '制作记分器',
+      titles[0],
+    ];
+    expect(result.outlines.map((o) => o.title)).toEqual(expected);
+    expect(events.flatMap((event) => (event.type === 'outline' ? [event.data.title] : []))).toEqual(
+      expected,
+    );
+    expect(result.outlines.at(-1)?.pblConfig).toStrictEqual(ordinary);
+  });
 
   it('keeps an offline product available alongside a separate AI product', async () => {
     vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
