@@ -75,9 +75,15 @@ followed the guidance.
 
 Native visible text, including text before tools, is spoken to the learner.
 The prompt asks for teaching content without tool narration and follows the
-learner's language. Existing `buildLengthGuidelines` remains unchanged (teacher
-70, assistant 60, student 40 Chinese characters, with the existing sentence
-guidance). The skill contains teaching organization and diagram semantics, not
+learner's latest explicit reply language across follow-ups. A visible learner
+request takes priority over the Director's relay. Without a preference, match
+the learner's language, falling back to the course language when unclear.
+Other course guidance still applies. Quoted terms and one-off translations do
+not switch the ongoing language. The Native teacher has a limit of 1–2 short sentences.
+Aim for about 8 seconds of speech across all languages.
+Assistant and student limits remain at 60 and 40 Chinese characters respectively.
+Legacy prompts retain their existing limits.
+The skill contains teaching organization and diagram semantics, not
 a script or a playback synchronization guarantee.
 
 ## Reading web pages
