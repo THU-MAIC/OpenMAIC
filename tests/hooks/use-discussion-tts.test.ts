@@ -2071,14 +2071,16 @@ describe('discussion TTS under a mobile autoplay policy', () => {
 });
 
 describe('discussion audio activation', () => {
-  it('primes once during overlapping taps without synthesizing or counting silence', async () => {
+  it('primes once across microphone and send without synthesizing or counting silence', async () => {
     hook.prime();
     hook.prime();
     const audio = FakeAudio.instances[0];
     expect(audio.play).toHaveBeenCalledOnce();
     expect(audio.src).toMatch(/^data:audio\/wav/);
     audio.end();
-    expect(audio.src).toBe('');
+    hook.cleanup('new_message');
+    hook.prime();
+    expect(audio.play).toHaveBeenCalledOnce();
     expect(requests).toHaveLength(0);
     expect(playbackEvent).not.toHaveBeenCalled();
     expect(diagnostic).not.toHaveBeenCalled();

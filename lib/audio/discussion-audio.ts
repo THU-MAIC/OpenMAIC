@@ -35,13 +35,13 @@ export function getDiscussionAudioElement(): HTMLAudioElement {
 export function primeDiscussionAudio(): void {
   if (navigator.userActivation?.isActive === false) return;
   const audio = getDiscussionAudioElement();
-  // A paused line still owns its source. A second tap may also arrive mid-prime.
+  // Leave a paused line alone. Keep successful silence loaded until the first
+  // real line replaces it, so recording and its subsequent send prime only once.
   if (audio.src) return;
   const release = () => {
     // A real line may already have replaced the silent clip and its handlers.
-    if (audio.onended === release) releaseDiscussionAudioLine(audio);
+    if (audio.onerror === release) releaseDiscussionAudioLine(audio);
   };
-  audio.onended = release;
   audio.onerror = release;
   try {
     audio.src = silentWavDataUri();
