@@ -50,13 +50,7 @@ import { parseElementRefs, type ElementRef } from '@/lib/workbench/element-refs'
 import type { Scene, SlideContent } from '@/lib/types/stage';
 
 import { resolveAgentDriverModel } from './agent-driver-model';
-import {
-  projectIntent,
-  projectModelEnabled,
-  requestsProjectModel,
-  requestsPractice,
-  type ProjectIntent,
-} from '@/lib/server/pbl-v3/generation/intent';
+import { authorRequest, projectModelEnabled } from '@/lib/server/pbl-v3/generation/intent';
 import { ordinaryGenerationTools } from './generation-tools';
 import { PROJECT_TOOL_NAMES } from './project-tools';
 import { buildAskUserTool } from './ask-user';
@@ -1959,14 +1953,9 @@ async function executeSession(
     // after reading an owned course containing a runnable project. Use raw
     // user text here, never the contents of materials or pasted tool results.
     const projectToolNames: ReadonlySet<string> = new Set(PROJECT_TOOL_NAMES);
-    let intent: ProjectIntent = 'ordinary';
-    let needsModel = false;
-    let practiceRequested = false;
+    let projectRequest = authorRequest('');
     const consumeProjectRequest = (text: string) => {
-      intent = projectIntent(text, intent);
-      if (intent === 'coding') practiceRequested = false;
-      else if (requestsPractice(text)) practiceRequested = true;
-      needsModel = intent === 'coding' && requestsProjectModel(text, needsModel);
+      projectRequest = authorRequest(text, projectRequest);
     };
     const pendingRequests = new Map<number, string>();
     if (!teaching) {
@@ -1976,7 +1965,8 @@ async function executeSession(
         else pendingRequests.set(message.seq, message.text);
       }
     }
-    const canAuthor = () => intent === 'coding' && (!needsModel || projectModelEnabled());
+    const canAuthor = () =>
+      projectRequest.mode === 'coding' && (!projectRequest.needsModel || projectModelEnabled());
     let authoring = canAuthor();
     const execution = teaching
       ? {
@@ -2030,10 +2020,10 @@ async function executeSession(
             locale: () => runLocale,
             store: ownerScopedStore,
             projectFence: mutationFence,
-            needsProjectModel: () => needsModel,
-            chosePractice: () => practiceRequested,
+            needsProjectModel: () => projectRequest.mode === 'coding' && projectRequest.needsModel,
+            chosePractice: () => projectRequest.mode === 'practice',
             hasProjectHistory: ({ stageId, order }) =>
-              intent === 'coding' &&
+              projectRequest.mode === 'coding' &&
               recovery.cursorMessages.some(
                 (message) =>
                   message.role === 'assistant' &&

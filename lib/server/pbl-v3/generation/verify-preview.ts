@@ -38,12 +38,12 @@ export async function previewImages(input: string): Promise<ProjectPreviewImage[
   }
 }
 
-// Only opted-in projects receive a throwaway loopback token. Match the model
+// Only opted-in projects receive a unique loopback endpoint. Match the model
 // request to the browser payload and require an unpredictable answer in the UI.
 const modelProbe = String.raw`import secrets, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-token = secrets.token_hex(24)
+endpoint = '/' + secrets.token_hex(24) + '/v1'
 marker = secrets.token_hex(16)
 assist = origin + '/api/assist'
 requests, calls = [], []
@@ -68,8 +68,7 @@ class Model(BaseHTTPRequestHandler):
         calls.append(None)
         try:
             length = int(self.headers.get('Content-Length', 0))
-            if (self.path != '/v1/chat/completions' or not 0 < length <= 65536
-                    or self.headers.get('Authorization') != 'Bearer ' + token
+            if (self.path != endpoint + '/chat/completions' or not 0 < length <= 65536
                     or self.headers.get_content_type() != 'application/json'
                     or len(requests) != 2 or len(calls) != 1):
                 return self.send_error(400)
@@ -126,8 +125,8 @@ def verify_model(page, errors):
 
 mock = ThreadingHTTPServer(('127.0.0.1', 0), Model)
 threading.Thread(target=mock.serve_forever, args=(.05,), daemon=True).start()
-env.update(OPENAI_API_KEY=token, OPENAI_MODEL='project',
-           OPENAI_BASE_URL='http://127.0.0.1:%d/v1' % mock.server_port)
+env.update(OPENAI_API_KEY=secrets.token_hex(24), OPENAI_MODEL='project',
+           OPENAI_BASE_URL='http://127.0.0.1:%d%s' % (mock.server_port, endpoint))
 `;
 
 // Runs only inside the offline sandbox. The standalone document uses the same URL and CSP

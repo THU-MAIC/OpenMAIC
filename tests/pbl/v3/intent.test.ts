@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  authorRequest,
   pageNeedsModel,
   projectIntent,
   recommendsCoding,
@@ -117,4 +118,19 @@ it('keeps author requests and other products from enabling the managed model', (
     pageNeedsModel('请用AI对当前结果做分析', { ...page, description: '取消AI分析，使用本地规则' }),
   ).toBe(false);
   expect(pageNeedsModel('不要调用 AI', { ...page, description: '使用 AI 分析成绩' })).toBe(false);
+});
+
+it.each([
+  ['改成分步任务', '改回动手编程'],
+  ['改成情景模拟', '换回动手编程'],
+  ['改成普通项目，不写代码', '动手编程'],
+  ['switch to guided tasks', 'switch back to Build with code'],
+])('can restore the prior coding draft and AI requirement after %s', (off, on) => {
+  const current = authorRequest('创建 Python 编程项目，调用 AI 解读结果');
+  const paused = authorRequest('继续', authorRequest(off, current));
+  expect(paused.mode).toBe('practice');
+  expect(authorRequest(on, paused)).toEqual({ mode: 'coding', needsModel: true });
+  expect(authorRequest('不要动手编程', paused).mode).toBe('practice');
+  expect(authorRequest(on, authorRequest('创建一门英语课', paused)).mode).not.toBe('coding');
+  expect(authorRequest(on, authorRequest('制作一个普通项目')).mode).not.toBe('coding');
 });

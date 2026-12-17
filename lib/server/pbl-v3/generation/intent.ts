@@ -11,7 +11,7 @@ export type ProjectIntent = 'ordinary' | 'programming' | 'coding';
 const freshCourse =
   /(?:创建|新建|生成|另|换|改做|做一|设计)[^,。!?]{0,24}(?:课|课程)|\b(?:create|make|new|another|different|build)\b[^,.!?]{0,36}\b(?:lesson|course|class)\b/;
 
-export function requestsPractice(request: string): boolean {
+function requestsPractice(request: string): boolean {
   return /(?<!不要|无需|不用|不做|不改成)(?:角色扮演|情[景境]模拟|模拟面试|面试模拟|普通项目|分步任务|\brole[ -]?play(?:ing)?\b|\bguided tasks\b|\bv2\b)/i.test(
     request.normalize('NFKC'),
   );
@@ -31,8 +31,8 @@ function requestIntent(
     /项目|專案|编程作品|プロジェクト|프로젝트|\b(?:pbl|projects?|projet|proyecto|projeto|projekt)\b/.test(
       text,
     );
-  if (project && /\bv3\b/.test(text)) return 'coding';
   if (requestsPractice(text)) return 'excluded';
+  if (project && /\bv3\b/.test(text)) return 'coding';
   if (
     /项目管理|项目经理|项目(?:的)?(?:讲解|分析|复盘|汇报)|(?:讲解|分析|复盘|阅读|介绍)[^,。!?]{0,12}(?:项目|源码)|\b(?:project management|project manager|code review|walkthrough)\b/.test(
       text,
@@ -156,4 +156,35 @@ export function pageNeedsModel(
   ].join('\n');
   if (declinesModel.test(request) || declinesModel.test(content)) return false;
   return requestsProjectModel(content) || requestsProjectModel(request);
+}
+
+type AuthorRequest = { mode: ProjectIntent | 'practice'; needsModel: boolean };
+
+// Only a previously requested coding project can be resumed by its UI label.
+// Replaying the same user messages on worker recovery yields the same choice.
+export function authorRequest(
+  text: string,
+  previous: AuthorRequest = { mode: 'ordinary', needsModel: false },
+): AuthorRequest {
+  const request = text.normalize('NFKC').toLowerCase();
+  const newTask = freshCourse.test(request) || anotherProject.test(request);
+  const returning = previous.mode === 'practice' && !newTask;
+  const mode = projectIntent(request, previous.mode === 'practice' ? 'ordinary' : previous.mode);
+  const useCode =
+    /动手编[程码]|\bbuild with code\b/.test(request) &&
+    !/(?:不要|取消|不用|不做|无需|不想|don't|do not|without|no )[^,。!?\n]{0,12}(?:动手编[程码]|build with code)/.test(
+      request,
+    );
+  if (returning && useCode && !requestsPractice(request))
+    return { mode: 'coding', needsModel: requestsProjectModel(request, previous.needsModel) };
+  if (
+    mode !== 'coding' &&
+    !newTask &&
+    (returning || (previous.mode === 'coding' && requestsPractice(request)))
+  )
+    return { mode: 'practice', needsModel: previous.needsModel && !declinesModel.test(request) };
+  return {
+    mode,
+    needsModel: mode === 'coding' && requestsProjectModel(request, previous.needsModel),
+  };
 }
