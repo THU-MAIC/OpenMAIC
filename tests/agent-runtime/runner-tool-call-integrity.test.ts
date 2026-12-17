@@ -406,7 +406,10 @@ async function finishStop(runner: ReturnType<typeof startAgentRunner>): Promise<
   await stopping;
 }
 
+// Log assertions inspect the plain message, independent of the host log format.
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
+  vi.stubEnv('LOG_FORMAT', 'text');
   vi.clearAllMocks();
   mocks.checkSchema.mockReset().mockResolvedValue(undefined);
   mocks.resolveAgentDriverModel.mockResolvedValue({
@@ -1805,4 +1808,53 @@ describe('resume marker in the settle log', () => {
       'crash',
     );
   });
+});
+
+it('logs diagnostics, blocks the remaining batch and stops before the next model step', async () => {
+  vi.useFakeTimers();
+  const toolName = 'edit_deck';
+  const result = { details: { error: 'page-not-found' }, content: [] };
+  const config: { shouldStopAfterTurn?: () => boolean } = {};
+  const agent = Object.assign(
+    makeFakeAgent({
+      onPrompt: async (emit) => {
+        agent.createLoopConfig();
+        for (const toolCallId of ['a', 'b']) {
+          emit({
+            type: 'tool_execution_start',
+            toolCallId,
+            toolName,
+            args: { stageId: 'stage', op: 'delete', sceneId: 'missing' },
+          });
+          const event = {
+            type: 'tool_execution_end' as const,
+            toolCallId,
+            toolName,
+            isError: true,
+            result,
+          };
+          emit(event);
+          expect(event).not.toHaveProperty('failureAnalysis');
+        }
+        expect(await mocks.buildAgent.mock.calls.at(-1)?.[0].beforeToolCall()).toMatchObject({
+          block: true,
+        });
+        expect(config.shouldStopAfterTurn?.()).toBe(true);
+        emit({ type: 'agent_end', messages: [] });
+      },
+    }),
+    { createLoopConfig: () => config },
+  );
+  const { store, runner } = await startRunnerWith(agent);
+  try {
+    expect(runEvents(store).filter((e) => e.type === 'user_question')).toHaveLength(1);
+    expect(agent.clearSteeringQueue).toHaveBeenCalled();
+    expect(
+      runEvents(store)
+        .filter((e) => e.type === 'tool_execution_end')
+        .at(-1)?.data?.failureAnalysis,
+    ).toMatchObject({ category: 'reference', occurrences: 2, repeated: true });
+  } finally {
+    await finishStop(runner);
+  }
 });

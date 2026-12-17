@@ -14,6 +14,7 @@ import type {
   SlideContent,
 } from '@/lib/types/stage';
 import { matchOutlineEntries } from '../course-outline-union';
+import { courseToolResult, narrationFeedback, quotedPageTitle } from '../course-tool-feedback';
 import { putSceneBringingCurrent } from '../document-writes';
 import {
   createBlankScene,
@@ -383,10 +384,18 @@ function result(text: string, details: Record<string, unknown>, isError = false)
   return { content: [{ type: 'text' as const, text }], details, ...(isError ? { isError } : {}) };
 }
 
-function resolveScene(scenes: readonly Scene[], target: { sceneId?: string; order?: number }) {
-  return target.sceneId
-    ? scenes.find((scene) => scene.id === target.sceneId)
-    : scenes.find((scene) => scene.order === target.order);
+// A stale id must never fall back to another page at the requested position.
+export function resolveScene(
+  scenes: readonly Scene[],
+  target: { sceneId?: string; order?: number },
+) {
+  if (target.sceneId) {
+    const scene = scenes.find((item) => item.id === target.sceneId);
+    return target.order === undefined || scene?.order === target.order ? scene : undefined;
+  }
+  if (target.order === undefined) return undefined;
+  const matches = scenes.filter((item) => item.order === target.order);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function shiftCourseOrders(
@@ -447,7 +456,12 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
     async execute(_callId, params, signal) {
       const doc = await deps.store.loadDocument(params.stageId);
       const scene = resolveScene(doc?.scenes ?? [], params);
-      if (!doc || !scene) return result('Page not found. Call list_scenes.', {}, true);
+      if (!doc || !scene) {
+        return courseToolResult(
+          { success: false, operation: 'generate_tts', code: 'page-not-found' },
+          { error: 'page-not-found' },
+        );
+      }
       const summary = await (deps.synthesizeTts ?? synthesizeSceneNarration)({
         scene,
         force: params.force ?? false,
@@ -455,13 +469,12 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         signal,
         ownerId: deps.ownerId,
       });
+      const audio = narrationFeedback(scene, summary);
       if (!summary.available) {
-        return result(
+        return courseToolResult(
+          { success: false, operation: 'generate_tts', code: 'unavailable', scene, audio },
+          { sceneId: scene.id },
           'No enabled server TTS capability is available. The page was unchanged.',
-          {
-            sceneId: scene.id,
-          },
-          true,
         );
       }
       if (summary.changed) {
@@ -486,15 +499,15 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           ? `${summary.skipped} line(s) kept their existing audio and voice; pass force to re-synthesize them.`
           : '',
       ].filter(Boolean);
-      return result(
+      return courseToolResult(
+        audio.status === 'failed'
+          ? { success: false, operation: 'generate_tts', code: 'narration-failed', scene, audio }
+          : { success: true, operation: 'generate_tts', scene, audio },
+        { sceneId: scene.id, ...summary },
         [
           `Narration audio: ${summary.generated} generated, ${summary.skipped} skipped, ${formatTtsFailureTally(summary.failed)}.`,
           ...notes,
         ].join(' '),
-        {
-          sceneId: scene.id,
-          ...summary,
-        },
       );
     },
   };
@@ -512,18 +525,36 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         params.op !== 'insert' &&
         (params.content !== undefined || params.actions !== undefined)
       ) {
-        return result(
-          `edit_deck only accepts content and actions when op is "insert" (got "${params.op}").`,
-          { error: 'content-requires-insert', op: params.op },
-          true,
-        );
+        // Ignore a provider's empty insert defaults only for unambiguous operations.
+        const emptyDefaults =
+          isRecord(params.content) &&
+          Object.keys(params.content).length === 0 &&
+          Array.isArray(params.actions) &&
+          params.actions.length === 0;
+        const explicitTarget =
+          (params.op === 'delete' &&
+            params.sceneId &&
+            params.order != null &&
+            resolveScene(doc.scenes, params)?.order === params.order) ||
+          params.op === 'reorder';
+        if (!emptyDefaults || !explicitTarget) {
+          return result(
+            `edit_deck only accepts content and actions when op is "insert" (got "${params.op}").`,
+            { error: 'content-requires-insert', op: params.op },
+            true,
+          );
+        }
       }
       const scenes = [...doc.scenes].sort((a, b) => a.order - b.order);
       const outline = doc.outline as AppDocumentOutline | undefined;
       if (params.op === 'retitle') {
         const scene = resolveScene(scenes, params);
-        if (!scene || !params.title?.trim())
-          return result('retitle needs a page and title.', {}, true);
+        if (!scene)
+          return courseToolResult(
+            { success: false, operation: 'edit_deck', code: 'page-not-found' },
+            { error: 'page-not-found' },
+          );
+        if (!params.title?.trim()) return result('retitle needs a page and title.', {}, true);
         const next = { ...scene, title: params.title.trim() } as Scene;
         const nextOutline = outline?.outlines?.map((entry) =>
           entry.id === scene.outlineId || entry.order === scene.order
@@ -543,7 +574,10 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           sceneId: scene.id,
           detail: `retitled ${scene.id}`,
         });
-        return result(`Renamed page to "${next.title}".`, { sceneId: scene.id });
+        return courseToolResult(
+          { success: true, operation: 'edit_deck', op: 'retitle', scene: next },
+          { sceneId: scene.id },
+        );
       }
       if (params.op === 'insert') {
         const at = Math.min(params.atOrder ?? scenes.length + 1, scenes.length + 1);
@@ -560,7 +594,15 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
         let runtimeFeedback = '';
         if (params.content !== undefined || params.actions !== undefined) {
           const built = buildInsertedScene(blank, params.stageId, params.content, params.actions);
-          if (!built.ok) return result(built.error, { error: 'invalid-insert-payload' }, true);
+          if (!built.ok) {
+            const hint =
+              blank.type === 'interactive' &&
+              isRecord(params.content) &&
+              !Object.keys(params.content).length
+                ? ' Supply content.html or content.url. To generate interactive content from a brief, use generate_scene at an unused order and omit design.'
+                : '';
+            return result(built.error + hint, { error: 'invalid-insert-payload' }, true);
+          }
           created = built.scene;
           addedElements = built.addedElements;
           const shouldCheckRuntime =
@@ -592,18 +634,23 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           detail: `inserted ${created.id}`,
         });
         const elementNotes = addedElements.map(formatAddedElementNote);
-        return result(
-          `Inserted page "${created.title}" at order ${at}.${elementNotes.length ? `\nNotes: ${elementNotes.join('; ')}` : ''}${runtimeFeedback}`,
+        return courseToolResult(
+          { success: true, operation: 'edit_deck', op: 'insert', scene: created },
           {
             sceneId: created.id,
             order: at,
             ...(addedElements.length ? { elements: addedElements } : {}),
           },
+          `Inserted page ${quotedPageTitle(created)} at order ${at}.${elementNotes.length ? `\nNotes: ${elementNotes.join('; ')}` : ''}${runtimeFeedback}`,
         );
       }
       if (params.op === 'delete') {
         const scene = resolveScene(scenes, params);
-        if (!scene) return result('delete needs an existing page.', {}, true);
+        if (!scene)
+          return courseToolResult(
+            { success: false, operation: 'edit_deck', code: 'page-not-found' },
+            { error: 'page-not-found' },
+          );
         const next = renumberCourseOrders(
           scenes.filter((item) => item.id !== scene.id),
           outline,
@@ -616,25 +663,44 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           stageId: params.stageId,
           detail: `deleted ${scene.id}`,
         });
-        return result(`Deleted page "${scene.title}".`, { pageCount: next.scenes.length });
+        return courseToolResult(
+          {
+            success: true,
+            operation: 'edit_deck',
+            op: 'delete',
+            deletedId: scene.id,
+            pageCount: next.scenes.length,
+          },
+          { pageCount: next.scenes.length },
+        );
       }
-      if (!params.orderedIds?.length) return result('reorder needs orderedIds.', {}, true);
       const byId = new Map(scenes.map((scene) => [scene.id, scene]));
-      const ordered = params.orderedIds.flatMap((id) => {
+      const ordered: Scene[] = [];
+      for (const id of params.orderedIds ?? []) {
         const scene = byId.get(id);
-        if (!scene) return [];
+        if (!scene) break;
         byId.delete(id);
-        return [scene];
-      });
+        ordered.push(scene);
+      }
+      // Partial lists are valid, but every requested id must resolve exactly once.
+      if (!ordered.length || ordered.length !== params.orderedIds?.length) {
+        return courseToolResult(
+          { success: false, operation: 'edit_deck', code: 'invalid-order-list' },
+          { error: 'invalid-order-list' },
+        );
+      }
       ordered.push(...scenes.filter((scene) => byId.has(scene.id)));
       const next = renumberCourseOrders(ordered, outline);
       await runStageMutation(signal, () =>
         deps.store.saveDocument({ ...doc, scenes: next.scenes, outline: next.outline }),
       );
       deps.onCheckpoint({ tool: 'edit_deck', stageId: params.stageId, detail: 'reordered pages' });
-      return result('Reordered pages.', {
-        pages: next.scenes.map(({ id, order, title }) => ({ id, order, title })),
-      });
+      return courseToolResult(
+        { success: true, operation: 'edit_deck', op: 'reorder', pages: next.scenes },
+        {
+          pages: next.scenes.map(({ id, order, title }) => ({ id, order, title })),
+        },
+      );
     },
   };
 

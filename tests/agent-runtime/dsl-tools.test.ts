@@ -360,6 +360,38 @@ describe('read_stage', () => {
 });
 
 describe('patch_stage', () => {
+  it('refuses a patch by shared order but accepts the explicit scene id', async () => {
+    const current = state(
+      course([
+        { ...interactiveScene(), order: 1 },
+        { ...quizScene(), order: 1 },
+      ]),
+    );
+    const patch = tool(dslTools(current.store), 'patch_stage');
+    const args = {
+      intent: 'Edit widget',
+      ops: [
+        {
+          op: 'str_replace',
+          path: '/content/html',
+          oldText: 'Visible widget words',
+          newText: 'New words',
+        },
+      ],
+    };
+    const before = JSON.stringify(current.get());
+    expect(
+      await patch.execute('ambiguous', { ...args, target: '/scenes/1' } as never),
+    ).toMatchObject({ isError: true });
+    expect(JSON.stringify(current.get())).toBe(before);
+    expect(
+      await patch.execute('exact', { ...args, target: '/scenes/scene_widget' } as never),
+    ).not.toMatchObject({ isError: true });
+    expect(current.get().scenes[0]?.content).toMatchObject({
+      html: expect.stringContaining('New words'),
+    });
+  });
+
   it('checks candidate HTML and action edits, keeping a timed-out check advisory', async () => {
     const current = state();
     const original = current.get().scenes.find(({ id }) => id === 'scene_widget');

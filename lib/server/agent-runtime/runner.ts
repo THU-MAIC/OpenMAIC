@@ -109,6 +109,8 @@ import {
   type PendingToolCall,
 } from './tool-call-integrity';
 import { getAgentSessionStore, withAgentSessionClaim } from './store';
+import { retryQuestion } from './course-retry';
+import { ToolFailureTracker } from './tool-failure-tracker';
 import { findDeletedUserSkill } from './user-skills';
 import { listAgentUserMessages, readAgentMessageLog } from './user-messages';
 import { subscribeAgentEventWakeup } from './event-notify-bus';
@@ -1356,29 +1358,33 @@ async function executeSession(
   let thinkingEndEmitted = false;
   const trackThinking = meta.id.startsWith('pbl-role-') ? createThinkingTimingTracker() : undefined;
 
+  let retryPause: { id: string; question: string } | undefined;
   const appendEvent = (type: string, data: unknown, ts: number): void => {
     const snapshot = snapshotEventDataForLog(type, data, meta.id.startsWith('pbl-role-'));
-    enqueue(async () => {
-      const seq = await store.appendRunEvent(id, WORKER_ID, {
-        ts,
-        attempt,
-        type,
-        data: snapshot,
-      });
-      if (seq === null) {
-        markLeaseLost();
-        return;
-      }
-      // V3 history cursors may point into an in-flight message. Keep those
-      // snapshots immutable; its read layer compacts them before pagination.
-      if (type === 'message_end' && !meta.id.startsWith('pbl-role-')) {
-        try {
-          await store.pruneMessageUpdates(id, seq);
-        } catch (error) {
-          log.error(`session ${id}: message update prune failed`, error);
+    enqueue(
+      async () => {
+        const seq = await store.appendRunEvent(id, WORKER_ID, {
+          ts,
+          attempt,
+          type,
+          data: snapshot,
+        });
+        if (seq === null) {
+          markLeaseLost();
+          return;
         }
-      }
-    });
+        // V3 history cursors may point into an in-flight message. Keep those
+        // snapshots immutable; its read layer compacts them before pagination.
+        if (type === 'message_end' && !meta.id.startsWith('pbl-role-')) {
+          try {
+            await store.pruneMessageUpdates(id, seq);
+          } catch (error) {
+            log.error(`session ${id}: message update prune failed`, error);
+          }
+        }
+      },
+      type === LIFECYCLE.userQuestion && !!retryPause,
+    );
   };
 
   const emit = (type: string, data: unknown): void => {
@@ -2330,7 +2336,12 @@ async function executeSession(
       ...(teaching ? { toolTimeoutMs: 0 } : { transformContext: prepareContext, convertToLlm }),
       allowedToolNames: execution.allowedToolNames,
       ...(plan.kind === 'start' ? {} : { history: modelMessages }),
-      beforeToolCall: teaching?.drawingReceipts?.beforeToolCall,
+      beforeToolCall: teaching
+        ? teaching.drawingReceipts?.beforeToolCall
+        : async () =>
+            retryPause
+              ? { block: true, reason: 'Paused for user input. This call did not run.' }
+              : undefined,
       afterToolCall: (toolContext) => {
         teaching?.drawingReceipts?.afterToolCall(toolContext);
         toolCalls += 1;
@@ -2355,6 +2366,7 @@ async function executeSession(
     // Every finalized pi message is inserted into the only history source on
     // the same ordered chain as its event. The INSERT is a critical write: a
     // failure aborts the loop and prevents a successful settlement.
+    const failures = new ToolFailureTracker();
     const inFlightToolCalls = new Map<string, PendingToolCall>();
     const unsubscribe = agent.subscribe((event: AgentEvent) => {
       // A step-boundary handoff stops the loop at the end of a complete step.
@@ -2363,7 +2375,22 @@ async function executeSession(
       // Suppressing `agent_end` here keeps the workbench from flushing the
       // course-card row mid-answer (one question = one card set).
       if (event.type === 'agent_end' && cleanHandoffPending) return;
-      emit(event.type, event);
+      const failureAnalysis = retryPause ? undefined : failures.observe(event);
+      emit(event.type, failureAnalysis ? { ...event, failureAnalysis } : event);
+      if (
+        failureAnalysis &&
+        event.type === 'tool_execution_end' &&
+        !teaching &&
+        !questionEmitted &&
+        !abort.signal.aborted
+      ) {
+        const question = retryQuestion(event.toolName, failureAnalysis, runLocale);
+        if (question) {
+          retryPause = { id: event.toolCallId, question: question.question };
+          questionEmitted = true;
+          emit(LIFECYCLE.userQuestion, question);
+        }
+      }
       if (event.type === 'message_end') {
         // A tool call becomes pending as soon as its assistant frame is
         // emitted, so an abort can queue its receipt even while that frame is
@@ -2385,7 +2412,20 @@ async function executeSession(
           }
         }
         enqueue(async () => {
-          await entrySession!.appendMessage(event.message);
+          // Preserve the failed result and the question across worker takeover.
+          const message = event.message;
+          await entrySession!.appendMessage(
+            message.role === 'toolResult' && retryPause && message.toolCallId === retryPause.id
+              ? {
+                  ...message,
+                  details: { ...message.details, retryQuestionPending: true },
+                  content: [
+                    ...message.content,
+                    { type: 'text' as const, text: '\n' + retryPause.question },
+                  ],
+                }
+              : message,
+          );
           const deliveredSeq = durableUserMessageSeq(event.message);
           if (deliveredSeq !== null) {
             const marked = await store.markUserMessageDelivered(
@@ -2452,6 +2492,11 @@ async function executeSession(
             message?: { content?: Array<{ type?: string }> };
             toolResults?: Array<{ toolName: string; isError: boolean }>;
           }) => {
+            // Schema errors bypass afterToolCall. Stop even mixed batches here.
+            if (retryPause) {
+              agent.clearSteeringQueue();
+              return true;
+            }
             if (!ctx.shuttingDown) return false;
             // A draining runner never steers, but a steer accepted just before
             // shutdown can still wait in pi's queue, and pi drains it AFTER

@@ -1,3 +1,4 @@
+import { isDocumentWriteRefusedError } from '@openmaic/storage';
 import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { Type, type Static } from 'typebox';
@@ -5,6 +6,7 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { Action } from '@/lib/types/action';
 import type { Scene, SlideContent } from '@/lib/types/stage';
 import { validateAppScene } from '@/lib/document-store/validators';
+import { courseToolResult, quotedPageTitle } from './course-tool-feedback';
 import type { CourseDocument, CourseToolDeps } from './course-tools';
 import { putSceneBringingCurrent } from './document-writes';
 import { runStageMutation } from './mutation-fence';
@@ -195,7 +197,10 @@ function resolveCoursePath(doc: CourseDocument, rawPath?: string): ResolvedPath 
   if (!token) return `Invalid JSON Pointer escape in ${JSON.stringify(path)}. ${LEGAL_PATHS}`;
   let scene: Scene | undefined;
   if (/^[1-9]\d*$/.test(token)) {
-    scene = doc.scenes.find((item) => item.order === Number(token));
+    const matches = doc.scenes.filter((item) => item.order === Number(token));
+    if (matches.length > 1)
+      return `Multiple pages have order ${token}. Use /scenes/<sceneId> instead.`;
+    scene = matches[0];
   } else if (/^scene[-_]/.test(token)) {
     scene = doc.scenes.find((item) => item.id === token);
   } else {
@@ -643,7 +648,12 @@ export interface PatchOpDetails {
 
 type PatchOpResult =
   | { ok: true; value: Scene; details: PatchOpDetails }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: 'anchor-not-found' };
+
+function patchNotice(text: string) {
+  const clean = omitReadSceneMediaBytes(text).value;
+  return clean.length > 2048 ? clean.slice(0, 2048) + '… (truncated)' : clean;
+}
 
 function isWritableScenePath(path: string): boolean {
   return path.startsWith('/content/') || path === '/actions' || path.startsWith('/actions/');
@@ -703,6 +713,7 @@ function applyStrReplaceOp(scene: Scene, op: ResolvedPatchOp): PatchOpResult {
     if (matches.length === 0) {
       return {
         ok: false as const,
+        code: 'anchor-not-found',
         error: `str_replace without path: anchor text not found in any string field of this scene${closestInScene(scene, oldText)}`,
       };
     }
@@ -741,7 +752,11 @@ function applyStrReplaceOp(scene: Scene, op: ResolvedPatchOp): PatchOpResult {
         error += `; the anchor occurs verbatim in ${listPointers(elsewhere)}`;
       }
     }
-    return { ok: false as const, error };
+    return {
+      ok: false as const,
+      error,
+      code: applied.error.startsWith('anchor text not found') ? 'anchor-not-found' : undefined,
+    };
   }
   const next = applied.value as Scene;
   if (scene.content.type === 'slide' && path.startsWith('/content/')) {
@@ -1118,19 +1133,40 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       'Atomically patch ONE scene at /scenes/<order|sceneId>. Read source first. set/remove use JSON Pointers rooted at that exact scene source (/content/... or /actions/...); str_replace swaps one exact occurrence of oldText inside a string field at a pointer (all occurrences with replaceAll; without path it searches every string field of the scene); add_element/delete_element preserve server-owned slide element identity. Any failed op or resulting validation error rejects the whole batch. Stage/page-list operations remain on edit_deck.',
     parameters: PATCH_COURSE_SCHEMA,
     async execute(_id, params: PatchParams, signal) {
-      if (!params.intent.trim()) return toolResult('intent must not be blank', {}, true);
+      if (!params.intent.trim())
+        return courseToolResult(
+          { success: false, operation: 'patch_stage', code: 'invalid-arguments' },
+          {},
+          'intent must not be blank',
+        );
       const loaded = await loadCourse(deps, params.stageId);
-      if ('error' in loaded) return toolResult(loaded.error, {}, true);
+      if ('error' in loaded)
+        return courseToolResult(
+          { success: false, operation: 'patch_stage', code: 'unavailable' },
+          {},
+          'Stage is not accessible.',
+        );
       const resolved = resolveCoursePath(loaded.doc, params.target);
-      if (typeof resolved === 'string')
-        return toolResult(resolved, { intent: params.intent }, true);
-      if (resolved.kind !== 'scene') {
-        return toolResult(
-          `patch_stage target must be /scenes/<order|sceneId>. ${LEGAL_PATHS}`,
+      if (typeof resolved === 'string' || resolved.kind !== 'scene') {
+        return courseToolResult(
+          { success: false, operation: 'patch_stage', code: 'page-not-found' },
           { intent: params.intent },
-          true,
+          typeof resolved === 'string'
+            ? patchNotice(resolved)
+            : `patch_stage target must be /scenes/<order|sceneId>. ${LEGAL_PATHS}`,
         );
       }
+      const rejectPatch = (
+        message: string,
+        failedOp: number,
+        code: 'anchor-not-found' | 'invalid-arguments' = 'invalid-arguments',
+        path?: string,
+      ) =>
+        courseToolResult(
+          { success: false, operation: 'patch_stage', code, scene: resolved.scene, failedOp, path },
+          { intent: params.intent, failedOp },
+          patchNotice(message),
+        );
       let next = structuredClone(resolved.scene);
       const opDetails: PatchOpDetails[] = [];
       let shiftedIndices = false;
@@ -1142,10 +1178,11 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           if (shiftedIndices && error.includes('out of bounds')) {
             error += `; an earlier op in this batch removed items, so later indices have shifted${currentIndexListing(next, op.path)}`;
           }
-          return toolResult(
+          return rejectPatch(
             `patch_stage rejected at op ${index + 1}: ${error}`,
-            { intent: params.intent, failedOp: index + 1 },
-            true,
+            index + 1,
+            applied.code,
+            op.path,
           );
         }
         next = applied.value;
@@ -1159,10 +1196,9 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       // Non-array actions are reported by the structure validation below.
       const duplicateIds = findDuplicateActionIds(next);
       if (duplicateIds.length > 0) {
-        return toolResult(
+        return rejectPatch(
           `patch_stage rejected after op ${params.ops.length}: duplicate action ids ${duplicateIds.map((id) => JSON.stringify(id)).join(', ')}; every action needs a unique id (omit id on a new action and the server assigns one)`,
-          { intent: params.intent, failedOp: params.ops.length },
-          true,
+          params.ops.length,
         );
       }
       // Each op is checked against the previous op's output; re-check the
@@ -1174,10 +1210,9 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           (resolved.scene.content as SlideContent).canvas,
         );
         if (issues.length > 0) {
-          return toolResult(
+          return rejectPatch(
             `patch_stage rejected after op ${params.ops.length}: ${issues.join('; ')}`,
-            { intent: params.intent, failedOp: params.ops.length },
-            true,
+            params.ops.length,
           );
         }
         const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
@@ -1225,18 +1260,16 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       // the entire batch and never reaches putScene.
       const finalSerialized = JSON.stringify(next);
       if (containsReadSceneMediaPlaceholder(finalSerialized)) {
-        return toolResult(
+        return rejectPatch(
           `patch_stage rejected: the resulting scene still contains a read-only media placeholder (it was assembled across ops); write a real media src/URL instead`,
-          { intent: params.intent, failedOp: params.ops.length },
-          true,
+          params.ops.length,
         );
       }
       const issue = validationError(next);
       if (issue) {
-        return toolResult(
+        return rejectPatch(
           `patch_stage rejected after op ${params.ops.length}: resulting scene fails structure validation (${issue})`,
-          { intent: params.intent, failedOp: params.ops.length },
-          true,
+          params.ops.length,
         );
       }
       if (
@@ -1247,10 +1280,9 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       ) {
         // Inspect the final batch, so temporary markers within one atomic edit are allowed.
         if (isIncompleteInteractiveContent(next.content)) {
-          return toolResult(
+          return rejectPatch(
             'patch_stage rejected: do not replace an existing interactive page with an empty value, placeholder, or DOCTYPE alone. Submit the complete replacement in one patch_stage call, or edit exact anchors in the existing HTML. The original page was unchanged.',
-            { intent: params.intent, failedOp: params.ops.length },
-            true,
+            params.ops.length,
           );
         }
       }
@@ -1274,10 +1306,25 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           putSceneBringingCurrent(deps.store, loaded.stageId, next),
         );
       } catch (error) {
-        return toolResult(
-          `patch_stage could not persist the scene: ${error instanceof Error ? error.message : String(error)}`,
+        if (signal?.aborted || deps.abortSignal?.aborted) throw error;
+        if (isDocumentWriteRefusedError(error)) {
+          const generating = error.code === 'COURSE_GENERATING';
+          return courseToolResult(
+            {
+              success: false,
+              operation: 'patch_stage',
+              code: generating ? 'course-generating' : 'write-refused',
+            },
+            { intent: params.intent },
+            generating
+              ? 'This course is still being generated; it can be edited once its generation completes.'
+              : 'The store refused this edit.',
+          );
+        }
+        return courseToolResult(
+          { success: false, operation: 'patch_stage', scene: previous, code: 'write-unconfirmed' },
           { intent: params.intent },
-          true,
+          'patch_stage could not confirm the write. Read the scene before editing again.',
         );
       }
       deps.onCheckpoint({
@@ -1292,15 +1339,17 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       const notes = opDetails.flatMap((detail, index) =>
         (detail.notes ?? []).map((note) => `op ${index + 1}: ${note}`),
       );
-      const summary = `Updated scene "${next.title}": ${params.intent}`;
-      return toolResult(
-        `${summary}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}${runtimeFeedback}`,
+      const summary = `Updated scene ${quotedPageTitle(next)}.`;
+      return courseToolResult(
+        { success: true, operation: 'patch_stage', scene: next, appliedOps: params.ops.length },
         {
           intent: params.intent,
           updated: { sceneId: next.id, order: next.order, type: next.type, ops: params.ops.length },
           ops: opDetails,
           tree: sceneTree(next),
         },
+        patchNotice(`${summary}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}`) +
+          runtimeFeedback,
       );
     },
   };

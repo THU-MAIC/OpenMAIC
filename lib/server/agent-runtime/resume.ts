@@ -127,7 +127,9 @@ export function planResume(transcript: AgentMessage[] | null): ResumeAction {
       trailingToolResults.push(messages[batchStart] as ToolResultMessage);
     }
     const terminalSideEffectComplete = trailingToolResults.some(
-      (result) => ['ask_user', 'create_skill'].includes(result.toolName) && !result.isError,
+      (result) =>
+        (['ask_user', 'create_skill'].includes(result.toolName) && !result.isError) ||
+        (result.isError && result.details?.retryQuestionPending === true),
     );
     if (terminalSideEffectComplete) return { kind: 'already-complete', messages };
     // A tutor's offered replies (cue_user) end a teaching turn too: the learner answers

@@ -194,6 +194,40 @@ describe('edit_deck op="insert" with initial content and actions', () => {
     ).toBe(false);
   });
 
+  it('ignores empty insert defaults only for a precisely targeted deletion', async () => {
+    const current = makeState(makeCourse([existingSlide('s1', 1), existingSlide('s2', 2)]));
+    const { execute } = getEditDeck(current.store);
+    const args = { op: 'delete', sceneId: 's2', content: {}, actions: [] };
+    expect(await execute({ ...args, order: 1 })).toMatchObject({ isError: true });
+    expect(await execute({ ...args, sceneId: '', order: 2 })).toMatchObject({ isError: true });
+    expect(current.saveDocument).not.toHaveBeenCalled();
+    expect(await execute({ ...args, order: 2 })).not.toMatchObject({ isError: true });
+    expect(current.get().scenes.map((scene) => scene.id)).toEqual(['s1']);
+  });
+
+  it.each([
+    { op: 'delete', sceneId: 'missing', order: 2 },
+    { op: 'delete', sceneId: 's2' },
+    { op: 'reorder', orderedIds: [] },
+    { op: 'reorder', orderedIds: ['s2', 's2'] },
+    { op: 'reorder', orderedIds: ['s2', 'missing'] },
+  ])('refuses ambiguous targets with empty insert defaults (%j)', async (target) => {
+    const current = makeState(makeCourse([existingSlide('s1', 1), existingSlide('s2', 2)]));
+    const { execute, checkpoints } = getEditDeck(current.store);
+    expect(await execute({ ...target, content: {}, actions: [] })).toMatchObject({ isError: true });
+    expect(current.saveDocument).not.toHaveBeenCalled();
+    expect(checkpoints).toHaveLength(0);
+  });
+
+  it('accepts empty insert defaults with an explicit reorder list', async () => {
+    const current = makeState(makeCourse([existingSlide('s1', 1), existingSlide('s2', 2)]));
+    const { execute } = getEditDeck(current.store);
+    expect(
+      await execute({ op: 'reorder', orderedIds: ['s2', 's1'], content: {}, actions: [] }),
+    ).not.toMatchObject({ isError: true });
+    expect(current.get().scenes.map((scene) => scene.id)).toEqual(['s2', 's1']);
+  });
+
   it.each(['retitle', 'delete', 'reorder'] as const)(
     'rejects content and actions when op is %s without mutating the document',
     async (op) => {

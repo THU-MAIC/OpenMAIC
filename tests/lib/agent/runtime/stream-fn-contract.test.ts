@@ -1,3 +1,5 @@
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText } from 'ai';
 import type { AssistantMessageEvent, SimpleStreamOptions } from '@earendil-works/pi-ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,6 +58,64 @@ async function collect(
 
 describe('createCallLlmStreamFn terminal contract', () => {
   beforeEach(() => mocks.streamLLM.mockReset());
+
+  it.each(['openai.responses', 'openai.chat', 'anthropic.messages'])(
+    'preserves optional tool parameters for %s',
+    async (provider) => {
+      mocks.streamLLM.mockReturnValue(resultFrom([finish('stop')]));
+      const fn = createCallLlmStreamFn({ languageModel: { provider } as never });
+      const parameters = {
+        type: 'object',
+        properties: { op: { type: 'string' }, content: { type: 'object' } },
+        required: ['op'],
+      };
+      const stream = await fn({} as never, {
+        messages: [],
+        tools: [{ name: 'edit_deck', description: 'Edit', parameters } as never],
+      });
+      await stream.result();
+      const tool = mocks.streamLLM.mock.calls[0]![0].tools.edit_deck;
+      expect(tool.strict).toBe(provider === 'openai.responses' ? false : undefined);
+      expect(await tool.inputSchema.jsonSchema).toEqual(parameters);
+    },
+  );
+
+  it('keeps optional properties optional in the serialized Responses request', async () => {
+    let body: unknown;
+    const model = createOpenAI({
+      apiKey: 'test-only',
+      fetch: async (_, init) => {
+        body = JSON.parse(String(init?.body));
+        return Response.json({
+          id: 'resp_test',
+          object: 'response',
+          created_at: 1,
+          model: 'gpt-4.1',
+          output: [],
+          usage: { input_tokens: 1, output_tokens: 0, total_tokens: 1 },
+        });
+      },
+    }).responses('gpt-4.1');
+    mocks.streamLLM.mockReturnValue(resultFrom([finish('stop')]));
+    const fn = createCallLlmStreamFn({ languageModel: model });
+    const parameters = {
+      type: 'object',
+      properties: { type: { type: 'string' }, design: { type: 'string' } },
+      required: ['type'],
+    };
+    const stream = await fn({} as never, {
+      messages: [],
+      tools: [{ name: 'generate_scene', description: 'Generate', parameters } as never],
+    });
+    await stream.result();
+    await generateText({
+      model,
+      prompt: 'test',
+      tools: mocks.streamLLM.mock.calls[0]![0].tools,
+      maxRetries: 0,
+    });
+    expect(body).toMatchObject({ tools: [{ name: 'generate_scene', strict: false, parameters }] });
+  });
 
   it.each([true, false, undefined])(
     'applies tool-image capability (%s) on the actual stream path',

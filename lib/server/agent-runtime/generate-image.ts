@@ -53,7 +53,6 @@ export const GenerateImageParams = Type.Object({
   ),
   styleHint: Type.Optional(
     Type.String({
-      minLength: 1,
       description:
         'Optional art-direction hint, such as watercolor, editorial photo or flat vector.',
     }),
@@ -308,6 +307,7 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
       throwIfAborted(callerSignal);
 
       const prompt = params.prompt.trim();
+      const styleHint = params.styleHint?.trim();
       if (!prompt) return errorResult('Image generation failed: prompt must not be empty.');
 
       const stageId = params.stageId;
@@ -387,9 +387,7 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
       let options: ImageGenerationOptions;
       try {
         options = validateImageSize(providerId, model, {
-          prompt: params.styleHint
-            ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
-            : prompt,
+          prompt: styleHint ? `${prompt}\nStyle direction: ${styleHint}` : prompt,
           aspectRatio: params.aspectRatio ?? '16:9',
         }).options;
       } catch (error) {

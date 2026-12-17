@@ -517,3 +517,17 @@ describe('planResume', () => {
     }
   });
 });
+
+it('waits for the retry answer even after a blocked sibling tool result', () => {
+  const transcript = [
+    user('edit'),
+    assistantWithCalls([
+      { id: '1', name: 'edit_deck' },
+      { id: '2', name: 'generate_scene' },
+    ]),
+    { ...failingToolResult('1', 'edit_deck'), details: { retryQuestionPending: true } },
+    failingToolResult('2', 'generate_scene'),
+  ];
+  expect(planResume(transcript).kind).toBe('already-complete');
+  expect(planResume([...transcript, user('stop')]).kind).toBe('continue');
+});
