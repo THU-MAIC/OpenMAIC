@@ -13,6 +13,12 @@ message is not added to conversation history. Director counts its size when
 deciding to compact history and reads again after a compaction attempt. A failed
 read is reported as `read_failed`, never as an empty board.
 
+Each `wb_read` reads fresh durable content. Its `presentation.visibility` comes
+from `storeState.whiteboardOpen` at the start of the chat request (`unknown`
+if absent or invalid). A second agent can read the first agent's new drawing
+while still seeing the original panel snapshot. Manual toggles take priority
+over open and close effects in the browser. The next chat request samples again.
+
 Historical `wb_read` results remain in history. This change does not refresh
 state inside HTTP retries, remove old tool observations, synchronize browser
 visibility across replicas, or serialize competing writes. Request-start scene

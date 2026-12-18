@@ -11,7 +11,6 @@ import {
 } from '@/lib/chat/pi/child-tail-state';
 import { buildNativeWhiteboardTools } from '@/lib/chat/pi/tools/native-whiteboard';
 import { createNativeWhiteboardObservation } from '@/lib/chat/pi/whiteboard-observation';
-import { settleWhiteboardVisibility } from '@/lib/chat/pi/whiteboard-visibility';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import {
   createWhiteboardRuntimeService,
@@ -69,7 +68,7 @@ function build(
       send,
       service,
       stageId: 'stage-1',
-      learnerKey: 'learner-1',
+      requestStartWhiteboardOpen: true,
       requestStartManualVisibilityRevision: 3,
       observation,
     }),
@@ -128,7 +127,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
       send: vi.fn(),
       service: service(),
       stageId: 'stage-1',
-      learnerKey: 'learner-1',
+      requestStartWhiteboardOpen: true,
       requestStartManualVisibilityRevision: 0,
       observation: createNativeWhiteboardObservation(),
     });
@@ -142,7 +141,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
       send: vi.fn(),
       service: service(),
       stageId: 'stage-1',
-      learnerKey: 'learner-1',
+      requestStartWhiteboardOpen: true,
       requestStartManualVisibilityRevision: 0,
       observation: createNativeWhiteboardObservation(),
     });
@@ -180,16 +179,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
           lastSeq,
         })),
       });
-      const send = vi.fn(async (event) => {
-        if (event.type === 'whiteboard' && event.data.kind === 'visibility_query') {
-          settleWhiteboardVisibility({
-            queryId: event.data.queryId,
-            stageId: event.data.stageId,
-            learnerKey: 'learner-1',
-            visibility: 'closed',
-          });
-        }
-      });
+      const send = vi.fn(async () => {});
       const observation = createNativeWhiteboardObservation();
       const read = buildNativeWhiteboardTools({
         agent: teacher,
@@ -197,11 +187,12 @@ describe('Native RuntimeStore whiteboard tools', () => {
         send,
         service: runtime,
         stageId: 'stage-1',
-        learnerKey: 'learner-1',
+        requestStartWhiteboardOpen: false,
         requestStartManualVisibilityRevision: 3,
         observation,
       }).find((tool) => tool.name === 'wb_read')!;
       const result = await read.execute('read-1', {});
+      expect(send).not.toHaveBeenCalled();
 
       // The read reaches the model with its next request, not the calls already planned.
       expect(observation.lastSeq()).toBeUndefined();
@@ -210,7 +201,11 @@ describe('Native RuntimeStore whiteboard tools', () => {
       expect(result).toMatchObject({
         details: {
           durable: { lastSeq },
-          presentation: { visibility: 'closed', drawingAllowedWhenVisibilityClosed: true },
+          presentation: {
+            source: 'request_start_snapshot',
+            visibility: 'closed',
+            drawingAllowedWhenVisibilityClosed: true,
+          },
         },
       });
       expect(result.details).not.toHaveProperty('nextMutation');
@@ -1786,12 +1781,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
         });
       const learnerA = serviceFor('learner-a');
       const learnerB = serviceFor('learner-b');
-      const drawFor = (
-        runtime: WhiteboardRuntimeService,
-        learnerKey: string,
-        stageId: string,
-        messageId: string,
-      ) => {
+      const drawFor = (runtime: WhiteboardRuntimeService, stageId: string, messageId: string) => {
         const observation = createNativeWhiteboardObservation();
         observation.startRequest(null);
         return buildNativeWhiteboardTools({
@@ -1800,23 +1790,22 @@ describe('Native RuntimeStore whiteboard tools', () => {
           send: vi.fn(async () => {}),
           service: runtime,
           stageId,
-          learnerKey,
           requestStartManualVisibilityRevision: 0,
           observation,
         }).find((tool) => tool.name === 'wb_draw_text')!;
       };
 
-      await drawFor(learnerA, 'learner-a', 'stage-1', 'message-a1').execute('draw-a1', {
+      await drawFor(learnerA, 'stage-1', 'message-a1').execute('draw-a1', {
         content: 'learner A, stage 1',
         x: 1,
         y: 1,
       });
-      await drawFor(learnerB, 'learner-b', 'stage-1', 'message-b1').execute('draw-b1', {
+      await drawFor(learnerB, 'stage-1', 'message-b1').execute('draw-b1', {
         content: 'learner B, stage 1',
         x: 2,
         y: 2,
       });
-      await drawFor(learnerA, 'learner-a', 'stage-2', 'message-a2').execute('draw-a2', {
+      await drawFor(learnerA, 'stage-2', 'message-a2').execute('draw-a2', {
         content: 'learner A, stage 2',
         x: 3,
         y: 3,
@@ -1848,6 +1837,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
 
     const openResult = await open.execute('open-1', {});
     expect(openResult).toMatchObject({
+      content: [{ text: expect.stringContaining('Do not say the board is open') }],
       details: { actionName: 'wb_open', dispatchedAction: true },
     });
     expect(openResult.content).toEqual([
@@ -1857,6 +1847,7 @@ describe('Native RuntimeStore whiteboard tools', () => {
       }),
     ]);
     await expect(close.execute('close-1', {})).resolves.toMatchObject({
+      content: [{ text: expect.stringContaining('Do not say the board is closed') }],
       details: { actionName: 'wb_close', dispatchedAction: true },
     });
     expect(send).toHaveBeenNthCalledWith(1, {
@@ -2340,24 +2331,19 @@ describe('Host-tracked board version', () => {
   }
 
   /** A Child whose model sees the board only through the request tail, as in the classroom. */
-  function child(runtime: WhiteboardRuntimeService, messageId = 'message-1') {
+  function child(
+    runtime: WhiteboardRuntimeService,
+    messageId = 'message-1',
+    requestStartWhiteboardOpen?: boolean,
+  ) {
     const observation = createNativeWhiteboardObservation();
     const tools = buildNativeWhiteboardTools({
       agent: teacher,
       messageId,
-      send: vi.fn(async (event) => {
-        if (event.type === 'whiteboard' && event.data.kind === 'visibility_query') {
-          settleWhiteboardVisibility({
-            queryId: event.data.queryId,
-            stageId: 'stage-1',
-            learnerKey: 'learner-1',
-            visibility: 'open',
-          });
-        }
-      }),
+      send: vi.fn(async () => {}),
       service: runtime,
       stageId: 'stage-1',
-      learnerKey: 'learner-1',
+      requestStartWhiteboardOpen,
       requestStartManualVisibilityRevision: 0,
       observation,
     });
@@ -2375,6 +2361,51 @@ describe('Host-tracked board version', () => {
       request: () => tail([]),
     };
   }
+
+  it('shares fresh content across a handoff but samples the panel only on the next chat request', async () => {
+    vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+    try {
+      const { runtime } = realRuntime();
+      const first = child(runtime, 'first', false);
+      await first.request();
+      await first.tool('wb_open').execute('open', {});
+      await first.tool('wb_draw_text').execute('draw', { content: 'Refraction', x: 0, y: 0 });
+      const second = child(runtime, 'second', false);
+      const read = await second.tool('wb_read').execute('handoff', {});
+      expect(read.details).toMatchObject({
+        durable: { lastSeq: 0, elements: [{ content: expect.stringContaining('Refraction') }] },
+        presentation: { visibility: 'closed', source: 'request_start_snapshot' },
+      });
+      const next = child(runtime, 'next', true);
+      expect((await next.tool('wb_read').execute('next-read', {})).details).toMatchObject({
+        presentation: { visibility: 'open' },
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not infer a closed panel when the browser snapshot is missing', async () => {
+    const read = await child(service()).tool('wb_read').execute('read', {});
+    expect(read.details).toMatchObject({ presentation: { visibility: 'unknown' } });
+  });
+
+  it('propagates cancellation during a durable read without sending a browser event', async () => {
+    const controller = new AbortController();
+    const { tools, send } = build(
+      service({
+        read: async () => {
+          controller.abort();
+          return { sessionId: null, whiteboard: null, lastSeq: null };
+        },
+      }),
+    );
+    const read = tools.find((tool) => tool.name === 'wb_read')!;
+    await expect(read.execute('read', {}, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(send).not.toHaveBeenCalled();
+  });
 
   it.each([
     { board: 'empty', seed: 0 },
@@ -2532,23 +2563,14 @@ describe('Host-tracked board version', () => {
     });
     const runtime = service({ read });
     const observation = createNativeWhiteboardObservation();
-    const send = vi.fn(async (event) => {
-      if (event.type === 'whiteboard' && event.data.kind === 'visibility_query') {
-        settleWhiteboardVisibility({
-          queryId: event.data.queryId,
-          stageId: 'stage-1',
-          learnerKey: 'learner-1',
-          visibility: 'open',
-        });
-      }
-    });
+    const send = vi.fn(async () => {});
     const tools = buildNativeWhiteboardTools({
       agent: teacher,
       messageId: 'message-1',
       send,
       service: runtime,
       stageId: 'stage-1',
-      learnerKey: 'learner-1',
+      requestStartWhiteboardOpen: true,
       requestStartManualVisibilityRevision: 0,
       observation,
     });

@@ -369,14 +369,15 @@ describe('Pi director prompt closure routing', () => {
     expect(system).not.toContain('nextMutation');
     expect(system).not.toContain('expectedLastSeq');
     expect(system).not.toContain('read again between successful mutations');
-    expect(system).toContain(
-      'visibility result of `closed` means the Browser whiteboard is currently hidden',
-    );
-    expect(system).toContain('it does not mean whiteboard tools are unavailable');
+    expect(system).toContain('Panel visibility is a snapshot from the start of this chat request');
+    expect(system).toContain('It cannot confirm what the learner sees now');
+    expect(system).toContain('even on repeat requests. Never claim the panel changed');
     expect(system).toContain(
       'After `STALE_STATE` the board changed since you last saw it and nothing was written',
     );
-    expect(system).toContain('A `closed` visibility must not stop the requested mutation');
+    expect(system).toContain(
+      'does not mean whiteboard tools are unavailable and must not stop the requested mutation',
+    );
     expect(system).toContain('call `wb_open` before the first mutation');
     expect(system).toContain('even when you have not observed the current visibility');
     expect(system).toContain('Do not wait for the user to ask you to open the whiteboard');
