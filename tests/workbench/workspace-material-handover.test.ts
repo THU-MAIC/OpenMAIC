@@ -1327,4 +1327,30 @@ describe('an empty conversation opened for a course', () => {
     await act(async () => (mocks.railProps!.onNewSession as () => void)());
     expect(composerText(textarea())).toBe('');
   });
+
+  it('keeps composer input mounted and focused when a draft promotes to a session', async () => {
+    mocks.startFirstMessage.mockImplementationOnce(
+      async (input: { onCreated?: (id: string) => void }) => {
+        input.onCreated?.('session-new');
+        return {
+          sessionId: 'session-new',
+          elementRefsAccepted: true,
+          courseRefsAccepted: true,
+        };
+      },
+    );
+    await render();
+    await talkAboutCourse();
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    await act(async () => {
+      appendComposerText(textarea(), 'make page 2 simpler');
+    });
+    const inputBefore = textarea();
+    expect(document.activeElement?.closest(COMPOSER_INPUT)).toBe(inputBefore);
+
+    await send();
+
+    expect(textarea()).toBe(inputBefore);
+    expect(document.activeElement?.closest(COMPOSER_INPUT)).toBe(inputBefore);
+  });
 });

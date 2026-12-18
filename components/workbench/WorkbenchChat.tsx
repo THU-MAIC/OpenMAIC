@@ -327,10 +327,11 @@ export function WorkbenchChat({
   const fenceOwner = conversation === undefined ? composerOwnerId : conversation;
   const shownOwner = useRef(fenceOwner);
   const createdHere = useRef<string | null>(null);
-  const composer = useComposerDraft(
-    fenceOwner,
-    fenceOwner !== null && fenceOwner === createdHere.current ? shownOwner.current : null,
-  );
+  const draftOwner =
+    fenceOwner === null && createdHere.current !== null ? shownOwner.current : fenceOwner;
+  const promoteFrom =
+    draftOwner !== null && draftOwner === createdHere.current ? shownOwner.current : null;
+  const composer = useComposerDraft(draftOwner, promoteFrom);
   const { draft, caret, caretBesideChip, slashDismissed, mentionDismissed } = composer.fields;
   const {
     setDraft,
@@ -1488,7 +1489,7 @@ export function WorkbenchChat({
                     text the model reads, so it lives in the box as text — see
                     `lib/workbench/composer-skills`. */}
                 <ComposerAttachments
-                  key={`attachments:${fenceOwner}`}
+                  key={`attachments:${composer.id}`}
                   variant="chat"
                   materials={materials}
                   hidden={mentionedMaterial}
@@ -1532,7 +1533,7 @@ export function WorkbenchChat({
                   />
                 ) : null}
                 <ComposerInput
-                  key={`input:${fenceOwner}`}
+                  key={`input:${composer.id}`}
                   inputRef={composerRef}
                   testId="workbench-chat-composer"
                   rows={2}
@@ -1612,7 +1613,7 @@ export function WorkbenchChat({
                   {/* Reset the recorder across conversation switches and hand-overs
                       so an in-flight dictation never lands in a different chat. */}
                   <VoiceButton
-                    key={`${fenceOwner ?? 'none'}:${newConversation}:${handOverKey ?? ''}`}
+                    key={`${composer.id}:${newConversation}:${handOverKey ?? ''}`}
                     testId="workbench-voice-button"
                     disabled={busy || !canSend}
                     onActiveChange={setSpeechActive}
