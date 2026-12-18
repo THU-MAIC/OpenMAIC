@@ -244,6 +244,12 @@ const EXPECTED: Record<ImageProviderId, Record<string, Expected>> = {
       ]),
     ),
   },
+  'pixelrouter-image': Object.fromEntries(
+    ['auto', 'bytedance/seedream-5-5', 'alibaba/qwen-image-2-1'].map((model) => [
+      model,
+      { ratioSizes: null, accepts: [], rejects: [[1024, 1024]] } satisfies Expected,
+    ]),
+  ),
   'openrouter-image': Object.fromEntries(
     ['google/gemini-3-pro-image', 'openai/gpt-image-2', 'bytedance-seed/seedream-5-0-pro'].map(
       (model) => [

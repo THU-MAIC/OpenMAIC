@@ -33,6 +33,7 @@ const IMAGE_PROVIDER_ICONS: Record<string, string> = {
   'glm-image': '/logos/glm.svg',
   'comfyui-image': '/logos/comfyui.svg',
   'openrouter-image': '/logos/openrouter.svg',
+  'pixelrouter-image': '/logos/pixelrouter.svg',
   lemonade: '/logos/lemonade.svg',
 };
 
@@ -42,6 +43,7 @@ const VIDEO_PROVIDER_ICONS: Record<string, string> = {
   'minimax-video': '/logos/minimax.svg',
   'grok-video': '/logos/grok.svg',
   'openrouter-video': '/logos/openrouter.svg',
+  'pixelrouter-video': '/logos/pixelrouter.svg',
   happyhorse: '/logos/qwen.svg',
 };
 

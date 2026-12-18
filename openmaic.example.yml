@@ -56,6 +56,19 @@ providers:
   #   preset: openai-image
   #   apiKey: ${OPENAI_API_KEY}
 
+  # Optional Pixel Router presets. Use a sandbox key for saved samples.
+  # A live key spends real funds. A course can request multiple outputs.
+  # Authorizing auto permits routing to any eligible model for the media type.
+  # Omit auto from models and slots to restrict use to specific IDs.
+  # pixelrouter-image:
+  #   preset: pixelrouter-image
+  #   apiKey: ${PIXELROUTER_API_KEY}
+  #   models: [auto, bytedance/seedream-5-5, alibaba/qwen-image-2-1]
+  # pixelrouter-video:
+  #   preset: pixelrouter-video
+  #   apiKey: ${PIXELROUTER_API_KEY}
+  #   models: [auto, alibaba/wan-3-0-video, bytedance/seedance-2-5]
+
   # An OpenAI-compatible TTS service can override its displayed voice list.
   # Without voices/options.defaultVoice the built-in behavior is unchanged.
   # With voices alone, the first entry becomes the default voice.
@@ -137,6 +150,8 @@ slots:
   # webSearch: tavily
   # document: minicpm-ocr
   # image: openai-image:gpt-image-2
+  # image: pixelrouter-image:auto
+  # video: pixelrouter-video:alibaba/wan-3-0-video
   # tts: minimax:speech-2.8-turbo
 
   # null turns a capability off by default; users may still turn it on

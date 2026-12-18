@@ -221,6 +221,24 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     // Any other model id: the 1.0 values.
     videoCapabilities: HAPPYHORSE_1_0,
   },
+  'pixelrouter-video': {
+    id: 'pixelrouter-video',
+    name: 'Pixel Router Video',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://pixelrouter.ai/v1',
+    models: [
+      { id: 'auto', name: 'Auto' },
+      { id: 'alibaba/wan-3-0-video', name: 'WAN 3.0' },
+      { id: 'bytedance/seedance-2-5', name: 'Seedance 2.5' },
+    ],
+    // Shared text-to-video choices. The quote verifies the actual route.
+    videoCapabilities: {
+      resolutions: ['480p', '720p', '1080p'],
+      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+      durations: { min: 5, max: 15 },
+      defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
+    },
+  },
   'openrouter-video': {
     id: 'openrouter-video',
     name: 'OpenRouter Video',

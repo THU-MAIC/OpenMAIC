@@ -24,9 +24,14 @@ const adapterMocks = vi.hoisted(() => {
     'grok-video': { generate: vi.fn(), test: vi.fn(connectivity) },
     happyhorse: { generate: vi.fn(), test: vi.fn(connectivity) },
     'openrouter-video': { generate: vi.fn(), test: vi.fn(connectivity) },
+    'pixelrouter-video': { generate: vi.fn(), test: vi.fn(connectivity) },
   };
 });
 
+vi.mock('@/lib/media/adapters/pixelrouter-adapter', () => ({
+  generateWithPixelRouterVideo: adapterMocks['pixelrouter-video'].generate,
+  testPixelRouterConnectivity: adapterMocks['pixelrouter-video'].test,
+}));
 vi.mock('@/lib/media/adapters/seedance-adapter', () => ({
   generateWithSeedance: adapterMocks.seedance.generate,
   testSeedanceConnectivity: adapterMocks.seedance.test,

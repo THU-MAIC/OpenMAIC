@@ -85,6 +85,7 @@ export type ImageProviderId =
   | 'glm-image'
   | 'comfyui-image'
   | 'openrouter-image'
+  | 'pixelrouter-image'
   | 'lemonade';
 // Add new image providers below (uncomment and modify):
 // | 'dall-e'
@@ -267,6 +268,7 @@ export type VideoProviderId =
   | 'minimax-video'
   | 'grok-video'
   | 'openrouter-video'
+  | 'pixelrouter-video'
   | 'happyhorse';
 // Add new video providers below (uncomment and modify):
 // | 'runway'

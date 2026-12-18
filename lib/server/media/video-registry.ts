@@ -44,6 +44,10 @@ import {
   generateWithOpenRouterVideo,
   testOpenRouterVideoConnectivity,
 } from '@/lib/media/adapters/openrouter-video-adapter';
+import {
+  generateWithPixelRouterVideo,
+  testPixelRouterConnectivity,
+} from '@/lib/media/adapters/pixelrouter-adapter';
 import { openRouterBaseUrl } from '@/lib/media/adapters/openrouter-image-adapter';
 
 /** What a video provider can execute. */
@@ -90,6 +94,13 @@ export const VIDEO_REGISTRY: Record<VideoProviderId, VideoRegistryEntry> = {
   happyhorse: {
     catalog: VIDEO_PROVIDERS.happyhorse,
     adapter: { generate: generateWithHappyHorse, testConnectivity: testHappyHorseConnectivity },
+  },
+  'pixelrouter-video': {
+    catalog: VIDEO_PROVIDERS['pixelrouter-video'],
+    adapter: {
+      generate: generateWithPixelRouterVideo,
+      testConnectivity: testPixelRouterConnectivity,
+    },
   },
   'openrouter-video': {
     catalog: VIDEO_PROVIDERS['openrouter-video'],

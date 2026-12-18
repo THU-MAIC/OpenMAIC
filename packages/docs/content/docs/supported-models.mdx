@@ -38,8 +38,8 @@ All preset IDs:
 | Chat | `openai`, `azure`, `atlascloud`, `anthropic`, `bedrock`, `google`, `glm`, `qwen`, `deepseek`, `kimi`, `siliconflow`, `doubao`, `openrouter`, `grok`, `tencent-hunyuan`, `xiaomi`, `ollama`, `lemonade`, `openai-compatible`, and the token plans |
 | TTS | `openai-tts`, `azure-tts`, `glm-tts`, `qwen-tts`, `minimax-tts`, `xiaomi-tts`, `voxcpm-tts`, `doubao-tts`, `elevenlabs-tts`, `google-tts`, `browser-native-tts`, `lemonade-tts`, `deepseek-tts` |
 | ASR | `openai-whisper`, `qwen-asr`, `azure-asr`, `browser-native`, `funasr-asr`, `lemonade-asr`, `xiaomi-asr`, `deepseek-asr` |
-| Image | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image` |
-| Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video` |
+| Image | `seedream`, `openai-image`, `qwen-image`, `nano-banana`, `minimax-image`, `grok-image`, `comfyui-image`, `lemonade-image`, `openrouter-image`, `pixelrouter-image` |
+| Video | `seedance`, `kling`, `minimax-video`, `grok-video`, `happyhorse`, `openrouter-video`, `pixelrouter-video` |
 | Web search | `tavily`, `exa`, `firecrawl`, `jina`, `bocha`, `brave`, `baidu`, `claude`, `minimax-search`, `doubao-search`, `deepseek`, `deepseek-token-plan`, `kimi`, `kimi-coding-plan`, `searxng` |
 | Web fetch | `builtin`, `deepseek`, `deepseek-token-plan`, `firecrawl`, `jina`, `kimi`, `kimi-coding-plan` |
 | Document parsing | `unpdf`, `mineru`, `mineru-cloud`, `alidocmind`, `minicpm-ocr`, `deepseek-ocr` |
@@ -86,6 +86,7 @@ In `openmaic.yml` a chat slot names `<provider id>:<model id>`, where the provid
 | GLM Image (Zhipu)    | `glm-image`     | CogView-3-Flash (`cogview-3-flash`)<br />CogView-4 (`cogview-4`)                                                                                                                                                                                                                                                                                                                                   |
 | ComfyUI Image        | `comfyui-image` | No preset model ID; discovers and selects ComfyUI workflows from `public/` at runtime. |
 | Lemonade Image       | `lemonade`      | Qwen Image GGUF (`Qwen-Image-GGUF`)<br />SD Turbo (`SD-Turbo`) |
+| Pixel Router Image | `pixelrouter-image` | Auto (`auto`)<br />Seedream 5.5 (`bytedance/seedream-5-5`)<br />Qwen Image 2.1 (`alibaba/qwen-image-2-1`) |
 | OpenRouter Image | `openrouter-image` | Gemini 3 Pro Image (`google/gemini-3-pro-image`)<br />GPT Image 2 (`openai/gpt-image-2`)<br />Seedream 5.0 Pro (`bytedance-seed/seedream-5-0-pro`) |
 
 ## Video generation models
@@ -97,6 +98,7 @@ In `openmaic.yml` a chat slot names `<provider id>:<model id>`, where the provid
 | MiniMax Video | `minimax-video` | Hailuo 2.3 (`MiniMax-Hailuo-2.3`)<br />Hailuo 02 (`MiniMax-Hailuo-02`)<br />T2V-01 Director (`T2V-01-Director`)<br />T2V-01 (`T2V-01`)<br />MiniMax H3 (`MiniMax-H3`)<br />MiniMax H3 Max (`MiniMax-H3-Max`) |
 | Grok Video    | `grok-video`    | Grok Imagine Video (`grok-imagine-video`)                                                                                                                                                                                                          |
 | HappyHorse    | `happyhorse`    | HappyHorse 1.0 T2V (`happyhorse-1.0-t2v`) |
+| Pixel Router Video | `pixelrouter-video` | Auto (`auto`)<br />WAN 3.0 (`alibaba/wan-3-0-video`)<br />Seedance 2.5 (`bytedance/seedance-2-5`) |
 | OpenRouter Video | `openrouter-video` | Veo 3.1 (`google/veo-3.1`)<br />Seedance 2.5 (`bytedance/seedance-2.5`) |
 
 ## TTS models and backends

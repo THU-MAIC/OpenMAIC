@@ -296,6 +296,19 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
     },
     supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
   },
+  'pixelrouter-image': {
+    id: 'pixelrouter-image',
+    name: 'Pixel Router Image',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://pixelrouter.ai/v1',
+    models: [
+      { id: 'auto', name: 'Auto' },
+      { id: 'bytedance/seedream-5-5', name: 'Seedream 5.5' },
+      { id: 'alibaba/qwen-image-2-1', name: 'Qwen Image 2.1' },
+    ],
+    imageSize: {},
+    supportedAspectRatios: ['16:9', '4:3', '1:1', '9:16'],
+  },
   'openrouter-image': {
     id: 'openrouter-image',
     name: 'OpenRouter Image',

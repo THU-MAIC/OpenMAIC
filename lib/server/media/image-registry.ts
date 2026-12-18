@@ -56,6 +56,10 @@ import {
   generateWithOpenRouterImage,
   testOpenRouterImageConnectivity,
 } from '@/lib/media/adapters/openrouter-image-adapter';
+import {
+  generateWithPixelRouterImage,
+  testPixelRouterConnectivity,
+} from '@/lib/media/adapters/pixelrouter-adapter';
 
 /** What an image provider can execute. */
 export interface ImageProviderAdapter {
@@ -112,6 +116,13 @@ export const IMAGE_REGISTRY: Record<ImageProviderId, ImageRegistryEntry> = {
     adapter: {
       generate: generateWithLemonadeImage,
       testConnectivity: testLemonadeImageConnectivity,
+    },
+  },
+  'pixelrouter-image': {
+    catalog: IMAGE_PROVIDERS['pixelrouter-image'],
+    adapter: {
+      generate: generateWithPixelRouterImage,
+      testConnectivity: testPixelRouterConnectivity,
     },
   },
   'openrouter-image': {

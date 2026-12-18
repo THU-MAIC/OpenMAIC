@@ -27,9 +27,14 @@ const adapterMocks = vi.hoisted(() => {
     'comfyui-image': adapter(),
     lemonade: adapter(),
     'openrouter-image': adapter(),
+    'pixelrouter-image': adapter(),
   };
 });
 
+vi.mock('@/lib/media/adapters/pixelrouter-adapter', () => ({
+  generateWithPixelRouterImage: adapterMocks['pixelrouter-image'].generate,
+  testPixelRouterConnectivity: adapterMocks['pixelrouter-image'].test,
+}));
 vi.mock('@/lib/media/adapters/seedream-adapter', () => ({
   generateWithSeedream: adapterMocks.seedream.generate,
   testSeedreamConnectivity: adapterMocks.seedream.test,
