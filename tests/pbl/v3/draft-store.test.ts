@@ -304,6 +304,88 @@ describe('private project author drafts', () => {
     }
   });
 
+  const startStudy = async (studies: LearningStore, stageId: string, projectRef: PBLV3Reference) =>
+    studies.create(
+      {
+        ownerId,
+        stageId,
+        sceneId: 'project',
+        projectId: projectRef.id,
+        version: projectRef.version,
+        projectRef,
+      },
+      startOrchestration(
+        (await resolveProject(ownerId, stageId, projectRef, undefined, 'project')).definition,
+      ),
+    );
+
+  it('refreshes only the verified standalone preview while work and completion stay pinned', async () => {
+    const stageId = 'restyle';
+    const scope = { ownerId, stageId, order: 1 };
+    await courses.createDocument(course(stageId));
+    const studies = await LearningStore.open();
+    const current = () => studies.findForScene(ownerId, stageId, 'project');
+    const html = source.application.starter['steps.html']!;
+    const prepare = async (revision: number, text: string, previous?: PBLV3Reference) => {
+      const target = previous
+        ? { ...scope, sceneId: 'project', assetId: previous.assetId! }
+        : scope;
+      const next = structuredClone(source);
+      next.application.starter['steps.html'] = text;
+      await saveDraft(target, revision - 1, next);
+      return async () => {
+        await markVerified(target, revision);
+        const installed = await installProjectPackage(ownerId, compileSource(next).bundle);
+        await courses.putScene(stageId, page(stageId, installed), {
+          inTransaction: (tx) => bindDraft(tx, target, revision, 'project', installed.assetId!),
+        });
+        return installed;
+      };
+    };
+    const first = await (await prepare(1, html))();
+    const original = await startStudy(studies, stageId, first);
+    await db.query(
+      `UPDATE pbl_v3_studies SET environment_id='same', state=jsonb_set(state,'{position,stageIndex}','1') WHERE id=$1`,
+      [original.id],
+    );
+    const before = await current();
+    expect(before?.state.position.stageIndex).toBe(1);
+    const purple = html.replace('</title>', '</title><style>body{color:purple}</style>');
+    const publish = await prepare(2, purple, first);
+    const { assertLearningPreview } = await import('@/lib/server/pbl-v3/application');
+    const preview = () => assertLearningPreview(ownerId, 'pbl-' + original.id, 'same', 8713, true);
+    expect(await preview()).toBe(html);
+    const second = await publish();
+    expect(await current()).toMatchObject({
+      id: original.id,
+      environment_id: 'same',
+      state: before!.state,
+      project_reference: first,
+      previewChecksum: second.checksum,
+    });
+    expect(await preview()).toBe(purple);
+    await expect(
+      assertLearningPreview(ownerId, 'pbl-' + original.id, 'stale', 8713, true),
+    ).rejects.toThrow('revoked');
+    expect(await studies.findForScene('other', stageId, 'project')).toBeNull();
+    expect((await studies.get(original.id, ownerId)).project!.files['steps.html']).toBe(html);
+    // Prior clients may already have opened an empty study after completion.
+    await db.query(
+      `UPDATE pbl_v3_studies SET state=jsonb_set(state,'{status}','"completed"') WHERE id=$1`,
+      [original.id],
+    );
+    await startStudy(studies, stageId, second);
+    expect(await current()).toMatchObject({ id: original.id, state: { status: 'completed' } });
+    const mint = purple.replace('purple', 'green');
+    const third = await (await prepare(3, mint, second))();
+    expect(await preview()).toBe(mint);
+    await (
+      await prepare(4, mint.replace('encodeURIComponent(n)', 'encodeURIComponent(n + 1)'), third)
+    )();
+    expect(await current()).toBeNull();
+    expect(await preview()).toBe(html);
+  });
+
   it('keeps the published package unchanged during edits and atomically replaces its binding', async () => {
     const stageId = 'republish';
     const scope = { ownerId, stageId, order: 1 };
@@ -315,20 +397,7 @@ describe('private project author drafts', () => {
     });
     const existing = { ...scope, sceneId: 'project', assetId: ref.assetId! };
     const studies = await LearningStore.open();
-    const open = async (projectRef: PBLV3Reference) =>
-      studies.create(
-        {
-          ownerId,
-          stageId,
-          sceneId: 'project',
-          projectId: projectRef.id,
-          version: projectRef.version,
-          projectRef,
-        },
-        startOrchestration(
-          (await resolveProject(ownerId, stageId, projectRef, undefined, 'project')).definition,
-        ),
-      );
+    const open = (projectRef: PBLV3Reference) => startStudy(studies, stageId, projectRef);
     const current = () => studies.findForScene(ownerId, stageId, 'project');
     const original = await open(ref);
     // An edit to a private field must not overwrite the published source of

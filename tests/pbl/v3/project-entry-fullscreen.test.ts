@@ -32,7 +32,13 @@ vi.mock('@/lib/pbl/v3/event-stream', async (original) => ({
 }));
 vi.mock('@/components/scene-renderers/pbl/v3/workspace', () => ({
   pblRequest: mocks.entrance,
-  PBLV3Workspace: function Workspace({ sceneId }: { sceneId: string }) {
+  PBLV3Workspace: function Workspace({
+    sceneId,
+    previewChecksum,
+  }: {
+    sceneId: string;
+    previewChecksum?: string;
+  }) {
     useLearningStream('study', () => {});
     const [pending, setPending] = useState(false);
     return createElement(
@@ -40,6 +46,7 @@ vi.mock('@/components/scene-renderers/pbl/v3/workspace', () => ({
       {
         'data-testid': 'workspace-submit',
         'data-scene': sceneId,
+        'data-preview': previewChecksum,
         disabled: pending,
         onClick: () => {
           mocks.submissions++;
@@ -71,8 +78,17 @@ it('refreshes a republished page in place only when the resolved package changes
   const page = document.createElement('div');
   document.body.append(page);
   const root = createRoot(page);
-  const show = async (projectChecksum: string, pinned = projectChecksum) => {
-    mocks.entrance.mockResolvedValue({ hero: {}, started: false, projectChecksum: pinned });
+  const show = async (
+    projectChecksum: string,
+    pinned = projectChecksum,
+    previewChecksum?: string,
+  ) => {
+    mocks.entrance.mockResolvedValue({
+      hero: {},
+      started: false,
+      projectChecksum: pinned,
+      previewChecksum,
+    });
     await act(async () =>
       root.render(createElement(PBLV3Container, { sceneId: 'scene', projectChecksum })),
     );
@@ -89,6 +105,13 @@ it('refreshes a republished page in place only when the resolved package changes
     expect(mocks.entrance).toHaveBeenCalledTimes(2);
     await show('different-scene-content', 'second');
     expect(workspace()).toBe(before);
+    expect(workspace()?.getAttribute('data-preview')).toBe('second');
+    await show('new-color', 'second', 'new-color');
+    expect(workspace()).toBe(before);
+    expect(workspace()?.getAttribute('data-preview')).toBe('new-color');
+    await show('second');
+    expect(workspace()).toBe(before);
+    expect(workspace()?.getAttribute('data-preview')).toBe('second');
     await show('third');
     expect(workspace()).not.toBeNull();
     expect(workspace()).not.toBe(before);

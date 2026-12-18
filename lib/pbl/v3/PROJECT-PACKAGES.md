@@ -468,9 +468,12 @@ its existing learning journey. Existing study reads use that saved pin rather
 than requiring the original scene to retain it. Reopening by classroom/scene
 normally returns the existing journey and its saved pin before admitting a new project.
 For a Workbench author editing their own generated page, reopening follows the
-published package checksum. Each distinct publication has a separate study.
-Unpublished drafts and repeated publication of the same content leave the
-current study intact. Previous studies retain their own workspaces and reports.
+published package checksum. If the only change is presentation in the protected
+standalone preview HTML, the gateway serves that page with the existing study
+and sandbox. The learner's files, checks, completion evidence and report stay
+pinned to the original package. The preview can reload without restarting the
+lesson. Other changes open a separate study. Unpublished drafts and repeated
+publication of the same content leave the current study intact.
 Study creation retains the template
 in the same transaction as the study pin. These references survive scene edits,
 scene removal and full classroom saves; the owning classroom must remain live and

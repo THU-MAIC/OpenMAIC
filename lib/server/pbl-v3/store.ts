@@ -16,7 +16,8 @@ import type { AgentRole } from '@/lib/pbl/v3/domain/project/project-schema';
 import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import type { PBLV3Reference } from '@openmaic/dsl';
 import { installedProject, type InstalledProject } from './catalog';
-import { resolveStudyProject } from './project-resolver';
+import { resolveProject, resolveStudyProject } from './project-resolver';
+import { samePreviewBehavior } from './preview-presentation';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import type { ArchiveFailure, ArchiveDiscard } from '@/lib/pbl/v3/types';
@@ -32,6 +33,8 @@ export interface Study extends Record<string, unknown> {
   project_reference?: PBLV3Reference | null;
   /** Hydrated from durable template bytes on every read, never persisted with learner state. */
   project?: InstalledProject;
+  /** Set only on a scene entrance with a compatible published presentation. */
+  previewChecksum?: string;
   revision: number;
   is_reset: boolean;
   onboarding_completed_at?: Date | null;
@@ -87,7 +90,10 @@ export interface RoleBinding extends Record<string, unknown> {
 
 // Only an author's editable page follows publications. Read the actual scene
 // binding, never the draft's private edits or a client-supplied version.
-const authorPublication = `SELECT p.checksum FROM pbl_project_drafts d
+const authorPublication = `SELECT p.checksum, p.published_source AS source,
+         page.data #> '{content,projectV3}' AS ref,
+         ARRAY['application','starter',p.published_source #>> '{application,application,frontendPath}'] AS html_path
+  FROM pbl_project_drafts d
   JOIN document_scenes page ON page.stage_id=d.stage_id AND page.id=d.scene_id
   JOIN pbl_project_installations p ON p.asset_id=d.asset_id
     AND p.asset_id=page.data #>> '{content,projectV3,assetId}'
@@ -148,17 +154,67 @@ export class LearningStore {
     }
     return row;
   }
-  async findForScene(ownerId: string, stageId: string, sceneId: string): Promise<Study | null> {
-    const result = await this.pool.query<{ id: string }>(
-      `SELECT s.id FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
+  // Reuse the original learning contract and sandbox for presentation edits.
+  // Compare immutable published sources, never an in-progress author draft.
+  private async sceneBinding(ownerId: string, stageId: string, sceneId: string) {
+    const result = await this.pool.query<{
+      id: string;
+      ref: PBLV3Reference | null;
+      original: string | null;
+      updated: string | null;
+    }>(
+      `SELECT s.id, CASE WHEN prior.asset_id IS NOT NULL THEN pub.ref END AS ref,
+              prior.published_source #>> pub.html_path AS original,
+              CASE WHEN prior.asset_id IS NOT NULL THEN pub.source #>> pub.html_path END AS updated
+       FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
        LEFT JOIN (${authorPublication}) pub ON TRUE
+       LEFT JOIN pbl_project_installations prior
+         ON prior.asset_id=s.project_reference->>'assetId'
+         AND prior.checksum=s.project_reference->>'checksum'
+         AND prior.checksum<>pub.checksum
        WHERE s.owner_id=$1 AND s.stage_id=$2 AND s.scene_id=$3 AND NOT s.is_reset
          AND m.owner_id=$1 AND m.deleted_at IS NULL
-         AND (pub.checksum IS NULL OR s.project_reference->>'checksum'=pub.checksum)
-       ORDER BY (s.publication_checksum='') DESC, s.last_used_at DESC LIMIT 1`,
+         AND (pub.checksum IS NULL OR s.project_reference->>'checksum'=pub.checksum
+           OR (prior.published_source #- pub.html_path)=(pub.source #- pub.html_path))
+       -- An older client may already have opened a blank study for a recolor.
+       -- Prefer real work over an untouched automatic open, then an exact pin.
+       ORDER BY (pub.checksum IS NOT NULL AND (
+           EXISTS (SELECT 1 FROM pbl_v3_roles WHERE study_id=s.id)
+           OR EXISTS (SELECT 1 FROM pbl_v3_evidence WHERE study_id=s.id)
+           OR (s.state#>>'{position,stageIndex}')::integer > 0
+           OR s.state->>'status'='completed')) DESC NULLS LAST,
+         (s.project_reference->>'checksum'=pub.checksum) DESC NULLS LAST,
+         (s.publication_checksum='') DESC, s.last_used_at DESC`,
       [ownerId, stageId, sceneId],
     );
-    return result.rows[0] ? this.get(result.rows[0].id, ownerId) : null;
+    for (const { id, ref, original, updated } of result.rows) {
+      if (!ref) return { id };
+      if (original && updated && samePreviewBehavior(original, updated))
+        return { id, preview: ref };
+    }
+    return null;
+  }
+
+  async findForScene(ownerId: string, stageId: string, sceneId: string): Promise<Study | null> {
+    const binding = await this.sceneBinding(ownerId, stageId, sceneId);
+    if (!binding) return null;
+    const study = await this.get(binding.id, ownerId);
+    if (binding.preview) study.previewChecksum = binding.preview.checksum;
+    return study;
+  }
+
+  /** Resolve only the protected HTML. All evaluation and recovery still use the pinned files. */
+  async previewDocument(row: Study, path: string) {
+    const binding = await this.sceneBinding(row.owner_id, row.stage_id, row.scene_id);
+    if (binding?.id !== row.id || !binding.preview) return;
+    const project = await resolveProject(
+      row.owner_id,
+      row.stage_id,
+      binding.preview,
+      undefined,
+      row.scene_id,
+    );
+    if (project.application?.frontendPath === path) return project.files[path];
   }
   async binding(sessionId: string): Promise<RoleBinding | null> {
     return (
@@ -499,11 +555,10 @@ export class LearningStore {
             'The owning classroom is unavailable.',
           );
         // Serialize admission with publication under the document lock.
-        const current = await db.query<{ checksum: string }>(authorPublication, [
-          input.ownerId,
-          input.stageId,
-          input.sceneId,
-        ]);
+        const current = await db.query<{ checksum: string }>(
+          `SELECT checksum FROM (${authorPublication}) pub`,
+          [input.ownerId, input.stageId, input.sceneId],
+        );
         publication = current.rows[0]?.checksum ?? '';
         if (publication && publication !== ref.checksum)
           throw sandboxConflict('The project changed. Reopen the current publication.');

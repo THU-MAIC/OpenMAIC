@@ -1358,7 +1358,7 @@ export class SandboxService {
   }
 
   /** Only the authenticated preview gateway calls this; grants are server-issued, not owner input. */
-  private static async resolvePreviewBinding(ticket: string, host: string) {
+  private static async resolvePreviewBinding(ticket: string, host: string, document = false) {
     const grant = verifyPreviewGrant(ticket, host);
     assertSandboxId(grant.environmentId);
     const config = await resolvedSandboxConfig();
@@ -1368,7 +1368,13 @@ export class SandboxService {
     let frontend: string | undefined;
     if (isLearningWorkspace(row.workspace_id)) {
       const { assertLearningPreview } = await import('@/lib/server/pbl-v3/application');
-      frontend = await assertLearningPreview(grant.ownerId, row.workspace_id, row.id, grant.port);
+      frontend = await assertLearningPreview(
+        grant.ownerId,
+        row.workspace_id,
+        row.id,
+        grant.port,
+        document,
+      );
     } else assertWorkspaceMutation(grant.ownerId, row.workspace_id, row.id, 'preview');
     if (
       row.state !== 'running' ||
@@ -1404,7 +1410,7 @@ export class SandboxService {
     document = false,
     bootstrap = false,
   ) {
-    const binding = await this.resolvePreviewBinding(ticket, host);
+    const binding = await this.resolvePreviewBinding(ticket, host, document && !bootstrap);
     // The static bootstrap only sets a cookie for the existing signed grant.
     // Its next document/API request still checks the live private provider binding.
     if (bootstrap && document && !activity && binding.frontend)

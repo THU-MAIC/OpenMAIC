@@ -16,6 +16,7 @@ import { PBLV3Workspace, pblRequest } from './workspace';
 type ProjectEntrance = {
   hero: ProjectHeroDetails;
   projectChecksum?: string;
+  previewChecksum?: string;
   started: boolean;
   studyId?: string | null;
   reportAvailable?: boolean;
@@ -194,6 +195,7 @@ export function PBLV3Container({
                 // Keep the layout, but reopen against the server's resolved package. An
                 // imported course may still be pinned to the same study after a scene edit.
                 key={entrance?.projectChecksum}
+                previewChecksum={entrance?.previewChecksum ?? entrance?.projectChecksum}
                 sceneId={sceneId}
                 projectHero={entrance?.hero}
                 companions={entrance?.companions}

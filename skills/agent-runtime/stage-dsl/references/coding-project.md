@@ -121,6 +121,9 @@ The shapes below use field names as placeholders. Send actual JSON values.
   Use the existing decision ID with `{id,prompt,tradeoff}`, the guidance object
   or the quiz array respectively. Preserve the learner's task. For a file fix, send the
   path and complete updated public starter `text` to `edit_project_file`.
+- For a visual restyle, edit only the declared frontend HTML. Prefer CSS in
+  a style block. Keep existing scripts, controls, data, checks and other files
+  unchanged unless the requested behavior requires a change.
 - For a complete draft, go straight to `check_project` with `scope:"all"`.
   Reserve `"build"`, `"tests"` and `"preview"` for diagnosing a specific
   problem. Correct only the affected part or file, keeping the

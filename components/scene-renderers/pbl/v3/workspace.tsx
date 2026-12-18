@@ -103,6 +103,7 @@ type CommandPayload = Record<string, unknown> & {
 interface WorkspaceProps {
   sceneId: string;
   projectHero?: ProjectHeroDetails;
+  previewChecksum?: string;
   /** The project is taught by companions: the workbench holds its loading from the first frame. */
   companions?: boolean;
   onReturnToHero?: () => void;
@@ -184,6 +185,7 @@ async function beginWhenAdmitted(body: unknown, signal: AbortSignal) {
 function PBLV3WorkspaceContent({
   sceneId,
   projectHero,
+  previewChecksum,
   companions = false,
   onReturnToHero,
   tourHost,
@@ -343,7 +345,13 @@ function PBLV3WorkspaceContent({
   const commandInFlight = useRef(false);
   const [sent, setSent] = useState(0);
   const [dirtyFiles, setDirtyFiles] = useState(false);
-  const applicationPreview = useApplicationPreview(view, workbench, dirtyFiles);
+  const applicationPreview = useApplicationPreview(
+    view,
+    workbench,
+    dirtyFiles,
+    true,
+    previewChecksum,
+  );
   const codePointer =
     pointer && 'path' in pointer && view?.files.includes(pointer.path) ? pointer : null;
   useEffect(() => {

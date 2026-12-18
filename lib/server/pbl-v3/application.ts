@@ -40,8 +40,10 @@ export async function assertLearningPreview(
   workspaceId: string,
   environmentId: string,
   port: number,
+  document = false,
 ) {
-  const row = await (await LearningStore.open()).get(workspaceId.slice(4), ownerId);
+  const store = await LearningStore.open();
+  const row = await store.get(workspaceId.slice(4), ownerId);
   const project = projectFor(row);
   const application = project.application;
   if (!application || application.port !== port)
@@ -52,7 +54,12 @@ export async function assertLearningPreview(
     environmentReleaseCommitted(row, environmentId)
   )
     throw sandboxConflict('Application access was revoked.', 'ENVIRONMENT_CHANGED');
-  return application.frontendPath ? project.files[application.frontendPath] : undefined;
+  const path = application.frontendPath;
+  if (!path) return;
+  // A frontend refresh is a document read, never a write to the learner's workspace.
+  if (document && row.project_reference?.assetId)
+    return (await store.previewDocument(row, path)) ?? project.files[path];
+  return project.files[path];
 }
 
 /** Only the authenticated gateway's coalesced, real-input signal calls this. Resolving/polling never does. */
