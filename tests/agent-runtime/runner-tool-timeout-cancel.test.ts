@@ -119,6 +119,8 @@ vi.mock('@/lib/server/agent-runtime/user-skills', async (importActual) => {
 import { handOffRunningSessions, runSession } from '@/lib/server/agent-runtime/runner';
 import type { Message } from '@earendil-works/pi-ai';
 import { preloadInitialPlan } from '@/lib/server/pbl-v3/plan-tool-context';
+import { listSkills } from '@/lib/server/agent-runtime/skills';
+import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
 import { AGENT_TOOL_TIMEOUT_ENV } from '@/lib/agent/runtime/tool-timeout';
 
 const SESSION_ID = 'session-1';
@@ -260,32 +262,85 @@ afterEach(() => {
 });
 
 describe('runner: model-facing project tools', () => {
-  it.each(['Plan a course', '请把刚才那一页的按钮改成蓝色'])(
-    'offers the same project workflow without classifying "%s"',
-    async (prompt) => {
-      const meta = makeMeta({ prompt });
-      const session = await makeEntryTree();
-      mocks.openEntryStorage.mockResolvedValue(session.getStorage());
-      mocks.getAgentSessionStore.mockResolvedValue(makeStore(meta));
+  it('enables project tools only after the agent reads the coding project reference', async () => {
+    const meta = makeMeta();
+    const session = await makeEntryTree();
+    mocks.openEntryStorage.mockResolvedValue(session.getStorage());
+    mocks.getAgentSessionStore.mockResolvedValue(makeStore(meta));
+    const builtin = await vi.importActual<typeof import('@/lib/server/agent-runtime/skills')>(
+      '@/lib/server/agent-runtime/skills',
+    );
+    const run = async (claim: ClaimedAgentSession) => {
+      vi.mocked(listSkills).mockResolvedValueOnce(await builtin.listSkills());
       mocks.assembleRunnerTools.mockImplementationOnce((...groups: AgentTool[][]) => groups.flat());
-      useResponses([[{ type: 'text-delta', text: 'done' }, finish('stop')]]);
-      await runSession({ running: new Map(), shuttingDown: false }, meta);
-      expect(mocks.streamLLM).toHaveBeenCalledOnce();
-      const request = mocks.streamLLM.mock.calls[0]![0];
-      expect(request.tools.generate_scene).toBeDefined();
-      expect(JSON.stringify(request.tools.generate_scene.inputSchema.jsonSchema)).not.toContain(
-        'projectKey',
-      );
-      for (const name of [
-        'read_project',
-        'write_project',
-        'edit_project_file',
-        'check_project',
-        'publish_project',
-      ])
-        expect(request.tools[name]).toBeDefined();
-    },
-  );
+      await runSession({ running: new Map(), shuttingDown: false }, claim);
+    };
+
+    // Exercise the real skill reader, agent loop and owner check with an empty owned page.
+    mocks.getServerPersistenceProvider.mockResolvedValue({
+      pool: { query: async () => ({ rows: [{ owner_id: meta.ownerId, deleted_at: null }] }) },
+    });
+    mocks.getOwnerScopedDocumentStore.mockResolvedValueOnce({
+      loadDocument: async () => ({ scenes: [] }),
+    });
+    const draftStore = await import('@/lib/server/pbl-v3/generation/draft-store');
+    const readDraft = vi.spyOn(draftStore, 'readDraft').mockResolvedValueOnce({
+      revision: 0,
+      verified: false,
+      source: {},
+    });
+    const guide = 'stage-dsl/references/coding-project.md';
+    const call = (toolCallId: string, toolName: string, input: unknown) => [
+      { ...toolCallPart(input), toolCallId, toolName },
+      finish('tool-calls'),
+    ];
+    useResponses([
+      call('unrelated', 'read', { path: 'stage-dsl/references/pbl.md' }),
+      call('failed', 'read', { path: 'missing/' + guide }),
+      call('empty', 'read', { path: guide, offset: 99999 }),
+      call('guide', 'read', { path: guide }),
+      call('draft', 'read_project', { stageId: meta.stageId, order: 1 }),
+      [{ type: 'text-delta', text: 'done' }, finish('stop')],
+    ]);
+    try {
+      await run(meta);
+    } finally {
+      readDraft.mockRestore();
+    }
+    // A replacement worker must recover the toolset from the saved skill receipt.
+    await session.appendMessage({
+      role: 'user',
+      content: 'Change the button color.',
+      timestamp: Date.now(),
+    });
+    useResponses([[{ type: 'text-delta', text: 'resumed' }, finish('stop')]]);
+    await run({ ...meta, claimReason: 'orphaned' });
+
+    const requests = mocks.streamLLM.mock.calls.map(([request]) => request.tools);
+    expect(requests).toHaveLength(7);
+    expect(requests[0].generate_scene).toBeDefined();
+    expect(JSON.stringify(requests[0].generate_scene.inputSchema.jsonSchema)).not.toContain(
+      'projectKey',
+    );
+    for (const tools of requests.slice(0, 4)) {
+      for (const name of PROJECT_TOOL_NAMES) expect(tools[name]).toBeUndefined();
+    }
+    for (const tools of requests.slice(4)) {
+      for (const name of PROJECT_TOOL_NAMES) expect(tools[name]).toBeDefined();
+    }
+    const results = (await session.buildContext()).messages.filter((m) => m.role === 'toolResult');
+    expect(results).toMatchObject([
+      { toolCallId: 'unrelated', isError: false },
+      { toolCallId: 'failed', isError: true },
+      { toolCallId: 'empty', isError: false, details: { lines: 0 } },
+      { toolCallId: 'guide', isError: false },
+      {
+        toolCallId: 'draft',
+        isError: false,
+        details: { revision: 0, projectKey: expect.any(String) },
+      },
+    ]);
+  });
 });
 
 describe('runner: global tool-call execution bound', () => {

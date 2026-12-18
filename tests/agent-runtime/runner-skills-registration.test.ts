@@ -314,11 +314,6 @@ describe('skills runner registration', () => {
       'list_scenes',
       'generate_actions',
       'duplicate_scene',
-      'read_project',
-      'write_project',
-      'edit_project_file',
-      'check_project',
-      'publish_project',
       'import_pptx',
       'edit_deck',
       'use_material_media',
@@ -351,7 +346,6 @@ describe('skills runner registration', () => {
     ]);
     expect([...(options.allowedToolNames ?? [])].sort()).toEqual([
       'ask_user',
-      'check_project',
       'clip_audio',
       'create_folder',
       'create_material_folder',
@@ -359,7 +353,6 @@ describe('skills runner registration', () => {
       'create_stage',
       'duplicate_scene',
       'edit_deck',
-      'edit_project_file',
       'extract_material',
       'fetch_url',
       'generate_actions',
@@ -375,12 +368,10 @@ describe('skills runner registration', () => {
       'move_to_folder',
       'patch_skill',
       'patch_stage',
-      'publish_project',
       'read',
       'read_chat',
       'read_classroom',
       'read_material',
-      'read_project',
       'read_skill',
       'read_stage',
       'read_stage_outline',
@@ -393,7 +384,6 @@ describe('skills runner registration', () => {
       'set_roster',
       'use_material_media',
       'wait_for_materials',
-      'write_project',
     ]);
     expect(options.systemPrompt).toContain('<available_skills>');
     expect(options.systemPrompt).toContain('<name>pro-editing</name>');

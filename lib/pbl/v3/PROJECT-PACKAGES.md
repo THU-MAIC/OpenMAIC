@@ -43,8 +43,9 @@ and omits private project resources.
 ## Generating and editing a coding project
 
 The Workbench agent can create a runnable project from the conversation
-and course materials or change one part of an existing project. It calls
-the [project tools](../../server/agent-runtime/project-tools.ts) directly.
+and course materials or change one part of an existing project. Reading
+`stage-dsl/references/coding-project.md` enables the [project tools](../../server/agent-runtime/project-tools.ts)
+on the next step. A resumed branch uses its successful read receipt.
 Classic and automatic generation keep their existing project modes.
 Ordinary pages need no sandbox, build or additional confirmation.
 

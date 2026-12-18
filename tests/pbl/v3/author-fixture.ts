@@ -3,6 +3,16 @@ import type { fields } from '@/lib/server/pbl-v3/generation/author';
 
 type Example = { [K in keyof typeof fields]: z.infer<(typeof fields)[K]> };
 
+export const guideRead = {
+  role: 'toolResult' as const,
+  toolName: 'read',
+  toolCallId: 'guide',
+  isError: false,
+  timestamp: 1,
+  content: [],
+  details: { path: '/skills/stage-dsl/references/coding-project.md', lines: 12 },
+};
+
 export function pythonDraft(): Example {
   return {
     profile: 'python3',

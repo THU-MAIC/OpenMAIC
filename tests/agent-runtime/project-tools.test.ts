@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Value } from 'typebox/value';
 import {
   buildDslCourseToolset,
+  projectToolsAfterRead,
   DOCUMENT_WRITING_TOOLS,
   type CourseStore,
   type CourseToolDeps,
@@ -9,7 +10,7 @@ import {
 import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
 import { DraftConflict, type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
 import type { Scene } from '@/lib/types/stage';
-import { pythonDraft, authorSource } from '../pbl/v3/author-fixture';
+import { pythonDraft, authorSource, guideRead } from '../pbl/v3/author-fixture';
 
 const mocks = vi.hoisted(() => ({
   pending: vi.fn(),
@@ -97,16 +98,18 @@ function workbench(
   } as unknown as CourseStore;
   const projectFence = vi.fn(async () => undefined);
   const onCheckpoint = vi.fn();
-  const tools = buildDslCourseToolset({
+  const deps: CourseToolDeps = {
     ...context,
     supportsVision,
     store,
+    projectAuthoring: () => true,
     sessionId: 'session',
     ownerId: 'owner',
     projectFence,
     onCheckpoint,
     stageAccess: async (id) => ({ kind: id === target.stageId ? 'owned' : 'foreign' }),
-  });
+  };
+  const tools = [...buildDslCourseToolset(deps), ...projectToolsAfterRead(deps)([guideRead])];
   const tool = (name: string) => tools.find((t) => t.name === name)!;
   const run = (name: string, args: Record<string, unknown> = {}, signal?: AbortSignal) =>
     tool(name).execute('call', { ...target, ...args } as never, signal);
@@ -156,6 +159,20 @@ beforeEach(() => {
 });
 
 describe('coding project workbench', () => {
+  it('loads once from a successful guide receipt on the current branch, even after compaction', () => {
+    const load = projectToolsAfterRead({} as CourseToolDeps);
+    expect(
+      load([
+        { ...guideRead, isError: true },
+        { ...guideRead, toolName: 'read_stage' },
+        { ...guideRead, details: { ...guideRead.details, lines: 0 } },
+        { ...guideRead, details: { path: '/skills/stage-dsl/references/pbl.md', lines: 12 } },
+        { role: 'user', content: guideRead.details.path, timestamp: 2 },
+      ]),
+    ).toEqual([]);
+    expect(load([guideRead]).map((t) => t.name)).toEqual(PROJECT_TOOL_NAMES);
+    expect(load([guideRead])).toEqual([]);
+  });
   it('owner-gates every sequential draft tool without taking over the editor or accepting caller identity', async () => {
     const { run, tool, store } = workbench();
     for (const name of PROJECT_TOOL_NAMES) {
@@ -272,6 +289,24 @@ describe('coding project workbench', () => {
       expect(mocks.model).toHaveBeenCalledOnce();
     },
   );
+
+  it('does not clamp a later page into the vacant order of a paused project', async () => {
+    const { run, store } = workbench({ ...existing, order: 1 }, false, {
+      directPageAuthoring: true,
+    });
+    draft = { revision: 1, source: { design: parts.design }, verified: false };
+    mocks.pending.mockImplementation(async ({ order }) => order === 2);
+    const insert = { op: 'insert', atOrder: 3, type: 'slide' };
+    expect(await run('edit_deck', insert)).toMatchObject({
+      isError: true,
+      details: { error: 'project-draft-required', order: 2 },
+    });
+    expect(store.saveDocument).not.toHaveBeenCalled();
+    expect(await run('read_project', { order: 2 })).toMatchObject({ details: { revision: 1 } });
+    mocks.pending.mockResolvedValue(false);
+    expect(await run('edit_deck', insert)).not.toMatchObject({ isError: true });
+    expect(store.saveDocument).toHaveBeenCalledOnce();
+  });
 
   it('leaves the slot untouched if its pending project cannot be checked', async () => {
     const { run, store } = workbench();

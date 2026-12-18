@@ -9,7 +9,12 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
-import { buildDslCourseToolset, type CourseStore } from '@/lib/server/agent-runtime/course-tools';
+import {
+  buildDslCourseToolset,
+  projectToolsAfterRead,
+  type CourseStore,
+  type CourseToolDeps,
+} from '@/lib/server/agent-runtime/course-tools';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
 import * as verification from '@/lib/server/pbl-v3/generation/verify';
 import { CourseGeneratingError } from '@/lib/server/generation/run/store';
@@ -23,7 +28,7 @@ import {
 } from '@/lib/server/pbl-v3/generation/draft-store';
 import { compileSource, partOrder } from '@/lib/server/pbl-v3/generation/source';
 import { exportProjectPackage, installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
-import { authorSource } from './author-fixture';
+import { authorSource, guideRead } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
 
@@ -199,13 +204,14 @@ describe('private project author drafts', () => {
     // Exercise the actual tools, persistence and publication. Only sandbox execution is stubbed.
     const verify = vi.spyOn(verification, 'verifyProject').mockResolvedValue(undefined);
     const session = () => {
-      const tools = buildDslCourseToolset({
+      const deps: CourseToolDeps = {
         store: courses as CourseStore,
         ownerId,
         projectFence: async () => {},
         stageAccess: async () => ({ kind: 'owned' }),
         onCheckpoint: vi.fn(),
-      });
+      };
+      const tools = [...buildDslCourseToolset(deps), ...projectToolsAfterRead(deps)([guideRead])];
       return (name: string, args: object) =>
         tools.find((tool) => tool.name === name)!.execute('call', args as never);
     };

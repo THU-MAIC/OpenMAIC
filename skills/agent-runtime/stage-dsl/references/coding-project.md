@@ -1,7 +1,12 @@
 # Author a runnable project
 
 Use this workflow when students implement testable behavior in a working
-application. Support Python 3 or Java with standard libraries and a standalone
+application. Reading this reference enables the project tools. For this page
+they replace the usual page writer, including when editing. Never insert a
+placeholder or add narration actions. Use the ordinary page workflow for
+explanations, short exercises, guided projects and role-play.
+
+Support Python 3 or Java with standard libraries and a standalone
 HTML interface. Explain unsupported requirements such as external APIs,
 credentials or installed dependencies. Keep the user's project intent intact.
 
@@ -114,7 +119,9 @@ The shapes below use field names as placeholders. Send actual JSON values.
 - Finish with `check_project` and `scope:"all"`. Fix actionable failures and
   recheck the revised draft. Stop if the issue cannot be fixed, the same
   failure recurs without progress or the budget runs out. Leave the draft
-  unpublished, keep its page order free and report what remains. Never
+  unpublished, keep its page order free and report what remains. If a later
+  insert would occupy that order, pause the remaining inserts until the
+  project can be resumed. Never
   substitute a guided project to bypass a failed check.
 
 ## Publish

@@ -27,7 +27,7 @@
  *    per-type editors) and is layered into every runner prompt by
  *    `buildRunnerCoursePrompt` (runner-contract.ts).
  */
-import type { AgentTool } from '@earendil-works/pi-agent-core';
+import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 import type { DocumentFolderStore, DocumentStore, MaicDocument } from '@openmaic/storage';
 import type { Stage } from '@openmaic/dsl';
 import type { Queryable } from '@openmaic/storage/document/pg';
@@ -42,7 +42,7 @@ import {
   GENERATION_TOOL_NAMES,
   PAGE_GENERATOR_TOOL_NAMES,
 } from './generation-tools';
-import { buildProjectTools, PROJECT_TOOL_NAMES } from './project-tools';
+import { buildProjectTools } from './project-tools';
 import { DIRECT_PAGE_AUTHORING_GUIDE, PAGE_AUTHORING_GUIDE } from './page-authoring';
 import { buildCourseAudioAndDeckTools, COURSE_AUDIO_DECK_TOOL_NAMES } from './course-edit/tools';
 import {
@@ -113,6 +113,8 @@ export interface CourseToolDeps {
   /** Guard project draft transactions with the same session lease as document writes. */
   projectFence?: (tx: Queryable) => Promise<void>;
   supportsVision?: boolean;
+  /** A coding project reference has been loaded on this branch. */
+  projectAuthoring?: () => boolean;
   /** Cancel generation, preview, and synthesis when the run stops. */
   abortSignal?: AbortSignal;
   /** Test seam for the neutral TTS path. */
@@ -240,7 +242,6 @@ export function buildDslCourseToolset(
 ): AgentTool<never, never>[] {
   const tools = [
     ...buildGenerationTools(deps),
-    ...buildProjectTools(deps),
     buildImportPptxTool(deps),
     buildGenerateImageTool(deps),
     ...(hasConfiguredVideoGeneration(deps) ? [buildGenerateVideoTool(deps)] : []),
@@ -259,6 +260,33 @@ export function buildDslCourseToolset(
   return markDocumentWritersSequential(withOwnerStageAuthorization(tools, deps));
 }
 
+/**
+ * The model opts in through the native skill reader, including on a resumed
+ * branch. Only its successful file receipt counts, never text in the request,
+ * a course, an uploaded file or an unsuccessful tool call.
+ */
+export function projectToolsAfterRead(deps: CourseToolDeps) {
+  let loaded = false;
+  return (messages: readonly AgentMessage[]): AgentTool<never, never>[] => {
+    if (loaded) return [];
+    const requested = messages.some((message) => {
+      if (message.role !== 'toolResult' || message.toolName !== 'read' || message.isError)
+        return false;
+      const receipt = message.details as { path?: unknown; lines?: unknown } | undefined;
+      return (
+        typeof receipt?.path === 'string' &&
+        receipt.path.replaceAll('\\', '/').endsWith('/stage-dsl/references/coding-project.md') &&
+        typeof receipt.lines === 'number' &&
+        receipt.lines > 0
+      );
+    });
+    if (!requested) return [];
+    loaded = true;
+    const tools = buildProjectTools(deps) as unknown as AgentTool<never, never>[];
+    return markDocumentWritersSequential(withOwnerStageAuthorization(tools, deps));
+  };
+}
+
 /** The exact registered tool names of this slice's toolset. */
 export function buildCourseAllowlist(
   videoDeps: Partial<GenerateVideoToolDeps> & Pick<CourseToolDeps, 'directPageAuthoring'> = {},
@@ -268,7 +296,6 @@ export function buildCourseAllowlist(
     ...GENERATION_TOOL_NAMES.filter(
       (name) => !videoDeps.directPageAuthoring || !PAGE_GENERATOR_TOOL_NAMES.has(name),
     ),
-    ...PROJECT_TOOL_NAMES,
     IMPORT_PPTX_TOOL_NAME,
     GENERATE_IMAGE_TOOL_NAME,
     ...(hasConfiguredVideoGeneration(videoDeps) ? [GENERATE_VIDEO_TOOL_NAME] : []),

@@ -6,16 +6,12 @@
  * input carries what, how a failed call is retried) lives here, so a change to
  * the way pages are written changes this text and not the skills.
  */
-const CODING_PROJECT_GUIDE =
-  'For a project where learners implement testable behavior in a small Python 3 or Java application, read stage-dsl/references/coding-project.md and use the project tools instead of the ordinary page workflow, including for edits. Start with read_project. Only publish_project can save this page, after check_project with scope "all". Do not insert a placeholder, write playback actions or silently switch a failed project to guided tasks. Keep explanations, short exercises, guided projects and role-play on their usual paths.';
-
 export const PAGE_AUTHORING_GUIDE = [
   '## Writing pages',
   '',
   'Skills say what a page must teach, how it sounds and how it looks. This section says how to write it, and applies wherever a skill tells you to build a page, write its narration or rebuild it.',
   '',
-  "- Build a page: one `generate_scene` call per page, in ascending order, with the page's settled title, type and brief. Each successful call is a durable checkpoint: the page survives an interruption only once the call has returned. A guided or role-play `pbl` page is built the same way and lands as a full project.",
-  CODING_PROJECT_GUIDE,
+  "- Build a page: one `generate_scene` call per page, in ascending order, with the page's settled title, type and brief. Each successful call is a durable checkpoint: the page survives an interruption only once the call has returned. A `pbl` page is built the same way and lands as a full project.",
   '- The generator sees only what you pass in that call, not this conversation, the plan, the other pages or any skill. Naming a skill or a profile in an input does nothing. Write out what the page needs.',
   '- `brief` and `materialFacts` carry what the page says: the teaching intent, what the learner does, and the sourced facts the page must present, quoted concretely with their attribution. Their wording can become text on the page, so keep planning labels, time budgets and narration rules out of them.',
   "- For a slide, and only for a slide, also pass `design`: a call for any other page type that carries it is refused. It holds how the page looks: the course style restated in full, then this page's own layout, meaning what the learner must see at a glance, the regions with rough proportions, and which content sits where in what form (table, steps, cards, diagram, chart, formula). Refer to content by role instead of repeating it.",
@@ -36,7 +32,7 @@ export const PAGE_AUTHORING_GUIDE = [
 
 /**
  * The same contract when the agent writes pages itself: no page generator is
- * registered, and ordinary pages land through one `edit_deck` insert.
+ * registered, and every page type lands through one `edit_deck` insert.
  */
 export const DIRECT_PAGE_AUTHORING_GUIDE = [
   '## Writing pages',
@@ -46,7 +42,7 @@ export const DIRECT_PAGE_AUTHORING_GUIDE = [
   '- Build a page: one `edit_deck` call with `op: "insert"`, `stageId`, `type`, `title`, `atOrder`, the complete `content` and the sibling `actions` together. One page per call, in ascending order. Write `op`, `stageId`, `type`, `title` and `atOrder` first, before `content` and `actions`. Never insert a blank page to fill later. Each successful call is a durable checkpoint: the page survives an interruption only once the call has returned.',
   '- Insert a page before existing ones the same way: `atOrder` is the position it takes, and later pages move back.',
   '- A rejected insert wrote nothing: correct what the error names and insert again. A successful insert is saved even when it reports problems: repair that page with `patch_stage`, never insert it again. After an interrupted or unclear insert, call `list_scenes` before writing, because the page may already be there.',
-  '- Before the first page read `stage-dsl` and its `references/actions.md`, then the reference for each type before its first page: `slide-dsl` and `slide-craft` for slides, `references/widget.md` for interactive pages, `references/quiz.md` for quizzes, `references/pbl.md` for guided projects and role-play. Read each once.',
+  '- Before the first page read `stage-dsl` and its `references/actions.md`, then the reference for each type before its first page: `slide-dsl` and `slide-craft` for slides, `references/widget.md` for interactive pages, `references/quiz.md` for quizzes, `references/pbl.md` for projects. Read each once.',
   '- Write out the page, not a description of it. Planning labels, time budgets and narration rules stay out of what the learner sees.',
   '',
   'Narration:',
@@ -75,11 +71,9 @@ export const DIRECT_PAGE_AUTHORING_GUIDE = [
   '',
   '- Write `content.questions` in full: the requested number and types of questions, each testing what earlier pages taught. Every choice question carries its `answer` array, and each entry is the `value` of one of its options. Wrong options are plausible mistakes, and `analysis` says why the answer holds.',
   '',
-  'Guided projects and role-play (`pbl`):',
+  'Projects (`pbl`):',
   '',
   '- Write a complete `content.projectV2` as "Creating a project page" in `references/pbl.md` describes: one outcome, an instructor, and milestones whose tasks each end in something that can be judged.',
-  '',
-  CODING_PROJECT_GUIDE,
   '',
   'Rebuild a page from scratch: write the replacement with one `edit_deck` insert at its order, then delete the old page, which has moved one position back. Do it in that order so a failed insert loses nothing, and only when the user plainly wants the page rebuilt. For anything smaller, patch the page.',
 ].join('\n');

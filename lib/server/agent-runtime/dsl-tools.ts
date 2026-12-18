@@ -233,7 +233,7 @@ function sceneTree(scene: Scene) {
   } else if (scene.content.type === 'pbl') {
     const project = scene.content.projectV2;
     summary.project = scene.content.projectV3
-      ? { mode: 'coding' }
+      ? { mode: 'coding', authoringGuide: 'stage-dsl/references/coding-project.md' }
       : project
         ? {
             roles: project.roles.length,
@@ -465,7 +465,7 @@ export function validationError(scene: Scene, previous?: Scene): string | null {
   const previousRef = previous?.content.type === 'pbl' ? previous.content.projectV3 : undefined;
   const nextRef = scene.content.type === 'pbl' ? scene.content.projectV3 : undefined;
   if (!isDeepStrictEqual(previousRef, nextRef)) {
-    return '/content/projectV3: project references are read-only. Use read_project to inspect the editable draft and check_project before publishing it.';
+    return '/content/projectV3: project references are read-only. Read stage-dsl/references/coding-project.md to edit the source.';
   }
   if (scene.content.type === 'quiz') {
     const content = scene.content as unknown as Record<string, unknown>;

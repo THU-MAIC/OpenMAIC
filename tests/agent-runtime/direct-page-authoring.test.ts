@@ -99,8 +99,8 @@ describe('direct page authoring', () => {
     expect(names(false)).toEqual(expect.arrayContaining(GENERATORS));
     expect(names(true)).toEqual(names(false).filter((name) => !GENERATORS.includes(name)));
     for (const directPageAuthoring of [false, true]) {
-      expect(names(directPageAuthoring)).toContain('publish_project');
-      expect(buildCourseAllowlist({ directPageAuthoring })).toContain('publish_project');
+      expect(names(directPageAuthoring)).not.toContain('publish_project');
+      expect(buildCourseAllowlist({ directPageAuthoring })).not.toContain('publish_project');
     }
     for (const name of GENERATORS) {
       expect(buildCourseAllowlist({ directPageAuthoring: true })).not.toContain(name);
@@ -126,8 +126,8 @@ describe('direct page authoring', () => {
     const direct = buildRunnerCoursePrompt({}, { directPageAuthoring: true });
     for (const prompt of [generated, direct]) {
       expect(prompt.split('## Writing pages')).toHaveLength(2);
-      expect(prompt).toContain('stage-dsl/references/coding-project.md');
-      expect(prompt).toContain('publish_project');
+      expect(prompt).not.toContain('stage-dsl/references/coding-project.md');
+      expect(prompt).not.toContain('publish_project');
     }
     expect(generated).toContain('one `generate_scene` call per page');
     expect(direct).toContain('There is no page generator in this session');
