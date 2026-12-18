@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   runtimeEnabled: true,
   getSession: vi.fn(),
   setManualSessionTitle: vi.fn(),
+  clusterCapacity: vi.fn(),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
@@ -23,6 +24,7 @@ vi.mock('@/lib/server/agent-runtime/store', () => ({
   getAgentSessionStore: async () => ({
     getSession: mocks.getSession,
     setManualSessionTitle: mocks.setManualSessionTitle,
+    clusterCapacity: mocks.clusterCapacity,
   }),
 }));
 
@@ -49,6 +51,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.runtimeEnabled = true;
   mocks.getSession.mockResolvedValue({ id: 'session-1', ownerId: 'owner-1', status: 'running' });
+  mocks.clusterCapacity.mockResolvedValue({
+    totalSlots: 2,
+    busySlots: 0,
+    freeSlots: 2,
+    liveWorkers: 1,
+  });
   mocks.setManualSessionTitle.mockImplementation(
     async (id: string, ownerId: string, title: string | null) => ({ id, ownerId, title }),
   );
@@ -59,6 +67,27 @@ describe('GET one agent session', () => {
     const response = await call();
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ id: 'session-1', status: 'running' });
+  });
+
+  it('rides the cluster queue-wait word on the session resource', async () => {
+    mocks.clusterCapacity.mockResolvedValue({
+      totalSlots: 4,
+      busySlots: 4,
+      freeSlots: 0,
+      liveWorkers: 2,
+    });
+    const response = await call();
+    expect(response.status).toBe(200);
+    // Zero free slots cluster-wide: a queued request waits behind work its
+    // owner-scoped rail cannot see (#2557).
+    await expect(response.json()).resolves.toMatchObject({ id: 'session-1', queueWait: true });
+  });
+
+  it('reads a capacity failure as no queue wait, never a 500', async () => {
+    mocks.clusterCapacity.mockRejectedValueOnce(new Error('capacity read failed'));
+    const response = await call();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ id: 'session-1', queueWait: false });
   });
 
   it('does not expose a foreign session', async () => {

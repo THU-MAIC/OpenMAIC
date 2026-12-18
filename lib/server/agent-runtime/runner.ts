@@ -2984,6 +2984,28 @@ export function startAgentRunner(
     ...options,
     tally: (outcome) => outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + 1),
   };
+  // Speak this replica's capacity word into the shared store: the claim loop
+  // is cluster-wide (the next queued session may be claimed by another
+  // replica), so a session's queue-wait signal sums every live replica's
+  // slots, and each replica owes its own row. Refreshed on the same cadence
+  // as the session lease heartbeat; stop() retracts the row without waiting
+  // for the TTL.
+  const speakCapacity = (draining = ctx.shuttingDown): void => {
+    void getAgentSessionStore()
+      .then((store) =>
+        store.heartbeatWorker({
+          workerId: PROCESS_WORKER_ID,
+          maxConcurrent: config.maxConcurrent,
+          activeCount: ctx.running.size,
+          draining,
+          at: Date.now(),
+        }),
+      )
+      .catch((error) => log.warn(`runner ${PROCESS_WORKER_ID}: capacity heartbeat failed`, error));
+  };
+  speakCapacity();
+  const capacityTimer = setInterval(() => speakCapacity(), config.heartbeatIntervalMs);
+  capacityTimer.unref?.();
   let scanTimer: ReturnType<typeof setInterval> | null = null;
   let scanning = false;
   let nextSchemaCheckAt = 0;
@@ -3054,6 +3076,10 @@ export function startAgentRunner(
     workerId: PROCESS_WORKER_ID,
     handOff(): void {
       handOffRunningSessions(ctx, { includeSettling: true });
+      // The runner has handed everything off and will not claim again, so its
+      // slots are nobody's pickup: say so rather than let the next capacity
+      // tick offer them to the cluster.
+      speakCapacity(true);
     },
     stop(options?: { timeoutMs?: number }): Promise<void> {
       // Memoized: a second call (a test's final stop({timeoutMs: 0}), or the
@@ -3065,6 +3091,11 @@ export function startAgentRunner(
         const runningAtStop = ctx.running.size;
         ctx.shuttingDown = true;
         if (scanTimer) clearInterval(scanTimer);
+        clearInterval(capacityTimer);
+        // The word must flip to draining now, not on the next tick: this
+        // replica's slots stop being claimable the moment it stops claiming,
+        // and a parked session is another replica's pickup.
+        speakCapacity(true);
         const timeoutMs = options?.timeoutMs ?? config.stopTimeoutMs;
         const startedAt = Date.now();
         const deadlineAt = startedAt + timeoutMs;
@@ -3099,6 +3130,13 @@ export function startAgentRunner(
             `${ctx.running.size} still settling` +
             (settled.length ? `; outcomes ${settled.join(', ')}` : ''),
         );
+        // A clean shutdown retracts its capacity row outright: the TTL is for
+        // a replica that died mid-sentence, and this one just said goodbye.
+        void getAgentSessionStore()
+          .then((store) => store.removeRunnerWorker(PROCESS_WORKER_ID))
+          .catch((error) =>
+            log.warn(`runner ${PROCESS_WORKER_ID}: capacity retraction failed`, error),
+          );
       })();
       return stopPromise;
     },

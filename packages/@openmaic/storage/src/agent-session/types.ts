@@ -127,6 +127,35 @@ export interface CreateAgentSessionInput {
 
 export type AgentSessionClaimReason = 'queued' | 'orphaned';
 
+/**
+ * A runner's word on its own capacity, written to the shared store on a
+ * periodic heartbeat: the claim loop's concurrency cap, how many slots are
+ * busy right now, whether the runner has stopped claiming (draining), and
+ * when the word was spoken. A replica whose heartbeat the staleness cutoff
+ * has expired speaks for no capacity — its sessions are claimable again
+ * exactly as an expired lease is.
+ */
+export interface RunnerWorkerHeartbeat {
+  readonly workerId: string;
+  readonly maxConcurrent: number;
+  readonly activeCount: number;
+  readonly draining: boolean;
+  /** Epoch milliseconds; the staleness cutoff compares against this. */
+  readonly at: number;
+}
+
+/**
+ * Claimable runner slots across every live, non-draining replica of a
+ * deployment: capacity is cluster-wide because the claim loop is
+ * (`claimNextSession` scans the shared store, not a process).
+ */
+export interface AgentClusterCapacity {
+  readonly totalSlots: number;
+  readonly busySlots: number;
+  readonly freeSlots: number;
+  readonly liveWorkers: number;
+}
+
 export interface ClaimedAgentSession extends AgentSessionMeta {
   claimReason: AgentSessionClaimReason;
   /** Event-log high-water mark observed while the claim held the session row lock. */
@@ -352,6 +381,23 @@ export interface AgentSessionStore {
     patch: FinishAgentSessionPatch,
   ): Promise<boolean>;
   releaseLease(sessionId: string, workerId: string): Promise<void>;
+  /**
+   * Write a runner's capacity word (see {@link RunnerWorkerHeartbeat}), or
+   * refresh the one already stored for that worker. A worker that stops
+   * speaking for `staleBefore` milliseconds stops counting toward
+   * {@link clusterCapacity} — the same expiry that makes its leased sessions
+   * claimable again.
+   */
+  heartbeatWorker(heartbeat: RunnerWorkerHeartbeat): Promise<void>;
+  /** Retract a runner's capacity word immediately: a clean shutdown owes no TTL wait. */
+  removeRunnerWorker(workerId: string): Promise<void>;
+  /**
+   * Sum the claimable slots of every live, non-draining runner as of the
+   * given staleness cutoff: capacity is cluster-wide because the claim loop
+   * is — the runner that takes the next queued session may be another
+   * replica, so a single instance's cap answers the wrong question.
+   */
+  clusterCapacity(staleBefore: number): Promise<AgentClusterCapacity>;
   /** settle also revokes the worker lease and records cancellation without waiting for acknowledgement. */
   requestCancel(sessionId: string, options?: { settle?: boolean }): Promise<void>;
   getCancelRequestedAt(sessionId: string): Promise<number | null>;

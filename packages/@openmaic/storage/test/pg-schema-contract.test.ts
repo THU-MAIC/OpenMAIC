@@ -491,6 +491,20 @@ FROM (
   GROUP BY question.session_id
 ) pending
 WHERE s.id = pending.session_id AND s.open_question_seq IS NULL;
+
+CREATE TABLE IF NOT EXISTS agent_runner_workers (
+  worker_id      TEXT PRIMARY KEY,
+  max_concurrent INTEGER NOT NULL,
+  active_count   INTEGER NOT NULL DEFAULT 0,
+  draining       BOOLEAN NOT NULL DEFAULT FALSE,
+  heartbeat_at   BIGINT NOT NULL,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT agent_runner_workers_counts_nonnegative
+    CHECK (max_concurrent >= 0 AND active_count >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS agent_runner_workers_live_idx
+  ON agent_runner_workers (heartbeat_at) WHERE NOT draining;
 `;
 
 const EXPECTED_USER_SKILL_PG_SCHEMA = `
