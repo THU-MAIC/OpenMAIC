@@ -1064,7 +1064,9 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
             DRAW_LINE_KEYS,
           );
           if (params.startX === params.endX && params.startY === params.endY) {
-            throw new Error('wb_draw_line requires distinct start and end points');
+            throw new Error(
+              'wb_draw_line requires distinct start and end points. Change an endpoint or skip this line.',
+            );
           }
           return params;
         },
