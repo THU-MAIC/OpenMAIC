@@ -2245,6 +2245,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                   // Flush any buffered / in-flight TTS audio from the previous
                   // agent turn so it doesn't leak into the next round.
                   discussionTTS.cleanup('new_message');
+                  discussionTTS.prime();
                   // Clear soft-paused state — user is continuing the topic
                   if (isTopicPending) {
                     setIsTopicPending(false);
@@ -2293,7 +2294,8 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
                 }}
                 onStopDiscussion={handleStopDiscussion}
                 onContinueDiscussion={handleContinueDiscussion}
-                onUserInputActivity={() => {
+                onUserInputActivity={(kind) => {
+                  if (kind === 'recording_start') discussionTTS.prime();
                   handleContinueDiscussion();
                 }}
                 onInputActivate={() => {

@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   engineContinuePlayback: vi.fn(),
   handleUserInterrupt: vi.fn(),
   ttsCleanup: vi.fn(),
+  prime: vi.fn(),
   endActiveSession: vi.fn(),
   chatAreaProps: undefined as Record<string, unknown> | undefined,
 }));
@@ -370,6 +371,7 @@ vi.mock('@/lib/utils/audio-player', () => ({
 vi.mock('@/lib/hooks/use-discussion-tts', () => ({
   useDiscussionTTS: () => ({
     cleanup: mocks.ttsCleanup,
+    prime: mocks.prime,
     pause: vi.fn(),
     resume: vi.fn(),
     handleSegmentSealed: vi.fn(),
@@ -1014,6 +1016,22 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
 
     expect(stageState.setCurrentSceneId).not.toHaveBeenCalled();
     expect(container.querySelector('[data-testid="owner-pill"]')).not.toBeNull();
+  });
+
+  it('primes on microphone activation and after clearing the previous turn on send', async () => {
+    await renderOwner();
+    mocks.prime.mockClear();
+    const activate = mocks.roundtableProps?.onUserInputActivity as (kind: string) => void;
+    act(() => activate('text_input'));
+    expect(mocks.prime).not.toHaveBeenCalled();
+    act(() => activate('recording_start'));
+    expect(mocks.prime).toHaveBeenCalledOnce();
+    mocks.prime.mockClear();
+    mocks.ttsCleanup.mockClear();
+    click('send');
+    expect(mocks.ttsCleanup).toHaveBeenCalledWith('new_message');
+    expect(mocks.ttsCleanup).toHaveBeenCalledBefore(mocks.prime);
+    expect(mocks.prime).toHaveBeenCalledBefore(mocks.sendMessage);
   });
 
   describe('discussion speech cleanup', () => {

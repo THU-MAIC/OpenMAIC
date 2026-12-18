@@ -2008,9 +2008,7 @@ describe('discussion TTS under a mobile autoplay policy', () => {
    * What this can and cannot show: it shows that one element serves every line
    * instead of one per line (the bug), and it shows the hook's behaviour when a
    * play() is refused. It cannot show that the first play() of the discussion
-   * element is allowed on a real device — that element is created after an
-   * awaited TTS fetch, so whether the mobile rule covers it is a question only a
-   * device can answer.
+   * element is allowed on a real device. That requires a device check.
    */
   class PolicyAudio extends FakeAudio {
     activated = false;
@@ -2069,5 +2067,65 @@ describe('discussion TTS under a mobile autoplay policy', () => {
     await act(async () => audio.end());
     expect(audio.src).toContain(btoa('audio-1'));
     expect(audio.play).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('discussion audio activation', () => {
+  it('primes once across microphone and send without synthesizing or counting silence', async () => {
+    hook.prime();
+    hook.prime();
+    const audio = FakeAudio.instances[0];
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(audio.src).toMatch(/^data:audio\/wav/);
+    audio.end();
+    hook.cleanup('new_message');
+    hook.prime();
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(requests).toHaveLength(0);
+    expect(playbackEvent).not.toHaveBeenCalled();
+    expect(diagnostic).not.toHaveBeenCalled();
+    expect(hook.shouldHold()).toEqual({ holding: false, segmentDone: 0 });
+    await seal('A');
+    await respond(0);
+    expect(FakeAudio.instances).toHaveLength(1);
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(audio.src).toContain(btoa('audio-0'));
+  });
+
+  it('ignores a late rejection when a real line has taken over, even when paused', async () => {
+    const audio = getDiscussionAudioElement();
+    const pending = deferred<void>();
+    vi.mocked(audio.play).mockReturnValueOnce(pending.promise);
+    hook.prime();
+    await seal('A');
+    await respond(0);
+    act(() => hook.pause());
+    hook.prime();
+    await act(async () => pending.reject(new DOMException('', 'AbortError')));
+    expect(audio.src).toContain(btoa('audio-0'));
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    await act(async () => hook.resume());
+    expect(audio.play).toHaveBeenCalledTimes(3);
+  });
+
+  it('allows the next gesture to try again after a refusal', async () => {
+    const audio = getDiscussionAudioElement();
+    vi.mocked(audio.play).mockRejectedValueOnce(new DOMException('', 'NotAllowedError'));
+    await act(async () => hook.prime());
+    expect(audio.src).toBe('');
+    hook.prime();
+    expect(audio.play).toHaveBeenCalledTimes(2);
+    expect(playbackEvent).not.toHaveBeenCalled();
+  });
+
+  it('does not prime muted or zero-volume playback', () => {
+    mocks.settings.ttsMuted = true;
+    act(() => root.render(createElement(Probe)));
+    hook.prime();
+    mocks.settings.ttsMuted = false;
+    mocks.settings.ttsVolume = 0;
+    act(() => root.render(createElement(Probe)));
+    hook.prime();
+    expect(FakeAudio.instances).toHaveLength(0);
   });
 });
