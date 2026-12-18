@@ -16,6 +16,25 @@ const parse = (messages: AgentMessage[]) =>
   JSON.parse((messages.at(-1) as { content: string }).content.slice(DIRECTOR_STATE_PREFIX.length));
 
 describe('Director transient board state', () => {
+  it.each([undefined, 'false', null])(
+    'treats an invalid panel snapshot (%s) as unknown',
+    async (whiteboardOpen) => {
+      const transform = createDirectorTailStateTransform({
+        body: {
+          ...body,
+          storeState: { ...body.storeState, whiteboardOpen },
+        } as unknown as StatelessChatRequest,
+        getAgentResponses: () => [],
+        compaction: {
+          transformContext: async (messages) => messages,
+          getTrace: () => ({ triggerCount: 0 }) as never,
+          dispose() {},
+        },
+      });
+      expect(parse(await transform([])).requestStart.whiteboardPanel).toBe('unknown');
+    },
+  );
+
   it('refetches after compaction, budgets the tail, and leaves history and summaries untouched', async () => {
     let triggerCount = 0;
     const history: AgentMessage[] = [

@@ -388,7 +388,7 @@ it('does not blame learner code for a failed preparation without public-source d
   expect(JSON.stringify(outcome)).not.toMatch(/SECRET_FIXTURE|Traceback|greeting.py/);
 });
 
-it('classifies a syntax error in the private assessment driver as an unreliable assessment', async (ctx) => {
+it('reports private Python syntax errors only to the author, without exposing the check', async (ctx) => {
   if (onWindows) return ctx.skip();
   const installed = {
     resources: { 'tests/private.py': 'def hidden_check(\n SECRET_EXPECTED' },
@@ -412,7 +412,48 @@ it('classifies a syntax error in the private assessment driver as an unreliable 
   );
   expect(outcome).toMatchObject({ status: 'error', failureKind: 'infrastructure' });
   expect(JSON.stringify(outcome)).not.toMatch(/SECRET_EXPECTED|PRIVATE_EXPECTED|private.py/);
+  const author = await promisify(execFile)('/bin/sh', [
+    '-c',
+    evaluationCommand(installed, 'private-syntax', {}, 'author'),
+  ]);
+  expect(author.stdout).toBe('PBL_CHECK_COMPILE_ERROR:private-syntax\n');
+  expect(author.stderr).toBe('');
 });
+
+it.runIf(process.env.PBL_PACKAGE_TOOLCHAINS === '1')(
+  'reports a missing method in the private Java check only to the author',
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'pbl-private-check-'));
+    const source = { 'Greeting.java': 'public class Greeting {}' };
+    const installed = {
+      resources: {
+        'tests/Check.java':
+          'public class Check { public static void main(String[] args) { Greeting.missing(); } }',
+      },
+      prepare: ['javac', '-d', '{build}', 'Greeting.java', '{resources}/tests/Check.java'],
+      cases: [{ id: 'check', argv: ['java', '-cp', '{build}', 'Check'], stdout: 'ok\n' }],
+    };
+    try {
+      await writeFile(join(cwd, 'Greeting.java'), source['Greeting.java']);
+      const run = (mode: 'author' | 'learner') =>
+        promisify(execFile)('/bin/sh', ['-c', evaluationCommand(installed, 'java', source, mode)], {
+          cwd,
+        });
+      const author = await run('author');
+      expect(author.stdout).toBe('PBL_CHECK_COMPILE_ERROR:java\n');
+      expect(author.stderr).toBe('');
+      const learner = await run('learner');
+      expect(learner.stdout).not.toMatch(/PBL_CHECK_COMPILE_ERROR|Check.java|missing/);
+      expect(
+        evaluationOutcome(installed, 'java', { state: 'exited', exitCode: 0, ...learner }),
+      ).toMatchObject({ status: 'error', failureKind: 'infrastructure' });
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+  15000,
+);
+
 describe('trusted evaluation driver', () => {
   it.skipIf(onWindows).each([
     ['def greet(name): return f"Hello, {name}!"', true],

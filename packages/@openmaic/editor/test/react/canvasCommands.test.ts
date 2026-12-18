@@ -70,6 +70,16 @@ function setup({
 }
 
 describe('canvas commands', () => {
+  it('reports whether clearing the selection changed it', () => {
+    const selected = setup();
+    expect(selected.commands.clearSelection()).toBe(true);
+    expect(selected.onSelectionChange).toHaveBeenCalledWith({ elementIds: [] });
+
+    const empty = setup({ selection: { elementIds: [] } });
+    expect(empty.commands.clearSelection()).toBe(false);
+    expect(empty.onSelectionChange).not.toHaveBeenCalled();
+  });
+
   it('emits one canonical transaction for delete, lock, and alignment', () => {
     const deleted = setup({ selection: { elementIds: ['a', 'b'], primaryId: 'a' } });
     deleted.commands.deleteSelection();

@@ -204,7 +204,7 @@ IMAGE_COMFYUI_ENABLED=false
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
 | 圖像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
 | 影片 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| 網路搜尋 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小寫）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| 網路搜尋 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID 相同，小寫）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### 預設值、鎖定與模型設定
 
@@ -781,7 +781,7 @@ AliDocMind 的文件解析支援 PDF、DOCX、PPTX、XLSX，以及 PNG、JPG/JPE
 
 ### 聯網搜尋
 
-設定 Tavily、Exa、Firecrawl、Bocha、Brave、Baidu、SearXNG 或 MiniMax：
+設定 Tavily、Exa、Firecrawl、Jina AI、Bocha、Brave、Baidu、SearXNG 或 MiniMax：
 
 ```bash
 TAVILY_API_KEY=
@@ -792,6 +792,9 @@ EXA_BASE_URL=https://api.exa.ai  # 選填覆寫值
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # 選填覆寫值
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # 選填覆寫值
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # 選填覆寫值
@@ -853,6 +856,8 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
@@ -928,6 +933,7 @@ slots:
 | `kimi` | 既有 Kimi 供應商的金鑰和基底網址 | 託管 Markdown 擷取服務，也接收 PDF 網址 |
 | `deepseek` | 既有 DeepSeek 對話金鑰與 API 基底位址 | 託管 Markdown 擷取 |
 | `firecrawl` | Firecrawl API 金鑰（`preset: firecrawl`） | 託管 Markdown 擷取服務，回傳頁面主要內容，也接收 PDF 網址 |
+| `jina` | Jina AI API 金鑰（`preset: jina`） | 透過 Jina Reader（`https://r.jina.ai`）託管擷取 Markdown，也接收 PDF 網址 |
 
 ```yaml
 providers:
@@ -948,6 +954,8 @@ DeepSeek 也透過 `deepseek` 預設提供託管 Markdown 擷取，共用對話�
 與 `kimi` 不同，`firecrawl` 使用獨立的金鑰：在 `openmaic.yml` 中宣告 `preset: firecrawl` 的供應商並設定 `apiKey`（例如 `${FIRECRAWL_API_KEY}`），或在 **設定 → 模型服務 → 網頁擷取** 中填寫金鑰。它以 Bearer 驗證傳送 `POST /v2/scrape`，以 Markdown 回傳頁面主要內容。預設基底網址為 `https://api.firecrawl.dev`；自行託管 Firecrawl 的基底網址須由管理員在 `openmaic.yml` 中宣告。
 
 同一個 `firecrawl` 供應商也提供網路搜尋（`POST /v2/search`）：一把金鑰和一個基底網址同時用於兩者，因此可以把同一個供應商同時指定給 `slots.webSearch` 和 `slots.webFetch`。舊版的 `FIRECRAWL_API_KEY` 和 `FIRECRAWL_BASE_URL` 變數設定的就是這個供應商；在把 `webFetch` 指定給它之前，網頁擷取仍使用 `builtin`。
+
+同樣地，`jina` 預設使用同一把 Jina AI API 金鑰同時支援網路搜尋（`POST https://s.jina.ai/`，附帶 `X-Respond-With: no-content`）與網頁擷取（`POST https://r.jina.ai/`，使用 Bearer 驗證）。自 1.6.0 起建議在 `openmaic.yml` 中宣告 `preset: jina` 並明確設定 `apiKey: ${JINA_API_KEY}`（或在 **設定 → 模型服務 → 網頁擷取** 中填寫金鑰）；同一個供應商可同時指定給 `slots.webSearch` 與 `slots.webFetch`，在把 `webFetch` 指定給它之前，網頁擷取仍使用 `builtin`。自動跨網域對應僅適用於官方 `https://s.jina.ai` 與 `https://r.jina.ai` 根網址：管理員在 `openmaic.yml` 中宣告的自訂閘道 `baseUrl` 會原樣保留主機與路徑，不會自動跨網域改寫（若搜尋與擷取使用不同的自訂閘道網址，請分別宣告兩個供應商）。
 
 網址轉送至託管服務之前，必須通過工作階段網址授權、嚴格網址正規化及全部本機 DNS 位址檢查。接收內容前，也會對服務回傳的最終網址執行相同檢查。託管服務控制其自身的 DNS 和中間重新導向，本機檢查無法固定其網路連線。回傳的文字仍是不可信資料，經過驗證頁面偵測、位元組限制和截斷標記處理，並沿用網頁素材持久化及 `{trusted, untrusted}` 結果結構。
 

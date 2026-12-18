@@ -49,6 +49,7 @@
 
 ## 🗞️ 动态
 
+- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0)：**全新四环节 PBL 课堂，自己生成可运行的编程项目**——每个项目里程碑从七步改为四个环节（讨论与决策、审阅计划、编写并测试代码、复盘与测验），学生准备好就往下走；导师、规划师、程序员三位 AI 伙伴分工陪学，支持白板讲解与代码高亮、助手缩成头像、讲解可暂停续听或随时插话；工作台里 agent 可以生成可运行的编程项目，在离线沙箱中验证通过后才发布。另新增 PPTX 本地抽取、ElevenLabs 音色克隆、MiniMax-M4 与小米 MiMo Token Plan 预设，图片和视频参数按模型校验（升级前请阅读 **Breaking Changes**）。
 - **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1)：**工作台附件区、上下文上限恢复、视频参数按模型校验与稳定性修复**——新增工作台缩略图附件区与任意文件粘贴拖拽、对话触及上下文上限后的「新对话」恢复入口，以及 GLM-5.4 / MiniMax Flash 推理强度控制；移除已下线图片模型并为 Seedance 和 Kling 增加按模型视频参数校验（升级前请阅读 **Behavior Changes**），同时修复收起 Chat 时的失败提示、Pi Director 重复拒绝循环、agent-runtime 优雅停机、PBL 多副本沙箱维护与畸形表格渲染崩溃。
 - **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0)：**PBL 导师讲解板、持久化视频导出队列与纯组件化幻灯片渲染**——新增 PBL 导师陪伴与项目讲解白板、可选的 PostgreSQL 视频导出持久队列（`RENDER_DURABLE_QUEUE`）、Token Plan 额度展示、工作台语音听写与 MiniMax 音色管理；移除旧版内置幻灯片渲染器，并退役旧版 provider 环境变量与请求头（升级前请阅读 **Breaking Changes**）。
 - **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0)：**全新首页，体验全面升级**——首页就是工作台：课程在对话旁边长出来，一个全屏课堂里既能学也能改，手机上也能用。默认不开启（`NEXT_PUBLIC_WORKBENCH_ENABLED`）；启用 agent runtime 的部署升级不可回退。
@@ -340,7 +341,7 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 | 单用户（Compose 默认） | `OWNER_SINGLE_USER=true` | 所有能访问服务的人共用一个；请用 `ACCESS_CODE` 或回环地址保护 |
 | 共享团队 | `PERSISTENCE_SHARED_OWNER_ID=<id>`，并同时设置 `ACCESS_CODE` | 访问码背后的团队共用一个 |
 | 匿名（两者都不设置时的默认） | 无 | 每个浏览器 cookie 一个；换一个浏览器看到的是空课程库 |
-| 自有账号 | 在 `instrumentation.ts` 中注册所有者认证方法 | 每个登录账号一个 |
+| 自有账号 | 在 `lib/server/instrumentation-node.ts` 中注册所有者认证方法 | 每个登录账号一个 |
 
 请在首次启动 1.2.0 之前设置好身份模式：1.1.x 以文件形式保存的课堂会导入给届时配置的所有者。各类部署的升级步骤见[从 1.1.x 升级](packages/docs/content/docs/deployment.zh-cn.mdx)。
 
@@ -360,7 +361,7 @@ OpenMAIC 把课程保存在服务端。课程文档、文件夹、对话历史�
 ACCESS_CODE=your-secret-code
 ```
 
-请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`middleware.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
+请使用足够长的随机值（至少 16 个字符）：它是保护部署的唯一密钥。设置后，访客需要输入密码才能使用，所有 API 路由也会受到保护。未设置时（`.env.example` 的默认），`proxy.ts` 不校验任何凭证，所有路由（包括 API）均可访问：未配置的部署没有门禁，也没有第二道校验。验证结果以签名令牌保存在 HTTP-only cookie 中，有效期 7 天；只有在可信反向代理之后并设置 `TRUST_PROXY_HEADERS=true` 时才会限流。详见[配置说明 → ACCESS_CODE](packages/docs/content/docs/configuration.zh-cn.mdx#access_code--站点级访问密码)。
 
 <a id="lemonade-local-ai"></a>
 

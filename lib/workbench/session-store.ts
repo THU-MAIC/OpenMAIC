@@ -30,6 +30,7 @@ import {
   contextBudgetReason,
 } from '@/lib/agent/runtime/context-budget-error';
 import { SESSION_INTERRUPT_REASONS, SESSION_RESUME_REASONS } from '@/lib/agent-runtime/lifecycle';
+import { pageInsertCallsIn, PAGE_GENERATION_TOOLS } from './page-insert';
 import { isSkillLoadTool, skillLoadId } from './skill-load';
 import {
   defaultWorkbenchTranslator,
@@ -195,6 +196,8 @@ export interface ChatNode {
   endedAt?: number;
   /** Tool cards only. */
   toolCallId?: string;
+  /** The call is still being written by the model; execution has not started. */
+  toolStreaming?: boolean;
   toolName?: string;
   /**
    * The call's arguments as the STRUCTURE the agent sent, not a truncated JSON
@@ -431,7 +434,7 @@ export interface WorkbenchFold {
   runCourseStageIds: readonly string[];
   /**
    * The page order the agent is generating right now, folded from the
-   * `generate_scene` tool card. The course pane reads it to mark that page as
+   * page generation tool card. The course pane reads it to mark that page as
    * in-progress.
    */
   generatingOrder: number | null;
@@ -852,12 +855,14 @@ function assistantIndex(chat: ChatNode[], key: string | null): number {
   return streamingAssistantIndex(chat);
 }
 
-/** The index of the tool card that is running right now, or -1. */
+/**
+ * The index of the tool card that is running right now, or -1. A card still
+ * being written by the model has not started, so nothing is attributed to it.
+ */
 function runningToolIndex(chat: ChatNode[]): number {
-  for (let i = chat.length - 1; i >= 0; i -= 1) {
-    if (chat[i].kind === 'tool' && chat[i].toolState === 'running') return i;
-  }
-  return -1;
+  return chat.findLastIndex(
+    (node) => node.kind === 'tool' && node.toolState === 'running' && !node.toolStreaming,
+  );
 }
 
 /** Close any streaming thinking bars — text starting means the reasoning ended. */
@@ -989,6 +994,49 @@ function skillLoadCallsIn(message: unknown): { id: string; args: { path: string 
   });
 }
 
+/**
+ * Draw the card of a page the agent is writing while its arguments stream.
+ *
+ * The cards exist only between the message's updates and its execution:
+ * `tool_execution_start` takes them over by call id, and `message_end` drops
+ * those whose message failed or left the call out, so none can keep spinning.
+ */
+function withStreamingPageInserts(
+  chat: ChatNode[],
+  message: unknown,
+  ts: number,
+  ended: boolean,
+): ChatNode[] {
+  const stopped = (message as { stopReason?: string } | undefined)?.stopReason;
+  const failed = ended && (stopped === 'error' || stopped === 'aborted');
+  const calls = failed ? [] : pageInsertCallsIn(assistantBlocks(message));
+  if (calls.length === 0 && !chat.some((node) => node.toolStreaming)) return chat;
+  const byId = new Map(calls.map((call) => [call.id, call]));
+  const kept = chat.flatMap((node) => {
+    if (!node.toolStreaming) return [node];
+    const call = byId.get(node.toolCallId ?? '');
+    if (call) return [{ ...node, toolArgs: call.args }];
+    return ended ? [] : [node];
+  });
+  const drawn = new Set(kept.flatMap((node) => (node.toolCallId ? [node.toolCallId] : [])));
+  const added = calls
+    .filter((call) => !drawn.has(call.id))
+    .map(
+      (call): ChatNode => ({
+        key: `page-insert-${call.id}`,
+        kind: 'tool',
+        text: '',
+        toolCallId: call.id,
+        toolName: 'edit_deck',
+        toolArgs: call.args,
+        toolState: 'running',
+        toolStreaming: true,
+        toolStartedAt: ts,
+      }),
+    );
+  return added.length > 0 ? [...settleStreamingThinking(kept, ts), ...added] : kept;
+}
+
 function settleRunningToolCards(
   chat: ChatNode[],
   options: {
@@ -1005,7 +1053,7 @@ function settleRunningToolCards(
   return chat.map((node) => {
     if (node.kind !== 'tool' || node.toolState !== 'running') return node;
     if (onlyCallIds && (!node.toolCallId || !onlyCallIds.has(node.toolCallId))) return node;
-    if (node.toolName === 'generate_scene') onGeneratingCardSettled?.();
+    if (PAGE_GENERATION_TOOLS.has(node.toolName ?? '')) onGeneratingCardSettled?.();
     return {
       ...node,
       toolState: 'failed' as const,
@@ -1405,7 +1453,14 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       if (!isAssistantMessage(data.message)) break;
       const thinking = assistantThinking(data.message);
       const text = assistantText(data.message);
-      if (!thinking && !text) break;
+      if (!thinking && !text) {
+        const drawn = withStreamingPageInserts(next.chat, data.message, event.ts, false);
+        if (drawn !== next.chat) {
+          next.chat = drawn;
+          closeWaiting(next);
+        }
+        break;
+      }
       const canCreate =
         state.generationOpen ||
         next.generationOpen ||
@@ -1472,7 +1527,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
           next.assistantKey = key;
         }
       }
-      next.chat = chat;
+      next.chat = withStreamingPageInserts(chat, data.message, event.ts, false);
       next.thinkingKey = thinkingKey;
       break;
     }
@@ -1597,7 +1652,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       } else if (text && canCreate) {
         chat = [...chat, { key, kind: 'assistant', text, at: event.ts }];
       }
-      next.chat = chat;
+      next.chat = withStreamingPageInserts(chat, data.message, event.ts, true);
       next.thinkingKey = null;
       next.assistantKey = null;
       next.generationOpen = false;
@@ -1611,7 +1666,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       const toolName = String(data.toolName ?? 'tool');
       // Which page is being written right now, folded from the call's own
       // arguments so it survives a replay like everything else here.
-      if (toolName === 'generate_scene') {
+      if (PAGE_GENERATION_TOOLS.has(toolName)) {
         const order = (data.args as { order?: unknown } | undefined)?.order;
         if (typeof order === 'number') next.generatingOrder = order;
       }
@@ -1636,7 +1691,12 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       if (existingIndex >= 0) {
         next.chat = next.chat.map((node, index) =>
           index === existingIndex
-            ? { ...node, toolName, toolArgs: toolArgsOf(data.args) ?? node.toolArgs }
+            ? {
+                ...node,
+                toolName,
+                toolArgs: toolArgsOf(data.args) ?? node.toolArgs,
+                toolStreaming: undefined,
+              }
             : node,
         );
         break;
@@ -1659,7 +1719,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
     case 'tool_execution_end': {
       const id = String(data.toolCallId ?? '');
       const ended = state.chat.find((n) => n.kind === 'tool' && n.toolCallId === id);
-      if (ended?.toolName === 'generate_scene') next.generatingOrder = null;
+      if (PAGE_GENERATION_TOOLS.has(ended?.toolName ?? '')) next.generatingOrder = null;
       const result = data.result as { details?: unknown } | undefined;
       next.chat = state.chat.map((node) =>
         node.kind === 'tool' && node.toolCallId === id
@@ -1733,11 +1793,8 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
         if (sceneId) {
           const sceneStageId =
             typeof data.stageId === 'string' && data.stageId ? data.stageId : undefined;
-          const lastRunningIdx = [...next.chat]
-            .reverse()
-            .findIndex((n) => n.kind === 'tool' && n.toolState === 'running');
-          if (lastRunningIdx >= 0) {
-            const idx = next.chat.length - 1 - lastRunningIdx;
+          const idx = runningToolIndex(next.chat);
+          if (idx >= 0) {
             next.chat = next.chat.map((n, i) =>
               i === idx ? { ...n, sceneId, ...(sceneStageId ? { sceneStageId } : {}) } : n,
             );

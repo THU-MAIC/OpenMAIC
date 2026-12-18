@@ -21,9 +21,8 @@ import type {
  * clashing with this one (`tests/server/identity/cookie-guard.test.ts`
  * keeps it that way).
  *
- * It uses only Web APIs (`crypto.randomUUID`, `Headers`), so the Edge
- * middleware mints the same cookie through it (`./navigation.ts`): one format,
- * one set of attributes, whichever side mints.
+ * The proxy (`./navigation.ts`) and route handlers use the same cookie
+ * format and attributes.
  */
 
 const ANONYMOUS_COOKIE = 'anonymous_id';
@@ -153,7 +152,7 @@ function anonymousPrincipal(uuid: string, assurance: 'unverified-legacy' | 'mint
  * id is minted and returned with the `Set-Cookie` that persists it. Either
  * way the caller attaches it to every response; a response that also clears
  * the cookie (a claim, a retired owner) drops the renewal
- * (`./set-cookie.ts`). Page responses never renew (the middleware leaves a
+ * (`./set-cookie.ts`). Page responses never renew (the proxy leaves a
  * valid cookie alone), so pages stay cacheable.
  */
 function authenticateAnonymousRequest(req: OwnerAuthRequest): OwnerAuthMethodResult {

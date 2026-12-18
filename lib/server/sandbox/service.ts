@@ -3,7 +3,12 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
+import {
+  SandboxError,
+  sandboxConflict,
+  sandboxInvalid,
+  sandboxNotFound,
+} from '@/lib/sandbox/errors';
 import {
   MAX_TEXT_FILE_BYTES,
   MAX_COMMAND_BYTES,
@@ -18,6 +23,7 @@ import {
   isLearningWorkspace,
   dispatchWorkspaceMutation,
   preservesLearningApplications,
+  verificationWorkspaceId,
   type WorkspaceMutation,
 } from './managed-workspace';
 import { issuePreviewGrant, previewConfig, verifyPreviewGrant } from './preview';
@@ -57,6 +63,7 @@ export class SandboxService {
     private readonly config: SandboxConfig,
     private readonly store: SandboxStore,
     private readonly provider: SandboxProvider,
+    private readonly verification = false,
   ) {}
 
   /**
@@ -64,14 +71,46 @@ export class SandboxService {
    * The returned service is scoped to that owner: it never reaches another owner's resources.
    * Operators bound spend with ACCESS_CODE, `maxActivePerOwner`, `maxActive` and lifetimes.
    */
-  static async forOwner(principal: OwnerPrincipal): Promise<SandboxService> {
+  static async forOwner(
+    principal: OwnerPrincipal,
+    policy?: { offline?: boolean; model?: boolean },
+  ): Promise<SandboxService> {
     const config = await resolvedSandboxConfig();
     const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');
     return new SandboxService(
       principal.ownerId,
       config,
       await SandboxStore.open(),
-      new E2BCompatibleSandboxProvider(config),
+      new E2BCompatibleSandboxProvider(config, policy),
+    );
+  }
+
+  /** Private, offline generation checks. No study, user-visible workspace, grants or preview tickets.
+   * Share the requester's existing admission limits with their learning workspaces.
+   */
+  static async forProjectVerification(
+    ownerId: string,
+  ): Promise<
+    Pick<
+      SandboxService,
+      | 'create'
+      | 'destroy'
+      | 'writeText'
+      | 'readText'
+      | 'startCommand'
+      | 'startAssessmentCommand'
+      | 'command'
+    >
+  > {
+    previewConfig();
+    const config = await resolvedSandboxConfig();
+    const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');
+    return new SandboxService(
+      ownerId,
+      config,
+      await SandboxStore.open(),
+      new E2BCompatibleSandboxProvider(config, { offline: true }),
+      true,
     );
   }
 
@@ -137,6 +176,8 @@ export class SandboxService {
   private async binding(id: string): Promise<SandboxRow> {
     assertSandboxId(id);
     const row = await this.store.get(this.ownerId, id);
+    if (this.verification !== (row.workspace_id === verificationWorkspaceId(id)))
+      throw sandboxNotFound();
     if (row.connection_fingerprint !== this.config.fingerprint) {
       throw sandboxConflict(
         'This environment belongs to a different provider configuration. Restore that configuration to manage it.',
@@ -227,7 +268,12 @@ export class SandboxService {
       throw sandboxInvalid('Unknown runtime profile.');
     if (profile === 'desktop' && !this.config.desktopTemplate)
       throw new SandboxError('SANDBOX_UNSUPPORTED', 422, 'Desktop runtime is not configured.');
-    if (typeof workspaceId !== 'string' || !WORKSPACE.test(workspaceId)) {
+    if (
+      typeof workspaceId !== 'string' ||
+      (this.verification
+        ? workspaceId !== verificationWorkspaceId(requestId) || profile !== 'code'
+        : !WORKSPACE.test(workspaceId))
+    ) {
       throw sandboxInvalid(
         'workspaceId must be 1-128 letters, numbers, dots, colons, underscores or dashes.',
       );
@@ -250,8 +296,8 @@ export class SandboxService {
       reserved = await this.store.reserve(reservation);
     } catch (error) {
       if (!(error instanceof SandboxError) || error.code !== 'SANDBOX_LIMIT') throw error;
-      // A provider TTL can expire without the owner returning. Only confirmed missing,
-      // already-bound resources release capacity; uncertain creates remain reserved.
+      // A provider TTL can expire without the owner returning. Reconcile only confirmed
+      // releases and expired verification reservations. Keep uncertain creates reserved.
       await this.reconcileCapacity();
       reserved = await this.store.reserve(reservation);
     }
@@ -287,18 +333,41 @@ export class SandboxService {
 
   private async reconcileCapacity() {
     const rows = await this.store.reconciliationCandidates(this.config.fingerprint);
-    // Bounded parallel metadata reads, no allocation/deletion and no new scheduler.
+    // Normal user environments are only inspected. Abandoned verification
+    // environments have no interactive owner who could retry their cleanup.
     // Failures keep the reservation. Successful live checks rotate the oldest-first batch.
     await Promise.allSettled(
       rows.map((candidate) =>
         this.store.exclusive(candidate.id, async () => {
-          const row = await this.store.get(candidate.owner_id, candidate.id);
-          if (
-            !row.resource_id ||
-            row.state === 'destroyed' ||
-            row.connection_fingerprint !== this.config.fingerprint
-          )
+          let row = await this.store.get(candidate.owner_id, candidate.id);
+          if (row.state === 'destroyed' || row.connection_fingerprint !== this.config.fingerprint)
             return;
+          if (row.workspace_id === verificationWorkspaceId(row.id)) {
+            // Never race a live create. Unknown allocations have already
+            // returned to the caller and no verification can use them.
+            const expired = Date.now() - row.updated_at.getTime() > this.config.lifetimeMs + 60_000;
+            if (
+              !row.resource_id &&
+              (row.state === 'unknown' || (row.state === 'creating' && expired))
+            ) {
+              const resources = await this.provider.find(row.id);
+              if (resources.length === 1) {
+                const resource = resources[0]!;
+                row = await this.store.transition(row, [row.state], 'destroying', resource.id);
+              } else if (resources.length === 0 && expired) {
+                // These one-shot creates cannot renew a lease before binding.
+                // Require both a full lease plus grace and a successful lookup.
+                await this.store.transition(row, [row.state], 'destroyed');
+                return;
+              } else return;
+            }
+            if (row.resource_id && row.state === 'destroying') {
+              await this.provider.destroy(row.resource_id, row.id);
+              await this.store.transition(row, ['destroying'], 'destroyed');
+              return;
+            }
+          }
+          if (!row.resource_id) return;
           const resource = await this.provider.inspect(row.resource_id, row.id);
           await this.store.transition(
             row,
@@ -1289,16 +1358,23 @@ export class SandboxService {
   }
 
   /** Only the authenticated preview gateway calls this; grants are server-issued, not owner input. */
-  private static async resolvePreviewBinding(ticket: string, host: string) {
+  private static async resolvePreviewBinding(ticket: string, host: string, document = false) {
     const grant = verifyPreviewGrant(ticket, host);
     assertSandboxId(grant.environmentId);
     const config = await resolvedSandboxConfig();
     const store = await SandboxStore.open();
     const row = await store.get(grant.ownerId, grant.environmentId);
+    if (row.workspace_id === verificationWorkspaceId(row.id)) throw sandboxNotFound();
     let frontend: string | undefined;
     if (isLearningWorkspace(row.workspace_id)) {
       const { assertLearningPreview } = await import('@/lib/server/pbl-v3/application');
-      frontend = await assertLearningPreview(grant.ownerId, row.workspace_id, row.id, grant.port);
+      frontend = await assertLearningPreview(
+        grant.ownerId,
+        row.workspace_id,
+        row.id,
+        grant.port,
+        document,
+      );
     } else assertWorkspaceMutation(grant.ownerId, row.workspace_id, row.id, 'preview');
     if (
       row.state !== 'running' ||
@@ -1334,7 +1410,7 @@ export class SandboxService {
     document = false,
     bootstrap = false,
   ) {
-    const binding = await this.resolvePreviewBinding(ticket, host);
+    const binding = await this.resolvePreviewBinding(ticket, host, document && !bootstrap);
     // The static bootstrap only sets a cookie for the existing signed grant.
     // Its next document/API request still checks the live private provider binding.
     if (bootstrap && document && !activity && binding.frontend)

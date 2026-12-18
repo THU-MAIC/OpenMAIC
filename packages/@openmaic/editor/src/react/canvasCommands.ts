@@ -29,7 +29,7 @@ export interface CanvasCommandArgs {
 }
 
 export interface CanvasCommands {
-  clearSelection: () => void;
+  clearSelection: () => boolean | void;
   selectAll: () => void;
   deleteSelection: () => void;
   lockSelection: () => void;
@@ -161,7 +161,9 @@ export function createCanvasCommands({
     if (transaction) onTransaction(transaction);
   };
   const clearSelection = () => {
-    if (selection.elementIds.length > 0) onSelectionChange({ elementIds: [] });
+    if (selection.elementIds.length === 0) return false;
+    onSelectionChange({ elementIds: [] });
+    return true;
   };
   const copy = async () => {
     if (selected.length === 0) return false;

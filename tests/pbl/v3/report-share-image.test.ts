@@ -9,7 +9,9 @@ const qr = vi.hoisted(() => vi.fn(async (_url: string) => 'qr-image'));
 vi.mock('@/lib/export/qr-png', () => ({ qrPngDataUrl: qr }));
 afterEach(() => {
   vi.unstubAllGlobals();
+  reportShareCampaign.projectIds.clear();
   reportShareCampaign.url = '';
+  reportShareCampaign.backgrounds = { light: '', dark: '' };
   qr.mockClear();
 });
 
@@ -97,8 +99,8 @@ function syntheticCanvas() {
   return { drawn, canvas, context, assets, boxes };
 }
 
-const content = reportShareContent({
-  project: { title: 'مشروع تجريبي' },
+const report = {
+  project: { id: 'sample-lab', title: 'مشروع تجريبي' },
   requiredComplete: true,
   milestones: [{ id: 'one', title: 'أضفت محادثة إلى التطبيق', status: 'completed' }],
   summary: {
@@ -112,7 +114,14 @@ const content = reportShareContent({
   facts: { decisions: 12 },
   outcomes: [{ tests: 'passed', quiz: { score: 2, total: 10 } }],
   analysis: { status: 'ready', findings: [{ title: 'PRIVATE https://private.example' }] },
-} as unknown as LearningReport);
+} as unknown as LearningReport;
+const content = reportShareContent(report);
+
+function campaignContent(url: string) {
+  reportShareCampaign.projectIds.add(report.project.id);
+  reportShareCampaign.url = url;
+  return reportShareContent(report);
+}
 
 function translate(key: string) {
   let value: unknown = ar;
@@ -123,7 +132,7 @@ function translate(key: string) {
 it.each(['light', 'dark'] as const)(
   'keeps one 4:5 image with Arabic RTL and numeric/URL/brand LTR in %s',
   async (theme) => {
-    reportShareCampaign.url = 'https://workshop.example/intro';
+    const content = campaignContent('https://workshop.example/intro');
     const { drawn, canvas, assets } = syntheticCanvas();
     await renderReportShareImage(content, theme, translate, 'ar-SA');
     expect([canvas.width, canvas.height]).toEqual([1200, 1500]);
@@ -231,7 +240,7 @@ it.each(['light', 'dark'] as const)(
       'https://a.cn/a%E2%80%AEb',
       'https://a.cn/a%CD%8Fb',
     ]) {
-      reportShareCampaign.url = url;
+      const content = campaignContent(url);
       const { drawn, context } = syntheticCanvas();
       context.measureText = (value: string) => {
         const size = Number(/(\d+)px/.exec(context.font)?.[1] ?? 22);
@@ -254,7 +263,7 @@ it.each(['light', 'dark'] as const)(
 it.each(['', 'not a URL', 'javascript:alert(1)', 'https://user:password@course.example/'])(
   'omits promotion for %j without blocking image export',
   async (url) => {
-    reportShareCampaign.url = url;
+    const content = campaignContent(url);
     const { drawn, assets } = syntheticCanvas();
     const image = await renderReportShareImage(content, 'light', translate, 'ar-SA');
     expect(image.size).toBeGreaterThan(0);
@@ -266,8 +275,32 @@ it.each(['', 'not a URL', 'javascript:alert(1)', 'https://user:password@course.e
   },
 );
 
+it.each(['light', 'dark'] as const)(
+  'keeps unrelated projects free of campaign content in %s even with a configured workshop',
+  async (theme) => {
+    reportShareCampaign.backgrounds[theme] = '/campaign-art.png';
+    const workshop = campaignContent('https://workshop.example/intro');
+    expect(workshop.campaign?.destination).toBe(reportShareCampaign.url);
+    const { drawn, assets } = syntheticCanvas();
+    const project = { ...report.project, id: 'sample-lab-copy' };
+    const personal = reportShareContent({ ...report, project });
+    expect(personal.campaign).toBeNull();
+    const image = await renderReportShareImage(personal, theme, translate, 'ar-SA');
+    expect(image.size).toBeGreaterThan(0);
+    expect(assets).toEqual(['/openmaic-share-logo.png']);
+    expect(qr).not.toHaveBeenCalled();
+    const text = drawn.map((item) => item.value).join(' ');
+    expect(text).toContain(project.title);
+    expect(text).toContain(ar.pblV3.share.testsPassed);
+    for (const label of ['workshop', 'entryLabel', 'invite', 'tagline']) {
+      expect(text).not.toContain(translate(`pblV3.share.${label}`));
+    }
+    expect(text).not.toContain(reportShareCampaign.url);
+  },
+);
+
 it('places the approved workshop, factual results and final invitation in order', async () => {
-  reportShareCampaign.url = 'https://workshop.example/intro';
+  const content = campaignContent('https://workshop.example/intro');
   const { drawn } = syntheticCanvas();
   const t = (key: string) => {
     let value: unknown = zh;
@@ -288,7 +321,7 @@ it('places the approved workshop, factual results and final invitation in order'
 it.each(['', 'https://workshop.example/intro'])(
   'shows authored results, recorded workflow and the complete long concept before the footer (%s)',
   async (url) => {
-    reportShareCampaign.url = url;
+    const content = campaignContent(url);
     const { drawn } = syntheticCanvas();
     const t = (key: string) => {
       let value: unknown = zh;

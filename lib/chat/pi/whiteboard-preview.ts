@@ -9,9 +9,21 @@ import type { Scene } from '@/lib/types/stage';
 import type { FoldedWhiteboardRuntimeState } from '@/lib/whiteboard/runtime/types';
 import { normalizeWhiteboardViewportRatio } from '@/lib/whiteboard/viewport';
 
+import {
+  readTableMeasurements,
+  TABLE_BOUNDS_HEADER,
+  TABLE_RENDERER,
+  type TableMeasurements,
+} from './whiteboard-table-bounds';
+
 const log = createLogger('WhiteboardPreview');
 
-type PreviewResult = { image: ImageContent; bytes: number; notes: string[] };
+type PreviewResult = {
+  image: ImageContent;
+  bytes: number;
+  notes: string[];
+  tables?: TableMeasurements;
+};
 
 /** The agent model step whose context a preview is prepared for. */
 export type WhiteboardPreviewContext = ToolActor & {
@@ -137,9 +149,14 @@ export function createWhiteboardPreview(
       previewSignal.throwIfAborted();
       // Preserve the whole logical board while respecting the existing preview viewport limits.
       const pixelWidth = Math.max(160, Math.min(4096, Math.round(width)));
+      const tables = board?.elements.some((e) => e.type === 'table' && !e.rotate);
       const response = await proxyFetch(`${service.url}/preview`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-openmaic-client': ownerId },
+        headers: {
+          'content-type': 'application/json',
+          'x-openmaic-client': ownerId,
+          ...(tables ? { [TABLE_BOUNDS_HEADER]: 'v1' } : {}),
+        },
         body: JSON.stringify({
           version: 1,
           scene: prepared.scene,
@@ -164,6 +181,10 @@ export function createWhiteboardPreview(
           image: { type: 'image', data: bytes.toString('base64'), mimeType: 'image/png' },
           bytes: bytes.length,
           notes: prepared.notes,
+          tables:
+            tables && board
+              ? readTableMeasurements(response.headers.get(TABLE_BOUNDS_HEADER), board.elements)
+              : undefined,
         },
       };
     } catch (error) {
@@ -220,7 +241,13 @@ export function createWhiteboardPreview(
       report({ status: 'miss', reason: 'disabled_after_failure' });
       return undefined;
     }
-    const key = JSON.stringify([stageId, state.sessionId, state.whiteboard.id, state.lastSeq]);
+    const key = JSON.stringify([
+      stageId,
+      state.sessionId,
+      state.whiteboard.id,
+      state.lastSeq,
+      TABLE_RENDERER,
+    ]);
     if (cached?.key !== key) cached = { key, result: render(state, signal) };
     const result = await cached.result;
     signal?.throwIfAborted();

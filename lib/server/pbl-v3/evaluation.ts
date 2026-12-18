@@ -116,6 +116,7 @@ export function evaluationCommand(
   spec: ProjectEvaluation,
   requestId: string,
   sourceFiles?: Readonly<Record<string, string>>,
+  mode: 'author' | 'learner' = 'learner',
 ) {
   if (spec.decisionInputs?.some((id) => !Object.hasOwn(spec.decisionContext ?? {}, id)))
     throw sandboxConflict('Assessment choices must be bound to formal records before execution.');
@@ -144,6 +145,11 @@ export function evaluationCommand(
   const payload = Buffer.from(JSON.stringify({ spec: execution, requestId }));
   // Optional host choices and source isolation keep existing runner receipts compatible.
   const boundEnvironment = spec.decisionContext !== undefined;
+  // Only the author can repair a private check. Keep the learner command byte-for-byte stable.
+  const privateCompileFailure =
+    mode === 'author'
+      ? "print('PBL_CHECK_COMPILE_ERROR:'+cfg['requestId']); raise SystemExit(0)"
+      : "raise OSError('Assessment compilation could not be attributed to public source')";
   const render = (encoded: Buffer, compressed = false) => {
     const decoded = `base64.b64decode(${JSON.stringify(encoded.toString('base64'))})`;
     const script = `import base64,json,subprocess,tempfile,os,hashlib,resource,re${compressed ? ',zlib' : ''}
@@ -177,7 +183,7 @@ with tempfile.TemporaryDirectory(prefix='pbl-check-') as out:
     proc.kill(); proc.communicate(); raise
    output.seek(0); data=output.read(1048577)
    errors.seek(0); diagnostic=diagnose(errors.read(65536).decode('utf-8',errors='replace')+'\\n'+data[:65536].decode('utf-8',errors='replace')) if proc.returncode else []
-   if diagnostic is None: raise OSError('Assessment compilation could not be attributed to public source')
+   if diagnostic is None: ${privateCompileFailure}
    if len(data)>1048576: return proc.returncode,None,diagnostic
    text=data.decode('utf-8').replace('\\r\\n','\\n').replace('\\r','\\n')
    return proc.returncode,hashlib.sha256(text.encode('utf-8')).hexdigest(),diagnostic

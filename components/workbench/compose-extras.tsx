@@ -5,7 +5,16 @@
  * (durable upload through `POST /api/materials`) and the `/` skill menu. Used by
  * the homepage/workspace launch face and the ongoing conversation composer.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { AtSign, Loader2, Paperclip, Sparkles } from 'lucide-react';
 import { SpeechButton } from '@/components/audio/speech-button';
 import { useASRAvailable } from '@/lib/hooks/use-asr-available';
@@ -358,14 +367,6 @@ export interface ComposerMaterials {
    * picked for. `clear` keeps such uploads.
    */
   startOver: () => void;
-  /**
-   * The composer now shows another conversation. What is staged stays (one
-   * staging list serves every conversation the pane shows), but an upload
-   * still in flight was picked for the conversation before: it finishes into
-   * the library without becoming a card here, as after `startOver`. Failed
-   * uploads were that conversation's too, and go with it.
-   */
-  leaveUploads: () => void;
 }
 
 let materialsEnabledCache: boolean | null = null;
@@ -428,22 +429,29 @@ export function useMaterialUploadsEnabled(): boolean {
 /** How often a staged material being parsed is read again. */
 const MATERIAL_PARSE_POLL_MS = 1500;
 
+interface AttachmentBucket {
+  current: readonly ComposerAttachment[];
+  notice: ComposerAttachmentNotice | null;
+  identityGate: ReturnType<typeof createMaterialUploadIdentityGate>;
+}
+
 export function useComposerMaterials(
   initialMaterials: readonly WorkbenchMaterial[] = [],
+  owner: object | null = null,
 ): ComposerMaterials {
   const { t, locale } = useI18n();
   const gate = useMaterialUploadsGate();
   const enabled = gate === 'on';
   const seq = useRef(0);
   const nextId = () => `att-${seq.current++}`;
-  /**
-   * The list itself. A ref is the source of truth so two adds before the next
-   * render both see the first one (the cap, `already`), and an upload settling
-   * late reads the list as it is now; the state copy is what renders.
-   */
-  const list = useRef<readonly ComposerAttachment[] | null>(null);
-  if (list.current === null) {
-    list.current = initialMaterials.slice(0, MAX_COMPOSER_MATERIALS).map(
+  // Every callback closes over its own bucket, including upload progress
+  // and send completion. The home composer always uses the default bucket.
+  const [buckets] = useState(() => new Map<object | null, AttachmentBucket>());
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  const list: AttachmentBucket = buckets.get(owner) ?? {
+    notice: null,
+    identityGate: createMaterialUploadIdentityGate(),
+    current: initialMaterials.slice(0, MAX_COMPOSER_MATERIALS).map(
       (material): StagedAttachment => ({
         id: nextId(),
         status: 'staged',
@@ -452,14 +460,19 @@ export function useComposerMaterials(
         size: material.bytes,
         material,
       }),
-    );
-  }
-  const [attachments, setAttachments] = useState<readonly ComposerAttachment[]>(list.current);
-  const [notice, setNotice] = useState<ComposerAttachmentNotice | null>(null);
-  const identityGate = useRef(createMaterialUploadIdentityGate());
+    ),
+  };
+  useLayoutEffect(() => {
+    if (!buckets.has(owner)) buckets.set(owner, list);
+  });
+  const attachments = list.current;
+  const setNotice = (notice: ComposerAttachmentNotice | null) => {
+    list.notice = notice;
+    refresh();
+  };
 
   const commit = (next: readonly ComposerAttachment[]) => {
-    const previous = list.current ?? [];
+    const previous = list.current;
     if (next === previous) return;
     // A local preview leaves with its entry.
     const kept = new Set(next.map((entry) => entry.previewUrl).filter(Boolean));
@@ -467,20 +480,22 @@ export function useComposerMaterials(
       if (entry.previewUrl && !kept.has(entry.previewUrl)) URL.revokeObjectURL(entry.previewUrl);
     }
     list.current = next;
-    setAttachments(next);
+    refresh();
   };
   const update = (
     change: (current: readonly ComposerAttachment[]) => readonly ComposerAttachment[],
-  ) => commit(change(list.current ?? []));
+  ) => commit(change(list.current));
 
   // Previews still held when the composer goes away are released with it.
   useEffect(
     () => () => {
-      for (const entry of list.current ?? []) {
-        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      for (const bucket of buckets.values()) {
+        for (const entry of bucket.current) {
+          if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+        }
       }
     },
-    [],
+    [buckets],
   );
 
   /** Why an upload failed, and whether sending it again can help. */
@@ -504,7 +519,7 @@ export function useComposerMaterials(
     const upload = async (entry: UploadingAttachment): Promise<boolean> => {
       const { id, file } = entry;
       // Removed before its turn: not sent at all.
-      if (!(list.current ?? []).some((item) => item.id === id && item.status === 'uploading')) {
+      if (!list.current.some((item) => item.id === id && item.status === 'uploading')) {
         return false;
       }
       // Whole percents only: a re-render per progress event is wasted.
@@ -526,14 +541,14 @@ export function useComposerMaterials(
         return false;
       }
     };
-    void scheduleMaterialUploadBatch(identityGate.current, [...entries], upload);
+    void scheduleMaterialUploadBatch(list.identityGate, [...entries], upload);
   };
 
   const addFiles = (files: FileList | File[]) => {
     if (!enabled) return;
     const selected = Array.from(files);
     if (selected.length === 0) return;
-    const current = list.current ?? [];
+    const current = list.current;
     const room = attachmentRoom(current);
     if (selected.length > room) {
       // As before, a batch that does not fit is refused whole; the attachment
@@ -561,7 +576,7 @@ export function useComposerMaterials(
 
   const retryFailed = (id: string) => {
     if (!enabled) return;
-    const retry = retryingEntry(list.current ?? [], id);
+    const retry = retryingEntry(list.current, id);
     if (!retry) return;
     update((current) => current.map((entry) => (entry.id === id ? retry : entry)));
     runUploads([retry]);
@@ -578,13 +593,18 @@ export function useComposerMaterials(
         .map((entry) => entry.material),
     [attachments],
   );
-  const parsingIds = materials
-    .filter((material) => {
-      const status = extraction[material.materialId]?.status ?? material.extractionStatus;
-      return status === 'pending' || status === 'running';
-    })
-    .map((material) => material.materialId);
-  const parsingKey = parsingIds.join(',');
+  // Extraction belongs to the library material. Poll each pending id once
+  // across all drafts, even when its card is off screen.
+  const parsingIds = new Set<string>();
+  for (const bucket of buckets.has(owner) ? buckets.values() : [...buckets.values(), list]) {
+    for (const entry of bucket.current) {
+      if (entry.status !== 'staged') continue;
+      const { materialId, extractionStatus } = entry.material;
+      const status = extraction[materialId]?.status ?? extractionStatus;
+      if (status === 'pending' || status === 'running') parsingIds.add(materialId);
+    }
+  }
+  const parsingKey = [...parsingIds].join(',');
   useEffect(() => {
     if (!parsingKey) return;
     const controller = new AbortController();
@@ -630,7 +650,7 @@ export function useComposerMaterials(
 
   const addExisting = (material: WorkbenchMaterial): AddExistingOutcome => {
     if (!enabled) return 'disabled';
-    const current = list.current ?? [];
+    const current = list.current;
     if (
       current.some(
         (entry) => entry.status === 'staged' && entry.material.materialId === material.materialId,
@@ -668,7 +688,7 @@ export function useComposerMaterials(
     attachments,
     materials,
     extraction,
-    notice,
+    notice: list.notice,
     dismissNotice: () => setNotice(null),
     sendBlock: attachmentSendBlock(attachments),
     retryFailed,
@@ -697,10 +717,6 @@ export function useComposerMaterials(
     startOver: () => {
       // Everything goes; an upload in flight finds no entry to settle.
       commit([]);
-      setNotice(null);
-    },
-    leaveUploads: () => {
-      update((current) => current.filter((entry) => entry.status === 'staged'));
       setNotice(null);
     },
   };

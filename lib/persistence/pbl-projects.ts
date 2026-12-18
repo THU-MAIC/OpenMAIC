@@ -18,6 +18,37 @@ CREATE TABLE pbl_project_installations (
 );
 CREATE INDEX pbl_project_installations_checksum_idx ON pbl_project_installations(checksum);`,
     },
+    {
+      version: 2,
+      name: 'private-project-drafts',
+      transaction: true,
+      // An unpublished draft belongs to a course but has no scene or installed asset yet.
+      up: `
+CREATE TABLE pbl_project_drafts (
+ owner_id TEXT NOT NULL,
+ stage_id TEXT NOT NULL REFERENCES stage_meta(stage_id) ON DELETE CASCADE,
+ target TEXT NOT NULL,
+ revision INTEGER NOT NULL CHECK (revision > 0),
+ source JSONB NOT NULL CHECK (jsonb_typeof(source) = 'object'),
+ verified BOOLEAN NOT NULL DEFAULT FALSE,
+ scene_id TEXT, asset_id TEXT REFERENCES pbl_project_installations(asset_id) ON DELETE CASCADE,
+ PRIMARY KEY (owner_id, stage_id, target),
+ FOREIGN KEY (stage_id, scene_id) REFERENCES document_scenes(stage_id, id) ON DELETE CASCADE,
+ CHECK ((scene_id IS NULL) = (asset_id IS NULL))
+);
+CREATE INDEX pbl_project_drafts_asset_idx ON pbl_project_drafts(asset_id);`,
+    },
+    {
+      version: 3,
+      name: 'published-project-source',
+      transaction: true,
+      // Only a successful publication records a snapshot. An existing draft
+      // can already contain later edits, so never backfill from that draft.
+      // This column follows the owner's installation through claims and GC.
+      up: `
+ALTER TABLE pbl_project_installations
+ ADD COLUMN published_source JSONB CHECK (jsonb_typeof(published_source) = 'object');`,
+    },
   ],
 };
 export const ensurePBLProjectSchema = (db: Queryable) =>

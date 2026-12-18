@@ -16,7 +16,7 @@ import { Value } from 'typebox/value';
 import { createHash } from 'node:crypto';
 import katex from 'katex';
 import { safeKatexOptions } from '@openmaic/dsl';
-import { INPUT_PATH_LIMITS, validateShapeGeometry } from '@openmaic/geometry';
+import { getElementRange, INPUT_PATH_LIMITS, validateShapeGeometry } from '@openmaic/geometry';
 
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import {
@@ -38,7 +38,8 @@ import {
 } from '@/lib/whiteboard/runtime/types';
 import { decodeHtmlEntities } from '@/lib/export/pptx-rich-text';
 import type { NativeWhiteboardObservation } from '../whiteboard-observation';
-import { queryWhiteboardVisibility } from '../whiteboard-visibility';
+import { estimateTableContent } from '../whiteboard-table-bounds';
+import { requestStartVisibility } from '@/lib/chat/store-state';
 import type { SendEvent } from '../types';
 
 const EmptyParams = Type.Object({}, { additionalProperties: false });
@@ -129,7 +130,11 @@ const NativeWhiteboardDrawChartParams = Type.Object(
       {
         labels: Type.Array(Type.String()),
         legends: Type.Array(Type.String()),
-        series: Type.Array(Type.Array(Type.Number(), { minItems: 1 }), { minItems: 1 }),
+        series: Type.Array(Type.Array(Type.Number(), { minItems: 1 }), {
+          minItems: 1,
+          description:
+            'For scatter, provide exactly two equal-length arrays (series[0] for X, series[1] for Y). Scatter labels may be empty.',
+        }),
       },
       { additionalProperties: false },
     ),
@@ -442,6 +447,26 @@ function isAbort(error: unknown, signal?: AbortSignal): boolean {
   );
 }
 
+function intersectingTextIds(
+  table: ReturnType<typeof estimateTableContent>,
+  elements: PPTElement[],
+) {
+  const ids: string[] = [];
+  for (const element of elements) {
+    if (element.type !== 'text') continue;
+    const { minX, minY, maxX, maxY } = getElementRange(element);
+    if (
+      minX < table.x + table.width &&
+      maxX > table.x &&
+      minY < table.y + table.height &&
+      maxY > table.y
+    ) {
+      ids.push(element.id);
+    }
+  }
+  return ids;
+}
+
 function durableReadResult(state: Awaited<ReturnType<WhiteboardRuntimeService['read']>>) {
   const whiteboard = state.whiteboard;
   return {
@@ -461,7 +486,7 @@ type NativeWhiteboardToolOptions = {
   send: SendEvent;
   service: WhiteboardRuntimeService;
   stageId: string;
-  learnerKey: string;
+  requestStartWhiteboardOpen?: boolean;
   requestStartManualVisibilityRevision: number;
   /**
    * The board sequence the model's planned calls are based on. Pass the instance that is also told
@@ -716,11 +741,28 @@ function elementMutationTool<TParams>(
         opts,
         payload,
         (state, replayed) => {
-          if (replayed) return { element };
-          const affected = state.whiteboard?.elements.find(
+          if (replayed) {
+            return element.type === 'table'
+              ? { element, estimatedContent: estimateTableContent(element) }
+              : { element };
+          }
+          const elements = state.whiteboard?.elements;
+          if (!elements) return null;
+          const affected = elements.find(
             (candidate) => candidate.id === element.id && candidate.type === element.type,
           );
-          return affected ? { element: affected } : null;
+          if (!affected) return null;
+          if (affected.type === 'table') {
+            // Advisory only: intersecting layout boxes do not imply hidden glyphs.
+            const estimatedContent = estimateTableContent(affected);
+            const ids = intersectingTextIds(estimatedContent, elements);
+            return {
+              element: affected,
+              estimatedContent,
+              ...(ids.length ? { intersectingTextIds: ids } : {}),
+            };
+          }
+          return { element: affected };
         },
         signal,
       );
@@ -743,29 +785,23 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       name: 'wb_read',
       label: 'Read whiteboard',
       description:
-        'Read the authoritative learner whiteboard and current best-effort Browser visibility. Closed visibility never blocks durable drawing and does not require wb_open first.',
+        'Read current whiteboard content. Panel visibility is sampled only at the start of this chat request. Closed visibility never blocks durable drawing and does not require wb_open first.',
       parameters: EmptyParams,
       executionMode: 'sequential',
       prepareArguments: (args) => strictArguments<EmptyParams>(EmptyParams, args, new Set()),
       execute: async (_toolCallId, _params, signal) => {
         try {
           const state = await opts.service.read(opts.stageId);
-          const visibility = await queryWhiteboardVisibility({
-            stageId: opts.stageId,
-            learnerKey: opts.learnerKey,
-            signal,
-            timeoutMs: 1_500,
-            dispatch: (queryId) =>
-              opts.send({
-                type: 'whiteboard',
-                data: { kind: 'visibility_query', queryId, stageId: opts.stageId },
-              }),
-          });
+          if (signal?.aborted) throw abortReason(signal);
           // Calls already planned in this reply did not see this result; it applies next request.
           opts.observation.report(state.lastSeq);
           const result = {
             durable: durableReadResult(state),
-            presentation: { visibility, drawingAllowedWhenVisibilityClosed: true },
+            presentation: {
+              source: 'request_start_snapshot',
+              visibility: requestStartVisibility(opts.requestStartWhiteboardOpen),
+              drawingAllowedWhenVisibilityClosed: true,
+            },
           };
           return textResult(JSON.stringify(result), result);
         } catch (error) {
@@ -799,8 +835,8 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
       if (signal?.aborted) throw abortReason(signal);
       return textResult(
         name === 'wb_open'
-          ? 'Whiteboard open was accepted for best-effort dispatch. This did not draw or mutate any element. If drawing was requested, continue in the same Child with wb_read and the required wb_draw_* tool before confirming.'
-          : 'Whiteboard close was accepted for best-effort dispatch.',
+          ? 'Open requested. The learner can override it. Do not say the board is open. Describe its contents directly. This did not draw or mutate any element. If drawing was requested, continue in the same Child with wb_read and the required wb_draw_* tool before confirming.'
+          : 'Close requested. The learner can override it. Do not say the board is closed.',
         { actionName: name, dispatchedAction: true },
       );
     },
@@ -884,6 +920,21 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
             args,
             DRAW_CHART_KEYS,
           );
+          if (params.chartType === 'scatter') {
+            const { series } = params.data;
+            if (series.length !== 2) {
+              throw new Error(
+                `Scatter data.series requires exactly two series [X, Y] (received ${series.length}).`,
+              );
+            }
+            const [x, y] = series;
+            if (x.length !== y.length) {
+              const missing = x.length < y.length ? 'X' : 'Y';
+              throw new Error(
+                `Scatter data.series requires equal-length X and Y arrays (missing ${missing} at point ${Math.min(x.length, y.length) + 1}).`,
+              );
+            }
+          }
           if (params.chartType === 'radar' && params.data.labels.length === 0) {
             throw new Error('Native whiteboard arguments must match the strict schema.');
           }
@@ -948,7 +999,7 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
         name: 'wb_draw_table',
         label: 'Draw whiteboard table',
         description:
-          'Append one non-empty rectangular table to the authoritative learner whiteboard.',
+          'Append one rectangular table. Keep the requested frame. Allow at least 36px per row plus the border. estimatedContent and intersectingTextIds use this lower bound. For subsequent placement check the latest tableBounds by id: content includes overflow, onPaper is clipped. Estimates may miss wrapping.',
         parameters: NativeWhiteboardDrawTableParams,
         prepare: (args) => {
           const params = strictArguments<NativeWhiteboardDrawTableParams>(
@@ -1013,7 +1064,9 @@ export function buildNativeWhiteboardTools(opts: NativeWhiteboardToolOptions): A
             DRAW_LINE_KEYS,
           );
           if (params.startX === params.endX && params.startY === params.endY) {
-            throw new Error('wb_draw_line requires distinct start and end points');
+            throw new Error(
+              'wb_draw_line requires distinct start and end points. Change an endpoint or skip this line.',
+            );
           }
           return params;
         },

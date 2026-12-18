@@ -8,7 +8,7 @@ import {
 } from '@/lib/persistence/server-provider';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
-import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
+import { fenceOwnerWrite, forwardOwnerWrite } from '@/lib/persistence/owner-merges';
 import { SandboxError, sandboxInvalid } from '@/lib/sandbox/errors';
 import { installedProject, type InstalledProject } from './catalog';
 import { canonicalJson, packageBuiltin, sha256, validateProjectPackage } from './project-package';
@@ -27,13 +27,29 @@ export async function installProjectPackage(
   input: unknown,
   persistence?: ServerPersistenceProvider,
 ): Promise<PBLV3Reference> {
+  return installPackage(ownerId, input, persistence, false);
+}
+
+/** Background generation can outlive a claim. Interactive imports must still fence retired owners. */
+export async function installGeneratedProjectPackage(ownerId: string, input: unknown) {
+  return installPackage(ownerId, input, undefined, true);
+}
+
+async function installPackage(
+  initialOwner: string,
+  input: unknown,
+  persistence: ServerPersistenceProvider | undefined,
+  background: boolean,
+): Promise<PBLV3Reference> {
   const { bundle } = validateProjectPackage(input);
   const bytes = canonicalJson(bundle),
     hash = `sha256-${sha256(bytes)}`;
   const store = persistence ?? (await provider());
   return store.withTransaction(async (db) => {
-    await fenceOwnerWrite(db, ownerId);
-    // Deduplicate only inside this authenticated owner's partition, including retries before publication.
+    const ownerId = background ? await forwardOwnerWrite(db, initialOwner) : initialOwner;
+    if (!background) await fenceOwnerWrite(db, ownerId);
+    // A claim can bring two identical installations into this partition. Prefer
+    // the one that can restore editing when this owner reimports the archive.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
       `pbl-package:${ownerId}:${bundle.entry.checksum}`,
     ]);
@@ -42,7 +58,7 @@ export async function installProjectPackage(
        WHERE p.checksum=$1 AND p.content_hash=$2 AND e.content_hash=$2 AND e.principal=$3
        AND e.revision=1 AND e.unreferenced_at IS NULL
        AND (e.expires_at IS NULL OR e.expires_at>now())
-       ORDER BY e.id LIMIT 1 FOR UPDATE OF e`,
+       ORDER BY (p.published_source IS NOT NULL) DESC, e.id LIMIT 1 FOR UPDATE OF e`,
       [bundle.entry.checksum, hash, assetPrincipalForOwner(ownerId).key],
     );
     let assetId: string | undefined = existing.rows[0]?.asset_id;

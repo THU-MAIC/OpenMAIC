@@ -66,7 +66,7 @@ import {
   preloadInitialPlan,
   savedPlanSectionLinks,
 } from './plan-tool-context';
-import { stageArtifactOnDisk } from './stage-artifact';
+import { existingImplementationPaths, stageArtifactOnDisk } from './stage-artifact';
 import { savedOpeningEdits } from './opening-recovery';
 import { readOpeningDiscussion } from './opening-discussion';
 import { readInterruptedReply } from './interrupted-reply';
@@ -324,8 +324,8 @@ export async function teachingRunnerConfig(input: {
                   }
                   const { path, destination } = params as { path: string; destination?: string };
                   if (
-                    protectedOpeningEdits?.has(path) ||
-                    (destination && protectedOpeningEdits?.has(destination))
+                    protectedOpeningEdits.has(path) ||
+                    (destination && protectedOpeningEdits.has(destination))
                   )
                     throw sandboxConflict(
                       'Preserve this saved file. Read it and explain the existing work.',
@@ -932,7 +932,8 @@ export async function teachingRunnerConfig(input: {
   };
   // Read once as the run starts. After that only this role changes a file (the learner's
   // editor is locked while a role works), and its writes are followed as they happen.
-  if (produces && !transitions.stageOpened(row.state)) {
+  const preserveOpening = openingTurn && row.state.collected[milestone.id]?.preserveExistingWork;
+  if (produces && (preserveOpening || !transitions.stageOpened(row.state))) {
     if (produces.writes === 'plan' && planText !== undefined) {
       artifactFiles = { 'PLAN.md': planText };
       judgeArtifact(row);
@@ -948,7 +949,22 @@ export async function teachingRunnerConfig(input: {
           artifactNow() === 'saved',
           !!latest.pblReconnectedOpening,
         )
-      : null;
+      : new Set<string>();
+  if (preserveOpening && produces) {
+    // Never infer permission to overwrite an unreadable file on automatic re-entry.
+    if (!artifactFiles)
+      throw (
+        artifactUnreadable ?? sandboxConflict('Read the existing project files before continuing.')
+      );
+    if (produces.writes === 'plan') {
+      if (artifactNow() === 'saved') protectedOpeningEdits.add('PLAN.md');
+    } else {
+      for (const path of existingImplementationPaths(project, artifactFiles))
+        protectedOpeningEdits.add(path);
+      for (const path of project.definition.protectedPaths) protectedOpeningEdits.add(path);
+    }
+    if (artifactNow() === 'saved') promptInput.resumingOpening = true;
+  }
   const currentPromptInput = (): TeachingPromptInput => ({
     ...promptInput,
     communication: { uiLocale, responseLanguage: language },

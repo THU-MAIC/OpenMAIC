@@ -58,7 +58,6 @@ export async function runPiDirectorLoop(opts: {
   nativeWebFetch?: ClassroomFetchUrlOptions;
   nativeWhiteboardService?: WhiteboardRuntimeService;
   nativeWhiteboardStageId?: string;
-  nativeWhiteboardLearnerKey?: string;
   requestStartManualVisibilityRevision?: number;
   /** Per-request Native delegation budget; Legacy retains its existing policy. */
   maxNativeDelegations?: number;
@@ -221,7 +220,6 @@ export async function runPiDirectorLoop(opts: {
       nativeWebFetch: opts.nativeWebFetch,
       nativeWhiteboardService: opts.nativeWhiteboardService,
       nativeWhiteboardStageId: opts.nativeWhiteboardStageId,
-      nativeWhiteboardLearnerKey: opts.nativeWhiteboardLearnerKey,
       requestStartManualVisibilityRevision: opts.requestStartManualVisibilityRevision ?? 0,
       requestStartCurrentScene,
       isUserCued: () => userCued,
