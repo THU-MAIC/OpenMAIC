@@ -495,7 +495,14 @@ function PBLV3WorkspaceContent({
     }
   }, [stageId, sceneId, openView, latestView, observeMessage]);
   useEffect(() => {
-    void open();
+    // Let StrictMode clean up its probe before sending the study open request.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) void open();
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
   const command = useCallback(
     async (

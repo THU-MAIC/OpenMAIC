@@ -67,6 +67,38 @@ afterEach(() => {
   mocks.submissions = 0;
 });
 
+it('refreshes a republished page in place only when the resolved package changes', async () => {
+  const page = document.createElement('div');
+  document.body.append(page);
+  const root = createRoot(page);
+  const show = async (projectChecksum: string, pinned = projectChecksum) => {
+    mocks.entrance.mockResolvedValue({ hero: {}, started: false, projectChecksum: pinned });
+    await act(async () =>
+      root.render(createElement(PBLV3Container, { sceneId: 'scene', projectChecksum })),
+    );
+  };
+  const workspace = () => document.querySelector('[data-testid="workspace-submit"]');
+  try {
+    await show('first');
+    await show('second');
+    expect(workspace()).toBeNull();
+    await act(async () => page.querySelector('button')!.click());
+    const before = workspace();
+    expect(before).not.toBeNull();
+    await show('second');
+    expect(mocks.entrance).toHaveBeenCalledTimes(2);
+    await show('different-scene-content', 'second');
+    expect(workspace()).toBe(before);
+    await show('third');
+    expect(workspace()).not.toBeNull();
+    expect(workspace()).not.toBe(before);
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount());
+    page.remove();
+  }
+});
+
 it('opens the saved report from the project page and resumes its classroom only on request', async () => {
   mocks.entrance.mockResolvedValueOnce({
     hero: { title: 'Project' },

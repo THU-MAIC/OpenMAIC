@@ -15,6 +15,7 @@ import {
   type CourseStore,
   type CourseToolDeps,
 } from '@/lib/server/agent-runtime/course-tools';
+import { startOrchestration } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
 import * as verification from '@/lib/server/pbl-v3/generation/verify';
 import { CourseGeneratingError } from '@/lib/server/generation/run/store';
@@ -27,7 +28,11 @@ import {
   DraftConflict,
 } from '@/lib/server/pbl-v3/generation/draft-store';
 import { compileSource, partOrder } from '@/lib/server/pbl-v3/generation/source';
-import { exportProjectPackage, installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
+import {
+  exportProjectPackage,
+  installProjectPackage,
+  resolveProject,
+} from '@/lib/server/pbl-v3/project-resolver';
 import { authorSource, guideRead } from './author-fixture';
 
 vi.mock('server-only', () => ({}));
@@ -309,6 +314,23 @@ describe('private project author drafts', () => {
       inTransaction: (tx) => bindDraft(tx, scope, 1, 'project', ref.assetId!),
     });
     const existing = { ...scope, sceneId: 'project', assetId: ref.assetId! };
+    const studies = await LearningStore.open();
+    const open = async (projectRef: PBLV3Reference) =>
+      studies.create(
+        {
+          ownerId,
+          stageId,
+          sceneId: 'project',
+          projectId: projectRef.id,
+          version: projectRef.version,
+          projectRef,
+        },
+        startOrchestration(
+          (await resolveProject(ownerId, stageId, projectRef, undefined, 'project')).definition,
+        ),
+      );
+    const current = () => studies.findForScene(ownerId, stageId, 'project');
+    const original = await open(ref);
     // An edit to a private field must not overwrite the published source of
     // the previous installation, even if the learner-facing files are equal.
     const edited = structuredClone(source);
@@ -331,7 +353,32 @@ describe('private project author drafts', () => {
         inTransaction: (tx) => bindDraft(tx, existing, 2, 'project', ref.assetId!),
       }),
     ).rejects.toThrow(DraftConflict);
+    expect((await current())?.id).toBe(original.id);
     expect(await replace()).toBe(true);
+    expect(await current()).toBeNull();
+    const revised = await open(replacement);
+    expect(revised.id).not.toBe(original.id);
+    expect((await current())?.project_reference).toEqual(replacement);
+    expect((await open(replacement)).id).toBe(revised.id);
+    expect((await studies.get(original.id, ownerId)).project_reference).toEqual(ref);
+    expect(await studies.findForScene('other', stageId, 'project')).toBeNull();
+    // Using the same packages on another page does not make it an authored publication.
+    await courses.putScene(stageId, page(stageId, ref, 2, 'import'));
+    const imported = await studies.create(
+      {
+        ownerId,
+        stageId,
+        sceneId: 'import',
+        projectId: ref.id,
+        version: ref.version,
+        projectRef: ref,
+      },
+      startOrchestration(
+        (await resolveProject(ownerId, stageId, ref, undefined, 'import')).definition,
+      ),
+    );
+    await courses.putScene(stageId, page(stageId, replacement, 2, 'import'));
+    expect((await studies.findForScene(ownerId, stageId, 'import'))?.id).toBe(imported.id);
     await expect(readDraft(existing)).rejects.toThrow(DraftConflict);
     expect(await readDraft({ ...existing, assetId: replacement.assetId! })).toEqual({
       source: edited,

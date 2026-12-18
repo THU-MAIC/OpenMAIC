@@ -432,6 +432,13 @@ const SHIPPED: readonly (readonly [
     '7474a8e5b2a047c8bbfd29af4c92ac04f3814cd910a57b1d6c9b4cdbb082fe0d',
   ],
   [
+    'pbl-v3',
+    13,
+    'author-project-publications',
+    true,
+    '8a29023751f548e8a4aead2f32d085e97e959f1a10bc86418c7207afe49f2179',
+  ],
+  [
     'render-jobs',
     1,
     'baseline',

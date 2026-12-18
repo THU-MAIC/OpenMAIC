@@ -85,6 +85,15 @@ export interface RoleBinding extends Record<string, unknown> {
   turn_started_at: Date;
 }
 
+// Only an author's editable page follows publications. Read the actual scene
+// binding, never the draft's private edits or a client-supplied version.
+const authorPublication = `SELECT p.checksum FROM pbl_project_drafts d
+  JOIN document_scenes page ON page.stage_id=d.stage_id AND page.id=d.scene_id
+  JOIN pbl_project_installations p ON p.asset_id=d.asset_id
+    AND p.asset_id=page.data #>> '{content,projectV3,assetId}'
+  WHERE d.owner_id=$1 AND d.stage_id=$2 AND d.target='scene:'||$3 AND d.scene_id=$3
+    AND p.published_source IS NOT NULL`;
+
 const admitted = new WeakMap<Pool, number>();
 
 export class LearningStore {
@@ -142,8 +151,11 @@ export class LearningStore {
   async findForScene(ownerId: string, stageId: string, sceneId: string): Promise<Study | null> {
     const result = await this.pool.query<{ id: string }>(
       `SELECT s.id FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
+       LEFT JOIN (${authorPublication}) pub ON TRUE
        WHERE s.owner_id=$1 AND s.stage_id=$2 AND s.scene_id=$3 AND NOT s.is_reset
-         AND m.owner_id=$1 AND m.deleted_at IS NULL`,
+         AND m.owner_id=$1 AND m.deleted_at IS NULL
+         AND (pub.checksum IS NULL OR s.project_reference->>'checksum'=pub.checksum)
+       ORDER BY (s.publication_checksum='') DESC, s.last_used_at DESC LIMIT 1`,
       [ownerId, stageId, sceneId],
     );
     return result.rows[0] ? this.get(result.rows[0].id, ownerId) : null;
@@ -472,6 +484,7 @@ export class LearningStore {
   ) {
     return this.transaction(async (db) => {
       const ref = input.projectRef;
+      let publication = '';
       if (ref?.assetId) {
         await fenceOwnerWrite(db, input.ownerId);
         const classroom = await db.query(
@@ -485,10 +498,20 @@ export class LearningStore {
             404,
             'The owning classroom is unavailable.',
           );
+        // Serialize admission with publication under the document lock.
+        const current = await db.query<{ checksum: string }>(authorPublication, [
+          input.ownerId,
+          input.stageId,
+          input.sceneId,
+        ]);
+        publication = current.rows[0]?.checksum ?? '';
+        if (publication && publication !== ref.checksum)
+          throw sandboxConflict('The project changed. Reopen the current publication.');
       }
       const inserted = await db.query<Study>(
-        `INSERT INTO pbl_v3_studies(id,owner_id,stage_id,scene_id,project_id,project_version,state,project_reference)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(owner_id,stage_id,scene_id) DO NOTHING RETURNING *`,
+        `INSERT INTO pbl_v3_studies(id,owner_id,stage_id,scene_id,project_id,project_version,state,project_reference,publication_checksum)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT(owner_id,stage_id,scene_id,publication_checksum) DO NOTHING RETURNING *`,
         [
           randomUUID(),
           input.ownerId,
@@ -498,14 +521,15 @@ export class LearningStore {
           input.version,
           JSON.stringify(initial.state),
           JSON.stringify(input.projectRef ?? null),
+          publication,
         ],
       );
       const row =
         inserted.rows[0] ??
         (
           await db.query<Study>(
-            'SELECT * FROM pbl_v3_studies WHERE owner_id=$1 AND stage_id=$2 AND scene_id=$3',
-            [input.ownerId, input.stageId, input.sceneId],
+            'SELECT * FROM pbl_v3_studies WHERE owner_id=$1 AND stage_id=$2 AND scene_id=$3 AND publication_checksum=$4',
+            [input.ownerId, input.stageId, input.sceneId, publication],
           )
         ).rows[0]!;
       if (row.project_id !== input.projectId || row.project_version !== input.version)

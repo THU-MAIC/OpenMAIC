@@ -466,11 +466,16 @@ previous course. Transfer between authors uses export/import. Learning instances
 pin the full reference; changing a scene's content does not silently migrate
 its existing learning journey. Existing study reads use that saved pin rather
 than requiring the original scene to retain it. Reopening by classroom/scene
-returns the existing journey and its saved pin before admitting a new project.
+normally returns the existing journey and its saved pin before admitting a new project.
+For a Workbench author editing their own generated page, reopening follows the
+published package checksum. Each distinct publication has a separate study.
+Unpublished drafts and repeated publication of the same content leave the
+current study intact. Previous studies retain their own workspaces and reports.
 Study creation retains the template
 in the same transaction as the study pin. These references survive scene edits,
 scene removal and full classroom saves; the owning classroom must remain live and
-owner checks still apply. Use a new scene for a new journey. The upgrade migration
+owner checks still apply. For imported projects, use a new scene for a new journey.
+The upgrade migration
 backfills existing study pins during persistence bootstrap, before the startup
 collector can reclaim their templates. It restores pins while template bytes still exist; already
 collected bytes require re-import or restore.
