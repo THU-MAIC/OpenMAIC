@@ -252,8 +252,8 @@ ${model ? '        inputs = list(filter(bool, inputs)) or list(filter(bool, choi
         page.goto(document)
         repeated, _ = submit()
         if repeated and repeated.request.post_data_json != response.request.post_data_json: sys.exit(15)
-        sys.exit(12)
-    if (check['expected'] in response.text()) != config['reference']: sys.exit(12)
+        sys.exit(18)
+    if (check['expected'] in response.text()) != config['reference']: sys.exit(19)
     if config['reference']:
         try: result.wait_for(state='visible')
         except BrowserTimeout: sys.exit(16 if errors else 13)

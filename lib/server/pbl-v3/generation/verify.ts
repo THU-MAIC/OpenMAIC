@@ -221,9 +221,27 @@ function checkPreview(phase: string, preview: SandboxCommandResult) {
       phase === 'starter' ? 'application' : 'assessment',
       `The ${phase} preview failed its server startup or health check.`,
     );
-  const reason =
-    preview.exitCode === 12 ? 'HTTP response or request payload' : 'UI actions or visible result';
-  throw new InvalidCandidate('preview', `The ${phase} preview failed its ${reason}.`);
+  if (preview.exitCode === 18)
+    throw new InvalidCandidate(
+      'preview',
+      `The ${phase} POST body differs from preview.checks[0].body. Match the exact JSON sent by the final click, including types and initial state. Use the same product inputs for all implementations.`,
+    );
+  if (preview.exitCode === 19)
+    throw new InvalidCandidate(
+      'preview',
+      phase === 'starter'
+        ? 'The starter response already contains preview.checks[0].expected. Choose a result unique to working implementations.'
+        : `The ${phase} response does not contain preview.checks[0].expected. Check the actual result and raw response formatting against the agreed behavior.`,
+    );
+  if (preview.exitCode === 12)
+    throw new InvalidCandidate(
+      'preview',
+      `The ${phase} preview did not receive a successful HTTP response. Check the route, method and handler for the final click.`,
+    );
+  throw new InvalidCandidate(
+    'preview',
+    `The ${phase} preview failed its UI actions or visible result.`,
+  );
 }
 
 async function verifyVariants(

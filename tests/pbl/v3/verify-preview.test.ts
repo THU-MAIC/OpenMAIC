@@ -121,6 +121,10 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
           }
         }
         if (index === 1 && draft.profile === 'python3') {
+          const missing = { ...candidate.preview, expected: 'absent from the response' };
+          await expect(
+            run(previewCommand({ ...candidate, preview: missing }, true)),
+          ).rejects.toMatchObject({ code: 19 });
           const preview = {
             ...candidate.preview,
             actions: [...candidate.preview.actions, { selector: '#steps' }],
@@ -153,7 +157,7 @@ it.runIf(process.env.PBL_PREVIEW_TOOLCHAINS === '1').each([pythonDraft(), javaDr
             ),
           );
           for (const [value, code] of [
-            ['42', 12],
+            ['42', 18],
             ['Math.random()', 15],
           ] as const) {
             await writeFile(

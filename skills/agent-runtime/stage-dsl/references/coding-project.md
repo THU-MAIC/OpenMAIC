@@ -57,7 +57,7 @@ The shapes below use field names as placeholders. Send actual JSON values.
   Supply 2–8 deterministic cases with distinct input strings and exact output
   strings including newlines. Include an edge case. Labels are public.
 - `lesson` — `{title, intro, concepts, milestones:[{id, behaviorIds, contract, decisions:[{id, prompt, tradeoff}], guidance, quiz}]}`.
-  Write the complete object with exactly these fields, including on retry.
+  Write exactly these fields, including on retry. Put `title` on the lesson only.
   Use one milestone, one decision and string arrays for concepts and behaviorIds.
   State exact learner paths, signatures, boundary conditions
   and a public example in the contract. In `prompt`, describe normal use and ask
@@ -77,10 +77,12 @@ The shapes below use field names as placeholders. Send actual JSON values.
   listening on 0.0.0.0 (use an available application port in 1024–65535, excluding the runtime control port, health returns 200),
   and separate learner stubs. Use a Python file path or Java main class for
   entry. Use same-origin fetch, accessible controls and visible feedback.
-  Call the actual learner functions. The starter must run and give a wrong
-  result without crashing. Omit PLAN.md. No external resources. Send only
-  stable user inputs in requests. Generate randomness on the server and check
-  a visible success indicator independent of the particular random result.
+  The workbench already provides the editor and tests. Build only the product
+  UI. Never add a second editor or an API to upload, save or execute source.
+  Send stable product inputs to the server and call the learner function
+  from its workspace file. The starter must run and give a wrong result
+  without crashing. Omit PLAN.md. No external resources. Generate randomness
+  on the server and check a success indicator independent of the random result.
 - `assessment` — `{checks:[{behaviorId, references:[{id, method, files}], negative, failsCase, check}]}`.
   First inspect the starter and learner interface. Immediately before writing,
   read `design` with `includePrivate:true` for exact I/O. Supply 1–3 distinct
@@ -90,11 +92,15 @@ The shapes below use field names as placeholders. Send actual JSON values.
   source reads stdin, calls the learner function and prints observed output.
   Use root imports for Python or a default-package public Check class for Java.
 - `preview` — `{checks:[{behaviorId, method, path, body?, expected, actions:[{selector, value?}], visible}]}`.
-  Inspect the frontend first. Use a public demo input and result safe to
-  capture. For GET omit body, for POST encode a JSON body as a string.
+  Inspect the frontend first. Demonstrate the core behavior with an ordinary
+  product action. Use the same public inputs in the starter and all solutions.
+  Choose inputs and results safe to show in screenshots.
+  For GET omit body. For POST encode exactly the JSON sent by the UI as a string.
   Use 1–8 CSS actions (fill or select a string value, omit value for clicks).
-  The last click must cause the request and a 2xx response. Require a distinct
-  response substring and newly visible text only correct solutions can produce.
+  The last click must cause the request and a 2xx response in every version.
+  Match `expected` in the raw response (including formatting) and `visible` in
+  the UI. Both must be absent on the starter and present after success on
+  every solution. Never use a generic success message or a loading state.
 
 ## Edit and verify
 
@@ -108,8 +114,9 @@ The shapes below use field names as placeholders. Send actual JSON values.
   Use the existing decision ID with `{id,prompt,tradeoff}`, the guidance object
   or the quiz array respectively. Preserve the learner's task. For a file fix, send the
   path and complete updated public starter `text` to `edit_project_file`.
-- Use `check_project` with `scope:"build"`, `"tests"` or `"preview"` to
-  diagnose a failure. Correct only the affected part or file, keeping the
+- For a complete draft, go straight to `check_project` with `scope:"all"`.
+  Reserve `"build"`, `"tests"` and `"preview"` for diagnosing a specific
+  problem. Correct only the affected part or file, keeping the
   agreed behavior and checks. A write invalidates the previous verification.
 - With `preview` or `all`, request `screenshots:true` for a visual review.
   A vision model may receive two untrusted images of the first working
@@ -119,8 +126,8 @@ The shapes below use field names as placeholders. Send actual JSON values.
 - `scope:"all"` includes the browser interaction checks. If it passes with
   `screenshotCount: 0`, do not rerun `preview` or `all` on the same revision
   just to obtain screenshots.
-- Finish with `check_project` and `scope:"all"`. Fix actionable failures and
-  recheck the revised draft. Stop if the issue cannot be fixed, the same
+- Fix actionable failures and run `scope:"all"` again after any change.
+  Stop if the issue cannot be fixed, the same
   failure recurs without progress or the budget runs out. Leave the draft
   unpublished, keep its page order free and report what remains. If a later
   insert would occupy that order, pause the remaining inserts until the

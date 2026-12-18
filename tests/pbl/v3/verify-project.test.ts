@@ -75,6 +75,9 @@ function setup(fault = '') {
       if (fault === 'browser') return { ...ok, exitCode: 10 };
       if (fault === 'server') return { ...ok, exitCode: 17 };
       if (fault === 'mismatch') return { ...ok, exitCode: 12 };
+      if (fault === 'body') return { ...ok, exitCode: 18 };
+      if (fault === 'starter-result' || (fault === 'missing-result' && phase === 'reference'))
+        return { ...ok, exitCode: 19 };
       if (fault === 'inert') return { ...ok, exitCode: 16 };
       if (fault === 'button' && phase === 'reference') return { ...ok, exitCode: 13 };
       return { ...ok, stdout: 'preview-ok\n' };
@@ -180,6 +183,10 @@ it.each([
   ['crash', 'output mismatch'],
   ['button', 'UI actions'],
   ['browser', 'Chromium'],
+  ['mismatch', 'successful HTTP response'],
+  ['body', 'POST body differs'],
+  ['starter-result', 'starter response already contains'],
+  ['missing-result', 'reference response does not contain'],
 ])('rejects %s failures and always releases the sandbox', async (fault, message) => {
   await expect(verifyProject(setup(fault), 'owner')).rejects.toThrow(message);
   expect(service.destroy).toHaveBeenCalledOnce();
