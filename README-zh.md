@@ -49,6 +49,7 @@
 
 ## 🗞️ 动态
 
+- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0)：**全新四环节 PBL 课堂，自己生成可运行的编程项目**——每个项目里程碑从七步改为四个环节（讨论与决策、审阅计划、编写并测试代码、复盘与测验），学生准备好就往下走；导师、规划师、程序员三位 AI 伙伴分工陪学，支持白板讲解与代码高亮、助手缩成头像、讲解可暂停续听或随时插话；工作台里 agent 可以生成可运行的编程项目，在离线沙箱中验证通过后才发布。另新增 PPTX 本地抽取、ElevenLabs 音色克隆、MiniMax-M4 与小米 MiMo Token Plan 预设，图片和视频参数按模型校验（升级前请阅读 **Breaking Changes**）。
 - **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1)：**工作台附件区、上下文上限恢复、视频参数按模型校验与稳定性修复**——新增工作台缩略图附件区与任意文件粘贴拖拽、对话触及上下文上限后的「新对话」恢复入口，以及 GLM-5.4 / MiniMax Flash 推理强度控制；移除已下线图片模型并为 Seedance 和 Kling 增加按模型视频参数校验（升级前请阅读 **Behavior Changes**），同时修复收起 Chat 时的失败提示、Pi Director 重复拒绝循环、agent-runtime 优雅停机、PBL 多副本沙箱维护与畸形表格渲染崩溃。
 - **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0)：**PBL 导师讲解板、持久化视频导出队列与纯组件化幻灯片渲染**——新增 PBL 导师陪伴与项目讲解白板、可选的 PostgreSQL 视频导出持久队列（`RENDER_DURABLE_QUEUE`）、Token Plan 额度展示、工作台语音听写与 MiniMax 音色管理；移除旧版内置幻灯片渲染器，并退役旧版 provider 环境变量与请求头（升级前请阅读 **Breaking Changes**）。
 - **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0)：**全新首页，体验全面升级**——首页就是工作台：课程在对话旁边长出来，一个全屏课堂里既能学也能改，手机上也能用。默认不开启（`NEXT_PUBLIC_WORKBENCH_ENABLED`）；启用 agent runtime 的部署升级不可回退。
