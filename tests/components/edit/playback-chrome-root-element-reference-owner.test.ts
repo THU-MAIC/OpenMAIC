@@ -482,9 +482,28 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     await renderOwner({ ref: ownerRef });
     act(() => ownerRef.current?.pauseForInteractiveMedia());
     expect(mocks.enginePause).toHaveBeenCalledOnce();
+    expect(mocks.sendFrameMessage).not.toHaveBeenCalled();
     mocks.engineMode = 'paused';
     act(() => ownerRef.current?.pauseForInteractiveMedia());
     expect(mocks.enginePause).toHaveBeenCalledOnce();
+  });
+
+  it('pauses manual slide video and the active frame on classroom pause', async () => {
+    mocks.engineMode = 'playing';
+    await renderOwner();
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'paused', { value: false });
+    video.pause = vi.fn();
+    container.querySelector('[data-playback-stage]')!.append(video);
+
+    await act(async () => {
+      await (mocks.roundtableProps!.onPlayPause as () => Promise<void>)();
+    });
+
+    expect(mocks.enginePause).toHaveBeenCalledOnce();
+    expect(video.pause).toHaveBeenCalledOnce();
+    expect(mocks.sendFrameMessage).toHaveBeenCalledWith('maic:media:control:v1', {});
+    expect(mocks.hiddenFrameMessage).not.toHaveBeenCalled();
   });
 
   it('notifies only the current frame before speech without awaiting a reply', async () => {
