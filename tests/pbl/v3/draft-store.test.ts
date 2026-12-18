@@ -27,7 +27,11 @@ import {
   markVerified,
   DraftConflict,
 } from '@/lib/server/pbl-v3/generation/draft-store';
-import { compileSource, partOrder } from '@/lib/server/pbl-v3/generation/source';
+import {
+  compileSource,
+  partOrder,
+  type CompleteProjectSource,
+} from '@/lib/server/pbl-v3/generation/source';
 import {
   exportProjectPackage,
   installProjectPackage,
@@ -319,28 +323,35 @@ describe('private project author drafts', () => {
       ),
     );
 
+  async function preparePublication(
+    stageId: string,
+    revision: number,
+    next: CompleteProjectSource,
+    previous?: PBLV3Reference,
+  ) {
+    const scope = { ownerId, stageId, order: 1 };
+    const target = previous ? { ...scope, sceneId: 'project', assetId: previous.assetId! } : scope;
+    await saveDraft(target, revision - 1, next);
+    return async () => {
+      await markVerified(target, revision);
+      const installed = await installProjectPackage(ownerId, compileSource(next).bundle);
+      await courses.putScene(stageId, page(stageId, installed), {
+        inTransaction: (tx) => bindDraft(tx, target, revision, 'project', installed.assetId!),
+      });
+      return installed;
+    };
+  }
+
   it('refreshes only the verified standalone preview while work and completion stay pinned', async () => {
     const stageId = 'restyle';
-    const scope = { ownerId, stageId, order: 1 };
     await courses.createDocument(course(stageId));
     const studies = await LearningStore.open();
     const current = () => studies.findForScene(ownerId, stageId, 'project');
     const html = source.application.starter['steps.html']!;
-    const prepare = async (revision: number, text: string, previous?: PBLV3Reference) => {
-      const target = previous
-        ? { ...scope, sceneId: 'project', assetId: previous.assetId! }
-        : scope;
+    const prepare = (revision: number, text: string, previous?: PBLV3Reference) => {
       const next = structuredClone(source);
       next.application.starter['steps.html'] = text;
-      await saveDraft(target, revision - 1, next);
-      return async () => {
-        await markVerified(target, revision);
-        const installed = await installProjectPackage(ownerId, compileSource(next).bundle);
-        await courses.putScene(stageId, page(stageId, installed), {
-          inTransaction: (tx) => bindDraft(tx, target, revision, 'project', installed.assetId!),
-        });
-        return installed;
-      };
+      return preparePublication(stageId, revision, next, previous);
     };
     const first = await (await prepare(1, html))();
     const original = await startStudy(studies, stageId, first);
@@ -379,11 +390,223 @@ describe('private project author drafts', () => {
     const mint = purple.replace('purple', 'green');
     const third = await (await prepare(3, mint, second))();
     expect(await preview()).toBe(mint);
+    const interactive = mint.replace('encodeURIComponent(n)', 'encodeURIComponent(n + 1)');
+    const fourth = await (await prepare(4, interactive, third))();
+    expect(await current()).toMatchObject({
+      id: original.id,
+      environment_id: 'same',
+      state: { status: 'completed' },
+    });
+    expect(await preview()).toBe(interactive);
+    const incompatible = structuredClone(source);
+    incompatible.application.starter['serve.py'] += '\n# Changed server';
+    const replace = await preparePublication(stageId, 5, incompatible, fourth);
+    await expect(replace()).rejects.toThrow('active workspace');
+    expect(await current()).toMatchObject({
+      id: original.id,
+      environment_id: 'same',
+      state: { status: 'completed' },
+    });
+    expect(await preview()).toBe(interactive);
+  });
+
+  it('revises tests and decisions on the same workspace, preserving the original report', async () => {
+    const stageId = 'revise-study';
+    await courses.createDocument(course(stageId));
+    const studies = await LearningStore.open();
+    const current = () => studies.findForScene(ownerId, stageId, 'project');
+    const first = await (await preparePublication(stageId, 1, source))();
+    const original = await startStudy(studies, stageId, first);
+    const { id, state } = original;
+    expect(state.journey).toBe('four-stage');
+    state.status = 'completed';
+    state.position.stageIndex = 3;
+    Object.assign(state.milestones[0]!, {
+      status: 'completed',
+      stageIndex: 3,
+      completedStageIndexes: [0, 1, 2, 3],
+      evaluationIds: ['pass'],
+    });
+    state.decisionRevisions = { method: 1 };
+    state.collected.steps!.openedStages = [0, 1, 2, 3];
+    const report = { title: 'Original report', revision: original.revision };
+    await db.query(`UPDATE pbl_v3_studies SET environment_id='same', state=$2 WHERE id=$1`, [
+      id,
+      JSON.stringify(state),
+    ]);
+    await db.query(
+      `INSERT INTO pbl_v3_reports(study_id,completion_revision,attempt,status,document)
+       VALUES($1,$2,'report','ready',$3)`,
+      [id, original.revision, JSON.stringify(report)],
+    );
+    const before = (await current())!.project!;
+    const next = structuredClone(source);
+    const purple = before.files['steps.html']!.replace(
+      '</title>',
+      '</title><style>body{color:purple}</style>',
+    );
+    next.application.starter['steps.html'] = purple;
+    const second = await (await preparePublication(stageId, 2, next, first))();
+    expect(await current()).toMatchObject({
+      id,
+      state,
+      environment_id: 'same',
+      previewChecksum: second.checksum,
+    });
+
+    const { assertLearningPreview } = await import('@/lib/server/pbl-v3/application');
+    const preview = () => assertLearningPreview(ownerId, 'pbl-' + id, 'same', 8713, true);
+    next.assessment.checks[0]!.check += '\n# New assessment';
+    const third = await (await preparePublication(stageId, 3, next, second))();
+    const changed = await current();
+    expect(changed).toMatchObject({
+      id,
+      environment_id: 'same',
+      project_reference: third,
+      state: { position: { stageIndex: 2 }, decisionRevisions: { method: 1 } },
+    });
+    expect(changed!.project!.coursePackage!.bundle.files['tests/check.py']).toBe(
+      next.assessment.checks[0]!.check,
+    );
+    expect(changed!.project!.files).toEqual(before.files);
+    expect(changed!.project!.evaluations.steps!.cases[0]).toEqual(
+      before.evaluations.steps!.cases[0],
+    );
+    expect(await preview()).toBe(purple);
+
+    next.lesson.milestones[0]!.decisions[0]!.prompt = 'Which strategy is easiest to explain?';
+    const publish = await preparePublication(stageId, 4, next, third);
+    await db.query(`UPDATE pbl_v3_studies SET evaluation='{"id":"running"}' WHERE id=$1`, [id]);
+    await expect(publish()).rejects.toMatchObject({ code: 'PROJECT_SANDBOX_BUSY' });
+    expect(await courses.getScene(stageId, 'project')).toMatchObject({
+      content: { projectV3: third },
+    });
+    expect(await current()).toMatchObject({
+      id,
+      revision: changed!.revision,
+      project_reference: third,
+      evaluation: { id: 'running' },
+    });
+    await db.query('UPDATE pbl_v3_studies SET evaluation=NULL WHERE id=$1', [id]);
+    const fourth = await publish();
+    const revised = await current();
+    expect(revised).toMatchObject({
+      id,
+      environment_id: 'same',
+      project_reference: fourth,
+      state: { position: { stageIndex: 0 } },
+    });
+    expect(revised!.state.decisionRevisions).toEqual({});
+    expect(revised!.project!.definition.decisions[0]!.decisionPrompt).toBe(
+      next.lesson.milestones[0]!.decisions[0]!.prompt,
+    );
+    expect(revised!.project!.files).toEqual(before.files);
+    expect(await preview()).toBe(purple);
+    const history = await db.query(
+      'SELECT state,report FROM pbl_v3_publication_history WHERE study_id=$1',
+      [id],
+    );
+    expect(history.rows).toHaveLength(2);
+    expect(history.rows).toContainEqual({ state, report });
+  });
+
+  it('keeps superseded answers, tests and archived roles out of new reports', async () => {
+    const stageId = 'report-edits';
+    await courses.createDocument(course(stageId));
+    const studies = await LearningStore.open();
+    const first = await (await preparePublication(stageId, 1, source))();
+    const { id, state } = await startStudy(studies, stageId, first);
+    const { learningEvidence } = await import('@/lib/server/pbl-v3/report');
+    const evidence = async () => {
+      // Asset resolution needs a separate transaction. Hydrate before taking
+      // the report snapshot on the fixture's only PGlite connection.
+      const row = await studies.get(id, ownerId);
+      const get = vi.spyOn(LearningStore.prototype, 'get').mockResolvedValueOnce(row);
+      try {
+        return await learningEvidence(
+          { ownerId, kind: 'user', assurance: 'verified', roles: new Set() },
+          id,
+        );
+      } finally {
+        get.mockRestore();
+      }
+    };
+    const addEvent = async (event: object) => {
+      await db.query('INSERT INTO pbl_v3_events(study_id,sequence,event) VALUES($1,$2,$3)', [
+        id,
+        ++state.lastSequence,
+        JSON.stringify(event),
+      ]);
+      await db.query(
+        "UPDATE pbl_v3_studies SET state=jsonb_set(state,'{lastSequence}',$2) WHERE id=$1",
+        [id, JSON.stringify(state.lastSequence)],
+      );
+    };
+    const answer = {
+      type: 'decision.recorded',
+      decisionId: 'method',
+      milestoneId: 'steps',
+      chosen: 'Previous answer',
+    };
+    await addEvent(answer);
+    await addEvent({
+      type: 'evaluation.recorded',
+      evaluation: { status: 'passed', revision: { id: 'old' } },
+    });
+    await addEvent({ type: 'quiz.recorded', quiz: { score: 1, total: 1, attempt: 1 } });
+    await db.query(
+      `INSERT INTO pbl_v3_evidence(study_id,stage_index,kind,actor,detail) VALUES
+      ($1,2,'file-edit','learner','{"path":"blocks.py"}'), ($1,3,'artifact','mentor','{"artifactKind":"final"}')`,
+      [id],
+    );
+    await db.query(
+      "INSERT INTO agent_sessions(id,owner_id,prompt,stage_id,status) VALUES('old-discussion',$1,'Discuss',$2,'succeeded')",
+      [ownerId, stageId],
+    );
+    await db.query(
+      "INSERT INTO pbl_v3_roles(session_id,study_id,role,context_key,stage_key) VALUES('old-discussion',$1,'discussion','steps','steps:0')",
+      [id],
+    );
+    await db.query(`INSERT INTO agent_session_events(session_id,seq,ts,attempt,type,data)
+      VALUES('old-discussion',1,1,1,'user_message','{"text":"Previous discussion"}')`);
+    expect((await evidence()).facts).toMatchObject({
+      decisions: 1,
+      testRuns: 1,
+      quizAttempts: 1,
+      fileEdits: 1,
+      learnerTurns: 1,
+    });
+    const next = structuredClone(source);
+    next.assessment.checks[0]!.check += '\n# Different checks';
+    const second = await (await preparePublication(stageId, 2, next, first))();
+    const tested = await evidence();
+    expect(tested.facts).toMatchObject({
+      decisions: 1,
+      testRuns: 0,
+      quizAttempts: 0,
+      fileEdits: 1,
+      learnerTurns: 1,
+    });
+    expect(tested.evidence.map((e) => e.kind)).toEqual(['decision.recorded', 'file-edit']);
+    next.lesson.milestones[0]!.decisions[0]!.prompt = 'Choose a new method.';
     await (
-      await prepare(4, mint.replace('encodeURIComponent(n)', 'encodeURIComponent(n + 1)'), third)
+      await preparePublication(stageId, 3, next, second)
     )();
-    expect(await current()).toBeNull();
-    expect(await preview()).toBe(html);
+    await addEvent({ ...answer, chosen: 'New answer' });
+    const revised = await evidence();
+    expect(revised.facts).toMatchObject({
+      decisions: 1,
+      decisionChanges: 0,
+      fileEdits: 0,
+      learnerTurns: 0,
+    });
+    expect(revised.conversations).toEqual([]);
+    expect(revised.evidence).toMatchObject([
+      {
+        decisionContext: { question: 'Choose a new method.' },
+        learnerText: { answer: 'New answer' },
+      },
+    ]);
   });
 
   it('keeps the published package unchanged during edits and atomically replaces its binding', async () => {
@@ -424,11 +647,8 @@ describe('private project author drafts', () => {
     ).rejects.toThrow(DraftConflict);
     expect((await current())?.id).toBe(original.id);
     expect(await replace()).toBe(true);
-    expect(await current()).toBeNull();
-    const revised = await open(replacement);
-    expect(revised.id).not.toBe(original.id);
-    expect((await current())?.project_reference).toEqual(replacement);
-    expect((await open(replacement)).id).toBe(revised.id);
+    // Changing private proof metadata cannot invalidate learner work.
+    expect(await current()).toMatchObject({ id: original.id, project_reference: ref });
     expect((await studies.get(original.id, ownerId)).project_reference).toEqual(ref);
     expect(await studies.findForScene('other', stageId, 'project')).toBeNull();
     // Using the same packages on another page does not make it an authored publication.

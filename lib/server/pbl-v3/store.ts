@@ -17,7 +17,7 @@ import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import type { PBLV3Reference } from '@openmaic/dsl';
 import { installedProject, type InstalledProject } from './catalog';
 import { resolveProject, resolveStudyProject } from './project-resolver';
-import { samePreviewBehavior } from './preview-presentation';
+import { authorPublication, sceneBinding } from './publication-study';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import type { ArchiveFailure, ArchiveDiscard } from '@/lib/pbl/v3/types';
@@ -31,6 +31,9 @@ export interface Study extends Record<string, unknown> {
   project_id: string;
   project_version: string;
   project_reference?: PBLV3Reference | null;
+  /** Original sandbox template when a preceding presentation edit was served by the gateway. */
+  workspace_reference?: PBLV3Reference | null;
+  publishedFrontend?: string;
   /** Hydrated from durable template bytes on every read, never persisted with learner state. */
   project?: InstalledProject;
   /** Set only on a scene entrance with a compatible published presentation. */
@@ -88,18 +91,6 @@ export interface RoleBinding extends Record<string, unknown> {
   turn_started_at: Date;
 }
 
-// Only an author's editable page follows publications. Read the actual scene
-// binding, never the draft's private edits or a client-supplied version.
-const authorPublication = `SELECT p.checksum, p.published_source AS source,
-         page.data #> '{content,projectV3}' AS ref,
-         ARRAY['application','starter',p.published_source #>> '{application,application,frontendPath}'] AS html_path
-  FROM pbl_project_drafts d
-  JOIN document_scenes page ON page.stage_id=d.stage_id AND page.id=d.scene_id
-  JOIN pbl_project_installations p ON p.asset_id=d.asset_id
-    AND p.asset_id=page.data #>> '{content,projectV3,assetId}'
-  WHERE d.owner_id=$1 AND d.stage_id=$2 AND d.target='scene:'||$3 AND d.scene_id=$3
-    AND p.published_source IS NOT NULL`;
-
 const admitted = new WeakMap<Pool, number>();
 
 export class LearningStore {
@@ -123,6 +114,30 @@ export class LearningStore {
     const row = result.rows[0];
     if (row.project_reference?.assetId)
       row.project = await resolveStudyProject(ownerId, row.stage_id, row.project_reference, row.id);
+    if (row.project && row.workspace_reference) {
+      const original = await resolveStudyProject(
+        ownerId,
+        row.stage_id,
+        row.workspace_reference,
+        row.id,
+      );
+      const path = original.application?.frontendPath;
+      const milestone = original.definition.milestones[0]!.id;
+      const guard = original.evaluations[milestone]?.cases[0];
+      const evaluation = row.project.evaluations[milestone];
+      if (
+        !path ||
+        path !== row.project.application?.frontendPath ||
+        guard?.id !== 'protected' ||
+        evaluation?.cases[0]?.id !== 'protected'
+      )
+        throw sandboxConflict('The project workspace is incompatible.');
+      // The gateway serves the new HTML. Recovery and integrity checks must
+      // keep using the protected bytes in the learner's unchanged workspace.
+      row.publishedFrontend = row.project.files[path];
+      row.project.files = original.files;
+      evaluation.cases[0] = guard;
+    }
     // Studies created before per-step openings may contain explicit model approvals.
     // On resume, carry only the witnessed current step into the new gate.
     const collected = row.state.collected[row.state.position.milestoneId ?? ''];
@@ -154,49 +169,8 @@ export class LearningStore {
     }
     return row;
   }
-  // Reuse the original learning contract and sandbox for presentation edits.
-  // Compare immutable published sources, never an in-progress author draft.
-  private async sceneBinding(ownerId: string, stageId: string, sceneId: string) {
-    const result = await this.pool.query<{
-      id: string;
-      ref: PBLV3Reference | null;
-      original: string | null;
-      updated: string | null;
-    }>(
-      `SELECT s.id, CASE WHEN prior.asset_id IS NOT NULL THEN pub.ref END AS ref,
-              prior.published_source #>> pub.html_path AS original,
-              CASE WHEN prior.asset_id IS NOT NULL THEN pub.source #>> pub.html_path END AS updated
-       FROM pbl_v3_studies s JOIN stage_meta m ON m.stage_id=s.stage_id
-       LEFT JOIN (${authorPublication}) pub ON TRUE
-       LEFT JOIN pbl_project_installations prior
-         ON prior.asset_id=s.project_reference->>'assetId'
-         AND prior.checksum=s.project_reference->>'checksum'
-         AND prior.checksum<>pub.checksum
-       WHERE s.owner_id=$1 AND s.stage_id=$2 AND s.scene_id=$3 AND NOT s.is_reset
-         AND m.owner_id=$1 AND m.deleted_at IS NULL
-         AND (pub.checksum IS NULL OR s.project_reference->>'checksum'=pub.checksum
-           OR (prior.published_source #- pub.html_path)=(pub.source #- pub.html_path))
-       -- An older client may already have opened a blank study for a recolor.
-       -- Prefer real work over an untouched automatic open, then an exact pin.
-       ORDER BY (pub.checksum IS NOT NULL AND (
-           EXISTS (SELECT 1 FROM pbl_v3_roles WHERE study_id=s.id)
-           OR EXISTS (SELECT 1 FROM pbl_v3_evidence WHERE study_id=s.id)
-           OR (s.state#>>'{position,stageIndex}')::integer > 0
-           OR s.state->>'status'='completed')) DESC NULLS LAST,
-         (s.project_reference->>'checksum'=pub.checksum) DESC NULLS LAST,
-         (s.publication_checksum='') DESC, s.last_used_at DESC`,
-      [ownerId, stageId, sceneId],
-    );
-    for (const { id, ref, original, updated } of result.rows) {
-      if (!ref) return { id };
-      if (original && updated && samePreviewBehavior(original, updated))
-        return { id, preview: ref };
-    }
-    return null;
-  }
-
   async findForScene(ownerId: string, stageId: string, sceneId: string): Promise<Study | null> {
-    const binding = await this.sceneBinding(ownerId, stageId, sceneId);
+    const binding = await sceneBinding(this.pool, ownerId, stageId, sceneId);
     if (!binding) return null;
     const study = await this.get(binding.id, ownerId);
     if (binding.preview) study.previewChecksum = binding.preview.checksum;
@@ -205,8 +179,8 @@ export class LearningStore {
 
   /** Resolve only the protected HTML. All evaluation and recovery still use the pinned files. */
   async previewDocument(row: Study, path: string) {
-    const binding = await this.sceneBinding(row.owner_id, row.stage_id, row.scene_id);
-    if (binding?.id !== row.id || !binding.preview) return;
+    const binding = await sceneBinding(this.pool, row.owner_id, row.stage_id, row.scene_id);
+    if (binding?.id !== row.id || !binding.preview) return row.publishedFrontend;
     const project = await resolveProject(
       row.owner_id,
       row.stage_id,
@@ -557,7 +531,7 @@ export class LearningStore {
         // Serialize admission with publication under the document lock.
         const current = await db.query<{ checksum: string }>(
           `SELECT checksum FROM (${authorPublication}) pub`,
-          [input.ownerId, input.stageId, input.sceneId],
+          [input.ownerId, input.stageId, input.sceneId, null],
         );
         publication = current.rows[0]?.checksum ?? '';
         if (publication && publication !== ref.checksum)
@@ -619,12 +593,15 @@ export class LearningStore {
             404,
             'The pinned project is unavailable or the scene changed before admission.',
           );
-        await retainDocumentAssets(db, {
-          stageId: row.stage_id,
-          referenceId: row.id,
-          assetIds: [pinned.assetId!],
-          principals: [assetPrincipalForOwner(input.ownerId).key],
-        });
+        // A concurrent admission may return an existing study. Its retained
+        // set can also include earlier reports and the original workspace.
+        if (inserted.rows.length)
+          await retainDocumentAssets(db, {
+            stageId: row.stage_id,
+            referenceId: row.id,
+            assetIds: [pinned.assetId!],
+            principals: [assetPrincipalForOwner(input.ownerId).key],
+          });
       }
       if (inserted.rows.length) await this.events(db, row.id, initial);
       return row;

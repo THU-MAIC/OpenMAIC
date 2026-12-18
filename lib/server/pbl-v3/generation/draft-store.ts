@@ -202,4 +202,8 @@ export async function bindDraft(
     ],
   );
   if (!result.rows.length) throw new DraftConflict();
+  if (scope.assetId && scope.assetId !== assetId) {
+    const { updatePublishedStudy } = await import('../publication-study');
+    await updatePublishedStudy(tx, owner, scope.stageId, sceneId, scope.assetId);
+  }
 }

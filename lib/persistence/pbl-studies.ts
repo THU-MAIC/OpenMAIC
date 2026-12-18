@@ -157,6 +157,22 @@ UPDATE asset_entries e SET committed_at=COALESCE(e.committed_at,now()),expires_a
         WHERE d.owner_id=s.owner_id AND d.stage_id=s.stage_id AND d.scene_id=s.scene_id
           AND s.project_reference->>'checksum' IS NOT NULL;`,
     },
+    {
+      version: 14,
+      name: 'author-study-publication-history',
+      transaction: true,
+      up: `ALTER TABLE pbl_v3_studies ADD COLUMN workspace_reference JSONB;
+        CREATE TABLE pbl_v3_publication_history (
+          study_id TEXT NOT NULL REFERENCES pbl_v3_studies(id) ON DELETE CASCADE,
+          revision INTEGER NOT NULL,
+          project_reference JSONB NOT NULL,
+          state JSONB NOT NULL,
+          report JSONB,
+          impact TEXT NOT NULL CHECK(impact IN ('assessment','decision')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+          PRIMARY KEY(study_id,revision)
+        );`,
+    },
   ],
 };
 

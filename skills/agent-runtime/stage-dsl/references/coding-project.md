@@ -121,9 +121,18 @@ The shapes below use field names as placeholders. Send actual JSON values.
   Use the existing decision ID with `{id,prompt,tradeoff}`, the guidance object
   or the quiz array respectively. Preserve the learner's task. For a file fix, send the
   path and complete updated public starter `text` to `edit_project_file`.
-- For a visual restyle, edit only the declared frontend HTML. Prefer CSS in
-  a style block. Keep existing scripts, controls, data, checks and other files
-  unchanged unless the requested behavior requires a change.
+- Before editing, consider which completed work would no longer be valid
+  after the requested change. Choose the smallest edit that meets the
+  author's intent and preserve unrelated requirements and tests. The host
+  determines the actual impact from the verified publication. Do not assume
+  a learner has already completed a step or claim a reset based on intent.
+- For a preview-only change, edit the declared frontend HTML, including its
+  CSS or client-side interactions. Update browser probes only if needed.
+  Keep the learning task, grading and other files intact. A changed formal
+  test requires a new verdict. Changing learning requirements restarts the
+  decision and later steps. Tell the author which steps need to be repeated.
+  If an existing workspace cannot take a new skeleton or runtime, leave
+  the original page intact and explain why. Do not add a new page unasked.
 - For a complete draft, go straight to `check_project` with `scope:"all"`.
   Reserve `"build"`, `"tests"` and `"preview"` for diagnosing a specific
   problem. Correct only the affected part or file, keeping the

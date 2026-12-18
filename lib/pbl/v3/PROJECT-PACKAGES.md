@@ -468,12 +468,24 @@ its existing learning journey. Existing study reads use that saved pin rather
 than requiring the original scene to retain it. Reopening by classroom/scene
 normally returns the existing journey and its saved pin before admitting a new project.
 For a Workbench author editing their own generated page, reopening follows the
-published package checksum. If the only change is presentation in the protected
-standalone preview HTML, the gateway serves that page with the existing study
-and sandbox. The learner's files, checks, completion evidence and report stay
-pinned to the original package. The preview can reload without restarting the
-lesson. Other changes open a separate study. Unpublished drafts and repeated
-publication of the same content leave the current study intact.
+published package. A verified edit keeps the same study, workspace and running
+sandbox. Normal idle release and recovery still apply. Unpublished drafts and
+repeated publication of identical content leave learning progress intact.
+
+- The gateway reloads the standalone frontend independently of the files on
+  disk. Frontend changes, browser probes and private proofs do not invalidate
+  accepted work. A reload may reset transient state inside the preview.
+- A changed grading script or test case invalidates existing verdicts and
+  dependent reflection. The learner returns to implementation for a fresh
+  test. A learner who has not tested yet stays at their current step.
+- A change to the task or lesson requires a new decision and subsequent
+  confirmations. Existing work remains on disk. Earlier state and reports
+  are archived with the package that produced them.
+- Replacing the runtime, the milestone identity, the file contract or starter
+  files outside the standalone frontend requires a separate project once
+  learning has started. An incompatible edit leaves the original page intact.
+
+
 Study creation retains the template
 in the same transaction as the study pin. These references survive scene edits,
 scene removal and full classroom saves; the owning classroom must remain live and
