@@ -151,10 +151,19 @@ export interface TTSProviderConfig {
    * capability, because they are the only voices that provider can produce.
    */
   requiresRegisteredVoice?: boolean;
-  /** Available models. Empty array means provider has no model concept (e.g. Azure, Browser Native). */
+  /**
+   * Available models. Empty array means provider has no model concept (e.g.
+   * Azure, Browser Native), unless `sendsModel` says otherwise.
+   */
   models: Array<{ id: string; name: string }>;
   /** Default model ID used when user hasn't selected one. Empty string if no models. */
   defaultModelId: string;
+  /**
+   * True when requests name a model although the catalogue lists none: an
+   * adapter for custom endpoints, whose models the deployment declares. Model
+   * authorization then applies as for a provider with a default model.
+   */
+  sendsModel?: true;
   voices: TTSVoiceInfo[];
   supportedFormats: string[]; // ['mp3', 'wav', 'opus', etc.]
   /**

@@ -30,7 +30,13 @@ export function usesServerCredentials(provider: {
 /** Whether the capability sends a selected model to the provider. */
 export function selectsUpstreamModel(presetId: string, capability: SlotCapability): boolean {
   const target = getProviderPreset(presetId)?.capabilities[capability];
-  return Boolean(target && (capability === 'chat' || deploymentDefaultModel(presetId, capability)));
+  return Boolean(
+    target &&
+    (capability === 'chat' ||
+      deploymentDefaultModel(presetId, capability) ||
+      (capability === 'tts' &&
+        TTS_PROVIDERS[target.registryId as keyof typeof TTS_PROVIDERS]?.sendsModel)),
+  );
 }
 
 /** Fixed text: a refusal must not expose the operator's model catalogue or key. */
