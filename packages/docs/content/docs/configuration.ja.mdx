@@ -204,7 +204,7 @@ IMAGE_COMFYUI_ENABLED=false
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
 | 画像 | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
 | 動画 | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| Web 検索 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID は同じ名前の小文字）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| Web 検索 | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` （ID は同じ名前の小文字）, `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### 既定値・ロックとモデル設定
 
@@ -779,7 +779,7 @@ AliDocMind のドキュメント解析は PDF、DOCX、PPTX、XLSX、PNG、JPG/J
 
 ### Web 検索
 
-Tavily、Exa、Firecrawl、Bocha、Brave、Baidu、SearXNG、MiniMax を設定可能です。
+Tavily、Exa、Firecrawl、Jina AI、Bocha、Brave、Baidu、SearXNG、MiniMax を設定可能です。
 
 ```bash
 TAVILY_API_KEY=
@@ -790,6 +790,9 @@ EXA_BASE_URL=https://api.exa.ai  # 任意の上書き
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # 任意の上書き
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # 任意の上書き
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # 任意の上書き
@@ -851,6 +854,8 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
@@ -926,6 +931,7 @@ Coding Plan のキーには `preset: kimi-coding-plan` と `llm: kimi:kimi-for-c
 | `kimi` | 既存の Kimi プロバイダーのキーとベース URL | ホスト型の Markdown 抽出。PDF の URL にも対応 |
 | `deepseek` | 既存の DeepSeek チャットキーと API ベース | ホスト型 Markdown 抽出 |
 | `firecrawl` | Firecrawl の API キー（`preset: firecrawl`） | ホスト型の Markdown 抽出（ページの本文）。PDF の URL にも対応 |
+| `jina` | Jina AI の API キー（`preset: jina`） | Jina Reader（`https://r.jina.ai`）によるホスト型の Markdown 抽出。PDF の URL にも対応 |
 
 ```yaml
 providers:
@@ -946,6 +952,8 @@ DeepSeek は `deepseek` プリセットでホスト型 Markdown 抽出も提供�
 `kimi` と異なり、`firecrawl` は専用のキーを使います。`openmaic.yml` で `preset: firecrawl` のプロバイダーと `apiKey`（例: `${FIRECRAWL_API_KEY}`）を宣言するか、**設定 → モデルサービス → Webページ取得** でキーを入力します。Bearer 認証で `POST /v2/scrape` を送り、ページの本文を Markdown で取得します。既定のベース URL は `https://api.firecrawl.dev` です。セルフホストの Firecrawl のベース URL は、管理者が `openmaic.yml` で宣言する必要があります。
 
 同じ `firecrawl` プロバイダーは Web 検索（`POST /v2/search`）にも使えます。1 つのキーとベース URL で両方をまかなうため、1 つのプロバイダーを `slots.webSearch` と `slots.webFetch` の両方に割り当てられます。従来の `FIRECRAWL_API_KEY` と `FIRECRAWL_BASE_URL` 変数はこのプロバイダーを設定します。`webFetch` をこのプロバイダーに割り当てるまで、Webページ取得は `builtin` のままです。
+
+同様に、`jina` は 1 つの Jina AI API キーを Web 検索（`POST https://s.jina.ai/`、`X-Respond-With: no-content`）と Webページ取得（`POST https://r.jina.ai/`、Bearer 認証）で共有します。1.6.0 以降は `openmaic.yml` で `preset: jina` と `apiKey: ${JINA_API_KEY}` を明示的に宣言することを推奨します（または **設定 → モデルサービス → Webページ取得** でキーを入力）。1 つのプロバイダーを `slots.webSearch` と `slots.webFetch` の両方に割り当てられ、`webFetch` を割り当てるまで既定の `builtin` のままです。自動のホスト間マッピングは公式の `https://s.jina.ai` と `https://r.jina.ai` ルートにのみ適用されます。管理者が `openmaic.yml` で宣言するカスタムゲートウェイの `baseUrl` はホストとパスをそのまま保持し、別ホストへ自動書き換えしません（検索と取得で異なるカスタムゲートウェイを使う場合は別々のプロバイダーとして宣言してください）。
 
 ホスト型サービスに URL を送る前に、セッションの URL 許可、厳密な URL 正規化、ローカル DNS の全アドレス検査を行います。返された最終 URL も、内容を受け入れる前に同じ検査を受けます。ホスト型サービス自身の DNS と中間リダイレクトはサービス側が制御するため、ローカルの検査ではそのネットワーク接続を固定できません。返されたテキストは信頼できないデータのままであり、認証チャレンジページの検出、バイト数制限、切り詰め表示、既存の Web 素材保存と `{trusted, untrusted}` の結果形式を適用します。
 

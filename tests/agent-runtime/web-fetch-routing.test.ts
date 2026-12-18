@@ -8,6 +8,7 @@ import {
 } from '@/lib/server/agent-runtime/fetch-url';
 import { kimi as provider } from '@/lib/web-fetch/providers/kimi';
 import { firecrawl } from '@/lib/web-fetch/providers/firecrawl';
+import { jina } from '@/lib/web-fetch/providers/jina';
 import {
   setDeploymentConfigForTests,
   setWorkspaceLayerLoaderForTests,
@@ -303,5 +304,53 @@ describe('Firecrawl behind the same trust boundary', () => {
       finalUrl: 'http://10.0.0.1/internal',
     });
     await expect(fetchAndExtractUrl(url, firecrawlOptions)).rejects.toBeInstanceOf(FetchUrlError);
+  });
+});
+
+describe('Jina AI behind the same trust boundary', () => {
+  const jinaOptions = { ...options, providerId: 'jina' };
+  beforeEach(() => {
+    vi.spyOn(jina, 'extract').mockResolvedValue({ title: 'Article', markdown: text });
+  });
+  it('dispatches a safe URL to Jina Reader after the local checks', async () => {
+    expect(await fetchAndExtractUrl(url, jinaOptions)).toMatchObject({
+      sourceUrl: url,
+      title: 'Article',
+      markdown: text,
+    });
+    expect(vi.mocked(dns.lookup).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(jina.extract).mock.invocationCallOrder[0],
+    );
+  });
+  it.each(['http://127.0.0.1', 'http://metadata.google.internal', 'file:///tmp/example'])(
+    'never forwards an unsafe URL to Jina Reader: %s',
+    async (input) => {
+      await expect(fetchAndExtractUrl(input, jinaOptions)).rejects.toBeInstanceOf(FetchUrlError);
+      expect(jina.extract).not.toHaveBeenCalled();
+    },
+  );
+  it('never forwards a session-refused URL to Jina Reader', async () => {
+    options.isUrlAllowed.mockResolvedValue(false);
+    await expect(fetchAndExtractUrl(url, jinaOptions)).rejects.toMatchObject({
+      reason: 'blocked',
+    });
+    expect(jina.extract).not.toHaveBeenCalled();
+  });
+  it('checks a redirect target against the session gate before accepting it', async () => {
+    vi.mocked(jina.extract).mockResolvedValue({
+      markdown: text,
+      finalUrl: 'https://unapproved.example/landed',
+    });
+    options.isUrlAllowed.mockImplementation(async (input) => !input.includes('unapproved'));
+    await expect(fetchAndExtractUrl(url, jinaOptions)).rejects.toMatchObject({
+      reason: 'blocked',
+    });
+  });
+  it('rejects a private final URL reported by Jina Reader', async () => {
+    vi.mocked(jina.extract).mockResolvedValue({
+      markdown: text,
+      finalUrl: 'http://10.0.0.1/internal',
+    });
+    await expect(fetchAndExtractUrl(url, jinaOptions)).rejects.toBeInstanceOf(FetchUrlError);
   });
 });

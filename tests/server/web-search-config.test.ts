@@ -24,6 +24,8 @@ describe('server web search config', () => {
     delete process.env.EXA_BASE_URL;
     delete process.env.FIRECRAWL_API_KEY;
     delete process.env.FIRECRAWL_BASE_URL;
+    delete process.env.JINA_API_KEY;
+    delete process.env.JINA_BASE_URL;
     delete process.env.BOCHA_API_KEY;
     delete process.env.BOCHA_BASE_URL;
     delete process.env.BRAVE_API_KEY;
@@ -84,6 +86,7 @@ describe('server web search config', () => {
   it.each([
     ['exa', 'exa', 'https://proxy.example.com/exa', 'exa-server-key'],
     ['firecrawl', 'firecrawl', 'https://firecrawl.example.com', 'fc-server-key'],
+    ['jina', 'jina', 'https://jina.example.com', 'jina-server-key'],
     ['minimax-search', 'minimax', 'https://api.minimaxi.com', 'minimax-server-key'],
     ['searxng', 'searxng', 'http://search.example.com:6060', undefined],
   ])(
@@ -125,6 +128,20 @@ describe('server web search config', () => {
     expect(() =>
       resolveSafeClientWebSearchBaseUrl('claude', 'https://evil.example.com/v1'),
     ).toThrow('Unsupported Claude base URL');
+  });
+
+  it('allows official Jina AI client base URLs and rejects others', async () => {
+    const { resolveSafeClientWebSearchBaseUrl } = await import('@/lib/server/web-search-config');
+
+    expect(resolveSafeClientWebSearchBaseUrl('jina', 'https://s.jina.ai')).toBe(
+      'https://s.jina.ai',
+    );
+    expect(resolveSafeClientWebSearchBaseUrl('jina', 'https://r.jina.ai/')).toBe(
+      'https://r.jina.ai',
+    );
+    expect(() => resolveSafeClientWebSearchBaseUrl('jina', 'https://evil.example.com')).toThrow(
+      'Unsupported Jina AI base URL',
+    );
   });
 
   it.each([

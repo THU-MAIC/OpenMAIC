@@ -55,6 +55,18 @@ describe('web search provider constants', () => {
     expect(getAllWebSearchProviders().map((provider) => provider.id)).toContain('firecrawl');
   });
 
+  it('registers Jina AI as an API-key web search provider', () => {
+    expect(WEB_SEARCH_PROVIDERS.jina).toMatchObject({
+      id: 'jina',
+      name: 'Jina AI',
+      requiresApiKey: true,
+      defaultBaseUrl: 'https://s.jina.ai',
+      endpointPath: '/',
+      icon: '/logos/jina.svg',
+    });
+    expect(getAllWebSearchProviders().map((provider) => provider.id)).toContain('jina');
+  });
+
   it('registers Claude as an API-key web search provider with a model list', () => {
     expect(WEB_SEARCH_PROVIDERS.claude).toMatchObject({
       id: 'claude',

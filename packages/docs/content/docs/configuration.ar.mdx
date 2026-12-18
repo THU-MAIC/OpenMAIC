@@ -204,7 +204,7 @@ IMAGE_COMFYUI_ENABLED=false
 | ASR | `ASR_OPENAI_ENABLED` (openai-whisper), `ASR_QWEN_ENABLED` (qwen-asr), `ASR_AZURE_ENABLED` (azure-asr), `ASR_FUNASR_ENABLED` (funasr-asr), `ASR_LEMONADE_ENABLED` (lemonade-asr), `ASR_XIAOMI_ENABLED` (xiaomi-asr), `ASR_DEEPSEEK_ENABLED` (deepseek-asr), `ASR_BROWSER_NATIVE_ENABLED` (browser-native) |
 | الصور | `IMAGE_OPENAI_ENABLED` (openai-image), `IMAGE_SEEDREAM_ENABLED` (seedream), `IMAGE_QWEN_IMAGE_ENABLED` (qwen-image), `IMAGE_NANO_BANANA_ENABLED` (nano-banana), `IMAGE_MINIMAX_ENABLED` (minimax-image), `IMAGE_GROK_ENABLED` (grok-image), `IMAGE_GLM_ENABLED` (glm-image), `IMAGE_LEMONADE_ENABLED` (lemonade), `IMAGE_OPENROUTER_ENABLED` (openrouter-image), `IMAGE_COMFYUI_ENABLED` (comfyui-image) |
 | الفيديو | `VIDEO_SEEDANCE_ENABLED` (seedance), `VIDEO_KLING_ENABLED` (kling), `VIDEO_MINIMAX_ENABLED` (minimax-video), `VIDEO_GROK_ENABLED` (grok-video), `VIDEO_HAPPYHORSE_ENABLED` (happyhorse), `VIDEO_OPENROUTER_ENABLED` (openrouter-video) |
-| البحث على الويب | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (المعرّفات نفسها بأحرف صغيرة), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
+| البحث على الويب | `TAVILY_ENABLED`, `EXA_ENABLED`, `FIRECRAWL_ENABLED`, `JINA_ENABLED`, `BOCHA_ENABLED`, `BRAVE_ENABLED`, `BAIDU_ENABLED`, `SEARXNG_ENABLED` (المعرّفات نفسها بأحرف صغيرة), `WEB_SEARCH_CLAUDE_ENABLED` (claude), `WEB_SEARCH_MINIMAX_ENABLED` (minimax), `WEB_SEARCH_DOUBAO_ENABLED` (doubao), `WEB_SEARCH_KIMI_ENABLED` (kimi), `WEB_SEARCH_DEEPSEEK_ENABLED` (deepseek) |
 
 ### القيم الافتراضية والأقفال وإعدادات النماذج
 
@@ -779,7 +779,7 @@ PDF_DEEPSEEK_OCR_BASE_URL=https://api.deepseek.com/v1
 
 ### البحث عبر الإنترنت
 
-اضبط موفري البحث Tavily، Exa، Firecrawl، Bocha، Brave، Baidu، SearXNG أو MiniMax:
+اضبط موفري البحث Tavily، Exa، Firecrawl، Jina AI، Bocha، Brave، Baidu، SearXNG أو MiniMax:
 
 ```bash
 TAVILY_API_KEY=
@@ -790,6 +790,9 @@ EXA_BASE_URL=https://api.exa.ai  # تجاوز اختياري
 
 FIRECRAWL_API_KEY=
 FIRECRAWL_BASE_URL=https://api.firecrawl.dev  # تجاوز اختياري
+
+JINA_API_KEY=
+JINA_BASE_URL=https://s.jina.ai  # تجاوز اختياري
 
 BOCHA_API_KEY=
 BOCHA_BASE_URL=            # تجاوز اختياري
@@ -851,6 +854,8 @@ web-search:
     apiKey: ...
   firecrawl:
     apiKey: fc-...
+  jina:
+    apiKey: jina_...
   searxng:
     baseUrl: http://localhost:8080
 ```
@@ -926,6 +931,7 @@ slots:
 | `kimi` | مفتاح المزوّد Kimi الحالي وعنوانه الأساسي | خدمة مستضافة لاستخراج Markdown، تشمل روابط PDF |
 | `deepseek` | مفتاح محادثة DeepSeek وعنوان API الأساسي | استخراج Markdown المستضاف |
 | `firecrawl` | مفتاح Firecrawl API (`preset: firecrawl`) | خدمة مستضافة لاستخراج المحتوى الرئيسي للصفحة بصيغة Markdown، تشمل روابط PDF |
+| `jina` | مفتاح Jina AI API (`preset: jina`) | استخراج Markdown مستضاف عبر Jina Reader (`https://r.jina.ai`)، يشمل روابط PDF |
 
 ```yaml
 providers:
@@ -946,6 +952,8 @@ slots:
 بخلاف `kimi`، يستخدم `firecrawl` مفتاحًا خاصًا به: عرّف مزوّدًا بالإعداد `preset: firecrawl` والمفتاح `apiKey` (مثل `${FIRECRAWL_API_KEY}`)، أو أدخل المفتاح في **الإعدادات ← خدمات النماذج ← جلب صفحات الويب**. يرسل الطلب `POST /v2/scrape` بمصادقة Bearer ويطلب المحتوى الرئيسي للصفحة بصيغة Markdown. العنوان الأساسي الافتراضي هو `https://api.firecrawl.dev`؛ ويجب أن يعرّف المسؤول العنوان الأساسي لخادم Firecrawl المستضاف ذاتيًا في `openmaic.yml`.
 
 يخدم مزوّد `firecrawl` نفسه البحث على الويب أيضًا (`POST /v2/search`): مفتاح واحد وعنوان أساسي واحد يكفيان للأمرين، لذا يمكن تعيين مزوّد واحد في `slots.webSearch` و`slots.webFetch` معًا. تضبط المتغيرات القديمة `FIRECRAWL_API_KEY` و`FIRECRAWL_BASE_URL` هذا المزوّد نفسه، ويبقى جلب صفحات الويب على `builtin` إلى أن يُعيَّن `webFetch` له.
+
+بالمثل، يشارك `jina` مفتاح Jina AI API واحدًا بين البحث على الويب (`POST https://s.jina.ai/` مع الترويسة `X-Respond-With: no-content`) وجلب صفحات الويب (`POST https://r.jina.ai/` بمصادقة Bearer). ابتداءً من الإصدار 1.6.0 يُوصى بتعريف مزوّد بالإعداد `preset: jina` وتحديد `apiKey: ${JINA_API_KEY}` صراحةً في `openmaic.yml` (أو إدخال المفتاح في **الإعدادات ← خدمات النماذج ← جلب صفحات الويب**)؛ ويمكن تعيين مزوّد واحد في `slots.webSearch` و`slots.webFetch` معًا، ويبقى جلب صفحات الويب على `builtin` إلى أن يُعيَّن له. ينطبق التعيين التلقائي بين المضيفين فقط على العنوانين الرسميين `https://s.jina.ai` و`https://r.jina.ai`: إذ يحتفظ أي `baseUrl` لبوابة مخصصة يعرّفه المسؤول في `openmaic.yml` بالمضيف والمسار كما كُتبا دون إعادة كتابة تلقائية عبر المضيفين (عرّف مزوّدَين منفصلين عند استخدام عنوانَي بوابة مخصصين مختلفين للبحث والقراءة).
 
 قبل إرسال رابط إلى خدمة مستضافة، تُطبق بوابة روابط الجلسة والتطبيع الصارم للرابط وفحص جميع عناوين DNS المحلية. تُطبق الفحوص نفسها على الرابط النهائي الذي تعيده الخدمة قبل قبول المحتوى. تتحكم الخدمات المستضافة في DNS والتحويلات الوسيطة الخاصة بها، لذلك لا تستطيع الفحوص المحلية تثبيت اتصالاتها الشبكية. يظل النص بيانات غير موثوقة، ويخضع لاكتشاف صفحات التحقق وحدود الحجم بالبايت وعلامة الاقتطاع، مع حفظ مواد الويب وصيغة النتيجة `{trusted, untrusted}` كما في السابق.
 

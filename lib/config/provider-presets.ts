@@ -196,6 +196,12 @@ const SHARED_ACCOUNT_PRESETS: ProviderPreset[] = [
     capabilities: { webSearch: { registryId: 'firecrawl' }, webFetch: { registryId: 'firecrawl' } },
   },
   {
+    id: 'jina',
+    name: 'Jina AI',
+    kind: 'single',
+    capabilities: { webSearch: { registryId: 'jina' }, webFetch: { registryId: 'jina' } },
+  },
+  {
     id: 'kimi',
     name: 'Kimi',
     kind: 'single',

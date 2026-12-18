@@ -6,7 +6,7 @@ import type { searchWeb } from '@/lib/web-search';
 import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
 import type { WebSearchProviderId } from '@/lib/web-search/types';
 
-const OFFICIAL_CLIENT_BASE_URLS: Record<WebSearchProviderId, string[]> = {
+const OFFICIAL_CLIENT_BASE_URLS: Partial<Record<WebSearchProviderId, string[]>> = {
   tavily: ['https://api.tavily.com', 'https://api.tavily.com/search'],
   exa: ['https://api.exa.ai', 'https://api.exa.ai/search'],
   firecrawl: ['https://api.firecrawl.dev', 'https://api.firecrawl.dev/v2/search'],
@@ -83,7 +83,7 @@ export function resolveSafeClientWebSearchBaseUrl(
   }
 
   const allowed = [
-    ...OFFICIAL_CLIENT_BASE_URLS[providerId],
+    ...(OFFICIAL_CLIENT_BASE_URLS[providerId] ?? []),
     ...(WEB_SEARCH_PROVIDERS[providerId].officialBaseUrls ?? []),
     ...tokenPlanClientBaseUrls(providerId),
   ].map(normalizeBaseUrl);
