@@ -106,6 +106,7 @@ interface WorkspaceProps {
   /** The project is taught by companions: the workbench holds its loading from the first frame. */
   companions?: boolean;
   onReturnToHero?: () => void;
+  tourHost?: HTMLElement;
   autoOnboarding?: boolean;
   initialEntry?: boolean;
   layoutReady?: boolean;
@@ -185,6 +186,7 @@ function PBLV3WorkspaceContent({
   projectHero,
   companions = false,
   onReturnToHero,
+  tourHost,
   autoOnboarding = false,
   initialEntry = false,
   layoutReady = true,
@@ -2389,6 +2391,7 @@ function PBLV3WorkspaceContent({
       {view && onboarding.active && boardMode && (
         <WorkspaceTour
           key={view.id}
+          standaloneHost={tourHost}
           steps={tourSteps}
           onStepChange={setTourStep}
           copy="pblV3.tour"

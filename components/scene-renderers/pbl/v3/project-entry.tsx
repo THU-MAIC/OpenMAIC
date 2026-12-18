@@ -181,6 +181,7 @@ export function PBLV3Container({ sceneId }: { sceneId: string }) {
                 onReturnToHero={returnToHero}
                 // Eligibility belongs to this Hero entry, not the current layout.
                 // layoutReady still waits for the initial expansion to settle.
+                tourHost={portalHost}
                 autoOnboarding={entered}
                 initialEntry={initialEntry}
                 layoutReady={!autoExpand}
