@@ -341,6 +341,20 @@ const SHIPPED: readonly (readonly [
     '8ce2ab0cdf1a49271d597e22cd293be301794be34715ccd11ef9a9497f574180',
   ],
   [
+    'pbl-projects',
+    2,
+    'private-project-drafts',
+    true,
+    'b2b7ffec8021558e9c786ff6e6cc47b7a5887a01ec9f1d51e9dee27c4727f3e0',
+  ],
+  [
+    'pbl-projects',
+    3,
+    'published-project-source',
+    true,
+    'c7f0365872b522ddda2dcada3b6f602cf5ebc61ca1e6edecedd26bd9689913b4',
+  ],
+  [
     'pbl-v3',
     1,
     'learning-runtime',
@@ -423,6 +437,20 @@ const SHIPPED: readonly (readonly [
     'retire-reset-studies',
     true,
     '7474a8e5b2a047c8bbfd29af4c92ac04f3814cd910a57b1d6c9b4cdbb082fe0d',
+  ],
+  [
+    'pbl-v3',
+    13,
+    'author-project-publications',
+    true,
+    '8a29023751f548e8a4aead2f32d085e97e959f1a10bc86418c7207afe49f2179',
+  ],
+  [
+    'pbl-v3',
+    14,
+    'author-study-publication-history',
+    true,
+    '8abb6c3b6704cfee1efd8dc91e49b7f0cb4848f2eae5de1c70b8a50576266e05',
   ],
   [
     'render-jobs',

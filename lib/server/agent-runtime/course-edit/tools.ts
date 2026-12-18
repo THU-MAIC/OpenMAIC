@@ -41,6 +41,7 @@ import {
   synthesizeSceneNarration,
 } from '../scene-tts';
 import { runStageMutation } from '../mutation-fence';
+import { pendingProjectGuard } from '../project-tools';
 import { skillConstraintCheck } from '../skills';
 import { pageContentGaps } from './page-content-gaps';
 
@@ -563,6 +564,19 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
       }
       if (params.op === 'insert') {
         const at = Math.min(params.atOrder ?? scenes.length + 1, scenes.length + 1);
+        const placeholder =
+          params.type === 'pbl' &&
+          !(isRecord(params.content) && isRecord(params.content.projectV2));
+        // A failed coding page has no scene yet. Clamping a later page to the
+        // end of the deck would silently occupy the draft's recovery slot.
+        const clamped = params.atOrder !== undefined && params.atOrder > at;
+        if (
+          (placeholder || (clamped && deps.projectAuthoring?.())) &&
+          !scenes.some((s) => s.order === at)
+        ) {
+          const blocked = await pendingProjectGuard(deps, { stageId: params.stageId, order: at });
+          if (blocked) return blocked;
+        }
         const shifted = shiftCourseOrders(scenes, outline, at, 1);
         const blank = createBlankScene({
           id: `scene-${nanoid(12)}`,

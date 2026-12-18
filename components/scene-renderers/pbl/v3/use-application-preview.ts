@@ -117,6 +117,7 @@ export function useApplicationPreview(
   workbench: LearningWorkbench | null,
   dirty: boolean,
   autoOpen = true,
+  previewChecksum?: string,
 ) {
   const { t } = useI18n();
   const panelId = useId();
@@ -129,6 +130,7 @@ export function useApplicationPreview(
   const standaloneFrontend = view?.application?.standaloneFrontend === true;
   const [frontend, setFrontend] = useState<{
     binding: string;
+    previewChecksum?: string;
     runId?: string;
     canReconnect?: boolean;
     refresh?: boolean;
@@ -228,9 +230,13 @@ export function useApplicationPreview(
   // Issue the first grant when the app can use it. A grant renewed before its
   // first mount would keep the expired bootstrap fragment in the document URL.
   const frontendRunId = observation?.runId;
+  // A compatible publication replaces only the standalone document. Keep the
+  // current frame visible until its replacement loads, even with unsaved edits.
+  const publicationChanged = !!frontendState && frontendState.previewChecksum !== previewChecksum;
   const replaceFrontend =
     !!frontendState?.grant &&
-    (frontendState.refresh ||
+    (publicationChanged ||
+      frontendState.refresh ||
       (!frontendState.canReconnect && frontendState.runId !== frontendRunId));
   const needsFrontend =
     standaloneFrontend &&
@@ -238,7 +244,7 @@ export function useApplicationPreview(
     open &&
     !unavailable &&
     observation?.state === 'running' &&
-    (!frontendState || (replaceFrontend && !frontendState.error));
+    (!frontendState || publicationChanged || (replaceFrontend && !frontendState.error));
   useEffect(() => {
     if (!needsFrontend || !frontendStudy || !frontendEnvironment || frontendEpoch === undefined)
       return;
@@ -257,7 +263,7 @@ export function useApplicationPreview(
       .then((result) => {
         if (!result.preview) throw new Error(frontendUnavailable);
         if (!abort.signal.aborted) {
-          setFrontend({ binding, runId: frontendRunId, grant: result.preview });
+          setFrontend({ binding, previewChecksum, runId: frontendRunId, grant: result.preview });
           if (replaceFrontend) setFrameVersion((value) => value + 1);
         }
       })
@@ -266,7 +272,12 @@ export function useApplicationPreview(
         const retryable =
           !(error instanceof SandboxRequestError) || error.status >= 500 || error.status === 429;
         if (!retryable || !retryFrontendOnce())
-          setFrontend((current) => ({ ...current, binding, error: error.message }));
+          setFrontend((current) => ({
+            ...current,
+            binding,
+            previewChecksum,
+            error: error.message,
+          }));
       });
     return () => abort.abort();
   }, [
@@ -279,6 +290,7 @@ export function useApplicationPreview(
     frontendRunId,
     replaceFrontend,
     frontendAttempt,
+    previewChecksum,
     retryFrontendOnce,
   ]);
   useEffect(() => {

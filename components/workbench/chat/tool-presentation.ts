@@ -746,8 +746,39 @@ export function presentTool(
       };
     }
 
+    case 'read_project':
+    case 'write_project':
+    case 'edit_project_file':
+    case 'check_project': {
+      const labels = {
+        read_project: t('workbench.tool.label.readProject'),
+        write_project: t('workbench.tool.label.writeProject'),
+        edit_project_file: t('workbench.tool.label.editProjectFile'),
+        check_project: t('workbench.tool.label.checkProject'),
+      };
+      const order = num(args.order);
+      if (order) chips.push({ label: t('workbench.tool.chip.pageOrder', { order }) });
+      return {
+        icon: name === 'check_project' ? Wrench : name === 'read_project' ? BookOpen : Pencil,
+        label: labels[name],
+        subject: plan.find((page) => page.order === order)?.title,
+        chips,
+        hidePayload: true,
+        ...(failed
+          ? {
+              errorText: t(
+                d.error === 'PROJECT_SANDBOX_BUSY'
+                  ? 'workbench.tool.error.projectBusy'
+                  : 'workbench.tool.error.project',
+              ),
+            }
+          : {}),
+      };
+    }
+
     // ── The plan ─────────────────────────────────────────────────────────────
     // ── One page ─────────────────────────────────────────────────────────────
+    case 'publish_project':
     case 'generate_scene': {
       const order = num(d.order) ?? num(args.order);
       // The settled page brief is an explicit tool argument now (no planned
@@ -760,7 +791,9 @@ export function presentTool(
         (typeof args.type === 'string'
           ? { order: order ?? 0, title: title ?? '', type: args.type }
           : undefined);
-      if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
+      if (name === 'publish_project') {
+        chips.push({ label: t('workbench.tool.pageType.project') });
+      } else if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
       if (str(args.instruction)) {
         chips.push({ label: t('workbench.tool.chip.reviseAsDirected'), tone: 'accent' });
       }
@@ -771,6 +804,7 @@ export function presentTool(
           : t('workbench.tool.label.generateScene'),
         subject: title,
         detail: str(args.instruction),
+        ...(name === 'publish_project' ? { hidePayload: true } : {}),
         chips,
         ...(failed
           ? {

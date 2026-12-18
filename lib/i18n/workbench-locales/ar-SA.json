@@ -215,6 +215,7 @@
       "truncated": "النتيجة طويلة جدًا، وقد اقتُطعت"
     },
     "pageType": {
+      "project": "مشروع",
       "quiz": "اختبار",
       "practice": "تدريب",
       "interactive": "تفاعلية",
@@ -244,6 +245,10 @@
       "readChat": "قراءة المحادثة",
       "generateOutline": "تخطيط الدرس",
       "generateScene": "توليد صفحة",
+      "readProject": "قراءة مسودة المشروع",
+      "writeProject": "تحديث مسودة المشروع",
+      "editProjectFile": "تعديل ملف المشروع",
+      "checkProject": "التحقق من المشروع",
       "generateSceneOrder": "توليد الصفحة {{order}}",
       "duplicateScene": "تكرار الصفحة",
       "generateActions": "توليد التعليق الصوتي",
@@ -353,6 +358,8 @@
       "historyRead": "تعذّرت قراءة السجل",
       "generateOutline": "تعذّر تخطيط الدرس",
       "generateScene": "تعذّر توليد الصفحة {{order}}",
+      "project": "تعذّر إكمال هذه الخطوة من المشروع",
+      "projectBusy": "حُفظت المسودة. أعد المحاولة عند توفّر بيئة تشغيل معزولة.",
       "duplicateScene": "تعذّر تكرار الصفحة",
       "generateActions": "تعذّر توليد التعليق الصوتي",
       "noTtsProvider": "تركيب الصوت غير مُهيّأ، لذا تبقى هذه الصفحة بلا صوت",

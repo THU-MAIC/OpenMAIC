@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { act, createElement, type ReactNode } from 'react';
+import { act, createElement, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { WorkbenchSplit } from '@/components/scene-renderers/pbl/v3/workbench-split';
@@ -1031,6 +1031,32 @@ it('requires a matching snapshot to enter but holds an open guide through metada
   await render();
   expect(guide()).toBeNull();
   expect(loading()).toBeNull();
+});
+
+it('opens once per entry under StrictMode and permits retry after a failed open', async () => {
+  const enter = () =>
+    act(async () =>
+      root.render(
+        createElement(StrictMode, null, createElement(PBLV3Workspace, { sceneId: 'project' })),
+      ),
+    );
+  const opens = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(
+        ([, init]) => init?.body && JSON.parse(String(init.body)).action === 'open',
+      );
+  vi.mocked(fetch).mockRejectedValueOnce(new Error('Open failed'));
+  await enter();
+  expect(opens()).toHaveLength(1);
+  await click(host.querySelector<HTMLButtonElement>('[aria-label="pblV3.refresh"]'));
+  expect(opens()).toHaveLength(2);
+  expect(host.querySelector('h2')?.textContent).toBe(view.title);
+
+  await act(async () => root.render(null));
+  await enter();
+  expect(opens()).toHaveLength(3);
+  expect(host.querySelector('h2')?.textContent).toBe(view.title);
 });
 
 it.each([false, true])(

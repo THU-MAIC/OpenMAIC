@@ -3780,6 +3780,39 @@ for (const width of [COMPACT_WORKBENCH_WIDTH]) {
   });
 }
 
+test('the project guide stays above the expanded workbench inside a workspace shell', async ({
+  page,
+  learningEvents,
+}) => {
+  let release!: () => void;
+  const prepareGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fixture = await project(page, learningEvents, {
+    fourStage: true,
+    explanationBoard: true,
+    opening: true,
+    environmentReady: false,
+    prepareGate,
+  });
+  // A Pro classroom shares its document with the shell's own tour host.
+  await page.evaluate(() => {
+    const shell = document.createElement('div');
+    shell.className = 'ws-root';
+    document.body.appendChild(shell);
+  });
+  release();
+  const guide = page.getByTestId('workspace-tour');
+  await expect(guide).toHaveAttribute('data-step', 'welcome');
+  await page.getByTestId('workspace-tour-next').click();
+  await expect(guide).toHaveAttribute('data-step', 'preview');
+  await page.getByTestId('workspace-tour-close').click();
+  await page.getByTestId('pbl-opening-envelope').click();
+  expect(fixture.commands).toEqual(['prepare']);
+  await page.locator('[data-pbl-tour="start"]').click();
+  await expect.poll(() => fixture.commands).toEqual(['prepare', 'begin']);
+});
+
 test('four-stage first visit explains the visible controls and hands off to the letter', async ({
   page,
   learningEvents,

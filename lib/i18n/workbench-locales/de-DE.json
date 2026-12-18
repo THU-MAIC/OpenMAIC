@@ -215,6 +215,7 @@
       "truncated": "Ergebnis zu lang, gekürzt"
     },
     "pageType": {
+      "project": "Projekt",
       "quiz": "Quiz",
       "practice": "Übung",
       "interactive": "Interaktiv",
@@ -244,6 +245,10 @@
       "readChat": "Chat lesen",
       "generateOutline": "Klasse planen",
       "generateScene": "Seite erzeugen",
+      "readProject": "Projektentwurf lesen",
+      "writeProject": "Projektentwurf aktualisieren",
+      "editProjectFile": "Projektdatei bearbeiten",
+      "checkProject": "Projekt prüfen",
       "generateSceneOrder": "Seite {{order}} erzeugen",
       "duplicateScene": "Seite duplizieren",
       "generateActions": "Erzählung erzeugen",
@@ -353,6 +358,8 @@
       "historyRead": "Verlauf konnte nicht gelesen werden",
       "generateOutline": "Die Klasse konnte nicht geplant werden",
       "generateScene": "Seite {{order}} konnte nicht erzeugt werden",
+      "project": "Dieser Projektschritt konnte nicht abgeschlossen werden",
+      "projectBusy": "Entwurf gespeichert. Versuche es erneut, sobald eine Sandbox frei ist.",
       "duplicateScene": "Seite konnte nicht dupliziert werden",
       "generateActions": "Erzählung konnte nicht erzeugt werden",
       "noTtsProvider": "Sprachsynthese ist nicht konfiguriert, daher hat diese Seite weiterhin kein Audio",

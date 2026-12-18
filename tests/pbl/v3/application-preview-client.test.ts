@@ -87,6 +87,64 @@ it('renews the standalone preview before expiry without replacing its iframe', a
   }
 });
 
+it('replaces just the standalone frame on compatible publications and ignores obsolete grants', async () => {
+  const current: LearningView = {
+    ...view,
+    application: { ...view.application!, standaloneFrontend: true },
+  };
+  let grants = 0;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  mocks.request.mockImplementation(async (_url, input) => {
+    if (input.action !== 'frontend') return healthyStatus;
+    const grant = ++grants;
+    if (grant === 2) await waiting;
+    return {
+      ...running,
+      preview: { ...running.preview, url: 'https://isolated.example/preview#grant-' + grant },
+    };
+  });
+  const f = await fixture();
+  const render = (previewChecksum: string, dirty = false) =>
+    act(async () =>
+      f.root.render(createElement(Harness, { current, automatic: true, previewChecksum, dirty })),
+    );
+  try {
+    await render('blue');
+    const first = f.host.querySelector('iframe')!;
+    await act(async () => first.dispatchEvent(new Event('load')));
+    expect(first.src).toContain('#grant-1');
+    await render('blue', true);
+    expect(grants).toBe(1);
+    await render('purple', true);
+    expect(grants).toBe(2);
+    expect(f.host.querySelector('iframe')).toBe(first);
+    await render('orange', true);
+    await act(async () => release());
+    const replacement = f.host.querySelectorAll('iframe')[1];
+    expect(replacement.src).toContain('#grant-3');
+    await act(async () => replacement.dispatchEvent(new Event('load')));
+    expect(f.host.querySelector('iframe')).toBe(replacement);
+    await f.click();
+    await render('blue');
+    expect(grants).toBe(3);
+    await f.click();
+    expect(grants).toBe(4);
+    expect(f.host.querySelector('iframe[src$="#grant-4"]')).not.toBeNull();
+    expect(mocks.request.mock.calls.map(([, input]) => input.action)).toEqual([
+      'open',
+      'frontend',
+      'frontend',
+      'frontend',
+      'frontend',
+    ]);
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it('waits for the first running observation before mounting, and preserves the document across restarts', async () => {
   const current: LearningView = {
     ...view,
@@ -866,6 +924,7 @@ function Harness({
   inputPaused = false,
   workbenchEnvironmentId = workbench.environmentId,
   automatic = false,
+  previewChecksum,
   blockedBy,
   runtime,
   stoppedApplicationRunIds,
@@ -877,6 +936,7 @@ function Harness({
   inputPaused?: boolean;
   workbenchEnvironmentId?: string;
   automatic?: boolean;
+  previewChecksum?: string;
   blockedBy?: NonNullable<LearningWorkbench['applicationRuntime']>['blockedBy'];
   runtime?: LearningWorkbench['applicationRuntime'];
   stoppedApplicationRunIds?: string[];
@@ -897,6 +957,7 @@ function Harness({
     },
     dirty,
     automatic,
+    previewChecksum,
   );
   return createElement(
     Fragment,

@@ -1,7 +1,7 @@
 # PBL projectV2 field reference
 
-This chapter describes the current PBL payload at
-`scene.content.projectV2`.
+This chapter covers guided projects and role-play at `scene.content.projectV2`.
+For runnable programming projects, read `stage-dsl/references/coding-project.md` to load the authoring tools.
 
 It is derived from the app's PBL v2 types, `applyPblEdit`, the shared DSL PBL
 contract, and `validateAppScene`.

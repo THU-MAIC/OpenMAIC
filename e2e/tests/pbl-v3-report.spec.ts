@@ -368,6 +368,7 @@ test('completed project reports stay discoverable, show facts before analysis, a
   await expect(share.getByRole('button', { name: /^(Light|Dark)$/ })).toHaveCount(0);
   await expect(poster).toBeVisible();
   await expect(share.getByRole('link', { name: 'Save image', exact: true })).toBeVisible();
+  await expect(share.getByRole('link')).toHaveCount(1);
   const factsPoster = await poster.getAttribute('src');
   expect(generations).toBe(2);
   finish();

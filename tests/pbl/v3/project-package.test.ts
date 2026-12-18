@@ -62,6 +62,22 @@ async function archive(bundle: ReturnType<typeof packageBuiltin>) {
   return JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' }));
 }
 describe('self-contained PBL project packages', () => {
+  it('preserves the model capability in an archive and rejects contradictory network policy', async () => {
+    const modelBundle = (offline = false) =>
+      revised((files) => {
+        const descriptor = JSON.parse(files['project.json']);
+        descriptor.runtime.model = true;
+        if (offline) descriptor.runtime.offline = true;
+        files['project.json'] = JSON.stringify(descriptor);
+      });
+    const bundle = modelBundle();
+    const [loaded] = await readClassroomProjects(await archive(bundle), [bundle.entry]);
+    expect(validateProjectPackage(loaded!).project.coursePackage?.descriptor.runtime.model).toBe(
+      true,
+    );
+    expect(() => validateProjectPackage(modelBundle(true))).toThrow();
+  });
+
   it.each([
     [false, undefined, 'exclusive'],
     [true, undefined, 'snapshot'],

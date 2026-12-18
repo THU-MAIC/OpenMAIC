@@ -15,6 +15,7 @@ import {
 } from '@openmaic/generation';
 
 import { putSceneBringingCurrent } from './document-writes';
+import { draftRequired, pendingProjectGuard } from './project-tools';
 
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import type { SceneOutline } from '@/lib/types/generation';
@@ -336,6 +337,9 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           true,
         );
       }
+      // The ordinary planner cannot edit or publish a runnable project.
+      if (existing?.content.type === 'pbl' && existing.content.projectV3)
+        return draftRequired(params.order);
       if (params.instruction && params.type === 'pbl') {
         return result(
           'generate_scene cannot apply an instruction to a PBL page because the planner would drop it. Use patch_stage for a fine edit or regenerate without instruction.',
@@ -459,6 +463,10 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       let content: Awaited<ReturnType<typeof generateSceneContent>>;
       let contentFailure: SceneContentFailureCode | undefined;
       try {
+        if (!existing && params.type === 'pbl') {
+          const blocked = await pendingProjectGuard(deps, params);
+          if (blocked) return blocked;
+        }
         content = await generateSceneContent(outline, aiCallFor(sceneContentStage(params.type)), {
           agents,
           languageDirective: doc.stage.languageDirective ?? '',

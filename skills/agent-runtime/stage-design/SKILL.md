@@ -27,6 +27,8 @@ order:
    each page with its `title`, `type` (`slide` / `quiz` / `interactive` /
    `pbl`) and `brief` (this page's teaching intent and content outline, the
    same information a planned outline slot used to carry) — in page order.
+   When learners will implement and test a working application, plan a
+   `pbl` page and read `stage-dsl/references/coding-project.md` before writing it.
    Settle one design style for the whole course in the same plan: background
    treatment, palette with a role for each colour (title, accent, panels,
    text), type scale (title, heading and body sizes), where the title sits,

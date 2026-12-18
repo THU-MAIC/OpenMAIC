@@ -581,7 +581,7 @@ describe('shipped course-design skills', () => {
     const stageDsl = all.find((s) => s.id === 'stage-dsl')!;
     const readTool = createNativeSkillReadTool(all, () => undefined);
 
-    for (const ref of ['quiz.md', 'widget.md', 'actions.md', 'pbl.md']) {
+    for (const ref of ['quiz.md', 'widget.md', 'actions.md', 'pbl.md', 'coding-project.md']) {
       const res = await readTool.execute(`read-${ref}`, { path: `stage-dsl/references/${ref}` });
       const absRes = await readTool.execute(`abs-${ref}`, {
         path: join(dirname(stageDsl.filePath), 'references', ref),

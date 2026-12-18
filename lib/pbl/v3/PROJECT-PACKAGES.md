@@ -40,6 +40,74 @@ Skills/materials and evaluation resources, never learner source changes,
 conversations, progress or checkpoints. Standalone HTML exports only briefings
 and omits private project resources.
 
+## Generating and editing a coding project
+
+The Workbench agent can create a runnable project from the conversation
+and course materials or change one part of an existing project. Reading
+`stage-dsl/references/coding-project.md` enables the [project tools](../../server/agent-runtime/project-tools.ts)
+on the next step. A resumed branch uses its successful read receipt.
+Classic and automatic generation keep their existing project modes.
+Ordinary pages need no sandbox, build or additional confirmation.
+
+The agent edits a [versioned source](../../server/pbl-v3/generation/source.ts).
+An owner can save an incomplete draft. Only a complete, verified revision can
+produce a new immutable installation. The runtime package format stays the same.
+
+The host supplies `formatVersion: 1` for the private author source. This
+version is independent of the runtime descriptor. The [authoring guide](../../../skills/agent-runtime/stage-dsl/references/coding-project.md)
+lists the exact part values accepted by `write_project`.
+
+| Part | Author fields | Use |
+| --- | --- | --- |
+| Design | `profile`, optional `model: true`, `outcome`, `behaviors[{id, learnerTask, preview, acceptance, cases}]` | Cases contain a public label and private stdin/stdout. Keep them fixed during repairs. |
+| Lesson | `title`, `intro`, `concepts`, `milestones[{id, behaviorIds, contract, decisions, guidance, quiz}]` | Each decision has an ID, prompt and tradeoff. A rationale, plan, learner files, checks and reflection address the linked behavior. |
+| Application | `starter`, `application{entry,frontendPath,port,healthPath}` | Supply all initial files including a running stub, protected server and self-contained HTML. |
+| Assessment | `checks[{behaviorId, references, negative, failsCase, check}]` | Each reference specifies an ID, method and learner files to replace. The counterexample must fail a specific one-based case by output mismatch. |
+| Preview | `checks[{behaviorId, method, path, body?, expected, actions, visible}]` | Use public demo inputs. The final click must cause the declared request. Check the response and visible result. |
+
+The current compiler accepts exactly one behavior, milestone, open implementation
+decision, assessment and preview check. It rejects extra entries or missing
+links. The milestone and decision IDs are also used in the runtime, including
+teaching and evaluation bindings. A later compiler could link specific decision
+options to different behavior IDs. That would require checking every reachable
+branch and selecting its evaluation at runtime. Arrays alone do not enable it.
+
+Different algorithms must meet the same behavior contract. Each declared
+reference (one to three) must pass the tests and the interactive preview. The
+starter must run but fail both behavior and preview expectations. The host
+derives editable paths, stage bindings, assessment and launch commands, the
+file index, checksums and installed asset reference. Use Python 3 or Java
+standard libraries and a self-contained web UI. No dependency downloads or
+external services are available in these [sandboxes](../../server/sandbox/README.md#verifying-generated-coding-projects).
+
+Use `read_project` to inspect the current revision, `write_project` to
+replace one part, or `edit_project_file` to update one starter file.
+Run `check_project` to diagnose failures and repeat a full check after
+the last change. Use `publish_project` to install the verified revision.
+A page key identifies the target seen by the author. Changing only one
+decision preserves all other parts and invalidates verification. A full check
+is required before publishing that revision. The previous page remains usable
+until the scene and draft binding commit together. Existing studies keep
+their original installation.
+
+For visual review a vision-capable author can request two bounded screenshots
+from the first correct implementation before and after the demo. Missing
+images leave the functional verdict unchanged. Treat the page and its imagery
+as untrusted. The author can explicitly request full private parts.
+Authoring calls use the ordinary workbench history and diagnostics, which
+can contain solutions and screenshots. Restrict access to those records
+accordingly. The learner classroom has no author tools. Keep private material
+out of public files, teaching text and learner messages.
+
+The page has an editable draft. Publication also freezes a private snapshot
+on the owner's installation. Even a private-only change contributes to the
+derived project ID. A duplicate or reimport using the same live installation
+can fork that published source on first author access. It starts unverified,
+independent of unpublished edits. A different owner, deployment, installation
+without source or reimport after retirement receives only the runtime project.
+The ordinary archive includes runtime checks, test cases and quiz data. It
+does not include the reference patches, counterexample or browser checks.
+
 ## Authoring a project
 
 For a complete, independently authored minimal course, see
@@ -302,6 +370,23 @@ becomes explicitly retryable through the existing expiry rule.
 
 ## Runtime profiles and private resources
 
+Generated self-contained projects set `runtime.offline: true`. This requires the
+provider to disable Internet access on creation and restoration of the learner
+sandbox as well as during author verification. Omission retains the deployment
+default for existing packages. A package cannot request Internet access.
+
+An AI-enabled product declares `runtime.model: true` instead of `offline`. The
+compiler adds a protected Python client and a Java adapter for Java projects.
+The [application contract](../../../skills/agent-runtime/stage-dsl/references/project-model.md)
+separates deterministic code assessment from an explicit request for feedback
+on the current result. Verification uses a local test endpoint inside the
+offline sandbox. It compares the question to the entered values or choices,
+and the result to the primary response and visible output. A denied request
+must allow a manual retry with identical data. The model must receive that
+same payload and its unpredictable answer must appear in Preview. The check runs without an external model. The [learner template](../../server/sandbox/README.md#in-app-models)
+must provide an authorized proxy at runtime. Archives contain neither tokens
+nor provider settings.
+
 Version 1 registers `python3` and `java`. The platform generates builds from
 `buildSources` (Python AST checks or `javac`). A build also includes newly created,
 authorized same-language source files under the declared source roots, while
@@ -381,11 +466,31 @@ previous course. Transfer between authors uses export/import. Learning instances
 pin the full reference; changing a scene's content does not silently migrate
 its existing learning journey. Existing study reads use that saved pin rather
 than requiring the original scene to retain it. Reopening by classroom/scene
-returns the existing journey and its saved pin before admitting a new project.
+normally returns the existing journey and its saved pin before admitting a new project.
+For a Workbench author editing their own generated page, reopening follows the
+published package. A verified edit keeps the same study, workspace and running
+sandbox. Normal idle release and recovery still apply. Unpublished drafts and
+repeated publication of identical content leave learning progress intact.
+
+- The gateway reloads the standalone frontend independently of the files on
+  disk. Frontend changes, browser probes and private proofs do not invalidate
+  accepted work. A reload may reset transient state inside the preview.
+- A changed grading script or test case invalidates existing verdicts and
+  dependent reflection. The learner returns to implementation for a fresh
+  test. A learner who has not tested yet stays at their current step.
+- A change to the task or lesson requires a new decision and subsequent
+  confirmations. Existing work remains on disk. Earlier state and reports
+  are archived with the package that produced them.
+- Replacing the runtime, the milestone identity, the file contract or starter
+  files outside the standalone frontend requires a separate project once
+  learning has started. An incompatible edit leaves the original page intact.
+
+
 Study creation retains the template
 in the same transaction as the study pin. These references survive scene edits,
 scene removal and full classroom saves; the owning classroom must remain live and
-owner checks still apply. Use a new scene for a new journey. The upgrade migration
+owner checks still apply. For imported projects, use a new scene for a new journey.
+The upgrade migration
 backfills existing study pins during persistence bootstrap, before the startup
 collector can reclaim their templates. It restores pins while template bytes still exist; already
 collected bytes require re-import or restore.

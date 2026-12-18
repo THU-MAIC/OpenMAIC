@@ -215,6 +215,7 @@
       "truncated": "Résultat trop long, tronqué"
     },
     "pageType": {
+      "project": "Projet",
       "quiz": "Quiz",
       "practice": "Pratique",
       "interactive": "Interactif",
@@ -244,6 +245,10 @@
       "readChat": "Lire la conversation",
       "generateOutline": "Planifier la classe",
       "generateScene": "Générer la page",
+      "readProject": "Lire le brouillon du projet",
+      "writeProject": "Mettre à jour le brouillon du projet",
+      "editProjectFile": "Modifier un fichier du projet",
+      "checkProject": "Vérifier le projet",
       "generateSceneOrder": "Générer la page {{order}}",
       "duplicateScene": "Dupliquer la page",
       "generateActions": "Générer la narration",
@@ -353,6 +358,8 @@
       "historyRead": "Impossible de lire l'historique",
       "generateOutline": "Impossible de planifier la classe",
       "generateScene": "Impossible de générer la page {{order}}",
+      "project": "Impossible de terminer cette étape du projet",
+      "projectBusy": "Brouillon enregistré. Réessayez dès qu’un bac à sable se libère.",
       "duplicateScene": "Impossible de dupliquer la page",
       "generateActions": "Impossible de générer la narration",
       "noTtsProvider": "La synthèse vocale n'est pas configurée : cette page reste sans audio",

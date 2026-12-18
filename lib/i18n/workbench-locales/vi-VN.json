@@ -215,6 +215,7 @@
       "truncated": "Kết quả quá dài nên đã bị cắt"
     },
     "pageType": {
+      "project": "Dự án",
       "quiz": "Bài kiểm tra",
       "practice": "Thực hành",
       "interactive": "Tương tác",
@@ -244,6 +245,10 @@
       "readChat": "Đọc cuộc trò chuyện",
       "generateOutline": "Lập kế hoạch lớp học",
       "generateScene": "Tạo trang",
+      "readProject": "Đọc bản nháp dự án",
+      "writeProject": "Cập nhật bản nháp dự án",
+      "editProjectFile": "Sửa tệp dự án",
+      "checkProject": "Kiểm tra dự án",
       "generateSceneOrder": "Tạo trang {{order}}",
       "duplicateScene": "Nhân bản trang",
       "generateActions": "Tạo lời dẫn",
@@ -353,6 +358,8 @@
       "historyRead": "Không đọc được lịch sử",
       "generateOutline": "Không lập được kế hoạch lớp học",
       "generateScene": "Không tạo được trang {{order}}",
+      "project": "Không thể hoàn thành bước này của dự án",
+      "projectBusy": "Đã lưu bản nháp. Hãy thử lại khi có chỗ trống trong môi trường chạy.",
       "duplicateScene": "Không nhân bản được trang",
       "generateActions": "Không tạo được lời dẫn",
       "noTtsProvider": "Bản triển khai này chưa cấu hình tổng hợp giọng nói, nên trang này vẫn không có tiếng",

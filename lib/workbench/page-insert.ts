@@ -34,3 +34,12 @@ export function pageInsertCallsIn(
     return [{ id: call.id, args: { op, type, title, atOrder, stageId, content: {} } }];
   });
 }
+
+/** Tools that work on a page at a known order. Only a checkpoint makes it visible. */
+export const PAGE_GENERATION_TOOLS: ReadonlySet<string> = new Set([
+  'generate_scene',
+  'write_project',
+  'edit_project_file',
+  'check_project',
+  'publish_project',
+]);

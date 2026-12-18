@@ -1,4 +1,4 @@
-import { isPageInsert } from './page-insert';
+import { isPageInsert, PAGE_GENERATION_TOOLS } from './page-insert';
 import type { ChatNode, SessionStatus } from './session-store';
 
 /**
@@ -109,7 +109,7 @@ export interface RequestTrack {
   readonly lastTs: number;
 }
 
-const PAGE_TOOLS = new Set(['generate_scene', 'generate_tts', 'generate_actions']);
+const PAGE_TOOLS = new Set([...PAGE_GENERATION_TOOLS, 'generate_tts', 'generate_actions']);
 
 /** The page a step works on, from its arguments or, once it landed, its result. */
 function pageOrderOf(node: ChatNode): number | undefined {

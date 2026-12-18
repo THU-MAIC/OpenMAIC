@@ -27,9 +27,11 @@
  *    per-type editors) and is layered into every runner prompt by
  *    `buildRunnerCoursePrompt` (runner-contract.ts).
  */
-import type { AgentTool } from '@earendil-works/pi-agent-core';
+import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 import type { DocumentFolderStore, DocumentStore, MaicDocument } from '@openmaic/storage';
 import type { Stage } from '@openmaic/dsl';
+import type { Queryable } from '@openmaic/storage/document/pg';
+import type { CreateOnlyDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 
 import type { Scene } from '@/lib/types/stage';
 import { STAGE_WRITER_TOOL_NAMES } from '@/lib/agent-runtime/stage-writer-tools';
@@ -40,6 +42,7 @@ import {
   GENERATION_TOOL_NAMES,
   PAGE_GENERATOR_TOOL_NAMES,
 } from './generation-tools';
+import { buildProjectTools } from './project-tools';
 import { DIRECT_PAGE_AUTHORING_GUIDE, PAGE_AUTHORING_GUIDE } from './page-authoring';
 import { buildCourseAudioAndDeckTools, COURSE_AUDIO_DECK_TOOL_NAMES } from './course-edit/tools';
 import {
@@ -66,7 +69,9 @@ import type { ResolvedCapabilityMap } from './capability-tools';
 import type { InteractiveRuntimeClient } from './interactive-runtime';
 
 export type CourseDocument = MaicDocument<Scene, Stage>;
-export type CourseStore = DocumentStore<Scene, Stage> & DocumentFolderStore;
+export type CourseStore = DocumentStore<Scene, Stage> &
+  DocumentFolderStore &
+  Partial<Pick<CreateOnlyDocumentStore<Scene, Stage>, 'mutateScene'>>;
 
 /** Progress metadata emitted on the durable `checkpoint` channel after a write. */
 export interface CheckpointInfo {
@@ -105,6 +110,11 @@ export interface CourseToolDeps {
    * allocated in this owner's asset partition.
    */
   ownerId?: string;
+  /** Guard project draft transactions with the same session lease as document writes. */
+  projectFence?: (tx: Queryable) => Promise<void>;
+  supportsVision?: boolean;
+  /** A coding project reference has been loaded on this branch. */
+  projectAuthoring?: () => boolean;
   /** Cancel generation, preview, and synthesis when the run stops. */
   abortSignal?: AbortSignal;
   /** Test seam for the neutral TTS path. */
@@ -248,6 +258,33 @@ export function buildDslCourseToolset(
     ...buildDslCourseTools(deps),
   ] as unknown as AgentTool<never, never>[];
   return markDocumentWritersSequential(withOwnerStageAuthorization(tools, deps));
+}
+
+/**
+ * The model opts in through the native skill reader, including on a resumed
+ * branch. Only its successful file receipt counts, never text in the request,
+ * a course, an uploaded file or an unsuccessful tool call.
+ */
+export function projectToolsAfterRead(deps: CourseToolDeps) {
+  let loaded = false;
+  return (messages: readonly AgentMessage[]): AgentTool<never, never>[] => {
+    if (loaded) return [];
+    const requested = messages.some((message) => {
+      if (message.role !== 'toolResult' || message.toolName !== 'read' || message.isError)
+        return false;
+      const receipt = message.details as { path?: unknown; lines?: unknown } | undefined;
+      return (
+        typeof receipt?.path === 'string' &&
+        receipt.path.replaceAll('\\', '/').endsWith('/stage-dsl/references/coding-project.md') &&
+        typeof receipt.lines === 'number' &&
+        receipt.lines > 0
+      );
+    });
+    if (!requested) return [];
+    loaded = true;
+    const tools = buildProjectTools(deps) as unknown as AgentTool<never, never>[];
+    return markDocumentWritersSequential(withOwnerStageAuthorization(tools, deps));
+  };
 }
 
 /** The exact registered tool names of this slice's toolset. */

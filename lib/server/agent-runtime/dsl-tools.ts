@@ -232,13 +232,15 @@ function sceneTree(scene: Scene) {
     summary.htmlChars = typeof scene.content.html === 'string' ? scene.content.html.length : 0;
   } else if (scene.content.type === 'pbl') {
     const project = scene.content.projectV2;
-    summary.project = project
-      ? {
-          roles: project.roles.length,
-          milestones: project.milestones.length,
-          microtasks: project.milestones.reduce((sum, item) => sum + item.microtasks.length, 0),
-        }
-      : null;
+    summary.project = scene.content.projectV3
+      ? { mode: 'coding', authoringGuide: 'stage-dsl/references/coding-project.md' }
+      : project
+        ? {
+            roles: project.roles.length,
+            milestones: project.milestones.length,
+            microtasks: project.milestones.reduce((sum, item) => sum + item.microtasks.length, 0),
+          }
+        : null;
   } else {
     Object.assign(summary, inventory);
   }
@@ -455,10 +457,15 @@ function pagedResult(value: unknown, path: string, detail: 'tree' | 'source' | '
   });
 }
 
-export function validationError(scene: Scene): string | null {
+export function validationError(scene: Scene, previous?: Scene): string | null {
   const validation = validateAppScene(scene);
   if (!validation.valid) {
     return validation.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
+  }
+  const previousRef = previous?.content.type === 'pbl' ? previous.content.projectV3 : undefined;
+  const nextRef = scene.content.type === 'pbl' ? scene.content.projectV3 : undefined;
+  if (!isDeepStrictEqual(previousRef, nextRef)) {
+    return '/content/projectV3: project references are read-only. Read stage-dsl/references/coding-project.md to edit the source.';
   }
   if (scene.content.type === 'quiz') {
     const content = scene.content as unknown as Record<string, unknown>;
@@ -536,7 +543,7 @@ export function validationError(scene: Scene): string | null {
   }
   if (scene.content.type === 'pbl') {
     const unknown = Object.keys(scene.content).filter(
-      (key) => !['type', 'projectConfig', 'projectV2'].includes(key),
+      (key) => !['type', 'projectConfig', 'projectV2', 'projectV3'].includes(key),
     );
     if (unknown.length) return `/content: unknown field(s) ${unknown.join(', ')}`;
   }
@@ -1231,7 +1238,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           true,
         );
       }
-      const issue = validationError(next);
+      const issue = validationError(next, resolved.scene);
       if (issue) {
         return toolResult(
           `patch_stage rejected after op ${params.ops.length}: resulting scene fails structure validation (${issue})`,
