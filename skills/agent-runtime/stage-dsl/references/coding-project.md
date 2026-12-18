@@ -57,8 +57,9 @@ The shapes below use field names as placeholders. Send actual JSON values.
   Supply 2–8 deterministic cases with distinct input strings and exact output
   strings including newlines. Include an edge case. Labels are public.
 - `lesson` — `{title, intro, concepts, milestones:[{id, behaviorIds, contract, decisions:[{id, prompt, tradeoff}], guidance, quiz}]}`.
-  Write exactly these fields, including on retry. Put `title` on the lesson only.
-  Use one milestone, one decision and string arrays for concepts and behaviorIds.
+  Write exactly these fields, including on retry. Set `value.title` when
+  writing `lesson`. Milestones have no `title` field. Use one milestone,
+  one decision and string arrays for concepts and behaviorIds.
   State exact learner paths, signatures, boundary conditions
   and a public example in the contract. In `prompt`, describe normal use and ask
   one open question: how would the learner implement the core rule, why and at what cost?
@@ -77,8 +78,11 @@ The shapes below use field names as placeholders. Send actual JSON values.
   listening on 0.0.0.0 (use an available application port in 1024–65535, excluding the runtime control port, health returns 200),
   and separate learner stubs. Use a Python file path or Java main class for
   entry. Use same-origin fetch, accessible controls and visible feedback.
-  The workbench already provides the editor and tests. Build only the product
-  UI. Never add a second editor or an API to upload, save or execute source.
+  The workbench handles learner code editing and formal assessment. Include
+  an editor, code input or self-checks in the preview only when the user
+  requests them as features of the product itself. Keep sample checks separate
+  from grading. Treat submitted snippets as product data. Never let the
+  preview read or write workspace files or execute arbitrary input.
   Send stable product inputs to the server and call the learner function
   from its workspace file. The starter must run and give a wrong result
   without crashing. Omit PLAN.md. No external resources. Generate randomness
@@ -92,12 +96,15 @@ The shapes below use field names as placeholders. Send actual JSON values.
   source reads stdin, calls the learner function and prints observed output.
   Use root imports for Python or a default-package public Check class for Java.
 - `preview` — `{checks:[{behaviorId, method, path, body?, expected, actions:[{selector, value?}], visible}]}`.
-  Inspect the frontend first. Demonstrate the core behavior with an ordinary
-  product action. Use the same public inputs in the starter and all solutions.
-  Choose inputs and results safe to show in screenshots.
-  For GET omit body. For POST encode exactly the JSON sent by the UI as a string.
-  Use 1–8 CSS actions (fill or select a string value, omit value for clicks).
-  The last click must cause the request and a 2xx response in every version.
+  Inspect the frontend first. Write exactly one entry in `checks`. Pick the
+  shortest interaction that demonstrates the core behavior, using public
+  inputs and results safe to show in screenshots. Put 1–8 steps in
+  `actions`. Use CSS selectors. Set `value` for fill or select and omit it
+  for clicks. The last action must click the control that sends the request.
+  Set `method` to the HTTP verb of the final click, `"GET"` or `"POST"`.
+  Omit `body` for GET. For POST, encode the exact JSON sent by that click
+  as a string. Earlier steps must leave the request inputs identical on the
+  starter and every solution. The request must return 2xx in every version.
   Match `expected` in the raw response (including formatting) and `visible` in
   the UI. Both must be absent on the starter and present after success on
   every solution. Never use a generic success message or a loading state.
