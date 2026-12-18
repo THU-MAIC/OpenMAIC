@@ -89,6 +89,7 @@ import {
   type MaterialSeed,
 } from './compose-extras';
 import { insertSkillHandle, seedSlashQuery } from '@/lib/workbench/composer-skills';
+import { useComposerDraft } from './use-composer-draft';
 import { useInlineMentions } from './use-inline-mentions';
 import {
   expandMentions,
@@ -323,22 +324,33 @@ export function WorkbenchChat({
       : (retainedTranscript?.chat ?? liveChat);
   const displayedPlan = retainedTranscript?.plan ?? plan;
 
-  const [draft, setDraft] = useState('');
-  /**
-   * Where the caret is in the box.
-   *
-   * Both triggers read the token AROUND it (`lib/workbench/composer-tokens`), so
-   * this is half of what decides whether a menu is open — which is why it is state
-   * and not a ref: it has to re-render the menu. `ComposerInput` reports it on
-   * every way it can move, and the two paths that move it programmatically (a
-   * skill insertion, an `@` token spliced out) set it themselves.
-   */
-  const [caret, setCaret] = useState(0);
-  const [caretBesideChip, setCaretBesideChip] = useState(false);
-  const reportCaret = useCallback((next: number, besideChip: boolean) => {
-    setCaret(next);
-    setCaretBesideChip(besideChip);
-  }, []);
+  const fenceOwner = conversation === undefined ? composerOwnerId : conversation;
+  const shownOwner = useRef(fenceOwner);
+  const createdHere = useRef<string | null>(null);
+  const draftOwner =
+    fenceOwner === null && createdHere.current !== null ? shownOwner.current : fenceOwner;
+  const promoteFrom =
+    draftOwner !== null && draftOwner === createdHere.current ? shownOwner.current : null;
+  const composer = useComposerDraft(draftOwner, promoteFrom);
+  const { draft, caret, caretBesideChip, slashDismissed, mentionDismissed } = composer.fields;
+  const {
+    setDraft,
+    setCaret,
+    setCaretBesideChip,
+    setSlashDismissed,
+    setMentionDismissed,
+    pendingCaret,
+    pickedMaterials,
+    seededCourse,
+    seededAsk,
+  } = composer;
+  const reportCaret = useCallback(
+    (next: number, besideChip: boolean) => {
+      setCaret(next);
+      setCaretBesideChip(besideChip);
+    },
+    [setCaret, setCaretBesideChip],
+  );
   /**
    * Put text in the box, caret at its end — the ONE door for a write that replaces
    * the whole draft (cleared on send, restored when the send is refused).
@@ -348,35 +360,15 @@ export function WorkbenchChat({
    * can open a menu the user never asked for — a restored `/handle …` message with
    * the caret still at 0 would pop the skill menu open over the failure toast.
    */
-  const replaceDraft = useCallback((text: string) => {
-    setDraft(text);
-    setCaret(text.length);
-  }, []);
-  /**
-   * The draft each popover was last dismissed on. Two of them because the two
-   * menus are dismissed independently; both feed the ONE rule that decides which
-   * is open (`resolveComposerMenu`).
-   *
-   * `slashDismissed` exists because splicing an `@` token out can leave a bare
-   * `/handle` behind — pick a course out of `/stage-design @course` and the draft
-   * becomes `/stage-design`, a live slash query — and finishing with one menu must
-   * never open the other.
-   */
-  const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
-  /**
-   * The draft an Escape closed the `@` menu on. Typing anything else reopens it,
-   * which is the same "not now, and only for this exact query" the skill menu's
-   * own dismissal has — a permanent per-session mute would be a setting nobody
-   * asked for and nobody could find again.
-   */
-  const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
+  const replaceDraft = useCallback(
+    (text: string) => {
+      setDraft(text);
+      setCaret(text.length);
+      setCaretBesideChip(false);
+    },
+    [setDraft, setCaret, setCaretBesideChip],
+  );
   const [busy, setBusy] = useState(false);
-  /**
-   * Where the caret goes after a skill handle is written into the draft, applied
-   * once the input has taken the new value. A ref, not state:
-   * it is a one-shot instruction to the DOM, not something anything renders.
-   */
-  const pendingCaret = useRef<number | null>(null);
   // Optimistic send: the composer must show STOP the instant send is pressed,
   // not when the runner's next claim scan surfaces `session_resumed` in the
   // fold. `pendingSend` bridges that gap; `sendStartedStatus` is the fold
@@ -394,13 +386,7 @@ export function WorkbenchChat({
    */
   const sendDraft = useRef(0);
   /** What the send in flight carries, until it settles or is released. */
-  const sendingMaterials = useRef<readonly WorkbenchMaterial[] | null>(null);
-  /**
-   * The session a draft's first message created, once it exists and until
-   * the composer shows it: the one conversation change that is this draft
-   * carrying on rather than the teacher moving away from it.
-   */
-  const createdHere = useRef<string | null>(null);
+  const removeSendingMaterials = useRef<(() => void) | null>(null);
   /**
    * Leave the send in flight to finish on its own: its completion no longer
    * restores text, settles picks or holds the busy and STOP state (see
@@ -408,7 +394,7 @@ export function WorkbenchChat({
    */
   const releaseSend = () => {
     sendDraft.current += 1;
-    sendingMaterials.current = null;
+    removeSendingMaterials.current = null;
     createdHere.current = null;
     setBusy(false);
     sendStartedStatus.current = null;
@@ -441,6 +427,12 @@ export function WorkbenchChat({
   const dismissedQuestionKey =
     waiting && dismissedQuestion === questionMark(waiting.key) ? waiting.key : null;
   const composerRef = useRef<ComposerInputHandle | null>(null);
+  // A fresh editor keeps undo local. Restore the saved selection without
+  // taking focus away from the conversation list.
+  useLayoutEffect(() => {
+    const offset = composer.fields.caret;
+    if (offset) composerRef.current?.setSelectionRange(offset, offset);
+  }, [composer, fenceOwner]);
   // While a guided tour is playing it owns the keyboard: the composer must not
   // pull focus into itself behind the modal card (the Edit tour's last step
   // reveals this pane, so the seeding below would otherwise steal the focus the
@@ -456,34 +448,32 @@ export function WorkbenchChat({
   // sat there and stopping read as broken.
   const [pendingStop, setPendingStop] = useState(false);
   // Durable material assets can be attached mid-conversation too.
-  const materials = useComposerMaterials();
+  const materials = useComposerMaterials([], composer);
   const seedTargeted =
-    materialSeed?.target.kind === 'chat' && materialSeed.target.ownerKey === composerOwnerId;
+    materialSeed?.target.kind === 'chat' && materialSeed.target.ownerKey === fenceOwner;
   // A hand-over from the knowledge base starts a new conversation: what was
   // typed or staged for the one before stays behind. This composer is not
   // remounted for it -- the same draft key, or a session it showed before --
   // so it is cleared here, once per hand-over. Declared before
   // `useMaterialSeed`: in the same commit it clears, then the source is staged.
   const handOverKey = seedTargeted ? materialSeed.key : null;
-  useEffect(() => {
-    if (handOverKey === null) return;
-    // A send still on its way belongs to the draft before this one: its
-    // completion is fenced off (see `submit`), and the new draft is free to
-    // send at once rather than waiting behind it.
+  const resetComposer = () => {
     releaseSend();
     replaceDraft('');
+    pendingCaret.current = null;
+    pickedMaterials.clear();
+    seededCourse.current = null;
+    seededAsk.current = null;
     inlineMentions.reset();
     setSlashDismissed(null);
     setMentionDismissed(null);
+    setMentionOpen(false);
     materials.startOver();
     const elementRefs = useElementRefsStore.getState();
-    if (elementRefs.ownerSessionId === composerOwnerId) elementRefs.clear();
+    if (elementRefs.ownerSessionId === fenceOwner) elementRefs.clear();
     const courseRefs = useCourseRefsStore.getState();
-    if (courseRefs.ownerSessionId === composerOwnerId) courseRefs.clear();
-    // Once per hand-over key; `materials.startOver` and the owner are read as
-    // they are then (the same event-like reset as the home composer's).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handOverKey]);
+    if (courseRefs.ownerSessionId === fenceOwner) courseRefs.clear();
+  };
   // Another conversation in this composer: the teacher switched, or a
   // background change moved the column. A send or an upload still on its way
   // belongs to the conversation it was started in, so it must not land in
@@ -494,9 +484,8 @@ export function WorkbenchChat({
   const leaveConversation = () => {
     createdHere.current = null;
     conversationTurn.current += 1;
-    materials.leaveUploads();
-    if (sendingMaterials.current) {
-      materials.removeSent(sendingMaterials.current);
+    if (removeSendingMaterials.current) {
+      removeSendingMaterials.current();
       releaseSend();
     }
     if (stopping.current) {
@@ -508,8 +497,6 @@ export function WorkbenchChat({
   // Fenced by where the pane was navigated, not by the store, which still
   // holds the previous session until its attachment effect runs: a request
   // failing in between would otherwise refill the next conversation.
-  const fenceOwner = conversation === undefined ? composerOwnerId : conversation;
-  const shownOwner = useRef(fenceOwner);
   useLayoutEffect(() => {
     if (fenceOwner === shownOwner.current) return;
     if (fenceOwner === null) {
@@ -534,6 +521,7 @@ export function WorkbenchChat({
     if (newConversation === shownNewConversation.current) return;
     shownNewConversation.current = newConversation;
     leaveConversation();
+    resetComposer();
     // A tour is playing: its card owns the keyboard (see `tourActive` above).
     if (tourActive) return;
     // A new chat is for typing: the box takes focus once it is on screen.
@@ -541,6 +529,11 @@ export function WorkbenchChat({
     // Once per request; the helpers are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newConversation]);
+  useLayoutEffect(() => {
+    if (handOverKey !== null) resetComposer();
+    // Once per hand-over, before useMaterialSeed stages the new material.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handOverKey]);
   // While the material handed over is waiting for the gate, a send would
   // leave without it: the button and Enter (via `send`) both wait.
   const awaitingMaterial = useMaterialSeed({
@@ -553,50 +546,38 @@ export function WorkbenchChat({
   // The staging lives in its own store because the picker is on the other side
   // of the workspace; this surface only reads it and clears it on send.
   useElementRefsOwnerLifecycle(composerOwnerId);
-  const elementRefs = useElementRefsForSession(composerOwnerId);
+  const elementRefs = useElementRefsForSession(fenceOwner);
   // The courses the user named with `@` for THIS turn. Same owner-fenced draft
   // discipline as the element refs above, and the same lifecycle owner: this
   // component. The classroom pane never writes it — the whole point of the
   // mention is that the agent is told, not that it infers from what is open.
   useCourseRefsOwnerLifecycle(composerOwnerId);
-  const courseRefs = useCourseRefsForSession(composerOwnerId);
-  /** What an `@` pick staged, for the undo that brings its chip back. */
-  const pickedMaterials = useRef(new Map<string, WorkbenchMaterial>());
+  const courseRefs = useCourseRefsForSession(fenceOwner);
   /**
    * The `@` picks, written into the draft as inline mentions (see
    * `use-inline-mentions`); taking one out of the text takes its reference too.
    */
   const inlineMentions = useInlineMentions(
-    useCallback(
-      (dropped: InlineMention) => {
-        if (dropped.kind === 'course') useCourseRefsStore.getState().remove(dropped.id);
-        else materials.remove(dropped.id);
-      },
-      // `materials.remove` reads the staging list through a ref.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      [],
-    ),
+    (dropped: InlineMention) => {
+      if (dropped.kind === 'course') useCourseRefsStore.getState().remove(dropped.id);
+      else materials.remove(dropped.id);
+    },
     (revived: InlineMention) => {
       if (revived.kind === 'course') {
         const ref = makeCourseRef(revived.id, revived.name);
         if (ref) useCourseRefsStore.getState().add(ref);
       } else {
-        const material = pickedMaterials.current.get(revived.id);
+        const material = pickedMaterials.get(revived.id);
         if (material) materials.addExisting(material);
       }
     },
+    composer.mentions,
   );
-  /**
-   * Another conversation in this composer: a course mention the draft still
-   * holds keeps its reference there if the course can be named in it
-   * (re-bound to the new owner's references), and otherwise becomes plain
-   * text — never a highlight that stands for nothing.
-   */
-  const mentionsOwner = useRef(composerOwnerId);
+  // The reference store detaches on navigation. Rebuild the active draft's
+  // course picks only once the store has caught up with the pane.
   useEffect(() => {
-    if (mentionsOwner.current === composerOwnerId) return;
-    mentionsOwner.current = composerOwnerId;
-    const mentions = inlineMentions.mentions;
+    if (!ownerAttached) return;
+    const mentions = composer.mentions.read();
     if (!mentions.some((mention) => mention.kind === 'course')) return;
     const courses = useCourseRefsStore.getState();
     const kept = mentions.filter((mention) => {
@@ -614,7 +595,7 @@ export function WorkbenchChat({
     if (kept.length !== mentions.length) inlineMentions.restore(kept);
     // Once per owner change; the mentions and options are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [composerOwnerId]);
+  }, [composerOwnerId, ownerAttached]);
   /**
    * An empty conversation opened FOR a course (`draftConversation.course`)
    * starts with that course named, exactly as an `@` pick would name it: one
@@ -628,9 +609,8 @@ export function WorkbenchChat({
    * are theirs.
    */
   const seedCourse = sessionId ? null : (draftConversation?.course ?? null);
-  const seededCourse = useRef<{ readonly stageId: string; readonly text: string } | null>(null);
-  const seededAsk = useRef<SeedCourseAsk | null>(null);
   useEffect(() => {
+    if (!ownerAttached) return;
     if (!seedCourse) {
       seededAsk.current = null;
       // Nothing named any more (a conversation now, or New chat): nothing
@@ -657,7 +637,7 @@ export function WorkbenchChat({
     seededAsk.current = ask;
     const seeded = seededCourse.current;
     const untouched =
-      draft === '' ||
+      composer.fields.draft === '' ||
       (seeded !== null &&
         draft === seeded.text &&
         inlineMentions.mentions.every((m) => m.kind === 'course' && m.id === seeded.stageId));
@@ -695,7 +675,7 @@ export function WorkbenchChat({
     // Also when the course's title arrives late (a course outside the viewer's
     // list, named by its document once loaded): an untouched mention is rewritten.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seedCourse?.stageId, seedCourse?.title, composerOwnerId, newConversation]);
+  }, [seedCourse?.stageId, seedCourse?.title, composerOwnerId, ownerAttached, newConversation]);
   const refreshedCreateCalls = useRef(new Set<string>());
 
   // The durable completed tool node is the source of truth: replay and a live
@@ -807,7 +787,7 @@ export function WorkbenchChat({
     // the menu that was just dismissed.
     setMentionDismissed(draft);
     composerRef.current?.focus();
-  }, [draft]);
+  }, [draft, setMentionDismissed]);
   /**
    * The toolbar opens the shared picker; its search field takes focus on mount.
    */
@@ -816,7 +796,7 @@ export function WorkbenchChat({
     setMentionDismissed(null);
     setPickerQuery('');
     setMentionOpen(true);
-  }, []);
+  }, [setMentionDismissed]);
   /**
    * A pick names the course for THIS turn, and that is all it does. The trigger
    * text is not part of the sentence, so it goes; a menu opened from the button
@@ -849,7 +829,17 @@ export function WorkbenchChat({
       setSlashDismissed(next);
       composerRef.current?.focus();
     },
-    [draft, inlineMentions, mention, mentionOpen],
+    [
+      draft,
+      inlineMentions,
+      mention,
+      mentionOpen,
+      pendingCaret,
+      setCaret,
+      setDraft,
+      setMentionDismissed,
+      setSlashDismissed,
+    ],
   );
   const pickMention = useCallback(
     (candidate: CourseMentionCandidate) => {
@@ -875,14 +865,14 @@ export function WorkbenchChat({
     (candidate: MaterialMentionCandidate) => {
       const staged = stagedMaterialOf(candidate);
       const outcome = materials.addExisting(staged);
-      pickedMaterials.current.set(staged.materialId, staged);
+      pickedMaterials.set(staged.materialId, staged);
       finishMentionPick(
         outcome === 'staged' || outcome === 'already'
           ? { kind: 'material', id: staged.materialId, name: staged.name }
           : undefined,
       );
     },
-    [finishMentionPick, materials],
+    [finishMentionPick, materials, pickedMaterials],
   );
 
   /**
@@ -902,7 +892,7 @@ export function WorkbenchChat({
   useEffect(() => {
     setMentionOpen(false);
     return () => setMentionOpen(false);
-  }, [composerOwnerId]);
+  }, [fenceOwner]);
 
   const live = isComposerLive({ status, pendingSend });
   // The agent's open question, if it is waiting on one. Derived from the same
@@ -958,7 +948,7 @@ export function WorkbenchChat({
     if (!input) return;
     input.focus();
     input.setSelectionRange(caret, caret);
-  }, [draft]);
+  }, [draft, pendingCaret]);
 
   /**
    * Write a skill handle into the draft, and leave NO menu open behind it —
@@ -967,20 +957,21 @@ export function WorkbenchChat({
    * it). Both dismissals are recorded against the resulting draft, so nothing
    * reopens until the user types something new.
    */
-  const loadSkill = useCallback((skill: AgentSkillInfo) => {
-    // The live selection, not the tracked state: the element is the freshest
-    // answer either way.
-    const at = composerRef.current?.selectionStart ?? null;
-    setDraft((current) => {
-      const next = insertSkillHandle(current, skill.name, at ?? current.length);
+  const loadSkill = useCallback(
+    (skill: AgentSkillInfo) => {
+      // The live selection, not the tracked state: the element is the freshest
+      // answer either way.
+      const at = composerRef.current?.selectionStart ?? null;
+      const next = insertSkillHandle(draft, skill.name, at ?? draft.length);
       pendingCaret.current = next.caret;
       setCaret(next.caret);
       setMentionOpen(false);
       setMentionDismissed(next.draft);
       setSlashDismissed(next.draft);
-      return next.draft;
-    });
-  }, []);
+      setDraft(next.draft);
+    },
+    [draft, pendingCaret, setCaret, setDraft, setMentionDismissed, setSlashDismissed],
+  );
   /**
    * The skill button's way in: seed a `/` token at the caret and the menu
    * machinery (`resolveComposerMenu`) opens the slash menu over the input with
@@ -1005,12 +996,12 @@ export function WorkbenchChat({
     pendingCaret.current = seed.caret;
     setCaret(seed.caret);
     setDraft(seed.draft);
-  }, [draft, slash]);
+  }, [draft, slash, pendingCaret, setCaret, setDraft, setSlashDismissed]);
   /** The slash menu's one exit, mirroring `closeMention`: record the draft the
    *  dismissal landed on, so the same token does not immediately reopen it. */
   const closeSkillMenu = useCallback(() => {
     setSlashDismissed(draft);
-  }, [draft]);
+  }, [draft, setSlashDismissed]);
 
   useEffect(() => {
     if (shouldDropPendingSend({ pendingSend, status, startedStatus: sendStartedStatus.current })) {
@@ -1126,7 +1117,7 @@ export function WorkbenchChat({
       }
       const draftAtSend = sendDraft.current;
       const superseded = () => draftAtSend !== sendDraft.current;
-      sendingMaterials.current = attachments;
+      removeSendingMaterials.current = () => materials.removeSent(attachments);
       setBusy(true);
       // Optimistic: flip the composer to STOP right now. The fold's status only
       // moves once the runner claims the requeued row (`session_resumed`) — up
@@ -1209,12 +1200,12 @@ export function WorkbenchChat({
       } finally {
         // A send the new draft started meanwhile owns `busy` now.
         if (!superseded()) {
-          sendingMaterials.current = null;
+          removeSendingMaterials.current = null;
           setBusy(false);
         }
       }
     },
-    [busy, canSend, draftConversation, sessionId, status, t],
+    [busy, canSend, draftConversation, materials, seededCourse, sessionId, status, t],
   );
 
   /**
@@ -1498,6 +1489,7 @@ export function WorkbenchChat({
                     text the model reads, so it lives in the box as text — see
                     `lib/workbench/composer-skills`. */}
                 <ComposerAttachments
+                  key={`attachments:${composer.id}`}
                   variant="chat"
                   materials={materials}
                   hidden={mentionedMaterial}
@@ -1541,6 +1533,7 @@ export function WorkbenchChat({
                   />
                 ) : null}
                 <ComposerInput
+                  key={`input:${composer.id}`}
                   inputRef={composerRef}
                   testId="workbench-chat-composer"
                   rows={2}
@@ -1620,7 +1613,7 @@ export function WorkbenchChat({
                   {/* Reset the recorder across conversation switches and hand-overs
                       so an in-flight dictation never lands in a different chat. */}
                   <VoiceButton
-                    key={`${composerOwnerId ?? 'none'}:${newConversation}:${handOverKey ?? ''}`}
+                    key={`${composer.id}:${newConversation}:${handOverKey ?? ''}`}
                     testId="workbench-voice-button"
                     disabled={busy || !canSend}
                     onActiveChange={setSpeechActive}
