@@ -52,6 +52,7 @@ jobs:
       # `*.pg.test.ts` there would silence this whole job while it still
       # reported success.
       - name: Storage PostgreSQL contract
+        id: storage
         env:
           STORAGE_VITEST_RESULTS: ${{ runner.temp }}/storage-vitest.json
           STORAGE_PG_BASELINE: ${{ runner.temp }}/storage-pg-baseline.json
@@ -60,9 +61,25 @@ jobs:
           node scripts/assert-pg-contract-suites.mjs --capture-baseline "$STORAGE_PG_BASELINE"
           pnpm --filter @openmaic/storage exec \
             vitest run --reporter=default --reporter=json \
-            --outputFile.json="$STORAGE_VITEST_RESULTS"
+            --outputFile.json="$STORAGE_VITEST_RESULTS" || {
+              status=$?
+              if [ -s "$STORAGE_VITEST_RESULTS" ]; then
+                mv "$STORAGE_VITEST_RESULTS" "$GITHUB_WORKSPACE/storage-vitest.json"
+                echo "report=true" >> "$GITHUB_OUTPUT"
+              fi
+              exit "$status"
+            }
           node scripts/assert-pg-contract-suites.mjs "$STORAGE_VITEST_RESULTS" \
             --baseline "$STORAGE_PG_BASELINE"
+
+      - name: Show failed storage assertions in the job summary
+        if: ${{ !cancelled() && steps.storage.outputs.report == 'true' }}
+        continue-on-error: true
+        uses: Mattbusel/throng/actions/test-summary@5fc62f88f474d9072680c1f35a4ecf9566f3611a
+        with:
+          report: storage-vitest.json
+          comment: 'false'
+          token: ''
 
       # App-domain PostgreSQL contracts, on the same server as the package
       # suite above. Each vitest worker runs them in a database of its own,
