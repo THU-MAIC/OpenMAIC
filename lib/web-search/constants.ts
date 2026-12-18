@@ -50,6 +50,7 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     name: 'Jina AI',
     // Shares the `jina` provider (one key) with web fetch.
     officialBaseUrls: JINA_OFFICIAL_BASE_URLS,
+    legacyEnvPrefix: 'JINA',
     requiresApiKey: true,
     defaultBaseUrl: JINA_SEARCH_DEFAULT_BASE_URL,
     endpointPath: '/',

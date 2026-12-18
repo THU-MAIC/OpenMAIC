@@ -353,6 +353,21 @@ describe('provider-config', () => {
       expect(getServerWebSearchProviders().firecrawl).toEqual({ disabled: true });
     });
 
+    it('reports unused legacy Jina search settings without flagging referenced credentials', async () => {
+      const { deprecatedProviderSettings } = await import('@/lib/server/provider-config');
+      const env = {
+        JINA_API_KEY: 'jina-key',
+        JINA_BASE_URL: 'https://s.jina.ai',
+      };
+
+      expect(deprecatedProviderSettings(env, new Set())).toEqual(
+        expect.arrayContaining(['JINA_API_KEY', 'JINA_BASE_URL']),
+      );
+      expect(deprecatedProviderSettings(env, new Set(['JINA_API_KEY']))).not.toContain(
+        'JINA_API_KEY',
+      );
+    });
+
     it('web-search: force-disables Jina AI through JINA_ENABLED=false', async () => {
       vi.stubEnv('JINA_API_KEY', 'jina-key');
       vi.stubEnv('JINA_ENABLED', 'false');
