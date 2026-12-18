@@ -54,11 +54,16 @@ export function handleCanvasShortcut(
   ) {
     return false;
   }
+  if (event.key === 'Escape') {
+    // Legacy commands return void. Only an explicit false leaves Escape to the host.
+    if (commands.clearSelection() === false) return false;
+    event.preventDefault();
+    return true;
+  }
   const key = event.key.toLowerCase();
   const mod = event.ctrlKey || event.metaKey;
   let command: (() => void) | undefined;
   if (event.key === 'Delete' || event.key === 'Backspace') command = commands.deleteSelection;
-  else if (event.key === 'Escape') command = commands.clearSelection;
   else if (mod && !event.altKey && key === 'a') command = commands.selectAll;
   else if (mod && !event.altKey && key === 'c') command = () => void commands.copySelection();
   else if (mod && !event.altKey && key === 'x') command = () => void commands.cutSelection();
