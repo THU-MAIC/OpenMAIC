@@ -583,11 +583,18 @@ describe('a message that names a course with @', () => {
     expect(container.querySelector('[data-testid="course-ref-pill"]')).toBeNull();
   });
 
-  it('keeps a course mention working in the next conversation when the course is there', async () => {
+  it('restores a course mention only in the conversation where it was picked', async () => {
     const container = await mount('follow');
     await mentionCourse(container, 'Look at @Class');
     await act(async () => {
       useWorkbenchStore.getState().attach('ses-second', 'stage-1');
+      useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
+    });
+    await wait(10);
+    expect(composerText(container.querySelector<HTMLElement>(COMPOSER_INPUT)!)).toBe('');
+    expect(container.querySelector('.composer-chip')).toBeNull();
+    await act(async () => {
+      useWorkbenchStore.getState().attach('ses-follow', 'stage-1');
       useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
     });
     await wait(10);
@@ -599,13 +606,13 @@ describe('a message that names a course with @', () => {
       container.querySelector<HTMLButtonElement>('[data-testid="workbench-send"]')!.click(),
     );
     const sent = posts.at(-1);
-    expect(sent?.url).toBe('/api/agent/sessions/ses-second/messages');
+    expect(sent?.url).toBe('/api/agent/sessions/ses-follow/messages');
     expect(sent?.body.courseRefs).toEqual([
       { kind: 'course', stageId: 'stage-1', title: 'Classroom' },
     ]);
   });
 
-  it('turns a course mention to plain text when the next conversation cannot name it', async () => {
+  it('restores plain text when the original conversation can no longer name a course', async () => {
     const container = await mount('follow');
     await mentionCourse(container, 'Look at @Class');
     // The course is no longer one this composer can name.
@@ -613,6 +620,13 @@ describe('a message that names a course with @', () => {
     try {
       await act(async () => {
         useWorkbenchStore.getState().attach('ses-second', 'stage-1');
+        useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
+      });
+      await wait(10);
+      expect(composerText(container.querySelector<HTMLElement>(COMPOSER_INPUT)!)).toBe('');
+      expect(container.querySelector('.composer-chip')).toBeNull();
+      await act(async () => {
+        useWorkbenchStore.getState().attach('ses-follow', 'stage-1');
         useWorkbenchStore.setState({ replaying: false, status: 'succeeded' });
       });
       await wait(10);

@@ -173,15 +173,78 @@ describe('local previews', () => {
     const record = (materials: ComposerMaterials) => {
       sink.current = materials;
     };
-    function Harness() {
-      record(useComposerMaterials());
+    function Harness({ owner }: { owner: object | null }) {
+      record(useComposerMaterials([], owner));
       return null;
     }
-    await render(createElement(StrictMode, null, createElement(Harness)));
+    const show = (owner: object | null) =>
+      render(createElement(StrictMode, null, createElement(Harness, { owner })));
+    await show(null);
     await until(() => expect(sink.current?.enabled).toBe(true));
-    return sink;
+    return Object.assign(sink, { show });
   }
   const image = () => new File(['png'], 'shot.png', { type: 'image/png' });
+
+  it('polls hidden drafts and keeps previews and notices with their owner', async () => {
+    const sink = await mountHook();
+    const a = {};
+    const b = {};
+    await sink.show(a);
+    answer = async () =>
+      Response.json({
+        materialId: 'photo',
+        originalName: 'shot.png',
+        bytes: 3,
+        mime: 'image/png',
+        extraction: { status: 'running' },
+      });
+    await act(async () => sink.current!.addFiles([image()]));
+    await until(() => expect(sink.current!.materials[0]?.extractionStatus).toBe('running'));
+    await act(async () => sink.current!.addFiles(Array(100).fill(image())));
+    expect(sink.current!.notice?.kind).toBe('cap');
+    await sink.show(b);
+    expect(sink.current!.attachments).toEqual([]);
+    expect(sink.current!.notice).toBeNull();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    vi.mocked(fetch).mockResolvedValueOnce(
+      Response.json({ material: { extraction: { status: 'done' } } }),
+    );
+    await act(async () => {
+      await vi.waitFor(
+        () => expect(fetch).toHaveBeenCalledWith('/api/materials/photo', expect.anything()),
+        { timeout: 3000 },
+      );
+    });
+    expect(sink.current!.attachments).toEqual([]);
+    await sink.show(a);
+    expect(sink.current!.extraction.photo.status).toBe('done');
+    expect(sink.current!.attachments[0].previewUrl).toBe('blob:preview-1');
+    expect(sink.current!.notice?.kind).toBe('cap');
+    await act(async () => sink.current!.startOver());
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:preview-1');
+  });
+
+  it('settles a late failure in its own draft and releases hidden previews on unmount', async () => {
+    const sink = await mountHook();
+    const a = {};
+    await sink.show(a);
+    let finish!: (response: Response) => void;
+    answer = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    await act(async () => sink.current!.addFiles([image()]));
+    await sink.show(null);
+    await act(async () => finish(Response.json({ error: 'refused' }, { status: 400 })));
+    expect(sink.current!.attachments).toEqual([]);
+    await sink.show(a);
+    expect(sink.current!.attachments[0].status).toBe('failed');
+    await sink.show(null);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await act(async () => root!.unmount());
+    root = undefined;
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:preview-1');
+  });
 
   it('releases it once the message carrying it is sent', async () => {
     answer = async () => staged('mat_a');
