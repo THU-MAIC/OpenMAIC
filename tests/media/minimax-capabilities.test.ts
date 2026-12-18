@@ -200,10 +200,4 @@ describe('MiniMax catalog invariants', () => {
   it('keeps Hailuo 2.3 first, the model a slot without one uses', () => {
     expect(minimax.models[0]!.id).toBe('MiniMax-Hailuo-2.3');
   });
-
-  it('declares no legacy lists alongside its capabilities', () => {
-    expect(minimax.supportedAspectRatios).toBeUndefined();
-    expect(minimax.supportedDurations).toBeUndefined();
-    expect(minimax.supportedResolutions).toBeUndefined();
-  });
 });

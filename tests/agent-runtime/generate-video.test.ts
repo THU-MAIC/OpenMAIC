@@ -6,6 +6,7 @@ import {
   buildCourseAllowlist,
   buildDslCourseToolset,
 } from '@/lib/server/agent-runtime/course-tools';
+import { liveVideoOptions } from '@/lib/server/media/video-registry';
 import { MAX_GENERATED_VIDEO_BYTES } from '@/lib/server/agent-runtime/generate-video';
 import {
   clearPendingMediaTasks,
@@ -39,6 +40,7 @@ import {
   buildGenerateVideoTool,
   defaultPersistGeneratedVideo,
   GenerateVideoParams,
+  type GenerateVideoToolDeps,
   patchStageVideoPlaceholder,
 } from '@/lib/server/agent-runtime/generate-video';
 import { createFakeAssetStore } from './_fake-asset-store';
@@ -1265,6 +1267,7 @@ describe('generate_video parameters from the configured model', () => {
   function toolFor(
     providerId: 'seedance' | 'kling' | 'minimax-video' | 'grok-video' | 'openrouter-video',
     model: string,
+    videoOptions?: GenerateVideoToolDeps['videoOptions'],
   ) {
     const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
     const tool = buildGenerateVideoTool({
@@ -1272,6 +1275,7 @@ describe('generate_video parameters from the configured model', () => {
       ownerId: 'user:test-owner',
       getConfiguredVideoProviders: () => ({ [providerId]: { models: [model] } }),
       resolveVideoProviderConfig: () => ({ providerId, apiKey: 'test-key', model }),
+      videoOptions,
       generateConfiguredVideo,
       persistGeneratedVideo: vi.fn(),
       emitMediaReady: vi.fn(),
@@ -1443,24 +1447,77 @@ describe('generate_video parameters from the configured model', () => {
     );
   });
 
-  it.each([['openrouter-video', 'google/veo-3.1', { aspectRatio: '4:3', duration: 4 }]] as const)(
-    'keeps the generic schema and normalization for legacy %s',
-    async (providerId, model, normalized) => {
-      const { tool, generateConfiguredVideo } = toolFor(providerId, model);
-      expect(tool.parameters).toBe(GenerateVideoParams);
-      expect(tool.description).not.toContain('The configured video model accepts');
+  async function gatewayTool(fetchImpl: () => Promise<Response>) {
+    const config = {
+      providerId: 'openrouter-video' as const,
+      baseUrl: 'https://gateway.example/v1',
+      apiKey: 'test-key',
+      model: 'google/veo-3.1',
+      fetchImpl,
+    };
+    const generateConfiguredVideo = vi.fn().mockReturnValue(new Promise(() => undefined));
+    const tool = buildGenerateVideoTool({
+      getConfiguredVideoProviders: () => ({ 'openrouter-video': {} }),
+      resolveVideoProviderConfig: () => config,
+      videoOptions: await liveVideoOptions(config),
+      generateConfiguredVideo,
+    });
+    return { tool, generateConfiguredVideo };
+  }
 
-      // Accepted as before, then adjusted by the legacy normalization as before.
-      const args = validated(tool, { aspectRatio: '4:3', durationSec: 7, resolution: '1080p' });
-      expect(args).toMatchObject({ aspectRatio: '4:3', durationSec: 7, resolution: '1080p' });
-      const result = (await tool.execute('call-1', args)) as ToolResult;
-      expect(result.isError).toBeUndefined();
-      expect(generateConfiguredVideo).toHaveBeenCalledWith(
-        expect.objectContaining({ providerId }),
-        expect.objectContaining(normalized),
-      );
-    },
-  );
+  it('rejects invalid live options before creating a placeholder and offers the catalog values', async () => {
+    const { tool, generateConfiguredVideo } = await gatewayTool(async () =>
+      Response.json({
+        data: [
+          {
+            id: 'google/veo-3.1',
+            supported_durations: [4, 6, 8],
+            supported_resolutions: ['720p', '1080p', '4K'],
+            supported_aspect_ratios: ['16:9', '9:16'],
+          },
+        ],
+      }),
+    );
+    const result = (await tool.execute('call-1', {
+      stageId: 'stage-owner',
+      prompt: 'A river',
+      durationSec: 5,
+    })) as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(generateConfiguredVideo).not.toHaveBeenCalled();
+    expect(validated(tool, { resolution: '4k', durationSec: 6 })).toMatchObject({
+      resolution: '4k',
+    });
+    expect(() => validated(tool, { durationSec: 5 })).toThrow();
+  });
+
+  it('reuses the gateway’s missing-catalog result when the agent submits a video', async () => {
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 404 }));
+    const { tool, generateConfiguredVideo } = await gatewayTool(fetchImpl);
+    await tool.execute('call-1', validated(tool, { resolution: '720p', durationSec: 7 }));
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(generateConfiguredVideo).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ resolution: '720p', duration: 4, aspectRatio: '16:9' }),
+    );
+  });
+
+  it('allows automatic duration during a catalog outage', () => {
+    const { tool } = toolFor('openrouter-video', 'bytedance/seedance-2.5', {
+      source: 'unavailable',
+      defaults: {},
+    });
+    expect(validated(tool, { durationSec: -1 }).durationSec).toBe(-1);
+    expect(() => validated(tool, { durationSec: -2 })).toThrow();
+    expect(() => validated(tool, { durationSec: 0 })).toThrow();
+  });
+
+  it('does not impose the legacy enum on fields the live catalog leaves open', () => {
+    const { tool } = toolFor('openrouter-video', 'partial', { source: 'model', defaults: {} });
+    const args = { resolution: '360p', aspectRatio: '2:1' };
+    expect(validated(tool, args)).toMatchObject(args);
+    expect(() => validated(tool, { durationSec: 1.5 })).toThrow();
+  });
 
   it("builds the schema from a resolved video slot's model, as a run wires it", () => {
     const tool = buildGenerateVideoTool({

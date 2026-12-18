@@ -215,6 +215,7 @@ describe('media step services', () => {
     expect(mocks.generateVideoStep).toHaveBeenCalledWith(
       {
         options: { prompt: 'Sun', aspectRatio: '16:9' },
+        fromOutline: true,
         connection,
         onProviderTask,
         resume,
@@ -225,11 +226,11 @@ describe('media step services', () => {
   });
 
   it.each([
-    ['no aspect ratio', undefined, '16:9'],
-    ['an aspect ratio', '4:3', '4:3'],
+    ['no aspect ratio', undefined],
+    ['an aspect ratio', '4:3'],
   ] as const)(
-    'asks the video step for the outline default when the outline names %s',
-    async (_case, aspectRatio, expected) => {
+    'lets the video step resolve the default when the outline names %s',
+    async (_case, aspectRatio) => {
       mocks.generateVideoStep.mockResolvedValue({
         url: `data:video/mp4;base64,${Buffer.from([9]).toString('base64')}`,
         width: 1,
@@ -250,9 +251,9 @@ describe('media step services', () => {
         },
         { log },
       );
-      expect(mocks.generateVideoStep.mock.calls[0]![0].options).toEqual({
-        prompt: 'Sun',
-        aspectRatio: expected,
+      expect(mocks.generateVideoStep.mock.calls[0]![0]).toMatchObject({
+        fromOutline: true,
+        options: { prompt: 'Sun', aspectRatio },
       });
     },
   );

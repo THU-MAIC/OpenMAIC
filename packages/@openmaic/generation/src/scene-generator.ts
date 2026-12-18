@@ -716,7 +716,10 @@ async function generateSlideContent(
       .map((mg) => `- ${mg.elementId}: "${mg.prompt}" (aspect ratio: ${mg.aspectRatio || '16:9'})`)
       .join('\n');
     const genVidDescs = generatedVideoEntries
-      .map((mg) => `- ${mg.elementId}: "${mg.prompt}" (aspect ratio: ${mg.aspectRatio || '16:9'})`)
+      .map(({ elementId, prompt, aspectRatio }) => {
+        const ratio = aspectRatio ? ` (aspect ratio: ${aspectRatio})` : '';
+        return `- ${elementId}: "${prompt}"${ratio}`;
+      })
       .join('\n');
 
     const mediaParts: string[] = [];

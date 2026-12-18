@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Behavior Changes
+
+- Video: OpenRouter checks the selected model’s limits before submission, including `360p` and `2:1` where supported. Omitted options now use the model’s defaults instead of `480p`, 4 s and `16:9`, which can affect cost. If the catalog is temporarily unavailable, only explicit options are sent. Unlisted models and gateways without a catalog keep the old fallback. OpenMAIC reads the duration and dimensions from the downloaded clip when possible. If neither the clip nor the request gives a usable duration, OpenMAIC logs a warning and skips the usage entry. Across providers, course planning skips only the affected video when the outline picks an unsupported aspect ratio, such as `4:3` for Veo 3.1. [#2565](https://github.com/THU-MAIC/OpenMAIC/pull/2565) (by @YizukiAme)
+
 ## [1.7.0] - 2026-12-18
 
 1.7.0 brings **a redesigned four-stage PBL classroom** and **runnable programming projects you can generate yourself**. Each project milestone now runs in four stages instead of seven: discuss and decide, review the plan, write and test the code, and a recap with a quiz. Learners move on as soon as their work is ready. Three AI partners share the project: a mentor who explains the project, leads the opening discussion and returns for the recap, a planner who lays out the plan, and a coder who implements it with the learner. Tutors explain on the whiteboard and highlight the code they are talking about, the assistant can shrink to an avatar beside the work, replies can be paused, resumed or interrupted with a new question, and the running project preview no longer reloads when the lesson moves on. In the Workbench, the agent can now build a runnable programming project for a course: it writes the project, checks it in an offline sandbox and publishes it only when the checks pass. Alongside: local PPTX material extraction, ElevenLabs voice cloning, MiniMax-M4, Xiaomi MiMo Token Plan presets, per-model image size checks, and an opt-in `@openmaic/exporter` export path.

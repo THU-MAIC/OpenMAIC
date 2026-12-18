@@ -106,6 +106,9 @@ export async function recordUsage(
     if (kind === 'llm') {
       if (!hasBillableTokens(usage)) return;
     } else if (!input.quantity || input.quantity <= 0) {
+      if (kind === 'video') {
+        log.warn(`Skipped usage for ${input.modelString} because the video duration is unknown`);
+      }
       return;
     }
 

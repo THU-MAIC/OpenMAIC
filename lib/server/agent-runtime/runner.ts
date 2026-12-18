@@ -2004,6 +2004,7 @@ async function executeSession(
             backgroundStore: mediaJobStore,
             imageConnection: capabilities.connections.image,
             videoConnection: capabilities.connections.video,
+            videoOptions: capabilities.videoOptions,
             capabilities,
             checkInteractiveRuntime: capabilities.isAvailable('interactive_runtime_check')
               ? createInteractiveRuntimeClient(meta.ownerId)
