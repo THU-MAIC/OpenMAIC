@@ -223,6 +223,7 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
   },
   'pixelrouter-video': {
     id: 'pixelrouter-video',
+    enabledEnvPrefix: 'VIDEO_PIXELROUTER',
     name: 'Pixel Router Video',
     requiresApiKey: true,
     defaultBaseUrl: 'https://pixelrouter.ai/v1',

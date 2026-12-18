@@ -52,12 +52,14 @@ const ENV_PREFIXES_TO_CLEAR = [
   'IMAGE_NANO_BANANA',
   'IMAGE_MINIMAX',
   'IMAGE_GROK',
+  'IMAGE_PIXELROUTER',
   'VIDEO_SEEDANCE',
   'VIDEO_KLING',
   'VIDEO_VEO',
   'VIDEO_SORA',
   'VIDEO_MINIMAX',
   'VIDEO_GROK',
+  'VIDEO_PIXELROUTER',
   'EXA',
   'FIRECRAWL',
   'JINA',
@@ -273,6 +275,21 @@ describe('provider-config', () => {
   });
 
   describe('per-capability force-disable (#665)', () => {
+    it.each(['image', 'video'])(
+      'disables only the requested Pixel Router %s service',
+      async (kind) => {
+        vi.stubEnv(`${kind.toUpperCase()}_PIXELROUTER_ENABLED`, 'false');
+        const { getServerImageProviders, getServerVideoProviders } =
+          await import('@/lib/server/provider-config');
+        expect(getServerImageProviders()['pixelrouter-image']).toEqual(
+          kind === 'image' ? { disabled: true } : undefined,
+        );
+        expect(getServerVideoProviders()['pixelrouter-video']).toEqual(
+          kind === 'video' ? { disabled: true } : undefined,
+        );
+      },
+    );
+
     it('image: force-disables via IMAGE_<P>_ENABLED=false even when it has a key', async () => {
       vi.stubEnv('IMAGE_OPENAI_API_KEY', 'sk-img');
       vi.stubEnv('IMAGE_OPENAI_ENABLED', 'false');

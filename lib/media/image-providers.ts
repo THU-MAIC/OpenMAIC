@@ -298,6 +298,7 @@ export const IMAGE_PROVIDERS: Record<ImageProviderId, ImageProviderConfig> = {
   },
   'pixelrouter-image': {
     id: 'pixelrouter-image',
+    enabledEnvPrefix: 'IMAGE_PIXELROUTER',
     name: 'Pixel Router Image',
     requiresApiKey: true,
     defaultBaseUrl: 'https://pixelrouter.ai/v1',

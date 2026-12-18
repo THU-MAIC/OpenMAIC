@@ -31,6 +31,8 @@ import {
   isVoiceCloneGroupId,
   TTS_PROVIDERS,
 } from '@/lib/audio/constants';
+import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import { PDF_PROVIDERS } from '@/lib/pdf/constants';
 
 const log = createLogger('ServerProviderConfig');
@@ -124,6 +126,16 @@ const PDF_LEGACY_ENV = Object.values(PDF_PROVIDERS).flatMap((provider) =>
 const PDF_ENV_MAP: Record<string, string> = Object.fromEntries(
   PDF_LEGACY_ENV.map(({ provider, env }) => [env.prefix, provider.id]),
 );
+
+/** New media services declare their operator switch in the catalog. */
+function mediaEnvMap(providers: Record<string, { id: string; enabledEnvPrefix?: string }>) {
+  return Object.fromEntries(
+    Object.values(providers).flatMap(({ id, enabledEnvPrefix }) =>
+      enabledEnvPrefix ? [[enabledEnvPrefix, id] as const] : [],
+    ),
+  );
+}
+
 const IMAGE_ENV_MAP: Record<string, string> = {
   IMAGE_OPENAI: 'openai-image',
   IMAGE_SEEDREAM: 'seedream',
@@ -134,7 +146,7 @@ const IMAGE_ENV_MAP: Record<string, string> = {
   IMAGE_GLM: 'glm-image',
   IMAGE_LEMONADE: 'lemonade',
   IMAGE_OPENROUTER: 'openrouter-image',
-  IMAGE_PIXELROUTER: 'pixelrouter-image',
+  ...mediaEnvMap(IMAGE_PROVIDERS),
 };
 
 const VIDEO_ENV_MAP: Record<string, string> = {
@@ -144,7 +156,7 @@ const VIDEO_ENV_MAP: Record<string, string> = {
   VIDEO_GROK: 'grok-video',
   VIDEO_HAPPYHORSE: 'happyhorse',
   VIDEO_OPENROUTER: 'openrouter-video',
-  VIDEO_PIXELROUTER: 'pixelrouter-video',
+  ...mediaEnvMap(VIDEO_PROVIDERS),
 };
 
 const WEB_SEARCH_ENV_MAP: Record<string, string> = {

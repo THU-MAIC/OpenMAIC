@@ -152,6 +152,8 @@ export interface ImageCatalogModel extends ImageModelInfo {
 export interface ImageProviderConfig {
   /** Unique provider identifier */
   id: ImageProviderId;
+  /** Optional prefix for the deployment-wide <PREFIX>_ENABLED switch. */
+  enabledEnvPrefix?: string;
   /** Human-readable provider name */
   name: string;
   /** Whether the provider requires an API key for authentication */
@@ -351,6 +353,8 @@ export interface VideoModelInfo extends ImageModelInfo {
 export interface VideoProviderConfig {
   /** Unique provider identifier */
   id: VideoProviderId;
+  /** Optional prefix for the deployment-wide <PREFIX>_ENABLED switch. */
+  enabledEnvPrefix?: string;
   /** Human-readable provider name */
   name: string;
   /** Whether the provider requires an API key for authentication */
