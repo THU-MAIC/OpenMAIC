@@ -39,6 +39,16 @@ function keyEvent(
 }
 
 describe('handleCanvasShortcut', () => {
+  it.each([true, false])('handles Escape only when clearSelection returns %s', (cleared) => {
+    const available = commands();
+    available.clearSelection = vi.fn(() => cleared);
+    const event = keyEvent('Escape');
+
+    expect(handleCanvasShortcut(event, available)).toBe(cleared);
+    expect(available.clearSelection).toHaveBeenCalledOnce();
+    expect(event.preventDefault).toHaveBeenCalledTimes(cleared ? 1 : 0);
+  });
+
   it.each([
     ['Delete', 'deleteSelection'],
     ['Backspace', 'deleteSelection'],

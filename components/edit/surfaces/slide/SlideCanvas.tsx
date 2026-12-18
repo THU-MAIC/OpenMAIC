@@ -18,7 +18,9 @@ export function SlideCanvas() {
     const handler = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       const canvas = useCanvasStore.getState();
-      if (canvas.creatingElement) canvas.setCreatingElement(null);
+      if (!canvas.creatingElement) return;
+      event.preventDefault();
+      canvas.setCreatingElement(null);
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
