@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { supportedLocales } from '@/lib/i18n/locales';
 import enUS from '@/lib/i18n/locales/en-US.json';
 import zhCN from '@/lib/i18n/locales/zh-CN.json';
 import zhTW from '@/lib/i18n/locales/zh-TW.json';
@@ -8,10 +7,6 @@ import ruRU from '@/lib/i18n/locales/ru-RU.json';
 import arSA from '@/lib/i18n/locales/ar-SA.json';
 import koKR from '@/lib/i18n/locales/ko-KR.json';
 import ptBR from '@/lib/i18n/locales/pt-BR.json';
-import esMX from '@/lib/i18n/locales/es-MX.json';
-import frFR from '@/lib/i18n/locales/fr-FR.json';
-import viVN from '@/lib/i18n/locales/vi-VN.json';
-import deDE from '@/lib/i18n/locales/de-DE.json';
 
 const locales = {
   'en-US': enUS,
@@ -22,11 +17,7 @@ const locales = {
   'ar-SA': arSA,
   'ko-KR': koKR,
   'pt-BR': ptBR,
-  'es-MX': esMX,
-  'fr-FR': frFR,
-  'vi-VN': viVN,
-  'de-DE': deDE,
-} as const satisfies Record<(typeof supportedLocales)[number]['code'], unknown>;
+} as const;
 
 const outlineReviewKeys = [
   'generation.reviewOutlineTitle',
@@ -82,16 +73,7 @@ const outlineReviewKeys = [
   'generation.interactiveConcept',
   'generation.interactiveConceptPlaceholder',
   'generation.pblConfigSummary',
-  'generation.pblLearningMode',
-  'generation.pblSubtypeCoding',
-  'generation.pblRecommendation',
-  'generation.pblCodingHint',
-  'generation.pblProjectHint',
-  'generation.pblScenarioHint',
-  'generation.projectUnsupported',
-  'generation.projectUnavailable',
-  'generation.projectSandboxBusy',
-  'generation.projectVerificationFailed',
+  'generation.pblSubtype',
   'generation.pblSubtypeProject',
   'generation.pblSubtypeScenario',
   'generation.pblProjectTopic',

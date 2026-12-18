@@ -791,11 +791,7 @@ export function presentTool(
         (typeof args.type === 'string'
           ? { order: order ?? 0, title: title ?? '', type: args.type }
           : undefined);
-      if (
-        name === 'publish_project' ||
-        (args.type === 'pbl' &&
-          (args.projectMode === 'coding' || args.projectRevision !== undefined))
-      ) {
+      if (name === 'publish_project') {
         chips.push({ label: t('workbench.tool.pageType.project') });
       } else if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
       if (str(args.instruction)) {
@@ -808,6 +804,7 @@ export function presentTool(
           : t('workbench.tool.label.generateScene'),
         subject: title,
         detail: str(args.instruction),
+        ...(name === 'publish_project' ? { hidePayload: true } : {}),
         chips,
         ...(failed
           ? {

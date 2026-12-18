@@ -139,10 +139,6 @@ export interface SceneOutline {
     projectDescription: string;
     targetSkills: string[];
     issueCount?: number;
-    /** Explicit choice during review. The run resolves it at confirmation. */
-    projectMode?: 'coding' | 'practice';
-    /** Planner recommendation during review, then the confirmed mode for this page. */
-    recommendedMode?: 'coding' | 'practice';
     scenarioRoleplay?: boolean;
     scenarioBrief?: string;
   };

@@ -6,6 +6,7 @@ import {
   presentTool,
 } from '@/components/workbench/chat/tool-presentation';
 import { GENERATION_TOOL_NAMES } from '@/lib/server/agent-runtime/generation-tools';
+import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
 import { DSL_COURSE_TOOL_NAMES } from '@/lib/server/agent-runtime/dsl-tools';
 import { COURSE_AUDIO_DECK_TOOL_NAMES } from '@/lib/server/agent-runtime/course-edit/tools';
 import { MATERIAL_MEDIA_TOOL_NAME } from '@/lib/server/agent-runtime/material-media';
@@ -623,28 +624,22 @@ describe('allowlist ↔ presentation reconciliation', () => {
       toolNode({ toolName: 'generate_scene', toolArgs: { order: 2, type: 'pbl' } }),
     );
     expect(ordinary.chips).toContainEqual({ label: translate('workbench.tool.pageType.slide') });
-    for (const toolName of ['generate_scene', 'publish_project']) {
-      const published = presentTool(
-        toolNode({
-          toolName,
-          toolArgs: {
-            order: 2,
-            ...(toolName === 'generate_scene' && { type: 'pbl' }),
-            projectRevision: 4,
-            projectKey: 'verified',
-          },
-        }),
-      );
-      expect(published.chips).toContainEqual({
-        label: translate('workbench.tool.pageType.project'),
-      });
-    }
+    const published = presentTool(
+      toolNode({
+        toolName: 'publish_project',
+        toolArgs: { order: 2, title: 'Stairs', revision: 4, projectKey: 'verified' },
+      }),
+    );
+    expect(published).toMatchObject({ subject: 'Stairs', hidePayload: true });
+    expect(published.chips).toContainEqual({
+      label: translate('workbench.tool.pageType.project'),
+    });
   });
 
   const runnerTools = [
     ...DSL_COURSE_TOOL_NAMES,
     ...GENERATION_TOOL_NAMES,
-    'publish_project',
+    ...PROJECT_TOOL_NAMES,
     ...COURSE_AUDIO_DECK_TOOL_NAMES,
     MATERIAL_MEDIA_TOOL_NAME,
     RENDER_SCENE_PREVIEW_TOOL_NAME,

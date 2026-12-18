@@ -1,5 +1,5 @@
 import 'server-only';
-import { projectModelEnabled } from './intent';
+import { projectModelEnabled } from './model-client';
 import { installGeneratedProjectPackage } from '../project-resolver';
 import { applicationFiles, file, source as fileText } from './author';
 import {
@@ -12,7 +12,6 @@ import {
 } from './draft-store';
 import { CodingProjectError } from './error';
 import {
-  checkPatches,
   compileSource,
   PartError,
   partOrder,
@@ -40,8 +39,8 @@ function requireRevision(record: DraftRecord, revision: number) {
   if (record.revision !== revision) throw new DraftConflict();
 }
 
-export async function requireRuntime(ownerId: string) {
-  if (!(await runnableProjectsAvailable({ ownerId })))
+async function requireRuntime(ownerId: string) {
+  if (!(await runnableProjectsAvailable(ownerId)))
     throw new CodingProjectError(
       'Coding projects require an agent with tool calling, a configured sandbox, preview and checkpoints. Check the configuration and retry.',
       'PROJECT_UNAVAILABLE',
@@ -117,25 +116,6 @@ function requireProjectModel(source: ProjectSource) {
     );
 }
 
-export async function writePart(
-  scope: DraftScope,
-  current: DraftRecord,
-  part: ProjectPart,
-  value: unknown,
-  signal?: AbortSignal,
-) {
-  const next = putPart(current.source, part, value);
-  // A replacement application can change the API and selectors. In a
-  // Classic run regenerate its demo, preserving the assessment and cases.
-  if (scope.runId && part === 'application' && current.source.application) {
-    if (next.assessment) checkPatches(next, 'application');
-    delete next.preview;
-  }
-  requireProjectModel(next);
-  signal?.throwIfAborted();
-  return saveDraft(scope, current.revision, next);
-}
-
 export async function checkRevision(
   scope: DraftScope,
   current: DraftRecord,
@@ -183,12 +163,7 @@ export async function checkRevision(
 
 /** Staging an installation never edits the course. Its transaction must still bind this
  * exact verified revision alongside the scene or roll back the whole document write. */
-export async function publishProject(
-  scope: DraftScope,
-  revision: number,
-  signal?: AbortSignal,
-  needsModel?: boolean,
-) {
+export async function publishProject(scope: DraftScope, revision: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const draft = await readDraft(scope);
   if (!revision || draft.revision !== revision || !draft.verified)
@@ -196,14 +171,6 @@ export async function publishProject(
       'Run all checks on the current project revision before publishing.',
     );
   await requireRuntime(scope.ownerId);
-  if (needsModel === false && draft.source.design?.model)
-    throw new CodingProjectError(
-      'Remove the model action from this design and verify the offline revision before publishing.',
-    );
-  if (needsModel && !draft.source.design?.model)
-    throw new CodingProjectError(
-      'Enable model:true in the design for the requested AI action and verify this revision again.',
-    );
   requireProjectModel(draft.source);
   const { bundle } = compileSource(draft.source);
   signal?.throwIfAborted();
@@ -276,7 +243,10 @@ export async function projectOperation(
     }
     if (op.action === 'write') {
       if (op.part === 'design') await requireRuntime(scope.ownerId);
-      return status(await writePart(scope, current, op.part, op.value, signal));
+      const next = putPart(current.source, op.part, op.value);
+      requireProjectModel(next);
+      signal?.throwIfAborted();
+      return status(await saveDraft(scope, current.revision, next));
     }
     await requireRuntime(scope.ownerId);
     const images = await checkRevision(scope, current, op.scope, signal, op.screenshots);

@@ -26,10 +26,6 @@ const designSchema = z.strictObject({
   outcome: fields.outcome,
   behaviors: one(behavior),
 });
-export const intentSchema = z.discriminatedUnion('mode', [
-  z.strictObject({ mode: z.literal('unsupported') }),
-  designSchema.extend({ mode: z.literal('coding') }),
-]);
 const decision = fields.decision.extend({ id });
 const milestone = z.strictObject({
   id,
@@ -231,10 +227,7 @@ export function checkApplication({ design, application }: ProjectSource) {
   return targets;
 }
 
-export function checkPatches(
-  source: ProjectSource,
-  changed: 'assessment' | 'application' = 'assessment',
-) {
+function checkPatches(source: ProjectSource) {
   const { assessment, application, design } = source;
   if (!assessment || !application || !design)
     throw new PartError('assessment', 'Define the behavior and starter files before assessment.');
@@ -245,7 +238,7 @@ export function checkPatches(
   const targets = checkApplication(source);
   if (!paths.length || paths.some((p) => !targets.includes(p))) {
     throw new PartError(
-      changed,
+      'assessment',
       'Only replace learner source files from starter. Keep the server and UI unchanged.',
     );
   }
@@ -261,7 +254,7 @@ export function checkPatches(
       patches.length + 1
   ) {
     throw new PartError(
-      changed,
+      'assessment',
       'Supply distinct reference IDs and implementations and one counterexample, replacing exactly the same learner paths.',
     );
   }

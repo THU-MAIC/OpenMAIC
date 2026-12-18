@@ -42,18 +42,13 @@ and omits private project resources.
 
 ## Generating and editing a coding project
 
-The existing outline planner chooses which pages are projects. Classic runs
-use the request to scope extra guidance, then check each newly planned
-project for a runnable implementation task, including when the planner
-omits its mode. This local check is heuristic. On a capable host a matching
-page defaults to coding. Authors can switch away and back during review.
-Confirmation strips the mode fields from ordinary pages. The workbench
-agent chooses the activity directly,
-without a second model call. It receives the authoring instructions and
-tools on a coding request or after reading a course with a runnable project.
+The Workbench agent can create a runnable project from the conversation
+and course materials or change one part of an existing project. It calls
+the [project tools](../../server/agent-runtime/project-tools.ts) directly.
+Classic and automatic generation keep their existing project modes.
 Ordinary pages need no sandbox, build or additional confirmation.
 
-Classic course generation and the workbench use the same [author source](../../server/pbl-v3/generation/source.ts).
+The agent edits a [versioned source](../../server/pbl-v3/generation/source.ts).
 An owner can save an incomplete draft. Only a complete, verified revision can
 produce a new immutable installation. The runtime package format stays the same.
 
@@ -84,14 +79,10 @@ file index, checksums and installed asset reference. Use Python 3 or Java
 standard libraries and a self-contained web UI. No dependency downloads or
 external services are available in these [sandboxes](../../server/sandbox/README.md#verifying-generated-coding-projects).
 
-The workbench author writes each part directly. Classic generation calls
-its model outside the tool. Five sequential author calls, one possible
-repair and sandbox verification share a ten-minute default in Classic.
-A replacement application also refreshes the browser demo, since its
-controls and request format may have changed. Assessment cases stay fixed.
-Other pages keep their five-minute default. An explicit
-`OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` applies to both.
-Both use the same validation and revision check.
+Use `read_project` to inspect the current revision, `write_project` to
+replace one part, or `edit_project_file` to update one starter file.
+Run `check_project` to diagnose failures and repeat a full check after
+the last change. Use `publish_project` to install the verified revision.
 A page key identifies the target seen by the author. Changing only one
 decision preserves all other parts and invalidates verification. A full check
 is required before publishing that revision. The previous page remains usable

@@ -338,7 +338,7 @@ const SHIPPED: readonly (readonly [
     2,
     'private-project-drafts',
     true,
-    'd4ff0acb24e7b8420b2dcdd3268135882d9a946c9502b44672842483b8ef558b',
+    'b2b7ffec8021558e9c786ff6e6cc47b7a5887a01ec9f1d51e9dee27c4727f3e0',
   ],
   [
     'pbl-projects',

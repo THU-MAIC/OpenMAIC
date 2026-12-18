@@ -4,7 +4,6 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { reviewedOutlines } from '@/lib/server/generation/outline-schema';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import {
   MAX_OUTLINE_JSON_BYTES,
@@ -233,82 +232,6 @@ describe('outline validation', () => {
   it('keeps a scene of a type it does not know (its content step decides), bounded', () => {
     const parsed = parseOutlines([outline({ type: 'video' })]);
     expect(parsed.ok && parsed.value[0]!.type).toBe('video');
-  });
-
-  it('keeps explicit project choices separate from recommendations on confirmation', () => {
-    const project = (pblConfig: unknown) => {
-      const parsed = parseOutlines([outline({ type: 'pbl', pblConfig })]);
-      return parsed.ok && parsed.value[0]!.pblConfig;
-    };
-    const choice = { projectMode: 'practice', recommendedMode: 'coding' };
-    expect(project(choice)).toEqual(choice);
-    expect(project({ projectMode: 'coding', recommendedMode: 'unknown' })).toEqual({
-      projectMode: 'coding',
-    });
-    expect(project({ projectMode: 'unknown', recommendedMode: 'practice' })).toStrictEqual({});
-    expect(project({ projectMode: 'coding', scenarioRoleplay: true })).toEqual({
-      scenarioRoleplay: true,
-    });
-  });
-
-  it('locks the final choice to the original page, even when a client edits recommendations', () => {
-    const page = (id: string, config: Record<string, unknown>) =>
-      outline({ id, type: 'pbl', pblConfig: config });
-    const coding = { recommendedMode: 'coding' };
-    const original = [
-      page('return', coding),
-      page('explicit', coding),
-      page('practice', coding),
-      page('scenario', coding),
-      page('ordinary', { recommendedMode: 'practice' }),
-      page('legacy', {}),
-      page('role', { scenarioRoleplay: true }),
-      outline({ id: 'slide' }),
-    ];
-    const parse = (outlines: unknown[]) => {
-      const command = parseConfirmOutline({ commandId: 'review', outlineRevision: 1, outlines });
-      if (!command.ok || !command.value.outlines) throw new Error('Invalid outline');
-      return command.value.outlines;
-    };
-    const forged = { ...coding, projectMode: 'coding' };
-    const saved = reviewedOutlines(
-      parse(original),
-      parse([
-        ...['ordinary', 'inserted', 'legacy', 'role', 'slide'].map((id) => page(id, forged)),
-        page('return', coding),
-        page('explicit', { projectMode: 'coding' }),
-        page('practice', { ...coding, projectMode: 'practice' }),
-        page('scenario', { ...forged, scenarioRoleplay: true, scenarioBrief: 'Interview' }),
-        outline({ id: 'nonproject', pblConfig: forged }),
-      ]),
-    );
-    const practice = {};
-    expect(Object.fromEntries(saved.map(({ id, pblConfig }) => [id, pblConfig]))).toStrictEqual({
-      ordinary: practice,
-      inserted: practice,
-      legacy: practice,
-      role: practice,
-      slide: practice,
-      nonproject: practice,
-      return: coding,
-      explicit: coding,
-      practice,
-      scenario: { scenarioRoleplay: true, scenarioBrief: 'Interview' },
-    });
-  });
-
-  it('keeps legacy project defaults and role play unchanged when another page is edited', () => {
-    const legacy = { projectTopic: 'Plants', projectDescription: 'Field trip', targetSkills: [] };
-    const parsed = parseOutlines([
-      outline({ id: 'a', type: 'pbl', pblConfig: legacy }),
-      outline({ id: 'b', type: 'pbl', order: 2, pblConfig: { ...legacy, scenarioRoleplay: true } }),
-      outline({ id: 'c', order: 3 }),
-    ]);
-    if (!parsed.ok) throw new Error(parsed.message);
-    const edited = parsed.value.map((page) =>
-      page.id === 'c' ? { ...page, title: 'Edited' } : page,
-    );
-    expect(reviewedOutlines(parsed.value, edited)).toStrictEqual(edited);
   });
 
   it('keeps a quiz configuration only when the generator can use it as it is', () => {

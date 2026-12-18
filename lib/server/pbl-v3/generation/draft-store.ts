@@ -16,7 +16,6 @@ export type DraftScope = {
   order: number;
   sceneId?: string;
   assetId?: string;
-  runId?: string;
   fence?: (tx: Queryable) => Promise<void>;
 };
 export type DraftRecord = { revision: number; source: ProjectSource; verified: boolean };
@@ -30,8 +29,7 @@ export class DraftConflict extends Error {
 // A page number identifies only a vacant slot. After publication the draft
 // follows that scene across reorders, even if another page uses the same asset.
 function target(scope: DraftScope) {
-  if (scope.sceneId) return 'scene:' + scope.sceneId;
-  return scope.runId ? `run:${scope.runId}:${scope.order}` : 'page:' + scope.order;
+  return scope.sceneId ? 'scene:' + scope.sceneId : 'page:' + scope.order;
 }
 
 async function checkPage(tx: Queryable, scope: DraftScope, sceneId?: string, assetId?: string) {
@@ -52,31 +50,23 @@ async function access<T>(
   scope: DraftScope,
   work: (tx: Queryable, key: [string, string, string]) => Promise<T>,
 ): Promise<T> {
-  if (!!scope.sceneId !== !!scope.assetId || (scope.runId && (!scope.fence || scope.sceneId))) {
+  if (!!scope.sceneId !== !!scope.assetId) {
     throw new DraftConflict();
   }
   const store = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
   return store.withTransaction(async (tx) => {
-    // Both generators run in the background and can outlive an owner claim.
-    // Match each document writer's lock order: the workbench takes its
-    // session lease before the stage, a generation run takes its lease after.
+    // Match document writes: owner claim lock, workbench session lease, then stage.
     const owner = await forwardOwnerWrite(tx, scope.ownerId);
-    if (!scope.runId) await scope.fence?.(tx);
+    await scope.fence?.(tx);
     const { rows } = await tx.query<{ owner_id: string; deleted_at: unknown }>(
       'SELECT owner_id, deleted_at FROM stage_meta WHERE stage_id=$1 FOR UPDATE',
       [scope.stageId],
     );
     const stage = rows[0];
-    if (stage ? stage.owner_id !== owner || stage.deleted_at !== null : !scope.runId) {
-      throw new DraftConflict();
-    }
-    if (scope.runId) {
-      await scope.fence!(tx);
-    } else {
-      // Prevent workbench changes and verification during an active or paused run.
-      const { assertCourseWritableIn } = await import('@/lib/server/generation/run/store');
-      await assertCourseWritableIn(tx, scope.stageId);
-    }
+    if (!stage || stage.owner_id !== owner || stage.deleted_at !== null) throw new DraftConflict();
+    // No workbench edits or verification during an active or paused course run.
+    const { assertCourseWritableIn } = await import('@/lib/server/generation/run/store');
+    await assertCourseWritableIn(tx, scope.stageId);
     await checkPage(tx, scope, scope.sceneId, scope.assetId);
     return work(tx, [owner, scope.stageId, target(scope)]);
   });
@@ -145,9 +135,9 @@ export async function saveDraft(
     const result =
       expectedRevision === 0 && !scope.sceneId
         ? await tx.query<DraftRecord>(
-            `INSERT INTO pbl_project_drafts(owner_id,stage_id,target,source,run_id,revision)
-           VALUES ($1,$2,$3,$4::jsonb,$5,1) ON CONFLICT DO NOTHING RETURNING revision, source, verified`,
-            [...key, json, scope.runId ?? null],
+            `INSERT INTO pbl_project_drafts(owner_id,stage_id,target,source,revision)
+           VALUES ($1,$2,$3,$4::jsonb,1) ON CONFLICT DO NOTHING RETURNING revision, source, verified`,
+            [...key, json],
           )
         : await tx.query<DraftRecord>(
             `UPDATE pbl_project_drafts SET source=$4::jsonb, revision=revision+1, verified=false
@@ -192,7 +182,7 @@ export async function bindDraft(
   // Reusing the installation must never overwrite a different published source.
   const result = await tx.query(
     `WITH bound AS (
-       UPDATE pbl_project_drafts SET target=$6, scene_id=$7, asset_id=$8, run_id=NULL
+       UPDATE pbl_project_drafts SET target=$6, scene_id=$7, asset_id=$8
        WHERE owner_id=$1 AND stage_id=$2 AND target=$3 AND revision=$4 AND verified
          AND asset_id IS NOT DISTINCT FROM $5 RETURNING asset_id, source
      )

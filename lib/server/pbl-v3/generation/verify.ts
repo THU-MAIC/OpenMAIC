@@ -36,9 +36,7 @@ export class InvalidCandidate extends Error {
   }
 }
 
-export async function runnableProjectsAvailable(
-  scope: { workspaceId: string | null } | { ownerId: string },
-): Promise<boolean> {
+export async function runnableProjectsAvailable(ownerId: string): Promise<boolean> {
   if (!isAgentRuntimeConfigured()) return false;
   try {
     // Confirming a plan or finishing a milestone requires a durable checkpoint.
@@ -46,9 +44,7 @@ export async function runnableProjectsAvailable(
     if (!settings.configured || !settings.previewConfigured || !settings.checkpointConfigured)
       return false;
     // Resolve the same tool-capable model as the first teaching turn without calling it.
-    await resolveAgentDriverModel(
-      'workspaceId' in scope ? scope.workspaceId : await backgroundWorkspaceId(scope.ownerId),
-    );
+    await resolveAgentDriverModel(await backgroundWorkspaceId(ownerId));
     return true;
   } catch {
     return false;

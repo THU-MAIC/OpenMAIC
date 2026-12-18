@@ -187,10 +187,6 @@ export interface SceneOutline {
     projectDescription: string;
     targetSkills: string[];
     issueCount?: number;
-    /** Explicit choice during review. The run resolves it at confirmation. */
-    projectMode?: 'coding' | 'practice';
-    /** Planner recommendation during review, then the confirmed mode for this page. */
-    recommendedMode?: 'coding' | 'practice';
     /** Opt into role-play scenario planning on top of the standard PBL v2 structure. */
     scenarioRoleplay?: boolean;
     /** Optional scenario brief used only when scenarioRoleplay is true. */
@@ -224,7 +220,16 @@ export interface GeneratedQuizContent {
 
 // ==================== PBL Generation Types ====================
 
-export type { GeneratedPBLContent } from '@openmaic/generation';
+import type { PBLProjectV2 } from '@/lib/pbl/v2/types';
+
+/**
+ * AI-generated PBL content.
+ *
+ * PBL generation produces only the v2 project payload.
+ */
+export interface GeneratedPBLContent {
+  projectV2: PBLProjectV2;
+}
 
 // ==================== Interactive Generation Types ====================
 

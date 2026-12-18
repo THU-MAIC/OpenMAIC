@@ -29,7 +29,6 @@ type _SceneContentKeys = Assert<
     | 'editDirective'
     | 'baselineContent'
     | 'pblLoopFallback'
-    | 'generateCodingProject'
     | 'onFailure'
     | 'logger'
   >

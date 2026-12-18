@@ -5,8 +5,8 @@
  * the step's events to the browser.
  *
  * Interactive mode and the server-enabled task engine mode keep their own
- * prompt templates. Only requests for a coding project extend the base
- * outline prompt. The stream is retried on the same model, then
+ * prompt templates; standard generation is byte-identical to the generation
+ * package's outline prompt. The stream is retried on the same model, then
  * once on the stage's fallback model, and every retry is reported as an event.
  */
 import { prepareVisionImages } from '../vision-images';
@@ -40,14 +40,6 @@ import type {
   SceneOutline,
   ImageMapping,
 } from '@/lib/types/generation';
-import {
-  projectIntent,
-  recommendsCoding,
-  projectModelEnabled,
-  pageNeedsModel,
-  requestsProjectModel,
-} from '@/lib/server/pbl-v3/generation/intent';
-import { codingPageTitle } from '@/lib/server/pbl-v3/generation/title';
 import { resolveServerGenerationCapabilities } from '@/lib/server/generation-capabilities';
 import { resolveMediaSlot } from '@/lib/server/model-config/media';
 import { videoOptionChoices } from '@/lib/media/video-capabilities';
@@ -66,13 +58,6 @@ import {
   type WorkspaceStepContext,
 } from './context';
 import { resolveVideoStepModel } from './video';
-
-const CODING_PROJECT_INSTRUCTION = `For a requested runnable product or v3 programming project, include one "pbl" page. If only a topic is given, design a small interactive product around it. Do not add a project for explanations, demonstrations or short exercises.
-On the programming page, pblConfig.recommendedMode is REQUIRED. Example:
-{"type":"pbl","title":"Build a score tracker","pblConfig":{"projectTopic":"Score tracker","recommendedMode":"coding","projectDescription":"Implement the scoring rule in Python. Enter a move in the browser and see the score update.","targetSkills":["conditions"],"issueCount":3}}
-Use "coding" for a small testable Python 3 or Java standard-library application with a standalone web interface. Describe the student's implementation and the observable interaction. Name the product in the course language. Never put a version label in a title.
-For multiple products describe each separately. A lesson about AI or the use of AI to prepare a course does not require a model in the product.
-Keep the learner's core offline and testable. Never ask for keys. If an unsupported language, dependency or external service is indispensable, explain the limitation and use "practice". Omit the recommendation for other projects and role-play.`;
 
 const MAX_STREAM_RETRIES = 2;
 // Hard ceiling on the accumulated stream buffer. Legitimate outline JSON is
@@ -603,30 +588,19 @@ async function prepareOutline(
  */
 async function streamOutlines(
   prepared: PreparedOutline,
-  ctx: WorkspaceStepContext<OutlineEvent>,
+  ctx: StepContext<OutlineEvent>,
 ): Promise<OutlineResult> {
   const { model, prompts, visionImages, taskEngineMode, requirement } = prepared;
   const { model: languageModel, modelInfo, thinkingConfig } = model;
   const { log, signal } = ctx;
   const emit = (event: OutlineEvent) => ctx.emit?.(event);
-  // Preserve the standard and interactive templates for every other course.
-  const codingRequested = !taskEngineMode && projectIntent(requirement) === 'coding';
-  const system = codingRequested
-    ? prompts.system +
-      '\n\n' +
-      CODING_PROJECT_INSTRUCTION +
-      (requestsProjectModel(requirement) && projectModelEnabled()
-        ? '\nThe requested in-app AI is supported. Use "coding" with a testable local behavior and a separate user-triggered live AI action using the question and actual result. State this in the project description. The host provides a managed model. Do not replace it with local rules or ask for credentials.'
-        : '')
-    : prompts.system;
-  let canRunProjects: boolean | undefined;
 
   // Retryable-failure fallback: after the same-model retries are
   // exhausted, retry once on the stage's configured fallback model.
   let streamParams = visionImages?.length
     ? {
         model: languageModel,
-        system,
+        system: prompts.system,
         messages: [
           {
             role: 'user' as const,
@@ -640,7 +614,7 @@ async function streamOutlines(
       }
     : {
         model: languageModel,
-        system,
+        system: prompts.system,
         prompt: prompts.user,
         maxOutputTokens: modelInfo?.outputWindow,
         abortSignal: signal,
@@ -771,24 +745,6 @@ async function streamOutlines(
           const normalized = taskEngineMode
             ? normalizeTaskEngineOutline(enrichedBase, requirement)
             : sanitizeNonTaskEngineOutline(enrichedBase);
-          const config = normalized.pblConfig;
-          if (config) {
-            // Only a user can choose. A planner may recommend coding for
-            // this one project, subject to the host's runtime capabilities.
-            delete config.projectMode;
-            const candidate = !taskEngineMode && recommendsCoding(requirement, normalized);
-            if (candidate && canRunProjects === undefined) {
-              const { runnableProjectsAvailable } =
-                await import('@/lib/server/pbl-v3/generation/verify');
-              canRunProjects = await runnableProjectsAvailable({ workspaceId: ctx.workspaceId });
-            }
-            const missingModel =
-              candidate && pageNeedsModel(requirement, normalized) && !projectModelEnabled();
-            if (candidate && canRunProjects && !missingModel) {
-              config.recommendedMode = 'coding';
-              normalized.title = codingPageTitle(normalized.title, config.projectTopic);
-            } else delete config.recommendedMode;
-          }
           const enriched = ensureUniqueOutlineId(normalized, usedOutlineIds);
           parsedOutlines.push(enriched);
           emit({ type: 'outline', data: enriched, index: parsedOutlines.length - 1 });

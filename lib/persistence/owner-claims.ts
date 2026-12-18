@@ -238,7 +238,7 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
           'UPDATE stage_meta SET owner_id = $2 WHERE owner_id = $1 RETURNING stage_id',
           [from, to],
         );
-        // Include unpublished work, even before the first course row exists.
+        // Include unpublished workbench drafts as well as edits to published projects.
         if (await tableExists(tx, 'pbl_project_drafts')) {
           await tx.query('UPDATE pbl_project_drafts SET owner_id=$2 WHERE owner_id=$1', [from, to]);
         }

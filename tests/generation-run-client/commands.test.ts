@@ -56,40 +56,6 @@ describe('run commands', () => {
     expect(edited!.body.outlines).toEqual(edit);
   });
 
-  it('submits the final project choice and distinguishes a switch back from a resend', async () => {
-    const config = {
-      projectTopic: 'Daylight',
-      projectDescription: 'Plot a graph',
-      targetSkills: [],
-    };
-    const coding = {
-      ...outline(1),
-      type: 'pbl' as const,
-      pblConfig: { ...config, recommendedMode: 'coding' as const },
-    };
-    const legacy = { ...outline(2), type: 'pbl' as const, pblConfig: config };
-    const view = viewFromSnapshot(
-      snapshot({
-        state: 'awaiting_outline_confirmation',
-        outline: { ...ready, outlines: [coding, legacy] },
-      }),
-    );
-    const practice = { ...coding.pblConfig, projectMode: 'practice' as const };
-    const rolePlay = { ...practice, scenarioRoleplay: true, scenarioBrief: 'Interview an expert' };
-    for (const pblConfig of [practice, rolePlay, coding.pblConfig, coding.pblConfig]) {
-      await confirmOutline(view, [{ ...coding, pblConfig }, legacy]);
-    }
-    const sent = bodies().map(({ body }) => body);
-    expect(sent.map((body) => body.outlines)).toEqual([
-      [{ ...coding, pblConfig: practice }, legacy],
-      [{ ...coding, pblConfig: rolePlay }, legacy],
-      [coding, legacy],
-      [coding, legacy],
-    ]);
-    expect(new Set(sent.map((body) => body.commandId)).size).toBe(3);
-    expect(sent[3]!.commandId).toBe(sent[2]!.commandId);
-  });
-
   it('retries a pause with one command id per failure, and answers the command seq', async () => {
     let view = viewFromSnapshot(snapshot({ state: 'generating', seq: 10, outline: ready }));
     view = applyRunEvent(view, event(11, 'step_failed', { step: 'scene:0:content', message: 'x' }));

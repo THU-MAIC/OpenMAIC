@@ -565,8 +565,10 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
       if (params.op === 'insert') {
         const at = Math.min(params.atOrder ?? scenes.length + 1, scenes.length + 1);
         if (
-          deps.directPageAuthoring &&
           params.type === 'pbl' &&
+          // A complete guided project is an explicit insert. A blank placeholder
+          // must not occupy a slot the author needs to resume a coding draft.
+          !(isRecord(params.content) && isRecord(params.content.projectV2)) &&
           !scenes.some((s) => s.order === at)
         ) {
           const blocked = await pendingProjectGuard(deps, { stageId: params.stageId, order: at });

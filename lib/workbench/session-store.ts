@@ -30,7 +30,7 @@ import {
   contextBudgetReason,
 } from '@/lib/agent/runtime/context-budget-error';
 import { SESSION_INTERRUPT_REASONS, SESSION_RESUME_REASONS } from '@/lib/agent-runtime/lifecycle';
-import { pageInsertCallsIn } from './page-insert';
+import { pageInsertCallsIn, PAGE_GENERATION_TOOLS } from './page-insert';
 import { isSkillLoadTool, skillLoadId } from './skill-load';
 import {
   defaultWorkbenchTranslator,
@@ -434,7 +434,7 @@ export interface WorkbenchFold {
   runCourseStageIds: readonly string[];
   /**
    * The page order the agent is generating right now, folded from the
-   * `generate_scene` tool card. The course pane reads it to mark that page as
+   * page generation tool card. The course pane reads it to mark that page as
    * in-progress.
    */
   generatingOrder: number | null;
@@ -1053,7 +1053,7 @@ function settleRunningToolCards(
   return chat.map((node) => {
     if (node.kind !== 'tool' || node.toolState !== 'running') return node;
     if (onlyCallIds && (!node.toolCallId || !onlyCallIds.has(node.toolCallId))) return node;
-    if (node.toolName === 'generate_scene') onGeneratingCardSettled?.();
+    if (PAGE_GENERATION_TOOLS.has(node.toolName ?? '')) onGeneratingCardSettled?.();
     return {
       ...node,
       toolState: 'failed' as const,
@@ -1666,7 +1666,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
       const toolName = String(data.toolName ?? 'tool');
       // Which page is being written right now, folded from the call's own
       // arguments so it survives a replay like everything else here.
-      if (toolName === 'generate_scene') {
+      if (PAGE_GENERATION_TOOLS.has(toolName)) {
         const order = (data.args as { order?: unknown } | undefined)?.order;
         if (typeof order === 'number') next.generatingOrder = order;
       }
@@ -1719,7 +1719,7 @@ export function foldEvent(state: WorkbenchFold, event: WorkbenchEvent): Workbenc
     case 'tool_execution_end': {
       const id = String(data.toolCallId ?? '');
       const ended = state.chat.find((n) => n.kind === 'tool' && n.toolCallId === id);
-      if (ended?.toolName === 'generate_scene') next.generatingOrder = null;
+      if (PAGE_GENERATION_TOOLS.has(ended?.toolName ?? '')) next.generatingOrder = null;
       const result = data.result as { details?: unknown } | undefined;
       next.chat = state.chat.map((node) =>
         node.kind === 'tool' && node.toolCallId === id

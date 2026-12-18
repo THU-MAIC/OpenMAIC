@@ -16,11 +16,10 @@
  *   when that fails) or the preset ids; the stage is named after the course
  *   title;
  * - scene by scene in outline order: content (the first scene with the full
- *   requirements and later scenes with the task-engine flag only). Coding
- *   projects also receive the final course context and handle their own repair.
- *   Actions use every outline for the page index and titles, the
+ *   requirements and 2 retries; later scenes with the task-engine flag only
+ *   and 5 retries), actions (every outline for the page index and titles, the
  *   speeches of the scene before, the learner profile, the language
- *   directive and the agents. Narration of the speech actions when the tts slot
+ *   directive, the agents), narration of the speech actions when the tts slot
  *   narrates on the server, with the teacher's voice options and the same
  *   fallback when a voice clone is missing;
  * - the course document is created with the first scene, later scenes are
@@ -510,54 +509,22 @@ async function executeClaimedRun(
     const { outlines, languageDirective, taskEngineMode } = outline();
     const stepId = sceneStepId(sceneIndex, 'content');
     const research = output<ResearchOutput>('research');
-    const page = outlines[sceneIndex]!;
-    const config = page.pblConfig;
-    const codingProject =
-      page.type === 'pbl' &&
-      config?.recommendedMode === 'coding' &&
-      !config.scenarioRoleplay &&
-      config.projectMode !== 'practice';
-    const retry = retryOptions(stepId, sceneIndex, 500, contentSignal);
-    // The author owns its one repair. A retry of the entire step would also
-    // replay verification on a model error or an overall step timeout.
-    if (codingProject) retry.maxRetries = 0;
-    const deadlines = generationRunConfig();
     return withRouteRetry(
       () =>
         withDeadline(
           stepId,
-          codingProject ? deadlines.codingProjectDeadlineMs : deadlines.sceneContentDeadlineMs,
+          generationRunConfig().sceneContentDeadlineMs,
           contentSignal,
           (callSignal) =>
             services.sceneContent(
               owner,
               {
-                outline: page,
+                outline: outlines[sceneIndex]!,
                 ...materialImages(),
                 agents: agents().agents.agents,
                 languageDirective,
-                ...(codingProject
-                  ? {
-                      projectDraft: {
-                        stageId: agents().stage.id,
-                        runId: lease.runId,
-                        fence: (tx: Queryable) => fenceGenerationRunWriteIn(tx, lease),
-                      },
-                      projectContext: {
-                        course: agents().stage.name,
-                        request: input.requirement,
-                        audience: input.learnerProfile?.bio,
-                        materials: output<MaterialOutput>('material-analysis')?.pdfText,
-                        pages: outlines.map((page) => page.title),
-                        multipleProducts: outlines.some(
-                          (other) =>
-                            other !== page &&
-                            other.type === 'pbl' &&
-                            other.pblConfig?.recommendedMode === 'coding',
-                        ),
-                      },
-                    }
-                  : {}),
+                // The first scene is generated with the session's requirements;
+                // the classroom generates the rest with the task-engine flag only.
                 requirements:
                   sceneIndex === 0
                     ? runRequirements(input, research?.webSearch === true)
@@ -568,7 +535,7 @@ async function executeClaimedRun(
               { log, signal: callSignal },
             ),
         ),
-      retry,
+      retryOptions(stepId, sceneIndex, 500, contentSignal),
     );
   };
   // Content generated ahead, by scene index (a holder: closures assign it).
@@ -1218,22 +1185,7 @@ async function executeClaimedRun(
     // transaction (a retried append rewrites the same scene id).
     // The engine's view of the run moves only once the whole write committed.
     let committed: StoredRun | undefined;
-    const revision = output<SceneContentResult>(
-      sceneStepId(sceneIndex, 'content'),
-    )?.projectRevision;
     const inTransaction = async (tx: Queryable) => {
-      if (revision !== undefined) {
-        const ref = scene.content.type === 'pbl' ? scene.content.projectV3 : undefined;
-        if (!ref?.assetId) throw new Error('The project has no installed reference.');
-        const { bindDraft } = await import('@/lib/server/pbl-v3/generation/draft-store');
-        await bindDraft(
-          tx,
-          { ownerId: owner, stageId: stage.id, order: scene.order, runId: lease.runId },
-          revision,
-          scene.id,
-          ref.assetId,
-        );
-      }
       committed = await commitGenerationRunIn(tx, lease, change);
     };
     if (sceneIndex === 0) {

@@ -27,7 +27,6 @@ import { startOwnerMaterialExtractions } from '@/lib/persistence/owner-materials
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
-import { reviewedOutlines } from '@/lib/server/generation/outline-schema';
 import { reportGenerationRunEvent } from '@/lib/server/generation-run-hooks/runtime';
 import type { GenerationRunAttributes } from '@/lib/server/generation-run-hooks/types';
 import type { SceneOutline } from '@/lib/types/generation';
@@ -1263,14 +1262,6 @@ async function endRunIn(
     { type: 'state', data: { state: 'ended', step: null } },
   ];
   const seq = await insertEvents(tx, runId, events);
-  // Published drafts belong to their scenes. A cancelled first page may
-  // have private author work even though it never created a course.
-  const drafts = await tx.query<{ present: string | null }>(
-    "SELECT to_regclass('pbl_project_drafts')::text AS present",
-  );
-  if (drafts.rows[0]?.present) {
-    await tx.query('DELETE FROM pbl_project_drafts WHERE run_id=$1', [runId]);
-  }
   // What the run kept alive and no course names is released now.
   await setRunPendingAssetDeadlineIn(tx, 'r.id = $1', [runId], 'now()');
   await notifyOwner(tx, ownerId);
@@ -1279,7 +1270,7 @@ async function endRunIn(
 
 /**
  * Set the pending deadline of the allocations runs hold in their checkpoints
- * (material images, media and project installations awaiting publication) that no
+ * (material images, media stored for a scene not written yet) that no
  * document has committed: the runs `runFilter` selects (on `generation_runs r`).
  */
 async function setRunPendingAssetDeadlineIn(
@@ -1302,13 +1293,6 @@ async function setRunPendingAssetDeadlineIn(
          FROM held, jsonb_each_text(COALESCE(held.output->'imageMapping', '{}'::jsonb)) AS mapping
        UNION SELECT held.output->>'assetId' FROM held WHERE held.output->>'status' = 'stored'
        UNION SELECT held.output->>'posterAssetId' FROM held WHERE held.output->>'status' = 'stored'
-       -- The installer can reuse a pending asset across runs by the same owner.
-       -- Renew it while held, but never shorten another run's publication window.
-       UNION SELECT e.id FROM generation_run_steps s JOIN generation_runs r ON r.id = s.run_id
-         JOIN asset_entries e ON e.id = (s.output #>> '{content,projectV3,assetId}')
-            AND e.principal LIKE 'owner:%'
-            AND r.${OWNED_BY('substr(e.principal, 7)')}
-        WHERE ${runFilter} AND r.state <> 'ended' AND s.step_id LIKE 'scene:%:content'
      ), targets AS (
        -- Locked in id order, the order every multi-entry asset write takes
        -- (an owner claim re-keying entries), so the two cannot deadlock.
@@ -1445,7 +1429,7 @@ export async function confirmGenerationRunOutline(
       if (refusal) throw refusal;
       const edited = command.outlines !== undefined;
       const outline: GenerationRunOutline = edited
-        ? { ...run.outline, outlines: reviewedOutlines(run.outline.outlines, command.outlines!) }
+        ? { ...run.outline, outlines: command.outlines! }
         : run.outline;
       const revision = edited ? run.outline_revision + 1 : run.outline_revision;
       const updated = await applyPatch(

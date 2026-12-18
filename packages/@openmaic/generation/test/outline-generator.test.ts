@@ -117,17 +117,6 @@ describe('generateSceneOutlinesFromRequirements', () => {
     );
   }
 
-  test('accepts a project recommendation without letting the planner pin a user choice', async () => {
-    const result = await runWith([
-      {
-        ...baseOutline,
-        type: 'pbl',
-        pblConfig: { recommendedMode: 'coding', projectMode: 'practice' },
-      },
-    ]);
-    expect(result.data?.outlines[0]?.pblConfig).toEqual({ recommendedMode: 'coding' });
-  });
-
   test('trims and caps a string courseTitle', async () => {
     const result = await runWith({
       languageDirective: 'Teach in English.',

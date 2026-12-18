@@ -12,7 +12,6 @@ import {
 } from '@/lib/server/llm-error-response';
 import { ModelConfigurationError } from '@/lib/server/model-config/llm';
 import { WebSearchConfigError } from '@/lib/server/web-search-config';
-import { CodingProjectError } from '@/lib/server/pbl-v3/generation/error';
 
 import { StepRefusal } from '../steps/context';
 
@@ -35,8 +34,6 @@ export interface RunFailureCode {
 }
 
 export function runFailureCode(error: unknown): RunFailureCode {
-  if (error instanceof CodingProjectError)
-    return { errorCode: error.code, statusCode: error.httpStatus, message: error.message };
   if (error instanceof AudioProviderError && error.audioFailureKind === 'voice-incompatible')
     return { errorCode: error.code, statusCode: error.httpStatus };
   if (error instanceof ModelAuthorizationError)

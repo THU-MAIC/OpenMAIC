@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Value } from 'typebox/value';
-import zh from '@/lib/i18n/locales/zh-CN.json';
 import {
   buildDslCourseToolset,
   DOCUMENT_WRITING_TOOLS,
   type CourseStore,
   type CourseToolDeps,
 } from '@/lib/server/agent-runtime/course-tools';
-import { ordinaryGenerationTools } from '@/lib/server/agent-runtime/generation-tools';
 import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
 import { DraftConflict, type DraftRecord } from '@/lib/server/pbl-v3/generation/draft-store';
 import type { Scene } from '@/lib/types/stage';
@@ -47,6 +45,7 @@ vi.mock('@/lib/server/agent-runtime/generation-ai-call', () => ({
 
 const target = { stageId: 'course', order: 3 };
 const page = { type: 'pbl', title: 'Stairs', brief: 'Compute a block count.' };
+const publicTitle = { title: page.title };
 const ref = {
   id: 'stairs',
   version: '1.0.0',
@@ -70,7 +69,7 @@ const { lesson } = parts;
 function workbench(
   initial?: Scene,
   supportsVision = false,
-  context: Pick<CourseToolDeps, 'needsProjectModel' | 'chosePractice' | 'directPageAuthoring'> = {},
+  context: Pick<CourseToolDeps, 'directPageAuthoring'> = {},
 ) {
   let current = initial ?? null;
   const tx = { query: vi.fn() };
@@ -90,13 +89,16 @@ function workbench(
       return !!next;
     },
   );
-  const store = { loadDocument, mutateScene, putScene: vi.fn() } as unknown as CourseStore;
+  const store = {
+    loadDocument,
+    mutateScene,
+    putScene: vi.fn(),
+    saveDocument: vi.fn(),
+  } as unknown as CourseStore;
   const projectFence = vi.fn(async () => undefined);
   const onCheckpoint = vi.fn();
-  const onCodingProject = vi.fn();
   const tools = buildDslCourseToolset({
     ...context,
-    onCodingProject,
     supportsVision,
     store,
     sessionId: 'session',
@@ -119,7 +121,6 @@ function workbench(
     readKey,
     tool,
     tools,
-    onCodingProject,
     store,
     projectFence,
     tx,
@@ -159,7 +160,7 @@ describe('coding project workbench', () => {
     const { run, tool, store } = workbench();
     for (const name of PROJECT_TOOL_NAMES) {
       expect(tool(name).executionMode).toBe('sequential');
-      expect(DOCUMENT_WRITING_TOOLS.has(name)).toBe(false);
+      expect(DOCUMENT_WRITING_TOOLS.has(name)).toBe(name === 'publish_project');
       expect(await run(name, { stageId: 'foreign' })).toMatchObject({
         isError: true,
         details: { refused: true },
@@ -195,20 +196,48 @@ describe('coding project workbench', () => {
     expect(mocks.read).not.toHaveBeenCalled();
   });
 
-  it('respects a user switch to ordinary practice after authoring in the same empty position', async () => {
-    let practice = false;
-    const { run, readKey } = workbench(undefined, false, { chosePractice: () => practice });
-    const projectKey = await readKey();
-    await run('write_project', { projectKey, revision: 0, part: 'design', value: parts.design });
-    expect(await run('generate_scene', page)).toMatchObject({
-      details: { error: 'project-draft-required' },
+  it('accepts an explicit guided project in place of an unfinished draft', async () => {
+    const { run, store } = workbench(undefined, false, { directPageAuthoring: true });
+    mocks.pending.mockResolvedValue(true);
+    const insert = { op: 'insert', atOrder: 1, type: 'pbl' };
+    expect(await run('edit_deck', insert)).toMatchObject({
+      isError: true,
+      details: { error: 'project-draft-required', order: 1 },
     });
-    practice = true;
-    mocks.model.mockRejectedValueOnce(new Error('ordinary planner'));
-    expect(await run('generate_scene', page)).toMatchObject({
-      details: { error: 'pbl-planner-failed' },
+    const projectV2 = {
+      title: 'Interview plan',
+      description: 'Plan one interview',
+      learningObjective: 'Write open questions',
+      status: 'active',
+      roles: [{ id: 'r1', type: 'instructor', name: 'Coach', systemPrompt: 'Give feedback.' }],
+      milestones: [
+        {
+          id: 'm1',
+          title: 'Choose a participant',
+          status: 'active',
+          order: 0,
+          briefing: 'Start with your goal.',
+          completionCriteria: 'State your choice.',
+          debrief: 'Review your reasoning.',
+          microtasks: [
+            {
+              id: 't1',
+              title: 'Pick a participant',
+              description: 'Name one person and why.',
+              status: 'todo',
+              assignee: 'user',
+              hints: [],
+              order: 0,
+            },
+          ],
+        },
+      ],
+    };
+    expect(await run('edit_deck', { ...insert, content: { projectV2 } })).not.toMatchObject({
+      isError: true,
     });
-    expect(mocks.model).toHaveBeenCalledOnce();
+    expect(store.saveDocument).toHaveBeenCalledOnce();
+    expect(mocks.model).not.toHaveBeenCalled();
     expect(mocks.install).not.toHaveBeenCalled();
   });
 
@@ -220,14 +249,12 @@ describe('coding project workbench', () => {
     'discovers a pending project without chat history (revision $revision, verified $verified)',
     async (saved) => {
       draft = saved;
-      const { run, onCodingProject, store } = workbench();
+      const { run, store } = workbench();
       await run('list_scenes');
-      expect(onCodingProject).not.toHaveBeenCalled();
       expect(await run('generate_scene', page)).toMatchObject({
         isError: true,
         details: { error: 'project-draft-required' },
       });
-      expect(onCodingProject).toHaveBeenCalledOnce();
       expect(mocks.model).not.toHaveBeenCalled();
       expect(store.putScene).not.toHaveBeenCalled();
       expect(mocks.read).not.toHaveBeenCalled();
@@ -257,13 +284,13 @@ describe('coding project workbench', () => {
   });
 
   it('publishes only a verified revision in direct mode without using a page generator', async () => {
-    const { run, readKey, tools, tool, scene, onCheckpoint } = workbench(existing, false, {
+    const { run, readKey, tool, scene, onCheckpoint } = workbench(existing, false, {
       directPageAuthoring: true,
     });
-    expect(ordinaryGenerationTools(tools).some((t) => t.name === 'publish_project')).toBe(false);
+    expect(tool('generate_scene')).toBeUndefined();
     expect(tool('publish_project').executionMode).toBe('sequential');
     const projectKey = await readKey();
-    const args = { title: page.title, brief: page.brief, projectKey, projectRevision: 5 };
+    const args = { title: page.title, projectKey, revision: 5 };
     expect(Value.Check(tool('publish_project').parameters, { ...target, ...args })).toBe(true);
     draft = { source: parts, revision: 5, verified: false };
     expect(await run('publish_project', args)).toMatchObject({ isError: true });
@@ -277,51 +304,40 @@ describe('coding project workbench', () => {
     expect(mocks.model).not.toHaveBeenCalled();
   });
 
-  it('keeps a pending coding page when direct authoring attempts an implicit project insert', async () => {
-    const { run } = workbench(undefined, false, { directPageAuthoring: true });
-    mocks.pending.mockResolvedValueOnce(true);
-    expect(await run('edit_deck', { op: 'insert', type: 'pbl', atOrder: 1 })).toMatchObject({
-      isError: true,
-      details: { error: 'project-draft-required', order: 1 },
-    });
-    expect(mocks.model).not.toHaveBeenCalled();
-  });
-
-  it('carries the active in-app model request through design and publication', async () => {
-    vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'project-template');
+  it('reports host capabilities and keeps the model choice scoped to the authored design', async () => {
+    const { run, readKey } = workbench();
+    const projectKey = await readKey();
+    const design = {
+      projectKey,
+      revision: 0,
+      part: 'design',
+      value: { ...parts.design, model: true as const },
+    };
     try {
-      let needsModel = true;
-      const { run, readKey } = workbench(undefined, false, {
-        needsProjectModel: () => needsModel,
-      });
-      const projectKey = await readKey();
-      const design = { projectKey, part: 'design', value: parts.design };
-      await run('write_project', { ...design, revision: 0 });
-      expect(draft.source.design).toStrictEqual({ ...parts.design, model: true });
-      needsModel = false;
-      draft = {
-        source: { ...parts, design: { ...parts.design, model: true } },
-        revision: 1,
-        verified: true,
-      };
-      expect(
-        await run('generate_scene', { ...page, projectKey, projectRevision: 1 }),
-      ).toMatchObject({
+      vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
+      expect(await run('read_project')).toMatchObject({ details: { modelAvailable: false } });
+      expect(await run('write_project', design)).toMatchObject({
         isError: true,
+        details: { error: 'PROJECT_UNAVAILABLE' },
       });
-      expect(mocks.install).not.toHaveBeenCalled();
-      await run('write_project', {
-        ...design,
-        value: { ...parts.design, model: true },
-        revision: 1,
-      });
+      expect(mocks.save).not.toHaveBeenCalled();
+
+      vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', 'project-template');
+      expect(await run('read_project')).toMatchObject({ details: { modelAvailable: true } });
+      expect(await run('write_project', design)).not.toMatchObject({ isError: true });
+      expect(draft.source.design).toStrictEqual(design.value);
+      expect(
+        await run('write_project', { ...design, revision: 1, value: parts.design }),
+      ).not.toMatchObject({ isError: true });
       expect(draft.source.design).toStrictEqual(parts.design);
-      draft = { source: parts, revision: 5, verified: true };
-      needsModel = true;
+
+      vi.stubEnv('OPENMAIC_PROJECT_MODEL_TEMPLATE', undefined);
+      draft = { source: { ...parts, design: design.value }, revision: 5, verified: true };
       expect(
-        await run('generate_scene', { ...page, projectKey, projectRevision: 5 }),
+        await run('publish_project', { ...publicTitle, projectKey, revision: 5 }),
       ).toMatchObject({
         isError: true,
+        details: { error: 'PROJECT_UNAVAILABLE' },
       });
       expect(mocks.install).not.toHaveBeenCalled();
       expect(mocks.model).not.toHaveBeenCalled();
@@ -411,19 +427,20 @@ describe('coding project workbench', () => {
     expect(await run('check_project', { projectKey, revision: 5, scope: 'tests' })).toMatchObject({
       details: { verified: false },
     });
-    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
-      isError: true,
-    });
+    expect(await run('publish_project', { ...publicTitle, projectKey, revision: 5 })).toMatchObject(
+      {
+        isError: true,
+      },
+    );
     expect(mocks.install).not.toHaveBeenCalled();
     expect(await run('check_project', { projectKey, revision: 5, scope: 'all' })).toMatchObject({
       details: { verified: true },
     });
     expect(
-      await run('generate_scene', {
-        ...page,
-        title: `${zh.generation.pblSubtypeProject}：Staircase calculator`,
+      await run('publish_project', {
+        title: 'Staircase calculator',
         projectKey,
-        projectRevision: 5,
+        revision: 5,
       }),
     ).not.toMatchObject({
       isError: true,
@@ -447,7 +464,7 @@ describe('coding project workbench', () => {
     });
     expect(onCheckpoint).toHaveBeenCalledTimes(1);
     expect(onCheckpoint).toHaveBeenCalledWith(
-      expect.objectContaining({ ...target, sceneId, tool: 'generate_scene' }),
+      expect.objectContaining({ ...target, sceneId, tool: 'publish_project' }),
     );
   });
 
@@ -494,9 +511,11 @@ describe('coding project workbench', () => {
       ...parts,
       lesson: { ...lesson, milestones: [{ ...lesson.milestones[0], decisions: [decision] }] },
     });
-    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
-      isError: true,
-    });
+    expect(await run('publish_project', { ...publicTitle, projectKey, revision: 5 })).toMatchObject(
+      {
+        isError: true,
+      },
+    );
     expect(await run('read_project', { path: 'blocks.py' })).toMatchObject({
       details: { text: starter['blocks.py'] },
     });
@@ -512,7 +531,7 @@ describe('coding project workbench', () => {
       details: { verified: true },
     });
     expect(
-      await run('generate_scene', { ...page, projectKey, projectRevision: 7 }),
+      await run('publish_project', { ...publicTitle, projectKey, revision: 7 }),
     ).not.toMatchObject({
       isError: true,
     });
@@ -563,7 +582,7 @@ describe('coding project workbench', () => {
       ['write_project', { revision: 5, part: 'decision', value: oldDecision }],
       ['edit_project_file', { revision: 5, path: 'blocks.py', text: 'def count(n): return -2' }],
       ['check_project', { revision: 5, scope: 'all' }],
-      ['generate_scene', { ...page, projectRevision: 5 }],
+      ['publish_project', { ...publicTitle, revision: 5 }],
     ] as const) {
       expect(await run(name, { ...args, projectKey })).toMatchObject({
         isError: true,
@@ -589,21 +608,18 @@ describe('coding project workbench', () => {
     const projectKey = await readKey();
     change(existing);
     draft = { source: parts, revision: 5, verified: true };
-    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
-      isError: true,
-      details: { error: 'project-conflict' },
-    });
+    expect(await run('publish_project', { ...publicTitle, projectKey, revision: 5 })).toMatchObject(
+      {
+        isError: true,
+        details: { error: 'project-conflict' },
+      },
+    );
     expect(mocks.install).not.toHaveBeenCalled();
   });
 
-  it('preserves the ordinary scene schema, wrappers and tool order without author tools', () => {
-    const { tools, tool } = workbench();
-    const ordinary = ordinaryGenerationTools(tools);
-    expect(ordinary.map((t) => t.name)).toEqual(
-      tools.map((t) => t.name).filter((name) => !PROJECT_TOOL_NAMES.some((n) => n === name)),
-    );
-    const generate = ordinary.find((t) => t.name === 'generate_scene')!;
-    expect(generate.execute).toBe(tool('generate_scene').execute);
+  it('leaves the ordinary scene schema unchanged and publishes separately', () => {
+    const { tool } = workbench();
+    const generate = tool('generate_scene');
     expect(generate.executionMode).toBe('sequential');
     expect(Object.keys((generate.parameters as { properties: object }).properties)).toEqual([
       'stageId',
@@ -618,46 +634,22 @@ describe('coding project workbench', () => {
       'design',
       'media',
     ]);
-    expect(JSON.stringify(tool('generate_scene').parameters)).toContain('projectRevision');
-    expect(ordinary.find((t) => t.name === 'list_scenes')).toBe(tool('list_scenes'));
+    const params = tool('publish_project').parameters;
+    const input = { ...target, ...publicTitle, projectKey: 'key', revision: 1 };
+    expect(Value.Check(params, input)).toBe(true);
+    expect(Value.Check(params, { ...input, assetId: 'ast_unverified' })).toBe(false);
+    expect(Value.Check(params, { ...input, revision: 0 })).toBe(false);
   });
 
-  it('discovers existing coding projects only on an owned course', async () => {
-    const { run, onCodingProject } = workbench(existing);
-    await run('list_scenes', { stageId: 'foreign' });
-    expect(onCodingProject).not.toHaveBeenCalled();
-    await run('list_scenes');
-    expect(onCodingProject).toHaveBeenCalledOnce();
+  it('never replaces an existing coding project through the ordinary page planner', async () => {
+    const { run, store } = workbench(existing);
     expect(await run('generate_scene', page)).toMatchObject({
       isError: true,
       details: { error: 'project-draft-required' },
     });
-    expect(onCodingProject).toHaveBeenCalledTimes(2);
-    expect(mocks.model).not.toHaveBeenCalled();
-  });
-
-  it('requires a verified draft for explicit coding and never switches an existing project mode', async () => {
-    const { run, store } = workbench();
-    expect(await run('generate_scene', { ...page, projectMode: 'coding' })).toMatchObject({
-      isError: true,
-      details: { error: 'project-draft-required' },
-    });
-    const practice = { ...existing, content: { type: 'pbl', projectV2: {} } } as Scene;
-    for (const [initial, projectMode] of [
-      [existing, 'practice'],
-      [practice, 'coding'],
-    ] as const) {
-      const wb = workbench(initial);
-      expect(await wb.run('generate_scene', { ...page, projectMode })).toMatchObject({
-        isError: true,
-        details: { blocked: 'pbl-mode-change' },
-      });
-      expect(wb.store.putScene).not.toHaveBeenCalled();
-      expect(wb.store.mutateScene).not.toHaveBeenCalled();
-    }
     expect(mocks.model).not.toHaveBeenCalled();
     expect(store.putScene).not.toHaveBeenCalled();
-    expect(mocks.install).not.toHaveBeenCalled();
+    expect(store.mutateScene).not.toHaveBeenCalled();
   });
 
   it('keeps the ordinary planner failure and instruction diagnostics', async () => {
@@ -705,26 +697,20 @@ describe('coding project workbench', () => {
       content: { type: 'pbl', projectV2: { scenario: { setting: 'A buyer meeting' } } },
     } as Scene;
     let ordinaryPrompts: unknown[][] | undefined;
-    for (const [initial, mode] of [
-      [undefined, undefined],
-      [undefined, 'practice'],
-      [practice, undefined],
-      [scenario, undefined],
-    ] as const) {
-      const { run, store, onCodingProject } = workbench(initial);
+    for (const initial of [undefined, practice, scenario]) {
+      const { run, store } = workbench(initial);
       await run('list_scenes');
       mocks.model.mockClear();
       mocks.model.mockResolvedValueOnce(plannerResponse).mockResolvedValueOnce('[]');
-      expect(await run('generate_scene', { ...page, projectMode: mode })).not.toMatchObject({
+      expect(await run('generate_scene', page)).not.toMatchObject({
         isError: true,
       });
-      expect(onCodingProject).not.toHaveBeenCalled();
       expect(mocks.model).toHaveBeenCalledTimes(2);
       const prompts = mocks.model.mock.calls.map(([system, user]) => [system, user]);
       ordinaryPrompts ??= prompts;
       expect(prompts).toEqual(ordinaryPrompts);
       expect(JSON.stringify(mocks.model.mock.calls)).not.toMatch(
-        /projectMode|recommendedMode|project-draft-required|write_project/,
+        /project-draft-required|write_project/,
       );
       expect(store.putScene).toHaveBeenCalledWith(
         target.stageId,
@@ -751,7 +737,7 @@ describe('coding project workbench', () => {
       const { run, store } = workbench({ ...existing, content } as Scene);
       expect(await run('read_project')).toMatchObject({ isError: true });
       expect(
-        await run('generate_scene', { ...page, projectKey: 'invalid', projectRevision: 1 }),
+        await run('publish_project', { ...publicTitle, projectKey: 'invalid', revision: 1 }),
       ).toMatchObject({
         isError: true,
       });
@@ -770,9 +756,11 @@ describe('coding project workbench', () => {
       isError: true,
       details: { error: 'project-conflict' },
     });
-    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 1 })).toMatchObject({
-      isError: true,
-    });
+    expect(await run('publish_project', { ...publicTitle, projectKey, revision: 1 })).toMatchObject(
+      {
+        isError: true,
+      },
+    );
     expect(mocks.install).not.toHaveBeenCalled();
   });
 
@@ -816,14 +804,18 @@ describe('coding project workbench', () => {
       change(edited);
       return ref;
     });
-    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
-      isError: true,
-    });
+    expect(await run('publish_project', { ...publicTitle, projectKey, revision: 5 })).toMatchObject(
+      {
+        isError: true,
+      },
+    );
     expect(mocks.bind).not.toHaveBeenCalled();
     mocks.bind.mockRejectedValueOnce(new DraftConflict());
-    expect(await run('generate_scene', { ...page, projectKey, projectRevision: 5 })).toMatchObject({
-      isError: true,
-    });
+    expect(await run('publish_project', { ...publicTitle, projectKey, revision: 5 })).toMatchObject(
+      {
+        isError: true,
+      },
+    );
     expect(scene()).toEqual(edited);
     expect(onCheckpoint).not.toHaveBeenCalled();
   });

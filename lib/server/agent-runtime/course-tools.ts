@@ -42,6 +42,7 @@ import {
   GENERATION_TOOL_NAMES,
   PAGE_GENERATOR_TOOL_NAMES,
 } from './generation-tools';
+import { buildProjectTools, PROJECT_TOOL_NAMES } from './project-tools';
 import { DIRECT_PAGE_AUTHORING_GUIDE, PAGE_AUTHORING_GUIDE } from './page-authoring';
 import { buildCourseAudioAndDeckTools, COURSE_AUDIO_DECK_TOOL_NAMES } from './course-edit/tools';
 import {
@@ -112,12 +113,6 @@ export interface CourseToolDeps {
   /** Guard project draft transactions with the same session lease as document writes. */
   projectFence?: (tx: Queryable) => Promise<void>;
   supportsVision?: boolean;
-  /** Called after an authorized read discovers a runnable project. */
-  onCodingProject?: () => void;
-  /** The active user requested or ruled out the model. Undefined leaves it to this product. */
-  needsProjectModel?: () => boolean | undefined;
-  /** Only an explicit change of activity can supersede an unpublished draft. */
-  chosePractice?: () => boolean;
   /** Cancel generation, preview, and synthesis when the run stops. */
   abortSignal?: AbortSignal;
   /** Test seam for the neutral TTS path. */
@@ -245,6 +240,7 @@ export function buildDslCourseToolset(
 ): AgentTool<never, never>[] {
   const tools = [
     ...buildGenerationTools(deps),
+    ...buildProjectTools(deps),
     buildImportPptxTool(deps),
     buildGenerateImageTool(deps),
     ...(hasConfiguredVideoGeneration(deps) ? [buildGenerateVideoTool(deps)] : []),
@@ -272,7 +268,7 @@ export function buildCourseAllowlist(
     ...GENERATION_TOOL_NAMES.filter(
       (name) => !videoDeps.directPageAuthoring || !PAGE_GENERATOR_TOOL_NAMES.has(name),
     ),
-    ...(videoDeps.directPageAuthoring ? ['publish_project'] : []),
+    ...PROJECT_TOOL_NAMES,
     IMPORT_PPTX_TOOL_NAME,
     GENERATE_IMAGE_TOOL_NAME,
     ...(hasConfiguredVideoGeneration(videoDeps) ? [GENERATE_VIDEO_TOOL_NAME] : []),

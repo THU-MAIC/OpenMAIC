@@ -22,22 +22,21 @@ CREATE INDEX pbl_project_installations_checksum_idx ON pbl_project_installations
       version: 2,
       name: 'private-project-drafts',
       transaction: true,
-      // A run can save its first draft before the course exists. Only publication
-      // attaches a scene and an installed asset. Neither carries the author source.
+      // An unpublished draft belongs to a course but has no scene or installed asset yet.
       up: `
 CREATE TABLE pbl_project_drafts (
- owner_id TEXT NOT NULL, stage_id TEXT NOT NULL, target TEXT NOT NULL,
+ owner_id TEXT NOT NULL,
+ stage_id TEXT NOT NULL REFERENCES stage_meta(stage_id) ON DELETE CASCADE,
+ target TEXT NOT NULL,
  revision INTEGER NOT NULL CHECK (revision > 0),
  source JSONB NOT NULL CHECK (jsonb_typeof(source) = 'object'),
  verified BOOLEAN NOT NULL DEFAULT FALSE,
  scene_id TEXT, asset_id TEXT REFERENCES pbl_project_installations(asset_id) ON DELETE CASCADE,
- run_id TEXT,
  PRIMARY KEY (owner_id, stage_id, target),
  FOREIGN KEY (stage_id, scene_id) REFERENCES document_scenes(stage_id, id) ON DELETE CASCADE,
  CHECK ((scene_id IS NULL) = (asset_id IS NULL))
 );
-CREATE INDEX pbl_project_drafts_asset_idx ON pbl_project_drafts(asset_id);
-CREATE INDEX pbl_project_drafts_run_idx ON pbl_project_drafts(run_id) WHERE run_id IS NOT NULL;`,
+CREATE INDEX pbl_project_drafts_asset_idx ON pbl_project_drafts(asset_id);`,
     },
     {
       version: 3,

@@ -24,9 +24,6 @@ import { resolveVocationalActive } from '@/lib/config/feature-flags';
 import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import { sortDocumentImagesForVision } from '@/lib/document/bundle';
 import { generatePBLV2Project } from '@/lib/pbl/v2/agents/planner';
-import type { ProjectContext } from '@/lib/server/pbl-v3/generation/generate';
-import type { DraftScope } from '@/lib/server/pbl-v3/generation/draft-store';
-import { CodingProjectError } from '@/lib/server/pbl-v3/generation/error';
 
 import {
   StepRefusal,
@@ -54,9 +51,6 @@ const VISION_RESOLUTION_BUDGET_MS = 15_000;
 const MAX_CONSECUTIVE_UNRESOLVABLE_VISION_IMAGES = 3;
 
 export interface SceneContentInput {
-  ownerId?: string;
-  projectContext?: ProjectContext;
-  projectDraft?: Pick<DraftScope, 'stageId' | 'runId' | 'fence'>;
   outline: SceneOutline;
   pdfImages?: PdfImage[];
   imageMapping?: ImageMapping;
@@ -75,7 +69,6 @@ export type GeneratedSceneContent = NonNullable<Awaited<ReturnType<typeof genera
 
 export interface SceneContentResult {
   content: GeneratedSceneContent;
-  projectRevision?: number;
   /** The outline as generated, after the fallbacks for what it leaves out. */
   effectiveOutline: SceneOutline;
 }
@@ -255,7 +248,6 @@ export async function generateSceneContent(
     `Generating content: "${effectiveOutline.title}" (${effectiveOutline.type}) [model=${modelString}]`,
   );
 
-  let projectRevision: number | undefined;
   const content = await generateContent(effectiveOutline, aiCall, {
     assignedImages,
     imageMapping: visionImageMapping,
@@ -269,24 +261,6 @@ export async function generateSceneContent(
     allowProceduralSkill: vocationalActive,
     ...(effectiveOutline.type === 'pbl'
       ? {
-          generateCodingProject: async (page, call) => {
-            if (!input.ownerId || !input.projectDraft)
-              throw new CodingProjectError('The project requires a saved course generation run.');
-            const { codingProjectGenerator } =
-              await import('@/lib/server/pbl-v3/generation/generate');
-            return codingProjectGenerator(
-              { ...input.projectDraft, ownerId: input.ownerId, order: page.order },
-              {
-                request: requirements?.requirement,
-                ...input.projectContext,
-                language: languageDirective || input.targetLanguage,
-              },
-              ctx.signal,
-              (revision) => {
-                projectRevision = revision;
-              },
-            )(page, call);
-          },
           pblLoopFallback: (plannerInput) =>
             generatePBLV2Project(
               plannerInput,
@@ -309,5 +283,5 @@ export async function generateSceneContent(
   }
 
   log.info(`Content generated successfully: "${effectiveOutline.title}"`);
-  return { content, effectiveOutline, ...(projectRevision ? { projectRevision } : {}) };
+  return { content, effectiveOutline };
 }

@@ -15,20 +15,7 @@ import {
 } from '@openmaic/generation';
 
 import { putSceneBringingCurrent } from './document-writes';
-import {
-  buildProjectTools,
-  commitProjectScene,
-  draftRequired,
-  pendingProjectGuard,
-  projectConflict,
-  projectFailure,
-  projectKeyFor,
-  projectKeySchema,
-  projectScope,
-  isProjectTool,
-  PROJECT_TOOL_NAMES,
-  validProjectTarget,
-} from './project-tools';
+import { draftRequired, pendingProjectGuard } from './project-tools';
 
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import type { SceneOutline } from '@/lib/types/generation';
@@ -47,7 +34,6 @@ import {
 import { toGenerationContent } from './generation-content';
 import { skillConstraintCheck } from './skills';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
-import { codingPageTitle } from '@/lib/server/pbl-v3/generation/title';
 import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { isMediaPlaceholder } from '@/lib/store/media-generation';
 import { createLogger } from '@/lib/logger';
@@ -129,34 +115,6 @@ const SceneParams = Type.Object({
     ),
   ),
 });
-const CodingSceneParams = Type.Object({
-  ...SceneParams.properties,
-  projectMode: Type.Optional(
-    Type.Union([Type.Literal('coding'), Type.Literal('practice')], {
-      description:
-        'PBL only. Use coding for a runnable programming project. Publish it with a verified draft. Omit for an ordinary project.',
-    }),
-  ),
-  projectKey: Type.Optional(projectKeySchema),
-  projectRevision: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      description:
-        'Coding projects only. Publish the exact revision verified by check_project with scope all.',
-    }),
-  ),
-});
-const PublishProjectParams = Type.Object(
-  {
-    stageId: SceneParams.properties.stageId,
-    order: SceneParams.properties.order,
-    title: SceneParams.properties.title,
-    brief: Type.String({ minLength: 1, description: 'Public project description.' }),
-    projectKey: projectKeySchema,
-    projectRevision: Type.Integer({ minimum: 1 }),
-  },
-  { additionalProperties: false },
-);
 const ListParams = Type.Object({
   stageId: Type.String({ description: COURSE_STAGE_ID_DESCRIPTION }),
 });
@@ -335,12 +293,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
   const aiCallFor = (stage: Parameters<typeof routed>[0]) => deps.aiCall ?? routed(stage);
   const actionGenerator = deps.generateActions ?? generateSceneActions;
 
-  const generateScene: AgentTool<typeof CodingSceneParams> = {
+  const generateScene: AgentTool<typeof SceneParams> = {
     name: 'generate_scene',
     label: 'Generate page',
     description:
       'Generate and durably persist one page from an explicit title, type, and brief. Reusing an order replaces that page. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide, design says how it looks (style and layout) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
-    parameters: CodingSceneParams,
+    parameters: SceneParams,
     async execute(_callId, params, signal) {
       if (!Number.isInteger(params.order) || params.order < 1) {
         return result(
@@ -351,22 +309,9 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           true,
         );
       }
-      if (
-        (params.projectMode === 'coding' ||
-          params.projectRevision !== undefined ||
-          params.projectKey !== undefined) &&
-        !validProjectTarget(params)
-      ) {
-        return result(
-          'A coding project needs a valid stageId and page order.',
-          { error: 'invalid-order' },
-          true,
-        );
-      }
       const doc = await deps.store.loadDocument(params.stageId);
       if (!doc) return result('No course document yet. Call create_stage first.', {}, true);
       const existing = doc.scenes.find((scene) => scene.order === params.order);
-      if (existing?.content?.type === 'pbl' && existing.content.projectV3) deps.onCodingProject?.();
       const title = params.title.trim();
       const brief = params.brief.trim();
       if (!title || !brief) {
@@ -392,49 +337,12 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           true,
         );
       }
-      if (params.projectMode && params.type !== 'pbl') {
-        return result('projectMode requires a PBL page.', { error: 'invalid-project-mode' }, true);
-      }
-      const revision = params.projectRevision;
-      if (params.projectKey !== undefined && revision === undefined) {
-        return result(
-          'Supply projectKey and projectRevision together for a verified coding project.',
-          { error: 'invalid-project-revision' },
-          true,
-        );
-      }
-      if (
-        revision !== undefined &&
-        (params.type !== 'pbl' ||
-          params.projectMode === 'practice' ||
-          !Number.isSafeInteger(revision) ||
-          revision < 1)
-      ) {
-        return result(
-          'Use a verified projectRevision only with a coding project.',
-          { error: 'invalid-project-revision' },
-          true,
-        );
-      }
-      const savedMode =
-        existing?.content?.type === 'pbl'
-          ? existing.content.projectV3
-            ? 'coding'
-            : 'practice'
-          : undefined;
-      const projectMode = revision !== undefined ? 'coding' : (params.projectMode ?? savedMode);
-      if (savedMode && projectMode !== savedMode) {
-        return result(
-          'Keep the existing project mode or generate a separate project page.',
-          { blocked: 'pbl-mode-change', sceneId: existing?.id },
-          true,
-        );
-      }
+      // The ordinary planner cannot edit or publish a runnable project.
+      if (existing?.content.type === 'pbl' && existing.content.projectV3)
+        return draftRequired(params.order);
       if (params.instruction && params.type === 'pbl') {
         return result(
-          projectMode === 'coding'
-            ? 'Use write_project to change a coding draft.'
-            : 'generate_scene cannot apply an instruction to a PBL page because the planner would drop it. Use patch_stage for a fine edit or regenerate without instruction.',
+          'generate_scene cannot apply an instruction to a PBL page because the planner would drop it. Use patch_stage for a fine edit or regenerate without instruction.',
           { blocked: 'pbl-instruction-not-supported', sceneId: existing?.id },
           true,
         );
@@ -480,7 +388,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const outline: SceneOutline = {
         id: existing?.outlineId ?? `p${params.order}`,
         order: params.order,
-        title: revision !== undefined && !existing ? codingPageTitle(title) : title,
+        title,
         type: params.type,
         description: brief,
         keyPoints: params.materialFacts ?? [],
@@ -554,43 +462,23 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       const agents = doc.stage.generatedAgentConfigs;
       let content: Awaited<ReturnType<typeof generateSceneContent>>;
       let contentFailure: SceneContentFailureCode | undefined;
-      let scope: ReturnType<typeof projectScope> | undefined;
-      let abort: AbortSignal | undefined;
       try {
-        if (revision !== undefined) {
-          abort =
-            signal && deps.abortSignal
-              ? AbortSignal.any([signal, deps.abortSignal])
-              : (signal ?? deps.abortSignal);
-          scope = projectScope(deps, params, existing);
-          if (params.projectKey !== projectKeyFor(scope)) return projectConflict();
-          const { publishProject } = await import('@/lib/server/pbl-v3/generation/operations');
-          content = {
-            projectV3: await publishProject(scope, revision, abort, deps.needsProjectModel?.()),
-          };
-        } else {
-          if (projectMode === 'coding') return draftRequired(params.order);
-          if (!existing && params.type === 'pbl' && !projectMode) {
-            const blocked = await pendingProjectGuard(deps, params);
-            if (blocked) return blocked;
-          }
-          content = await generateSceneContent(outline, aiCallFor(sceneContentStage(params.type)), {
-            agents,
-            languageDirective: doc.stage.languageDirective ?? '',
-            allowProceduralSkill: true,
-            ...(assignedImages.length ? { assignedImages, imageMapping } : {}),
-            ...(params.instruction ? { editDirective: params.instruction } : {}),
-            ...(baseline ? { baselineContent: baseline } : {}),
-            onFailure: (failure) => {
-              contentFailure = failure.code;
-            },
-          });
+        if (!existing && params.type === 'pbl') {
+          const blocked = await pendingProjectGuard(deps, params);
+          if (blocked) return blocked;
         }
+        content = await generateSceneContent(outline, aiCallFor(sceneContentStage(params.type)), {
+          agents,
+          languageDirective: doc.stage.languageDirective ?? '',
+          allowProceduralSkill: true,
+          ...(assignedImages.length ? { assignedImages, imageMapping } : {}),
+          ...(params.instruction ? { editDirective: params.instruction } : {}),
+          ...(baseline ? { baselineContent: baseline } : {}),
+          onFailure: (failure) => {
+            contentFailure = failure.code;
+          },
+        });
       } catch (error) {
-        if (revision !== undefined) {
-          abort?.throwIfAborted();
-          return projectFailure(error);
-        }
         if (error instanceof PBLGenerationError) {
           return result(
             `PBL generation failed and nothing was written. ${error.message}`,
@@ -607,8 +495,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         }
         throw error;
       }
-      if (revision !== undefined) abort?.throwIfAborted();
-      else if (signal?.aborted) throw new Error('aborted');
+      if (signal?.aborted) throw new Error('aborted');
       if (!content) {
         const error = contentFailure ?? 'scene-content-generation-failed';
         log.warn({
@@ -637,18 +524,14 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
           true,
         );
       }
-      const actions = scope
-        ? []
-        : filterKnownActions(
-            await actionGenerator(outline, content, aiCallFor('scene-actions'), {
-              agents,
-              languageDirective: doc.stage.languageDirective ?? '',
-            }),
-          );
+      const actions = filterKnownActions(
+        await actionGenerator(outline, content, aiCallFor('scene-actions'), {
+          agents,
+          languageDirective: doc.stage.languageDirective ?? '',
+        }),
+      );
       const built = buildCompleteScene(outline, content, actions, params.stageId, {
-        // Study identity outlives a deleted page. Let the builder allocate a
-        // fresh ID for a new coding project. Edits keep the bound scene ID.
-        sceneId: existing?.id ?? (scope ? undefined : sceneIdFor(doc.scenes, params.order)),
+        sceneId: existing?.id ?? sceneIdFor(doc.scenes, params.order),
       });
       if (!built) return result('Page assembly failed; nothing was written.', {}, true);
       const scene = built as Scene;
@@ -658,25 +541,16 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         doc.stage,
         signal ?? deps.abortSignal,
       );
-      if (scope && revision !== undefined) {
-        try {
-          await commitProjectScene(deps, scope, revision, existing, scene, abort);
-        } catch (error) {
-          abort?.throwIfAborted();
-          return projectFailure(error);
-        }
-      } else {
-        await runStageMutation(signal, () =>
-          putSceneBringingCurrent(deps.store, params.stageId, scene),
-        );
-      }
+      await runStageMutation(signal, () =>
+        putSceneBringingCurrent(deps.store, params.stageId, scene),
+      );
       const skill = deps.getActiveSkill?.() ?? null;
       const afterWrite = await deps.store.loadDocument(params.stageId);
       const skillCheck = skillConstraintCheck(skill, afterWrite?.scenes ?? []);
       const persisted = afterWrite?.scenes.find((item) => item.id === scene.id) ?? scene;
       const mediaPlaceholders = collectUnresolvedMediaPlaceholders(persisted);
       deps.onCheckpoint({
-        tool: deps.directPageAuthoring ? 'publish_project' : 'generate_scene',
+        tool: 'generate_scene',
         stageId: params.stageId,
         sceneId: scene.id,
         order: scene.order,
@@ -710,9 +584,6 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     parameters: ListParams,
     async execute(_callId, params) {
       const doc = await deps.store.loadDocument(params.stageId);
-      if (doc?.scenes.some((scene) => scene.content?.type === 'pbl' && scene.content.projectV3)) {
-        deps.onCodingProject?.();
-      }
       const pages = [...(doc?.scenes ?? [])]
         .sort((a, b) => a.order - b.order)
         .map(({ id, order, title, type }) => ({ id, order, title, type }));
@@ -859,50 +730,15 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     },
   };
 
-  // In direct mode both page generators are absent. Expose just the verified
-  // publication path, which cannot call the page planner or accept raw assets.
-  const publishProject: AgentTool<typeof PublishProjectParams> = {
-    name: 'publish_project',
-    label: 'Publish coding project',
-    description:
-      'Place the exact project revision verified by check_project with scope all at its original page order.',
-    parameters: PublishProjectParams,
-    async execute(id, { stageId, order, title, brief, projectKey, projectRevision }, signal) {
-      if (!projectKey || !Number.isSafeInteger(projectRevision) || projectRevision < 1)
-        return projectConflict();
-      return generateScene.execute(
-        id,
-        {
-          stageId,
-          order,
-          title,
-          brief,
-          projectKey,
-          projectRevision,
-          type: 'pbl',
-          projectMode: 'coding',
-        },
-        signal,
-      );
-    },
-  };
   const tools = [
     generateScene,
     listScenes,
     generateActionsTool,
     duplicateScene,
-    ...buildProjectTools(deps),
-  ];
-  return (deps.directPageAuthoring
-    ? [...tools.filter((tool) => !PAGE_GENERATOR_TOOL_NAMES.has(tool.name)), publishProject]
-    : tools) as unknown as AgentTool<never, never>[];
-}
-
-/** Keep the existing tool order, owner checks and execution wrappers for ordinary turns. */
-export function ordinaryGenerationTools(tools: readonly AgentTool[]): AgentTool[] {
-  return tools
-    .filter((tool) => !isProjectTool(tool.name))
-    .map((tool) => (tool.name === 'generate_scene' ? { ...tool, parameters: SceneParams } : tool));
+  ] as unknown as AgentTool<never, never>[];
+  return deps.directPageAuthoring
+    ? tools.filter((tool) => !PAGE_GENERATOR_TOOL_NAMES.has((tool as { name: string }).name))
+    : tools;
 }
 
 /** The tools that call a model to write a page; absent when the agent writes pages itself. */
@@ -916,5 +752,4 @@ export const GENERATION_TOOL_NAMES = [
   'list_scenes',
   'generate_actions',
   'duplicate_scene',
-  ...PROJECT_TOOL_NAMES,
 ] as const;

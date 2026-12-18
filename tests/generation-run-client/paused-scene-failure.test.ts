@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  pendingSceneFailureText,
-  sceneFailureText,
-  runFailureText,
-} from '@/lib/generation-run-client/failure-message';
-import { runFailureCode } from '@/lib/server/generation/run/failure-code';
-import { CodingProjectError } from '@/lib/server/pbl-v3/generation/error';
+import { pendingSceneFailureText } from '@/lib/generation-run-client/failure-message';
 import { applyRunEvent, viewFromSnapshot } from '@/lib/generation-run-client/reducer';
 import {
   failedOutlinesOfRun,
@@ -59,37 +53,7 @@ describe('the provider quota guidance of a paused run, in the classroom', () => 
     expect(pendingSceneFailureText(null, 'o4')).toBeUndefined();
   });
 
-  it.each([
-    ['PROJECT_UNSUPPORTED', 'projectUnsupported'],
-    ['PROJECT_UNAVAILABLE', 'projectUnavailable'],
-    ['PROJECT_SANDBOX_BUSY', 'projectSandboxBusy'],
-    ['PROJECT_VERIFICATION_FAILED', 'projectVerificationFailed'],
-  ] as const)(
-    'identifies %s in preview and in the classroom without leaking raw details',
-    (code, key) => {
-      const failure = {
-        step: 'scene:0:content',
-        outlineId: 'o1',
-        message: 'failed',
-        ...runFailureCode(new CodingProjectError('failed', code)),
-      };
-      expect(runFailureText(failure)).toEqual({ key: 'generation.' + key });
-      expect(pendingSceneFailureText(failure, 'o1')).toEqual({ key: 'generation.' + key });
-      expect(pendingSceneFailureText(failure, 'o2')).toBeUndefined();
-    },
-  );
-
-  it('keeps sandbox capacity separate from provider quota and rate limits', () => {
-    const failure = runFailureCode(
-      new CodingProjectError('All sandbox slots are in use.', 'PROJECT_SANDBOX_BUSY'),
-    );
-    expect(failure).toMatchObject({ errorCode: 'PROJECT_SANDBOX_BUSY', statusCode: 422 });
-    expect(sceneFailureText({ ...failure, statusCode: 429 })).toEqual({
-      key: 'generation.projectSandboxBusy',
-    });
-  });
-
-  it('leaves unclassified and host-specific quota errors alone', () => {
+  it('is only the provider quota’s', () => {
     expect(
       pendingSceneFailureText({ errorCode: 'RATE_LIMITED', outlineId: 'o4' }, 'o4'),
     ).toBeUndefined();

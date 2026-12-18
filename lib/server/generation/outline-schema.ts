@@ -30,7 +30,6 @@ const MAX_QUESTION_COUNT = 100;
 const MAX_MEDIA_GENERATIONS = 20;
 
 const QUESTION_TYPES = ['single', 'multiple', 'text'] as const;
-const PROJECT_MODES = ['coding', 'practice'] as const;
 
 function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8');
@@ -145,17 +144,14 @@ function interactiveConfig(value: unknown): SceneOutline['interactiveConfig'] {
   }) as SceneOutline['interactiveConfig'];
 }
 
-function pblConfig(value: unknown, project: boolean): SceneOutline['pblConfig'] {
+function pblConfig(value: unknown): SceneOutline['pblConfig'] {
   const config = record(value);
   if (!config) return undefined;
-  const selectable = project && config.scenarioRoleplay !== true;
   return defined({
     projectTopic: text(config.projectTopic),
     projectDescription: text(config.projectDescription),
     targetSkills: texts(config.targetSkills, { nonEmpty: true }),
     issueCount: finite(config.issueCount),
-    projectMode: selectable ? oneOf(config.projectMode, PROJECT_MODES) : undefined,
-    recommendedMode: selectable && config.recommendedMode === 'coding' ? 'coding' : undefined,
     scenarioRoleplay:
       typeof config.scenarioRoleplay === 'boolean' ? config.scenarioRoleplay : undefined,
     scenarioBrief: text(config.scenarioBrief),
@@ -195,7 +191,7 @@ function sceneOutline(value: unknown, index: number): SceneOutline {
     mediaGenerations: mediaGenerations(raw.mediaGenerations),
     quizConfig: quizConfig(raw.quizConfig),
     interactiveConfig: interactiveConfig(raw.interactiveConfig),
-    pblConfig: pblConfig(raw.pblConfig, type === 'pbl'),
+    pblConfig: pblConfig(raw.pblConfig),
     widgetType: oneOf(raw.widgetType, WIDGET_TYPES),
     widgetOutline: widgetOutline
       ? (withoutNulls(widgetOutline) as SceneOutline['widgetOutline'])
@@ -237,38 +233,4 @@ export function normalizeSceneOutlines(value: unknown): NormalizedOutlines {
   // normalizes again.
   if (jsonBytes(outlines) > MAX_OUTLINE_JSON_BYTES) return tooLarge;
   return { ok: true, value: outlines };
-}
-
-/**
- * Resolve the final edit once, against the revision locked by the run store.
- * Only the original page may offer coding, even after a reorder. A page
- * recreated without its recommendation defaults to ordinary project work.
- */
-export function reviewedOutlines(original: SceneOutline[], edited: SceneOutline[]): SceneOutline[] {
-  const eligible = new Set(
-    original
-      .filter(
-        ({ type, pblConfig: config }) =>
-          type === 'pbl' &&
-          config?.recommendedMode === 'coding' &&
-          !config.scenarioRoleplay &&
-          config.projectMode !== 'practice',
-      )
-      .map((page) => page.id),
-  );
-  return edited.map((page) => {
-    if (!page.pblConfig) return page;
-    const { projectMode, recommendedMode, ...config } = page.pblConfig;
-    if (!projectMode && !recommendedMode) return page;
-    if (
-      page.type === 'pbl' &&
-      eligible.has(page.id) &&
-      !config.scenarioRoleplay &&
-      (projectMode ?? recommendedMode) === 'coding'
-    ) {
-      return { ...page, pblConfig: { ...config, recommendedMode: 'coding' } };
-    }
-    // A downgraded, ordinary or inserted page has exactly the original v2 shape.
-    return { ...page, pblConfig: config };
-  });
 }

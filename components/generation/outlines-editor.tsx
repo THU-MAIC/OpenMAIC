@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
@@ -473,7 +473,6 @@ function SceneRow({
 }: SceneRowProps) {
   const { t } = useI18n();
   const theme = TYPE_THEME[outline.type] ?? TYPE_THEME.slide;
-  const isProject = outline.type === 'pbl';
   const [keyPointDraft, setKeyPointDraft] = useState('');
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
@@ -598,12 +597,7 @@ function SceneRow({
         {/* Body */}
         <div className="min-w-0 flex-1 space-y-1.5">
           {/* Title row */}
-          <div
-            className={cn(
-              'flex items-start justify-between gap-2',
-              isProject && 'max-sm:flex-wrap',
-            )}
-          >
+          <div className="flex items-start justify-between gap-2">
             {!disabled && !outline.title.trim() && (
               // Incomplete marker — a soft amber dot before a blank title. A
               // blank title blocks generation; the gate below counts how many.
@@ -624,12 +618,7 @@ function SceneRow({
                 disabled && 'cursor-default',
               )}
             />
-            <div
-              className={cn(
-                'flex shrink-0 items-center gap-1.5 pt-0.5',
-                isProject && 'max-sm:basis-full',
-              )}
-            >
+            <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
               {/* Cascading control: type-specific config (left) joined to the type selector (right) */}
               <div className="inline-flex items-center overflow-hidden rounded-full">
                 {!disabled && outline.type === 'quiz' && (
@@ -642,7 +631,7 @@ function SceneRow({
                     theme={theme}
                   />
                 )}
-                {!disabled && isProject && (
+                {!disabled && outline.type === 'pbl' && (
                   <PblConfigDisclosure outline={outline} onUpdate={onUpdate} theme={theme} />
                 )}
                 <TypePill
@@ -1241,91 +1230,6 @@ function InteractiveConfigDisclosure({
   );
 }
 
-const projectModeIcons = { coding: '🧑‍💻', practice: '🚀', scenario: '🎭' } as const;
-type ProjectMode = keyof typeof projectModeIcons;
-
-function ProjectModeSelector({
-  mode,
-  canCode,
-  labels,
-  onChange,
-}: {
-  mode: ProjectMode;
-  canCode: boolean;
-  labels: Record<ProjectMode, string>;
-  onChange: (mode: ProjectMode) => void;
-}) {
-  const { t } = useI18n();
-  const hintId = useId();
-  const options: ProjectMode[] = canCode
-    ? ['coding', 'practice', 'scenario']
-    : ['practice', 'scenario'];
-  const hints = {
-    coding: t('generation.pblCodingHint'),
-    practice: t('generation.pblProjectHint'),
-    scenario: t('generation.pblScenarioHint'),
-  };
-  return (
-    <div className="space-y-1.5">
-      <span className="text-xs font-medium text-muted-foreground">
-        {t('generation.pblLearningMode')}
-      </span>
-      <div className="grid gap-1" role="group" aria-label={t('generation.pblLearningMode')}>
-        {options.map((option) => {
-          const active = mode === option;
-          return (
-            <button
-              key={option}
-              type="button"
-              aria-label={labels[option]}
-              aria-describedby={`${hintId}-${option}`}
-              aria-pressed={active}
-              onClick={() => onChange(option)}
-              className={cn(
-                'flex items-center gap-2 rounded-lg border px-2.5 py-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500',
-                active
-                  ? 'border-amber-500/50 bg-amber-500/5'
-                  : 'border-border/60 hover:bg-muted/60',
-              )}
-            >
-              <span aria-hidden className="self-start text-base leading-5">
-                {projectModeIcons[option]}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] font-semibold leading-5">
-                  {labels[option]}
-                  {option === 'coding' && (
-                    <span className="rounded bg-amber-500/10 px-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                      {t('generation.pblRecommendation')}
-                    </span>
-                  )}
-                </span>
-                <span
-                  id={`${hintId}-${option}`}
-                  className="mt-0.5 block text-xs leading-4 text-muted-foreground"
-                >
-                  {hints[option]}
-                </span>
-              </span>
-              <span
-                aria-hidden
-                className={cn(
-                  'grid size-4 shrink-0 place-items-center rounded-full border',
-                  active
-                    ? 'border-amber-600 bg-amber-600 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-amber-950'
-                    : 'border-muted-foreground/40',
-                )}
-              >
-                {active && <Check className="size-3" strokeWidth={3} />}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 function PblConfigDisclosure({
   outline,
   onUpdate,
@@ -1337,24 +1241,11 @@ function PblConfigDisclosure({
 }) {
   const { t } = useI18n();
   const [skillDraft, setSkillDraft] = useState('');
-  const canCode = outline.pblConfig?.recommendedMode === 'coding';
   const projectTopic = outline.pblConfig?.projectTopic ?? '';
   const projectDescription = outline.pblConfig?.projectDescription ?? '';
   const skills = outline.pblConfig?.targetSkills ?? [];
   const scenarioRoleplay = outline.pblConfig?.scenarioRoleplay === true;
   const scenarioBrief = outline.pblConfig?.scenarioBrief ?? '';
-  // Recommendation is page eligibility. Only the selection changes while reviewing.
-  const previousBrief = useRef('');
-  const mode = scenarioRoleplay
-    ? 'scenario'
-    : canCode && outline.pblConfig?.projectMode !== 'practice'
-      ? 'coding'
-      : 'practice';
-  const labels = {
-    coding: t('generation.pblSubtypeCoding'),
-    practice: t('generation.pblSubtypeProject'),
-    scenario: t('generation.pblSubtypeScenario'),
-  };
 
   const baseConfig = (): NonNullable<SceneOutline['pblConfig']> => ({
     ...outline.pblConfig,
@@ -1374,22 +1265,12 @@ function PblConfigDisclosure({
     });
   };
 
-  const updateSubtype = (nextMode: ProjectMode) => {
-    if (canCode && nextMode === mode) return;
+  const updateSubtype = (nextScenarioRoleplay: boolean) => {
     const nextConfig = baseConfig();
-    if (canCode) {
-      if (nextMode === 'coding') delete nextConfig.projectMode;
-      else nextConfig.projectMode = 'practice';
-      if (scenarioRoleplay) previousBrief.current = scenarioBrief;
-    }
-    if (nextMode === 'scenario') {
+    if (nextScenarioRoleplay) {
       nextConfig.scenarioRoleplay = true;
       nextConfig.scenarioBrief =
-        scenarioBrief.trim() ||
-        (canCode && previousBrief.current.trim()) ||
-        projectDescription ||
-        outline.description ||
-        projectTopic;
+        scenarioBrief.trim() || projectDescription || outline.description || projectTopic;
     } else {
       delete nextConfig.scenarioRoleplay;
       delete nextConfig.scenarioBrief;
@@ -1413,23 +1294,45 @@ function PblConfigDisclosure({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className={cascadeSegmentClass(theme)} aria-label={labels[mode]}>
-          <span aria-hidden>{projectModeIcons[mode]}</span>
-          <span className="max-w-[8rem] truncate">{labels[mode]}</span>
+        <button type="button" className={cascadeSegmentClass(theme)}>
+          <span className="max-w-[8rem] truncate">
+            {scenarioRoleplay
+              ? t('generation.pblSubtypeScenario')
+              : t('generation.pblSubtypeProject')}
+          </span>
           <ChevronDown className="size-3 opacity-70" />
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={6}
-        className="max-h-[var(--radix-popover-content-available-height)] w-[min(23rem,calc(100vw-1.5rem))] space-y-2.5 overflow-y-auto p-3"
-      >
-        <ProjectModeSelector
-          mode={mode}
-          canCode={canCode}
-          labels={labels}
-          onChange={updateSubtype}
-        />
+      <PopoverContent align="start" sideOffset={6} className="w-72 space-y-2.5 p-3">
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-muted-foreground">
+            {t('generation.pblSubtype')}
+          </span>
+          <div className="grid grid-cols-2 overflow-hidden rounded-md border border-border/50 bg-muted/30 p-0.5">
+            {[
+              { value: false, label: t('generation.pblSubtypeProject') },
+              { value: true, label: t('generation.pblSubtypeScenario') },
+            ].map((option) => {
+              const active = scenarioRoleplay === option.value;
+              return (
+                <button
+                  key={String(option.value)}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => updateSubtype(option.value)}
+                  className={cn(
+                    'rounded px-2 py-1 text-xs font-medium transition-colors',
+                    active
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <div className="space-y-1.5">
           <span className="text-xs font-medium text-muted-foreground">
             {t('generation.pblProjectTopic')}

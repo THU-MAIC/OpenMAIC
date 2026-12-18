@@ -12,14 +12,7 @@ import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-sc
 import { buildDslCourseToolset, type CourseStore } from '@/lib/server/agent-runtime/course-tools';
 import { LearningStore } from '@/lib/server/pbl-v3/store';
 import * as verification from '@/lib/server/pbl-v3/generation/verify';
-import {
-  CourseGeneratingError,
-  claimNextGenerationRun,
-  createGenerationRun,
-  discardGenerationRun,
-  fenceGenerationRunWriteIn,
-  GenerationRunLeaseLostError,
-} from '@/lib/server/generation/run/store';
+import { CourseGeneratingError } from '@/lib/server/generation/run/store';
 import {
   bindDraft,
   hasPendingDraft,
@@ -27,9 +20,8 @@ import {
   saveDraft,
   markVerified,
   DraftConflict,
-  type DraftScope,
 } from '@/lib/server/pbl-v3/generation/draft-store';
-import { compileSource } from '@/lib/server/pbl-v3/generation/source';
+import { compileSource, partOrder } from '@/lib/server/pbl-v3/generation/source';
 import { exportProjectPackage, installProjectPackage } from '@/lib/server/pbl-v3/project-resolver';
 import { authorSource } from './author-fixture';
 
@@ -196,18 +188,17 @@ describe('private project author drafts', () => {
     ).toHaveLength(0);
   });
 
-  it('recovers a draft across sessions and keeps prior studies separate after page deletion', async () => {
+  it('edits and rechecks a recovered workbench draft and keeps prior studies separate on recreation', async () => {
     const stageId = 'recreate';
     const scope = { ownerId, stageId, order: 1 };
-    const input = { stageId, order: 1, type: 'pbl', title: 'Stairs', brief: 'Compute blocks.' };
+    const input = { stageId, order: 1, title: 'Stairs' };
     await courses.createDocument(course(stageId));
     const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL!);
     const studies = new LearningStore(pool);
     const available = vi.spyOn(verification, 'runnableProjectsAvailable').mockResolvedValue(true);
-    const publish = async () => {
-      await saveDraft(scope, 0, source);
-      await markVerified(scope, 1);
-      // A new session has no local project calls. It must rediscover the draft.
+    // Exercise the actual tools, persistence and publication. Only sandbox execution is stubbed.
+    const verify = vi.spyOn(verification, 'verifyProject').mockResolvedValue(undefined);
+    const session = () => {
       const tools = buildDslCourseToolset({
         store: courses as CourseStore,
         ownerId,
@@ -215,28 +206,81 @@ describe('private project author drafts', () => {
         stageAccess: async () => ({ kind: 'owned' }),
         onCheckpoint: vi.fn(),
       });
-      const call = (name: string, args: object) =>
+      return (name: string, args: object) =>
         tools.find((tool) => tool.name === name)!.execute('call', args as never);
-      expect(await call('generate_scene', input)).toMatchObject({
-        details: { error: 'project-draft-required' },
+    };
+    const target = { stageId, order: 1 };
+    const publish = async () => {
+      const create = session();
+      const { projectKey } = (await create('read_project', target)).details as {
+        projectKey: string;
+      };
+      const draft = { ...target, projectKey };
+      let revision = 0;
+      for (const part of partOrder) {
+        const result = await create('write_project', {
+          ...draft,
+          revision,
+          part,
+          value: source[part],
+        });
+        revision += 1;
+        expect(result).toMatchObject({ details: { revision, verified: false } });
+      }
+      expect(await create('check_project', { ...draft, revision, scope: 'all' })).toMatchObject({
+        details: { verified: true },
       });
-      const read = await call('read_project', { stageId, order: 1 });
-      const { projectKey, revision } = read.details as { projectKey: string; revision: number };
-      const args = { ...input, projectKey, projectRevision: revision };
-      expect(await call('generate_scene', args)).not.toMatchObject({ isError: true });
+
+      // A new session has no local calls. It must rediscover the draft before editing it.
+      const call = session();
+      expect(await call('read_project', target)).toMatchObject({
+        details: { projectKey, revision, verified: true },
+      });
+      const decision = {
+        ...lesson.milestones[0]!.decisions[0]!,
+        prompt: 'Which implementation scales better and why?',
+      };
+      const edit = await call('write_project', {
+        ...draft,
+        revision,
+        part: 'decision',
+        value: decision,
+      });
+      revision += 1;
+      expect(edit).toMatchObject({ details: { revision, verified: false } });
+      const args = { ...input, projectKey, revision };
+      expect(await call('publish_project', args)).toMatchObject({ isError: true });
+      expect((await courses.loadDocument(stageId))!.scenes).toHaveLength(0);
+      expect(await call('check_project', { ...draft, revision, scope: 'all' })).toMatchObject({
+        details: { verified: true },
+      });
+      expect(await call('publish_project', args)).not.toMatchObject({ isError: true });
       // The stale empty-position key cannot publish again.
-      expect(await call('generate_scene', args)).toMatchObject({
+      expect(await call('publish_project', args)).toMatchObject({
         details: { error: 'project-conflict' },
       });
-      const id = (await courses.loadDocument(stageId))!.scenes[0]!.id;
-      return { id, remove: () => call('edit_deck', { stageId, op: 'delete', sceneId: id }) };
+      const scene = (await courses.loadDocument(stageId))!.scenes[0]!;
+      if (scene.content.type !== 'pbl' || !scene.content.projectV3)
+        throw new Error('Missing project');
+      const { id } = scene;
+      const published = scene.content.projectV3;
+      const saved = await readDraft({ ...scope, sceneId: id, assetId: published.assetId! });
+      expect(saved.source).toEqual({
+        ...source,
+        lesson: { ...lesson, milestones: [{ ...lesson.milestones[0], decisions: [decision] }] },
+      });
+      return {
+        id,
+        published,
+        remove: () => call('edit_deck', { stageId, op: 'delete', sceneId: id }),
+      };
     };
     try {
       const first = await publish();
       await db.query(
         `INSERT INTO pbl_v3_studies(id,owner_id,stage_id,scene_id,project_id,project_version,state)
           VALUES ('prior',$1,$2,$3,$4,$5,'{"status":"completed","collected":{},"position":{}}')`,
-        [ownerId, stageId, first.id, ref.id, ref.version],
+        [ownerId, stageId, first.id, first.published.id, first.published.version],
       );
       expect(await first.remove()).not.toMatchObject({ isError: true });
       // Even an identical package at the same position is a new assignment.
@@ -244,6 +288,7 @@ describe('private project author drafts', () => {
       expect(await studies.findForScene(ownerId, stageId, first.id)).toMatchObject({ id: 'prior' });
       expect(await studies.findForScene(ownerId, stageId, next.id)).toBeNull();
     } finally {
+      verify.mockRestore();
       available.mockRestore();
     }
   });
@@ -443,63 +488,32 @@ describe('private project author drafts', () => {
     expect((await readDraft(scope)).revision).toBe(0);
   });
 
-  it('allows the first page before course creation, then binds it in the create transaction', async () => {
-    const stageId = 'first';
-    const fence = vi.fn().mockResolvedValue(undefined);
-    const scope = { ownerId, stageId, order: 0, runId: 'first-run', fence };
-    await expect(readDraft({ ownerId, stageId, order: 0 })).rejects.toThrow(DraftConflict);
-    await expect(readDraft({ ...scope, fence: undefined })).rejects.toThrow(DraftConflict);
-    await saveDraft(scope, 0, source);
-    expect((await readDraft({ ...scope, runId: 'another-run' })).revision).toBe(0);
-    await markVerified(scope, 1);
-    await courses.createDocument(course(stageId, [page(stageId, ref, 0)]), {
-      inTransaction: (tx) => bindDraft(tx, scope, 1, 'project', ref.assetId!),
-    });
-    expect(fence).toHaveBeenCalledTimes(3);
-    expect(
-      (await readDraft({ ownerId, stageId, order: 0, sceneId: 'project', assetId: ref.assetId! }))
-        .source,
-    ).toEqual(source);
-    expect(
-      (await db.query('SELECT run_id FROM pbl_project_drafts WHERE stage_id=$1', [stageId])).rows,
-    ).toEqual([{ run_id: null }]);
+  it('requires a live course and rejects a lost workbench lease before changing a draft', async () => {
+    const scope = { ownerId, stageId: 'workbench-lease', order: 1 };
+    await expect(readDraft(scope)).rejects.toThrow(DraftConflict);
+    await expect(saveDraft(scope, 0, source)).rejects.toThrow(DraftConflict);
+    await courses.createDocument(course(scope.stageId));
+    const fence = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error('Lease lost'));
+    await saveDraft({ ...scope, fence }, 0, source);
+    await expect(saveDraft({ ...scope, fence }, 1, source)).rejects.toThrow('Lease lost');
+    await expect(markVerified({ ...scope, fence }, 1)).rejects.toThrow('Lease lost');
+    expect(await readDraft(scope)).toEqual({ revision: 1, source, verified: false });
   });
 
-  it('forwards unpublished work on claim and discards it when an unstarted course is cancelled', async () => {
+  it('forwards unpublished workbench drafts on claim and removes them at tombstone', async () => {
     const anonymous = 'anon:0b5a3f4e-8c1d-4e2f-9a3b-1c2d3e4f5a6b';
-    const run = await createGenerationRun(
-      anonymous,
-      {
-        requirement: 'Build a staircase',
-        materialIds: [],
-        interactive: false,
-        taskEngine: false,
-        agents: { mode: 'auto' },
-        learnerProfile: { nickname: 'Sam', bio: '' },
-        outlineReview: 'wait',
-      },
-      { maxActiveRunsPerOwner: 2, maxWaitingRunsPerOwner: 2 },
-    );
-    const claim = await claimNextGenerationRun('draft-worker', {
-      leaseTtlMs: 60_000,
-      maxTakeovers: 3,
-      runId: run.id,
-    });
-    const scope: DraftScope = {
-      ownerId: anonymous,
-      stageId: 'pending',
-      order: 1,
-      runId: run.id,
-      fence: (tx) => fenceGenerationRunWriteIn(tx, claim!.lease),
-    };
+    const original = await getOwnerScopedDocumentStore(anonymous);
+    const scope = { ownerId: anonymous, stageId: 'pending', order: 1 };
+    await original.createDocument(course(scope.stageId));
     await saveDraft(scope, 0, source);
     await claimOwner(anonymous, ownerId);
     expect((await readDraft(scope)).source).toEqual(source);
     expect((await readDraft({ ...scope, ownerId })).source).toEqual(source);
-    await discardGenerationRun(run.id, ownerId);
-    await expect(saveDraft(scope, 1, source)).rejects.toThrow(GenerationRunLeaseLostError);
-    expect(
-      (await db.query('SELECT 1 FROM pbl_project_drafts WHERE run_id=$1', [run.id])).rows,
-    ).toHaveLength(0);
+    await courses.deleteDocument(scope.stageId);
+    expect(await hasPendingDraft(scope)).toBe(false);
+    await expect(saveDraft(scope, 1, source)).rejects.toThrow(DraftConflict);
   });
 });

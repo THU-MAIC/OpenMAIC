@@ -160,7 +160,7 @@ describe('scene-generator language directive threading (issue #472)', () => {
     it('threads languageDirective into pbl actions prompt', async () => {
       const { aiCall, lastUser, lastSystem } = makeCapturingAiCall('[]');
       const content: GeneratedPBLContent = {
-        projectV2: {} as NonNullable<GeneratedPBLContent['projectV2']>,
+        projectV2: {} as GeneratedPBLContent['projectV2'],
       };
 
       await generateSceneActions(

@@ -124,11 +124,6 @@ export interface SceneContentOptions {
   baselineContent?: GeneratedSlideContent;
   /** Optional host fallback for the app-only loop planner. */
   pblLoopFallback?: (input: PBLPlannerV2Input) => Promise<PBLProject>;
-  /** Only called for a selected coding project. Never downgrade a failed project. */
-  generateCodingProject?: (
-    outline: SceneOutline,
-    aiCall: AICallFn,
-  ) => Promise<NonNullable<GeneratedPBLContent['projectV3']> | null>;
   onFailure?: (failure: SceneContentFailure) => void;
   logger?: GenerationLogger;
 }
@@ -313,17 +308,7 @@ export async function generateSceneContent(
       );
     case 'quiz':
       return generateQuizContent(outline, aiCall, languageDirective, log, options.onFailure);
-    case 'pbl': {
-      const config = outline.pblConfig;
-      if (
-        config?.recommendedMode === 'coding' &&
-        !config.scenarioRoleplay &&
-        config.projectMode !== 'practice'
-      ) {
-        const projectV3 = await options.generateCodingProject?.(outline, aiCall);
-        if (projectV3) return { projectV3 };
-        throw new PBLGenerationError('This host cannot generate a runnable coding project.');
-      }
+    case 'pbl':
       return generatePBLSceneContent(
         outline,
         aiCall,
@@ -333,7 +318,6 @@ export async function generateSceneContent(
         options.pblLoopFallback,
         log,
       );
-    }
     default:
       return null;
   }
@@ -1915,8 +1899,6 @@ export async function generateSceneActions(
   }
 
   if (outline.type === 'pbl') {
-    // The project runtime owns its introduction and subsequent teaching.
-    if ('projectV3' in content && content.projectV3) return [];
     const pblConfig = outline.pblConfig;
     const agentsText = formatAgentsForPrompt(agents);
     const projectV2 = (content as Partial<GeneratedPBLContent>).projectV2;

@@ -8,15 +8,16 @@ credentials or installed dependencies. Keep the user's project intent intact.
 The final page defines the deliverable. Keep the assessed learner behavior deterministic. When requested and enabled, the managed model is a supported part of the product. Never replace it with rules, prewritten answers or simulated AI. Never ask learners for credentials. Explain other unsupported live services. For random products keep assessment and preview reproducible with fixed inputs or an observable invariant across draws.
 
 If the user requests AI within the application, use the managed project model
-only when enabled by the host. Read stage-dsl/references/project-model.md and
+only when `read_project` reports `modelAvailable:true`. Read stage-dsl/references/project-model.md and
 set `model:true` in the design. Otherwise omit this field. If unavailable,
-use the existing guided tasks workflow for a new project.
+use the existing guided tasks workflow for a new project. Keep an existing AI project intact if its model is temporarily unavailable.
 
 ## Create or resume
 
 1. Use the same `stageId` and 1-based `order` throughout. Start with
    `read_project`. A new project needs an empty position. An existing project
-   needs its own editable source. If access is refused, leave the page intact.
+   needs its own editable source. To put a new project before existing pages,
+   publish it at the end first and then reorder the deck. If access is refused, leave the page intact.
    On `project-source-unavailable` explain that the project can be studied
    but its author source is unavailable for editing. Do not regenerate it.
    Never use another page's asset or inspect a learner's work.
@@ -110,13 +111,16 @@ The shapes below use field names as placeholders. Send actual JSON values.
   implementation before and after the demo. Inspect layout, legibility and
   feedback. If screenshotCount is zero, do not claim visual review. A visual
   fix goes in the public frontend file and requires another full check.
-- Finish with `check_project` and `scope:"all"`. If verification fails again
-  after a focused repair, leave the page unpublished and report the remaining
-  issue. Continue other planned pages. Never replace a failed coding project
-  with a practice page or bypass checks by changing the mode.
+- Finish with `check_project` and `scope:"all"`. Fix actionable failures and
+  recheck the revised draft. Stop if the issue cannot be fixed, the same
+  failure recurs without progress or the budget runs out. Leave the draft
+  unpublished, keep its page order free and report what remains. Never
+  substitute a guided project to bypass a failed check.
 
 ## Publish
 
-Publish only the current verified revision, following the system prompt for
-coding pages. Preserve the page title on a targeted edit. Confirm the
-published page with `list_scenes`.
+When `check_project` returns `verified:true` for the current revision, call
+`publish_project` with the same `stageId`, `order`, `projectKey`, `revision` and
+the public `title`. Preserve the title on a targeted edit. Confirm the saved
+page with `list_scenes`. Read the project again before any later edits. The
+newly published page has its own key.

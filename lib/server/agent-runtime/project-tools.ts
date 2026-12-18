@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { nanoid } from 'nanoid';
 import { Type } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { ProjectPreviewImage } from '@/lib/server/pbl-v3/generation/verify';
@@ -8,6 +9,8 @@ import type { Scene } from '@/lib/types/stage';
 import type { DraftScope } from '@/lib/server/pbl-v3/generation/draft-store';
 import { CodingProjectError } from '@/lib/server/pbl-v3/generation/error';
 import type { ProjectOperation } from '@/lib/server/pbl-v3/generation/operations';
+import { projectModelEnabled } from '@/lib/server/pbl-v3/generation/model-client';
+import { skillConstraintCheck } from './skills';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import type { CourseToolDeps } from './course-tools';
 import { runStageMutation } from './mutation-fence';
@@ -20,7 +23,7 @@ const revision = Type.Integer({
   minimum: 0,
   description: 'Latest draft revision from read_project. Use 0 to start a new design.',
 });
-export const projectKeySchema = Type.String({
+const projectKeySchema = Type.String({
   minLength: 1,
   description: 'Copy the projectKey returned by read_project for this target, even for revision 0.',
 });
@@ -87,11 +90,26 @@ const Check = Type.Object(
   { additionalProperties: false },
 );
 
+const Publish = Type.Object(
+  {
+    ...editTarget,
+    revision: Type.Integer({
+      minimum: 1,
+      description: 'Exact revision verified by check_project with scope all.',
+    }),
+    title: Type.String({
+      minLength: 1,
+      description: 'Public page title. Preserve it on a targeted edit.',
+    }),
+  },
+  { additionalProperties: false },
+);
+
 type Target = { stageId: string; order: number; projectKey?: string };
 
 // Revisions are local to a draft. Two pages can share a revision and even an
 // asset. Compare the page observed by the author before operating on its draft.
-export function projectKeyFor({ stageId, order, sceneId, assetId }: DraftScope) {
+function projectKeyFor({ stageId, order, sceneId, assetId }: DraftScope) {
   return createHash('sha256')
     .update(JSON.stringify([stageId, order, sceneId, assetId]))
     .digest('base64url')
@@ -106,20 +124,20 @@ function refusal(error: string, message: string) {
   };
 }
 
-export function projectConflict() {
+function projectConflict() {
   return refusal(
     'project-conflict',
     'The project target changed or its key is missing. Use list_scenes to locate the intended page, then read_project before retrying.',
   );
 }
 
-export function validProjectTarget({ stageId, order }: Target) {
+function validProjectTarget({ stageId, order }: Target) {
   return !!stageId && stageId === stageId.trim() && Number.isSafeInteger(order) && order > 0;
 }
 
 /** Only the owner-gated document can supply a page binding. The draft store
  * also checks the source binding, so a pasted or imported asset grants no access. */
-export function projectScope(deps: CourseToolDeps, target: Target, existing?: Scene): DraftScope {
+function projectScope(deps: CourseToolDeps, target: Target, existing?: Scene): DraftScope {
   if (!deps.ownerId || !deps.projectFence || !validProjectTarget(target)) {
     throw new CodingProjectError('A valid owned stage and page order are required.');
   }
@@ -138,7 +156,7 @@ export function projectScope(deps: CourseToolDeps, target: Target, existing?: Sc
   };
 }
 
-export function projectFailure(error: unknown) {
+function projectFailure(error: unknown) {
   return error instanceof CodingProjectError
     ? refusal(error.code, error.message)
     : refusal(
@@ -151,7 +169,7 @@ export function draftRequired(order: number) {
   return {
     ...refusal(
       'project-draft-required',
-      'This coding project needs a verified draft. Read stage-dsl/references/coding-project.md and call read_project. Write missing parts with write_project, run check_project with scope all, then publish with projectKey and projectRevision.',
+      'This coding project needs a verified draft. Read stage-dsl/references/coding-project.md and call read_project. Write missing parts with write_project, run check_project with scope all, then call publish_project with the same projectKey and verified revision.',
     ),
     details: { error: 'project-draft-required', order },
   };
@@ -160,11 +178,10 @@ export function draftRequired(order: number) {
 /** Implicit PBL creation at a vacant order must preserve an unfinished project,
  * even after a session restart. An explicit ordinary choice still wins. */
 export async function pendingProjectGuard(deps: CourseToolDeps, target: Target) {
-  if (!deps.ownerId || !deps.projectFence || deps.chosePractice?.()) return;
+  if (!deps.ownerId || !deps.projectFence) return;
   try {
     const { hasPendingDraft } = await import('@/lib/server/pbl-v3/generation/draft-store');
     if (await hasPendingDraft(projectScope(deps, target))) {
-      deps.onCodingProject?.();
       return draftRequired(target.order);
     }
   } catch (error) {
@@ -172,9 +189,13 @@ export async function pendingProjectGuard(deps: CourseToolDeps, target: Target) 
   }
 }
 
-/** These tools write only draft state. Publication commits the scene separately. */
+/** A draft is private to its author. Only publication changes the course. */
 export function buildProjectTools(deps: CourseToolDeps) {
-  async function run(target: Target, operation: ProjectOperation, signal?: AbortSignal) {
+  async function run(
+    target: Target,
+    operation: ProjectOperation | { action: 'publish'; revision: number; title: string },
+    signal?: AbortSignal,
+  ) {
     const abort =
       signal && deps.abortSignal
         ? AbortSignal.any([signal, deps.abortSignal])
@@ -188,13 +209,18 @@ export function buildProjectTools(deps: CourseToolDeps) {
       }
       const doc = await deps.store.loadDocument(target.stageId);
       if (!doc) throw new CodingProjectError('Create the stage before authoring a project.');
-      const scope = projectScope(
-        deps,
-        target,
-        doc.scenes.find((page) => page.order === target.order),
-      );
+      const previous = doc.scenes.find((page) => page.order === target.order);
+      const scope = projectScope(deps, target, previous);
       const projectKey = projectKeyFor(scope);
       if (operation.action !== 'read' && projectKey !== target.projectKey) return projectConflict();
+      if (operation.action === 'publish') {
+        const { revision, title } = operation;
+        if (!Number.isSafeInteger(revision) || revision < 1 || !title?.trim())
+          throw new CodingProjectError('A verified revision and a page title are required.');
+        return await runStageMutation(abort, () =>
+          commitProjectScene(deps, scope, revision, previous, title.trim(), abort),
+        );
+      }
       const { projectOperation } = await import('@/lib/server/pbl-v3/generation/operations');
       const extra: (ProjectPreviewImage | { type: 'text'; text: string })[] = [];
       const wantsImages = operation.action === 'check' && operation.screenshots;
@@ -204,22 +230,10 @@ export function buildProjectTools(deps: CourseToolDeps) {
         operation.action === 'check' && !deps.supportsVision
           ? { ...operation, screenshots: false }
           : operation;
-      if (
-        op.action === 'write' &&
-        op.part === 'design' &&
-        op.value &&
-        typeof op.value === 'object' &&
-        !Array.isArray(op.value)
-      ) {
-        const choice = deps.needsProjectModel?.();
-        if (choice !== undefined) {
-          const { model: _model, ...design } = op.value as Record<string, unknown>;
-          op.value = choice ? { ...design, model: true } : design;
-        }
-      }
       const result = await runStageMutation(abort, () =>
         projectOperation(scope, op, abort, (item) => extra.push(item)),
       );
+      if (op.action === 'read' && !result.error) result.modelAvailable = projectModelEnabled();
       if (wantsImages && !deps.supportsVision) result.screenshotCount = 0;
       const failed = typeof result.error === 'string';
       const details = failed ? result : { ...result, projectKey };
@@ -281,7 +295,16 @@ export function buildProjectTools(deps: CourseToolDeps) {
         signal,
       ),
   };
-  return [read, write, file, check];
+  const publish: AgentTool<typeof Publish> = {
+    name: 'publish_project',
+    label: 'Publish coding project',
+    description:
+      'Save the verified runnable project as a PBL page at its original order. Only use the latest revision that passed check_project with scope all.',
+    parameters: Publish,
+    execute: (_, { stageId, order, projectKey, revision, title }, signal) =>
+      run({ stageId, order, projectKey }, { action: 'publish', revision, title }, signal),
+  };
+  return [read, write, file, check, publish];
 }
 
 export const PROJECT_TOOL_NAMES = [
@@ -289,50 +312,79 @@ export const PROJECT_TOOL_NAMES = [
   'write_project',
   'edit_project_file',
   'check_project',
+  'publish_project',
 ] as const;
-
-export function isProjectTool(name: string) {
-  return name === 'publish_project' || PROJECT_TOOL_NAMES.some((tool) => tool === name);
-}
 
 /** The page and its editable source must commit together, against the same
  * snapshot used to authorize publication. A stale revision aborts both writes. */
-export async function commitProjectScene(
+async function commitProjectScene(
   deps: CourseToolDeps,
   scope: DraftScope,
   revision: number,
   previous: Scene | undefined,
-  scene: Scene,
+  title: string,
   signal?: AbortSignal,
 ) {
-  const assetId = scene.content.type === 'pbl' && scene.content.projectV3?.assetId;
-  if (!assetId || !deps.store.mutateScene) {
-    throw new CodingProjectError('The project could not be attached to this page.');
-  }
+  if (!deps.store.mutateScene) throw new CodingProjectError('This store cannot publish projects.');
+  const { publishProject } = await import('@/lib/server/pbl-v3/generation/operations');
   const { bindDraft } = await import('@/lib/server/pbl-v3/generation/draft-store');
-  const written = await runStageMutation(signal, () =>
-    deps.store.mutateScene!(
-      scope.stageId,
-      scene.id,
-      (current) => {
-        if (!isDeepStrictEqual(current, previous ?? null)) return null;
-        if (!current) return scene;
-        if (current.type !== 'pbl' || scene.type !== 'pbl') return null;
-        // Preserve scene metadata, whiteboards and any independently authored actions.
-        return {
-          ...current,
-          content: scene.content,
-          title: scene.title,
-          updatedAt: scene.updatedAt,
-        };
-      },
-      async (tx, wrote) => {
-        if (wrote) await bindDraft(tx, scope, revision, scene.id, assetId);
-      },
-    ),
+  const projectV3 = await publishProject(scope, revision, signal);
+  const { assetId } = projectV3;
+  if (!assetId) throw new CodingProjectError('The project could not be attached to this page.');
+
+  const { stageId, order } = scope;
+  // A recreated project must not reuse an earlier learner study at this order.
+  const sceneId = previous?.id ?? nanoid();
+  const now = Date.now();
+  const written = await deps.store.mutateScene(
+    stageId,
+    sceneId,
+    (current) => {
+      if (!isDeepStrictEqual(current, previous ?? null)) return null;
+      const content = { type: 'pbl' as const, projectV3 };
+      if (current) {
+        if (current.type !== 'pbl') return null;
+        return { ...current, content, title, updatedAt: now };
+      }
+      return {
+        id: sceneId,
+        outlineId: 'p' + order,
+        stageId,
+        order,
+        title,
+        type: 'pbl',
+        content,
+        actions: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+    async (tx, wrote) => {
+      if (wrote) await bindDraft(tx, scope, revision, sceneId, assetId);
+    },
   );
   if (!written)
     throw new CodingProjectError(
       'The target page changed. Read the page and draft again before publishing.',
     );
+  const skill = deps.getActiveSkill?.();
+  const feedback = skill
+    ? skillConstraintCheck(skill, (await deps.store.loadDocument(stageId))?.scenes ?? [])
+    : { text: '', details: {} };
+  deps.onCheckpoint({
+    tool: 'publish_project',
+    stageId,
+    sceneId,
+    order,
+    title,
+    sceneType: 'pbl',
+    detail: `page ${order} persisted`,
+    ...feedback.details,
+  });
+  return {
+    content: [
+      { type: 'text' as const, text: `Page ${order} "${title}" persisted.${feedback.text}` },
+    ],
+    details: { sceneId, order, type: 'pbl', revision, ...feedback.details },
+  };
 }

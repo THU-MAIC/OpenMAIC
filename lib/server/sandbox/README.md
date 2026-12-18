@@ -36,7 +36,7 @@ Java/Maven projects, Python exercises and other course content remain consumers.
 
 ## Verifying generated coding projects
 
-Generation needs an enabled agent runtime with a tool-capable agent model,
+Runnable projects require an enabled agent runtime, a tool-capable model,
 a configured sandbox, isolated browser preview and external
 checkpoint storage. Stage confirmations save checkpoints. The code template
 must also include the Python Playwright package and its matching headless
@@ -60,8 +60,8 @@ learner's environment. Unconfirmed releases continue to count toward capacity.
 ### In-app models
 
 Optional. Set `OPENMAIC_PROJECT_MODEL_TEMPLATE` only to a dedicated code template
-with a host-managed, sandbox-local model relay. Without this capability new
-AI-dependent products stay on the ordinary project path. A declared model
+with a host-managed, sandbox-local model relay. Without this capability, the host rejects
+model-enabled designs. A declared model
 project cannot start in a generic template. Other projects and verification
 continue to use the regular code image.
 

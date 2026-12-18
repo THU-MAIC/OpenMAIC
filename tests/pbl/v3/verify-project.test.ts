@@ -41,14 +41,14 @@ it('needs sandbox, preview and checkpoint support but allocates nothing to check
   vi.stubEnv('DATABASE_URL', 'postgres://example.invalid/test');
   const configured = { configured: true, previewConfigured: true, checkpointConfigured: true };
   settings.mockResolvedValue(configured);
-  const available = () => runnableProjectsAvailable({ workspaceId: 'workspace' });
+  const available = () => runnableProjectsAvailable('author');
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'false');
   expect(await available()).toBe(false);
   expect(settings).not.toHaveBeenCalled();
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
   resolveDriver.mockRejectedValueOnce(new Error('Agent disabled'));
   expect(await available()).toBe(false);
-  expect(await runnableProjectsAvailable({ ownerId: 'author' })).toBe(true);
+  expect(await available()).toBe(true);
   expect(resolveDriver).toHaveBeenLastCalledWith('workspace');
   for (const key of Object.keys(configured)) {
     settings.mockResolvedValue({ ...configured, [key]: false });
