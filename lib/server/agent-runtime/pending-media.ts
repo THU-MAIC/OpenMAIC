@@ -4,8 +4,13 @@
  *
  * The tool call returns immediately with a `gen_vid_<id>` placeholder and the
  * provider submit → poll → download → persist cycle runs detached; this map is
- * the server's local view of those jobs, keyed by the placeholder ref, for
- * diagnostics and tests.
+ * the server's local view of those jobs, keyed by the placeholder ref.
+ *
+ * `list_course_issues` reads this registry to mark a media-not-generated issue
+ * as `note: 'generating'` while its job is running, so the agent knows not to
+ * submit a duplicate generate request. The registry is in-memory, so the note
+ * is best-effort and may be absent when the lookup does not observe the job;
+ * that is safe to miss.
  *
  * V1 LIMITATION, accepted on purpose: the registry is process-local and holds
  * no recovery information. A restart loses every pending entry — the provider

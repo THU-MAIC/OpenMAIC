@@ -508,8 +508,6 @@
       "deckLabel": "Scenes",
       "moreActions": "More actions",
       "rename": "Rename",
-      "sceneIncomplete": "This page has incomplete content",
-      "sceneHasErrors": "This page has errors",
       "addPage": "Add page",
       "nextPage": "Next page",
       "prevPage": "Previous page"
@@ -788,6 +786,31 @@
     "dock": {
       "elementRefHint": "Element references — pick elements to send with your next message",
       "globalTools": "Global tools"
+    },
+    "issues": {
+      "buttonLabel": "Course issues",
+      "buttonLabelWithCount": "Course issues ({{count}})",
+      "summary": "{{count}} issues",
+      "summary_one": "{{count}} issue",
+      "summary_other": "{{count}} issues",
+      "empty": "No issues found in this course.",
+      "goToPage": "Go to {{page}}",
+      "pageLabel": "Page {{index}} · {{title}}",
+      "untitledPage": "Untitled page",
+      "fixPrefillCourse": "This course has {{count}} issues. Please fix them:\n{{lines}}",
+      "kind": {
+        "speechWithoutAudio": "Narration has no audio",
+        "mediaNotGenerated": "Image or video was not generated",
+        "danglingCue": "An action points at an element that no longer exists",
+        "emptyActions": "Page has no actions",
+        "emptySpeech": "Narration text is empty",
+        "unboundCue": "An action is not bound to an element",
+        "emptyDiscussion": "Discussion has no topic"
+      },
+      "fixCountWithAgent": "Fix {{count}} issues with AI",
+      "fixPrefillCourse_one": "This course has {{count}} issue. Please fix it:\n{{lines}}",
+      "fixPrefillCourse_other": "This course has {{count}} issues. Please fix them:\n{{lines}}",
+      "fixPrefillIssueLine": "• {{page}} — {{issue}}"
     }
   },
   "whiteboard": {
