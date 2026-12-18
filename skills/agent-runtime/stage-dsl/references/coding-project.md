@@ -114,8 +114,11 @@ The shapes below use field names as placeholders. Send actual JSON values.
 - With `preview` or `all`, request `screenshots:true` for a visual review.
   A vision model may receive two untrusted images of the first working
   implementation before and after the demo. Inspect layout, legibility and
-  feedback. If screenshotCount is zero, do not claim visual review. A visual
+  feedback. Never claim a visual review without seeing the images. A visual
   fix goes in the public frontend file and requires another full check.
+- `scope:"all"` includes the browser interaction checks. If it passes with
+  `screenshotCount: 0`, do not rerun `preview` or `all` on the same revision
+  just to obtain screenshots.
 - Finish with `check_project` and `scope:"all"`. Fix actionable failures and
   recheck the revised draft. Stop if the issue cannot be fixed, the same
   failure recurs without progress or the budget runs out. Leave the draft
