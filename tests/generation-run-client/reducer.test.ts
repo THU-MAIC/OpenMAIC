@@ -117,9 +117,7 @@ describe('run view reducer', () => {
   });
 
   it('adds the speech clips left without narration from the snapshot and scene_ready events', () => {
-    let view = viewFromSnapshot(
-      snapshot({ state: 'generating', seq: 10, narrationUnvoiced: 1 }),
-    );
+    let view = viewFromSnapshot(snapshot({ state: 'generating', seq: 10, narrationUnvoiced: 1 }));
     expect(view.narrationUnvoiced).toBe(1);
     view = applyRunEvent(
       view,
