@@ -113,8 +113,6 @@ export interface RunMediaSummary {
 
 export interface StoredRun extends GenerationRunSnapshot {
   ownerId: string;
-  /** Speech clips the narration left silent (refused by the asset store, or a voice off the slot). */
-  narrationUnvoiced: number;
   /** Set once the run is compacted: what its media checkpoints counted. */
   mediaSummary: RunMediaSummary | null;
   /** A paused or completed run still has media to generate (see the schema). */
@@ -204,6 +202,7 @@ export function runSnapshot(run: StoredRun): GenerationRunSnapshot {
     agents: run.agents,
     stageId: run.stageId,
     progress: run.progress,
+    narrationUnvoiced: run.narrationUnvoiced,
     error: run.error,
     ...(run.outlineAutoConfirmAt ? { outlineAutoConfirmAt: run.outlineAutoConfirmAt } : {}),
     createdAt: run.createdAt,

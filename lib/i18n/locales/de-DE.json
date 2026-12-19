@@ -1149,7 +1149,8 @@
     "runOutlining": "Gliederung wird erstellt…",
     "runAwaitingConfirmation": "Wartet auf Bestätigung",
     "runGenerating": "Wird generiert {{completed}}/{{total}}",
-    "runPaused": "Pausiert"
+    "runPaused": "Pausiert",
+    "narrationUnvoiced": "{{count}} Zeilen haben keine Sprachausgabe"
   },
   "upload": {
     "courseMaterialFormats": "Unterstützt {{formats}}",

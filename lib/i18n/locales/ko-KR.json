@@ -1149,7 +1149,8 @@
     "runOutlining": "개요 작성 중…",
     "runAwaitingConfirmation": "확인 대기 중",
     "runGenerating": "생성 중 {{completed}}/{{total}}",
-    "runPaused": "일시 중지됨"
+    "runPaused": "일시 중지됨",
+    "narrationUnvoiced": "{{count}}개의 발화에 나레이션이 없습니다"
   },
   "upload": {
     "courseMaterialFormats": "{{formats}} 지원",

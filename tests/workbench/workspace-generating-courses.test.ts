@@ -77,6 +77,7 @@ function runOf(stageId: string, overrides: Partial<RunSnapshot> = {}): RunSnapsh
     agents: null,
     stageId,
     progress: { scenesCompleted: 2, scenesTotal: 8 },
+    narrationUnvoiced: 0,
     error: null,
     createdAt: '2026-10-04T00:00:00.000Z',
     updatedAt: '2026-10-04T00:00:00.000Z',

@@ -33,6 +33,8 @@ export interface RunSnapshot {
   agents: GenerationRunAgentsResult | null;
   stageId: string | null;
   progress: GenerationRunProgress;
+  /** Speech clips the narration left silent. */
+  narrationUnvoiced: number;
   error: GenerationRunFailure | null;
   /** A `countdown` run waiting for its outline: when the run confirms it itself (ISO). */
   outlineAutoConfirmAt?: string;
@@ -76,6 +78,8 @@ export interface RunView {
   generatedAgents: GeneratedAgentConfig[] | null;
   stageId: string | null;
   progress: GenerationRunProgress;
+  /** Speech clips the narration left silent, from the snapshot and later `scene_ready` events. */
+  narrationUnvoiced: number;
   /** Scene ids the course holds, by scene index, as `scene_ready` reported them. */
   readyScenes: Record<number, string>;
   skippedScenes: SkippedScenes;

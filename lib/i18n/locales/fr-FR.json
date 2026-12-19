@@ -1149,7 +1149,8 @@
     "runOutlining": "Création du plan…",
     "runAwaitingConfirmation": "En attente de confirmation",
     "runGenerating": "Génération {{completed}}/{{total}}",
-    "runPaused": "En pause"
+    "runPaused": "En pause",
+    "narrationUnvoiced": "{{count}} lignes n’ont pas de narration"
   },
   "upload": {
     "courseMaterialFormats": "Formats pris en charge : {{formats}}",

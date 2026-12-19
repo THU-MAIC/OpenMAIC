@@ -36,7 +36,7 @@ import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
-import { FileQuestion, Loader2 } from 'lucide-react';
+import { AlertTriangle, FileQuestion, Loader2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
 import { defaultClassroomLoadDeps, runClassroomLoad } from '@/lib/classroom/load-classroom';
@@ -380,15 +380,44 @@ function ClassroomSurfaceContent({
               </div>
             </div>
           ) : (
-            <Stage
-              classroomId={classroomId}
-              generationFailureMessage={failureText && translateFailureText(failureText, t)}
-              onRetryOutline={mayGenerate && runCourse.runId ? runCourse.retryOutline : undefined}
-            />
+            <>
+              {runCourse.narrationUnvoiced > 0 ? (
+                <NarrationUnvoicedNotice key={classroomId} count={runCourse.narrationUnvoiced} />
+              ) : null}
+              <Stage
+                classroomId={classroomId}
+                generationFailureMessage={failureText && translateFailureText(failureText, t)}
+                onRetryOutline={mayGenerate && runCourse.runId ? runCourse.retryOutline : undefined}
+              />
+            </>
           )}
         </div>
       </MediaStageProvider>
     </ThemeProvider>
+  );
+}
+
+function NarrationUnvoicedNotice({ count }: { readonly count: number }) {
+  const { t } = useI18n();
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div
+      role="status"
+      data-testid="narration-unvoiced-notice"
+      className="flex shrink-0 items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
+    >
+      <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1">{t('classroom.narrationUnvoiced', { count })}</span>
+      <button
+        type="button"
+        onClick={() => setDismissed(true)}
+        aria-label={t('common.close')}
+        className="grid size-6 shrink-0 place-items-center rounded hover:bg-amber-100 dark:hover:bg-amber-900/40"
+      >
+        <X className="size-4" aria-hidden="true" />
+      </button>
+    </div>
   );
 }
 

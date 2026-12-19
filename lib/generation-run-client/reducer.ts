@@ -36,6 +36,7 @@ export function viewFromSnapshot(snapshot: RunSnapshot): RunView {
     generatedAgents: generated && generated.length > 0 ? generated : null,
     stageId: snapshot.stageId,
     progress: snapshot.progress,
+    narrationUnvoiced: snapshot.narrationUnvoiced ?? 0,
     readyScenes: {},
     skippedScenes: {},
     error: snapshot.error,
@@ -200,6 +201,8 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
               : completed,
         };
       }
+      const unvoiced = typeof data.unvoiced === 'number' ? data.unvoiced : 0;
+      if (unvoiced > 0) next.narrationUnvoiced += unvoiced;
       return next;
     }
     case 'completed':
