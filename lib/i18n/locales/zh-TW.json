@@ -1149,7 +1149,8 @@
     "runOutlining": "正在生成大綱…",
     "runAwaitingConfirmation": "等待確認",
     "runGenerating": "生成中 {{completed}}/{{total}}",
-    "runPaused": "已暫停"
+    "runPaused": "已暫停",
+    "narrationUnvoiced": "{{count}} 句講稿沒有旁白音訊"
   },
   "upload": {
     "courseMaterialFormats": "支援 {{formats}}",

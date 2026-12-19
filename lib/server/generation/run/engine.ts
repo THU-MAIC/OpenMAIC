@@ -987,7 +987,15 @@ async function executeClaimedRun(
     const scene: Scene = structuredClone(actions.scene) as Scene;
     const target = await services.narrationTarget(owner);
     if (!target) {
-      await appendScene(sceneIndex, stepId, scene);
+      const unvoiced = (scene.actions ?? []).filter(
+        (action): action is SpeechAction => action.type === 'speech' && !!action.text,
+      ).length;
+      if (unvoiced > 0) {
+        log.warn(
+          `run ${run.id}: ${stepId} left ${unvoiced} speech clip(s) unvoiced (no TTS target)`,
+        );
+      }
+      await appendScene(sceneIndex, stepId, scene, unvoiced);
       return;
     }
     scene.actions = splitLongSpeechActions(scene.actions || [], target.providerId);
@@ -1177,7 +1185,15 @@ async function executeClaimedRun(
         ...(sceneIndex === 0
           ? [{ type: 'course_created' as const, data: { stageId: stage.id } }]
           : []),
-        { type: 'scene_ready', data: { index: sceneIndex, sceneId: scene.id, order: scene.order } },
+        {
+          type: 'scene_ready',
+          data: {
+            index: sceneIndex,
+            sceneId: scene.id,
+            order: scene.order,
+            ...(unvoiced > 0 ? { unvoiced } : {}),
+          },
+        },
         ...(media.events ?? []),
       ],
     };

@@ -116,6 +116,18 @@ describe('run view reducer', () => {
     expect(view.skippedScenes).toEqual({});
   });
 
+  it('adds the speech clips left without narration from the snapshot and scene_ready events', () => {
+    let view = viewFromSnapshot(snapshot({ state: 'generating', seq: 10, narrationUnvoiced: 1 }));
+    expect(view.narrationUnvoiced).toBe(1);
+    view = applyRunEvent(
+      view,
+      event(11, 'scene_ready', { index: 0, sceneId: 's1', order: 1, unvoiced: 2 }),
+    );
+    expect(view.narrationUnvoiced).toBe(3);
+    view = applyRunEvent(view, event(12, 'scene_ready', { index: 1, sceneId: 's2', order: 2 }));
+    expect(view.narrationUnvoiced).toBe(3);
+  });
+
   it('records media states with the seq that set them', () => {
     let view = viewFromSnapshot(
       snapshot({

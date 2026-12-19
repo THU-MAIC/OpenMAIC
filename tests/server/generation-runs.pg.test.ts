@@ -563,6 +563,33 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect((await readGenerationRunSteps(run.id)).size).toBeGreaterThan(0);
   });
 
+  it('counts speech lines left without narration when no TTS target resolves, in the snapshot and events', async () => {
+    const { services, calls } = fakeServices({
+      research: async () => null,
+      narrationTarget: async () => null,
+    });
+    const run = await start(runInput({ outlineReview: 'auto' }));
+
+    expect(await drive(run.id, services)).toBe('completed');
+    expect(calls.narrateClip).toHaveLength(0);
+
+    const stored = (await readGenerationRun(run.id, OWNER))!;
+    expect(stored.narrationUnvoiced).toBe(3);
+    const sceneReady = (await readGenerationRunEvents(run.id, 0)).filter(
+      (event) => event.type === 'scene_ready',
+    );
+    expect(sceneReady.map((event) => event.data.unvoiced)).toEqual([1, 1, 1]);
+
+    const route = await import('@/app/api/generation-runs/[id]/route');
+    const response = await route.GET(
+      new NextRequest(`http://localhost/api/generation-runs/${run.id}`, {
+        headers: cookie(OWNER_COOKIE),
+      }),
+      { params: Promise.resolve({ id: run.id }) },
+    );
+    expect((await response.json()).run.narrationUnvoiced).toBe(3);
+  });
+
   it('uses preset agents, confirms an edited outline, and confirms itself for headless callers', async () => {
     const { services, calls } = fakeServices({ research: async () => null });
     const run = await start(

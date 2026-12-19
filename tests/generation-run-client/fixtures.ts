@@ -30,6 +30,7 @@ export function snapshot(patch: Partial<RunSnapshot> = {}): RunSnapshot {
     agents: null,
     stageId: null,
     progress: { scenesTotal: 0, scenesCompleted: 0 },
+    narrationUnvoiced: 0,
     error: null,
     createdAt: '2026-10-01T00:00:00.000Z',
     updatedAt: '2026-10-01T00:00:00.000Z',

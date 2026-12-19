@@ -1149,7 +1149,8 @@
     "runOutlining": "アウトライン作成中…",
     "runAwaitingConfirmation": "確認待ち",
     "runGenerating": "生成中 {{completed}}/{{total}}",
-    "runPaused": "一時停止中"
+    "runPaused": "一時停止中",
+    "narrationUnvoiced": "{{count}} 件の発話にナレーションがありません"
   },
   "upload": {
     "courseMaterialFormats": "対応形式：{{formats}}",
