@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * Turbopack traces dynamic filesystem access during `next build` and copies
  * almost the whole repository into `.next/standalone` unless the runtime-only
  * path is marked with a turbopackIgnore comment as the first argument of the
- * call. The eight sites below are the ones the standalone build named. The
+ * call. The remaining sites below are the ones the standalone build named. The
  * scan of the same six files catches a later slip of those same shapes.
  *
  * Cheap by design: read source, no ESLint matrix, no Next build.
@@ -27,7 +27,7 @@ const SCOPED_FILES = [
 
 type ScopedFile = (typeof SCOPED_FILES)[number];
 
-/** The eight calls Turbopack named. Finder allows the ignore comment so the
+/** The remaining calls Turbopack named (usage storage no longer reads files). Finder allows the ignore comment so the
  *  site is still recognized after the fix; the assertion then requires it. */
 const REQUIRED_SITES: { file: ScopedFile; label: string; finder: RegExp }[] = [
   {
@@ -45,16 +45,6 @@ const REQUIRED_SITES: { file: ScopedFile; label: string; finder: RegExp }[] = [
     file: 'lib/server/model-config/openmaic-yml.ts',
     label: 'loadModelConfigFile: fs.readFileSync(file, …)',
     finder: /fs\.readFileSync\(\s*(?:\/\* turbopackIgnore: true \*\/\s*)?file\s*,/,
-  },
-  {
-    file: 'lib/server/usage-storage.ts',
-    label: 'readUsageRecords: fs.readdir(dir)',
-    finder: /fs\.readdir\(\s*(?:\/\* turbopackIgnore: true \*\/\s*)?dir\s*\)/,
-  },
-  {
-    file: 'lib/server/usage-storage.ts',
-    label: 'readUsageRecords: path.join(dir, file)',
-    finder: /path\.join\(\s*(?:\/\* turbopackIgnore: true \*\/\s*)?dir\s*,\s*file\s*\)/,
   },
   {
     file: 'lib/server/legacy-classroom-import.ts',
@@ -102,7 +92,7 @@ const IGNORE_OPT = '(?:\\/\\*\\s*turbopackIgnore:\\s*true\\s*\\*\\/\\s*)?';
 
 type ScanPattern = { name: string; source: string };
 
-// Same dynamic fs/path shapes the eight sites use. Tightened so array
+// Same dynamic fs/path shapes the traced sites use. Tightened so array
 // .join, path.join with string-literal segments, member-expression
 // paths, and fs.readFile (distinct from readFile) do not match.
 const SCAN_PATTERNS: ScanPattern[] = [
@@ -248,7 +238,7 @@ describe('Turbopack standalone tracing ignore (#2285)', () => {
     }
   });
 
-  it('keeps turbopackIgnore on the eight runtime fs/path calls Turbopack named', () => {
+  it('keeps turbopackIgnore on the remaining runtime fs/path calls Turbopack named', () => {
     const missing: string[] = [];
     for (const site of REQUIRED_SITES) {
       const source = readScoped(site.file);
@@ -258,10 +248,9 @@ describe('Turbopack standalone tracing ignore (#2285)', () => {
         missing.push(`${site.file}: ${site.label}\n  ${match[0]}`);
       }
     }
-    expect(
-      missing,
-      'each of the eight traced calls needs the ignore as its first argument',
-    ).toEqual([]);
+    expect(missing, 'each remaining traced call needs the ignore as its first argument').toEqual(
+      [],
+    );
   });
 
   it('requires turbopackIgnore on the same dynamic fs/path shapes in the six files', () => {

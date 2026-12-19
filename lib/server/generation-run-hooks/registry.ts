@@ -33,12 +33,20 @@ function registry(): RegistryState {
 
 const NO_HOOKS: GenerationRunHooks = Object.freeze({ name: 'default' });
 
-const HOOK_KEYS = ['name', 'authorizeStart', 'wrapExecution', 'classifyFailure', 'onRunEvent'];
+const HOOK_KEYS = [
+  'name',
+  'authorizeStart',
+  'wrapExecution',
+  'classifyFailure',
+  'onRunEvent',
+  'onUsage',
+];
 const FUNCTION_HOOKS = [
   'authorizeStart',
   'wrapExecution',
   'classifyFailure',
   'onRunEvent',
+  'onUsage',
 ] as const;
 
 /**

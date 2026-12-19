@@ -4,6 +4,7 @@
  * the request's deprecated provider headers) and mapping failures to its
  * responses.
  */
+import { usageOwner } from '@/lib/server/usage-context';
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
 import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
 import { generateImage } from '@/lib/server/media/image-registry';
@@ -64,6 +65,7 @@ export async function generateImageStep(
   input: ImageInput,
   ctx: StepContext,
 ): Promise<ImageGenerationResult> {
+  const ownerId = await usageOwner();
   const { connection } = input;
   const { providerId, apiKey, baseUrl, managed } = connection as MediaConnection & {
     providerId: ImageProviderId;
@@ -107,6 +109,7 @@ export async function generateImageStep(
   );
 
   void recordGenerationUsage({
+    ownerId,
     kind: 'image',
     unit: 'image',
     providerId,
