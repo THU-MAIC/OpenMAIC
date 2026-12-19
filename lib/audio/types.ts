@@ -93,6 +93,7 @@ export type BuiltInTTSProviderId =
   | 'minimax-tts'
   | 'xiaomi-tts'
   | 'deepseek-tts'
+  | 'lokutor-tts'
   | 'google-tts'
   | 'lemonade-tts'
   | 'browser-native-tts';
@@ -259,7 +260,8 @@ export type BuiltInASRProviderId =
   | 'lemonade-asr'
   | 'azure-asr'
   | 'xiaomi-asr'
-  | 'deepseek-asr';
+  | 'deepseek-asr'
+  | 'lokutor-asr';
 
 export type ASRProviderId = BuiltInASRProviderId | `custom-asr-${string}`;
 

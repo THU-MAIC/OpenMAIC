@@ -22,6 +22,7 @@ const ASR_PROVIDER_NAME_KEYS: Record<string, string> = {
   'lemonade-asr': 'settings.providerLemonadeASR',
   'xiaomi-asr': 'settings.providerXiaomiASR',
   'deepseek-asr': 'settings.providerDeepSeekASR',
+  'lokutor-asr': 'settings.providerLokutorASR',
 };
 
 const TTS_PROVIDER_NAME_KEYS: Record<string, string> = {
@@ -35,6 +36,7 @@ const TTS_PROVIDER_NAME_KEYS: Record<string, string> = {
   'minimax-tts': 'settings.providerMiniMaxTTS',
   'xiaomi-tts': 'settings.providerXiaomiTTS',
   'deepseek-tts': 'settings.providerDeepSeekTTS',
+  'lokutor-tts': 'settings.providerLokutorTTS',
   'google-tts': 'settings.providerGoogleTTS',
   'lemonade-tts': 'settings.providerLemonadeTTS',
   'browser-native-tts': 'settings.providerBrowserNativeTTS',

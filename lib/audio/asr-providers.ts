@@ -227,6 +227,19 @@ export async function transcribeAudio(
     case 'deepseek-asr':
       return await transcribeDeepSeekASR(config, audioBuffer);
 
+    case 'lokutor-asr':
+      // OpenAI-compatible: the custom-endpoint request with this registry
+      // entry's endpoint and model.
+      return await transcribeCustomOpenAICompatibleASR(
+        {
+          ...config,
+          baseUrl: config.baseUrl || ASR_PROVIDERS['lokutor-asr'].defaultBaseUrl,
+          modelId: config.modelId || ASR_PROVIDERS['lokutor-asr'].defaultModelId,
+        },
+        audioBuffer,
+        'Lokutor',
+      );
+
     default:
       if (isCustomASRProvider(config.providerId)) {
         return await transcribeCustomOpenAICompatibleASR(config, audioBuffer);
@@ -346,10 +359,14 @@ function getOptionalBearerAuthHeaders(apiKey?: string): Record<string, string> {
  * are NOT rejected by the SDK's strict response-schema validation.  Only
  * `data.text` is extracted, making it tolerant of any OpenAI-compatible
  * provider that returns additional fields beyond the standard spec.
+ *
+ * Built-in OpenAI-compatible providers reuse it with their registry defaults
+ * filled in, and name themselves in errors with `providerName`.
  */
 async function transcribeCustomOpenAICompatibleASR(
   config: ASRModelConfig,
   audioBuffer: Buffer | Blob,
+  providerName = 'Custom',
 ): Promise<ASRTranscriptionResult> {
   const baseUrl = (config.baseUrl || '').replace(/\/$/, '');
   if (!baseUrl) {
@@ -409,7 +426,7 @@ async function transcribeCustomOpenAICompatibleASR(
       return { text: '' };
     }
     throw new Error(
-      `Custom ASR API error (${response.status}): ${errorText || response.statusText}`,
+      `${providerName} ASR API error (${response.status}): ${errorText || response.statusText}`,
     );
   }
 
