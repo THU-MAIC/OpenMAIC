@@ -73,12 +73,14 @@ import {
 } from '@/lib/workbench/pro-home-data';
 import { OwnerSessionClient } from '@/lib/workbench/owner-session-client';
 import { useRunningSessions } from '@/lib/workbench/running-sessions';
+import { useAgentBuildingCourse } from '@/lib/workbench/use-agent-building-course';
 import { resolveCourseChatBootstrap } from '@/lib/workbench/course-chat-bootstrap';
 import { startConversationWithFirstMessage } from '@/lib/workbench/first-message-session';
 import { createdCourseTabsToOpen } from '@/lib/workbench/created-course-tabs';
 import {
   classroomHref,
   isCourseReadOnly,
+  isCourseWriteLocked,
   resolveCourseAccess,
 } from '@/lib/workbench/course-read-only';
 import { fetchStageMeta, type StageMetaResult } from '@/lib/classroom/stage-meta-client';
@@ -1783,9 +1785,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     router.replace(classroomHref(strangerCourseId));
   }, [router, strangerCourseId]);
   const courseGenerating = useStageStore((s) => s.courseGenerating);
+  const agentBuilding = useAgentBuildingCourse(panes.courseId);
   const readOnlyCourse = isCourseReadOnly({
     access: courseAccess,
-    generating: courseGenerating,
+    generating: isCourseWriteLocked({ courseGenerating, agentBuilding }),
   });
   // The Edit tour's last step asks for the conversation, whichever reason it is
   // not on screen: the user's own fold, or a browsed course with none beside it.

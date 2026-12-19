@@ -128,6 +128,47 @@ describe('edit_deck op="insert" with initial content and actions', () => {
     clearPendingMediaTasks();
   });
 
+  it('does not restore an earlier page when inserting the next page after a concurrent edit', async () => {
+    const current = makeState(makeCourse([existingSlide('s1', 1, 'First')]));
+    const originalLoad = current.loadDocument.getMockImplementation()!;
+    let loaded = false;
+    current.loadDocument.mockImplementation(async (stageId: string) => {
+      const snapshot = await originalLoad(stageId);
+      if (!loaded) {
+        loaded = true;
+        const live = current.get().scenes[0]!;
+        current.get().scenes[0] = {
+          ...live,
+          title: 'User edited first page',
+          content: {
+            ...live.content,
+            canvas: {
+              ...(live.content as SlideContent).canvas,
+              elements: [{ id: 'el-user', type: 'text', content: 'user body' } as never],
+            },
+          },
+        } as Scene;
+      }
+      return snapshot;
+    });
+    const { execute } = getEditDeck(current.store);
+
+    const inserted = await execute({
+      op: 'insert',
+      atOrder: 2,
+      title: 'Second',
+      type: 'slide',
+    });
+    expect(inserted).not.toHaveProperty('isError');
+
+    const first = current.get().scenes.find((scene) => scene.id === 's1');
+    expect(first?.title).toBe('User edited first page');
+    expect((first?.content as SlideContent).canvas.elements[0]).toMatchObject({
+      content: 'user body',
+    });
+    expect(current.get().scenes.some((scene) => scene.title === 'Second')).toBe(true);
+  });
+
   it('preserves backward-compatible blank stub insertion when content and actions are omitted', async () => {
     const current = makeState(makeCourse([existingSlide('s1', 1, 'First')]));
     const { execute, checkpoints } = getEditDeck(current.store);
