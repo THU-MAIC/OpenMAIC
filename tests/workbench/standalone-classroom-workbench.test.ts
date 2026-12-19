@@ -28,6 +28,7 @@ vi.mock('@/lib/edit/preload-editor', () => ({
   isEditorPreloaded: () => false,
 }));
 vi.mock('@/lib/workbench/session-store', () => ({
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: (s: (v: unknown) => unknown) => s({ setPanelOpen: vi.fn() }),
 }));
 vi.mock('@/components/edit/EditChromeRoot', () => ({ EditChromeRoot: () => null }));

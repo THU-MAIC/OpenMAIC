@@ -8,6 +8,7 @@ const { createWorkbenchSession, postWorkbenchMessage } = vi.hoisted(() => ({
 vi.mock('@/lib/workbench/session-store', () => ({
   createWorkbenchSession,
   postWorkbenchMessage,
+  sessionBuildsCourse: () => false,
 }));
 
 import { openWorkbenchForExistingCourse } from '@/lib/workbench/existing-course';
