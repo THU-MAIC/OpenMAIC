@@ -11,13 +11,13 @@ import { loadCourseCover } from '@/lib/utils/stage-storage';
  * The home library's thumbnail cache, in the device cache (`courseThumbnails`
  * in `maic-device-cache`).
  *
- * A thumbnail costs a whole course document read plus its first slide's media
- * bytes, and the server answers none of them from the browser's HTTP cache. The
- * thumbnail is derived data, so this keeps the derived result instead: the
- * first slide and the bytes of its media, per course, valid for exactly the
- * course version (`updatedAt`) it was derived from. A reload then shows
- * unchanged courses' thumbnails without a request; a course whose `updatedAt`
- * moved is read again and its entry replaced.
+ * A thumbnail costs a whole course document read plus the media bytes of its
+ * cover's slide, and the server answers none of them from the browser's HTTP
+ * cache. The thumbnail is derived data, so this keeps the derived result
+ * instead: the cover's slide and the bytes of its media, per course, valid for
+ * exactly the course version (`updatedAt`) it was derived from. A reload then
+ * shows unchanged courses' thumbnails without a request; a course whose
+ * `updatedAt` moved is read again and its entry replaced.
  *
  * Entries are partitioned by owner: the key is a one-way digest of the
  * server-derived owner key (the learner key), so a claimed or switched owner
@@ -41,8 +41,12 @@ export const MAX_THUMBNAIL_CACHE_BYTES = 64 * 1024 * 1024;
  * derived differently, so entries derived the old way are loaded again.
  *
  * 2: a video without a poster carries its opening frame as one.
+ * 3: a course's cover is its first scene, so a cached slide is its opening
+ *    scene's. An entry of format 2 holds the first slide anywhere in the
+ *    course — for a course that opens on another scene type, a slide its
+ *    cover is not — and must not be shown as that course's cover.
  */
-export const COURSE_THUMBNAIL_FORMAT = 2;
+export const COURSE_THUMBNAIL_FORMAT = 3;
 
 /** How long after a write the bounds are enforced (writes come in bursts). */
 const EVICTION_DELAY_MS = 1000;
@@ -54,8 +58,8 @@ export {
 
 /**
  * A cached thumbnail of `stageId` at `version`: the slide (its media as fresh
- * object URLs the caller owns, like a loaded one), null for a course without a
- * slide, or undefined on a miss.
+ * object URLs the caller owns, like a loaded one), null for a record written
+ * for a course that had no slide, or undefined on a miss.
  */
 export async function readCachedCourseThumbnail(
   ownerKey: string,
@@ -163,12 +167,13 @@ export async function evictCourseThumbnails(
  * Load a course's cover at `version` (its `updatedAt`): from the cache when
  * it holds that version, otherwise from the server.
  *
- * Only first-slide covers use the cache. An interactive cover is rendered
- * live from the current scene on every visit, so it is neither read from nor
- * written to the cache — a slide-less course is simply read again next time,
- * and an edit is reflected the moment it is saved. A cached null is a miss
- * for the same reason, so nulls are neither trusted nor written; a course
- * with no cover at all is read per visit too.
+ * Only slide covers use the cache. Every other cover is the scene itself,
+ * which its scene type's thumbnail slot draws from the scene on every visit (an
+ * interactive page even renders live), so it is neither read from nor written
+ * to the cache — such a course is simply read again next time, and an edit is
+ * reflected the moment it is saved. A cached null is a miss for the same
+ * reason, so nulls are neither trusted nor written; a course with no scene at
+ * all is read per visit too.
  */
 export async function loadCourseThumbnail(
   stageId: string,
@@ -178,9 +183,9 @@ export async function loadCourseThumbnail(
   let ownerKey: string | undefined;
   try {
     ownerKey = await deviceOwnerKey();
-    // Only a cached first slide is trusted: a cached null just means "no
-    // slide", which since live covers is no longer "no cover" — the course is
-    // read again instead (also migrating records written before them).
+    // Only a cached slide is trusted: a cached null just means "no slide",
+    // which is no longer "no cover" — the course is read again instead (also
+    // migrating records written before covers of other scene types).
     const cached = await readCachedCourseThumbnail(ownerKey, stageId, version);
     if (cached) return { kind: 'slide', slide: cached };
   } catch (error) {

@@ -276,9 +276,12 @@ test.describe('Phone sound settings and quiz report', () => {
     await page.getByRole('button', { name: 'Start Quiz', exact: true }).click();
     const quiz = guide.scenes[6].content;
     if (quiz.type !== 'quiz' || !('questions' in quiz)) throw new Error('Missing quiz');
+    // Scoped to the canvas: a quiz's thumbnail in the page rail repeats its
+    // text, closed or open.
+    const canvas = page.getByTestId('classroom-canvas-region');
     for (const question of quiz.questions) {
       const option = question.options.find((option) => option.value === question.answer[0])!;
-      await page.getByText(option.label, { exact: true }).click();
+      await canvas.getByText(option.label, { exact: true }).click();
     }
     await page.getByRole('button', { name: 'Submit Answers', exact: true }).click();
     await expect(page.getByTestId('course-end')).toBeVisible();
@@ -286,7 +289,6 @@ test.describe('Phone sound settings and quiz report', () => {
     await expect(page.getByTestId('course-end')).not.toBeVisible();
     const header = page.getByText('Quiz Report', { exact: true });
     await expect(header).toBeVisible();
-    const canvas = page.getByTestId('classroom-canvas-region');
     await expect
       .poll(async () => {
         const c = (await canvas.boundingBox())!;
@@ -298,7 +300,7 @@ test.describe('Phone sound settings and quiz report', () => {
         );
       })
       .toBe(true);
-    await expect(page.getByText(quiz.questions[0].question, { exact: true })).toBeInViewport();
+    await expect(canvas.getByText(quiz.questions[0].question, { exact: true })).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath('quiz-report-390.png') });
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(header).toBeInViewport();
@@ -439,9 +441,12 @@ test.describe('Phone quiz exit navigation', () => {
         );
         const quiz = guide.scenes[6].content;
         if (quiz.type !== 'quiz' || !('questions' in quiz)) throw new Error('Missing quiz');
+        // Scoped to the canvas: a quiz's thumbnail in the page rail repeats its
+        // text, closed or open.
+        const canvas = page.getByTestId('classroom-canvas-region');
         for (const question of quiz.questions) {
           const option = question.options.find((option) => option.value === question.answer[0])!;
-          await page.getByText(option.label, { exact: true }).click();
+          await canvas.getByText(option.label, { exact: true }).click();
         }
         await page.getByRole('button', { name: 'Submit Answers', exact: true }).click();
         await expect(page.getByTestId('course-end')).toBeVisible();

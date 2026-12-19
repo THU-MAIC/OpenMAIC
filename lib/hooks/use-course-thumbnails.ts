@@ -12,9 +12,9 @@ export const COURSE_THUMBNAIL_CONCURRENCY = 4;
 
 export interface CourseThumbnails {
   /**
-   * Loaded thumbnails by stage id: the course's cover (its first slide, or
-   * the static cover of its first interactive page), or null for a course
-   * without one. A course that is absent has not loaded (yet).
+   * Loaded thumbnails by stage id: the course's cover (its first scene), or
+   * null for a course without a scene. A course that is absent has not loaded
+   * (yet).
    */
   readonly thumbnails: Record<string, CourseThumbnail | null>;
   /** Ask for a course's thumbnail at `version` (its updatedAt); returns a withdraw. */

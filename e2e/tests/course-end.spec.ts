@@ -368,7 +368,11 @@ for (const scene of ['slide', 'quiz'] as const) {
       await next.click();
       if (scene === 'quiz') {
         await page.getByRole('button', { name: 'Start Quiz', exact: true }).click();
-        await expect(page.getByText('Choose one', { exact: true })).toBeVisible();
+        // Scoped to the canvas: a quiz's thumbnail in the page rail repeats its
+        // text, closed or open.
+        await expect(
+          page.getByTestId('classroom-canvas-region').getByText('Choose one', { exact: true }),
+        ).toBeVisible();
       }
       await next.click();
       const end = page.getByTestId('course-end');
