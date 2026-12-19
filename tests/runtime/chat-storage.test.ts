@@ -12,6 +12,8 @@ import { createStorageHttpHandler } from '@openmaic/storage/server';
 import type { RuntimeRecord } from '@openmaic/dsl';
 import type { UIMessage } from 'ai';
 
+import { configureRuntimeStorage, resetRuntimeStorageForTests } from '@/lib/runtime/config';
+import { getLearnerKey } from '@/lib/runtime/learner-key';
 import {
   interruptActiveChatSessions,
   nextChatUpdatedAt,
@@ -189,6 +191,154 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('scoped chat saves', () => {
+  const lecture = session({ id: 'history', type: 'lecture' });
+  const qa = session();
+  async function observe(store: RuntimeStore): Promise<ChatStorageSnapshot> {
+    let snapshot!: ChatStorageSnapshot;
+    await loadChatSessions(STAGE_ID, {
+      store,
+      learnerKey: LEARNER_KEY,
+      onSnapshot: (loaded) => {
+        snapshot = { ...loaded, managedTypes: ['qa'] };
+      },
+    });
+    return snapshot;
+  }
+
+  it.each([false, true])(
+    'leaves excluded history untouched over HTTP (locks: %s)',
+    async (locks) => {
+      vi.stubGlobal(
+        'navigator',
+        locks
+          ? {
+              locks: {
+                request: async (_: string, ...args: unknown[]) =>
+                  (args.at(-1) as () => Promise<unknown>)(),
+              },
+            }
+          : {},
+      );
+      const runtime = makeRuntimeStore();
+      const serve = handlerFetch(
+        createStorageHttpHandler(runtime, undefined, {
+          authenticate: async () => ({ learnerKey: LEARNER_KEY }),
+          authorizeDocuments: async () => false,
+        }),
+      );
+      const requests: string[] = [];
+      const store = new HttpRuntimeStore({
+        baseUrl: 'http://chat-storage.invalid',
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          requests.push(decodeURIComponent(request.url) + ' ' + (await request.text()));
+          return serve(input, init);
+        },
+      });
+      const options = { store, learnerKey: LEARNER_KEY };
+      await saveChatSessions(STAGE_ID, [lecture, qa], options);
+      const snapshot = await observe(store);
+      requests.length = 0;
+      const edit = { ...qa, title: 'new', updatedAt: 2000 };
+      await saveChatSessions(STAGE_ID, [edit], { ...options, snapshot });
+      await saveChatSessions(STAGE_ID, [{ ...lecture, updatedAt: 2001 }, edit], {
+        ...options,
+        snapshot,
+      });
+      expect(requests.filter((request) => request.includes(lecture.id))).toEqual([]);
+      expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([
+        { id: lecture.id, updatedAt: lecture.updatedAt },
+        { id: qa.id, title: 'new' },
+      ]);
+      await expect(
+        saveChatSessions(STAGE_ID, [], {
+          ...options,
+          snapshot: { ...snapshot, managedTypes: undefined, deleteIds: [lecture.id] },
+        }),
+      ).rejects.toThrow();
+      // Explicit removal of one observed history item must leave the other chat intact.
+      await saveChatSessions(STAGE_ID, [], {
+        ...options,
+        snapshot: { ...snapshot, managedTypes: [], deleteIds: [lecture.id] },
+      });
+      expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([{ id: qa.id }]);
+    },
+  );
+
+  it('rejects a different learner or stage and a conflicting type before writing', async () => {
+    const store = makeRuntimeStore();
+    const options = { store, learnerKey: LEARNER_KEY };
+    await saveChatSessions(STAGE_ID, [lecture], options);
+    const snapshot = await observe(store);
+    await expect(
+      saveChatSessions(STAGE_ID, [qa], { store, learnerKey: 'other', snapshot }),
+    ).rejects.toThrow();
+    await expect(
+      saveChatSessions(STAGE_ID, [qa], {
+        ...options,
+        snapshot: { stageId: STAGE_ID, sessions: [], restoreMarker: undefined },
+      }),
+    ).rejects.toThrow();
+    await expect(saveChatSessions('other', [qa], { ...options, snapshot })).rejects.toThrow();
+    await expect(
+      saveChatSessions(STAGE_ID, [{ ...qa, id: lecture.id }], { ...options, snapshot }),
+    ).rejects.toThrow();
+    expect(await store.listSessions(STAGE_ID, 'other')).toEqual([]);
+    expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([
+      { id: lecture.id, type: 'lecture' },
+    ]);
+  });
+
+  it('drops a queued save after an account switch even with a cached learner key', async () => {
+    const store = makeRuntimeStore();
+    let learnerKey = LEARNER_KEY;
+    resetRuntimeStorageForTests();
+    configureRuntimeStorage({ store, learnerKey: () => learnerKey });
+    try {
+      expect(await getLearnerKey()).toBe(LEARNER_KEY);
+      const snapshot = await observe(store);
+      let release!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const listing = vi.spyOn(store, 'listSessions').mockImplementationOnce(async () => {
+        await blocked;
+        return [];
+      });
+      const load = loadChatSessions(STAGE_ID);
+      await vi.waitFor(() => expect(listing).toHaveBeenCalledOnce());
+      const save = saveChatSessions(STAGE_ID, [qa], { snapshot });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      learnerKey = 'other';
+      release();
+      await load;
+      await expect(save).rejects.toThrow(/learner/);
+      expect(listing).toHaveBeenCalledOnce();
+    } finally {
+      resetRuntimeStorageForTests();
+    }
+  });
+
+  it('does not treat a failed read as permission to retire a deletion marker', async () => {
+    const store = makeRuntimeStore();
+    const options = { store, learnerKey: LEARNER_KEY };
+    await saveChatSessions(STAGE_ID, [qa], options);
+    const before = await observe(store);
+    await saveChatSessions(STAGE_ID, [], { ...options, snapshot: before });
+    const empty = await observe(store);
+    await expect(
+      saveChatSessions(STAGE_ID, [qa], {
+        ...options,
+        snapshot: { ...empty, restoreMarker: undefined },
+      }),
+    ).rejects.toThrow();
+    expect(await loadChatSessions(STAGE_ID, options)).toEqual([]);
+    await saveChatSessions(STAGE_ID, [qa], { ...options, snapshot: empty });
+    expect(await loadChatSessions(STAGE_ID, options)).toMatchObject([{ id: qa.id }]);
+  });
 });
 
 describe('chat RuntimeStore cutover', () => {

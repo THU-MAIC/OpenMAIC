@@ -1106,6 +1106,7 @@
     "rename": "Umbenennen",
     "renamePlaceholder": "Kursnamen eingeben",
     "renameFailed": "Kurs konnte nicht umbenannt werden",
+    "chatSavingUnavailable": "Chats werden nicht gespeichert. Du kannst weiter zuschauen und Fragen stellen. Lade die Seite nach Wiederherstellung der Verbindung neu, um neue Chats zu speichern.",
     "saveRefused": "Deine Änderungen wurden nicht gespeichert: Du darfst diesen Kurs nicht bearbeiten.",
     "searchPlaceholder": "Kurse durchsuchen...",
     "searchAriaLabel": "Kurse durchsuchen",

@@ -1106,6 +1106,7 @@
     "rename": "Renombrar",
     "renamePlaceholder": "Escribe el nombre del aula",
     "renameFailed": "Error al renombrar el aula",
+    "chatSavingUnavailable": "Los chats no se guardarán. Puedes seguir viendo la clase y hacer preguntas. Cuando vuelva la conexión, actualiza la página para guardar los chats nuevos.",
     "saveRefused": "Tus cambios no se guardaron: no tienes permiso para editar esta clase.",
     "searchPlaceholder": "Buscar cursos...",
     "searchAriaLabel": "Buscar cursos",

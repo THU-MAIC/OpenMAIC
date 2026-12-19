@@ -1106,6 +1106,7 @@
     "rename": "重命名",
     "renamePlaceholder": "输入课堂名称",
     "renameFailed": "重命名失败",
+    "chatSavingUnavailable": "当前聊天不会保存，你仍可听课和提问。连接恢复后，请刷新页面，之后的新聊天才能保存。",
     "saveRefused": "改动没有保存：你没有编辑这节课的权限。",
     "searchPlaceholder": "搜索课程...",
     "searchAriaLabel": "搜索课程",

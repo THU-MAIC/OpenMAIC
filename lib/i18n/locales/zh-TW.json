@@ -1106,6 +1106,7 @@
     "rename": "重新命名",
     "renamePlaceholder": "輸入新名稱...",
     "renameFailed": "重新命名失敗",
+    "chatSavingUnavailable": "目前的聊天不會儲存，你仍可聽課和提問。連線恢復後，請重新整理頁面，之後的新聊天才能儲存。",
     "saveRefused": "變更沒有儲存：你沒有編輯這堂課的權限。",
     "searchPlaceholder": "搜尋教室...",
     "searchAriaLabel": "搜尋教室",
