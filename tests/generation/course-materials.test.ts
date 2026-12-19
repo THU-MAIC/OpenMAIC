@@ -195,6 +195,17 @@ describe('the attach-time policy', () => {
   const file = (name: string, type: string, size: number) =>
     new File([new Uint8Array(size)], name, { type });
 
+  it('uses the configured count across successive selections', () => {
+    const policy = { ...POLICY, maxCount: 12 };
+    const existing = Array.from({ length: 11 }, () => ({ size: 1 }));
+    const next = file('lesson.txt', 'text/plain', 1);
+    expect(policyRefusal(policy, existing, [next], 'en-US')).toBeNull();
+    expect(policyRefusal(policy, [...existing, { size: 1 }], [next], 'en-US')).toEqual({
+      key: 'upload.courseMaterialCountLimit',
+      values: { n: 12 },
+    });
+  });
+
   it('refuses unsupported types, oversize files, too many and too much', () => {
     expect(
       policyRefusal(POLICY, [], [file('a.exe', 'application/x-msdownload', 1)], 'en-US'),

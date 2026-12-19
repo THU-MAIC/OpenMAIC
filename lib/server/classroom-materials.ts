@@ -22,11 +22,18 @@ import { getServerPersistenceProvider } from '@/lib/persistence/server-provider'
 import { resolveExtractableMimeTypes } from '@/lib/server/material-extraction/availability';
 
 /**
- * At most as many materials, and at most as many bytes in total, as classic
- * browser generation accepts course documents for one classroom: the combined
- * text shares one prompt budget.
+ * The attachment count is configurable; the independent byte cap and shared
+ * prompt budget still apply to all course materials together.
  */
-export const MAX_CLASSROOM_MATERIALS = MAX_DOCUMENT_BUNDLE_FILES;
+export const MAX_CLASSROOM_MATERIALS = (() => {
+  const raw = process.env.OPENMAIC_MAX_CLASSROOM_MATERIALS?.trim();
+  if (!raw) return MAX_DOCUMENT_BUNDLE_FILES;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
+    throw new Error('OPENMAIC_MAX_CLASSROOM_MATERIALS must be a positive integer');
+  }
+  return value;
+})();
 export const MAX_CLASSROOM_MATERIAL_TOTAL_BYTES = MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES;
 
 /** A `materialIds` selection that cannot be generated from; the message is caller-facing. */
