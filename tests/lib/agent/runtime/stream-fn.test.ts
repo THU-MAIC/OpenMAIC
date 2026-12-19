@@ -8,6 +8,7 @@ import {
   createCallLlmStreamFn,
 } from '@/lib/agent/runtime/stream-fn';
 import { getModel } from '@/lib/ai/providers';
+import { withRequestStateTail } from '@/lib/agent/runtime/request-state-tail';
 import type { ToolCallProviderMetadata } from '@/lib/agent/runtime/provider-metadata';
 import type {
   AssistantMessage,
@@ -37,6 +38,68 @@ function emptyPartial(): AssistantMessage {
 }
 
 describe('createPartMapper — reasoning/thinking channel', () => {
+  it('closes each card with its own public topic before emitting any answer text', () => {
+    const partial = emptyPartial();
+    const closed: unknown[] = [];
+    const spoken: string[] = [];
+    const mapper = createPartMapper(
+      partial,
+      (event) => {
+        if (event.type === 'thinking_end')
+          closed.push(structuredClone(partial.content[event.contentIndex]));
+        if (event.type === 'text_delta') spoken.push(event.delta);
+      },
+      { headlineLocale: 'zh-CN' },
+    );
+    for (const topic of ['空列表的平均值', '保留原次序']) {
+      mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
+      mapper.handle({ type: 'reasoning-end' });
+      const before = closed.length;
+      mapper.handle({ type: 'text-delta', text: '[[to' });
+      mapper.handle({ type: 'text-delta', text: 'pic:' + topic + ']' });
+      expect(closed).toHaveLength(before);
+      mapper.handle({ type: 'text-delta', text: ']' });
+      expect(closed.at(-1)).toMatchObject({
+        headline: { text: topic, locale: 'zh-CN' },
+        headlineEndedAt: expect.any(Number),
+      });
+      mapper.handle({ type: 'text-delta', text: '正文。' });
+    }
+    mapper.finalize();
+    expect(spoken).toEqual(['正文。', '正文。']);
+  });
+
+  it.each([
+    { chunks: ['A plain answer.'], body: 'A plain answer.' },
+    { chunks: ['[[topic:中文]]', 'Answer'], body: 'Answer' },
+    { chunks: ['[[topic:' + 'x'.repeat(150), 'hidden tail]', ']    code'], body: '    code' },
+    { chunks: ['[[topic:unfinished'], body: '' },
+    { chunks: ['[[topic:broken\nAnswer'], body: 'Answer' },
+  ])('preserves the reply when a topic is absent or invalid: $body', ({ chunks, body }) => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {}, { headlineLocale: 'en-US' });
+    mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
+    for (const text of chunks) mapper.handle({ type: 'text-delta', text });
+    mapper.finalize();
+    expect(partial.content[0]).not.toHaveProperty('headline');
+    expect(
+      partial.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
+    ).toBe(body);
+  });
+
+  it('finishes a tool-only card without borrowing a later title', () => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {}, { headlineLocale: 'en-US' });
+    mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
+    mapper.handle({ type: 'tool-call', toolCallId: 'ex', toolName: 'example', input: {} });
+    mapper.finalize();
+    expect(partial.content).toMatchObject([
+      { type: 'thinking', headlineEndedAt: expect.any(Number) },
+      { type: 'toolCall' },
+    ]);
+    expect(partial.content[0]).not.toHaveProperty('headline');
+  });
+
   it('maps reasoning-delta parts to thinking_start + thinking_delta and accumulates a thinking content block', () => {
     const partial = emptyPartial();
     const events: AssistantMessageEvent[] = [];
@@ -377,12 +440,14 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   async function driveDeepseekTurn(
     thinkingConfig?: { enabled?: boolean },
     messages: PiMessage[] = priorTurnMessages(),
+    headlineLocale?: string,
+    chunks = [chunk({ content: 'done' }), chunk({}, 'stop')],
   ) {
     const requestBodies: Array<Record<string, unknown>> = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return sseBody([chunk({ content: 'done' }), chunk({}, 'stop')]);
+      return sseBody(chunks);
     }) as typeof globalThis.fetch;
 
     try {
@@ -394,24 +459,25 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
       const streamFn = createCallLlmStreamFn({
         languageModel: model,
         thinkingConfig,
+        headlineLocale,
         omitMaxOutputTokens: true,
       });
       const stream = streamFn(
         { id: 'maic-connector' } as never,
-        { systemPrompt: 'sys', messages },
+        withRequestStateTail({ systemPrompt: 'sys', messages }, 'Sample host state.'),
         undefined,
       );
-      for await (const _event of stream as unknown as AsyncIterable<unknown>) {
-        void _event;
-      }
-      return requestBodies;
+      let final: AssistantMessage | undefined;
+      for await (const event of stream as AsyncIterable<AssistantMessageEvent>)
+        if (event.type === 'done') final = event.message;
+      return { requestBodies, final };
     } finally {
       globalThis.fetch = originalFetch;
     }
   }
 
   it('carries the prior thinking block as reasoning_content when thinking is on', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: true });
+    const { requestBodies } = await driveDeepseekTurn({ enabled: true });
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -420,8 +486,77 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
     expect(assistant?.reasoning_content).toBe('use the lookup tool');
   });
 
+  it('handles actual thinking blocks even when a teaching call requests a direct reply', async () => {
+    for (const enabled of [true, false]) {
+      const { requestBodies, final } = await driveDeepseekTurn(
+        { enabled },
+        priorTurnMessages(),
+        'en-US',
+        [
+          chunk({ reasoning_content: 'Sample' }),
+          chunk({ content: '[[topic:Default names]]Hello!' }),
+          chunk({}, 'stop'),
+        ],
+      );
+      expect(requestBodies).toHaveLength(1);
+      const wire = requestBodies[0]!.messages as { role: string; content: string }[];
+      expect(wire.at(-1)?.content).toContain('[[topic:TITLE]]');
+      expect(wire.at(-1)?.content).toContain('en-US');
+      expect(final?.content).toMatchObject([
+        { type: 'thinking', headline: { text: 'Default names', locale: 'en-US' } },
+        { type: 'text', text: 'Hello!' },
+      ]);
+    }
+  });
+
+  it('restores the public topic before speech and tools on the next teaching pass', async () => {
+    const messages = priorTurnMessages();
+    const preceding = messages[1] as AssistantMessage;
+    Object.assign(preceding.content[0]!, { headline: { text: 'Input shape', locale: 'en-US' } });
+    preceding.content.splice(1, 0, { type: 'text', text: 'Compare these inputs.' });
+    const { requestBodies, final } = await driveDeepseekTurn(
+      { enabled: false },
+      messages,
+      'en-US',
+      [
+        chunk({ reasoning_content: 'Sample' }),
+        chunk({ content: '[[topic:Output shape]]Now compare their outputs.' }),
+        chunk({
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call-2',
+              type: 'function',
+              function: { name: 'lookup', arguments: '{}' },
+            },
+          ],
+        }),
+        chunk({}, 'tool_calls'),
+      ],
+    );
+    const wire = requestBodies[0]!.messages as { role: string; content: string }[];
+    const history = wire.find((m) => m.role === 'assistant');
+    expect(history?.content).toMatch(/\[\[topic:Input shape\]\]\s*Compare these inputs\./);
+    expect(history).not.toHaveProperty('reasoning_content');
+    expect(wire.at(-1)?.content).toContain('full speech, then native tools');
+    expect(wire.at(-1)?.content).not.toContain('A direct reply with no thinking block');
+    expect(wire[0]!.content).not.toContain('A direct reply with no thinking block');
+    expect(final?.content).toMatchObject([
+      { type: 'thinking', headline: { text: 'Output shape', locale: 'en-US' } },
+      { type: 'text', text: 'Now compare their outputs.' },
+      { type: 'toolCall', id: 'call-2' },
+    ]);
+    const nextTurn = [...messages, messages[0]!];
+    for (const view of [
+      toModelMessages(messages),
+      toModelMessages(messages, { headlineLocale: 'zh-CN' }),
+      toModelMessages(nextTurn, { headlineLocale: 'en-US' }),
+    ])
+      expect(JSON.stringify(view)).not.toContain('[[topic:');
+  });
+
   it('strips the private marker instead of shipping it on a disabled turn', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: false });
+    const { requestBodies } = await driveDeepseekTurn({ enabled: false });
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -432,7 +567,10 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   });
 
   it('round-trips an empty prior thinking block as an empty field without the marker', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: true }, emptyThinkingTurnMessages());
+    const { requestBodies } = await driveDeepseekTurn(
+      { enabled: true },
+      emptyThinkingTurnMessages(),
+    );
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -443,7 +581,10 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   });
 
   it('drops an empty prior thinking block without a trace on a disabled turn', async () => {
-    const requestBodies = await driveDeepseekTurn({ enabled: false }, emptyThinkingTurnMessages());
+    const { requestBodies } = await driveDeepseekTurn(
+      { enabled: false },
+      emptyThinkingTurnMessages(),
+    );
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
