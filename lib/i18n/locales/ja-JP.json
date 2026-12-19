@@ -1106,6 +1106,7 @@
     "rename": "名前を変更",
     "renamePlaceholder": "教室名を入力",
     "renameFailed": "教室名の変更に失敗しました",
+    "chatSavingUnavailable": "現在のチャットは保存されません。受講や質問は続けられます。接続が回復したらページを再読み込みすると、新しいチャットを保存できます。",
     "saveRefused": "変更は保存されませんでした：このコースを編集する権限がありません。",
     "searchPlaceholder": "コースを検索...",
     "searchAriaLabel": "コースを検索",

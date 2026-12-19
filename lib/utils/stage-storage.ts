@@ -226,6 +226,8 @@ async function saveStageChats(
   data: StageStoreData,
   globalLockHeld = false,
 ): Promise<ChatSaveFailure | undefined> {
+  // Never claim this mount's unowned chats with a later account, even on retry.
+  if (data.chatSnapshot?.stageId && !data.chatSnapshot.learnerKey) return 'chats-dropped';
   try {
     await saveChatSessions(stageId, data.chats, {
       ...(globalLockHeld ? { globalLockHeld: true } : {}),
@@ -716,21 +718,18 @@ export function resetUnloadWriteStateForTests(): void {
  */
 export async function loadStageData(stageId: string): Promise<StageStoreData | null> {
   try {
-    // Chat runtime data lives in a separate IndexedDB database. Keep the
-    // document available when that independent store is temporarily
-    // unavailable; a later chat load/save can recover without treating the
-    // already-loaded stage as missing. Read alongside the document, not after
-    // it: the chat read is several round trips of its own, and nothing about it
-    // depends on the document.
+    // Read chats alongside the document. A chat outage must not block the course.
     let chatSnapshot: ChatStorageSnapshot = { stageId, sessions: [], restoreMarker: undefined };
-    const chatsLoad = loadChatSessions(stageId, {
-      onSnapshot: (snapshot) => {
-        chatSnapshot = snapshot;
-      },
-    }).catch((error: unknown): ChatSession[] => {
-      log.warn(`Failed to load chat sessions for stage ${stageId}:`, error);
-      return [];
-    });
+    const readChats = () =>
+      loadChatSessions(stageId, {
+        onSnapshot: (snapshot) => {
+          chatSnapshot = snapshot;
+        },
+      }).catch((error: unknown) => {
+        log.warn(`Failed to load chat sessions for stage ${stageId}:`, error);
+        return null;
+      });
+    const chatsLoad = readChats();
 
     const access = await accessDocument(stageId);
     const document = access.document;
@@ -740,7 +739,11 @@ export async function loadStageData(stageId: string): Promise<StageStoreData | n
     }
     if (!access.readOnlyLegacy) storedDocuments.add(stageId);
     const currentScene = await loadCurrentScene(stageId);
-    const chats = await chatsLoad;
+    // Retry only an unresolved identity, once, before the classroom can create
+    // chats. A history failure with a known learner keeps its existing fallback.
+    let chats = await chatsLoad;
+    if (chats === null && !chatSnapshot.learnerKey) chats = await readChats();
+    chats ??= [];
 
     log.info(`Loaded stage: ${stageId}, scenes: ${document.scenes.length}, chats: ${chats.length}`);
 

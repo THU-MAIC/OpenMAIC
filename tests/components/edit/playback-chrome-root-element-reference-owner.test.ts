@@ -105,6 +105,7 @@ const interactiveScene = {
 
 const stageState = {
   mode: 'playback',
+  chatSnapshot: { stageId: 'stage-1', learnerKey: 'alice' as string | undefined },
   stage: { id: 'stage-1', whiteboard: [] as import('@/lib/types/stage').Whiteboard[] },
   getCurrentScene: () =>
     stageState.scenes.find((candidate) => candidate.id === stageState.currentSceneId),
@@ -414,6 +415,7 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     mocks.whiteboardOpen = false;
     mocks.runtimeProjection = null;
     stageState.stage.whiteboard = [];
+    stageState.chatSnapshot = { stageId: 'stage-1', learnerKey: 'alice' };
     mocks.sendMessage.mockReset();
     mocks.sendMessage.mockResolvedValue(undefined);
     mocks.roundtableProps = undefined;
@@ -475,6 +477,21 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
       await Promise.resolve();
     });
   }
+
+  it('warns only when the current stage has an unresolved learner', async () => {
+    stageState.chatSnapshot = { stageId: 'other', learnerKey: undefined };
+    await renderOwner();
+    const notice = () => container.querySelector('[role="alert"]');
+    expect(notice()).toBeNull();
+
+    stageState.chatSnapshot.stageId = stageState.stage.id;
+    await rerenderOwner();
+    expect(notice()?.textContent).toBe('classroom.chatSavingUnavailable');
+
+    stageState.chatSnapshot.learnerKey = 'alice';
+    await rerenderOwner();
+    expect(notice()).toBeNull();
+  });
 
   it('pauses playing narration when frame HTML media starts', async () => {
     mocks.engineMode = 'playing';

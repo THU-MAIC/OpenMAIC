@@ -1106,6 +1106,7 @@
     "rename": "Renommer",
     "renamePlaceholder": "Saisissez le nom de la classe",
     "renameFailed": "Échec du renommage de la classe",
+    "chatSavingUnavailable": "Les conversations ne seront pas enregistrées. Vous pouvez suivre le cours et poser des questions. Une fois la connexion rétablie, actualisez la page pour enregistrer les prochaines conversations.",
     "saveRefused": "Vos modifications n’ont pas été enregistrées : vous n’avez pas le droit de modifier ce cours.",
     "searchPlaceholder": "Rechercher un cours…",
     "searchAriaLabel": "Rechercher un cours",
