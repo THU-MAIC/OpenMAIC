@@ -212,10 +212,11 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     icon: '/logos/openai.svg',
     // OpenAI retires its /audio/speech models on 2027-01-06 (#2502). The
     // provider stays as the adapter for OpenAI-compatible endpoints, whose
-    // models the deployment declares.
+    // models the deployment declares. An endpoint referenced without a model
+    // keeps receiving the model it always received.
     models: [],
     defaultModelId: '',
-    sendsModel: true,
+    fallbackModelId: 'gpt-4o-mini-tts',
     voices: [
       {
         id: 'alloy',

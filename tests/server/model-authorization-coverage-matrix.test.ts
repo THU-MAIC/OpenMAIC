@@ -616,6 +616,45 @@ describe('server model authorization coverage matrix', () => {
     expect(deploymentAuthorizedModels(config, 'openai')).toEqual(['backup']);
     expect(config.slots?.llm).toBeUndefined();
   });
+  it.each(
+    ROUTES.filter(
+      (row) => row.path.startsWith('generation-runs') || row.path.startsWith('agent/sessions'),
+    ),
+  )(
+    '$path admits a workspace narration on the model a provider-only deployment slot sends',
+    async ({ invoke }) => {
+      // An OpenAI-compatible gateway referenced without a model: the adapter
+      // sends its fallback (#2502), which the slot therefore authorizes.
+      const speech = { preset: 'openai-tts', baseUrl: 'https://tts.example/v1', apiKey: 'server' };
+      runtime.setWorkspaceLayerLoaderForTests(async () => ({
+        source: 'workspace',
+        config: { slots: { llm: 'openai:allowed', tts: 'speech:gpt-4o-mini-tts' } },
+      }));
+      const deployTts = (tts: string) =>
+        runtime.setDeploymentConfigForTests({
+          layer: {
+            source: 'deployment',
+            config: { providers: { ...providers, speech }, slots: { tts } },
+          },
+          legacy: false,
+          notices: [],
+        });
+
+      deployTts('speech');
+      const admitted = await invoke('allowed');
+      await admitted.text();
+      expect(admitted.status).toBeLessThan(300);
+      expect(mocks.admitted).toHaveBeenCalled();
+
+      // A deployment slot that names another model grants nothing more.
+      mocks.admitted.mockClear();
+      deployTts('speech:kokoro');
+      const refused = await invoke('allowed');
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual(refusal);
+      expect(mocks.admitted).not.toHaveBeenCalled();
+    },
+  );
   it('requires every API resolver call site to be represented in the matrix', () => {
     const pattern =
       /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|requiredModelRefusal|applyModelSettingsChange)\(/;

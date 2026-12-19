@@ -30,13 +30,7 @@ export function usesServerCredentials(provider: {
 /** Whether the capability sends a selected model to the provider. */
 export function selectsUpstreamModel(presetId: string, capability: SlotCapability): boolean {
   const target = getProviderPreset(presetId)?.capabilities[capability];
-  return Boolean(
-    target &&
-    (capability === 'chat' ||
-      deploymentDefaultModel(presetId, capability) ||
-      (capability === 'tts' &&
-        TTS_PROVIDERS[target.registryId as keyof typeof TTS_PROVIDERS]?.sendsModel)),
-  );
+  return Boolean(target && (capability === 'chat' || deploymentDefaultModel(presetId, capability)));
 }
 
 /** Fixed text: a refusal must not expose the operator's model catalogue or key. */
@@ -59,8 +53,11 @@ export function deploymentDefaultModel(
   if (!target) return undefined;
   if (target.defaultModel) return target.defaultModel;
   const id = target.registryId;
-  if (capability === 'tts')
-    return TTS_PROVIDERS[id as keyof typeof TTS_PROVIDERS]?.defaultModelId || undefined;
+  if (capability === 'tts') {
+    // A custom-endpoint adapter with no catalogue default sends its fallback.
+    const entry = TTS_PROVIDERS[id as keyof typeof TTS_PROVIDERS];
+    return entry?.defaultModelId || entry?.fallbackModelId || undefined;
+  }
   if (capability === 'asr')
     return ASR_PROVIDERS[id as keyof typeof ASR_PROVIDERS]?.defaultModelId || undefined;
   if (capability === 'image')
