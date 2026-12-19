@@ -909,6 +909,68 @@ async function generateSlideContent(
   };
 }
 
+/** The JSON escape letter each control character was decoded from. */
+const DECODED_ESCAPE_LETTERS: Record<string, string> = {
+  '\x08': 'b',
+  '\x09': 't',
+  '\x0c': 'f',
+  '\x0d': 'r',
+};
+
+const katexControlWords = new Map<string, boolean>();
+
+/** Whether KaTeX defines the control word `\word`. */
+function isKatexControlWord(word: string): boolean {
+  let known = katexControlWords.get(word);
+  if (known === undefined) {
+    try {
+      katex.renderToString(`\\${word}`, safeKatexOptions({ throwOnError: true, strict: 'ignore' }));
+      known = true;
+    } catch (error) {
+      // Only an unknown name means there is no such command. Any other error
+      // (a missing argument, a text-mode command) comes from a command that exists.
+      known = !(
+        error instanceof katex.ParseError && error.message.includes('Undefined control sequence')
+      );
+    }
+    katexControlWords.set(word, known);
+  }
+  return known;
+}
+
+/**
+ * Whether a JSON `\n`, `\t` or `\r` escape followed by `rest` is a LaTeX
+ * command written with one backslash. It is when the escape letter and the
+ * letters after it name a KaTeX command of two or more letters (`\nu`,
+ * `\times`, `\rho`). Otherwise it is the whitespace the escape decodes to: a
+ * line break before a variable, a tab before `=`, CRLF. KaTeX itself reads
+ * tab, carriage return and newline as whitespace. One-letter names are not
+ * matched, because `\t` and `\r` alone are also KaTeX accents (#2357).
+ */
+function isDecodedLatexCommand(escapeLetter: string, rest: string): boolean {
+  const word = escapeLetter + (/^[a-zA-Z]*/.exec(rest)?.[0] ?? '');
+  return word.length > 1 && isKatexControlWord(word);
+}
+
+/**
+ * Put back the backslash commands that JSON decoding turned into control
+ * characters. Backspace and form feed are never formula content (KaTeX
+ * rejects them), so they always go back. A tab or carriage return goes back
+ * only where it starts a command, by the rule generation validates with, so
+ * a formula generation accepted is shown to the model unchanged. A newline
+ * is left alone.
+ */
+function restoreDecodedLatexCommands(latex: string): string {
+  return latex.replace(/[\x08\x09\x0c\x0d]/g, (character, offset: number) => {
+    const letter = DECODED_ESCAPE_LETTERS[character]!;
+    const isWhitespace = character === '\x09' || character === '\x0d';
+    if (isWhitespace && !isDecodedLatexCommand(letter, latex.slice(offset + 1))) {
+      return character;
+    }
+    return `\\${letter}`;
+  });
+}
+
 function repairLatexControlCharactersInBaseline(
   baseline: GeneratedSlideContent,
 ): GeneratedSlideContent {
@@ -931,20 +993,7 @@ function repairLatexControlCharactersInBaseline(
       return element;
     }
 
-    const latex = rawLatex.replace(/[\x08\x09\x0c\x0d]/g, (character) => {
-      switch (character) {
-        case '\x08':
-          return '\\b';
-        case '\x09':
-          return '\\t';
-        case '\x0c':
-          return '\\f';
-        case '\x0d':
-          return '\\r';
-        default:
-          return character;
-      }
-    });
+    const latex = restoreDecodedLatexCommands(rawLatex);
 
     if (latex !== rawLatex) {
       hasChanges = true;
@@ -1037,14 +1086,20 @@ export function findMalformedLatex(
             nextChar === 'f' ||
             nextChar === 'b'
           ) {
-            const afterChar = rawContent[nextIndex + 1];
-            if (afterChar && /^[a-zA-Z]$/.test(afterChar)) {
-              // Genuine LaTeX command starting with JSON escape letter (e.g. \frac, \times, \nu, \beta, \rho)
+            const following = rawContent.slice(nextIndex + 1);
+            // \b and \f decode to characters that are never whitespace, so a
+            // letter after them always means a command (\beta, \frac). \n, \t
+            // and \r are whitespace unless they start a KaTeX command (\nu,
+            // \times, \rho), so `a +\nb` and `x\t= z` are kept.
+            const startsCommand =
+              nextChar === 'b' || nextChar === 'f'
+                ? /^[a-zA-Z]/.test(following)
+                : isDecodedLatexCommand(nextChar, following);
+            if (startsCommand) {
               const cmdMatch = rawContent.slice(nextIndex).match(/^[a-zA-Z]+/);
               const cmd = cmdMatch ? cmdMatch[0] : nextChar;
               return `Malformed LaTeX in JSON: raw unescaped LaTeX command \\${cmd} in "latex" property`;
             }
-            // Legitimate JSON whitespace escape (\n, \t, etc.) followed by non-letter
             i = nextIndex + 1;
             continue;
           }
@@ -1074,14 +1129,8 @@ export function findMalformedLatex(
       return `Invalid latex element at latex[${index}]: expected string, received ${typeof latex}`;
     }
 
-    if (!rawResponse) {
-      if (/[\x08\x0c]/.test(latex)) {
-        return `Malformed LaTeX at latex[${index}]: contains control characters decoded from unescaped LaTeX backslash`;
-      }
-
-      if (/\t[a-zA-Z]/.test(latex)) {
-        return `Malformed LaTeX at latex[${index}]: contains tab character decoded from unescaped LaTeX \\t command`;
-      }
+    if (!rawResponse && restoreDecodedLatexCommands(latex) !== latex) {
+      return `Malformed LaTeX at latex[${index}]: contains control characters decoded from unescaped LaTeX backslash`;
     }
   }
 

@@ -225,7 +225,11 @@ describe('scene generator LaTeX JSON escape validation and recovery', () => {
         latex: '\times 4',
       },
     ];
-    expect(findMalformedLatex(parsedCorruptedTimes as never)).toContain('tab character');
+    expect(findMalformedLatex(parsedCorruptedTimes as never)).toContain('control characters');
+
+    // A tab that does not start a LaTeX command is whitespace
+    const parsedTab = [{ ...parsedCorruptedTimes[0], latex: 'x\t= z, a\r\n+ b' }];
+    expect(findMalformedLatex(parsedTab as never)).toBeUndefined();
 
     const parsedCorruptedBeta = [
       {
