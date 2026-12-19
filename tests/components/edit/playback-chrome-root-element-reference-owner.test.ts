@@ -105,7 +105,11 @@ const interactiveScene = {
 
 const stageState = {
   mode: 'playback',
-  chatSnapshot: { stageId: 'stage-1', learnerKey: 'alice' as string | undefined },
+  chatSnapshot: {
+    sessions: [],
+    stageId: 'stage-1',
+    learnerKey: 'alice',
+  } as import('@/lib/utils/chat-storage-core').ChatStorageSnapshot,
   stage: { id: 'stage-1', whiteboard: [] as import('@/lib/types/stage').Whiteboard[] },
   getCurrentScene: () =>
     stageState.scenes.find((candidate) => candidate.id === stageState.currentSceneId),
@@ -415,7 +419,7 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     mocks.whiteboardOpen = false;
     mocks.runtimeProjection = null;
     stageState.stage.whiteboard = [];
-    stageState.chatSnapshot = { stageId: 'stage-1', learnerKey: 'alice' };
+    stageState.chatSnapshot = { sessions: [], stageId: 'stage-1', learnerKey: 'alice' };
     mocks.sendMessage.mockReset();
     mocks.sendMessage.mockResolvedValue(undefined);
     mocks.roundtableProps = undefined;
@@ -479,7 +483,7 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
   }
 
   it('warns only when the current stage has an unresolved learner', async () => {
-    stageState.chatSnapshot = { stageId: 'other', learnerKey: undefined };
+    stageState.chatSnapshot = { sessions: [], stageId: 'other', learnerKey: undefined };
     await renderOwner();
     const notice = () => container.querySelector('[role="alert"]');
     expect(notice()).toBeNull();
@@ -491,6 +495,17 @@ describe('PlaybackChromeRoot element-reference ownership', () => {
     stageState.chatSnapshot.learnerKey = 'alice';
     await rerenderOwner();
     expect(notice()).toBeNull();
+  });
+
+  it('warns for unavailable Native history but accepts an authoritative empty history', async () => {
+    stageState.chatSnapshot.managedTypes = ['qa', 'discussion'];
+    await renderOwner();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'classroom.chatSavingUnavailable',
+    );
+    stageState.chatSnapshot.restoreMarker = null;
+    await rerenderOwner();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('pauses playing narration when frame HTML media starts', async () => {

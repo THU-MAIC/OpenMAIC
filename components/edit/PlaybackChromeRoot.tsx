@@ -1,5 +1,6 @@
 'use client';
 
+import { chatSavingUnavailable } from '@/lib/utils/chat-storage-core';
 import { normalizeCueUserOptions } from '@/lib/chat/cue-user-options';
 import { useRouter } from 'next/navigation';
 import { exitClassroom } from '@/lib/workbench/classroom-exit';
@@ -2056,7 +2057,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
 
         {/* Main Content Area */}
         <div className="classroom-main flex-1 flex flex-col overflow-hidden min-w-0 relative">
-          {stage && chatSnapshot.stageId === stage.id && !chatSnapshot.learnerKey && (
+          {stage && chatSnapshot.stageId === stage.id && chatSavingUnavailable(chatSnapshot) && (
             <div
               role="alert"
               className="classroom-chat-notice shrink-0 bg-amber-50 px-3 py-1.5 text-center text-xs sm:text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
