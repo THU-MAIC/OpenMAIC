@@ -930,7 +930,9 @@ function isKatexControlWord(word: string): boolean {
       // Only an unknown name means there is no such command. Any other error
       // (a missing argument, a text-mode command) comes from a command that exists.
       known = !(
-        error instanceof katex.ParseError && error.message.includes('Undefined control sequence')
+        error instanceof Error &&
+        error.name === 'ParseError' &&
+        error.message.includes('Undefined control sequence')
       );
     }
     katexControlWords.set(word, known);
