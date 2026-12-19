@@ -75,6 +75,7 @@ vi.mock('@/lib/live-mode', () => ({ isLiveMode: true }));
 vi.mock('@/lib/workbench/session-store', () => ({
   appendCompactedReplayEvent: vi.fn(),
   compactReplayEvents: vi.fn(),
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: {
     getState: () => mocks.workbenchState,
   },
