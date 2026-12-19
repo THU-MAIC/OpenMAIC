@@ -120,6 +120,7 @@ vi.mock('@/lib/workbench/session-store', () => {
     setSessionTitle: mocks.setSessionTitle,
   });
   return {
+    sessionBuildsCourse: () => false,
     useWorkbenchStore: Object.assign(
       (selector: (value: Record<string, unknown>) => unknown) => selector(state()),
       { getState: state },

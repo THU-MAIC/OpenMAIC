@@ -57,6 +57,7 @@ vi.mock('@/components/workbench/workspace/WorkspaceCourseTabs', () => ({
   WorkspaceCourseTabs: () => null,
 }));
 vi.mock('@/lib/workbench/session-store', () => ({
+  sessionBuildsCourse: () => false,
   useWorkbenchStore: (selector: (state: { setPlaybackOn: () => void }) => unknown) =>
     selector({ setPlaybackOn: vi.fn() }),
 }));
