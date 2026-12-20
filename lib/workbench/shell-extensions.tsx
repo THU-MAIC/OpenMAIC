@@ -94,6 +94,14 @@ export interface WorkbenchShellIdentity {
 }
 
 export interface WorkbenchShellExtensions {
+  /**
+   * Mirror pane changes at the current pathname instead of /workspace.
+   * Only pane parameters are written. The host must accept direct visits to
+   * that path, including reloads with session, course or view parameters.
+   */
+  readonly preservePathname?: boolean;
+  /** Localized heading for the conversation list, including its collapsed control. */
+  readonly sessionListLabel?: string;
   readonly navItems?: readonly WorkbenchShellNavItem[];
   readonly accountMenuItems?: readonly WorkbenchShellMenuItem[];
   /** A line in the account block and the account menu header (a balance, a plan). */
@@ -128,6 +136,8 @@ export function mergeWorkbenchShellExtensions(
   inner: WorkbenchShellExtensions,
 ): WorkbenchShellExtensions {
   return {
+    preservePathname: inner.preservePathname ?? outer.preservePathname,
+    sessionListLabel: inner.sessionListLabel ?? outer.sessionListLabel,
     navItems: [...(outer.navItems ?? []), ...(inner.navItems ?? [])],
     accountMenuItems: [...(outer.accountMenuItems ?? []), ...(inner.accountMenuItems ?? [])],
     accountSummary: inner.accountSummary ?? outer.accountSummary,

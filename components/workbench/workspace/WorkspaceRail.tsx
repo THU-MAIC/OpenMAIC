@@ -218,6 +218,7 @@ export function WorkspaceRail({
    * navigates.
    */
   const extensions = useWorkbenchShellExtensions();
+  const sessionListLabel = extensions.sessionListLabel ?? t('workspace.sections.sessions');
   const destinations: readonly RailDestination[] = [
     {
       id: WORKSPACE_COURSES_VIEW,
@@ -420,8 +421,8 @@ export function WorkspaceRail({
             type="button"
             data-testid="pro-nav-mini-sessions"
             onClick={onToggleCollapsed}
-            aria-label={expandLabel(t('workspace.sections.sessions'))}
-            title={expandLabel(t('workspace.sections.sessions'))}
+            aria-label={expandLabel(sessionListLabel)}
+            title={expandLabel(sessionListLabel)}
             aria-current={activeSessionId ? 'true' : undefined}
             aria-expanded={false}
             className="ws-mini-btn"
@@ -615,7 +616,7 @@ export function WorkspaceRail({
         aria-hidden="true"
         className="flex shrink-0 items-center gap-2 px-4 pb-1 pt-2.5 text-[11.5px] font-medium tracking-[0.02em] text-[color:var(--ws-ink-mute)]"
       >
-        <span>{t('workspace.sections.sessions')}</span>
+        <span>{sessionListLabel}</span>
       </div>
 
       <div
@@ -624,7 +625,7 @@ export function WorkspaceRail({
       >
         <RailList
           id="sessions"
-          title={t('workspace.sections.sessions')}
+          title={sessionListLabel}
           count={sessions.length}
           state={sessionState}
           emptyLabel={t('workspace.sessionsEmpty')}

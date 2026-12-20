@@ -22,7 +22,12 @@ import { AVATAR_OPTIONS, useUserProfileStore } from '@/lib/store/user-profile';
 import { PROFILE_BIO_SAVE_DELAY_MS } from '@/components/user-profile';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key, locale: 'en-US', setLocale: vi.fn() }),
+  useI18n: () => ({
+    t: (key: string, opts?: { section?: string }) =>
+      key === 'workspace.expandNavInto' ? 'Expand ' + opts?.section : key,
+    locale: 'en-US',
+    setLocale: vi.fn(),
+  }),
 }));
 vi.mock('@/lib/hooks/use-theme', () => ({
   useTheme: () => ({ theme: 'system', setTheme: vi.fn() }),
@@ -121,6 +126,19 @@ async function openAccountMenu(): Promise<HTMLElement> {
 }
 
 describe('the rail’s destinations', () => {
+  it('uses the host conversation label in both rail layouts', async () => {
+    const extensions = { sessionListLabel: 'Recent work' };
+    await renderRail({ extensions });
+    expect(byTestId('pro-nav-list-heading')?.textContent).toBe('Recent work');
+    await renderRail({ extensions, collapsed: true });
+    expect(byTestId('pro-nav-mini-sessions')?.getAttribute('aria-label')).toContain('Recent work');
+  });
+
+  it('keeps the default conversation heading when no override is supplied', async () => {
+    await renderRail();
+    expect(byTestId('pro-nav-list-heading')?.textContent).toBe('workspace.sections.sessions');
+  });
+
   it('lists search, my courses and the knowledge base, and opens pages in the main area', async () => {
     const { onOpenView } = await renderRail({ activeView: 'courses' });
     expect(byTestId('pro-nav-search')).not.toBeNull();
@@ -400,6 +418,13 @@ describe('merging nested providers', () => {
     expect(merged.accountBadge).toBe(true);
     // Only the entries that render a page are pages.
     expect([...hostPageItems(merged).keys()]).toEqual(['a']);
+  });
+
+  it('inherits the host path and label unless explicitly overridden', () => {
+    const outer = { preservePathname: true, sessionListLabel: 'Recent work' };
+    expect(mergeWorkbenchShellExtensions(outer, {})).toMatchObject(outer);
+    const inner = { preservePathname: false, sessionListLabel: 'Conversations' };
+    expect(mergeWorkbenchShellExtensions(outer, inner)).toMatchObject(inner);
   });
 
   it('merges through the provider tree', async () => {
