@@ -116,6 +116,7 @@ import {
   type VoxCPMProviderOptions,
 } from './voxcpm';
 import { createLogger } from '@/lib/logger';
+import { MAX_PROVIDER_MEDIA_BYTES } from '@/lib/media/bounded-download';
 import {
   audioEndpointPolicy,
   audioProviderFetch,
@@ -146,6 +147,7 @@ function ttsFetch(
   return audioProviderFetch(url, init, {
     ...audioEndpointPolicy(target),
     ...(target?.retryConnectTimeout && { retryConnectTimeout: true }),
+    maxResponseBytes: MAX_PROVIDER_MEDIA_BYTES,
   });
 }
 

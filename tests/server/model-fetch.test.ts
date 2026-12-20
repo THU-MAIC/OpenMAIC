@@ -74,13 +74,11 @@ describe('buildModelsUrlCandidates', () => {
 
 describe('fetchModels', () => {
   it('returns a sorted model list from a successful response without following redirects', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: vi.fn().mockResolvedValue({
-        data: [{ id: 'z-model', owned_by: 'provider' }, { id: 'a-model' }],
-      }),
-    } as unknown as Response);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json({ data: [{ id: 'z-model', owned_by: 'provider' }, { id: 'a-model' }] }),
+      );
 
     await expect(
       fetchModels('https://api.example.com', 'test-key', { fetchImpl: fetchMock as never }),
@@ -133,11 +131,7 @@ describe('fetchModels', () => {
       const fetchMock = vi
         .fn()
         .mockResolvedValueOnce({ ok: false, status, text: firstText } as unknown as Response)
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200,
-          json: vi.fn().mockResolvedValue({ data: [{ id: 'fallback-model' }] }),
-        } as unknown as Response);
+        .mockResolvedValueOnce(Response.json({ data: [{ id: 'fallback-model' }] }));
 
       await expect(
         fetchModels('https://gateway.example.com/api/anthropic', 'test-key', {

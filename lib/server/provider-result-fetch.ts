@@ -82,5 +82,8 @@ export async function fetchProviderResultUrl(
   const ssrfError = await validateUrlForSSRFWithPolicy(parsed.href, { allowLocalNetworks: false });
   if (ssrfError) throw new UnsafeNetworkTargetError(ssrfError);
 
-  return providerFetch(url, init.signal ? { signal: init.signal } : {}, PROVIDER_RESULT_URL_POLICY);
+  return providerFetch(url, init.signal ? { signal: init.signal } : {}, {
+    ...PROVIDER_RESULT_URL_POLICY,
+    maxResponseBytes: init.maxBytes,
+  });
 }
