@@ -481,7 +481,9 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
         },
       ],
     );
-    const warning = `1 of 1 images and videos could not be generated (see GET /api/generation-runs/${job.runId}; the retryable ones can be retried there)`;
+    const warning =
+      `1 of 1 images and videos could not be generated (see GET /api/generation-runs/${job.runId}; ` +
+      'the retryable ones can be retried there); 2 speech clips were left without narration';
     expect((await poll(OWNER_COOKIE, job.jobId)).body.result.warning).toBe(warning);
 
     await pool.query(
