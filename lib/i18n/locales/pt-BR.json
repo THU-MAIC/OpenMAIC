@@ -1150,7 +1150,9 @@
     "runAwaitingConfirmation": "Aguardando confirmação",
     "runGenerating": "Gerando {{completed}}/{{total}}",
     "runPaused": "Pausado",
-    "narrationUnvoiced": "{{count}} falas estão sem narração"
+    "narrationUnvoiced": "{{count}} falas estão sem narração",
+    "narrationUnvoiced_one": "{{count}} fala está sem narração",
+    "narrationUnvoiced_other": "{{count}} falas estão sem narração"
   },
   "upload": {
     "courseMaterialFormats": "Suporta {{formats}}",

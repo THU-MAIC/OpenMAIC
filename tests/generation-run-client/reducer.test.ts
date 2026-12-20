@@ -126,6 +126,11 @@ describe('run view reducer', () => {
     expect(view.narrationUnvoiced).toBe(3);
     view = applyRunEvent(view, event(12, 'scene_ready', { index: 1, sceneId: 's2', order: 2 }));
     expect(view.narrationUnvoiced).toBe(3);
+    view = applyRunEvent(
+      view,
+      event(13, 'scene_ready', { index: 0, sceneId: 's1', order: 1, unvoiced: 2 }),
+    );
+    expect(view.narrationUnvoiced).toBe(3);
   });
 
   it('records media states with the seq that set them', () => {

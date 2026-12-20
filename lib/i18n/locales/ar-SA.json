@@ -1150,7 +1150,9 @@
     "runAwaitingConfirmation": "بانتظار التأكيد",
     "runGenerating": "جارٍ التوليد {{completed}}/{{total}}",
     "runPaused": "متوقف مؤقتًا",
-    "narrationUnvoiced": "{{count}} من الأسطر بلا تعليق صوتي"
+    "narrationUnvoiced": "{{count}} من الأسطر بلا تعليق صوتي",
+    "narrationUnvoiced_one": "{{count}} سطر بلا تعليق صوتي",
+    "narrationUnvoiced_other": "{{count}} من الأسطر بلا تعليق صوتي"
   },
   "upload": {
     "courseMaterialFormats": "الصيغ المدعومة: {{formats}}",

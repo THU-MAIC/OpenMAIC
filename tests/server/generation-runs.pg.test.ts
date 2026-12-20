@@ -590,6 +590,28 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect((await response.json()).run.narrationUnvoiced).toBe(3);
   });
 
+  it('does not count speech lines as unvoiced when TTS is handled client-side', async () => {
+    const { services, calls } = fakeServices({
+      research: async () => null,
+      narrationTarget: async () => ({ clientSide: true }),
+    });
+    const run = await start(runInput({ outlineReview: 'auto' }));
+
+    expect(await drive(run.id, services)).toBe('completed');
+    expect(calls.narrateClip).toHaveLength(0);
+
+    const stored = (await readGenerationRun(run.id, OWNER))!;
+    expect(stored.narrationUnvoiced).toBe(0);
+    const sceneReady = (await readGenerationRunEvents(run.id, 0)).filter(
+      (event) => event.type === 'scene_ready',
+    );
+    expect(sceneReady.map((event) => event.data.unvoiced)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('uses preset agents, confirms an edited outline, and confirms itself for headless callers', async () => {
     const { services, calls } = fakeServices({ research: async () => null });
     const run = await start(

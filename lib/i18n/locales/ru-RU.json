@@ -1150,7 +1150,9 @@
     "runAwaitingConfirmation": "Ожидает подтверждения",
     "runGenerating": "Генерация {{completed}}/{{total}}",
     "runPaused": "Приостановлено",
-    "narrationUnvoiced": "{{count}} строк остались без озвучивания"
+    "narrationUnvoiced": "{{count}} строк остались без озвучивания",
+    "narrationUnvoiced_one": "{{count}} строка осталась без озвучивания",
+    "narrationUnvoiced_other": "{{count}} строк остались без озвучивания"
   },
   "upload": {
     "courseMaterialFormats": "Поддерживаются: {{formats}}",

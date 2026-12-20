@@ -1150,7 +1150,9 @@
     "runAwaitingConfirmation": "等待确认",
     "runGenerating": "生成中 {{completed}}/{{total}}",
     "runPaused": "已暂停",
-    "narrationUnvoiced": "{{count}} 句讲稿没有旁白音频"
+    "narrationUnvoiced": "{{count}} 句讲稿没有旁白音频",
+    "narrationUnvoiced_one": "{{count}} 句讲稿没有旁白音频",
+    "narrationUnvoiced_other": "{{count}} 句讲稿没有旁白音频"
   },
   "upload": {
     "courseMaterialFormats": "支持 {{formats}}",

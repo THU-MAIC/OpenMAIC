@@ -200,9 +200,9 @@ export function applyRunEvent(view: RunView, event: RunEvent): RunView {
               ? Math.min(completed, next.progress.scenesTotal)
               : completed,
         };
+        const unvoiced = typeof data.unvoiced === 'number' ? data.unvoiced : 0;
+        if (unvoiced > 0) next.narrationUnvoiced += unvoiced;
       }
-      const unvoiced = typeof data.unvoiced === 'number' ? data.unvoiced : 0;
-      if (unvoiced > 0) next.narrationUnvoiced += unvoiced;
       return next;
     }
     case 'completed':

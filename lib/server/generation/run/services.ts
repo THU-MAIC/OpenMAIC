@@ -162,6 +162,9 @@ export interface GenerateRunVideoInput {
   onProviderTask: (task: VideoProviderTask) => Promise<void>;
 }
 
+/** What the `tts` slot resolved to: a server target, or client-side speech (no server clips). */
+export type ResolvedNarrationTarget = RunNarrationTarget | { readonly clientSide: true };
+
 export interface RunStepServices {
   /**
    * Whether each of the owner's materials (in order) is audio or video, which
@@ -207,8 +210,8 @@ export interface RunStepServices {
     input: Omit<SceneActionsInput, 'model'>,
     ctx: StepContext,
   ): Promise<SceneActionsResult>;
-  /** The tts slot when it narrates on the server; null when it is off or browser speech. */
-  narrationTarget(ownerId: string): Promise<RunNarrationTarget | null>;
+  /** The tts slot: a server target, `{ clientSide: true }` for browser speech, or null when off. */
+  narrationTarget(ownerId: string): Promise<ResolvedNarrationTarget | null>;
   /** Synthesize and store one clip; its asset id, or null when the asset store had no room. */
   narrateClip(ownerId: string, input: NarrateClipInput, ctx: StepContext): Promise<string | null>;
   /** Release allocations no commit names (a narration attempt's clips, unused material images). */
@@ -527,7 +530,7 @@ export const defaultRunStepServices: RunStepServices = {
       if (error instanceof SlotDisabledError || error instanceof SlotUnassignedError) return null;
       throw error;
     }
-    if (connection.providerId === 'browser-native-tts') return null;
+    if (connection.providerId === 'browser-native-tts') return { clientSide: true };
     const providerId = connection.providerId as TTSProviderId;
     const modelId =
       connection.modelId ||

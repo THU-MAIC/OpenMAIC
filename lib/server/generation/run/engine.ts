@@ -913,7 +913,8 @@ async function executeClaimedRun(
     let result: GenerationRunAgentsResult;
     if (input.agents.mode === 'auto') {
       try {
-        const target = await services.narrationTarget(owner);
+        const resolved = await services.narrationTarget(owner);
+        const target = resolved && !('clientSide' in resolved) ? resolved : null;
         const profiles = await withDeadline(
           'agents',
           STEP_DEADLINES_MS.agentProfiles,
@@ -996,6 +997,10 @@ async function executeClaimedRun(
         );
       }
       await appendScene(sceneIndex, stepId, scene, unvoiced);
+      return;
+    }
+    if ('clientSide' in target) {
+      await appendScene(sceneIndex, stepId, scene);
       return;
     }
     scene.actions = splitLongSpeechActions(scene.actions || [], target.providerId);

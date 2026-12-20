@@ -1150,7 +1150,9 @@
     "runAwaitingConfirmation": "Đang chờ xác nhận",
     "runGenerating": "Đang tạo {{completed}}/{{total}}",
     "runPaused": "Đã tạm dừng",
-    "narrationUnvoiced": "{{count}} dòng chưa có lời thuyết minh"
+    "narrationUnvoiced": "{{count}} dòng chưa có lời thuyết minh",
+    "narrationUnvoiced_one": "{{count}} dòng chưa có lời thuyết minh",
+    "narrationUnvoiced_other": "{{count}} dòng chưa có lời thuyết minh"
   },
   "upload": {
     "courseMaterialFormats": "Hỗ trợ {{formats}}",
