@@ -54,6 +54,7 @@ export type ResyncFrame = {
 
 /** The owner a request acts for, as the runtime resolved it. */
 export type Principal = {
+  /** Opaque and stable: 1-256 printable ASCII characters, no spaces. */
   ownerId: string;
   kind: 'anonymous' | 'user' | 'device' | 'shared' | 'service';
   roles: string[];
@@ -63,6 +64,7 @@ export type Principal = {
 
 /** The principal of the request, and how it was authenticated. */
 export type CallerPrincipal = {
+  /** Opaque and stable: 1-256 printable ASCII characters, no spaces. */
   ownerId: string;
   kind: 'anonymous' | 'user' | 'device' | 'shared' | 'service';
   roles: string[];

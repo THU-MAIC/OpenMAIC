@@ -552,7 +552,11 @@
         "type": "object",
         "required": ["ownerId", "kind", "roles", "assurance"],
         "properties": {
-          "ownerId": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "ownerId": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7E]{1,256}$",
+            "description": "Opaque and stable: 1-256 printable ASCII characters, no spaces."
+          },
           "kind": {
             "anyOf": [
               { "type": "string", "const": "anonymous" },
@@ -582,7 +586,11 @@
         "type": "object",
         "required": ["ownerId", "kind", "roles", "assurance", "channel"],
         "properties": {
-          "ownerId": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "ownerId": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7E]{1,256}$",
+            "description": "Opaque and stable: 1-256 printable ASCII characters, no spaces."
+          },
           "kind": {
             "anyOf": [
               { "type": "string", "const": "anonymous" },

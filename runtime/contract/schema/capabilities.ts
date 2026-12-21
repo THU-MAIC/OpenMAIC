@@ -22,7 +22,10 @@ export type Assurance = Static<typeof Assurance>;
 /** The owner a request acts for. */
 export const Principal = Type.Object(
   {
-    ownerId: Type.String({ minLength: 1, maxLength: 256 }),
+    ownerId: Type.String({
+      pattern: '^[\\x21-\\x7E]{1,256}$',
+      description: 'Opaque and stable: 1-256 printable ASCII characters, no spaces.',
+    }),
     kind: SubjectKind,
     roles: Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 64 }),
     assurance: Assurance,
