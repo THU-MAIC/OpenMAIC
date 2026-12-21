@@ -797,7 +797,6 @@
       "goToPage": "Ver {{page}}",
       "pageLabel": "Página {{index}} · {{title}}",
       "untitledPage": "Página sin título",
-      "fixPrefillCourse": "Este curso tiene {{count}} problema. Por favor corrígelos:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "La narración no tiene audio",
         "mediaNotGenerated": "La imagen o el video no se generó",
@@ -807,10 +806,8 @@
         "unboundCue": "Una acción no está vinculada a ningún elemento",
         "emptyDiscussion": "La discusión no tiene tema"
       },
-      "fixCountWithAgent": "Corregir {{count}} problemas con IA",
-      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
-      "fixPrefillCourse_one": "Este curso tiene {{count}} problema. Por favor corrígelos:\n{{lines}}",
-      "fixPrefillCourse_other": "Este curso tiene {{count}} problema. Por favor corrígelos:\n{{lines}}"
+      "fixWithAgent": "Corregir con IA",
+      "fixPrefill": "Por favor corrige los problemas de este curso."
     }
   },
   "whiteboard": {

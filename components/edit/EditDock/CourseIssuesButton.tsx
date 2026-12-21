@@ -5,8 +5,7 @@
  * (RFC #1899 / issue #2329). The list appears in the workspace pane and
  * standalone classroom headers and groups problems by page: the page name is
  * itself a "Go to" button and each issue is a non-interactive text row. The
- * one "Fix with AI" entry point is course-level, in the popover header: its
- * prefill names every issue so the agent starts from the full list.
+ * one "Fix with AI" entry point is course-level, in the popover header.
  *
  * It shows what the current document says, so an entry disappears the moment
  * its cause is fixed — the same derivation, never bookkeeping. Narration
@@ -65,19 +64,7 @@ export function CourseIssuesButton() {
   }, [scenes, issues, t]);
   const fixCourse = () => {
     if (!handOff || !courseId) return;
-    const lines = groups.flatMap((group) =>
-      group.issues.map((issue) => {
-        const kindText = t(KIND_LABEL_KEY[issue.kind]);
-        const target = issue.actionId ?? issue.elementId;
-        const detail = target ? ` (${target})` : '';
-        return t('edit.issues.fixPrefillIssueLine', { page: group.page, issue: kindText + detail });
-      }),
-    );
-    const prefill = t('edit.issues.fixPrefillCourse', {
-      count: issues.length,
-      lines: lines.join('\n'),
-    });
-    handOff({ courseId, prefill });
+    handOff({ courseId, prefill: t('edit.issues.fixPrefill') });
     setOpen(false);
   };
   const fixEnabled = handOff !== null && !!courseId;
@@ -113,7 +100,7 @@ export function CourseIssuesButton() {
                 data-testid="edit-course-issues-count"
                 data-severity={hasError ? 'error' : 'warning'}
                 className={cn(
-                  'absolute -right-1.5 -top-1 min-w-3.5 rounded-full px-0.5 text-[9px] leading-[14px] font-semibold text-white',
+                  'absolute -right-1 -top-1 flex h-3 min-w-3 items-center justify-center rounded-full px-0.5 text-[8px] leading-none font-semibold tabular-nums text-white',
                   hasError ? 'bg-red-500' : 'bg-amber-500',
                 )}
               >
@@ -142,7 +129,7 @@ export function CourseIssuesButton() {
               data-testid="course-issues-fix-all"
               onClick={fixCourse}
             >
-              {t('edit.issues.fixCountWithAgent', { count })}
+              {t('edit.issues.fixWithAgent')}
             </Button>
           ) : null}
         </div>

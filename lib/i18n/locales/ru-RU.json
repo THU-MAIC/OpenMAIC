@@ -797,7 +797,6 @@
       "goToPage": "Перейти {{page}}",
       "pageLabel": "Страница {{index}} · {{title}}",
       "untitledPage": "Безымянная страница",
-      "fixPrefillCourse": "В этом курсе {{count}} проблема. Пожалуйста, исправьте их:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "У закадрового текста нет аудио",
         "mediaNotGenerated": "Изображение или видео не создано",
@@ -807,10 +806,8 @@
         "unboundCue": "Действие не привязано к элементу",
         "emptyDiscussion": "У обсуждения нет темы"
       },
-      "fixCountWithAgent": "Исправить {{count}} проблем с ИИ",
-      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
-      "fixPrefillCourse_one": "В этом курсе {{count}} проблема. Пожалуйста, исправьте их:\n{{lines}}",
-      "fixPrefillCourse_other": "В этом курсе {{count}} проблема. Пожалуйста, исправьте их:\n{{lines}}"
+      "fixWithAgent": "Исправить с ИИ",
+      "fixPrefill": "Пожалуйста, исправьте проблемы в этом курсе."
     }
   },
   "whiteboard": {

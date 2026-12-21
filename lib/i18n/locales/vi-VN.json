@@ -797,7 +797,6 @@
       "goToPage": "Đi tới {{page}}",
       "pageLabel": "Trang {{index}} · {{title}}",
       "untitledPage": "Trang chưa có tiêu đề",
-      "fixPrefillCourse": "Khóa học này có {{count}} vấn đề. Hãy sửa chúng:\n{{lines}}",
       "kind": {
         "speechWithoutAudio": "Lời giảng chưa có âm thanh",
         "mediaNotGenerated": "Ảnh hoặc video chưa được tạo",
@@ -807,10 +806,8 @@
         "unboundCue": "Một hành động chưa được gắn với đối tượng",
         "emptyDiscussion": "Thảo luận chưa có chủ đề"
       },
-      "fixCountWithAgent": "Sửa {{count}} vấn đề bằng AI",
-      "fixPrefillIssueLine": "• {{page}} — {{issue}}",
-      "fixPrefillCourse_one": "Khóa học này có {{count}} vấn đề. Hãy sửa chúng:\n{{lines}}",
-      "fixPrefillCourse_other": "Khóa học này có {{count}} vấn đề. Hãy sửa chúng:\n{{lines}}"
+      "fixWithAgent": "Sửa bằng AI",
+      "fixPrefill": "Hãy sửa các vấn đề trong khóa học này."
     }
   },
   "whiteboard": {
