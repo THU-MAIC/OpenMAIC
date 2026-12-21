@@ -36,12 +36,16 @@ it.each([
     click('#next');
   };
 
+  const hasPrediction = file === 'sample-water-cycle.html';
+  if (hasPrediction) click('#quiz button:first-child');
   show(true);
+  if (hasPrediction) expect(feedback()).toContain('You predicted salty rain. Salt stays');
   expect(feedback()).not.toMatch(/^Correct/);
   expect(document.querySelector('#quiz .wrong')).toBeNull();
 
   click('#quiz button:first-child');
   const incorrect = feedback();
+  if (hasPrediction) expect(incorrect).toContain('You predicted salty rain. Salt stays');
   expect(incorrect).not.toMatch(/^Correct/);
   revisit();
   expect(feedback()).toBe(incorrect);
@@ -52,6 +56,7 @@ it.each([
   click('#quiz button:nth-child(2)');
   revisit();
   expect(feedback()).toMatch(/^Correct/);
+  if (hasPrediction) expect(feedback()).toContain('You predicted salty rain. Salt stays');
   expect(document.querySelector('#quiz button:nth-child(2).right')).not.toBeNull();
   expect(document.querySelector('#quiz .wrong')).toBeNull();
 });

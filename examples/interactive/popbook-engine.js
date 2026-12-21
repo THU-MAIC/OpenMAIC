@@ -2091,9 +2091,10 @@ function create({
         kick: 0,
       };
       mesh.userData.h = h;
+      backM.userData.h = h;
       hinges.push(h);
       if (id) byId[id] = h;
-      pickables.push(mesh);
+      pickables.push(mesh, backM);
       return book;
     },
     // a piece that slides along a groove printed on the page: drag it, or set(id, t)
