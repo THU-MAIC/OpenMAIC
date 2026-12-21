@@ -523,6 +523,7 @@ export function buildCourseAudioAndDeckTools(deps: CourseToolDeps): AgentTool<ne
           ...notes,
         ].join(' '),
         {
+          stageId: params.stageId,
           sceneId: scene.id,
           ...(summary.changed && persisted.actions ? { sceneActions: persisted.actions } : {}),
           ...summary,

@@ -29,6 +29,7 @@ function toolEnd(overrides: Record<string, unknown> = {}): WorkbenchEvent {
       toolName: 'generate_tts',
       result: {
         details: {
+          stageId: 'stage-1',
           sceneId: 'scene-1',
           sceneActions: [
             {
@@ -46,6 +47,15 @@ function toolEnd(overrides: Record<string, unknown> = {}): WorkbenchEvent {
   };
 }
 
+function apply(
+  scenes: readonly Scene[],
+  event: WorkbenchEvent = toolEnd(),
+  loadedStageId = 'stage-1',
+  sceneHasUnsavedEdit?: (sceneId: string) => boolean,
+) {
+  return applyGenerateTtsResultToScenes(scenes, event, loadedStageId, sceneHasUnsavedEdit);
+}
+
 describe('generate_tts live stage synchronization', () => {
   it('replaces the matching scene actions with the persisted post-synthesis actions', () => {
     const original = [
@@ -53,7 +63,7 @@ describe('generate_tts live stage synchronization', () => {
       scene('scene-2', [{ id: 'speech-2', type: 'speech', text: 'untouched' }]),
     ];
 
-    const next = applyGenerateTtsResultToScenes(original, toolEnd());
+    const next = apply(original);
 
     expect(next).not.toBe(original);
     expect(next[0]?.actions).toEqual([
@@ -69,16 +79,103 @@ describe('generate_tts live stage synchronization', () => {
   it('ignores failed, unrelated, and malformed completion events', () => {
     const original = [scene('scene-1', [{ id: 'speech-1', type: 'speech', text: 'original' }])];
 
-    expect(applyGenerateTtsResultToScenes(original, toolEnd({ isError: true }))).toBe(original);
-    expect(applyGenerateTtsResultToScenes(original, toolEnd({ toolName: 'edit_actions' }))).toBe(
+    expect(apply(original, toolEnd({ isError: true }))).toBe(original);
+    expect(apply(original, toolEnd({ toolName: 'edit_actions' }))).toBe(original);
+    expect(apply(original, toolEnd({ result: { details: { sceneId: 'scene-1' } } }))).toBe(
       original,
     );
     expect(
-      applyGenerateTtsResultToScenes(
+      apply(
         original,
-        toolEnd({ result: { details: { sceneId: 'scene-1' } } }),
+        toolEnd({
+          result: {
+            details: {
+              sceneId: 'scene-1',
+              sceneActions: [{ id: 'speech-1', type: 'speech', text: 'foreign' }],
+            },
+          },
+        }),
       ),
     ).toBe(original);
+  });
+
+  it('does not overwrite a loaded course when generate_tts targeted another course with the same sceneId', () => {
+    const original = [
+      scene('scene-p1', [{ id: 'speech-a', type: 'speech', text: 'course A narration' }]),
+    ];
+    const foreign = toolEnd({
+      result: {
+        details: {
+          stageId: 'stage-B',
+          sceneId: 'scene-p1',
+          sceneActions: [
+            {
+              id: 'speech-b',
+              type: 'speech',
+              text: 'course B narration',
+              audioId: 'tts-b',
+              audioUrl: '/api/classroom-media/stage-B/audio/b.mp3',
+            },
+          ],
+        },
+      },
+    });
+
+    expect(apply(original, foreign, 'stage-1')).toBe(original);
+  });
+
+  it('keeps pending local action edits on a dirty scene instead of replacing them', () => {
+    const original = [
+      scene('scene-1', [
+        { id: 'speech-1', type: 'speech', text: 'pending local rewrite' },
+        { id: 'speech-local', type: 'speech', text: 'queued extra line' },
+      ]),
+    ];
+
+    const next = apply(original, toolEnd(), 'stage-1', (sceneId) => sceneId === 'scene-1');
+
+    expect(next[0]?.actions).toEqual([
+      expect.objectContaining({ id: 'speech-1', text: 'pending local rewrite' }),
+      expect.objectContaining({ id: 'speech-local', text: 'queued extra line' }),
+    ]);
+  });
+
+  it('stamps matching narration audio onto a dirty scene without dropping pending local actions', () => {
+    const original = [
+      scene('scene-1', [
+        { id: 'speech-1', type: 'speech', text: 'Hello there' },
+        { id: 'speech-local', type: 'speech', text: 'queued extra line' },
+      ]),
+    ];
+    const event = toolEnd({
+      result: {
+        details: {
+          stageId: 'stage-1',
+          sceneId: 'scene-1',
+          sceneActions: [
+            {
+              id: 'speech-1',
+              type: 'speech',
+              text: 'Hello there',
+              audioId: 'tts-new',
+              audioUrl: '/api/classroom-media/stage-1/audio/fresh.mp3',
+            },
+          ],
+        },
+      },
+    });
+
+    const next = apply(original, event, 'stage-1', (sceneId) => sceneId === 'scene-1');
+
+    expect(next[0]?.actions).toEqual([
+      expect.objectContaining({
+        id: 'speech-1',
+        text: 'Hello there',
+        audioId: 'tts-new',
+        audioUrl: '/api/classroom-media/stage-1/audio/fresh.mp3',
+      }),
+      expect.objectContaining({ id: 'speech-local', text: 'queued extra line' }),
+    ]);
   });
 });
 

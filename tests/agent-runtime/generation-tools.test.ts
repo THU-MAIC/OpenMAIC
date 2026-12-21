@@ -1070,6 +1070,34 @@ describe('generation and deck tools', () => {
     });
   });
 
+  it('includes the target stageId with persisted sceneActions on generate_tts success', async () => {
+    const page = slide('scene-p1', 1, 'Intro');
+    page.actions = [{ id: 'speech-1', type: 'speech', text: 'Hello there' }];
+    const current = state(document([page]));
+    const synthesizeTts = vi.fn(async (input: { scene: Scene }) => {
+      const speech = input.scene.actions?.[0] as { audioId?: string; audioUrl?: string };
+      speech.audioId = 'tts-new';
+      speech.audioUrl = '/api/classroom-media/stage-test/audio/tts-new.mp3';
+      return { available: true, changed: true, generated: 1, skipped: 0, failed: [] };
+    });
+    const response = await find(
+      buildDslCourseToolset(deps(current.store, { synthesizeTts })),
+      'generate_tts',
+    ).execute('tts', { stageId: 'stage-test', order: 1 } as never);
+
+    expect(response.details).toMatchObject({
+      stageId: 'stage-test',
+      sceneId: 'scene-p1',
+    });
+    expect((response.details as { sceneActions?: unknown }).sceneActions).toEqual([
+      expect.objectContaining({
+        id: 'speech-1',
+        text: 'Hello there',
+        audioId: 'tts-new',
+      }),
+    ]);
+  });
+
   it('names the narration voice and the kept lines in the generate_tts result', async () => {
     const current = state(document([slide('a', 1)]));
     const synthesizeTts = vi.fn(async () => ({
