@@ -1,0 +1,9 @@
+{
+  "$comment": "papercraft-genui: a pop-up book is one interactive scene; courses usually put a few slides before it and a quiz after it.",
+  "allowedTypes": ["slide", "interactive", "quiz"],
+  "typeMix": [
+    { "type": "interactive", "min": 1 },
+    { "type": "quiz", "max": 1 }
+  ],
+  "allowedWidgetTypes": ["simulation", "game"]
+}
