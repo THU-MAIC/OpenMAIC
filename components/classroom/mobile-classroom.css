@@ -892,13 +892,9 @@ body:has([data-classroom-stage][data-mobile='true']) {
 .classroom-playback[data-mobile='true'][data-landscape='true'] {
   display: grid;
   grid-template:
-    'notice' auto
     'canvas' minmax(0, 1fr)
     'dock' auto
     / minmax(0, 1fr);
-}
-[data-mobile='true'][data-landscape='true'] .classroom-chat-notice {
-  grid-area: notice;
 }
 [data-mobile='true'][data-landscape='true'] .classroom-canvas-region {
   grid-area: canvas;

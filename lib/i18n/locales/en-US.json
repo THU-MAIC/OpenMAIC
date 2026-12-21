@@ -1106,7 +1106,6 @@
     "rename": "Rename",
     "renamePlaceholder": "Enter classroom name",
     "renameFailed": "Failed to rename classroom",
-    "chatSavingUnavailable": "Chats won’t be saved. You can keep watching and asking questions. Once reconnected, refresh to save future chats.",
     "saveRefused": "Your changes weren't saved: you don't have permission to edit this course.",
     "searchPlaceholder": "Search courses...",
     "searchAriaLabel": "Search courses",

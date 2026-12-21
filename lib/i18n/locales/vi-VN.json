@@ -1106,7 +1106,6 @@
     "rename": "Đổi tên",
     "renamePlaceholder": "Nhập tên lớp học",
     "renameFailed": "Không đổi được tên lớp học",
-    "chatSavingUnavailable": "Cuộc trò chuyện sẽ không được lưu. Bạn vẫn có thể học và đặt câu hỏi. Khi kết nối được khôi phục, hãy tải lại trang để lưu các cuộc trò chuyện mới.",
     "saveRefused": "Thay đổi chưa được lưu: bạn không có quyền chỉnh sửa bài học này.",
     "searchPlaceholder": "Tìm bài học…",
     "searchAriaLabel": "Tìm bài học",
