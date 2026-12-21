@@ -100,8 +100,6 @@ export interface WorkbenchShellExtensions {
    * that path, including reloads with session, course or view parameters.
    */
   readonly preservePathname?: boolean;
-  /** Localized heading for the conversation list, including its collapsed control. */
-  readonly sessionListLabel?: string;
   readonly navItems?: readonly WorkbenchShellNavItem[];
   readonly accountMenuItems?: readonly WorkbenchShellMenuItem[];
   /** A line in the account block and the account menu header (a balance, a plan). */
@@ -137,7 +135,6 @@ export function mergeWorkbenchShellExtensions(
 ): WorkbenchShellExtensions {
   return {
     preservePathname: inner.preservePathname ?? outer.preservePathname,
-    sessionListLabel: inner.sessionListLabel ?? outer.sessionListLabel,
     navItems: [...(outer.navItems ?? []), ...(inner.navItems ?? [])],
     accountMenuItems: [...(outer.accountMenuItems ?? []), ...(inner.accountMenuItems ?? [])],
     accountSummary: inner.accountSummary ?? outer.accountSummary,
