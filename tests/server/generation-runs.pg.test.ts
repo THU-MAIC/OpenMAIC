@@ -974,6 +974,37 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     expect(events.at(-1)).toMatchObject({ type: 'state', data: { state: 'paused', step } });
   });
 
+  it.each([
+    ['content', '0.02'],
+    ['actions', '0.01'],
+  ])(
+    'retries a timed-out first scene %s step with its configured deadline',
+    async (kind, seconds) => {
+      vi.stubEnv('OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS', '10');
+      vi.stubEnv('OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS', '20');
+      try {
+        const hung = () => new Promise<never>(() => undefined);
+        const { services } = fakeServices(
+          kind === 'content' ? { sceneContent: hung } : { sceneActions: hung },
+        );
+        const run = await start(runInput({ outlineReview: 'auto' }));
+        expect(await drive(run.id, services)).toBe('paused');
+        const step = `scene:0:${kind}`;
+        const retries = (await readGenerationRunEvents(run.id, 0)).filter(
+          (event) => event.type === 'step_retry' && event.data.step === step,
+        );
+        expect(retries).toHaveLength(2);
+        for (const retry of retries) {
+          expect(retry.data.cause).toBe(
+            `StepTimeoutError: ${step} did not finish within ${seconds} s`,
+          );
+        }
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+
   it('pauses at a step that fails after its retries, and Retry re-runs only that step', async () => {
     let failures = 0;
     const { services, calls } = fakeServices({ research: async () => null });

@@ -1,39 +1,66 @@
-/** The scene-content step's budget is operator-configurable, with the 300 s default. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { generationRunConfig } from '@/lib/server/generation/run/config';
+import { generationStepDeadlines, STEP_DEADLINES_MS } from '@/lib/server/generation/run/deadline';
 
-const ENV_VAR = 'OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS';
+const LLM = 'OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS';
+const CONTENT = 'OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS';
 
-describe('generationRunConfig sceneContentDeadlineMs', () => {
-  // A caller may already export the variable (e.g. via the documented
-  // override); the default case must still see the default, and the
-  // caller's value must survive the suite.
-  const originalValue = process.env[ENV_VAR];
-
+describe('generation step deadlines', () => {
   beforeEach(() => {
-    delete process.env[ENV_VAR];
+    vi.stubEnv(LLM, undefined);
+    vi.stubEnv(CONTENT, undefined);
   });
 
   afterEach(() => {
-    if (originalValue === undefined) {
-      delete process.env[ENV_VAR];
-    } else {
-      process.env[ENV_VAR] = originalValue;
+    vi.unstubAllEnvs();
+  });
+
+  it('uses the per-step defaults when unset or blank', () => {
+    expect(generationStepDeadlines()).toEqual(STEP_DEADLINES_MS);
+    expect(STEP_DEADLINES_MS).toMatchObject({
+      sceneContent: 300_000,
+      sceneActions: 180_000,
+      narrationClip: 30_000,
+    });
+    vi.stubEnv(LLM, ' ');
+    vi.stubEnv(CONTENT, '');
+    expect(generationStepDeadlines()).toEqual(STEP_DEADLINES_MS);
+  });
+
+  it('replaces only LLM budgets, even when shorter than a default', () => {
+    vi.stubEnv(LLM, ' 90000 ');
+    expect(generationStepDeadlines()).toEqual({
+      ...STEP_DEADLINES_MS,
+      research: 90_000,
+      outline: 90_000,
+      agentProfiles: 90_000,
+      sceneContent: 90_000,
+      sceneActions: 90_000,
+    });
+  });
+
+  it('keeps the content override independent and gives it precedence in either direction', () => {
+    vi.stubEnv(CONTENT, '600000');
+    expect(generationStepDeadlines()).toEqual({ ...STEP_DEADLINES_MS, sceneContent: 600_000 });
+    for (const ms of [400_000, 900_000]) {
+      vi.stubEnv(LLM, String(ms));
+      expect(generationStepDeadlines()).toMatchObject({ sceneContent: 600_000, sceneActions: ms });
     }
   });
 
-  it('defaults to 300_000 ms', () => {
-    expect(generationRunConfig().sceneContentDeadlineMs).toBe(300_000);
-  });
-
-  it('reads the deadline from the environment', () => {
-    process.env[ENV_VAR] = '600000';
-    expect(generationRunConfig().sceneContentDeadlineMs).toBe(600_000);
-  });
-
-  it('rejects a non-positive value', () => {
-    process.env[ENV_VAR] = '0';
-    expect(() => generationRunConfig()).toThrow(ENV_VAR);
-  });
+  it.each([LLM, CONTENT])(
+    'rejects malformed or out-of-range %s even with the other set',
+    (name) => {
+      vi.stubEnv(LLM, '1');
+      vi.stubEnv(CONTENT, '2147483647');
+      expect(generationStepDeadlines()).toMatchObject({
+        sceneActions: 1,
+        sceneContent: 2_147_483_647,
+      });
+      for (const value of ['0', '-1', '1.5', '30s', '0x10', '1e3', 'Infinity', '2147483648']) {
+        vi.stubEnv(name, value);
+        expect(generationStepDeadlines).toThrow(name);
+      }
+    },
+  );
 });

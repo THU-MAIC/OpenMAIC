@@ -634,28 +634,30 @@ describe('instrumentation registration', () => {
     expect(startTeachingExecutionWatchdog).not.toHaveBeenCalled();
   });
 
-  it.each(['OPENMAIC_PBL_IDLE_TIMEOUT_MS', 'OPENMAIC_PBL_ARCHIVE_FAILURE_GRACE_MS'])(
-    'refuses malformed %s through the fatal boot path before scheduling work',
-    async (setting) => {
-      const startAssetCollectorSchedule = vi.fn();
-      vi.doMock('@/lib/persistence/asset-collector-schedule', () => ({
-        startAssetCollectorSchedule,
-      }));
-      const startLegacyClassroomImport = vi.fn(() => ({ stop: async () => {} }));
-      vi.doMock('@/lib/server/legacy-classroom-import', () => ({ startLegacyClassroomImport }));
-      const exitOnBootFailure = vi.fn(async () => {});
-      vi.doMock('@/lib/server/boot-failure', () => ({ exitOnBootFailure }));
-      vi.stubEnv('NEXT_RUNTIME', 'nodejs');
-      vi.stubEnv(setting, 'Infinity');
+  it.each([
+    'OPENMAIC_PBL_IDLE_TIMEOUT_MS',
+    'OPENMAIC_PBL_ARCHIVE_FAILURE_GRACE_MS',
+    'OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS',
+    'OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS',
+  ])('refuses malformed %s through the fatal boot path before scheduling work', async (setting) => {
+    const startAssetCollectorSchedule = vi.fn();
+    vi.doMock('@/lib/persistence/asset-collector-schedule', () => ({
+      startAssetCollectorSchedule,
+    }));
+    const startLegacyClassroomImport = vi.fn(() => ({ stop: async () => {} }));
+    vi.doMock('@/lib/server/legacy-classroom-import', () => ({ startLegacyClassroomImport }));
+    const exitOnBootFailure = vi.fn(async () => {});
+    vi.doMock('@/lib/server/boot-failure', () => ({ exitOnBootFailure }));
+    vi.stubEnv('NEXT_RUNTIME', 'nodejs');
+    vi.stubEnv(setting, 'Infinity');
 
-      const { register } = await import('@/instrumentation');
-      await expect(register()).rejects.toThrow(setting);
-      expect(exitOnBootFailure).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ name: 'InvalidBootConfigurationError' }),
-      );
-      expect(startLegacyClassroomImport).not.toHaveBeenCalled();
-      expect(startAssetCollectorSchedule).not.toHaveBeenCalled();
-      expect(startTeachingExecutionWatchdog).not.toHaveBeenCalled();
-    },
-  );
+    const { register } = await import('@/instrumentation');
+    await expect(register()).rejects.toThrow(setting);
+    expect(exitOnBootFailure).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'InvalidBootConfigurationError' }),
+    );
+    expect(startLegacyClassroomImport).not.toHaveBeenCalled();
+    expect(startAssetCollectorSchedule).not.toHaveBeenCalled();
+    expect(startTeachingExecutionWatchdog).not.toHaveBeenCalled();
+  });
 });
