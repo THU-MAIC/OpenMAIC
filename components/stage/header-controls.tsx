@@ -172,22 +172,33 @@ export function HeaderControls({
         },
       });
       if (!res.ok) {
-        let data: { error?: string; errorCode?: string; details?: string } | undefined;
+        let data:
+          | {
+              error?: string | { code?: string; message?: string };
+              errorCode?: string;
+              details?: string;
+            }
+          | undefined;
         try {
           data = await res.json();
         } catch {
           // ignore
         }
+        const nested =
+          typeof data?.error === 'object' && data.error !== null ? data.error : undefined;
+        const errorCode = data?.errorCode ?? nested?.code;
+        const serverMessage =
+          typeof data?.error === 'string' ? data.error : (nested?.message ?? data?.details);
         const message =
-          data?.errorCode === 'ASSET_QUOTA_EXCEEDED'
+          errorCode === 'ASSET_QUOTA_EXCEEDED'
             ? t('classroom.copyQuotaRefused')
-            : data?.errorCode === 'PBL_COPY_UNSUPPORTED'
+            : errorCode === 'PBL_COPY_UNSUPPORTED'
               ? t('classroom.copyPblV3Unsupported')
-              : data?.errorCode === 'RATE_LIMITED'
-                ? t('classroom.copyFailed')
-                : data?.errorCode === 'COURSE_GENERATING'
-                  ? t('classroom.copyFailed')
-                  : data?.error || t('classroom.copyFailed');
+              : errorCode === 'RATE_LIMITED'
+                ? t('classroom.copyRateLimited')
+                : errorCode === 'COURSE_GENERATING'
+                  ? t('classroom.copyGenerating')
+                  : serverMessage || t('classroom.copyFailed');
         toast.error(message);
         return;
       }

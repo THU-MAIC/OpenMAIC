@@ -1101,6 +1101,8 @@
     "copyFailed": "複製課程失敗",
     "copyQuotaRefused": "儲存配額已滿",
     "copyPblV3Unsupported": "包含 PBL v3 專案的課程無法複製",
+    "copyRateLimited": "複製請求過於頻繁，請稍後再試。",
+    "copyGenerating": "此課程仍在產生中，請在產生完成後再試。",
     "recentClassrooms": "近期教室",
     "today": "今天",
     "yesterday": "昨天",

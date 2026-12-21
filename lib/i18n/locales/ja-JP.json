@@ -1101,6 +1101,8 @@
     "copyFailed": "コースのコピーに失敗しました",
     "copyQuotaRefused": "ストレージ容量が上限に達しました",
     "copyPblV3Unsupported": "PBL v3プロジェクトを含むコースはコピーできません",
+    "copyRateLimited": "コピー要求が多すぎます。しばらくしてから再試行してください。",
+    "copyGenerating": "このコースはまだ生成中です。生成完了後にもう一度お試しください。",
     "recentClassrooms": "最近の教室",
     "today": "今日",
     "yesterday": "昨日",

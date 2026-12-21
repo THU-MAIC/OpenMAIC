@@ -39,6 +39,8 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
         'classroom.copyFailed': 'Failed to copy course',
         'classroom.copyQuotaRefused': 'Storage quota exceeded',
         'classroom.copyPblV3Unsupported': 'Courses containing PBL v3 projects cannot be copied',
+        'classroom.copyRateLimited': 'Too many copy requests. Please wait a moment and try again.',
+        'classroom.copyGenerating': "This course is still generating. Try again when it's ready.",
       };
       return translations[key] ?? key;
     },
@@ -224,5 +226,89 @@ describe('HeaderControls Copy to my courses UI', () => {
 
     expect(mocks.toastError).toHaveBeenCalledWith('Storage quota exceeded');
     expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+
+  it('shows a localized message when copy is rate limited', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: async () => ({
+        errorCode: 'RATE_LIMITED',
+        error: 'Too many copy requests. Please wait a moment and try again.',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    act(() => {
+      root.render(
+        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+      );
+    });
+
+    const button = container.querySelector(
+      'button[title="Copy to my courses"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      button.click();
+    });
+
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      'Too many copy requests. Please wait a moment and try again.',
+    );
+  });
+
+  it('shows a localized message when the course is still generating', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        errorCode: 'COURSE_GENERATING',
+        error: 'This course is still generating and cannot be copied yet.',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    act(() => {
+      root.render(
+        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+      );
+    });
+
+    const button = container.querySelector(
+      'button[title="Copy to my courses"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      button.click();
+    });
+
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "This course is still generating. Try again when it's ready.",
+    );
+  });
+
+  it('parses nested owner error envelopes without passing objects to toast', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({
+        error: { code: 'OWNER_RETIRED', message: 'This identity was merged into an account.' },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    act(() => {
+      root.render(
+        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+      );
+    });
+
+    const button = container.querySelector(
+      'button[title="Copy to my courses"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      button.click();
+    });
+
+    expect(mocks.toastError).toHaveBeenCalledWith('This identity was merged into an account.');
   });
 });

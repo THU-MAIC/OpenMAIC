@@ -1101,6 +1101,8 @@
     "copyFailed": "Échec de la copie du cours",
     "copyQuotaRefused": "Quota de stockage dépassé",
     "copyPblV3Unsupported": "Les cours contenant des projets PBL v3 ne peuvent pas être copiés",
+    "copyRateLimited": "Trop de demandes de copie. Veuillez patienter un instant puis réessayer.",
+    "copyGenerating": "Ce cours est encore en cours de génération. Réessayez lorsqu'il sera prêt.",
     "recentClassrooms": "Récents",
     "today": "Aujourd’hui",
     "yesterday": "Hier",

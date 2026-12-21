@@ -1101,6 +1101,8 @@
     "copyFailed": "Falha ao copiar curso",
     "copyQuotaRefused": "Cota de armazenamento excedida",
     "copyPblV3Unsupported": "Cursos com projetos PBL v3 não podem ser copiados",
+    "copyRateLimited": "Muitas solicitações de cópia. Aguarde um momento e tente novamente.",
+    "copyGenerating": "Este curso ainda está sendo gerado. Tente novamente quando estiver pronto.",
     "recentClassrooms": "Recentes",
     "today": "Hoje",
     "yesterday": "Ontem",

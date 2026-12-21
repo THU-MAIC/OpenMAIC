@@ -1101,6 +1101,8 @@
     "copyFailed": "复制课程失败",
     "copyQuotaRefused": "存储配额已满",
     "copyPblV3Unsupported": "包含 PBL v3 项目的课程无法复制",
+    "copyRateLimited": "复制请求过于频繁，请稍后再试。",
+    "copyGenerating": "该课程仍在生成中，请在生成完成后再试。",
     "recentClassrooms": "最近学习",
     "today": "今天",
     "yesterday": "昨天",
