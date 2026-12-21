@@ -402,7 +402,7 @@ it('agrees with runtime sizing rules on structurally complete text and shape fix
       content: { type: 'slide', canvas: { elements: [element] } },
     });
     expect(schema(element), JSON.stringify(schema.errors)).toBe(expected);
-    expect(runtime.valid, JSON.stringify(runtime.errors)).toBe(expected);
+    expect(runtime.valid, JSON.stringify(runtime)).toBe(expected);
   };
   check(text, true);
   check({ ...text, ...{ autoHeight: true, textOverflow: zero } }, true);
