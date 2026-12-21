@@ -1,11 +1,16 @@
 'use client';
 
+import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { draftFile, useRefusedDrafts } from '@/lib/store/refused-drafts';
+import {
+  draftFile,
+  getRefusedDrafts,
+  subscribeRefusedDrafts,
+} from '@/lib/persistence/refused-drafts';
 
 /** Lives above the course switcher. A normal ZIP export needs a server read. */
 export function RefusedDrafts() {
-  const drafts = useRefusedDrafts();
+  const drafts = useSyncExternalStore(subscribeRefusedDrafts, getRefusedDrafts, getRefusedDrafts);
   const { t } = useTranslation();
   if (!drafts.size) return null;
   return (

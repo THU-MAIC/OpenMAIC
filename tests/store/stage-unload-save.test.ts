@@ -1,4 +1,4 @@
-import { draftFile, useRefusedDrafts, clearRefusedDrafts } from '@/lib/store/refused-drafts';
+import { draftFile, getRefusedDrafts, clearRefusedDrafts } from '@/lib/persistence/refused-drafts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -362,7 +362,7 @@ describe('sizing refusal across editing sessions', () => {
     useStageStore.getState().setStage({ ...stage, id: 'B' });
     await Promise.resolve();
     expect(incrementalSave).toHaveBeenCalledTimes(1);
-    const [kept] = useRefusedDrafts.getState().values();
+    const [kept] = getRefusedDrafts().values();
     expect(kept.stage.id).toBe(stage.id);
     const file = JSON.parse(await draftFile(kept).text());
     expect(file.scenes[0].title).toBe('last');
@@ -391,7 +391,7 @@ describe('sizing refusal across editing sessions', () => {
     }
     reject(refusal);
     await expect(pending).rejects.toEqual(refusal);
-    expect([...useRefusedDrafts.getState().values()][0]?.scenes[0].title).toBe('first');
+    expect([...getRefusedDrafts().values()][0]?.scenes[0].title).toBe('first');
     await expect(flushStageSave()).resolves.toBeUndefined();
   });
 
@@ -407,10 +407,10 @@ describe('sizing refusal across editing sessions', () => {
     expect(writePendingChangesForUnload()).toBe(true);
     await expect(flushStageSave()).rejects.toEqual(refusal);
     expect(unloadWrite).toHaveBeenCalledOnce();
-    expect([...useRefusedDrafts.getState().values()][0]?.scenes[0].title).toBe('later');
+    expect([...getRefusedDrafts().values()][0]?.scenes[0].title).toBe('later');
     clearRefusedDrafts();
     useStageStore.getState().updateScene('scene-1', { title: 'old session' });
-    expect(useRefusedDrafts.getState().size).toBe(0);
+    expect(getRefusedDrafts().size).toBe(0);
   });
   it('retains an aggregate refusal without a second save', async () => {
     aggregateSave.mockRejectedValueOnce(refusal);
@@ -418,6 +418,6 @@ describe('sizing refusal across editing sessions', () => {
     expect(await useStageStore.getState().saveToStorage()).toBe(false);
     expect(await useStageStore.getState().saveToStorage()).toBe(false);
     expect(aggregateSave).toHaveBeenCalledOnce();
-    expect([...useRefusedDrafts.getState().values()][0]?.scenes[0].title).toBe('aggregate');
+    expect([...getRefusedDrafts().values()][0]?.scenes[0].title).toBe('aggregate');
   });
 });

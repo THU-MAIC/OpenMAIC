@@ -160,8 +160,8 @@ beforeEach(() => {
 
 describe('runClassroomLoad', () => {
   it('preserves the rejected last draft across real A/B/A hydration without replaying it over the server', async () => {
-    const { clearRefusedDrafts, useRefusedDrafts, draftFile } =
-      await import('@/lib/store/refused-drafts');
+    const { clearRefusedDrafts, getRefusedDrafts, draftFile } =
+      await import('@/lib/persistence/refused-drafts');
     clearRefusedDrafts();
     useStageStore.getState().clearStore();
     const visit = async (id: string) => {
@@ -192,7 +192,7 @@ describe('runClassroomLoad', () => {
       await visit('refused-b');
       await visit('refused-a');
       expect(useStageStore.getState().scenes[0].title).not.toBe('last');
-      const [draft] = useRefusedDrafts.getState().values();
+      const [draft] = getRefusedDrafts().values();
       expect(JSON.parse(await draftFile(draft).text())).toMatchObject({
         stage: { id: 'refused-a' },
         scenes: [{ title: 'last' }],

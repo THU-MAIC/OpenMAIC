@@ -4,7 +4,11 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { it, expect, vi } from 'vitest';
 import { RefusedDrafts } from '@/components/refused-drafts';
-import { newWriteSession, rememberDraft, clearRefusedDrafts } from '@/lib/store/refused-drafts';
+import {
+  newWriteSession,
+  rememberDraft,
+  clearRefusedDrafts,
+} from '@/lib/persistence/refused-drafts';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 it('offers the last in-memory draft without server access and removes it on identity change', async () => {
   const host = document.createElement('div');
@@ -48,7 +52,7 @@ vi.mock('@/lib/utils/stage-storage', () => ({ saveStageDataIncremental: vi.fn() 
 it('ignores a late save refusal after the tab changes identity', async () => {
   const { useStageStore, flushStageSave } = await import('@/lib/store/stage');
   const { saveStageDataIncremental } = await import('@/lib/utils/stage-storage');
-  const { useRefusedDrafts } = await import('@/lib/store/refused-drafts');
+  const { getRefusedDrafts } = await import('@/lib/persistence/refused-drafts');
   let fail!: (error: unknown) => void;
   vi.mocked(saveStageDataIncremental).mockImplementationOnce(
     () =>
@@ -64,7 +68,7 @@ it('ignores a late save refusal after the tab changes identity', async () => {
     window.dispatchEvent(new Event('auth-change'));
     fail({ status: 409, code: 'SLIDE_SIZING_UPGRADE_REQUIRED' });
     await expect(pending).rejects.toMatchObject({ status: 409 });
-    expect(useRefusedDrafts.getState().size).toBe(0);
+    expect(getRefusedDrafts().size).toBe(0);
   } finally {
     state.clearStore();
   }

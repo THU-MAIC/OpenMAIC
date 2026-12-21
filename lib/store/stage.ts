@@ -3,9 +3,9 @@ import {
   rememberDraft,
   retainRefusedDraft,
   clearRefusedDrafts,
-  useRefusedDrafts,
+  getRefusedDrafts,
   type WriteSession,
-} from './refused-drafts';
+} from '@/lib/persistence/refused-drafts';
 import { isSizingUpgradeError } from '@/lib/persistence/slide-sizing';
 import { create } from 'zustand';
 import {
@@ -1828,7 +1828,7 @@ export function handleBeforeUnload(event: Pick<BeforeUnloadEvent, 'preventDefaul
   // Whatever is left (chats, and anything that could not be sent above)
   // still gets the regular attempt, which completes if the user stays.
   kickPendingSave();
-  if (wouldLoseChanges || useRefusedDrafts.getState().size > 0) {
+  if (wouldLoseChanges || getRefusedDrafts().size > 0) {
     event.preventDefault();
     // Older browsers ask only when returnValue is set.
     (event as { returnValue?: unknown }).returnValue = '';

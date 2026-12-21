@@ -9,7 +9,7 @@
  */
 import 'fake-indexeddb/auto';
 import { useStageStore, flushStageSave, hasUnsavedSceneEdit } from '@/lib/store/stage';
-import { clearRefusedDrafts } from '@/lib/store/refused-drafts';
+import { clearRefusedDrafts } from '@/lib/persistence/refused-drafts';
 
 import { HttpAssetStore, HttpDocumentStore } from '@openmaic/storage';
 import { HttpRuntimeStore } from '@openmaic/storage/runtime/http';
