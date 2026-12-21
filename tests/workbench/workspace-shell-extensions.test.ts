@@ -402,6 +402,14 @@ describe('merging nested providers', () => {
     expect([...hostPageItems(merged).keys()]).toEqual(['a']);
   });
 
+  it('inherits the host path unless explicitly overridden', () => {
+    const outer = { preservePathname: true };
+    expect(mergeWorkbenchShellExtensions(outer, {}).preservePathname).toBe(true);
+    expect(mergeWorkbenchShellExtensions(outer, { preservePathname: false }).preservePathname).toBe(
+      false,
+    );
+  });
+
   it('merges through the provider tree', async () => {
     const seen = vi.fn();
     function Probe() {

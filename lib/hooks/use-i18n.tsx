@@ -1,6 +1,15 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { type Locale, defaultLocale } from '@/lib/i18n';
 import i18n from '@/lib/i18n/config';
@@ -143,4 +152,35 @@ export function useI18n() {
     throw new Error('useI18n must be used within I18nProvider');
   }
   return context;
+}
+
+/**
+ * Redirect selected useI18n keys within this subtree to other localized keys.
+ * A missing translation in the active locale keeps the original wording.
+ * Neither sibling trees nor hook-free callers see these aliases.
+ */
+export function I18nOverridesProvider({
+  aliases,
+  children,
+}: {
+  aliases: Readonly<Record<string, string>>;
+  children: ReactNode;
+}) {
+  const { locale, setLocale, t } = useI18n();
+  const translate = useCallback<I18nContextType['t']>(
+    (key, options) => {
+      const target = Object.hasOwn(aliases, key) && aliases[key];
+      if (target && i18n.exists(target, { ...options, lng: locale, fallbackLng: false })) {
+        return t(target, options);
+      }
+      return t(key, options);
+    },
+    [aliases, locale, t],
+  );
+
+  return (
+    <I18nContext.Provider value={{ locale, setLocale, t: translate }}>
+      {children}
+    </I18nContext.Provider>
+  );
 }
