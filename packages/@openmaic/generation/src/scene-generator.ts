@@ -317,6 +317,7 @@ export async function generateSceneContent(
         userRequirements,
         options.pblLoopFallback,
         log,
+        options.onFailure,
       );
     default:
       return null;
@@ -715,7 +716,10 @@ async function generateSlideContent(
       .map((mg) => `- ${mg.elementId}: "${mg.prompt}" (aspect ratio: ${mg.aspectRatio || '16:9'})`)
       .join('\n');
     const genVidDescs = generatedVideoEntries
-      .map((mg) => `- ${mg.elementId}: "${mg.prompt}" (aspect ratio: ${mg.aspectRatio || '16:9'})`)
+      .map(({ elementId, prompt, aspectRatio }) => {
+        const ratio = aspectRatio ? ` (aspect ratio: ${aspectRatio})` : '';
+        return `- ${elementId}: "${prompt}"${ratio}`;
+      })
       .join('\n');
 
     const mediaParts: string[] = [];
@@ -1152,6 +1156,7 @@ async function generatePBLSceneContent(
   userRequirements?: UserRequirements,
   pblLoopFallback?: (input: PBLPlannerV2Input) => Promise<PBLProject>,
   log: GenerationLogger = noopGenerationLogger,
+  onFailure?: SceneContentOptions['onFailure'],
 ): Promise<GeneratedPBLContent | null> {
   const pblConfig = outline.pblConfig;
   if (!pblConfig) {
@@ -1219,6 +1224,9 @@ async function generatePBLSceneContent(
       }
     }
 
+    if (singleCallError instanceof PlannerV2Error && !skipLoopFallback) {
+      onFailure?.({ code: 'invalid-model-output' });
+    }
     throw new PBLGenerationError(
       pblLoopFallback
         ? `PBL v2 generation failed for "${outline.title}" after all planner attempts.`

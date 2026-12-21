@@ -10,7 +10,6 @@ import { buildNativeChildPrompt, buildNativeChildTurnPrompt } from '@/lib/chat/p
 import { createChildTailStateTransform } from '@/lib/chat/pi/child-tail-state';
 import { buildNativeWhiteboardTools } from '@/lib/chat/pi/tools/native-whiteboard';
 import { createNativeWhiteboardObservation } from '@/lib/chat/pi/whiteboard-observation';
-import { settleWhiteboardVisibility } from '@/lib/chat/pi/whiteboard-visibility';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import type { StatelessChatRequest } from '@/lib/types/chat';
@@ -128,18 +127,10 @@ async function runCase(modelString: string, scenario: Scenario, options: RunOpti
     messageId: `${modelString}:${scenario.id}`,
     service,
     stageId: 'shape-eval',
-    learnerKey: 'eval',
+    requestStartWhiteboardOpen: true,
     requestStartManualVisibilityRevision: 0,
     observation,
-    send: async (event) => {
-      if (event.type === 'whiteboard' && event.data.kind === 'visibility_query')
-        settleWhiteboardVisibility({
-          queryId: event.data.queryId,
-          stageId: 'shape-eval',
-          learnerKey: 'eval',
-          visibility: 'open',
-        });
-    },
+    send: async () => {},
   }).map((tool) => ({
     ...tool,
     prepareArguments: (args: unknown) => {

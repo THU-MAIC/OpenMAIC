@@ -344,6 +344,37 @@ describe('generating, fold and hand-over', () => {
     expect(v.speaking).toBe(false);
   });
 
+  it('tracks project edits and checks without opening the classroom before publication', () => {
+    const draft = [
+      start(0),
+      ...quick(500, 'w', 'write_project', { order: 2 }),
+      ...quick(700, 'e', 'edit_project_file', { order: 2 }),
+      toolStart(3000, 'check', 'check_project', { order: 2 }),
+    ];
+    expect(view(draft, 6000)).toMatchObject({
+      mode: 'scene',
+      scene: 'generating',
+      page: { order: 2 },
+    });
+    expect(fold(draft).generatingOrder).toBe(2);
+    const checked = [...draft, toolEnd(7000, 'check')];
+    expect(fold(checked).generatingOrder).toBeNull();
+    expect(fold(checked).panelOpen).toBe(false);
+    const published = [
+      ...checked,
+      toolStart(8000, 'publish', 'publish_project', { order: 2, title: 'Stairs' }),
+      ev(8100, 'checkpoint', {
+        tool: 'publish_project',
+        stageId: 'course',
+        order: 2,
+        sceneId: 'app',
+      }),
+      toolEnd(8200, 'publish'),
+    ];
+    expect(view(published, 8300).mode).toBe('classroom');
+    expect(fold(published).generatingOrder).toBeNull();
+  });
+
   it('narration is the same scene with the actions visual', () => {
     const speech = [
       ...frames,

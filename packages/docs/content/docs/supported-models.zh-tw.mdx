@@ -18,6 +18,8 @@ description: 開源版 OpenMAIC 的內建模型與 provider 清單。
 | `minimax` | MiniMax | 對話、圖像、影片、TTS、網路搜尋 |
 | `tokendance` | TokenDance | 對話、圖像、影片、TTS、網路搜尋 |
 | `volcengine-ark` | 火山方舟 Agent Plan | 對話、圖像、影片、TTS、網路搜尋 |
+| `xiaomi-token-plan` | 小米 MiMo Token Plan（中國大陸） | 對話、TTS、ASR |
+| `xiaomi-intl` | 小米 MiMo Token Plan（海外） | 對話、TTS、ASR |
 | `kimi-coding-plan` | Kimi 程式設計方案 | 對話、網路搜尋、網頁擷取 |
 | `deepseek-token-plan` | DeepSeek | 對話、TTS、ASR、文件解析、網路搜尋、網頁擷取 |
 
@@ -38,8 +40,8 @@ description: 開源版 OpenMAIC 的內建模型與 provider 清單。
 | ASR | `openai-whisper`、`qwen-asr`、`azure-asr`、`browser-native`、`funasr-asr`、`lemonade-asr`、`xiaomi-asr`、`deepseek-asr` |
 | 圖像 | `seedream`、`openai-image`、`qwen-image`、`nano-banana`、`minimax-image`、`grok-image`、`comfyui-image`、`lemonade-image`、`openrouter-image` |
 | 影片 | `seedance`、`kling`、`minimax-video`、`grok-video`、`happyhorse`、`openrouter-video` |
-| 網路搜尋 | `tavily`、`exa`、`firecrawl`、`bocha`、`brave`、`baidu`、`claude`、`minimax-search`、`doubao-search`、`deepseek`、`deepseek-token-plan`、`kimi`、`kimi-coding-plan`、`searxng` |
-| 網頁擷取 | `builtin`、`deepseek`、`deepseek-token-plan`、`firecrawl`、`kimi`、`kimi-coding-plan` |
+| 網路搜尋 | `tavily`、`exa`、`firecrawl`、`jina`、`bocha`、`brave`、`baidu`、`claude`、`minimax-search`、`doubao-search`、`deepseek`、`deepseek-token-plan`、`kimi`、`kimi-coding-plan`、`searxng` |
+| 網頁擷取 | `builtin`、`deepseek`、`deepseek-token-plan`、`firecrawl`、`jina`、`kimi`、`kimi-coding-plan` |
 | 文件解析 | `unpdf`、`mineru`、`mineru-cloud`、`alidocmind`、`minicpm-ocr`、`deepseek-ocr` |
 
 `azure`、`openai-compatible`、`searxng` 和 `mineru` 需要 `baseUrl`；`alidocmind` 使用 `credentials`（金鑰對）驗證；`minicpm-ocr` 預設使用託管 API，自架 Web Demo 透過 `baseUrl` 指向。自架的 TTS、ASR、圖像、搜尋和文件範本、金鑰對範本以及 Bedrock 只能在 `openmaic.yml` 中設定，請見[設定說明](./configuration.mdx)。
@@ -103,7 +105,7 @@ description: 開源版 OpenMAIC 的內建模型與 provider 清單。
 
 | 供應商         | Provider ID          | 模型或後端                                                                                                                                                                                                                             |
 | -------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI TTS     | `openai-tts`         | GPT-4o Mini TTS (`gpt-4o-mini-tts`)<br />TTS-1 (`tts-1`)<br />TTS-1 HD (`tts-1-hd`)                                                                                                                                                    |
+| OpenAI 相容 TTS | `openai-tts` | 無內建模型。用於 OpenAI 相容端點的 `/audio/speech` 轉接器：在 `openmaic.yml` 中設定 `baseUrl`，在 `models` 中列出端點的模型，並把 `tts` 插槽寫成 `<provider>:<model>`。 |
 | Azure TTS      | `azure-tts`          | 無模型選擇器，使用已設定的 Azure Neural Voices。                                                                                                                                                                                       |
 | GLM TTS        | `glm-tts`            | GLM TTS (`glm-tts`)                                                                                                                                                                                                                    |
 | Qwen TTS       | `qwen-tts`           | Qwen3 TTS Flash (`qwen3-tts-flash`)<br />CosyVoice Voice Clone (`cosyvoice-v3.5-plus`)<br />Cloned voices keep the legacy `qwen3-tts-vc-2026-01-22` grouping ID. Re-clone retired Qwen voices from their reference audio. Allow the CosyVoice target in the provider models list; the API key needs both voice-enrollment and target-model permissions. |
@@ -170,6 +172,7 @@ Google TTS 預設使用 `gemini-3.8-flash-lite-tts`，已明確選取的模型�
 | Tavily       | `tavily`    | No preset model IDs. |
 | Exa          | `exa`       | No preset model IDs. |
 | Firecrawl    | `firecrawl`       | No preset model IDs. |
+| Jina AI      | `jina`            | No preset model IDs. |
 | Bocha        | `bocha`     | No preset model IDs. |
 | Brave Search | `brave`     | No preset model IDs. |
 | Baidu        | `baidu`     | No preset model IDs. |
@@ -213,7 +216,7 @@ Open Platform 的 `https://api.moonshot.cn/v1` 和 `https://api.moonshot.ai/v1` 
 
 ## 網頁擷取
 
-`webFetch` 插槽預設使用不需金鑰的 `builtin` 讀取服務（Readability 和 Turndown；PDF 仍使用 `document`）。`kimi` 和 `kimi-coding-plan` 都重用對應供應商的金鑰和 API 基底網址進行託管擷取。Moonshot 開放平台使用 `/tools/fetch`，Coding Plan 使用 `/fetch`。`firecrawl` 使用獨立的 Firecrawl 金鑰（與 Firecrawl 網路搜尋共用），呼叫 `/v2/scrape`。沒有備援服務。可在模型服務或課程模型設定中選擇讀取服務，也可在 `openmaic.yml` 中指定 `slots.webFetch`。Kimi 的金鑰與對話共用。所有讀取服務都保留本機工作階段授權、公開位址檢查和不可信結果邊界。
+`webFetch` 插槽預設使用不需金鑰的 `builtin` 讀取服務（Readability 和 Turndown；PDF 仍使用 `document`）。`kimi` 和 `kimi-coding-plan` 都重用對應供應商的金鑰和 API 基底網址進行託管擷取。Moonshot 開放平台使用 `/tools/fetch`，Coding Plan 使用 `/fetch`。`firecrawl` 使用獨立的 Firecrawl 金鑰（與 Firecrawl 網路搜尋共用），呼叫 `/v2/scrape`。`jina` 使用獨立的 Jina AI 金鑰（與 Jina AI 網路搜尋 `https://s.jina.ai` 共用），呼叫 `POST https://r.jina.ai/`。沒有備援服務。可在模型服務或課程模型設定中選擇讀取服務，也可在 `openmaic.yml` 中指定 `slots.webFetch`。Kimi 的金鑰與對話共用。所有讀取服務都保留本機工作階段授權、公開位址檢查和不可信結果邊界。
 
 DeepSeek 也透過 `deepseek` 預設提供託管 Markdown 擷取，共用對話金鑰與 API 基底位址。依上述範例明確指定 `webFetch`，呼叫 `/v1/tools/fetch`，並保留部署中的閘道位址。逾時與僅對傳輸錯誤重試一次的行為與 Kimi 相同，不重試 HTTP 錯誤或無效回應。
 
@@ -235,6 +238,12 @@ These IDs belong to the plan endpoint, independently of the direct provider cata
 | `volcengine-ark` | image | `doubao-seedream-5.0-pro` |
 | `volcengine-ark` | video | `doubao-seedance-2.0-mini`, `doubao-seedance-2.0` |
 | `volcengine-ark` | tts | `seed-tts-2.0` |
+| `xiaomi-token-plan` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-token-plan` | tts | `mimo-v2.5-tts` |
+| `xiaomi-token-plan` | asr | `mimo-v2.5-asr` |
+| `xiaomi-intl` | llm | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| `xiaomi-intl` | tts | `mimo-v2.5-tts` |
+| `xiaomi-intl` | asr | `mimo-v2.5-asr` |
 | `kimi-coding-plan` | llm | `k3`, `k3-256k`, `kimi-for-coding`, `kimi-for-coding-highspeed` |
 | `deepseek-token-plan` | llm | `deepseek-flash`, `deepseek-v4-pro` |
 

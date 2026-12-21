@@ -115,10 +115,9 @@ After the teacher approves the page plan through `ask_user`:
    The teacher persona embodies the subject method; another role surfaces a
    typical misconception, asks for evidence or compares strategies. Keep
    language and cognitive demand appropriate to the grade.
-3. Call `generate_scene` once for **each** approved page, in ascending order.
-   Pass the page's title, type and a self-contained `brief`. When attached
-   material grounds the page, pass only verified facts in `materialFacts`.
-4. Carry this skill into every generator call. A page brief must say:
+3. Build **each** approved page, one at a time, in ascending order. When
+   attached material grounds the page, use only verified facts from it.
+4. Carry this skill into every page. Its self-contained brief must say:
    - the target literacy dimension and visible learner action;
    - what learners see, manipulate, read, discuss or produce;
    - the evidence or source they must use;

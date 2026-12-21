@@ -83,10 +83,4 @@ describe('Kling catalog invariants', () => {
     expect(defaults.duration).toBeGreaterThanOrEqual(durations.min);
     expect(defaults.duration).toBeLessThanOrEqual(durations.max);
   });
-
-  it('declares no legacy lists alongside its capabilities', () => {
-    expect(kling.supportedAspectRatios).toBeUndefined();
-    expect(kling.supportedDurations).toBeUndefined();
-    expect(kling.supportedResolutions).toBeUndefined();
-  });
 });

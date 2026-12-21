@@ -1,7 +1,6 @@
 /**
  * Video provider catalog: what each video provider offers (models, aspect
- * ratios, durations, resolutions, defaults), plus option normalization
- * against it.
+ * ratios, durations, resolutions and defaults).
  *
  * Browser-safe: the settings UI and shared presets import this module, so it
  * holds plain data and pure functions only and never imports an adapter.
@@ -9,12 +8,7 @@
  * registry in lib/server/media/video-registry.ts.
  */
 
-import type {
-  VideoCapabilities,
-  VideoGenerationOptions,
-  VideoProviderConfig,
-  VideoProviderId,
-} from './types';
+import type { VideoCapabilities, VideoProviderConfig, VideoProviderId } from './types';
 import { OPENROUTER_DEFAULT_BASE_URL } from './openrouter-defaults';
 
 /**
@@ -232,61 +226,11 @@ export const VIDEO_PROVIDERS: Record<VideoProviderId, VideoProviderConfig> = {
     name: 'OpenRouter Video',
     requiresApiKey: true,
     defaultBaseUrl: OPENROUTER_DEFAULT_BASE_URL,
-    // Model list is fetched live from OpenRouter's public GET /videos/models
-    // catalog; this seed keeps the picker usable offline.
+    // The picker starts with these IDs. The server looks up the selected model's
+    // limits at runtime, including IDs configured by a deployment.
     models: [
       { id: 'google/veo-3.1', name: 'Veo 3.1' },
       { id: 'bytedance/seedance-2.5', name: 'Seedance 2.5' },
     ],
-    supportedAspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-    supportedDurations: [4, 5, 6, 8, 10],
-    supportedResolutions: ['480p', '720p', '1080p'],
-    maxDuration: 10,
   },
 };
-
-/**
- * Normalize video generation options against provider capabilities.
- * Ensures duration, aspectRatio, and resolution are valid for the given provider.
- * Falls back to the first supported value when the requested value is unsupported.
- *
- * @deprecated Legacy normalization for providers that do not declare
- * `videoCapabilities`; callers use `validateVideoOptions`
- * (lib/media/video-capabilities.ts), which still applies this for them.
- */
-export function normalizeVideoOptions(
-  providerId: VideoProviderId,
-  options: VideoGenerationOptions,
-): VideoGenerationOptions {
-  const provider = VIDEO_PROVIDERS[providerId];
-  if (!provider) return options;
-
-  const normalized = { ...options };
-
-  // Duration: use first supported value if unset or unsupported
-  if (provider.supportedDurations && provider.supportedDurations.length > 0) {
-    if (!normalized.duration || !provider.supportedDurations.includes(normalized.duration)) {
-      normalized.duration = provider.supportedDurations[0];
-    }
-  }
-
-  // Aspect ratio: use first supported value if unset or unsupported
-  if (provider.supportedAspectRatios && provider.supportedAspectRatios.length > 0) {
-    if (
-      !normalized.aspectRatio ||
-      !provider.supportedAspectRatios.includes(normalized.aspectRatio)
-    ) {
-      normalized.aspectRatio = provider
-        .supportedAspectRatios[0] as VideoGenerationOptions['aspectRatio'];
-    }
-  }
-
-  // Resolution: use first supported value if unset or unsupported
-  if (provider.supportedResolutions && provider.supportedResolutions.length > 0) {
-    if (!normalized.resolution || !provider.supportedResolutions.includes(normalized.resolution)) {
-      normalized.resolution = provider.supportedResolutions[0];
-    }
-  }
-
-  return normalized;
-}

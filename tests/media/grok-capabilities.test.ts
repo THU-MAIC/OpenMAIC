@@ -82,11 +82,4 @@ describe('Grok catalog invariants', () => {
     expect(defaults.duration).toBeGreaterThanOrEqual(durations.min);
     expect(defaults.duration).toBeLessThanOrEqual(durations.max);
   });
-
-  it('declares no legacy lists alongside its capabilities', () => {
-    expect(grok.supportedAspectRatios).toBeUndefined();
-    expect(grok.supportedDurations).toBeUndefined();
-    expect(grok.supportedResolutions).toBeUndefined();
-    expect(grok.maxDuration).toBeUndefined();
-  });
 });

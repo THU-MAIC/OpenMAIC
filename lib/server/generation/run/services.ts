@@ -642,11 +642,10 @@ export const defaultRunStepServices: RunStepServices = {
     // What a media Retry sends POST /api/generate/video.
     const result = await generateVideoStep(
       {
+        fromOutline: true,
         options: {
           prompt: input.request.prompt,
-          // The outline's own default (video-instructions.md), stated here so
-          // a provider's default ratio does not apply instead.
-          aspectRatio: input.request.aspectRatio ?? '16:9',
+          aspectRatio: input.request.aspectRatio,
           ...(ctx.signal ? { signal: ctx.signal } : {}),
         },
         connection: input.connection,

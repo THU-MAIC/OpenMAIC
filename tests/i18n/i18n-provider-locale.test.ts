@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
-import { act, createElement, useEffect, type ComponentProps, type ReactNode } from 'react';
+import {
+  act,
+  createElement,
+  Fragment,
+  useEffect,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { renderToString } from 'react-dom/server';
 import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import enUS from '@/lib/i18n/locales/en-US.json';
-import { I18nProvider, useI18n } from '@/lib/hooks/use-i18n';
+import i18n from '@/lib/i18n/config';
+import { I18nOverridesProvider, I18nProvider, useI18n } from '@/lib/hooks/use-i18n';
 import type { Locale } from '@/lib/i18n';
 
 // Hold chosen locales' resource loads open, so a switch to a language that has
@@ -55,15 +63,14 @@ function Greeting() {
   );
 }
 
-function app(props: {
-  initialLocale: Locale;
-  initialResources: Record<string, unknown>;
-}): ReactNode {
-  return createElement(
-    I18nProvider,
-    props as ComponentProps<typeof I18nProvider>,
-    createElement(Greeting),
-  );
+function app(
+  props: {
+    initialLocale: Locale;
+    initialResources: Record<string, unknown>;
+  },
+  children: ReactNode = createElement(Greeting),
+): ReactNode {
+  return createElement(I18nProvider, props as ComponentProps<typeof I18nProvider>, children);
 }
 
 const enApp = () => app({ initialLocale: 'en-US', initialResources: enUS });
@@ -211,5 +218,85 @@ describe('I18nProvider setLocale', () => {
     expect(container.textContent).not.toContain('Ada님');
     expect(document.documentElement.lang).toBe('de-DE');
     expect(document.cookie).toContain('locale=de-DE');
+  });
+});
+
+describe('I18nOverridesProvider', () => {
+  const aliases: Readonly<Record<string, string>> = {
+    'workspace.sections.sessions': 'example:history',
+    'workspace.sessionsEmpty': 'example:empty',
+    'workspace.search.empty': 'example:noMatch',
+    'workspace.newSession': 'example:create',
+  };
+
+  function Labels() {
+    const { t, setLocale } = useI18n();
+    useEffect(() => {
+      switchTo = setLocale;
+    });
+    return createElement(
+      'span',
+      null,
+      [
+        t('workspace.sections.sessions'),
+        t('workspace.sessionsEmpty'),
+        t('workspace.search.empty', { query: 'art' }),
+        t('workspace.newSession'),
+      ].join(' / '),
+    );
+  }
+
+  function example() {
+    const scoped = createElement(
+      I18nOverridesProvider,
+      { aliases } as ComponentProps<typeof I18nOverridesProvider>,
+      createElement(Labels),
+    );
+    return app(
+      { initialLocale: 'en-US', initialResources: enUS },
+      createElement(Fragment, null, scoped, createElement(Labels)),
+    );
+  }
+
+  beforeEach(() => {
+    i18n.addResourceBundle('en-US', 'example', {
+      history: 'Task history',
+      empty: 'No tasks yet',
+      noMatch: 'No tasks for {{query}}',
+    });
+    i18n.addResourceBundle('zh-CN', 'example', {
+      history: '历史任务',
+      empty: '暂无历史任务',
+      create: '新建任务',
+    });
+  });
+
+  afterEach(() => {
+    i18n.removeResourceBundle('en-US', 'example');
+    i18n.removeResourceBundle('zh-CN', 'example');
+  });
+
+  it('scopes aliases during server rendering and keeps the source if only the fallback locale has the target', () => {
+    const html = renderToString(example());
+    expect(html).toContain('Task history / No tasks yet / No tasks for art / New chat');
+    expect(html).toContain('Chats / No chats yet / Nothing matches “art” / New chat');
+  });
+
+  it('re-evaluates aliases after switching languages without changing sibling translations', async () => {
+    root = createRoot(container);
+    await act(async () => root!.render(example()));
+    expect(container.firstElementChild?.textContent).toContain('Task history / No tasks yet');
+    await act(async () => switchTo('zh-CN'));
+    await waitFor(() =>
+      expect(container.firstElementChild?.textContent).toContain('历史任务 / 暂无历史任务'),
+    );
+    const original = i18n.getFixedT('zh-CN');
+    expect(container.firstElementChild?.textContent).toContain('新建任务');
+    expect(container.lastElementChild?.textContent).toContain(
+      original('workspace.sections.sessions') + ' / ' + original('workspace.sessionsEmpty'),
+    );
+    expect(container.firstElementChild?.textContent).toContain(
+      original('workspace.search.empty', { query: 'art' }),
+    );
   });
 });

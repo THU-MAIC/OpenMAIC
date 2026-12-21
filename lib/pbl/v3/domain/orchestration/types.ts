@@ -131,6 +131,8 @@ export interface QuizAttempt {
 }
 
 export interface CollectedMilestoneState {
+  /** A revised decision reopens the lesson with the learner's existing files. */
+  preserveExistingWork?: true;
   /** Stage indexes whose tutor opening reached the learner. Recorded by the host, never by a model. */
   openedStages?: number[];
   teachingCompleted?: boolean;

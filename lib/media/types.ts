@@ -279,11 +279,12 @@ export type VideoProviderId =
  * Used to populate UI controls and validate generation requests.
  */
 /** Output resolutions a video model may accept. */
-export type VideoResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
+export type VideoResolution = '360p' | '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
 
 /** Aspect ratios a video model may accept; `adaptive` lets the model choose. */
 export type VideoAspectRatio =
   | '16:9'
+  | '2:1'
   | '4:3'
   | '1:1'
   | '9:16'
@@ -358,32 +359,8 @@ export interface VideoProviderConfig {
   icon?: string;
   /** Available models for this provider */
   models: VideoModelInfo[];
-  /**
-   * The values a model without its own `videoCapabilities` accepts. A provider
-   * that declares this is validated per model; one that does not keeps the
-   * legacy normalization against the fields below.
-   */
+  /** Static capabilities for a model without its own entry. */
   videoCapabilities?: VideoCapabilities;
-  /**
-   * Legacy: aspect ratios supported by this provider.
-   * @deprecated Declare `videoCapabilities` instead.
-   */
-  supportedAspectRatios?: VideoAspectRatio[];
-  /**
-   * Legacy: supported video durations in seconds.
-   * @deprecated Declare `videoCapabilities` instead.
-   */
-  supportedDurations?: number[];
-  /**
-   * Legacy: supported output resolutions.
-   * @deprecated Declare `videoCapabilities` instead.
-   */
-  supportedResolutions?: VideoResolution[];
-  /**
-   * Legacy: maximum video duration in seconds.
-   * @deprecated Declare `videoCapabilities` instead.
-   */
-  maxDuration?: number;
 }
 
 /**

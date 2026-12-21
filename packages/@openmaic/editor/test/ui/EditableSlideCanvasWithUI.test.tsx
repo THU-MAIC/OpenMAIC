@@ -334,6 +334,16 @@ describe('EditableSlideCanvasWithUI canonical host', () => {
     expect(canvasMock.latestProps?.creatingText).toBe(true);
   });
 
+  it('consumes Escape once to cancel creation with an empty selection', () => {
+    renderEditor({ insertItems: ['text'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Insert text box' }));
+    expect(canvasMock.latestProps?.creatingText).toBe(true);
+
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+    expect(canvasMock.latestProps?.creatingText).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+  });
+
   it('uses insertItems as the visibility filter and display order', () => {
     renderEditor({ insertItems: ['audio', 'text', 'image'] });
     const toolbar = screen.getByRole('toolbar', { name: 'Insert toolbar' });

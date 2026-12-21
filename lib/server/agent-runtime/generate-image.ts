@@ -279,7 +279,7 @@ export function hasConfiguredImageGeneration(
 export function generateImagePromptBlock(): string {
   return [
     'When the page needs a new visual rather than an existing URL, call `generate_image` first, then apply its returned `src` with `patch_stage` set or add an image element; generate_image never edits the page.',
-    "When a NEW page needs visuals, obtain that page's real srcs right before generating it, by reusing material or calling generate_image, then pass each image src with its description and dimensions in `generate_scene.media` so the content model sees the media while composing the page; media generation tools never edit the page.",
+    "When a NEW page needs visuals, obtain that page's real srcs right before generating it, by reusing material or calling generate_image, then put each image on the page as you build it, as the Writing pages section describes, so the layout is made around it; media generation tools never edit the page.",
     'Generate images one page at a time, just before the page that uses them, never as a batch for the whole course before its first page exists.',
   ].join('\n');
 }

@@ -53,8 +53,11 @@ export function deploymentDefaultModel(
   if (!target) return undefined;
   if (target.defaultModel) return target.defaultModel;
   const id = target.registryId;
-  if (capability === 'tts')
-    return TTS_PROVIDERS[id as keyof typeof TTS_PROVIDERS]?.defaultModelId || undefined;
+  if (capability === 'tts') {
+    // A custom-endpoint adapter with no catalogue default sends its fallback.
+    const entry = TTS_PROVIDERS[id as keyof typeof TTS_PROVIDERS];
+    return entry?.defaultModelId || entry?.fallbackModelId || undefined;
+  }
   if (capability === 'asr')
     return ASR_PROVIDERS[id as keyof typeof ASR_PROVIDERS]?.defaultModelId || undefined;
   if (capability === 'image')

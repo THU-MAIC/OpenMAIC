@@ -5,6 +5,7 @@
  * store, and manages the owner's folders through the `/api/folders` routes.
  */
 
+import { HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
 import { Stage, Scene } from '../types/stage';
 import { ChatSession } from '../types/chat';
 import { db } from '@/lib/device-storage/database';
@@ -18,6 +19,7 @@ import {
   loadChatSessions,
   type ChatStorageSnapshot,
 } from './chat-storage';
+import { InvalidChatSaveScopeError } from './chat-storage-core';
 import isEqual from 'lodash/isEqual';
 import { clearCursor } from '@/lib/playback/cursor';
 import {
@@ -98,6 +100,11 @@ export interface StageStoreData {
   /** The aggregate save contract treats omission as deletion; callers should carry this snapshot. */
   outline?: AppDocumentOutline;
 }
+
+// A document-only save must be explicit. An empty chat list still means deletion.
+type AggregateStageData =
+  | StageStoreData
+  | (Omit<StageStoreData, 'chats' | 'chatSnapshot'> & { chats: null });
 
 /**
  * A logical editor change waiting for persistence. Call sites intentionally
@@ -187,7 +194,7 @@ async function saveWholeDocument(
 
 function documentSnapshot(
   stageId: string,
-  data: StageStoreData,
+  data: AggregateStageData,
   existingOutline: AppDocumentOutline | undefined,
   now: number,
 ) {
@@ -210,22 +217,36 @@ function documentSnapshot(
   };
 }
 
+// A stale chat cannot be retried under a different identity. Unlike a stage
+// deletion fence, it does not invalidate the document or cursor already saved.
+type ChatSaveFailure = { failedChanges: PendingChange[] } | 'chats-dropped';
+
 async function saveStageChats(
   stageId: string,
   data: StageStoreData,
   globalLockHeld = false,
-): Promise<boolean> {
+): Promise<ChatSaveFailure | undefined> {
+  // Never claim this mount's unowned chats with a later account, even on retry.
+  if (data.chatSnapshot?.stageId && !data.chatSnapshot.learnerKey) return 'chats-dropped';
   try {
     await saveChatSessions(stageId, data.chats, {
       ...(globalLockHeld ? { globalLockHeld: true } : {}),
       snapshot: data.chatSnapshot,
     });
-    return true;
+    return undefined;
   } catch (error) {
     const unchangedSnapshot = isEqual(data.chatSnapshot?.sessions ?? [], data.chats);
     if (error instanceof ChatStorageLockUnavailableError && !unchangedSnapshot) throw error;
     log.warn(`Chat sessions failed to save for stage ${stageId}:`, error);
-    return false;
+    if (
+      error instanceof InvalidChatSaveScopeError ||
+      (error instanceof HttpRuntimeStoreError &&
+        error.status === 403 &&
+        error.code === 'FORBIDDEN_LEARNER')
+    ) {
+      return 'chats-dropped';
+    }
+    return { failedChanges: [{ kind: 'chats' }] };
   }
 }
 
@@ -255,7 +276,7 @@ export type StaleDroppedSave = 'stale-dropped';
  * same bug. Inert outside server-backed persistence, and a no-op allocation for
  * a snapshot that holds no stale placeholder.
  */
-function withKnownMediaAllocations(stageId: string, data: StageStoreData): StageStoreData {
+function withKnownMediaAllocations<T extends AggregateStageData>(stageId: string, data: T): T {
   const applied = applyKnownMediaAllocations(stageId, data.stage, data.scenes);
   if (!applied) return data;
   return { ...data, stage: applied.stage as StageStoreData['stage'], scenes: [...applied.scenes] };
@@ -275,16 +296,16 @@ function withKnownMediaAllocations(stageId: string, data: StageStoreData): Stage
  */
 export async function saveStageData(
   stageId: string,
-  data: StageStoreData,
+  data: AggregateStageData,
   capturedEpoch: number,
-): Promise<{ failedChanges: PendingChange[] } | StaleDroppedSave | undefined> {
+): Promise<ChatSaveFailure | StaleDroppedSave | undefined> {
   if (isStageWriteStale(stageId, capturedEpoch)) {
     log.info(`Dropping save for deleted/stale stage: ${stageId}`);
     return 'stale-dropped';
   }
   try {
     const now = Date.now();
-    const failedChanges: PendingChange[] = [];
+    let chatFailure: ChatSaveFailure | undefined;
     let dropped = false;
     await mutateDocument(
       stageId,
@@ -329,9 +350,7 @@ export async function saveStageData(
             dropped = true;
             return;
           }
-          if (data.chats && !(await saveStageChats(stageId, data, true))) {
-            failedChanges.push({ kind: 'chats' });
-          }
+          if (data.chats) chatFailure = await saveStageChats(stageId, data, true);
         });
       },
       { storageSharedLockHeld: true },
@@ -342,7 +361,7 @@ export async function saveStageData(
     }
     storedDocuments.add(stageId);
     log.info(`Saved stage: ${stageId}`);
-    return failedChanges.length > 0 ? { failedChanges } : undefined;
+    return chatFailure;
   } catch (error) {
     log.error('Failed to save stage:', error);
     throw error;
@@ -359,7 +378,7 @@ export async function saveStageDataIncremental(
   dirty: readonly PendingChange[],
   data: StageStoreData,
   capturedEpoch: number,
-): Promise<{ failedChanges: PendingChange[] } | StaleDroppedSave> {
+): Promise<ChatSaveFailure | StaleDroppedSave> {
   // `capturedEpoch` = the deletion epoch when `data` was captured (the flush
   // round / departing-stage snapshot); required so the capture point and the
   // validation point stay paired. See saveStageData for the fencing contract;
@@ -511,11 +530,8 @@ export async function saveStageDataIncremental(
     return 'stale-dropped';
   }
   if (needsDocumentWrite) storedDocuments.add(stageId);
-  const failedChanges: PendingChange[] = [];
-  if (has('chats') && !(await saveStageChats(stageId, data))) {
-    failedChanges.push({ kind: 'chats' });
-  }
-  return { failedChanges };
+  const chatFailure = has('chats') ? await saveStageChats(stageId, data) : undefined;
+  return chatFailure ?? { failedChanges: [] };
 }
 
 /**
@@ -702,21 +718,18 @@ export function resetUnloadWriteStateForTests(): void {
  */
 export async function loadStageData(stageId: string): Promise<StageStoreData | null> {
   try {
-    // Chat runtime data lives in a separate IndexedDB database. Keep the
-    // document available when that independent store is temporarily
-    // unavailable; a later chat load/save can recover without treating the
-    // already-loaded stage as missing. Read alongside the document, not after
-    // it: the chat read is several round trips of its own, and nothing about it
-    // depends on the document.
-    let chatSnapshot: ChatStorageSnapshot = { sessions: [], restoreMarker: undefined };
-    const chatsLoad = loadChatSessions(stageId, {
-      onSnapshot: (snapshot) => {
-        chatSnapshot = snapshot;
-      },
-    }).catch((error: unknown): ChatSession[] => {
-      log.warn(`Failed to load chat sessions for stage ${stageId}:`, error);
-      return [];
-    });
+    // Read chats alongside the document. A chat outage must not block the course.
+    let chatSnapshot: ChatStorageSnapshot = { stageId, sessions: [], restoreMarker: undefined };
+    const readChats = () =>
+      loadChatSessions(stageId, {
+        onSnapshot: (snapshot) => {
+          chatSnapshot = snapshot;
+        },
+      }).catch((error: unknown) => {
+        log.warn(`Failed to load chat sessions for stage ${stageId}:`, error);
+        return null;
+      });
+    const chatsLoad = readChats();
 
     const access = await accessDocument(stageId);
     const document = access.document;
@@ -726,7 +739,11 @@ export async function loadStageData(stageId: string): Promise<StageStoreData | n
     }
     if (!access.readOnlyLegacy) storedDocuments.add(stageId);
     const currentScene = await loadCurrentScene(stageId);
-    const chats = await chatsLoad;
+    // Retry only an unresolved identity, once, before the classroom can create
+    // chats. A history failure with a known learner keeps its existing fallback.
+    let chats = await chatsLoad;
+    if (chats === null && !chatSnapshot.learnerKey) chats = await readChats();
+    chats ??= [];
 
     log.info(`Loaded stage: ${stageId}, scenes: ${document.scenes.length}, chats: ${chats.length}`);
 

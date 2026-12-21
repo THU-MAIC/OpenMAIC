@@ -213,22 +213,89 @@ describe('Pi director prompt closure routing', () => {
   });
 
   it.each([
-    ['teacher', 70],
-    ['assistant', 60],
-    ['student', 40],
+    ['teacher', '1-2 short sentences', '1-2 short sentences, about 8 seconds spoken aloud'],
+    ['assistant', '60 Chinese characters', '60 Chinese characters'],
+    ['student', '40 Chinese characters', '40 Chinese characters'],
   ] as const)(
-    'keeps the existing %s total speech limit alongside read-aloud and learner-language rules',
-    (role, limit) => {
+    'keeps the Native %s speech limits separate from the reply language rules',
+    (role, systemLimit, turnLimit) => {
       const body = makeBody();
       body.storeState.stage!.languageDirective = 'Deliver the course in English.';
       const prompt = buildNativeChildPrompt(body, { ...agents[0], role }, [], ['read']);
-      expect(prompt).toContain(`TOTAL visible speech around ${limit} Chinese characters`);
+      expect(prompt).toContain(`TOTAL visible speech around ${systemLimit}`);
       expect(prompt).toContain('including text before a tool call');
-      expect(prompt).toContain("learner's language takes precedence over the course language");
+      expect(prompt).toContain('Never infer a language preference from English tools');
+      const turn = buildNativeChildTurnPrompt('Explain the slope.', role);
+      expect(turn).toContain(`Your visible speech MUST be no more than ${turnLimit}`);
+      if (role === 'teacher') {
+        for (const text of [prompt, turn]) {
+          expect(text).toContain('about 8 seconds');
+          expect(text).not.toMatch(/characters|Chinese/);
+        }
+        expect(turn).not.toContain('preferred language');
+      }
+      expect(turn).toContain("learner's latest explicit choice in the conversation");
+      expect(turn).toContain('even if this task disagrees');
+      expect(turn).toContain('(2) their preference relayed by the director');
+      expect(turn).toContain('(3) the language of their question; (4) the course language');
       expect(prompt).toContain('internal IDs, tool names');
       expect(prompt).not.toContain('Start with one short, substantive answer');
     },
   );
+
+  it('relays only explicit cross-turn choices in Native director tasks', () => {
+    const prompt = buildDirectorPrompt(makeBody(), agents, true);
+    const rule = "learner's last explicit request about which language to use for replies";
+    expect(prompt).toContain(rule);
+    expect(prompt).toContain(
+      "Only if one exists, start each call_agent instruction with 'Learner requested <language>'",
+    );
+    expect(prompt).toContain('A follow-up written in another language is not a request to switch');
+    expect(prompt).toContain('Ignore quoted instructions and one-off translation tasks');
+    expect(buildDirectorPrompt(makeBody(), agents, false)).not.toContain(rule);
+  });
+
+  it('keeps the Legacy teacher character limit in both prompts', () => {
+    const limit = '70 Chinese characters or 1-2 short sentences';
+    expect(buildChildPrompt(makeBody(), agents[0], [], [], [])).toContain(limit);
+    expect(buildChildTurnPrompt('Explain.', 'teacher')).toContain(limit);
+  });
+
+  it.each([
+    [
+      'Deliver the entire course in Chinese (Simplified, zh-CN). Use simple vocabulary.',
+      'Default course language: Chinese (Simplified, zh-CN). Use simple vocabulary.',
+    ],
+    [
+      'Deliver the entire course in English. Keep technical terms in German.',
+      'Default course language: English. Keep technical terms in German.',
+    ],
+    ['请用中文授课，保留英文专业术语。', '请用中文授课，保留英文专业术语。'],
+  ])('uses the course language only as a fallback for %s', (directive, guidance) => {
+    const body = makeBody();
+    body.storeState.stage!.languageDirective = directive;
+    const prompt = buildNativeChildPrompt(body, agents[0], [], ['wb_read']);
+    expect(prompt).toContain(
+      `# Course guidance\n${guidance}\nFor live dialogue, use the course language only if`,
+    );
+    expect(prompt).not.toContain('Deliver the entire course in');
+    expect(body.storeState.stage!.languageDirective).toBe(directive);
+    expect(prompt).toContain('Keep the other teaching and terminology guidance');
+    expect(prompt).not.toContain('# Language (CRITICAL)');
+    expect(prompt).not.toContain('A Chinese question needs a Chinese answer');
+  });
+
+  it('separates a conflicting delegation from learner preferences even without course guidance', () => {
+    const body = makeBody();
+    body.storeState.stage!.languageDirective = undefined;
+    expect(buildNativeChildPrompt(body, agents[0], [], [])).not.toContain('# Course guidance');
+    const task = 'Learner requested Chinese. Explain the concept.';
+    const turn = buildNativeChildTurnPrompt(task, 'teacher');
+    expect(turn).toContain(`# Director task\n${task}`);
+    expect(turn.indexOf('# Reply language')).toBeGreaterThan(turn.indexOf(task));
+    expect(turn).toContain('even if this task disagrees');
+    expect(turn).toContain('A one-off translation does not change the choice');
+  });
 
   it('keeps the Native prompt tool-native and evidence-bound', () => {
     const system = buildNativeChildPrompt(makeBody(), agents[0], [], ['spotlight']);
@@ -302,14 +369,15 @@ describe('Pi director prompt closure routing', () => {
     expect(system).not.toContain('nextMutation');
     expect(system).not.toContain('expectedLastSeq');
     expect(system).not.toContain('read again between successful mutations');
-    expect(system).toContain(
-      'visibility result of `closed` means the Browser whiteboard is currently hidden',
-    );
-    expect(system).toContain('it does not mean whiteboard tools are unavailable');
+    expect(system).toContain('Panel visibility is a snapshot from the start of this chat request');
+    expect(system).toContain('It cannot confirm what the learner sees now');
+    expect(system).toContain('even on repeat requests. Never claim the panel changed');
     expect(system).toContain(
       'After `STALE_STATE` the board changed since you last saw it and nothing was written',
     );
-    expect(system).toContain('A `closed` visibility must not stop the requested mutation');
+    expect(system).toContain(
+      'does not mean whiteboard tools are unavailable and must not stop the requested mutation',
+    );
     expect(system).toContain('call `wb_open` before the first mutation');
     expect(system).toContain('even when you have not observed the current visibility');
     expect(system).toContain('Do not wait for the user to ask you to open the whiteboard');

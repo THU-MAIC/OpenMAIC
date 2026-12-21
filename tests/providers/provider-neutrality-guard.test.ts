@@ -40,6 +40,7 @@ const REGISTRY_SOURCES: readonly RegistrySource[] = [
   { file: 'lib/server/media/image-registry.ts', declarations: ['IMAGE_REGISTRY'] },
   { file: 'lib/server/media/video-registry.ts', declarations: ['VIDEO_REGISTRY'] },
   { file: 'lib/web-search/constants.ts', declarations: ['WEB_SEARCH_PROVIDERS'] },
+  { file: 'lib/web-search/registry.ts', declarations: ['WEB_SEARCH_REGISTRY'] },
   { file: 'lib/web-fetch/registry.ts', declarations: ['WEB_FETCH_PROVIDERS'] },
   { file: 'lib/pdf/constants.ts', declarations: ['PDF_PROVIDERS'] },
   {
@@ -266,21 +267,8 @@ const TEMPORARY_VENDOR_DEBT: readonly AllowedVendorDebt[] = [
   ),
   ...groupedDebt(
     'lib/web-search/index.ts',
-    'Temporary: web-search execution still uses a central provider switch.',
-    [
-      ['deepseek', 4],
-      ['kimi', 4],
-      ['baidu', 4],
-      ['bocha', 4],
-      ['brave', 4],
-      ['claude', 7],
-      ['doubao', 4],
-      ['minimax', 4],
-      ['searxng', 4],
-      ['tavily', 4],
-      ['exa', 4],
-      ['firecrawl', 4],
-    ],
+    'Temporary: searchWeb still accepts the legacy claudeModelId parameter.',
+    [['claude', 2]],
   ),
   ...groupedDebt(
     'lib/server/web-search-config.ts',

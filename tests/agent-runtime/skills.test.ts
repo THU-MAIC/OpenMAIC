@@ -280,7 +280,6 @@ describe('shipped skill constraints', () => {
     });
     expect(md).toContain('create_stage');
     expect(md).toContain('set_roster');
-    expect(md).toContain('generate_scene');
     expect(md).toContain('list_scenes');
     expect(md).toContain('generate_tts');
     expect(md).toContain('read_stage');
@@ -378,7 +377,7 @@ describe('shipped skill constraints', () => {
     expect(factCheck?.content).not.toContain('create_stage');
     expect(factCheck?.content).not.toContain('page `brief`');
     expect(factCheck?.content).toContain('user-uploaded materials');
-    expect(factCheck?.content).toContain('through `materialFacts`');
+    expect(flat(factCheck?.content ?? '')).toContain('sourced facts the pages were built from');
     expect(factCheck?.content).toContain('do not edit the affected course content');
     expect(factCheck?.content).toContain('appears in the choice card');
     expect(factCheck?.content).toContain('even if the user previously authorized');
@@ -460,7 +459,7 @@ describe('shipped skill constraints', () => {
     expect(md).toMatch(/quiz/);
     expect(md).toMatch(/interactive/);
     expect(md).toMatch(/Do \*\*not\*\* replan the imported deck/);
-    expect(md).toContain('Do **not** call `generate_scene` to "generate actions"');
+    expect(md).toContain('Do **not** rebuild a page to get its narration');
     expect(md).toContain('create_stage');
     expect(md).toMatch(/import_pptx` with that source `mat_` id and the `stageId`/);
     expect(md).toContain('atOrder');
@@ -509,7 +508,6 @@ describe('shipped course-design skills', () => {
       'list_folder_stages',
       'edit_deck',
       'create_stage',
-      'generate_scene',
       'set_roster',
     ]) {
       expect(content, tool).toContain(tool);
@@ -553,10 +551,22 @@ describe('shipped course-design skills', () => {
       }
     }
     expect(mdFiles.length).toBeGreaterThanOrEqual(16);
+    // Skills say what a page teaches, how it sounds and how it looks. Which tool
+    // writes it, and through which inputs, is said once in page-authoring.ts.
+    const pageWritingNames = [
+      'generate_scene',
+      'generate_actions',
+      'widgetOutline',
+      'materialFacts',
+      'styleDirective',
+    ];
     for (const relative of mdFiles) {
       const content = readFileSync(join(root, relative), 'utf8');
       for (const legacy of legacyNames) {
         expect(content, `${relative}: ${legacy}`).not.toContain(legacy);
+      }
+      for (const name of pageWritingNames) {
+        expect(content, `${relative}: ${name}`).not.toContain(name);
       }
     }
     // quiz.md is covered by the sweep above; these two pins hold its
@@ -571,7 +581,7 @@ describe('shipped course-design skills', () => {
     const stageDsl = all.find((s) => s.id === 'stage-dsl')!;
     const readTool = createNativeSkillReadTool(all, () => undefined);
 
-    for (const ref of ['quiz.md', 'widget.md', 'actions.md', 'pbl.md']) {
+    for (const ref of ['quiz.md', 'widget.md', 'actions.md', 'pbl.md', 'coding-project.md']) {
       const res = await readTool.execute(`read-${ref}`, { path: `stage-dsl/references/${ref}` });
       const absRes = await readTool.execute(`abs-${ref}`, {
         path: join(dirname(stageDsl.filePath), 'references', ref),
@@ -682,10 +692,10 @@ describe('shipped course-design skills', () => {
   it('builds the first page first and makes media just in time', async () => {
     const stageDesign = flat((await listSkills()).find((s) => s.id === 'stage-design')!.content);
     expect(stageDesign).toContain('get page 1 persisted as early as possible');
-    expect(stageDesign).toContain('generate page 1 before any work that page does not need');
+    expect(stageDesign).toContain('build page 1 before any work that page does not need');
     expect(stageDesign).toContain('Research a page relies on comes before that page');
     expect(stageDesign).toContain(
-      "the images for page N are generated right before page N's `generate_scene`",
+      'the images for page N are generated right before page N is built',
     );
     expect(stageDesign).toContain('never as a batch for the whole course');
   });
@@ -903,10 +913,10 @@ describe('pedagogy style skills', () => {
     expect(asWorkshop.some((v) => v.includes('`quiz`') && v.includes('at least 2'))).toBe(true);
   });
 
-  it('carries the narration style through the fields the generators actually read', async () => {
+  it('carries the style into every page through the brief and the roster', async () => {
     for (const id of ['lecture-style', 'workshop-style']) {
       const skill = (await findSkill(id))!;
-      for (const field of ['materialFacts', 'brief', 'set_roster', 'voiceDesign']) {
+      for (const field of ['brief', 'set_roster', 'voiceDesign', "every page's narration"]) {
         expect(skill.content, `${id}/${field}`).toContain(field);
       }
       expect(skill.content, `${id}/one teacher`).toContain('exactly one teacher');
@@ -942,8 +952,6 @@ describe('style-clone', () => {
       'import_pptx',
       'create_stage',
       'set_roster',
-      'generate_actions',
-      'styleDirective',
       'stage-design',
     ]) {
       expect(clone, tool).toContain(tool);
@@ -951,19 +959,20 @@ describe('style-clone', () => {
     expect(clone).toContain('New content in the old style is the goal');
   });
 
-  it('generates a typed page when the source deck has no cloneable form', async () => {
+  it('builds a typed page when the source deck has no cloneable form', async () => {
     const clone = flat((await findSkill('style-clone'))!.content);
     expect(clone).toContain('source deck has a cloneable layout for this page type');
     expect(clone).toContain('quiz, interactive page');
-    expect(clone).toContain('call `generate_scene` directly for this page');
-    expect(clone).toContain('explicit `order`, `title`, `type`, and `brief`');
-    expect(clone).toContain('Only the copied-page branch below forbids `generate_scene`');
+    expect(clone).toContain('build this page from its settled `title`, `type` and brief');
+    expect(clone).toContain(
+      'Only the copied-page branch below forbids building a page from its brief',
+    );
   });
 
   it('retires the StyleProfile restyle route and says why it failed', async () => {
     const clone = flat((await findSkill('style-clone'))!.content);
     expect(clone).toContain('**zero** times');
-    expect(clone).toContain('Describing a style to a generator does not transfer it');
+    expect(clone).toContain('Describing a style does not transfer it');
     expect(clone).toContain('Copy the design; never regenerate a copied page');
     expect(clone).not.toContain('StyleProfile');
     expect(clone).not.toContain('never by reference');
@@ -1050,7 +1059,6 @@ describe('page-clone', () => {
       'read_stage',
       'patch_stage',
       'detail:"source"',
-      'generate_actions',
       'render_scene_preview',
     ]) {
       expect(pageClone.content, token).toContain(token);
@@ -1061,7 +1069,7 @@ describe('page-clone', () => {
     expect(flatPageClone).toContain('only the path you name changes');
     expect(flatPageClone).toContain('identity is not patchable');
     expect(flatPageClone).toContain('a rejected patch changes nothing');
-    expect(pageClone.content).toMatch(/Never `generate_scene` on a copied page/);
+    expect(pageClone.content).toMatch(/Never rebuild a copied page/);
     expect(pageClone.content).not.toContain('set_text');
     expect(pageClone.content).not.toContain('set_style');
   });

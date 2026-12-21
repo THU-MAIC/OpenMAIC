@@ -15,6 +15,8 @@ import { PBLV3Workspace, pblRequest } from './workspace';
 
 type ProjectEntrance = {
   hero: ProjectHeroDetails;
+  projectChecksum?: string;
+  previewChecksum?: string;
   started: boolean;
   studyId?: string | null;
   reportAvailable?: boolean;
@@ -22,7 +24,13 @@ type ProjectEntrance = {
   journey?: LearningView['state']['journey'];
 };
 
-export function PBLV3Container({ sceneId }: { sceneId: string }) {
+export function PBLV3Container({
+  sceneId,
+  projectChecksum,
+}: {
+  sceneId: string;
+  projectChecksum?: string;
+}) {
   const stageId = useStageStore((state) => state.stage?.id);
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -51,13 +59,22 @@ export function PBLV3Container({ sceneId }: { sceneId: string }) {
       controller.signal,
     )
       .then((data) => {
-        if (!controller.signal.aborted) setEntrance(data);
+        if (controller.signal.aborted) return;
+        setError('');
+        setEntrance(data);
+        setReportOpen(false);
       })
       .catch((reason) => {
-        if (!controller.signal.aborted) setError(reason.message);
+        if (controller.signal.aborted) return;
+        setError(reason.message);
+        setEntrance(null);
+        setReportOpen(false);
+        setEntered(false);
+        setExpanded(false);
+        setAutoExpand(false);
       });
     return () => controller.abort();
-  }, [stageId, sceneId, reload]);
+  }, [stageId, sceneId, projectChecksum, reload]);
   useEffect(() => {
     const sync = () => setFullscreenRoot(document.fullscreenElement);
     sync();
@@ -175,12 +192,17 @@ export function PBLV3Container({ sceneId }: { sceneId: string }) {
               </div>
             ) : (
               <PBLV3Workspace
+                // Keep the layout, but reopen against the server's resolved package. An
+                // imported course may still be pinned to the same study after a scene edit.
+                key={entrance?.projectChecksum}
+                previewChecksum={entrance?.previewChecksum ?? entrance?.projectChecksum}
                 sceneId={sceneId}
                 projectHero={entrance?.hero}
                 companions={entrance?.companions}
                 onReturnToHero={returnToHero}
                 // Eligibility belongs to this Hero entry, not the current layout.
                 // layoutReady still waits for the initial expansion to settle.
+                tourHost={portalHost}
                 autoOnboarding={entered}
                 initialEntry={initialEntry}
                 layoutReady={!autoExpand}

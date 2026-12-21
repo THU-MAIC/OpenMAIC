@@ -141,17 +141,7 @@ const EXPECTED: Array<[VideoProviderId, string, VideoOptionChoices]> = [
       defaults: { resolution: '720p', aspectRatio: '16:9', duration: 5 },
     } as VideoOptionChoices,
   ],
-  [
-    'openrouter-video',
-    'google/veo-3.1',
-    {
-      source: 'legacy',
-      aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-      resolutions: ['480p', '720p', '1080p'],
-      durations: { values: [4, 5, 6, 8, 10] },
-      defaults: { aspectRatio: '16:9', resolution: '480p', duration: 4 },
-    },
-  ],
+  ['openrouter-video', 'google/veo-3.1', { source: 'legacy', defaults: {} }],
 ];
 
 /** Every catalog model of every provider, plus an id the catalog does not list. */
@@ -208,16 +198,17 @@ describe('videoOptionChoices', () => {
     expect(filled.duration).toBe(defaults.duration);
   });
 
-  // The outline prompt, the generation run and the browser retry default an
-  // unset video aspect ratio to 16:9; every model must take it.
-  it.each(MODELS)('accepts 16:9 for %s %s', (providerId, model) => {
-    expect(videoOptionChoices(providerId, model).aspectRatios).toContain('16:9');
-  });
+  // Only static providers get the course's landscape default.
+  it.each(MODELS.filter(([id]) => VIDEO_PROVIDERS[id].videoCapabilities))(
+    'accepts 16:9 for %s %s',
+    (providerId, model) => {
+      expect(videoOptionChoices(providerId, model).aspectRatios).toContain('16:9');
+    },
+  );
 });
 
 describe('describeVideoOptionChoice', () => {
   const seedance = videoOptionChoices('seedance', 'doubao-seedance-2-0-fast-260128');
-  const openrouter = videoOptionChoices('openrouter-video', 'google/veo-3.1');
 
   it('describes per-model values, with the meaning of adaptive and -1', () => {
     expect(describeVideoOptionChoice('aspectRatio', seedance)).toBe(
@@ -245,21 +236,16 @@ describe('describeVideoOptionChoice', () => {
     expect(describeVideoOptionChoice('duration', t2v)).toBe('6 s');
   });
 
-  it('describes legacy lists, and nothing for a field without one', () => {
-    expect(describeVideoOptionChoice('aspectRatio', openrouter)).toBe(
-      '16:9, 9:16, 1:1, 4:3, 3:4, 21:9',
-    );
-    expect(describeVideoOptionChoice('duration', openrouter)).toBe('4, 5, 6, 8, 10 s');
-    expect(describeVideoOptionChoice('resolution', openrouter)).toBe('480p, 720p, 1080p');
-    // No catalog provider lacks a list any more; a legacy one without a
-    // resolution list describes no resolution.
-    const noResolutions: VideoOptionChoices = {
-      source: 'legacy',
-      aspectRatios: ['16:9'],
-      durations: { values: [6] },
-      defaults: { aspectRatio: '16:9', duration: 6 },
+  it('describes discrete values and leaves unlisted fields out', () => {
+    const choices: VideoOptionChoices = {
+      source: 'model',
+      aspectRatios: ['16:9', '9:16'],
+      durations: { values: [4, 6, 8] },
+      defaults: {},
     };
-    expect(describeVideoOptionChoice('resolution', noResolutions)).toBeUndefined();
+    expect(describeVideoOptionChoice('aspectRatio', choices)).toBe('16:9, 9:16');
+    expect(describeVideoOptionChoice('duration', choices)).toBe('4, 6, 8 s');
+    expect(describeVideoOptionChoice('resolution', choices)).toBeUndefined();
   });
 
   it('never names the provider or model', () => {

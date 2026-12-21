@@ -360,6 +360,33 @@ describe('read_stage', () => {
 });
 
 describe('patch_stage', () => {
+  it('accepts actions but keeps installed project references read-only', async () => {
+    const scene = {
+      ...slideScene(),
+      type: 'pbl',
+      actions: [],
+      content: {
+        type: 'pbl',
+        projectV3: {
+          id: 'stairs',
+          version: '1.0.0',
+          assetId: 'ast_blocks',
+          checksum: 'a'.repeat(64),
+        },
+      },
+    } as Scene;
+    const current = state(course([scene]));
+    const patch = tool(dslTools(current.store), 'patch_stage');
+    const edit = (path: string, value: unknown) =>
+      patch.execute('change', {
+        target: '/scenes/' + scene.id,
+        intent: 'Update a project page',
+        ops: [{ op: 'set', path, value }],
+      } as never);
+    expect(await edit('/actions', [])).not.toHaveProperty('isError');
+    expect(await edit('/content/projectV3/assetId', 'ast_other')).toMatchObject({ isError: true });
+    expect(current.get().scenes[0]!.content).toEqual(scene.content);
+  });
   it('checks candidate HTML and action edits, keeping a timed-out check advisory', async () => {
     const current = state();
     const original = current.get().scenes.find(({ id }) => id === 'scene_widget');

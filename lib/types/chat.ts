@@ -461,7 +461,6 @@ export type StatelessEvent =
   | {
       type: 'whiteboard';
       data:
-        | { kind: 'visibility_query'; queryId: string; stageId: string }
         | {
             kind: 'open' | 'close';
             stageId: string;

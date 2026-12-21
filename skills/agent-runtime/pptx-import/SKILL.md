@@ -16,8 +16,8 @@ classroom actions. Do not skip from import to TTS.
 The learner-facing name is 「PPT 导入成课」. Never say "clone", "style
 transfer", or "rewrite from the PPT".
 
-Do **not** replan the imported deck. Do **not** call `generate_scene` on an
-imported slide — that rebuilds the page and throws the original layout away.
+Do **not** replan the imported deck. Do **not** rebuild an
+imported slide — that replaces the page and throws the original layout away.
 
 ## Order (do not rearrange)
 
@@ -46,10 +46,9 @@ imported slide — that rebuilds the page and throws the original layout away.
    continue from Step 2; do not re-parse. If the user wants the same PPT again
    on purpose, delete its imported pages first (`edit_deck` `delete`), then
    retry.
-6. Want pages beyond the deck (quiz, interactive, extra slides)? Insert a stub
-   with `edit_deck` `insert`, then `generate_scene` that new page only with its
-   explicit `type` and `brief` — do not
-   re-import the deck to get more pages.
+6. Want pages beyond the deck (quiz, interactive, extra slides)? Build only
+   those new pages, as the system prompt's "Writing pages" section describes —
+   do not re-import the deck to get more pages.
 
 If there is no `.pptx`, say so and stop. Do not extract a PDF/DOCX and pretend
 it was a slide import.
@@ -134,10 +133,9 @@ previews. Form a short course reading before touching actions:
   prints)?
 - Which element should be spotlighted while that line is spoken?
 
-Then write playback actions with `generate_actions` **page by page, in order**
-(it drafts the full action set from the page content and course context, and
-synthesizes audio by default — reserve `patch_stage` on `/actions/...` + `generate_tts` for
-line-level fixes afterwards):
+Then write each page's playback actions **page by page, in order** (use
+`patch_stage` on `/actions/...` + `generate_tts` for line-level fixes
+afterwards):
 
 - `insert_speech` / `set_speech`: one or a few teacher lines that teach this
   page. Do not read the slide aloud verbatim. Speaker notes are a draft to
@@ -147,8 +145,7 @@ line-level fixes afterwards):
   from `read_stage detail:"source"`). Skip spotlight when the page is a title-only cover.
 - `delete` imported speech that does not teach.
 
-Do **not** call `generate_scene` to "generate actions". That regenerates the
-slide.
+Do **not** rebuild a page to get its narration. That replaces the slide.
 
 ## Step 5 — TTS
 
@@ -167,15 +164,13 @@ interactive page next.
 If they did ask:
 
 1. Say which pages you will insert, where, and why — then do it.
-2. `edit_deck` `insert` with `type=quiz` or `type=interactive` at the chosen
-   `atOrder`. This creates an empty stub; it does not copy a PPT slide.
-3. `generate_scene` **only that new page**, with the explicit page `type` and
-   `brief` plus
-   `materialFacts` taken from the surrounding imported slides. Never
-   regenerate an imported slide in this step.
-4. A new interactive page must have a real `widgetType` and a filled
-   `widgetOutline`. A quiz must have real questions, answers, and analysis.
-5. `generate_tts` the new page if it has narration.
+2. Build **only that new page** at the chosen position, as the system prompt's
+   "Writing pages" section describes, with `type=quiz` or `type=interactive` and
+   facts taken from the surrounding imported slides. Never rebuild an imported
+   slide in this step.
+3. A new interactive page must have a real, fully planned widget. A quiz must
+   have real questions, answers, and analysis.
+4. `generate_tts` the new page if it has narration.
 
 Do not sprinkle quizzes through the deck "for engagement" when nobody asked.
 
@@ -192,8 +187,8 @@ Do not sprinkle quizzes through the deck "for engagement" when nobody asked.
   the wrong workflow for this skill.
 - Inspect and repair **before** writing actions. Actions **after** you
   understand the course.
-- `generate_scene` is allowed only for **newly inserted** quiz/interactive
-  stubs, or when the user explicitly asked to rebuild one imported page.
+- Build a page from a brief only for **newly inserted** quiz/interactive
+  pages, or when the user explicitly asked to rebuild one imported page.
 - Do not extract the PPT with `extract_material` and teach from the text.
 - Do not invent images, citations, or slide content that was not in the file.
 - If import fails, report the tool error. Do not fall back to an AI rewrite

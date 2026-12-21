@@ -6,6 +6,7 @@ import {
   presentTool,
 } from '@/components/workbench/chat/tool-presentation';
 import { GENERATION_TOOL_NAMES } from '@/lib/server/agent-runtime/generation-tools';
+import { PROJECT_TOOL_NAMES } from '@/lib/server/agent-runtime/project-tools';
 import { DSL_COURSE_TOOL_NAMES } from '@/lib/server/agent-runtime/dsl-tools';
 import { COURSE_AUDIO_DECK_TOOL_NAMES } from '@/lib/server/agent-runtime/course-edit/tools';
 import { MATERIAL_MEDIA_TOOL_NAME } from '@/lib/server/agent-runtime/material-media';
@@ -20,7 +21,10 @@ import { GENERATE_IMAGE_TOOL_NAME } from '@/lib/server/agent-runtime/generate-im
 import { GENERATE_VIDEO_TOOL_NAME } from '@/lib/server/agent-runtime/generate-video';
 import { IMPORT_PPTX_TOOL_NAME } from '@/lib/server/agent-runtime/import-pptx';
 import { PERSONAL_HISTORY_TOOL_NAMES } from '@/lib/server/agent-runtime/personal-history-tools';
-import { createWorkbenchTranslator } from '@/lib/i18n/workbench';
+import {
+  createWorkbenchTranslator,
+  defaultWorkbenchTranslator as translate,
+} from '@/lib/i18n/workbench';
 import { supportedLocales } from '@/lib/i18n/locales';
 import type { ChatNode } from '@/lib/workbench/session-store';
 
@@ -193,6 +197,10 @@ describe('every tool has a verb of its own', () => {
     ['read_stage_outline', '读取课堂大纲'],
     // Pages, narration and audio.
     ['generate_scene', '生成页面'],
+    ['read_project', translate('workbench.tool.label.readProject')],
+    ['write_project', translate('workbench.tool.label.writeProject')],
+    ['edit_project_file', translate('workbench.tool.label.editProjectFile')],
+    ['check_project', translate('workbench.tool.label.checkProject')],
     ['duplicate_scene', '复制页面'],
     ['generate_actions', '生成旁白'],
     ['generate_tts', '合成语音'],
@@ -597,9 +605,41 @@ describe('material library rows', () => {
 });
 
 describe('allowlist ↔ presentation reconciliation', () => {
+  it('keeps draft payloads collapsed and explains capacity without suggesting payment', () => {
+    const card = presentTool(
+      toolNode({
+        toolName: 'check_project',
+        toolState: 'failed',
+        toolArgs: { order: 2, projectKey: 'internal-key' },
+        toolDetails: { error: 'PROJECT_SANDBOX_BUSY' },
+        toolResultText: 'raw tool output',
+      }),
+    );
+    expect(card).toMatchObject({
+      hidePayload: true,
+      errorText: translate('workbench.tool.error.projectBusy'),
+    });
+    expect(JSON.stringify(card)).not.toMatch(/internal-key|raw tool output/);
+    const ordinary = presentTool(
+      toolNode({ toolName: 'generate_scene', toolArgs: { order: 2, type: 'pbl' } }),
+    );
+    expect(ordinary.chips).toContainEqual({ label: translate('workbench.tool.pageType.slide') });
+    const published = presentTool(
+      toolNode({
+        toolName: 'publish_project',
+        toolArgs: { order: 2, title: 'Stairs', revision: 4, projectKey: 'verified' },
+      }),
+    );
+    expect(published).toMatchObject({ subject: 'Stairs', hidePayload: true });
+    expect(published.chips).toContainEqual({
+      label: translate('workbench.tool.pageType.project'),
+    });
+  });
+
   const runnerTools = [
     ...DSL_COURSE_TOOL_NAMES,
     ...GENERATION_TOOL_NAMES,
+    ...PROJECT_TOOL_NAMES,
     ...COURSE_AUDIO_DECK_TOOL_NAMES,
     MATERIAL_MEDIA_TOOL_NAME,
     RENDER_SCENE_PREVIEW_TOOL_NAME,

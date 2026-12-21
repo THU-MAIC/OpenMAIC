@@ -29,6 +29,7 @@ const RECORD_BYTES = 32768;
 const TEXT_LIMIT = 240000;
 const DETAIL_LIMIT = 12000;
 const DECISION_FIELD_LIMIT = 4000;
+const currentRole = "r.context_key <> ('history:' || r.session_id)";
 
 /** Bounded presentation of durable evidence; the underlying append-only history is retained. */
 async function buildLearningEvidence(db: PoolClient, row: Study): Promise<LearningReport> {
@@ -43,6 +44,33 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
     return clipped;
   };
   const evidence: LearningReport['evidence'] = [];
+  // A new decision invalidates all preceding answers. New tests keep the same
+  // decision, plan and code, but supersede the old verdict and reflection.
+  // Keep timestamp precision in PostgreSQL for evidence without an event sequence.
+  const {
+    rows: [cutoff],
+  } = await db.query<{
+    decision: number;
+    assessment: number;
+    decisionAt: string;
+    assessmentAt: string;
+  }>(
+    `SELECT
+       COALESCE(max((state->>'lastSequence')::int) FILTER (WHERE impact='decision'),-1) AS decision,
+       COALESCE(max((state->>'lastSequence')::int),-1) AS assessment,
+       COALESCE(max(created_at) FILTER (WHERE impact='decision'),'-infinity')::text AS "decisionAt",
+       COALESCE(max(created_at),'-infinity')::text AS "assessmentAt"
+     FROM pbl_v3_publication_history WHERE study_id=$1`,
+    [id],
+  );
+  const eventParams = [id, row.state.lastSequence, cutoff!.decision, cutoff!.assessment];
+  const currentEvents = `FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 AND sequence>$3
+    AND (sequence>$4 OR NOT (
+      event->>'type' IN ('evaluation.recorded','remediation.entered','quiz.recorded','recap.completed',
+        'milestone.completed','session.completed')
+      OR (event->>'type'='artifact.review.completed' AND event->>'artifactKind'='code')
+      OR (event->>'type'='stage.completed' AND event->>'stageIndex' IN ('2','3'))
+    ))`;
   const records = await db.query<{
     sequence: number;
     at: number;
@@ -53,13 +81,13 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
        CASE WHEN event->>'type'='decision.recorded' THEN jsonb_build_object(
          'type','decision.recorded','milestoneId',event->>'milestoneId',
          'decisionId',event->>'decisionId',
-         'chosen',left(event->>'chosen',$5),
-         'rationale',left(event->>'rationale',$5))
-       WHEN octet_length(event::text)<=$4 THEN event END AS event,
+         'chosen',left(event->>'chosen',$7),
+         'rationale',left(event->>'rationale',$7))
+       WHEN octet_length(event::text)<=$6 THEN event END AS event,
        (event->>'type'='decision.recorded' AND
-         (length(event->>'chosen')>$5 OR length(event->>'rationale')>$5)) AS clipped
-     FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 ORDER BY sequence DESC LIMIT $3`,
-    [id, row.state.lastSequence, HISTORY_LIMIT + 1, RECORD_BYTES, DECISION_FIELD_LIMIT],
+         (length(event->>'chosen')>$7 OR length(event->>'rationale')>$7)) AS clipped
+     ${currentEvents} ORDER BY sequence DESC LIMIT $5`,
+    [...eventParams, HISTORY_LIMIT + 1, RECORD_BYTES, DECISION_FIELD_LIMIT],
   );
   if (records.rows.length > HISTORY_LIMIT) truncated = true;
   const versions = new Map<string, string>();
@@ -182,8 +210,8 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
   const counts = Object.fromEntries(
     (
       await db.query<{ kind: string; count: number }>(
-        "SELECT event->>'type' AS kind,count(*)::int AS count FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 GROUP BY event->>'type'",
-        [id, row.state.lastSequence],
+        `SELECT event->>'type' AS kind,count(*)::int AS count ${currentEvents} GROUP BY event->>'type'`,
+        eventParams,
       )
     ).rows.map((r) => [r.kind, r.count]),
   );
@@ -199,7 +227,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
        a.id IS NOT NULL AND a.deleted_at IS NULL AS available,
        COALESCE((SELECT max(seq) FROM agent_session_events WHERE session_id=r.session_id),0) AS last
      FROM pbl_v3_roles r LEFT JOIN agent_sessions a ON a.id=r.session_id
-     WHERE r.study_id=$1 ORDER BY a.updated_at DESC NULLS LAST,r.session_id LIMIT $2`,
+     WHERE r.study_id=$1 AND ${currentRole} ORDER BY a.updated_at DESC NULLS LAST,r.session_id LIMIT $2`,
     [id, HISTORY_LIMIT + 1],
   );
   if (bindings.rows.length > HISTORY_LIMIT) truncated = true;
@@ -394,8 +422,10 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
   }>(
     `SELECT id,(extract(epoch FROM created_at)*1000)::float8 AS at,milestone_id,kind,actor,
        CASE WHEN octet_length(detail::text)<=$3 THEN detail END AS detail
-     FROM pbl_v3_evidence WHERE study_id=$1 AND kind<>'response-language' ORDER BY id DESC LIMIT $2`,
-    [id, HISTORY_LIMIT + 1, RECORD_BYTES],
+     FROM pbl_v3_evidence WHERE study_id=$1 AND kind<>'response-language' AND created_at>$4
+       AND (created_at>$5 OR detail->>'artifactKind' IS DISTINCT FROM 'final')
+     ORDER BY id DESC LIMIT $2`,
+    [id, HISTORY_LIMIT + 1, RECORD_BYTES, cutoff!.decisionAt, cutoff!.assessmentAt],
   );
   if (saved.rows.length > HISTORY_LIMIT) truncated = true;
   const savedEvidence: LearningReport['evidence'] = [];
@@ -442,11 +472,11 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
        SELECT event->>'milestoneId' AS milestone,event->>'decisionId' AS decision,
          jsonb_build_array(event->>'chosen',event->>'rationale') AS chosen,
          row_number() OVER w AS n,lag(jsonb_build_array(event->>'chosen',event->>'rationale')) OVER w AS previous
-       FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 AND event->>'type'='decision.recorded'
+       ${currentEvents} AND event->>'type'='decision.recorded'
        WINDOW w AS (PARTITION BY event->>'milestoneId',event->>'decisionId' ORDER BY sequence)
      ) SELECT count(DISTINCT (milestone,decision))::int AS decisions,
        count(*) FILTER (WHERE n>1 AND chosen IS DISTINCT FROM previous)::int AS changes FROM choices`,
-      [id, row.state.lastSequence],
+      eventParams,
     )
   ).rows[0]!;
   const totals = (
@@ -462,7 +492,8 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
          max(e.seq) FILTER (WHERE e.type IN ('user_message','pbl_turn_retried')) OVER
          (PARTITION BY e.session_id ORDER BY e.seq ROWS UNBOUNDED PRECEDING) AS run_id
        FROM pbl_v3_roles r JOIN agent_sessions a ON a.id=r.session_id AND a.deleted_at IS NULL
-       JOIN agent_session_events e ON e.session_id=r.session_id WHERE r.study_id=$1
+       JOIN agent_session_events e ON e.session_id=r.session_id
+       WHERE r.study_id=$1 AND ${currentRole}
       ) SELECT
        count(*) FILTER (WHERE e.type='user_message' AND jsonb_typeof(e.data->'text')='string'
          AND COALESCE(e.data->>'pblOpening','false')<>'true' AND e.data->>'pblRepairEvaluationId' IS NULL)::int AS learner,
@@ -481,9 +512,9 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
        -- legacy openings without either marker use one session-local fallback.
        count(DISTINCT (e.session_id,COALESCE(e.run_id,0))) FILTER (WHERE e.type='session_interrupted' OR
          (e.type='session_end' AND e.data->>'status'='failed'))::int AS interrupted,
-       (SELECT count(*)::int FROM pbl_v3_evidence WHERE study_id=$1 AND kind='file-edit') AS edits
+       (SELECT count(*)::int FROM pbl_v3_evidence WHERE study_id=$1 AND kind='file-edit' AND created_at>$2) AS edits
      FROM events e`,
-      [id],
+      [id, cutoff!.decisionAt],
     )
   ).rows[0]!;
   return {
@@ -551,7 +582,7 @@ async function readReportSnapshot(
   if (evidenceOnly) return { report: await buildLearningEvidence(db, row), completionRevision };
   const active = await db.query(
     `SELECT 1 FROM pbl_v3_roles r JOIN agent_sessions a ON a.id=r.session_id
-     WHERE r.study_id=$1 AND a.deleted_at IS NULL AND a.status IN ('queued','running') LIMIT 1`,
+     WHERE r.study_id=$1 AND ${currentRole} AND a.deleted_at IS NULL AND a.status IN ('queued','running') LIMIT 1`,
     [id],
   );
   if (active.rows.length)

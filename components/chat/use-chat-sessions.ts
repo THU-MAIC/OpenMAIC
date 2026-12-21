@@ -509,13 +509,6 @@ export async function runPiSingleRequest(
       if (isVisibleAgentOutput(event)) sawAgentOutput = true;
       if (event.type === 'done') sawDoneEvent = true;
 
-      // The Native child waits for visibility replies. Keep reading and answer
-      // these queries even while a previous drawing is being loaded.
-      if (event.type === 'whiteboard' && event.data.kind === 'visibility_query') {
-        consumer.onEvent(event);
-        continue;
-      }
-
       const pending = presentation
         ? presentation.then(() => {
             if (!controller.signal.aborted && !presentationFailure) return consumer.onEvent(event);
@@ -571,46 +564,17 @@ export async function runPiSingleRequest(
   onStopSessionRef.current?.({ sessionId, source: 'turn_complete' });
 }
 
-export async function respondToWhiteboardVisibilityQuery(
-  data: Extract<StatelessEvent, { type: 'whiteboard' }>['data'] & {
-    kind: 'visibility_query';
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  if (signal.aborted || useStageStore.getState().stage?.id !== data.stageId) return;
-  const visibility = useCanvasStore.getState().whiteboardOpen ? 'open' : 'closed';
-  const response = await fetch('/api/chat/pi/whiteboard-visibility', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      queryId: data.queryId,
-      stageId: data.stageId,
-      visibility,
-    }),
-    signal,
-  });
-  if (!response.ok && response.status !== 404) {
-    throw new Error(`Whiteboard visibility response failed: ${response.status}`);
-  }
-}
-
 /**
  * Apply a Native whiteboard event. Returns true when it was a whiteboard action
  * that took effect (a committed change, or the board opened or closed), which
  * ends the speech segment before it. A projection returns a promise for the
- * drawing required by subsequent speech. A visibility query only reads.
+ * drawing required by subsequent speech.
  */
 export function consumePiWhiteboardEvent(
   data: Extract<StatelessEvent, { type: 'whiteboard' }>['data'],
   signal: AbortSignal,
 ): boolean | Promise<boolean> {
   if (signal.aborted || useStageStore.getState().stage?.id !== data.stageId) return false;
-  if (data.kind === 'visibility_query') {
-    void respondToWhiteboardVisibilityQuery(data, signal).catch((error) => {
-      if (!signal.aborted) log.warn('Whiteboard visibility response failed', error);
-    });
-    return false;
-  }
   if (data.kind === 'projection') {
     return waitForPiWhiteboardProjection(data.stageId, data.lastSeq, signal);
   }

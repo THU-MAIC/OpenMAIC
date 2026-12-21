@@ -330,6 +330,20 @@ describe('video step', () => {
       );
     });
 
+    it('keeps the course default separate from native Seedance’s adaptive default', async () => {
+      mocks.resolveMediaSlot.mockResolvedValue(fast);
+      const { POST } = await import('@/app/api/generate/video/route');
+      for (const options of [{ fromOutline: true }, {}]) {
+        await POST(
+          jsonRequest('http://localhost/api/generate/video', { prompt: 'A river', ...options }),
+        );
+      }
+      expect(mocks.generateVideo.mock.calls.map(([, options]) => options.aspectRatio)).toEqual([
+        '16:9',
+        'adaptive',
+      ]);
+    });
+
     it('fills unset fields with the model defaults and logs both', async () => {
       const log = testLogger();
       await generateVideoStep(

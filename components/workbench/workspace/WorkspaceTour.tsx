@@ -132,6 +132,7 @@ export function WorkspaceTour({
   onNavigate,
   onEnd,
   onSendExample,
+  standaloneHost,
   doneLabel = 'workspace.tour.done',
   exitBackdropClassName,
   onStart,
@@ -140,6 +141,8 @@ export function WorkspaceTour({
   copy = 'workspace.tour',
 }: {
   readonly steps: readonly TourStep[];
+  /** Keep a nested surface's guide in its own layer, including native fullscreen. */
+  readonly standaloneHost?: HTMLElement;
   /** Put the workspace where a step needs it. */
   readonly onNavigate: (view: TourView) => void;
   /** The tour is over (the shell tidies up and marks it seen). */
@@ -647,10 +650,11 @@ export function WorkspaceTour({
   );
   // Rendered at the shell's root: its tokens live there, and no pane's
   // entrance transform can become the fixed layer's containing block.
-  const host = typeof document === 'undefined' ? null : document.querySelector('.ws-root');
+  if (typeof document === 'undefined') return null;
+  const host = standaloneHost ? null : document.querySelector('.ws-root');
   if (host) return createPortal(tour, host);
-  // Another surface plays the tour: it sits on the page itself with its own tokens.
-  return typeof document === 'undefined'
-    ? null
-    : createPortal(<div className="ws-tour-standalone">{tour}</div>, document.body);
+  return createPortal(
+    <div className="ws-tour-standalone">{tour}</div>,
+    standaloneHost ?? document.body,
+  );
 }
