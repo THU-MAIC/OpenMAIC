@@ -389,6 +389,9 @@ export async function POST(req: NextRequest, { params }: Params) {
         const cloned = structuredClone(scene);
         cloned.id = sceneIdMap.get(scene.id) ?? `scene-${nanoid(12)}`;
         cloned.stageId = newStageId;
+        if (cloned.outlineId) {
+          cloned.outlineId = sceneIdMap.get(cloned.outlineId) ?? cloned.outlineId;
+        }
 
         if (cloned.multiAgent?.agentIds) {
           cloned.multiAgent = {

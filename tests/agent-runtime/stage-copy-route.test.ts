@@ -5,7 +5,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 import { DocumentWriteRefusedError } from '@openmaic/storage';
-import type { PPTImageElement, SlideContent } from '@openmaic/dsl';
+import type { PPTImageElement, Slide, SlideContent } from '@openmaic/dsl';
 import type { AppDocument } from '@/lib/document-store/persistence-types';
 import type { AppScene, GeneratedAgentConfig, PBLContent, Stage } from '@/lib/types/stage';
 import type { DiscussionAction, SpeechAction } from '@/lib/types/action';
@@ -883,6 +883,21 @@ describe('POST /api/stages/[id]/copy', () => {
     expect(mocks.saveCompletedClassroom).toHaveBeenCalledWith(
       'user:account',
       expect.objectContaining({ stage: expect.objectContaining({ name: expect.any(String) }) }),
+    );
+  });
+
+  it('remaps scene outlineId with the same scene ID map as outlines', async () => {
+    const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
+    sourceDoc.scenes[0]!.outlineId = sourceDoc.scenes[0]!.id;
+
+    const res = await callCopy(SOURCE_STAGE_ID);
+    expect(res.status).toBe(200);
+    const copied = mocks.fakeStore!.docs.get((await res.json()).id)!;
+    const copiedSceneId = copied.scenes[0]!.id;
+    expect(copiedSceneId).not.toBe(sourceDoc.scenes[0]!.id);
+    expect(copied.scenes[0]!.outlineId).toBe(copiedSceneId);
+    expect((copied.outline as { outlines?: Array<{ id: string }> })?.outlines?.[0]?.id).toBe(
+      copiedSceneId,
     );
   });
 });
