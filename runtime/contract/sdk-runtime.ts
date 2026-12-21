@@ -1,0 +1,112 @@
+/**
+ * The client half of the generated SDK (`./generated/sdk.ts`). Everything
+ * after the marker line is appended to the generated types, so it may only
+ * use what the generated file declares.
+ */
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  OPERATIONS,
+  PRINCIPAL_HEADER,
+  type ErrorBody,
+  type OperationId,
+  type OperationInfo,
+  type Principal,
+  type RuntimeClient,
+} from './generated/sdk';
+
+// ── appended to the generated SDK from here ──
+export interface RuntimeClientOptions {
+  /** The runtime's address, such as the `url` of its connection file. */
+  baseUrl: string;
+  /** The local token, or the service key. */
+  token: string;
+  /** With the service key: the owner the call acts for, sent in the principal header. */
+  principal?: Principal;
+  fetch?: typeof fetch;
+}
+
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+/** A non-2xx answer. */
+export class RuntimeApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'RuntimeApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** base64url of the principal's JSON, as the runtime reads the principal header. */
+export function encodePrincipal(principal: Principal): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(principal));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function errorOf(response: Response): Promise<RuntimeApiError> {
+  let code = `HTTP_${response.status}`;
+  let message = response.statusText || code;
+  try {
+    const body = (await response.json()) as Partial<ErrorBody>;
+    if (body.error && typeof body.error.code === 'string') {
+      code = body.error.code;
+      message = typeof body.error.message === 'string' ? body.error.message : code;
+    }
+  } catch {
+    // Not an ErrorBody: keep the status.
+  }
+  return new RuntimeApiError(response.status, code, message);
+}
+
+type AnyInput = Record<string, unknown> & { idempotencyKey?: string; body?: unknown };
+
+/**
+ * A client with one method per operation. JSON operations answer their
+ * parsed body and throw {@link RuntimeApiError} for any other status; stream
+ * operations answer the open `Response`, whose body is the SSE stream.
+ */
+export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClient {
+  const doFetch = options.fetch ?? fetch;
+  // Appended, not resolved: a base URL with a path prefix keeps it.
+  const base = options.baseUrl.replace(/\/+$/, '');
+  const call = async (operationId: OperationId, input: AnyInput, request: RequestOptions) => {
+    const operation: OperationInfo = OPERATIONS[operationId];
+    const path = operation.path.replace(/\{(\w+)\}/g, (_, name: string) =>
+      encodeURIComponent(String(input[name])),
+    );
+    const url = new URL(base + path);
+    for (const name of operation.query) {
+      if (input[name] !== undefined) url.searchParams.set(name, String(input[name]));
+    }
+    const headers: Record<string, string> = { authorization: `Bearer ${options.token}` };
+    if (options.principal) headers[PRINCIPAL_HEADER] = encodePrincipal(options.principal);
+    if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
+    if (operation.stream) headers.accept = 'text/event-stream';
+    let body: string | undefined;
+    if (operation.method === 'POST') {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(input.body ?? {});
+    }
+    const response = await doFetch(url, {
+      method: operation.method,
+      headers,
+      body,
+      signal: request.signal,
+    });
+    if (!response.ok) throw await errorOf(response);
+    return operation.stream ? response : ((await response.json()) as unknown);
+  };
+  const client: Record<string, unknown> = {};
+  for (const operationId of Object.keys(OPERATIONS) as OperationId[]) {
+    client[operationId] = (input: AnyInput = {}, request: RequestOptions = {}) =>
+      call(operationId, input, request);
+  }
+  return client as unknown as RuntimeClient;
+}
