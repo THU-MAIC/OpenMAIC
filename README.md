@@ -266,6 +266,10 @@ running while the web server accepts jobs. In external mode jobs wait for a
 worker to pick them up on its next scan. Restart Next with the default setting
 to return to one process.
 
+`pnpm runtime` also serves the Runtime HTTP API (see [`runtime/README.md`](runtime/README.md)).
+It listens on `127.0.0.1` and writes its address and a local token to
+`data/runtime/connection.json`, readable by its owner only.
+
 Use a process manager or container to keep the server and any separate worker
 running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required

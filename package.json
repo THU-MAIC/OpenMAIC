@@ -17,7 +17,7 @@
     "dev": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && next dev",
     "build": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && next build",
     "start": "next start",
-    "runtime": "node --env-file-if-exists=.env.local --import tsx --import ./eval/shared/node-conditions.mjs lib/server/runtime/main.ts",
+    "runtime": "node --env-file-if-exists=.env.local --import tsx --import ./eval/shared/node-conditions.mjs runtime/main.ts",
     "db:up": "docker compose -p openmaic-dev-db -f docker-compose.db.yml up -d --wait postgres",
     "db:down": "docker compose -p openmaic-dev-db -f docker-compose.db.yml stop postgres",
     "lint": "eslint",

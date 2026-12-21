@@ -8,6 +8,7 @@ export * from './schema/common';
 export * from './schema/capabilities';
 export * from './schema/generations';
 export * from './schema/notifications';
+export * from './schema/connection';
 export { namedSchemas, operations } from './routes';
 export type { OperationDefinition, OperationId, OperationResponse } from './routes';
 export { CONTRACT_VERSION } from './version';
