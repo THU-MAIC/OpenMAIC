@@ -140,6 +140,16 @@ function legacyMediaFile(value: string | undefined, legacyId: string): string | 
   return path.join(match[2]!, fileName);
 }
 
+/** Number of bytes an inline `data:` URL contributes to the copy media cap. */
+function dataUrlByteLength(ref: string): number {
+  const comma = ref.indexOf(',');
+  if (comma === -1) return 0;
+  const header = ref.slice(0, comma);
+  const payload = ref.slice(comma + 1);
+  if (/;base64$/i.test(header)) return Math.ceil(Buffer.byteLength(payload, 'base64'));
+  return Buffer.byteLength(payload, 'utf8');
+}
+
 function assetKindFor(mimeType: string, poster: boolean): GeneratedAssetKind {
   if (poster) return 'poster';
   if (mimeType.startsWith('video/')) return 'video';
@@ -503,6 +513,19 @@ export async function POST(req: NextRequest, { params }: Params) {
         }
 
         // External URLs (http/https/data/blob) not matching legacy media remain unchanged.
+        if (/^data:/i.test(ref)) {
+          // Inline data URLs are embedded unchanged in the copied document, but
+          // their bytes still count toward the copy media cap so a data-heavy
+          // course cannot bypass it without allocating assets.
+          const dataBytes = dataUrlByteLength(ref);
+          const remaining = MAX_COPY_MEDIA_BYTES - totalMediaBytes;
+          if (dataBytes > remaining || totalMediaBytes + dataBytes > MAX_COPY_MEDIA_BYTES) {
+            throw new CopyPayloadTooLargeError();
+          }
+          totalMediaBytes += dataBytes;
+          return null;
+        }
+
         if (isConcreteMediaAddress(ref)) {
           return null;
         }
