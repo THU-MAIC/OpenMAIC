@@ -376,7 +376,7 @@ const STEPS = [
 // ==== page logic (copy verbatim): card, paging, quiz, find, notes, platform messages ====
 {
   const $ = (id) => document.getElementById(id);
-  let at = 0, reached = 0, guess = null, noteT = 0; const solved = new Set(), clicked = new Set(), found = new Set();
+  let at = 0, reached = 0, guess = null, noteT = 0; const solved = new Set(), answers = new Map(), found = new Set();
   $('dots').innerHTML = STEPS.map(() => '<i></i>').join('');
   function showNote(info) {
     const n = $('note'); if (!info.note) { n.classList.remove('on'); return; }
@@ -400,7 +400,7 @@ const STEPS = [
       $('hook').textContent = s.quiz.q + (s.quiz.guess && guess !== null && s.hook ? ' ' + s.hook : '');
       s.quiz.opts.forEach((o, i) => { const b = document.createElement('button'); b.textContent = o; b.addEventListener('click', () => pick(i)); q.appendChild(b); });
       if (s.quiz.guess && guess !== null) q.children[guess].classList.add('selected');
-      if (!s.quiz.guess && solved.has(at)) { q.children[s.quiz.right].classList.add('right'); reveal = (clicked.has(at) ? s.quiz.yes : s.quiz.yes.replace(/^Correct\. /, '')) + (s.after || ''); }
+      if (!s.quiz.guess && solved.has(at)) reveal = quizFeedback(s, q);
     }
     $('reveal').textContent = reveal; renderFind();
     [...$('dots').children].forEach((d, i) => { d.className = i === at ? 'on' : i <= reached ? 'past' : ''; });
@@ -408,12 +408,23 @@ const STEPS = [
     book.page(s.show || [], s.route ?? at); book.go(s.stop); $('fold').textContent = 'Close';
     if (turned) setTimeout(() => { (s.open || []).forEach((id) => book.open(id, true)); Object.entries(s.set || {}).forEach(([id, t]) => book.set(id, t)); }, 900);
   }
+  function quizFeedback(s, q) {
+    const choice = answers.get(at);
+    const { right, yes, no } = s.quiz;
+    [...q.children].forEach((button, index) => {
+      button.classList.toggle('right', index === right);
+      button.classList.toggle('wrong', index === choice && index !== right);
+    });
+    // A narrated reveal without a learner answer should not imply success.
+    const feedback = choice === undefined ? yes.replace(/^Correct\. /, '') : choice === right ? yes : no;
+    return feedback + (s.after || '');
+  }
   function pick(i) {
     const s = STEPS[at], q = $('quiz');
     if (s.quiz.guess) { guess = i; [...q.children].forEach((b, k) => b.classList.toggle('selected', k === i)); $('hook').textContent = s.quiz.q + ' Saved. ' + (s.hook || ''); return; }
-    solved.add(at); clicked.add(at);
-    [...q.children].forEach((b, k) => { b.classList.remove('wrong'); if (k === s.quiz.right) b.classList.add('right'); else if (k === i) b.classList.add('wrong'); });
-    $('reveal').textContent = (i === s.quiz.right ? s.quiz.yes : s.quiz.no) + (s.after || '');
+    solved.add(at);
+    answers.set(at, i);
+    $('reveal').textContent = quizFeedback(s, q);
   }
   book.onPick = (info) => { const p = book.piece(info.id) || {}; showNote({ ...info, label: p.label });
     const s = STEPS[at]; if (s.find && s.find.ids.includes(info.id) && !found.has(info.id)) { found.add(info.id); renderFind(); } };
