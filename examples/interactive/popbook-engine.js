@@ -2191,10 +2191,15 @@ function create({
     onFrame: null,
     start,
   };
-  const D = (s) =>
-    s.dist === 'fit'
-      ? ((GW + 6) / 2 / Math.tan((fov * Math.PI) / 360) / Math.max(1, camera.aspect)) * 1.05
-      : s.dist;
+  // Fit both dimensions at the near edge of the tilted spread.
+  const D = (s) => {
+    if (s.dist !== 'fit') return s.dist;
+    const angle = (pitch * Math.PI) / 180;
+    const halfWidth = GW / 2 + 3 + Math.abs(s.at[0]);
+    const halfDepth = GD / 2 + 3 + Math.abs(s.at[1]);
+    const extent = Math.max(halfWidth / camera.aspect, halfDepth * Math.sin(angle));
+    return halfDepth * Math.cos(angle) + extent / Math.tan((fov * Math.PI) / 360);
+  };
   function place(h) {
     const P = h.path,
       segs = [];
@@ -2463,8 +2468,10 @@ function create({
     const w = innerWidth,
       h = innerHeight,
       pr = renderer.getPixelRatio();
+    if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    camera.far = Math.max(900, 2 * D({ dist: 'fit', at: [0, 0] }) + GD);
     camera.updateProjectionMatrix();
     rt.setSize(w * pr, h * pr);
     post.uniforms.res.value.set(w * pr, h * pr);
