@@ -194,6 +194,16 @@ describe('import_pptx helpers', () => {
     expect(isPptxMaterial({ mime: 'application/pdf', originalName: 'notes.pdf' })).toBe(false);
   });
 
+  it('treats imported slide metadata as external while preserving its text frame', () => {
+    const slide = textSlide('s1', '<p>Imported</p>');
+    const frame = slide.elements[0]!;
+    Object.assign(slide, { elements: [{ ...frame, autoHeight: true, textOverflow: {} }] });
+    const { scenes } = slidesToScenes([slide], 'stage-import');
+    const content = scenes[0]!.content;
+    if (content.type !== 'slide') throw Error();
+    expect(content.canvas.elements).toEqual([frame]);
+    expect(slide.elements[0]).toHaveProperty('autoHeight');
+  });
   it('takes the first text element as the page title and maps speaker notes to speech', () => {
     const slide = textSlide('s1', '<p>减数分裂</p>', '先复习染色体。');
     expect(titleFromSlide(slide, 0)).toBe('减数分裂');

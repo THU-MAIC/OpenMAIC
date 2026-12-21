@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { PPTElement, PPTTextElement, SlideContent } from '@openmaic/dsl';
-import { applyEditorTransaction, type EditorTransaction } from '../../src/core';
+import {
+  applyEditorTransaction,
+  createEditorHistory,
+  undoEditorTransaction,
+  redoEditorTransaction,
+  type EditorTransaction,
+} from '../../src/core';
 import {
   createCanvasCommands,
   createClipboardPasteState,
@@ -366,3 +372,41 @@ describe('canvas commands', () => {
     expect(canvasEvent.preventDefault).toHaveBeenCalledOnce();
   });
 });
+
+it.each(['openmaic/editor-elements', 'openmaic/renderer-elements'])(
+  'pastes only frames and content from %s',
+  async (kind) => {
+    const { parseElementClipboardPayload } = await import('../../src/react/elementClipboard');
+    const original = text('foreign', { height: 182, left: 11, top: 21 });
+    for (const autoHeight of [true, 'invalid']) {
+      const payload = JSON.stringify({
+        kind,
+        version: 1,
+        elements: [
+          {
+            ...original,
+            autoHeight,
+            textOverflow: { key: 'v1:' + '0'.repeat(64), left: 0, top: 0, right: 0, bottom: 100 },
+          },
+        ],
+      });
+      const state = setup({
+        elements: [],
+        clipboard: {
+          read: async () => parseElementClipboardPayload(payload),
+          write: async () => true,
+        },
+        createElementId: () => 'fresh',
+      });
+      await state.commands.pasteElements();
+      const tx = state.onTransaction.mock.calls[0]![0];
+      const result = applyEditorTransaction(state.source, tx);
+      const reopened = JSON.parse(JSON.stringify(result));
+      expect(reopened.canvas.elements).toEqual([{ ...original, id: 'fresh', left: 31, top: 41 }]);
+      const history = applyEditorTransaction(createEditorHistory(state.source), tx);
+      const undone = undoEditorTransaction(history);
+      expect(undone.present).toEqual(state.source);
+      expect(redoEditorTransaction(undone).present).toEqual(reopened);
+    }
+  },
+);

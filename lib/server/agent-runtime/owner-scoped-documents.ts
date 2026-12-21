@@ -18,6 +18,16 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { AppScene } from '@/lib/types/stage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
+import { readStageMeta } from '@/lib/persistence/stage-meta';
+
+// Reads are capability-by-id. An upgrade response must be owner-only just
+// like the write, which still rechecks ownership under the transaction lock.
+export async function ownsWritableStage(ownerId: string, id: string): Promise<boolean> {
+  const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+  const meta = await readStageMeta(pool, id);
+  return meta?.ownerId === ownerId && meta.deletedAt === null;
+}
+
 /**
  * The owner-bound document store for one HTTP request, plus the
  * trigger-maintained freshness manifest read the PG backend provides.

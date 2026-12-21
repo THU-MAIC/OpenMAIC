@@ -6,12 +6,17 @@ import 'fake-indexeddb/auto';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AppScene } from '@/lib/types/stage';
 import { db } from '@/lib/device-storage/database';
 import { runLegacyBrowserImport } from '@/lib/legacy-browser-import';
 import { isRetryableMediaFailure } from '@/lib/media/media-failure';
 import { freshStageId } from '@/lib/legacy-browser-import/ids';
 import { LEDGER_KEY, loadLedger } from '@/lib/legacy-browser-import/ledger';
-import { readLegacyCourse, type LegacySources } from '@/lib/legacy-browser-import/sources';
+import {
+  openLegacySources,
+  readLegacyCourse,
+  type LegacySources,
+} from '@/lib/legacy-browser-import/sources';
 import { LegacyBrowserDatabase, type SceneRecord } from '@/lib/legacy-browser-storage/schema';
 
 import {
@@ -31,7 +36,7 @@ import {
   seedRuntimeStore,
   slideScene,
 } from './harness';
-import { DOCS_COURSE, TABLES_COURSE, seedLatestBrowser } from './fixtures';
+import { DOCS_COURSE, GEN_IMAGE, TABLES_COURSE, seedLatestBrowser } from './fixtures';
 
 const OWNER_C = 'anon:cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
@@ -388,3 +393,110 @@ describe('legacy sources', () => {
     });
   });
 });
+
+it('cleans historical sizing before deciding between two copies without mutating the source', async () => {
+  const legacy = new LegacyBrowserDatabase();
+  await legacy.stages.put({ id: 'both', name: 'Tables copy', createdAt: NOW, updatedAt: NOW });
+  await legacy.scenes.put(slideScene('both', { id: 'b', order: 0 }) as unknown as SceneRecord);
+  legacy.close();
+  const newer = course('both', [{ id: 'new', order: 1 }]);
+  const content = newer.scenes[0]!.content;
+  if (content.type !== 'slide') throw Error();
+  const { createDefaultTextElement } = await import('@/lib/edit/slide-edit-elements');
+  const clean = { ...createDefaultTextElement('x'), height: 182 };
+  content.canvas.elements = [
+    { ...clean, ...JSON.parse('{"autoHeight":false,"textOverflow":"old"}') },
+  ];
+  // Simulate an old writer that did not know the new field names.
+  const { BrowserDocumentStore } = await import('@openmaic/storage');
+  const old = new BrowserDocumentStore<AppScene>({
+    dbName: 'maic-documents',
+    validateScene: () => ({ valid: true, errors: [] }),
+  });
+  await old.saveDocument(newer);
+  const sources = await openLegacySources(storage);
+  const found = await readLegacyCourse(sources, 'both');
+  const untouched = await sources.documents?.loadDocument('both');
+  expect(untouched?.scenes[0].content).toMatchObject({
+    canvas: { elements: [{ autoHeight: false, textOverflow: 'old' }] },
+  });
+  await sources.close();
+  expect(found?.source).toBe('documents');
+  expect(found?.document.scenes[0]?.content).toMatchObject({ canvas: { elements: [clean] } });
+  expect(content.canvas.elements[0]).toHaveProperty('autoHeight', false);
+});
+
+it.each([{}, { elements: [null, 3] }])(
+  'imports a selected historical canvas %j through the final write',
+  async (canvas) => {
+    const legacy = new LegacyBrowserDatabase();
+    await legacy.stages.put({ id: 'both', name: 'Earlier', createdAt: NOW, updatedAt: NOW });
+    await legacy.scenes.put(
+      slideScene('both', { id: 'earlier', order: 0 }) as unknown as SceneRecord,
+    );
+    legacy.close();
+    const newer = course('both', [{ id: 'latest', order: 1 }]);
+    const content = newer.scenes[0]!.content;
+    if (content.type !== 'slide') throw Error();
+    Object.assign(content, { canvas });
+    await seedDocumentsStore([newer]);
+    const before = await dumpLegacyDatabases();
+    const outcome = await runLegacyBrowserImport(server.options(storage));
+    expect(outcome.ledger?.courses.both?.status, JSON.stringify(outcome.ledger?.courses.both)).toBe(
+      'done',
+    );
+    expect((await server.rawDocument('both'))?.scenes[0]).toMatchObject({
+      id: 'latest',
+      content: { canvas },
+    });
+    expect(await dumpLegacyDatabases()).toEqual(before);
+  },
+);
+
+it.each([{}, { elements: [null, 3] }, { elements: [] }])(
+  'uploads and writes a local image only once after a historical canvas %j',
+  async (canvas) => {
+    const document = course('mixed', [
+      { id: 'first', order: 0 },
+      { id: 'second', order: 1, imageRef: 'gen_img_1' },
+    ]);
+    Object.assign(document.scenes[0]!.content, { canvas });
+    await seedDocumentsStore([document]);
+    const legacy = new LegacyBrowserDatabase();
+    await legacy.mediaFiles.put({
+      id: 'mixed:gen_img_1',
+      stageId: 'mixed',
+      type: 'image',
+      blob: GEN_IMAGE,
+      mimeType: GEN_IMAGE.type,
+      size: GEN_IMAGE.size,
+      prompt: 'a cat',
+      params: '{}',
+      createdAt: NOW,
+    });
+    legacy.close();
+    const before = await dumpLegacyDatabases();
+    const runs = [];
+    for (const time of [NOW, NOW + 86400000]) {
+      const start = server.calls.length;
+      const result = await runLegacyBrowserImport(at(time));
+      const calls = server.calls.slice(start);
+      runs.push({
+        uploads: calls.filter((call) => call.startsWith('putAsset ')).length,
+        writes: calls.filter((call) => call === 'putScene mixed').length,
+        status: result.ledger?.courses.mixed?.status,
+      });
+    }
+    expect(runs).toEqual([
+      { uploads: 1, writes: 1, status: 'done' },
+      { uploads: 0, writes: 0, status: 'done' },
+    ]);
+    const [assetId] = server.assets.keys();
+    expect(assetId).toBeTruthy();
+    expect((await server.rawDocument('mixed'))?.scenes).toMatchObject([
+      { content: { canvas } },
+      { content: { canvas: { elements: [{ src: assetId }] } } },
+    ]);
+    expect(await dumpLegacyDatabases()).toEqual(before);
+  },
+);

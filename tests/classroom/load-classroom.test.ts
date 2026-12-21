@@ -159,6 +159,50 @@ beforeEach(() => {
 });
 
 describe('runClassroomLoad', () => {
+  it('preserves the rejected last draft across real A/B/A hydration without replaying it over the server', async () => {
+    const { clearRefusedDrafts, useRefusedDrafts, draftFile } =
+      await import('@/lib/store/refused-drafts');
+    clearRefusedDrafts();
+    useStageStore.getState().clearStore();
+    const visit = async (id: string) => {
+      vi.mocked(loadStageData).mockResolvedValueOnce({
+        stage: makeStage(id),
+        scenes: [makeScene('s', id)],
+        currentSceneId: 's',
+        chats: [],
+      });
+      const { deps } = makeDeps({
+        classroomId: id,
+        loadToken: claimStageSceneLoadToken(),
+        loadFromStorage: useStageStore.getState().loadFromStorage,
+        getCurrentStage: () => useStageStore.getState().stage,
+      });
+      await expect(runClassroomLoad(deps)).resolves.toEqual({ outcome: 'ready' });
+      expect(useStageStore.getState().stage?.id).toBe(id);
+    };
+    try {
+      await visit('refused-a');
+      useStageStore.getState().updateScene('s', { title: 'first' });
+      vi.mocked(saveStageDataIncremental).mockRejectedValueOnce({
+        status: 409,
+        code: 'SLIDE_SIZING_UPGRADE_REQUIRED',
+      });
+      await expect(flushStageSave()).rejects.toMatchObject({ status: 409 });
+      useStageStore.getState().updateScene('s', { title: 'last' });
+      await visit('refused-b');
+      await visit('refused-a');
+      expect(useStageStore.getState().scenes[0].title).not.toBe('last');
+      const [draft] = useRefusedDrafts.getState().values();
+      expect(JSON.parse(await draftFile(draft).text())).toMatchObject({
+        stage: { id: 'refused-a' },
+        scenes: [{ title: 'last' }],
+      });
+    } finally {
+      clearRefusedDrafts();
+      useStageStore.getState().clearStore();
+    }
+  });
+
   it('discards the warm ghost of a deleted classroom and reports it absent (back-button path)', async () => {
     // Open classroom -> navigate home -> delete -> browser Back. The warm
     // store must not short-circuit the load: the ghost is discarded, the cold

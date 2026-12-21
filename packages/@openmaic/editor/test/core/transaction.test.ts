@@ -484,3 +484,26 @@ describe('editor transaction core', () => {
     expect(() => applyEditorTransaction(slideContent(), transaction)).toThrow(message);
   });
 });
+
+it('duplicates the live element by id, preserving its trusted sizing and frame', () => {
+  const source = slideContent();
+  const frame = {
+    ...textElement('text-1'),
+    height: 182,
+    autoHeight: true as const,
+    textOverflow: { key: 'v1:' + 'a'.repeat(64), left: 0, right: 0, top: 0, bottom: 0 },
+  };
+  source.canvas.elements = [frame];
+  const tx = createEditorTransaction({
+    origin: 'canvas',
+    operations: [
+      { type: 'element.duplicate', elementIds: [frame.id], idMap: { [frame.id]: 'copy' } },
+    ],
+  });
+  expect(applyEditorTransaction(source, tx).canvas.elements[1]).toEqual({
+    ...frame,
+    id: 'copy',
+    left: 60,
+    top: 60,
+  });
+});

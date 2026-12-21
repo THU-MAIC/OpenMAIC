@@ -2493,3 +2493,62 @@ it('allows unrelated text edits on a slide with imported chart formatting', asyn
   expect(result).not.toHaveProperty('isError');
   expect(current.putScene).toHaveBeenCalledTimes(1);
 });
+
+describe('patch_stage sizing authority', () => {
+  const base = '/content/canvas/elements/0';
+  const overflow = { key: 'v1:' + 'a'.repeat(64), left: 0, right: 0, top: 0, bottom: 0 };
+  function fixture() {
+    const scene = slideScene();
+    const canvas = (scene.content as SlideContent).canvas;
+    const original = { ...canvas.elements[0]!, height: 182 };
+    Object.assign(canvas.elements[0]!, { height: 182, autoHeight: true, textOverflow: overflow });
+    const current = state(course([scene]));
+    const patch = tool(dslTools(current.store), 'patch_stage');
+    return {
+      original,
+      canvas,
+      read: () => (current.get().scenes[0]!.content as SlideContent).canvas.elements[0],
+      run: (...ops: unknown[]) =>
+        patch.execute('change', {
+          target: '/scenes/' + scene.id,
+          intent: 'Adjust title',
+          ops,
+        } as never),
+    };
+  }
+  it.each(['autoHeight', 'textOverflow', 'element', 'canvas', 'height', 'key'])(
+    'atomically rejects %s override',
+    async (key) => {
+      const { run, read, original, canvas } = fixture();
+      const before = structuredClone(read());
+      const op =
+        key === 'element'
+          ? { op: 'set', path: base, value: original }
+          : key === 'canvas'
+            ? { op: 'set', path: '/content/canvas', value: { ...canvas, elements: [original] } }
+            : key === 'height'
+              ? { op: 'set', path: base + '/height', value: 400 }
+              : key === 'key'
+                ? { op: 'set', path: base + '/textOverflow/key', value: 'v1:' + 'b'.repeat(64) }
+                : { op: 'remove', path: base + '/' + key };
+      expect(await run({ op: 'set', path: base + '/top', value: 42 }, op)).toMatchObject({
+        isError: true,
+      });
+      expect(read()).toEqual(before);
+    },
+  );
+  it.each([
+    ['content', '<p>New</p>'],
+    ['width', 200],
+    ['defaultFontName', 'Arial'],
+    ['left', 95],
+    ['defaultColor', '#f00'],
+  ] as const)('handles changes to %s', async (key, value) => {
+    const { run, read } = fixture();
+    expect(await run({ op: 'set', path: base + '/' + key, value })).not.toHaveProperty('isError');
+    expect(read()).toMatchObject({ [key]: value, autoHeight: true, height: 182 });
+    if (key === 'left' || key === 'defaultColor')
+      expect(read()).toHaveProperty('textOverflow', overflow);
+    else expect(read()).not.toHaveProperty('textOverflow');
+  });
+});

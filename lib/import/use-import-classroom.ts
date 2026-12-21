@@ -1,5 +1,6 @@
 'use client';
 
+import { stripImportedSizing } from '@openmaic/dsl';
 import { useState, useCallback, useRef } from 'react';
 import { nanoid } from 'nanoid';
 import { toast } from 'sonner';
@@ -146,7 +147,8 @@ export function rewriteImportedSlideMediaRefs(
   return {
     ...slide,
     background,
-    elements: slide.elements.map((element) => {
+    elements: slide.elements.map((source) => {
+      const element = stripImportedSizing(source);
       if (element.type === 'image') {
         const src =
           rewriteImportedMediaRef(element.src, mappedString(mappings.refToNewId, element.src)) ??

@@ -168,3 +168,23 @@ describe('the seeded guide course', () => {
     ).toEqual({ kind: 'draft', courseId: id });
   });
 });
+
+it('does not grant sizing rights to a guide template', () => {
+  const element = { id: 't', height: 182, type: 'text', content: 'draft' };
+  const template = {
+    stage: { id: 'old' },
+    scenes: [
+      {
+        id: 'a',
+        content: {
+          type: 'slide',
+          canvas: { elements: [{ ...element, autoHeight: true, textOverflow: {} }] },
+        },
+      },
+    ],
+  };
+  const scene = toGuideCourseDocument(template, 'copy', 123)?.scenes[0];
+  if (scene?.content.type !== 'slide') throw Error();
+  expect(scene.content.canvas.elements).toEqual([element]);
+  expect(template.scenes[0].content.canvas.elements[0]).toHaveProperty('autoHeight');
+});

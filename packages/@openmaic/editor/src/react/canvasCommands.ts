@@ -1,4 +1,4 @@
-import type { PPTElement, SlideContent } from '@openmaic/dsl';
+import { stripImportedSizing, type PPTElement, type SlideContent } from '@openmaic/dsl';
 import {
   createEditorTransactionFromIntents,
   isValidEditorElement,
@@ -225,7 +225,8 @@ export function createCanvasCommands({
       const offset = CLIPBOARD_PASTE_OFFSET * clipboardPasteState.count;
       const groupIds = new Map<string, string>();
       const pasted = copied.map((source) => {
-        const element = JSON.parse(JSON.stringify(source)) as PPTElement;
+        // The clipboard kind, including the fallback clipboard, conveys no authority.
+        const element = stripImportedSizing(JSON.parse(JSON.stringify(source)) as PPTElement);
         if (source.groupId) element.groupId = groupIds.get(source.groupId) ?? createGroupId();
         if (source.groupId) groupIds.set(source.groupId, element.groupId!);
         return {

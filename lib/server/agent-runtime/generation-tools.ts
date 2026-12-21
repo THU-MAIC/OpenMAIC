@@ -1,3 +1,4 @@
+import { withoutImportedSizing } from '@/lib/edit/imported-slide';
 import { createHash } from 'node:crypto';
 import { Type } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
@@ -297,7 +298,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
     name: 'generate_scene',
     label: 'Generate page',
     description:
-      'Generate and durably persist one page from an explicit title, type, and brief. Reusing an order replaces that page. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide, design says how it looks (style and layout) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
+      'Generate and durably persist one page from an explicit title, type, and brief. Reusing an order replaces that page unless it contains editor-managed text heights. In that case preserve the page and report the restriction. Content and look are separate inputs: brief and materialFacts say what the page teaches; for a slide, design says how it looks (style and layout) and is rejected for other page types. Interactive pages accept widgetType (simulation/diagram/code/game/visualization3d) plus a matching widgetOutline object; both are rejected for other page types. To put a source figure, table image or generated image on the page, pass it in `media`: one { src, description, width, height } per image, where src is the id returned by use_material_media or generate_image. The content model places them; a page generated without `media` has no images.',
     parameters: SceneParams,
     async execute(_callId, params, signal) {
       if (!Number.isInteger(params.order) || params.order < 1) {
@@ -327,6 +328,18 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         return result(
           `Page ${params.order} has unsupported type "${existing.type}" and was left unchanged.`,
           { blocked: 'unsupported-type', sceneId: existing.id, type: existing.type },
+          true,
+        );
+      }
+      // Regeneration has no stable mapping from old to new text frames.
+      // Replacing this page would silently revoke editor-owned permissions.
+      if (
+        existing?.content.type === 'slide' &&
+        existing.content.canvas.elements.some((el) => el.type === 'text' && el.autoHeight === true)
+      ) {
+        return result(
+          'This page contains editor-managed text heights. Use patch_stage to edit it without replacing its frames.',
+          { blocked: 'editor-managed-text', sceneId: existing.id },
           true,
         );
       }
@@ -534,7 +547,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         sceneId: existing?.id ?? sceneIdFor(doc.scenes, params.order),
       });
       if (!built) return result('Page assembly failed; nothing was written.', {}, true);
-      const scene = built as Scene;
+      const scene = withoutImportedSizing(built as Scene);
       const runtimeFeedback = await interactiveRuntimeFeedback(
         deps.checkInteractiveRuntime,
         scene,
@@ -702,7 +715,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       );
       const now = Date.now();
       const created = {
-        ...structuredClone(template),
+        ...withoutImportedSizing(structuredClone(template)),
         id,
         outlineId: id,
         stageId: params.stageId,

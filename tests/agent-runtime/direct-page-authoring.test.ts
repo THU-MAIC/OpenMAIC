@@ -128,6 +128,7 @@ describe('direct page authoring', () => {
       expect(prompt.split('## Writing pages')).toHaveLength(2);
       expect(prompt).not.toContain('stage-dsl/references/coding-project.md');
       expect(prompt).not.toContain('publish_project');
+      expect(prompt).toContain('Preserve editor-managed text frames');
     }
     expect(generated).toContain('one `generate_scene` call per page');
     expect(direct).toContain('There is no page generator in this session');

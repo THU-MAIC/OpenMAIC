@@ -22,6 +22,7 @@ vi.mock('@/lib/server/identity/resolve', async () =>
   ),
 );
 vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
+  ownsWritableStage: async () => true,
   getOwnerScopedDocumentStore: async (owner: unknown) => {
     mocks.storeOwner(owner);
     return mocks.fakeStore!.store;
@@ -167,6 +168,40 @@ describe('PATCH /api/stages/[id]', () => {
 });
 
 describe('PUT /api/stages/[id]', () => {
+  it.each(['0', '1'])(
+    'retains authentication failures before compatibility checks (%s)',
+    async (mode) => {
+      const identity = await import('@/lib/server/identity/resolve');
+      const resolve = vi
+        .spyOn(identity, 'resolveRequestOwner')
+        .mockResolvedValueOnce({ ok: false, status: 401, code: 'INVALID_CREDENTIAL' });
+      vi.stubEnv('OPENMAIC_REQUIRE_SLIDE_SIZING_WRITER', mode);
+      try {
+        expect((await call(PUT, jsonInit('PUT', makeDocument(STAGE_ID, 'Denied')))).status).toBe(
+          401,
+        );
+        expect(mocks.storeOwner).not.toHaveBeenCalled();
+        expect(mocks.fakeStore!.saveCalls).toHaveLength(0);
+      } finally {
+        resolve.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    },
+  );
+  it('requires a compatible writer before replacing an existing document in strict mode', async () => {
+    vi.stubEnv('OPENMAIC_REQUIRE_SLIDE_SIZING_WRITER', '1');
+    try {
+      const init = jsonInit('PUT', makeDocument(STAGE_ID, 'Saved'));
+      expect((await call(PUT, init)).status).toBe(409);
+      expect(mocks.fakeStore!.saveCalls).toHaveLength(0);
+      expect(
+        (await call(PUT, { ...init, headers: { 'x-openmaic-slide-sizing': '1' } })).status,
+      ).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('saves a whole document and bumps updatedAt server-side', async () => {
     const document = makeDocument(STAGE_ID, 'Edited', [
       makeSlideScene('scene-1', STAGE_ID, 1),

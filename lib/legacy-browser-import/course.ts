@@ -141,6 +141,8 @@ async function documentForServer(
   runtime: { store: RuntimeStore; learnerKey: string },
 ): Promise<AppDocument> {
   const document = structuredClone(original);
+  // readLegacyCourse already cleaned the selected copy before validation.
+  // Historical slide canvases do not necessarily carry an elements array.
   if (stageId !== legacyStageId) {
     document.stage.id = stageId;
     for (const scene of document.scenes) scene.stageId = stageId;
