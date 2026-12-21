@@ -255,9 +255,19 @@ server refuses to start and tells you how to provide one (see
 pnpm build && DATABASE_URL=postgres://... pnpm start
 ```
 
-Keep the server running as a long-running process (a process manager or a
-container): course generation runs inside it and continues after the browser
-leaves the page. See the
+By default Next.js also runs the background workers (`OPENMAIC_RUNTIME_MODE=embedded`).
+To run them in a separate Node process from a source checkout, set
+`OPENMAIC_RUNTIME_MODE=external` on the web server and start `pnpm runtime` in
+a second terminal from the same directory. The worker reads `.env.local` if
+present. Give both processes the same database, persistent `data/` directory,
+instance secret, model configuration, storage settings and feature flags.
+The worker always runs the enabled schedules, even with `external` set. Keep it
+running while the web server accepts jobs. In external mode jobs wait for a
+worker to pick them up on its next scan. Restart Next with the default setting
+to return to one process.
+
+Use a process manager or container to keep the server and any separate worker
+running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required
 configuration and for upgrading from 1.1.x.
 
