@@ -525,6 +525,58 @@ describe('POST /api/stages/[id]/copy', () => {
     expect(body.error).toContain('500MB');
   });
 
+  it('counts each inline data URL against the 500 MiB cap without double-counting', async () => {
+    const inlineDataUrl = `data:image/png;base64,${Buffer.alloc(600, 1).toString('base64')}`;
+    const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
+    const slideCanvas = (sourceDoc.scenes[0]!.content as { type: 'slide'; canvas: Slide }).canvas;
+    slideCanvas.elements.push({
+      id: 'el-inline-img',
+      type: 'image',
+      src: inlineDataUrl,
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 100,
+      fixedRatio: true,
+      rotate: 0,
+    });
+
+    // Pool assets leave 1024 bytes of headroom: a single 600-byte data URL fits
+    // once (total = 500 MiB - 424), whereas double-counting (1200 bytes) would 413.
+    const almostFull = 500 * 1024 * 1024 - 1024;
+    mocks.resolveOwnedAsset
+      .mockResolvedValueOnce({
+        status: 'resolved',
+        buffer: { byteLength: almostFull } as Buffer,
+        mimeType: 'image/png',
+      })
+      .mockResolvedValue({
+        status: 'resolved',
+        buffer: { byteLength: 0 } as Buffer,
+        mimeType: 'image/png',
+      });
+
+    const okRes = await callCopy(SOURCE_STAGE_ID);
+    expect(okRes.status).toBe(200);
+
+    // Leaving only 100 bytes of headroom means the 600-byte inline data URL exceeds the cap.
+    const tooFull = 500 * 1024 * 1024 - 100;
+    mocks.resolveOwnedAsset
+      .mockResolvedValueOnce({
+        status: 'resolved',
+        buffer: { byteLength: tooFull } as Buffer,
+        mimeType: 'image/png',
+      })
+      .mockResolvedValue({
+        status: 'resolved',
+        buffer: { byteLength: 0 } as Buffer,
+        mimeType: 'image/png',
+      });
+
+    const overRes = await callCopy(SOURCE_STAGE_ID);
+    expect(overRes.status).toBe(413);
+  });
+
   it('returns 404 when server persistence is not configured', async () => {
     mocks.persistenceConfigured = false;
     const res = await callCopy(SOURCE_STAGE_ID);

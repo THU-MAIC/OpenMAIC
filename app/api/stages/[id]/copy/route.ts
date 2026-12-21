@@ -452,6 +452,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         ref: string,
         isPoster: boolean,
         kindHint: AssetKind,
+        countInlineData = true,
       ): Promise<string | null> => {
         if (!ref || ref.trim() === '') return null;
 
@@ -516,13 +517,17 @@ export async function POST(req: NextRequest, { params }: Params) {
         if (/^data:/i.test(ref)) {
           // Inline data URLs are embedded unchanged in the copied document, but
           // their bytes still count toward the copy media cap so a data-heavy
-          // course cannot bypass it without allocating assets.
-          const dataBytes = dataUrlByteLength(ref);
-          const remaining = MAX_COPY_MEDIA_BYTES - totalMediaBytes;
-          if (dataBytes > remaining || totalMediaBytes + dataBytes > MAX_COPY_MEDIA_BYTES) {
-            throw new CopyPayloadTooLargeError();
+          // course cannot bypass it without allocating assets. Only account for
+          // them during the rewrite pass so manifest pre-copying does not count
+          // the same reference twice.
+          if (countInlineData) {
+            const dataBytes = dataUrlByteLength(ref);
+            const remaining = MAX_COPY_MEDIA_BYTES - totalMediaBytes;
+            if (dataBytes > remaining || totalMediaBytes + dataBytes > MAX_COPY_MEDIA_BYTES) {
+              throw new CopyPayloadTooLargeError();
+            }
+            totalMediaBytes += dataBytes;
           }
-          totalMediaBytes += dataBytes;
           return null;
         }
 
@@ -596,7 +601,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
         for (const entry of manifest.entries) {
           const isPoster = entry.kind === 'poster';
-          await copyMediaReference(entry.ref, isPoster, entry.kind);
+          await copyMediaReference(entry.ref, isPoster, entry.kind, false);
         }
 
         // Collect slides for media slot processing and rewriting.
