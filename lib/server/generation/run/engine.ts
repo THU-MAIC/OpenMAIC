@@ -123,8 +123,7 @@ import {
   withRouteRetry,
   type RouteRetryOptions,
 } from './retry';
-import { STEP_DEADLINES_MS, withDeadline } from './deadline';
-import { generationRunConfig } from './config';
+import { generationStepDeadlines, withDeadline } from './deadline';
 import { runFailureCode, type RunFailureCode } from './failure-code';
 import { reportCommittedRunEvents } from './hook-events';
 import type { RunMaterialImage, RunStepServices } from './services';
@@ -404,6 +403,7 @@ async function executeClaimedRun(
 ): Promise<RunExecutionOutcome> {
   const { lease } = claim;
   const { services, signal } = options;
+  const deadlines = generationStepDeadlines();
   let run: StoredRun = claim.run;
   const input = run.input;
   // The owner the run works for now, refreshed at every step boundary: a
@@ -511,29 +511,25 @@ async function executeClaimedRun(
     const research = output<ResearchOutput>('research');
     return withRouteRetry(
       () =>
-        withDeadline(
-          stepId,
-          generationRunConfig().sceneContentDeadlineMs,
-          contentSignal,
-          (callSignal) =>
-            services.sceneContent(
-              owner,
-              {
-                outline: outlines[sceneIndex]!,
-                ...materialImages(),
-                agents: agents().agents.agents,
-                languageDirective,
-                // The first scene is generated with the session's requirements;
-                // the classroom generates the rest with the task-engine flag only.
-                requirements:
-                  sceneIndex === 0
-                    ? runRequirements(input, research?.webSearch === true)
-                    : taskEngineMode
-                      ? ({ taskEngineMode: true } as UserRequirements)
-                      : undefined,
-              },
-              { log, signal: callSignal },
-            ),
+        withDeadline(stepId, deadlines.sceneContent, contentSignal, (callSignal) =>
+          services.sceneContent(
+            owner,
+            {
+              outline: outlines[sceneIndex]!,
+              ...materialImages(),
+              agents: agents().agents.agents,
+              languageDirective,
+              // The first scene is generated with the session's requirements;
+              // the classroom generates the rest with the task-engine flag only.
+              requirements:
+                sceneIndex === 0
+                  ? runRequirements(input, research?.webSearch === true)
+                  : taskEngineMode
+                    ? ({ taskEngineMode: true } as UserRequirements)
+                    : undefined,
+            },
+            { log, signal: callSignal },
+          ),
         ),
       retryOptions(stepId, sceneIndex, 500, contentSignal),
     );
@@ -640,16 +636,12 @@ async function executeClaimedRun(
 
       case 'research': {
         const pdfText = output<MaterialOutput>('material-analysis')?.pdfText;
-        const result = await withDeadline(
-          stepId,
-          STEP_DEADLINES_MS.research,
-          signal,
-          (callSignal) =>
-            services.research(
-              owner,
-              { query: input.requirement, ...(pdfText ? { pdfText } : {}) },
-              { log, signal: callSignal },
-            ),
+        const result = await withDeadline(stepId, deadlines.research, signal, (callSignal) =>
+          services.research(
+            owner,
+            { query: input.requirement, ...(pdfText ? { pdfText } : {}) },
+            { log, signal: callSignal },
+          ),
         );
         const sources = (result?.sources ?? []).map((source) => ({
           title: source.title,
@@ -723,7 +715,7 @@ async function executeClaimedRun(
         const userProfile = learnerProfileText(input);
         const result = await withRouteRetry(
           () =>
-            withDeadline(stepId, STEP_DEADLINES_MS.sceneActions, signal, async (callSignal) => {
+            withDeadline(stepId, deadlines.sceneActions, signal, async (callSignal) => {
               const generated = await services.sceneActions(
                 owner,
                 {
@@ -819,7 +811,7 @@ async function executeClaimedRun(
     };
     let result: OutlineResult;
     try {
-      result = await withDeadline(stepId, STEP_DEADLINES_MS.outline, signal, (callSignal) =>
+      result = await withDeadline(stepId, deadlines.outline, signal, (callSignal) =>
         services.outline(
           owner,
           {
@@ -916,7 +908,7 @@ async function executeClaimedRun(
         const target = await services.narrationTarget(owner);
         const profiles = await withDeadline(
           'agents',
-          STEP_DEADLINES_MS.agentProfiles,
+          deadlines.agentProfiles,
           signal,
           (callSignal) =>
             services.agentProfiles(
@@ -1033,7 +1025,7 @@ async function executeClaimedRun(
       try {
         return await withRouteRetry(
           () =>
-            withDeadline(stepId, STEP_DEADLINES_MS.narrationClip, signal, (callSignal) =>
+            withDeadline(stepId, deadlines.narrationClip, signal, (callSignal) =>
               services.narrateClip(
                 owner,
                 {

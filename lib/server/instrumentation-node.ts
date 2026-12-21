@@ -364,6 +364,10 @@ async function validateBootConfiguration(): Promise<void> {
   runConfigurationCheck(() => pblIdleTimeoutMs());
   runConfigurationCheck(() => pblArchiveFailureGraceMs());
 
+  // Runner startup is best-effort. Refuse invalid deadlines before starting any workers.
+  const { generationStepDeadlines } = await import('@/lib/server/generation/run/deadline');
+  runConfigurationCheck(generationStepDeadlines);
+
   // The deployment's model configuration: openmaic.yml (or the file named by
   // OPENMAIC_CONFIG), or workspace settings. A
   // malformed file, an unset `${VAR}` or a slot pointing at an undeclared

@@ -114,7 +114,14 @@ Every server process runs a generation worker; it does not depend on `OPENMAIC_A
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | Runs one process executes at once. |
 | `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | Run event streams one owner may hold open on one process. |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | How long a finished run keeps its full event log before it is compacted. |
-| `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` | `300000` | How long one scene-content attempt may run, in milliseconds, before the step fails as a timeout. |
+| `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS` | Unset | Sets one absolute deadline in milliseconds for each LLM step. Defaults are 300000 for research, outline and scene content, 120000 for agent profiles and 180000 for scene actions. |
+| `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` | LLM step deadline or `300000` | Overrides the deadline for each scene-content attempt, even when shorter than the LLM step deadline. |
+
+Both deadlines are optional runtime settings. Use whole decimal milliseconds from 1 to 2147483647. Blank values count as unset. Invalid values stop the server at startup.
+
+**Before upgrading**, check any existing `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` value. Earlier releases accepted forms such as `3e5`, `300000.0` and `+300000`. Replace these with `300000` to keep the same five-minute deadline and avoid a startup failure.
+
+For example, set `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS=600000` and `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS=900000` to allow 15 minutes per scene-content attempt and 10 minutes for each other LLM step. Scene actions also get a fresh deadline on each retry. The outline deadline includes its internal stream retries. Neither setting changes the 30-second deadline per TTS clip attempt, material extraction or network timeouts.
 
 Runs share the agent runtime's lease timing (`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`, `_HEARTBEAT_MS`, `_LEASE_TTL_MS`, `_MAX_ATTEMPTS`; see `.env.example`). When a server stops or restarts, a rolling update included, its runs continue on another instance, or on the same one when it starts again, from their last finished step, and the step that was in progress is generated again. On SIGTERM (a rolling update, `docker compose down`) the server releases its runs as it shuts down, so they can continue at once. A server that dies instead (a crash, or a kill before its shutdown has finished) leaves them waiting for their lease to expire: progress pauses for about the lease TTL (10 seconds by default). A run whose server dies more than `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` times in a row (5 by default) before it finishes a step pauses at that step with Retry; a run released on shutdown does not count toward this.
 
