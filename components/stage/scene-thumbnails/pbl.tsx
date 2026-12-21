@@ -1,6 +1,6 @@
 'use client';
 
-import { FolderKanban } from 'lucide-react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { SceneThumbnailSlotProps } from './types';
 
@@ -44,9 +44,22 @@ function projectSummary(scene: SceneThumbnailSlotProps<'pbl'>['scene']): Project
 }
 
 /**
- * A PBL scene's thumbnail: the project's title and description on the blue
- * surface the PBL mockup uses — a picture of the project, never the workspace
- * itself.
+ * The heading type of the quiz and project covers: a serif, as the headings of
+ * the course library's rendered covers mostly are. The Latin face is the one
+ * the app already declares for slides, whose files load only where it is
+ * used; Chinese falls to the system's serif, because the app's Chinese serif
+ * face is one whole-file download — too heavy for a thumbnail to bring onto a
+ * library page.
+ */
+const HEADING_TYPE =
+  "[font-family:'Source_Serif_4',Georgia,'Times_New_Roman','Songti_SC',STSong,SimSun,'Noto_Serif_CJK_SC',serif]";
+
+/**
+ * A PBL scene's thumbnail: a picture of the project's opening page, drawn as a
+ * page of the course library's covers — white, the project's title as a serif
+ * heading under a small mark, its description where the scene carries one,
+ * and the button that starts the project. A picture of the page, never the
+ * workspace itself.
  *
  * Until the scene names its project, and whenever the tile is
  * {@link SceneThumbnailSlotProps.compact}, the generic mockup stands in. So it
@@ -63,58 +76,54 @@ export function PblSceneThumbnail({ scene, compact }: SceneThumbnailSlotProps<'p
       </div>
       <div
         aria-hidden="true"
-        className="hidden h-full w-full items-center gap-2 overflow-hidden bg-gradient-to-br from-blue-50 to-indigo-50 p-2 text-blue-950 @min-[150px]:flex dark:from-blue-950/30 dark:to-indigo-950/20 dark:text-blue-50"
+        className="relative hidden h-full w-full flex-col overflow-hidden bg-white px-3 pb-2 pt-2.5 @min-[150px]:flex @min-[260px]:px-4 @min-[260px]:pb-3 @min-[260px]:pt-[15px]"
       >
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-blue-600 @min-[260px]:size-12 @min-[260px]:rounded-2xl dark:bg-blue-900/40 dark:text-blue-300">
-          <FolderKanban className="size-4 @min-[260px]:size-6" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-2 text-[12px] font-semibold leading-snug text-blue-900/85 @min-[260px]:text-[13px] dark:text-blue-100/85">
-            {project.title}
-          </p>
-          {project.description && (
-            <p className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-blue-900/60 @min-[260px]:text-[11px] dark:text-blue-100/60">
+        <Sparkles className="size-2.5 shrink-0 text-violet-500 @min-[260px]:size-3" />
+        <p
+          className={cn(
+            HEADING_TYPE,
+            'mt-1 line-clamp-2 shrink-0 text-xs leading-[1.3] tracking-[0.005em] text-gray-900 @min-[260px]:mt-2 @min-[260px]:text-[15px]',
+          )}
+        >
+          {project.title}
+        </p>
+        {/* The library's covers underline a heading with a short accent; a tile has the height for it only where it is wide. */}
+        <span className="mt-1.5 hidden h-0.5 w-5 shrink-0 rounded-full bg-violet-400 @min-[215px]:block @min-[260px]:w-[26px]" />
+        {project.description && (
+          // One line where the tile is narrow and two where it is wide; none where a two-line
+          // title needs the height. The clamp stays on the paragraph: a display of its own would
+          // undo it, so the tile's width is asked of a box around it that lays out nothing.
+          <div className="hidden @min-[185px]:contents">
+            <p className="mt-1 line-clamp-1 text-[9px] leading-[1.35] text-gray-500 @min-[215px]:line-clamp-2 @min-[260px]:mt-[7px] @min-[260px]:text-[10px] @min-[260px]:leading-[1.5]">
               {project.description}
             </p>
-          )}
-        </div>
+          </div>
+        )}
+        <span className="mt-auto inline-flex h-4 w-fit shrink-0 items-center gap-1 self-start rounded bg-gray-800 px-2 text-white @min-[260px]:h-5 @min-[260px]:gap-1.5 @min-[260px]:rounded-[4px] @min-[260px]:px-2.5">
+          <span className="h-[3px] w-5 rounded-full bg-white @min-[260px]:h-1 @min-[260px]:w-6" />
+          <ArrowRight className="size-2 @min-[260px]:size-2.5" />
+        </span>
       </div>
     </div>
   );
 }
 
 /**
- * A project the scene does not name yet, or one where its name would not be
- * read: a kanban board with three columns.
+ * A project the scene does not name yet, or one whose name would not be read:
+ * the same page with the text left out — the mark, a heading bar, a line of
+ * description where the tile has the height, and the button.
  */
 function PblMockup() {
   return (
-    <div className="flex h-full w-full flex-col bg-gradient-to-br from-blue-50 to-indigo-50 p-1.5 dark:from-blue-950/30 dark:to-indigo-950/20">
-      <div className="mb-1.5 flex items-center gap-1">
-        <div className="h-1.5 w-1.5 rounded bg-blue-300 dark:bg-blue-600" />
-        <div className="h-1 w-8 rounded-full bg-blue-200/60 dark:bg-blue-700/30" />
-      </div>
-      <div className="flex flex-1 gap-1 overflow-hidden">
-        {[0, 1, 2].map((col) => (
-          <div
-            key={col}
-            className="flex flex-1 flex-col gap-0.5 rounded bg-white/50 p-0.5 dark:bg-white/5"
-          >
-            <div
-              className={cn(
-                'mb-0.5 h-0.5 w-3 rounded-full',
-                col === 0 ? 'bg-blue-300/70' : col === 1 ? 'bg-amber-300/70' : 'bg-green-300/70',
-              )}
-            />
-            {Array.from({ length: col === 0 ? 3 : col === 1 ? 2 : 1 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-2 w-full rounded border border-blue-200/30 bg-blue-100/60 dark:border-blue-700/20 dark:bg-blue-800/20"
-              />
-            ))}
-          </div>
-        ))}
-      </div>
+    <div className="@container flex h-full w-full flex-col overflow-hidden bg-white px-1 py-1 @min-[120px]:px-2 @min-[120px]:pt-2 @min-[150px]:px-3 @min-[150px]:pb-2 @min-[260px]:px-4 @min-[260px]:pb-3 @min-[260px]:pt-[15px]">
+      <Sparkles className="size-2 shrink-0 text-violet-500 @min-[120px]:size-2.5 @min-[260px]:size-3" />
+      <div className="mt-0.5 h-1 w-3/4 shrink-0 rounded-full bg-gray-800 @min-[120px]:mt-1.5 @min-[120px]:h-[7px] @min-[260px]:mt-2 @min-[260px]:h-2 @min-[260px]:w-2/3" />
+      <span className="mt-1.5 hidden h-0.5 w-[26px] shrink-0 rounded-full bg-violet-400 @min-[260px]:block" />
+      <div className="mt-1 hidden h-1 w-full shrink-0 rounded-full bg-gray-300 @min-[185px]:block @min-[260px]:mt-1.5 @min-[260px]:h-[5px] @min-[260px]:w-5/6" />
+      <span className="mt-auto flex h-[9px] w-fit shrink-0 items-center gap-1 rounded-[3px] bg-gray-800 px-1.5 text-white @min-[120px]:h-[17px] @min-[120px]:rounded @min-[120px]:px-2 @min-[260px]:h-5 @min-[260px]:gap-1.5 @min-[260px]:rounded-[4px] @min-[260px]:px-2.5">
+        <span className="h-[2px] w-3 rounded-full bg-white @min-[120px]:h-[3px] @min-[120px]:w-5 @min-[260px]:h-1 @min-[260px]:w-6" />
+        <ArrowRight className="size-1.5 @min-[120px]:size-2 @min-[260px]:size-2.5" />
+      </span>
     </div>
   );
 }
