@@ -171,6 +171,7 @@ describe('edit baseline restores formulas stored before the fix', () => {
     ['\\times', 'a \u0009imes b', 'a \\times b'],
     ['\\beta', '\u0008eta', '\\beta'],
     ['\\rho', '\u000dho g S x', '\\rho g S x'],
+    ['\\r{a}', 'x + \u000d{a}', 'x + \\r{a}'],
     [
       'commands next to a real tab',
       'x\t= \u0009heta + \u000crac{1}{2}',
