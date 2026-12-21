@@ -15,6 +15,7 @@
  * each field's value shape. Both describe the same contract. No runtime
  * dependencies.
  */
+import type { TextOverflow } from './slides.js';
 import { isActionType } from './action.js';
 import type { ActionType } from './action.js';
 import { isWidgetType } from './interactive.js';
@@ -76,6 +77,22 @@ function matchesKind(value: unknown, kind: FieldKind): boolean {
   if (kind === 'array') return Array.isArray(value);
   if (kind === 'object') return isObject(value);
   return typeof value === kind;
+}
+
+const overflowEdges = ['left', 'top', 'right', 'bottom'] as const;
+
+/** Format check only. Consumers must also check provenance and the current layout key. */
+export function isTextOverflow(value: unknown): value is TextOverflow {
+  return (
+    isObject(value) &&
+    Object.keys(value).length === 5 &&
+    typeof value.key === 'string' &&
+    /^v1:[a-f0-9]{64}$/.test(value.key) &&
+    overflowEdges.every((edge) => {
+      const distance = value[edge];
+      return typeof distance === 'number' && Number.isFinite(distance) && distance >= 0;
+    })
+  );
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -283,6 +300,44 @@ function checkScene(doc: unknown, path: string, errors: ValidationIssue[]): void
       errors.push({
         path: `${path}/content/canvas`,
         message: 'slide content requires an object `canvas`',
+      });
+    } else if (
+      t === 'slide' &&
+      isObject(content.canvas) &&
+      Array.isArray(content.canvas.elements)
+    ) {
+      content.canvas.elements.forEach((el, i) => {
+        if (!isObject(el)) return;
+        const at = `${path}/content/canvas/elements/${i}`;
+        if (
+          el.autoHeight !== undefined &&
+          (el.type !== 'text' ||
+            el.autoHeight !== true ||
+            el.vertical ||
+            el.rotate !== 0 ||
+            el.groupId)
+        ) {
+          errors.push({
+            path: at + '/autoHeight',
+            message: 'expected true on unrotated horizontal free text',
+          });
+        }
+        if (
+          el.textOverflow !== undefined &&
+          (!(
+            el.type === 'text' ||
+            (el.type === 'shape' &&
+              isObject(el.text) &&
+              typeof el.text.content === 'string' &&
+              el.text.content.trim().length > 0)
+          ) ||
+            !isTextOverflow(el.textOverflow))
+        ) {
+          errors.push({
+            path: at + '/textOverflow',
+            message: 'expected keyed, nonnegative text extents on text or a labeled shape',
+          });
+        }
       });
     } else if (t === 'quiz' && !Array.isArray(content.questions)) {
       errors.push({

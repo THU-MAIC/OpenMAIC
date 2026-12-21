@@ -37,6 +37,8 @@ const CODE_LINES_REPLACE_EDIT_KEYS = new Set(['kind', 'lineIds', 'lines']);
 const SOURCE_KEYS = new Set(['kind', 'fingerprint']);
 
 type JsonSchema = {
+  if?: JsonSchema;
+  then?: JsonSchema;
   $ref?: string;
   anyOf?: JsonSchema[];
   type?: string | string[];
@@ -276,9 +278,26 @@ function validateSchema(
 }
 
 function validateElement(element: PPTElement, rules: WhiteboardValueRules): string | null {
+  // V1 reuses the slide schema but has no slide-editor sizing metadata.
+  if ('autoHeight' in element || 'textOverflow' in element)
+    return 'element sizing is out of contract';
   const definitionName = ELEMENT_SCHEMA_DEFINITION_BY_TYPE.get(element.type);
   const schema = definitionName ? schemaDefinitions[definitionName] : undefined;
-  return schema ? validateSchema(element, schema, 'element', rules) : 'unknown element type';
+  if (!schema) return 'unknown element type';
+  // Only the two slide-only conditions above are unreachable in V1. Keep
+  // failing closed for every other unsupported schema construct.
+  const { if: condition, then: consequence, ...base } = schema;
+  const required = condition?.required;
+  if (
+    condition &&
+    consequence &&
+    Object.keys(condition).length === 1 &&
+    required?.length === 1 &&
+    (required[0] === 'autoHeight' || required[0] === 'textOverflow')
+  ) {
+    return validateSchema(element, base, 'element', rules);
+  }
+  return validateSchema(element, schema, 'element', rules);
 }
 
 function validateCodeLineTargetIds(value: unknown, label: string): asserts value is string[] {
