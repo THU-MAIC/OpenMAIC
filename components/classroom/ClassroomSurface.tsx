@@ -36,6 +36,7 @@ import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { FileQuestion, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -80,6 +81,8 @@ function ClassroomSurfaceContent({
   const { loadFromStorage } = useStageStore();
   const loadedClassroomId = useStageStore((s) => s.stage?.id ?? null);
   const { t } = useI18n();
+  const hostExitHref = useClassroomExitHref();
+  const exitHref = variant === 'page' ? hostExitHref : undefined;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -343,10 +346,10 @@ function ClassroomSurfaceContent({
                 <p className="text-lg font-medium">{t('classroom.notFound')}</p>
                 <p className="text-sm text-muted-foreground">{t('classroom.notFoundDesc')}</p>
                 <Link
-                  href="/"
+                  href={exitHref ?? '/'}
                   className="mt-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
                 >
-                  {t('classroom.backToHome')}
+                  {t(exitHref ? 'workbench.common.backToWorkspace' : 'classroom.backToHome')}
                 </Link>
               </div>
             </div>

@@ -3,6 +3,7 @@
 import { normalizeCueUserOptions } from '@/lib/chat/cue-user-options';
 import { useRouter } from 'next/navigation';
 import { exitClassroom } from '@/lib/workbench/classroom-exit';
+import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
 import { useMediaQuery } from '@/lib/hooks/use-media-query';
 import { useVisualViewport } from '@/lib/hooks/use-visual-viewport';
@@ -1925,6 +1926,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const mobileLandscape = viewportLandscape && portraitComposerWidth !== visibleViewport?.width;
     const rotateClassroom = mobile && landscapeRequested && !mobileLandscape;
     const router = useRouter();
+    const exitHref = useClassroomExitHref();
     // `null` is the classroom (roundtable) tab. The choice persists across scenes,
     // so notes and chat keep following playback.
     const [mobilePanel, setMobilePanel] = useState<ClassroomPanel | null>(null);
@@ -1986,7 +1988,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
     const exitMobileClassroom = () => {
       if (document.fullscreenElement) void document.exitFullscreen();
       if (hostPanel.onMobileExit) hostPanel.onMobileExit();
-      else exitClassroom(router, new URLSearchParams(window.location.search));
+      else exitClassroom(router, new URLSearchParams(window.location.search), exitHref);
     };
 
     return (
