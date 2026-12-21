@@ -166,6 +166,45 @@ describe('the quiz slot', () => {
     expect(text).not.toContain('Saturn');
   });
 
+  it('lists long options one to a row, three at most, where half a row would cut each', () => {
+    // A real question's options are sentences, in Chinese above all: two to a row
+    // shows a fragment of each, where a list shows the options.
+    const listed = thumbnail(
+      quizScene([
+        question({
+          question: '在创作或欣赏“国风”内容时，最难把握的核心要点是什么？',
+          options: [
+            { label: '使用尽可能生僻且高雅的古文词汇，以显示文化底蕴。', value: 'A' },
+            { label: '分寸感，即清楚地知道何时该停、何时该简，避免过度堆砌。', value: 'B' },
+            { label: '完全模仿古代格律诗的平仄与字数，确保形式上的绝对严谨。', value: 'C' },
+            { label: '引用最经典、最著名的古诗词名句，以增强作品的权威感。', value: 'D' },
+          ],
+        }),
+      ]),
+    );
+    const labels = [...listed.querySelectorAll('[aria-hidden="true"] .truncate')].map(
+      (label) => label.textContent,
+    );
+
+    expect(labels).toHaveLength(3);
+    expect(labels[0]).toContain('使用尽可能生僻且高雅的古文词汇');
+    expect(labels[2]).toContain('完全模仿古代格律诗的平仄与字数');
+    expect(listed.querySelector('[aria-hidden="true"] .grid-cols-2')).toBeNull();
+  });
+
+  it('moves the options to a list when one label is too long for half a row', () => {
+    const oneLong = question({
+      options: [
+        ...QUIZ_QUESTION.options.slice(0, 2),
+        { label: 'The planet with the thickest atmosphere of them all', value: 'C' },
+      ],
+    });
+    // Every option is a whole row: a list of mixed rows would read as two lists.
+    expect(
+      thumbnail(quizScene([oneLong])).querySelector('[aria-hidden="true"] .grid-cols-2'),
+    ).toBeNull();
+  });
+
   it('badges an option by its position when its key is too long to be one', () => {
     const text = thumbnail(
       quizScene([question({ options: [{ label: 'Venus', value: 'first-planet' }] })]),
@@ -270,6 +309,19 @@ describe('math in a quiz thumbnail', () => {
     const typeset = cover();
     expect(typeset.querySelectorAll('.katex').length).toBe(2);
     expect(typeset.textContent).toContain('Which is larger:');
+  });
+
+  it('counts a formula by what it typesets to, so a short one keeps its half row', () => {
+    // `\frac{1}{2}` is eleven characters as written and typesets to a narrow
+    // fraction: read as written, it would send two short options onto a row each.
+    const scene = quizScene([
+      {
+        ...QUIZ_QUESTION,
+        options: [{ label: '\\frac{1}{2}', value: 'A' }, ...QUIZ_QUESTION.options.slice(1, 3)],
+      },
+    ]);
+
+    expect(thumbnail(scene).querySelector('[aria-hidden="true"] .grid-cols-2')).not.toBeNull();
   });
 
   it('typesets as the quiz page does, and leaves text without math as it is', () => {

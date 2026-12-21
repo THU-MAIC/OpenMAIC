@@ -1,7 +1,6 @@
 'use client';
 
 import { Component, lazy, Suspense, type ReactNode } from 'react';
-import { CircleQuestionMark } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { QuizQuestion } from '@/lib/types/stage';
 import type { SceneThumbnailSlotProps } from './types';
@@ -103,10 +102,63 @@ function optionParts(
 }
 
 /**
- * A quiz scene's thumbnail: its first question — the text, and the options to
- * pick from — on the orange surface the quiz mockup uses. A picture of the
- * page, never the page itself: text to read — its math typeset, as the quiz
- * page typesets it — and nothing to answer with.
+ * The heading type of the quiz and project covers: a serif, as the headings of
+ * the course library's rendered covers mostly are. The Latin face is the one
+ * the app already declares for slides, whose files load only where it is
+ * used; Chinese falls to the system's serif, because the app's Chinese serif
+ * face is one whole-file download — too heavy for a thumbnail to bring onto a
+ * library page.
+ */
+const HEADING_TYPE =
+  "[font-family:'Source_Serif_4',Georgia,'Times_New_Roman','Songti_SC',STSong,SimSun,'Noto_Serif_CJK_SC',serif]";
+
+/** The marks of a page of the library's covers: a short accent under the heading, a hairline under that. */
+const HEADING_RULE =
+  'mt-1 h-px w-[18px] shrink-0 rounded-full bg-violet-400 @min-[260px]:mt-[7px] @min-[260px]:h-0.5 @min-[260px]:w-[22px]';
+const HAIRLINE = 'mt-1 h-px shrink-0 bg-gray-200 @min-[260px]:mt-1.5';
+
+const OPTION_ROW =
+  'flex h-[15px] min-w-0 items-center gap-[5px] overflow-hidden rounded border border-gray-200 bg-white px-1.5 @min-[260px]:h-[18px] @min-[260px]:gap-1.5 @min-[260px]:rounded-[4px] @min-[260px]:px-2';
+/** A letter in an outline, as a page of questions keys its options. */
+const OPTION_KEY =
+  'flex size-2.5 shrink-0 items-center justify-center border border-gray-300 bg-white text-[6px] font-semibold text-gray-500 @min-[260px]:size-[11px] @min-[260px]:text-[6.5px]';
+const OPTION_LABEL =
+  'min-w-0 flex-1 truncate text-[9px] leading-none text-gray-600 @min-[260px]:text-[10px]';
+
+/**
+ * The options a thumbnail lists one to a row where their labels are long: as
+ * many as a tile has the height for.
+ */
+const LISTED_OPTIONS = 3;
+
+/**
+ * How wide a label may be and still share a row with another: ten half-ems,
+ * about five Chinese characters or ten Latin ones. Any wider, and every
+ * option takes a whole row — the quiz page lists them so — rather than each
+ * showing half of itself.
+ */
+const HALF_ROW = 10;
+
+/** Chinese characters, and the punctuation of their kind, are twice a Latin character's width. */
+const WIDE_CHARACTER =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303F\uFF00-\uFFEF]/u;
+
+/** A label's width in half-ems. */
+function labelWidth(label: string): number {
+  // Math counts by what it typesets to: a command, a brace or a delimiter sets no glyph of its own.
+  let width = 0;
+  for (const character of label.replace(/\\[a-zA-Z]+|[{}$]/g, '')) {
+    width += WIDE_CHARACTER.test(character) ? 2 : 1;
+  }
+  return width;
+}
+
+/**
+ * A quiz scene's thumbnail: a picture of the quiz page at its first question,
+ * drawn as a page of the course library's covers — white, the question as a
+ * serif heading, and under a rule the options to pick from. Never the page
+ * itself: text to read — its math typeset, as the quiz page typesets it — and
+ * nothing to answer with.
  *
  * Until the scene has a question to show, and whenever the tile is
  * {@link SceneThumbnailSlotProps.compact}, the generic mockup stands in. So it
@@ -118,6 +170,37 @@ export function QuizSceneThumbnail({ scene, compact }: SceneThumbnailSlotProps<'
   if (compact || !question) return <QuizMockup />;
   const options = (Array.isArray(question.options) ? question.options : []).slice(0, MAX_OPTIONS);
   const text = question.question.trim();
+  const listed = options.some(
+    (option: unknown, index: number) => labelWidth(optionParts(option, index).label) > HALF_ROW,
+  );
+  const rows = (listed ? options.slice(0, LISTED_OPTIONS) : options).map(
+    (option: unknown, index: number) => {
+      const { key, label } = optionParts(option, index);
+      return (
+        <div
+          key={index}
+          className={cn(
+            OPTION_ROW,
+            // A tile has the height for the third listed option only where it is wide.
+            listed && index === LISTED_OPTIONS - 1 && 'hidden @min-[260px]:flex',
+          )}
+        >
+          <span
+            className={cn(
+              OPTION_KEY,
+              // Radio for one answer, checkbox for several: the shape the page asks with.
+              question.type === 'multiple' ? 'rounded-[3px]' : 'rounded-full',
+            )}
+          >
+            {key}
+          </span>
+          <span className={OPTION_LABEL}>
+            <QuizText text={label} />
+          </span>
+        </div>
+      );
+    },
+  );
   return (
     <div className="@container h-full w-full">
       <div className="h-full w-full @min-[120px]:hidden">
@@ -125,43 +208,32 @@ export function QuizSceneThumbnail({ scene, compact }: SceneThumbnailSlotProps<'
       </div>
       <div
         aria-hidden="true"
-        className="relative hidden h-full w-full flex-col justify-center gap-1.5 overflow-hidden bg-gradient-to-br from-orange-50 to-amber-50 p-2 text-orange-950 @min-[120px]:flex dark:from-orange-950/30 dark:to-amber-950/20 dark:text-orange-50"
+        className="relative hidden h-full w-full flex-col overflow-hidden bg-white px-3 pb-2 pt-2.5 @min-[120px]:flex @min-[260px]:px-4 @min-[260px]:pb-2.5 @min-[260px]:pt-3.5"
       >
-        <CircleQuestionMark className="absolute right-1.5 top-1.5 size-3.5 text-orange-300 dark:text-orange-700/70" />
-        <p className="line-clamp-2 pr-4 text-[11px] font-semibold leading-snug text-orange-900/85 @min-[260px]:text-[13px] dark:text-orange-100/85">
+        <p
+          className={cn(
+            HEADING_TYPE,
+            'line-clamp-2 shrink-0 text-[10.5px] leading-[1.4] text-gray-800 @min-[260px]:text-[11.5px] @min-[260px]:leading-[1.5]',
+          )}
+        >
           <QuizText text={text} />
         </p>
+        <span className={HEADING_RULE} />
+        <div className={HAIRLINE} />
         {options.length > 0 ? (
-          // The option grid needs the width to be legible; narrower tiles (a stacked
-          // folder tile's rear covers) show the question alone.
-          <div className="hidden grid-cols-2 gap-1 @min-[150px]:grid">
-            {options.map((option: unknown, index) => {
-              const { key, label } = optionParts(option, index);
-              return (
-                <div
-                  key={index}
-                  className="flex h-4 min-w-0 items-center gap-1 rounded border border-orange-200/60 bg-white/70 px-1 dark:border-orange-800/30 dark:bg-white/5"
-                >
-                  <span
-                    className={cn(
-                      'flex h-3 w-3 shrink-0 items-center justify-center text-[8px] font-bold',
-                      // Radio for one answer, checkbox for several: the shape the page asks with.
-                      question.type === 'multiple' ? 'rounded-[3px]' : 'rounded-full',
-                      'bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300',
-                    )}
-                  >
-                    {key}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[9px] leading-tight text-orange-900/70 @min-[260px]:text-[11px] dark:text-orange-100/70">
-                    <QuizText text={label} />
-                  </span>
-                </div>
-              );
-            })}
+          // The options need the tile's height under a two-line question; a narrower tile (a phone's
+          // course row, a stacked folder tile's rear covers) shows the question alone.
+          <div
+            className={cn(
+              'mt-1 min-h-0 gap-1 @min-[260px]:mt-[7px] @min-[260px]:gap-[5px]',
+              listed ? 'hidden flex-col @min-[175px]:flex' : 'hidden grid-cols-2 @min-[175px]:grid',
+            )}
+          >
+            {rows}
           </div>
         ) : (
           // A text question: the field its answer goes into.
-          <div className="hidden h-4 rounded border border-dashed border-orange-300/70 @min-[150px]:block dark:border-orange-700/50" />
+          <div className="mt-1 hidden min-h-0 flex-1 rounded border border-dashed border-gray-300 @min-[175px]:block @min-[260px]:mt-[7px] @min-[260px]:rounded-[4px]" />
         )}
       </div>
     </div>
@@ -170,39 +242,26 @@ export function QuizSceneThumbnail({ scene, compact }: SceneThumbnailSlotProps<'
 
 /**
  * A quiz page before it has a question, or where its text would not be read:
- * a question bar over a 2×2 option grid, one option picked.
+ * the same page with the text left out — a heading bar, the two rules, and
+ * three options in outline.
  */
 function QuizMockup() {
   return (
-    <div className="flex h-full w-full flex-col bg-gradient-to-br from-orange-50 to-amber-50 p-2 dark:from-orange-950/30 dark:to-amber-950/20">
-      <div className="mb-1.5 h-1.5 w-4/5 rounded-full bg-orange-200/70 dark:bg-orange-700/30" />
-      <div className="grid flex-1 grid-cols-2 gap-1">
-        {[0, 1, 2, 3].map((i) => (
+    <div className="@container flex h-full w-full flex-col overflow-hidden bg-white px-1.5 py-1 @min-[120px]:px-3 @min-[120px]:pb-1.5 @min-[120px]:pt-2 @min-[260px]:px-4 @min-[260px]:pb-2.5 @min-[260px]:pt-3.5">
+      <div className="h-1 w-3/5 shrink-0 rounded-full bg-gray-800 @min-[120px]:h-[7px] @min-[260px]:h-2" />
+      <span className="mt-0.5 h-px w-3 shrink-0 rounded-full bg-violet-400 @min-[120px]:mt-1.5 @min-[120px]:h-0.5 @min-[260px]:mt-[7px] @min-[260px]:w-[22px]" />
+      <div className="mt-0.5 h-px shrink-0 bg-gray-200 @min-[120px]:mt-1 @min-[260px]:mt-1.5" />
+      <div className="mt-0.5 flex shrink-0 flex-col gap-0.5 @min-[120px]:mt-1 @min-[120px]:gap-1 @min-[260px]:mt-[7px] @min-[260px]:gap-[5px]">
+        {[0, 1, 2].map((i) => (
           <div
             key={i}
             className={cn(
-              'flex items-center gap-1 rounded px-1',
-              i === 1
-                ? 'border border-orange-300/50 bg-orange-400/20 dark:border-orange-600/30 dark:bg-orange-500/20'
-                : 'border border-orange-100/60 bg-white/60 dark:border-orange-800/20 dark:bg-white/5',
+              'flex h-[6px] shrink-0 items-center gap-[3px] overflow-hidden rounded-[2px] border border-gray-200 px-[3px] @min-[120px]:h-3.5 @min-[120px]:gap-[5px] @min-[120px]:rounded @min-[120px]:px-1.5 @min-[260px]:h-[18px] @min-[260px]:gap-1.5 @min-[260px]:rounded-[4px] @min-[260px]:px-2',
+              i === 2 && 'hidden @min-[260px]:flex',
             )}
           >
-            <div
-              className={cn(
-                'h-1.5 w-1.5 shrink-0 rounded-full',
-                i === 1
-                  ? 'bg-orange-400 dark:bg-orange-500'
-                  : 'bg-orange-200 dark:bg-orange-700/50',
-              )}
-            />
-            <div
-              className={cn(
-                'h-1 flex-1 rounded-full',
-                i === 1
-                  ? 'bg-orange-300/60 dark:bg-orange-600/40'
-                  : 'bg-orange-100/80 dark:bg-orange-800/30',
-              )}
-            />
+            <span className="size-1 shrink-0 rounded-full border border-gray-300 @min-[120px]:size-2.5 @min-[260px]:size-[11px]" />
+            <span className="h-[2px] flex-1 rounded-full bg-gray-200 @min-[120px]:h-[5px] @min-[260px]:h-1" />
           </div>
         ))}
       </div>
