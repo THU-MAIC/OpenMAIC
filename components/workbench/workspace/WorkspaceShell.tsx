@@ -76,11 +76,7 @@ import { useRunningSessions } from '@/lib/workbench/running-sessions';
 import { resolveCourseChatBootstrap } from '@/lib/workbench/course-chat-bootstrap';
 import { startConversationWithFirstMessage } from '@/lib/workbench/first-message-session';
 import { createdCourseTabsToOpen } from '@/lib/workbench/created-course-tabs';
-import {
-  classroomHref,
-  isCourseReadOnly,
-  resolveCourseAccess,
-} from '@/lib/workbench/course-read-only';
+import { isCourseReadOnly, resolveCourseAccess } from '@/lib/workbench/course-read-only';
 import { fetchStageMeta, type StageMetaResult } from '@/lib/classroom/stage-meta-client';
 import { useRouter } from 'next/navigation';
 import { draftCourseTitle } from '@/lib/workbench/draft-course-title';
@@ -173,7 +169,11 @@ import { WorkspaceSearchPalette } from './WorkspaceSearchPalette';
 import { SettingsDialog } from '@/components/settings';
 import { isMacPlatform, isNewChatShortcut, isSearchShortcut } from '@/lib/workbench/shortcuts';
 import type { LibraryMaterial } from '@/lib/workbench/material-library-client';
-import { hostPageItems, useWorkbenchShellExtensions } from '@/lib/workbench/shell-extensions';
+import {
+  hostPageItems,
+  useClassroomHref,
+  useWorkbenchShellExtensions,
+} from '@/lib/workbench/shell-extensions';
 import type { MaterialSeed, MaterialSeedTarget } from '@/components/workbench/compose-extras';
 import { pendingQuestion } from '@/components/workbench/chat/question-card-state';
 import { FetchEventSource } from '@/lib/utils/fetch-event-source';
@@ -1778,10 +1778,11 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     !activeCourseMeta.meta.isOwner
       ? panes.courseId
       : null;
+  const classroomHref = useClassroomHref();
+  const strangerHref = strangerCourseId && classroomHref(strangerCourseId);
   useEffect(() => {
-    if (!strangerCourseId) return;
-    router.replace(classroomHref(strangerCourseId));
-  }, [router, strangerCourseId]);
+    if (strangerHref) router.replace(strangerHref);
+  }, [router, strangerHref]);
   const courseGenerating = useStageStore((s) => s.courseGenerating);
   const readOnlyCourse = isCourseReadOnly({
     access: courseAccess,
