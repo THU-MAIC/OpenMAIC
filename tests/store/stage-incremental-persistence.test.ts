@@ -551,3 +551,57 @@ describe('incremental stage flush', () => {
     expect(incrementalSave.mock.calls[0]![1]).toEqual([{ kind: 'chats' }]);
   });
 });
+
+it('drains independent edits after a mixed sizing refusal without resending blocked changes', async () => {
+  const { hasUnsavedSceneEdit, writePendingChangesForUnload } = await import('@/lib/store/stage');
+  const refusal = { status: 409, code: 'SLIDE_SIZING_UPGRADE_REQUIRED' };
+  const chat: ChatSession = {
+    id: 'chat',
+    type: 'qa',
+    title: 'before',
+    status: 'idle',
+    messages: [],
+    config: { agentIds: [] },
+    toolCalls: [],
+    pendingToolCalls: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const state = useStageStore.getState();
+  state.updateScene('scene-1', { title: 'blocked' });
+  state.setChats([chat]);
+  state.setCurrentSceneId('scene-2');
+  incrementalSave.mockRejectedValueOnce(refusal);
+  await expect(flushStageSave()).rejects.toMatchObject(refusal);
+  expect(incrementalSave.mock.calls[1]?.[1]).toEqual([{ kind: 'chats' }, { kind: 'currentScene' }]);
+  state.setChats([{ ...chat, title: 'after' }]);
+  state.setCurrentSceneId('scene-1');
+  incrementalSave.mockResolvedValueOnce({ failedChanges: [{ kind: 'chats' }] });
+  await expect(flushStageSave()).rejects.toMatchObject(refusal);
+  expect(incrementalSave.mock.calls[2]?.[1]).toEqual([{ kind: 'chats' }, { kind: 'currentScene' }]);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(incrementalSave.mock.calls[3]?.[1]).toEqual([{ kind: 'chats' }]);
+  expect(useStageStore.getState().chatSnapshot.sessions[0]?.title).toBe('after');
+  expect(hasUnsavedSceneEdit('stage-1', 'scene-1')).toBe(true);
+  expect(writePendingChangesForUnload()).toBe(true);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(incrementalSave).toHaveBeenCalledTimes(4);
+});
+
+it('retries the device position alone after a sizing refusal and device failure', async () => {
+  const refusal = { status: 409, code: 'SLIDE_SIZING_UPGRADE_REQUIRED' };
+  const state = useStageStore.getState();
+  state.updateScene('scene-1', { title: 'blocked' });
+  incrementalSave.mockRejectedValueOnce(refusal);
+  await expect(flushStageSave()).rejects.toMatchObject(refusal);
+  state.setCurrentSceneId('scene-2');
+  incrementalSave.mockRejectedValueOnce(new Error('device busy'));
+  await expect(flushStageSave()).rejects.toThrow('device busy');
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(incrementalSave.mock.calls.slice(1).map((args) => args[1])).toEqual([
+    [{ kind: 'currentScene' }],
+    [{ kind: 'currentScene' }],
+  ]);
+  await expect(flushStageSave()).rejects.toMatchObject(refusal);
+  expect(incrementalSave).toHaveBeenCalledTimes(3);
+});

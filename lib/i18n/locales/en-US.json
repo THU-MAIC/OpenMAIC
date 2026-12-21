@@ -1106,6 +1106,8 @@
     "rename": "Rename",
     "renamePlaceholder": "Enter classroom name",
     "renameFailed": "Failed to rename classroom",
+    "downloadDraft": "Download draft (JSON, no media files)",
+    "saveUpgradeRequired": "Editor update required. Your course was not saved. Keep this tab open. The JSON is for manual recovery only and cannot be imported directly. It includes pages and media references but no media files, chats or separate outline. Reloading discards the draft.",
     "saveRefused": "Your changes weren't saved: you don't have permission to edit this course.",
     "searchPlaceholder": "Search courses...",
     "searchAriaLabel": "Search courses",

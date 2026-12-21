@@ -1106,6 +1106,8 @@
     "rename": "名前を変更",
     "renamePlaceholder": "教室名を入力",
     "renameFailed": "教室名の変更に失敗しました",
+    "downloadDraft": "下書きをダウンロード（JSON、メディアなし）",
+    "saveUpgradeRequired": "更新が必要です。教材は未保存です。このタブを開いたままにしてください。JSON は手動復旧用で直接インポートできません。ページとメディア参照のみで、メディアファイル、チャット、別のアウトラインは含みません。再読み込みすると下書きが消えます。",
     "saveRefused": "変更は保存されませんでした：このコースを編集する権限がありません。",
     "searchPlaceholder": "コースを検索...",
     "searchAriaLabel": "コースを検索",

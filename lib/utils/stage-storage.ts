@@ -43,6 +43,7 @@ import {
 } from './chat-storage-lock';
 import {
   DocumentVersionError,
+  HttpDocumentStoreError,
   type DocumentStore,
   type DocumentSummary,
   type HttpDocumentWriteOptions,
@@ -90,6 +91,26 @@ const log = createLogger('StageStorage');
  * pre-server browser data does), so an open library can list them again.
  */
 export const LIBRARY_CHANGED_EVENT = 'openmaic:library-changed';
+
+function needsAggregateUpgrade(error: unknown, stageId: string): boolean {
+  if (error instanceof DocumentVersionError)
+    return error.kind === 'not-current' && error.stageId === stageId;
+  if (
+    !(error instanceof HttpDocumentStoreError) ||
+    error.status !== 400 ||
+    error.code !== 'VALIDATION_FAILED'
+  )
+    return false;
+  const details = error.details;
+  return (
+    typeof details === 'object' &&
+    details !== null &&
+    'stageId' in details &&
+    details.stageId === stageId &&
+    'versionError' in details &&
+    details.versionError === 'not-current'
+  );
+}
 
 export interface StageStoreData {
   stage: Stage;
@@ -493,7 +514,23 @@ export async function saveStageDataIncremental(
           } catch (error) {
             // Incremental APIs reject pre-versioned destinations. The aggregate
             // save migrates/stamps the whole document coherently.
-            if (error instanceof DocumentVersionError && error.kind === 'not-current') {
+            if (needsAggregateUpgrade(error, stageId)) {
+              // An upgrade is not a structural edit. Do not replace siblings
+              // or the roster with an older copy from this tab.
+              const edits = new Map(
+                data.scenes
+                  .filter((scene) => dirtySceneIds.has(scene.id))
+                  .map((scene) => [scene.id, scene]),
+              );
+              const merged = existing.scenes.map((scene) => edits.get(scene.id) ?? scene);
+              const storedIds = new Set(existing.scenes.map((scene) => scene.id));
+              for (const scene of edits.values()) if (!storedIds.has(scene.id)) merged.push(scene);
+              data = {
+                ...data,
+                stage: has('stage') ? data.stage : existing.stage,
+                scenes: merged,
+                outline: existing.outline as AppDocumentOutline | undefined,
+              };
               await fullSave();
               return;
             }
@@ -604,6 +641,7 @@ export function writeStageChangesForUnload(
   changes: readonly PendingChange[],
   data: StageStoreData,
   capturedEpoch: number,
+  onFailure?: (error: unknown) => void,
 ): UnloadWriteResult {
   const sent: PendingChange[] = [];
   const deferred: PendingChange[] = [];
@@ -688,6 +726,7 @@ export function writeStageChangesForUnload(
           .then(
             () => true,
             (error: unknown) => {
+              onFailure?.(error);
               log.warn(`Unload write of ${change.kind} for stage ${stageId} failed:`, error);
               return false;
             },

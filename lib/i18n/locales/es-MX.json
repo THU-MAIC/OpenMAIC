@@ -1106,6 +1106,8 @@
     "rename": "Renombrar",
     "renamePlaceholder": "Escribe el nombre del aula",
     "renameFailed": "Error al renombrar el aula",
+    "downloadDraft": "Descargar borrador (JSON sin multimedia)",
+    "saveUpgradeRequired": "Actualización requerida. Curso sin guardar. Mantén abierta esta pestaña. El JSON solo sirve para recuperar contenido manualmente y no se importa directamente. Incluye páginas y referencias, sin archivos multimedia, chats ni esquema aparte. Al recargar se pierde el borrador.",
     "saveRefused": "Tus cambios no se guardaron: no tienes permiso para editar esta clase.",
     "searchPlaceholder": "Buscar cursos...",
     "searchAriaLabel": "Buscar cursos",

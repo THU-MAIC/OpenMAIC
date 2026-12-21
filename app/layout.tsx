@@ -10,6 +10,7 @@ import 'animate.css';
 import 'katex/dist/katex.min.css';
 import { ThemeProvider } from '@/lib/hooks/use-theme';
 import { I18nProvider } from '@/lib/hooks/use-i18n';
+import { RefusedDrafts } from '@/components/refused-drafts';
 import { Toaster } from '@/components/ui/sonner';
 import { AgentRegistryInit } from '@/components/agent-registry-init';
 import { ModelSettingsInit } from '@/components/model-settings-init';
@@ -104,6 +105,7 @@ export default async function RootLayout({
                 persistence is already broken, and a toast raised before its
                 host exists has nowhere to go. */}
               <StorageHealthNotice />
+              <RefusedDrafts />
             </I18nProvider>
           </ThemeProvider>
         </AdaptiveProvider>

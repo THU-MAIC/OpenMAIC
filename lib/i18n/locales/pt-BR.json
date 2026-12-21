@@ -1106,6 +1106,8 @@
     "rename": "Renomear",
     "renamePlaceholder": "Digite o nome da sala",
     "renameFailed": "Falha ao renomear a sala",
+    "downloadDraft": "Baixar rascunho (JSON sem mídia)",
+    "saveUpgradeRequired": "Atualização necessária. Curso não salvo. Mantenha a aba aberta. O JSON serve para recuperação manual e não pode ser importado diretamente. Inclui páginas e referências, sem arquivos de mídia, conversas ou roteiro separado. Recarregar apaga o rascunho.",
     "saveRefused": "Suas alterações não foram salvas: você não tem permissão para editar esta aula.",
     "searchPlaceholder": "Pesquisar cursos...",
     "searchAriaLabel": "Pesquisar cursos",

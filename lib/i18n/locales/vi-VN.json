@@ -1106,6 +1106,8 @@
     "rename": "Đổi tên",
     "renamePlaceholder": "Nhập tên lớp học",
     "renameFailed": "Không đổi được tên lớp học",
+    "downloadDraft": "Tải bản nháp (JSON không có tệp đa phương tiện)",
+    "saveUpgradeRequired": "Cần cập nhật. Bài giảng chưa lưu. Hãy giữ thẻ này mở. JSON chỉ dùng để khôi phục thủ công, không thể nhập trực tiếp. Tệp có trang và tham chiếu, không có tệp đa phương tiện, trò chuyện hay dàn ý riêng. Tải lại sẽ xóa bản nháp.",
     "saveRefused": "Thay đổi chưa được lưu: bạn không có quyền chỉnh sửa bài học này.",
     "searchPlaceholder": "Tìm bài học…",
     "searchAriaLabel": "Tìm bài học",

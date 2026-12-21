@@ -1,3 +1,4 @@
+import { needsSizingUpgrade, SIZING_UPGRADE_REQUIRED } from '@/lib/persistence/slide-sizing';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
@@ -550,6 +551,19 @@ async function handlePersistenceRequestInner(
               .query('SELECT 1 FROM document_stages WHERE id = $1', [stageId])
               .then((result) => result.rows.length > 0),
           (stageId) => readStageMeta(queryable, stageId),
+        );
+      }
+
+      // The aggregate PUT is classified as create even when replacing a course.
+      // Stage-only metadata PUTs cannot overwrite a slide.
+      if (
+        access === 'allow' &&
+        (action.kind === 'create' || (action.kind === 'write' && path.split('/').length === 5)) &&
+        needsSizingUpgrade(request)
+      ) {
+        return withHeaders(
+          jsonError(409, SIZING_UPGRADE_REQUIRED, 'Update the editor before saving slides.'),
+          responseHeaders,
         );
       }
 

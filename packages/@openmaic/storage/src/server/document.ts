@@ -257,7 +257,9 @@ function classifyStoreError(error: unknown): never {
   if (error instanceof DocumentVersionError) {
     const details = { stageId: error.stageId, storedVersion: error.storedVersion };
     if (error.kind === 'future') throw futureVersion(error.message, details);
-    throw validationFailure(error.message, details);
+    // Preserve the wire error used by older clients. Only this typed refusal
+    // lets an incremental writer retry with an upgraded aggregate.
+    throw validationFailure(error.message, { ...details, versionError: error.kind });
   }
 
   // Fallback for third-party DocumentStore implementations that throw plain Errors.

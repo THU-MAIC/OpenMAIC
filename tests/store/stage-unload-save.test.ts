@@ -1,3 +1,4 @@
+import { draftFile, useRefusedDrafts, clearRefusedDrafts } from '@/lib/store/refused-drafts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -70,6 +71,7 @@ function sendsSceneAndStage(settled: Promise<boolean> = Promise.resolve(true)) {
 }
 
 beforeEach(async () => {
+  clearRefusedDrafts();
   vi.useFakeTimers();
   incrementalSave.mockReset().mockResolvedValue({ failedChanges: [] });
   aggregateSave.mockReset().mockResolvedValue(undefined);
@@ -331,5 +333,91 @@ describe('beforeunload', () => {
     handleBeforeUnload(unloadEvent());
     expect(writePendingChangesForUnload()).toBe(false);
     expect(unloadWrite).toHaveBeenCalledOnce();
+  });
+});
+
+describe('sizing refusal across editing sessions', () => {
+  const refusal = { status: 409, code: 'SLIDE_SIZING_UPGRADE_REQUIRED' };
+  it('keeps edits after refusal and stops manual, timer, unload and departure retries', async () => {
+    incrementalSave.mockRejectedValueOnce(refusal);
+    useStageStore.getState().updateScene('scene-1', { title: 'first' });
+    await expect(flushStageSave()).rejects.toEqual(refusal);
+    const { createDefaultTextElement, createDefaultSlide } =
+      await import('@/lib/edit/slide-edit-elements');
+    const latest = {
+      ...createDefaultTextElement('t'),
+      content: '<p>Last revision</p>',
+      height: 182,
+      width: 360,
+    };
+    useStageStore.getState().updateScene('scene-1', {
+      title: 'last',
+      content: { type: 'slide', canvas: { ...createDefaultSlide('c'), elements: [latest] } },
+    });
+    expect(await useStageStore.getState().saveToStorage()).toBe(false);
+    expect(aggregateSave).not.toHaveBeenCalled();
+    expect(writePendingChangesForUnload()).toBe(true);
+    expect(unloadWrite).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    useStageStore.getState().setStage({ ...stage, id: 'B' });
+    await Promise.resolve();
+    expect(incrementalSave).toHaveBeenCalledTimes(1);
+    const [kept] = useRefusedDrafts.getState().values();
+    expect(kept.stage.id).toBe(stage.id);
+    const file = JSON.parse(await draftFile(kept).text());
+    expect(file.scenes[0].title).toBe('last');
+    expect(file.scenes[0].content.canvas.elements).toEqual([latest]);
+    expect(file).not.toHaveProperty('outline');
+    expect(file).not.toHaveProperty('chats');
+    useStageStore.getState().clearStore();
+    const event = unloadEvent();
+    handleBeforeUnload(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+  it.each(['B', stage.id])('isolates late failures from reopened %s', async (id) => {
+    let reject!: (e: unknown) => void;
+    incrementalSave.mockReturnValueOnce(
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+    );
+    useStageStore.getState().updateScene('scene-1', { title: 'first' });
+    const pending = flushStageSave();
+    useStageStore.getState().clearStore();
+    useStageStore.getState().setStage({ ...stage, id: 'B' });
+    if (id === stage.id) {
+      useStageStore.getState().clearStore();
+      useStageStore.getState().setStage(stage);
+    }
+    reject(refusal);
+    await expect(pending).rejects.toEqual(refusal);
+    expect([...useRefusedDrafts.getState().values()][0]?.scenes[0].title).toBe('first');
+    await expect(flushStageSave()).resolves.toBeUndefined();
+  });
+
+  it('captures a first keepalive refusal and later edits', async () => {
+    useStageStore.getState().updateScene('scene-1', { title: 'first' });
+    unloadWrite.mockImplementationOnce((id, changes, _data, _epoch, failed) => {
+      failed(refusal);
+      return sendsSceneAndStage(Promise.resolve(false))(id, changes);
+    });
+    writePendingChangesForUnload();
+    await Promise.resolve();
+    useStageStore.getState().updateScene('scene-1', { title: 'later' });
+    expect(writePendingChangesForUnload()).toBe(true);
+    await expect(flushStageSave()).rejects.toEqual(refusal);
+    expect(unloadWrite).toHaveBeenCalledOnce();
+    expect([...useRefusedDrafts.getState().values()][0]?.scenes[0].title).toBe('later');
+    clearRefusedDrafts();
+    useStageStore.getState().updateScene('scene-1', { title: 'old session' });
+    expect(useRefusedDrafts.getState().size).toBe(0);
+  });
+  it('retains an aggregate refusal without a second save', async () => {
+    aggregateSave.mockRejectedValueOnce(refusal);
+    useStageStore.getState().updateScene('scene-1', { title: 'aggregate' });
+    expect(await useStageStore.getState().saveToStorage()).toBe(false);
+    expect(await useStageStore.getState().saveToStorage()).toBe(false);
+    expect(aggregateSave).toHaveBeenCalledOnce();
+    expect([...useRefusedDrafts.getState().values()][0]?.scenes[0].title).toBe('aggregate');
   });
 });

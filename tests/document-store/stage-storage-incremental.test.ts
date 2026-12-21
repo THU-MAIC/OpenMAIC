@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpRuntimeStoreError } from '@openmaic/storage/runtime/http';
 import { InvalidChatSaveScopeError } from '@/lib/utils/chat-storage-core';
-import { DocumentVersionError } from '@openmaic/storage';
+import { DocumentVersionError, HttpDocumentStoreError } from '@openmaic/storage';
 
 const {
   loadDocument,
@@ -302,4 +302,22 @@ it('stops retrying only a confirmed learner refusal', async () => {
   await expect(saveStageDataIncremental('stage-1', [{ kind: 'chats' }], data, 0)).resolves.toEqual({
     failedChanges: [{ kind: 'chats' }],
   });
+});
+
+it.each([
+  new HttpDocumentStoreError(400, 'VALIDATION_FAILED', 'not-current'),
+  new HttpDocumentStoreError(400, 'VALIDATION_FAILED', 'wrong stage', {
+    stageId: 'other',
+    versionError: 'not-current',
+  }),
+  new HttpDocumentStoreError(409, 'SLIDE_SIZING_UPGRADE_REQUIRED', 'upgrade'),
+  new HttpDocumentStoreError(403, 'FORBIDDEN', 'no'),
+  new HttpDocumentStoreError(401, 'INVALID_CREDENTIAL', 'no'),
+  new DocumentVersionError('stage-1', 'future', '99.0.0', 'future'),
+])('does not retry a non-upgrade refusal as a whole document: %s', async (error) => {
+  putScene.mockRejectedValueOnce(error);
+  await expect(
+    saveStageDataIncremental('stage-1', [{ kind: 'scene', sceneId: 'scene-1' }], data, 0),
+  ).rejects.toBe(error);
+  expect(saveDocument).not.toHaveBeenCalled();
 });

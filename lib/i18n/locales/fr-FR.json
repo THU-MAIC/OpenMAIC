@@ -1106,6 +1106,8 @@
     "rename": "Renommer",
     "renamePlaceholder": "Saisissez le nom de la classe",
     "renameFailed": "Échec du renommage de la classe",
+    "downloadDraft": "Télécharger le brouillon (JSON sans médias)",
+    "saveUpgradeRequired": "Mise à jour requise. Cours non enregistré. Gardez cet onglet ouvert. Le JSON sert à la récupération manuelle et ne peut pas être importé directement. Il contient les pages et références aux médias, sans fichiers multimédias, discussions ni plan séparé. Recharger efface le brouillon.",
     "saveRefused": "Vos modifications n’ont pas été enregistrées : vous n’avez pas le droit de modifier ce cours.",
     "searchPlaceholder": "Rechercher un cours…",
     "searchAriaLabel": "Rechercher un cours",

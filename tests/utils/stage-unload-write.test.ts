@@ -57,7 +57,11 @@ import {
   writeStageChangesForUnload,
   type StageStoreData,
 } from '@/lib/utils/stage-storage';
-import { markStageDeleted, stageDeletionEpoch } from '@/lib/utils/deleted-stages';
+import {
+  markStageDeleted,
+  unmarkStageDeleted,
+  stageDeletionEpoch,
+} from '@/lib/utils/deleted-stages';
 import type { Scene, Stage } from '@/lib/types/stage';
 
 const stage: Stage = { id: 'stage-1', name: 'Stage', createdAt: 1, updatedAt: 1 };
@@ -115,6 +119,7 @@ async function loadCourse(scenes: Scene[]): Promise<void> {
 }
 
 beforeEach(() => {
+  unmarkStageDeleted(stage.id);
   resetUnloadWriteStateForTests();
   loadDocument.mockReset();
   mutateDocument.mockClear();
@@ -313,4 +318,21 @@ describe('writeStageChangesForUnload', () => {
     expect(putScene).not.toHaveBeenCalled();
     expect(result.sent).toEqual([]);
   });
+});
+
+it('passes a typed upgrade refusal through the keepalive failure channel', async () => {
+  const scenes = [slide('scene-1')];
+  await loadCourse(scenes);
+  const error = { status: 409, code: 'SLIDE_SIZING_UPGRADE_REQUIRED' };
+  putScene.mockRejectedValueOnce(error);
+  const failed = vi.fn();
+  const result = writeStageChangesForUnload(
+    stage.id,
+    [{ kind: 'scene', sceneId: 'scene-1' }],
+    data(scenes),
+    stageDeletionEpoch(stage.id),
+    failed,
+  );
+  expect(await result.settled).toBe(false);
+  expect(failed).toHaveBeenCalledWith(error);
 });
