@@ -147,7 +147,7 @@ const WIDE_CHARACTER =
 function labelWidth(label: string): number {
   // Math counts by what it typesets to: a command, a brace or a delimiter sets no glyph of its own.
   let width = 0;
-  for (const character of label.replace(/\\[a-zA-Z]+|[{}$]/g, '')) {
+  for (const character of label.replace(/\\[a-zA-Z]+|\\[()[\]]|[{}$]/g, '')) {
     width += WIDE_CHARACTER.test(character) ? 2 : 1;
   }
   return width;

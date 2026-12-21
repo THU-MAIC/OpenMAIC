@@ -90,11 +90,13 @@ export function PblSceneThumbnail({ scene, compact }: SceneThumbnailSlotProps<'p
         {/* The library's covers underline a heading with a short accent; a tile has the height for it only where it is wide. */}
         <span className="mt-1.5 hidden h-0.5 w-5 shrink-0 rounded-full bg-violet-400 @min-[215px]:block @min-[260px]:w-[26px]" />
         {project.description && (
-          // One line where the tile is narrow and two where it is wide; none where a two-line
-          // title needs the height. The clamp stays on the paragraph: a display of its own would
-          // undo it, so the tile's width is asked of a box around it that lays out nothing.
+          // One line where the tile is narrow and two where it is wide — except from 260 to 270,
+          // where the page's larger type needs the height of a 270px tile for two lines under a
+          // two-line title, and a second line would be cut across. The clamp stays on the
+          // paragraph: a display of its own would undo it, so the tile's width is asked of a box
+          // around it that lays out nothing.
           <div className="hidden @min-[185px]:contents">
-            <p className="mt-1 line-clamp-1 text-[9px] leading-[1.35] text-gray-500 @min-[215px]:line-clamp-2 @min-[260px]:mt-[7px] @min-[260px]:text-[10px] @min-[260px]:leading-[1.5]">
+            <p className="mt-1 line-clamp-1 text-[9px] leading-[1.35] text-gray-500 @min-[215px]:line-clamp-2 @min-[260px]:line-clamp-1 @min-[260px]:mt-[7px] @min-[260px]:text-[10px] @min-[260px]:leading-[1.5] @min-[270px]:line-clamp-2">
               {project.description}
             </p>
           </div>

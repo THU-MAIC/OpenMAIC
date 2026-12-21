@@ -314,14 +314,19 @@ describe('math in a quiz thumbnail', () => {
   it('counts a formula by what it typesets to, so a short one keeps its half row', () => {
     // `\frac{1}{2}` is eleven characters as written and typesets to a narrow
     // fraction: read as written, it would send two short options onto a row each.
-    const scene = quizScene([
-      {
-        ...QUIZ_QUESTION,
-        options: [{ label: '\\frac{1}{2}', value: 'A' }, ...QUIZ_QUESTION.options.slice(1, 3)],
-      },
-    ]);
+    const gridOf = (label: string) =>
+      thumbnail(
+        quizScene([
+          {
+            ...QUIZ_QUESTION,
+            options: [{ label, value: 'A' }, ...QUIZ_QUESTION.options.slice(1, 3)],
+          },
+        ]),
+      ).querySelector('[aria-hidden="true"] .grid-cols-2');
 
-    expect(thumbnail(scene).querySelector('[aria-hidden="true"] .grid-cols-2')).not.toBeNull();
+    expect(gridOf('\\frac{1}{2}')).not.toBeNull();
+    // So would the characters that only mark a formula off.
+    expect(gridOf('\\(x^{2}+y^{2}\\)')).not.toBeNull();
   });
 
   it('typesets as the quiz page does, and leaves text without math as it is', () => {
