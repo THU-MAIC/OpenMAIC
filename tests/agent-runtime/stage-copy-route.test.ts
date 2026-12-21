@@ -23,6 +23,10 @@ const mocks = vi.hoisted(() => ({
   storeGeneratedAsset: vi.fn(),
   releasePending: vi.fn(),
   classroomsDir: '',
+  resolveAgentsForOwner: vi.fn(),
+  canonicalizeOwner: vi.fn(),
+  saveCompletedClassroom: vi.fn(),
+  actualSaveCompletedClassroom: null as null | ((...args: unknown[]) => Promise<unknown>),
 }));
 
 vi.mock('@/lib/config/feature-flags', () => ({
@@ -51,6 +55,31 @@ vi.mock('@/lib/persistence/resolve-server-asset', () => ({
 vi.mock('@/lib/server/store-generated-asset', () => ({
   storeGeneratedAsset: (...args: unknown[]) => mocks.storeGeneratedAsset(...args),
 }));
+
+vi.mock('@/lib/server/agents/registry', () => ({
+  resolveAgentsForOwner: (...args: unknown[]) => mocks.resolveAgentsForOwner(...args),
+  isUnknownAgentsError: (error: unknown) =>
+    error instanceof Error && error.name === 'UnknownAgentsError',
+}));
+
+vi.mock('@/lib/persistence/owner-merges', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/persistence/owner-merges')>();
+  return {
+    ...actual,
+    canonicalizeOwner: (...args: unknown[]) => mocks.canonicalizeOwner(...args),
+  };
+});
+
+vi.mock('@/lib/server/classroom-persistence', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/classroom-persistence')>();
+  mocks.actualSaveCompletedClassroom = actual.saveCompletedClassroom as unknown as (
+    ...args: unknown[]
+  ) => Promise<unknown>;
+  return {
+    ...actual,
+    saveCompletedClassroom: (...args: unknown[]) => mocks.saveCompletedClassroom(...args),
+  };
+});
 
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({
@@ -220,6 +249,13 @@ beforeEach(async () => {
 
   mocks.persistenceConfigured = true;
   mocks.resolveRequestOwnerId.mockReturnValue(COPIER_OWNER);
+  mocks.resolveAgentsForOwner.mockResolvedValue([]);
+  mocks.canonicalizeOwner.mockImplementation(
+    async (_queryable: unknown, ownerId: string) => ownerId,
+  );
+  mocks.saveCompletedClassroom.mockImplementation((...args: unknown[]) =>
+    mocks.actualSaveCompletedClassroom!(...args),
+  );
 
   mocks.fakeStore = createFakeDocumentStore();
   (
@@ -702,5 +738,99 @@ describe('POST /api/stages/[id]/copy', () => {
 
     finishFirst();
     expect((await firstPromise).status).toBe(200);
+  });
+
+  it('embeds preset-mode owner custom agents into the copied roster', async () => {
+    const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
+    delete sourceDoc.stage.generatedAgentConfigs;
+    sourceDoc.stage.agentIds = ['default-2', 'custom-coach'];
+    sourceDoc.scenes[0]!.multiAgent!.agentIds = ['default-2', 'custom-coach'];
+    (sourceDoc.scenes[0]!.actions![0] as SpeechAction & { agentId?: string }).agentId = 'default-2';
+    (sourceDoc.scenes[1]!.actions![0] as DiscussionAction).agentId = 'custom-coach';
+    mocks.resolveAgentsForOwner.mockResolvedValue([
+      {
+        id: 'custom-coach',
+        name: 'Coach',
+        role: 'teacher',
+        persona: 'Guide the class',
+        avatar: '/avatars/coach.png',
+        color: '#ff0000',
+        allowedActions: [],
+        priority: 5,
+        createdAt: new Date(FIXED_NOW),
+        updatedAt: new Date(FIXED_NOW),
+        isDefault: false,
+      },
+    ]);
+
+    const res = await callCopy(SOURCE_STAGE_ID);
+    expect(res.status).toBe(200);
+    expect(mocks.resolveAgentsForOwner).toHaveBeenCalledWith(SOURCE_OWNER, ['custom-coach']);
+
+    const copied = mocks.fakeStore!.docs.get((await res.json()).id)!;
+    expect(copied.stage.agentIds?.[0]).toBe('default-2');
+    const copiedCustomId = copied.stage.agentIds?.[1];
+    expect(copiedCustomId).toMatch(/^agent-/);
+    expect(copiedCustomId).not.toBe('custom-coach');
+    expect(copied.stage.generatedAgentConfigs).toHaveLength(1);
+    expect(copied.stage.generatedAgentConfigs?.[0]).toMatchObject({
+      id: copiedCustomId,
+      name: 'Coach',
+      role: 'teacher',
+      persona: 'Guide the class',
+      avatar: '/avatars/coach.png',
+      color: '#ff0000',
+      priority: 5,
+    });
+    expect(copied.scenes[0]!.multiAgent?.agentIds).toEqual(['default-2', copiedCustomId]);
+    expect((copied.scenes[0]!.actions![0] as SpeechAction & { agentId?: string }).agentId).toBe(
+      'default-2',
+    );
+    expect((copied.scenes[1]!.actions![0] as DiscussionAction).agentId).toBe(copiedCustomId);
+  });
+
+  it('refuses preset-mode courses whose owner custom agent cannot be resolved', async () => {
+    const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
+    delete sourceDoc.stage.generatedAgentConfigs;
+    sourceDoc.stage.agentIds = ['default-2', 'missing-agent'];
+    mocks.resolveAgentsForOwner.mockRejectedValue(
+      Object.assign(new Error('unknown agent'), { name: 'UnknownAgentsError' }),
+    );
+
+    const res = await callCopy(SOURCE_STAGE_ID);
+    expect(res.status).toBe(409);
+    expect((await res.json()).errorCode).toBe('AGENT_UNAVAILABLE');
+  });
+
+  it('releases pending allocations under the post-claim owner', async () => {
+    mocks.resolveRequestOwnerId.mockReturnValue('anon:00000000-0000-4000-8000-000000000001');
+    mocks.canonicalizeOwner.mockResolvedValue('user:account');
+    mocks.storeGeneratedAsset.mockResolvedValueOnce({
+      status: 'allocated',
+      assetId: 'ast_copied_first',
+    });
+    mocks.storeGeneratedAsset.mockResolvedValueOnce({
+      status: 'refused',
+      reason: 'storage-full',
+    });
+
+    const res = await callCopy(SOURCE_STAGE_ID);
+    expect(res.status).toBe(507);
+    expect(mocks.releasePending).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'owner:user:account' }),
+      'ast_copied_first',
+    );
+  });
+
+  it('saves a copy under the post-claim owner when the source owner is claimed mid-copy', async () => {
+    mocks.resolveRequestOwnerId.mockReturnValue('anon:00000000-0000-4000-8000-000000000002');
+    mocks.canonicalizeOwner.mockResolvedValue('user:account');
+
+    const res = await callCopy(SOURCE_STAGE_ID);
+    expect(res.status).toBe(200);
+    expect(mocks.saveCompletedClassroom).toHaveBeenCalledWith(
+      'user:account',
+      expect.objectContaining({ stage: expect.objectContaining({ name: expect.any(String) }) }),
+    );
   });
 });

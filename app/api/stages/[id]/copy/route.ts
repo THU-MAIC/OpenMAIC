@@ -29,6 +29,7 @@ import type { NextRequest } from 'next/server';
 import { nanoid } from 'nanoid';
 
 import { isDocumentWriteRefusedError, toAssetId } from '@openmaic/storage';
+import type { Queryable } from '@openmaic/storage/document/pg';
 import {
   enumerateAssetManifest,
   isConcreteMediaAddress,
@@ -44,21 +45,27 @@ import { loadLocaleResource } from '@/lib/i18n/load-resource';
 import { matchLocale, resolveRequestLocale, LOCALE_COOKIE } from '@/lib/i18n/resolve-locale';
 import { clientIdentity } from '@/lib/server/client-identity';
 import { isSameOriginJsonRequest } from '@/lib/persistence/owner-claim-http';
-import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
+import {
+  canonicalizeOwner,
+  isOwnerRetiredError,
+  ownerWriteErrorResponse,
+} from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
+import { resolveAgentsForOwner, isUnknownAgentsError } from '@/lib/server/agents/registry';
 import { ownerApiError, ownerJson, ownerNotFound } from '@/lib/server/agent-runtime/route-response';
 import { STAGE_NAME_MAX_LENGTH } from '@/lib/server/agent-runtime/stage-limits';
 import { generateClassroomId, saveCompletedClassroom } from '@/lib/server/classroom-persistence';
 import { CLASSROOMS_DIR, classroomMediaMimeType } from '@/lib/server/classroom-storage';
+import { isBuiltInAgentId } from '@/lib/orchestration/registry/built-in';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { resolveStageAccess } from '@/lib/server/stage-access';
 import { storeGeneratedAsset, type GeneratedAssetKind } from '@/lib/server/store-generated-asset';
 import type { SpeechAction } from '@/lib/types/action';
 import type { SceneOutline } from '@/lib/types/generation';
-import type { Scene, Stage } from '@/lib/types/stage';
+import type { GeneratedAgentConfig, Scene, Stage } from '@/lib/types/stage';
 
 export const runtime = 'nodejs';
 
@@ -285,6 +292,47 @@ export async function POST(req: NextRequest, { params }: Params) {
       const generatedAgentIds = new Set(
         (sourceDocument.stage.generatedAgentConfigs ?? []).map((cfg) => cfg.id),
       );
+      const referencedAgentIds = new Set<string>();
+      for (const id of sourceDocument.stage.agentIds ?? []) referencedAgentIds.add(id);
+      for (const scene of sourceDocument.scenes) {
+        for (const id of scene.multiAgent?.agentIds ?? []) referencedAgentIds.add(id);
+        for (const action of scene.actions ?? []) {
+          const agentId = (action as { agentId?: unknown }).agentId;
+          if (typeof agentId === 'string') referencedAgentIds.add(agentId);
+        }
+      }
+      const customAgentIds = [...referencedAgentIds].filter(
+        (id) => !generatedAgentIds.has(id) && !isBuiltInAgentId(id),
+      );
+      let copiedCustomAgentConfigs: GeneratedAgentConfig[] = [];
+      if (customAgentIds.length > 0) {
+        let customAgents;
+        try {
+          customAgents = await resolveAgentsForOwner(access.ownerId, customAgentIds);
+        } catch (error) {
+          if (isUnknownAgentsError(error)) {
+            return ownerApiError(
+              'AGENT_UNAVAILABLE',
+              409,
+              'This course uses an agent that is no longer available to copy.',
+              responseHeaders,
+            );
+          }
+          throw error;
+        }
+        for (const agent of customAgents) generatedAgentIds.add(agent.id);
+        copiedCustomAgentConfigs = customAgents.map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          role: agent.role,
+          persona: agent.persona,
+          avatar: agent.avatar,
+          color: agent.color,
+          priority: agent.priority,
+          ...(agent.voiceConfig ? { voiceConfig: agent.voiceConfig } : {}),
+          ...(agent.voiceDesign ? { voiceDesign: agent.voiceDesign } : {}),
+        }));
+      }
       const agentIdMap = new Map<string, string>();
       const getNewAgentId = (oldId: string): string => {
         if (!generatedAgentIds.has(oldId)) return oldId;
@@ -307,9 +355,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         ...(sourceDocument.stage.agentIds
           ? { agentIds: sourceDocument.stage.agentIds.map(getNewAgentId) }
           : {}),
-        ...(sourceDocument.stage.generatedAgentConfigs
+        ...(sourceDocument.stage.generatedAgentConfigs !== undefined ||
+        copiedCustomAgentConfigs.length > 0
           ? {
-              generatedAgentConfigs: sourceDocument.stage.generatedAgentConfigs.map((cfg) => ({
+              generatedAgentConfigs: [
+                ...(sourceDocument.stage.generatedAgentConfigs ?? []),
+                ...copiedCustomAgentConfigs,
+              ].map((cfg) => ({
                 ...cfg,
                 id: getNewAgentId(cfg.id),
               })),
@@ -360,15 +412,25 @@ export async function POST(req: NextRequest, { params }: Params) {
       // Media copying & allocation tracking.
       const connectionString = process.env.DATABASE_URL ?? '';
       const provider = await getServerPersistenceProvider(connectionString);
-      const copierAssetPrincipal = assetPrincipalForOwner(ownerId);
+      const queryable = provider.pool as unknown as Queryable;
       const allocations: string[] = [];
       let totalMediaBytes = 0;
       const refToNewAssetId = new Map<string, string>();
 
       const cleanupAllocations = async () => {
+        if (allocations.length === 0) return;
+        // A claim can retire the anonymous owner mid-copy and rekey the
+        // allocations to the account; release under the current owner.
+        let releaseOwnerId = ownerId;
+        try {
+          releaseOwnerId = await canonicalizeOwner(queryable, ownerId);
+        } catch {
+          // Best effort: fall back to the resolving owner.
+        }
+        const principal = assetPrincipalForOwner(releaseOwnerId);
         for (const assetId of allocations) {
           try {
-            await provider.assetStore.releasePending(copierAssetPrincipal, toAssetId(assetId));
+            await provider.assetStore.releasePending(principal, toAssetId(assetId));
           } catch {
             // Best effort release; collector reclaims pending assets after TTL.
           }
@@ -584,12 +646,24 @@ export async function POST(req: NextRequest, { params }: Params) {
           newStage.videoManifest = rewrittenManifest;
         }
 
-        // Save through normal creation path.
-        await saveCompletedClassroom(principal, {
-          stage: newStage,
-          scenes: newScenes,
-          outlines: newOutlines,
-        });
+        // Save through normal creation path. A claim can retire the original
+        // owner mid-copy; resolve the current owner and retry once if the
+        // write raced a claim that committed after we resolved it.
+        for (let attempt = 0; ; attempt += 1) {
+          const currentOwnerId = await canonicalizeOwner(queryable, ownerId);
+          const ownerArg = currentOwnerId === principal.ownerId ? principal : currentOwnerId;
+          try {
+            await saveCompletedClassroom(ownerArg, {
+              stage: newStage,
+              scenes: newScenes,
+              outlines: newOutlines,
+            });
+            break;
+          } catch (error) {
+            if (attempt === 0 && isOwnerRetiredError(error)) continue;
+            throw error;
+          }
+        }
 
         return ownerJson({ id: newStageId }, 200, responseHeaders);
       } catch (error) {
