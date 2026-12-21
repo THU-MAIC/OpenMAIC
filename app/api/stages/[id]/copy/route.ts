@@ -42,6 +42,7 @@ import { isGeneratedMediaPlaceholder } from '@/lib/media/media-ref';
 import { mayNameAPoolAsset } from '@/lib/media/media-placeholder';
 import { loadLocaleResource } from '@/lib/i18n/load-resource';
 import { matchLocale, resolveRequestLocale, LOCALE_COOKIE } from '@/lib/i18n/resolve-locale';
+import { clientIdentity } from '@/lib/server/client-identity';
 import { isSameOriginJsonRequest } from '@/lib/persistence/owner-claim-http';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
@@ -71,11 +72,16 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 
 /** Maximum copy operations allowed per window per owner. */
 const MAX_COPIES_PER_WINDOW = 10;
+/** Stricter per-client-identity budget for anonymous callers, whose owner id can be minted. */
+const MAX_ANONYMOUS_COPIES_PER_WINDOW = 3;
 const MAX_COPIES_IN_FLIGHT = 4;
+/** Anonymous copies get their own small concurrency budget so they cannot occupy every slot. */
+const MAX_ANONYMOUS_COPIES_IN_FLIGHT = 2;
 
-/** Track active in-flight copies per owner. */
+/** Track active in-flight copies per rate-limit bucket (owner, or anonymous client identity). */
 const inFlightCopies = new Set<string>();
 const inFlightOperations = new Set<string>();
+const inFlightAnonymous = new Set<string>();
 
 /** Sliding window timestamps for rate limiting per owner. */
 const copyTimestamps = new Map<string, number[]>();
@@ -84,6 +90,7 @@ const copyTimestamps = new Map<string, number[]>();
 export function _resetCopyLimitsForTesting(): void {
   inFlightCopies.clear();
   inFlightOperations.clear();
+  inFlightAnonymous.clear();
   copyTimestamps.clear();
 }
 
@@ -168,9 +175,20 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   return withRequestOwner(req, async (principal, responseHeaders) => {
     const { ownerId } = principal;
+    const anonymous = principal.kind === 'anonymous';
+    // An anonymous owner id is minted per missing cookie, so budget anonymous
+    // callers by a key they cannot mint: the client identity (IP behind a
+    // trusted proxy, or one shared bucket when proxy headers are untrusted).
+    const rateLimitKey = anonymous ? `anon:${clientIdentity(req)}` : `owner:${ownerId}`;
+    const maxCopiesPerWindow = anonymous ? MAX_ANONYMOUS_COPIES_PER_WINDOW : MAX_COPIES_PER_WINDOW;
 
-    // Concurrency limits: one copy per owner and a small process-wide cap.
-    if (inFlightCopies.has(ownerId) || inFlightOperations.size >= MAX_COPIES_IN_FLIGHT) {
+    // Concurrency limits: one copy per bucket, a small process-wide cap, and
+    // a separate anonymous cap so anonymous copies cannot occupy every slot.
+    if (
+      inFlightCopies.has(rateLimitKey) ||
+      inFlightOperations.size >= MAX_COPIES_IN_FLIGHT ||
+      (anonymous && inFlightAnonymous.size >= MAX_ANONYMOUS_COPIES_IN_FLIGHT)
+    ) {
       return ownerApiError(
         'CONCURRENT_COPY_LIMIT',
         429,
@@ -179,17 +197,15 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
 
-    // Rate limit: max per window per owner.
+    // Rate limit: max per window per bucket, pruning expired timestamps as we go.
     const now = Date.now();
-    const timestamps = (copyTimestamps.get(ownerId) ?? []).filter(
-      (t) => now - t < RATE_LIMIT_WINDOW_MS,
-    );
     for (const [key, values] of copyTimestamps) {
       const active = values.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
       if (active.length === 0) copyTimestamps.delete(key);
-      else if (key === ownerId) copyTimestamps.set(key, active);
+      else copyTimestamps.set(key, active);
     }
-    if (timestamps.length >= MAX_COPIES_PER_WINDOW) {
+    const timestamps = copyTimestamps.get(rateLimitKey) ?? [];
+    if (timestamps.length >= maxCopiesPerWindow) {
       return ownerApiError(
         'RATE_LIMITED',
         429,
@@ -199,10 +215,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
 
     timestamps.push(now);
-    copyTimestamps.set(ownerId, timestamps);
-    inFlightCopies.add(ownerId);
+    copyTimestamps.set(rateLimitKey, timestamps);
+    inFlightCopies.add(rateLimitKey);
     const operationId = nanoid(12);
     inFlightOperations.add(operationId);
+    if (anonymous) inFlightAnonymous.add(operationId);
 
     try {
       const { id: sourceStageId } = await params;
@@ -601,8 +618,9 @@ export async function POST(req: NextRequest, { params }: Params) {
         throw error;
       }
     } finally {
-      inFlightCopies.delete(ownerId);
+      inFlightCopies.delete(rateLimitKey);
       inFlightOperations.delete(operationId);
+      if (anonymous) inFlightAnonymous.delete(operationId);
     }
   });
 }

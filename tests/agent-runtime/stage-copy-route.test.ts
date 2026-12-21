@@ -664,4 +664,43 @@ describe('POST /api/stages/[id]/copy', () => {
       'Introduction to Physics （コピー）',
     );
   });
+
+  it('budgets anonymous copies by client identity instead of the mintable owner id', async () => {
+    let minted = 0;
+    mocks.resolveRequestOwnerId.mockImplementation(
+      () => `anon:00000000-0000-4000-8000-${String(++minted).padStart(12, '0')}`,
+    );
+
+    for (let i = 0; i < 3; i++) {
+      const res = await callCopy(SOURCE_STAGE_ID);
+      expect(res.status).toBe(200);
+    }
+
+    const blocked = await callCopy(SOURCE_STAGE_ID);
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json()).errorCode).toBe('RATE_LIMITED');
+  });
+
+  it('applies the in-flight limit to anonymous clients across minted owner ids', async () => {
+    let minted = 0;
+    mocks.resolveRequestOwnerId.mockImplementation(
+      () => `anon:00000000-0000-4000-8000-${String(++minted).padStart(12, '0')}`,
+    );
+    let finishFirst: () => void = () => undefined;
+    const pausePromise = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    mocks.storeGeneratedAsset.mockImplementationOnce(async () => {
+      await pausePromise;
+      return { status: 'allocated', assetId: 'ast_test' };
+    });
+
+    const firstPromise = callCopy(SOURCE_STAGE_ID);
+    const second = await callCopy(SOURCE_STAGE_ID);
+    expect(second.status).toBe(429);
+    expect((await second.json()).errorCode).toBe('CONCURRENT_COPY_LIMIT');
+
+    finishFirst();
+    expect((await firstPromise).status).toBe(200);
+  });
 });
