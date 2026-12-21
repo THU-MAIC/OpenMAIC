@@ -1149,7 +1149,10 @@
     "runOutlining": "Outlining…",
     "runAwaitingConfirmation": "Waiting for confirmation",
     "runGenerating": "Generating {{completed}}/{{total}}",
-    "runPaused": "Paused"
+    "runPaused": "Paused",
+    "narrationUnvoiced": "{{count}} lines have no narration",
+    "narrationUnvoiced_one": "{{count}} line has no narration",
+    "narrationUnvoiced_other": "{{count}} lines have no narration"
   },
   "upload": {
     "courseMaterialFormats": "Supports {{formats}}",

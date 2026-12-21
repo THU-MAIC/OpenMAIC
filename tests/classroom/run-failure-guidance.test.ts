@@ -193,4 +193,34 @@ describe('a paused run’s failure, in its classroom', () => {
     await view.rerender();
     expect(run.stageProps?.generationFailureMessage).toBeUndefined();
   });
+
+  it('shows one notice for the speech lines a completed run left without narration, until dismissed', async () => {
+    run.view = viewFromSnapshot(
+      snapshot({ state: 'completed', stageId: 'stage-paused', narrationUnvoiced: 3 }),
+    );
+    await renderClassroom();
+
+    const notices = document.body.querySelectorAll('[data-testid="narration-unvoiced-notice"]');
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.textContent).toContain('classroom.narrationUnvoiced');
+
+    const close = notices[0]?.querySelector('button');
+    expect(close).not.toBeNull();
+    await act(async () => close!.click());
+    expect(document.body.querySelector('[data-testid="narration-unvoiced-notice"]')).toBeNull();
+  });
+
+  it('hides the notice while the run is still generating or no speech line is unvoiced', async () => {
+    run.view = viewFromSnapshot(
+      snapshot({ state: 'generating', stageId: 'stage-paused', narrationUnvoiced: 3 }),
+    );
+    const view = await renderClassroom();
+    expect(document.body.querySelector('[data-testid="narration-unvoiced-notice"]')).toBeNull();
+
+    run.view = viewFromSnapshot(
+      snapshot({ state: 'completed', stageId: 'stage-paused', narrationUnvoiced: 0 }),
+    );
+    await view.rerender();
+    expect(document.body.querySelector('[data-testid="narration-unvoiced-notice"]')).toBeNull();
+  });
 });

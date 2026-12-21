@@ -97,6 +97,8 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   generation: { status: CourseRunStatus; href: string } | null;
   /** The paused run's failure; cleared while the run proceeds. */
   failure: RunCourseFailure | null;
+  /** Speech clips a completed run left without narration. */
+  narrationUnvoiced: number;
   /** Retry the failed scene of a paused run. */
   retryOutline: (outlineId: string) => Promise<void>;
 } {
@@ -277,6 +279,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
       view?.state === 'paused' && view.error
         ? { ...view.error, outlineId: pausedOutline?.id ?? null }
         : null,
+    narrationUnvoiced: view?.state === 'completed' ? view.narrationUnvoiced : 0,
     generation:
       view && runStatus
         ? {

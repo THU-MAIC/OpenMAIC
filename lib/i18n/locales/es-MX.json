@@ -1149,7 +1149,10 @@
     "runOutlining": "Creando el esquema…",
     "runAwaitingConfirmation": "Esperando confirmación",
     "runGenerating": "Generando {{completed}}/{{total}}",
-    "runPaused": "En pausa"
+    "runPaused": "En pausa",
+    "narrationUnvoiced": "{{count}} líneas no tienen narración",
+    "narrationUnvoiced_one": "{{count}} línea no tiene narración",
+    "narrationUnvoiced_other": "{{count}} líneas no tienen narración"
   },
   "upload": {
     "courseMaterialFormats": "Admite {{formats}}",
