@@ -1,0 +1,76 @@
+name: PostgreSQL native artifacts
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/postgres/**'
+      - '.github/workflows/postgres-artifacts.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/postgres/**'
+      - '.github/workflows/postgres-artifacts.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-artifacts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: PostgreSQL 16 (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: darwin-arm64, runner: macos-15 }
+          - { platform: darwin-x64, runner: macos-15-intel }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check native runner and select Apple toolchain
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          test "$(node -p 'process.platform + "-" + process.arch')" = "$TARGET"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+            xcodebuild -version | grep -Fx 'Build version 16F6'
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+      - name: Build and package PostgreSQL
+        run: bash tools/postgres/build.sh "$RUNNER_TEMP/pg-build"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ./.github/actions/setup-workspace
+        with:
+          build-cache: 'false'
+      - name: Verify relocated archive and run database contracts
+        run: bash tools/postgres/verify.sh "$RUNNER_TEMP/pg-build"
+      - name: Record package size and digest
+        run: |
+          cd "$RUNNER_TEMP/pg-build"
+          {
+            echo "Archive bytes: $(wc -c < postgres.tgz)"
+            echo "SHA-256: $(shasum -a 256 postgres.tgz)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pg16-${{ matrix.platform }}
+          path: ${{ runner.temp }}/pg-build/postgres.tgz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
