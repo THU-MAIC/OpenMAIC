@@ -6,6 +6,7 @@ import { STATUS_CODES } from 'node:http';
 
 import { LLM_FETCH_TIMEOUT_MS, llmFetchTimeoutMs } from '@/lib/ai/providers';
 import { createLogger } from '@/lib/logger';
+import { DownloadSizeLimitError } from '@/lib/media/bounded-download';
 import { providerFetch, type ProviderFetchPolicy } from '@/lib/server/provider-fetch';
 import { findUnsafeNetworkTargetError } from '@/lib/server/ssrf-guard';
 import { isRejectedRedirectError } from '@/lib/utils/rejected-redirect';
@@ -23,7 +24,27 @@ const CLIENT_BASE_URL_LLM_POLICY: ProviderFetchPolicy = {
   rejectRedirects: true,
   headersTimeout: LLM_FETCH_TIMEOUT_MS,
   bodyTimeout: LLM_FETCH_TIMEOUT_MS,
+  maxResponseBytes: llmResponseByteLimit,
 };
+
+/**
+ * Decoded-body ceilings for an LLM answer. A whole JSON completion is read
+ * into memory at once, so it gets the tighter one. A stream is parsed event by
+ * event, and a long reasoning answer streams many small events, so its total
+ * gets more room.
+ */
+export const MAX_LLM_JSON_RESPONSE_BYTES = 32 * 1024 * 1024;
+export const MAX_LLM_STREAM_RESPONSE_BYTES = 256 * 1024 * 1024;
+
+function llmResponseByteLimit(response: Response): number {
+  const mediaType = (response.headers.get('content-type') ?? '')
+    .split(';', 1)[0]
+    .trim()
+    .toLowerCase();
+  return mediaType === 'application/json' || mediaType.endsWith('+json')
+    ? MAX_LLM_JSON_RESPONSE_BYTES
+    : MAX_LLM_STREAM_RESPONSE_BYTES;
+}
 
 const TIMEOUT_ERROR_CODES = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
@@ -54,11 +75,17 @@ function isAbortError(error: unknown): boolean {
  * API: <cause message>", so the cause carries a fixed reason only (the system
  * error text names addresses, ports and resolver answers). The shape stays a
  * `TypeError('fetch failed')` with a cause so the SDK still classifies it as a
- * retryable connection failure. Address-policy refusals (fixed guard text) and
- * caller aborts pass through unchanged.
+ * retryable connection failure. Address-policy refusals (fixed guard text),
+ * response size refusals (fixed text, and not a connection failure to retry)
+ * and caller aborts pass through unchanged.
  */
 export function toCallerSafeTransportError(error: unknown): unknown {
-  if (isAbortError(error) || findUnsafeNetworkTargetError(error)) return error;
+  if (
+    isAbortError(error) ||
+    error instanceof DownloadSizeLimitError ||
+    findUnsafeNetworkTargetError(error)
+  )
+    return error;
   const reason = isRejectedRedirectError(error)
     ? 'redirects are not allowed'
     : hasErrorCode(error, TIMEOUT_ERROR_CODES)

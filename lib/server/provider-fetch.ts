@@ -15,6 +15,7 @@ export {
   audioProviderFetch as providerFetch,
   createAudioProviderFetch as createProviderFetch,
   resolveAllowLocalNetworks,
+  DEFAULT_MAX_PROVIDER_RESPONSE_BYTES,
   destroyAudioProviderDispatchersForTests,
   isRejectedRedirectError,
   type AudioProviderFetchPolicy as ProviderFetchPolicy,

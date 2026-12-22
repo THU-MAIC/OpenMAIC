@@ -20,16 +20,26 @@ import {
   resolveAllowLocalNetworks,
   type ProviderFetchPolicy,
 } from '@/lib/server/provider-fetch';
+import { MAX_PROVIDER_MEDIA_BYTES } from '@/lib/media/bounded-download';
 import type { MediaProviderFetch } from '@/lib/media/types';
+
+/**
+ * Decoded-body ceiling for the provider API answers these transports carry:
+ * JSON task envelopes and inline base64 images (several large images in one
+ * answer fit well inside it). Finished-clip downloads use the media ceiling.
+ */
+export const MAX_MEDIA_PROVIDER_RESPONSE_BYTES = 64 * 1024 * 1024;
 
 const MEDIA_PROVIDER_POLICY: ProviderFetchPolicy = {
   allowLocalNetworks: undefined,
   rejectRedirects: true,
+  maxResponseBytes: MAX_MEDIA_PROVIDER_RESPONSE_BYTES,
 };
 
 const MANAGED_MEDIA_PROVIDER_POLICY: ProviderFetchPolicy = {
   allowLocalNetworks: true,
   rejectRedirects: true,
+  maxResponseBytes: MAX_MEDIA_PROVIDER_RESPONSE_BYTES,
 };
 
 /** Transport for a caller-supplied (or catalog default) provider base URL. */
@@ -48,7 +58,10 @@ export const managedMediaProviderFetch: MediaProviderFetch = (input, init) =>
  * DNS answers, and stripped of credential headers once it leaves the origin.
  */
 export const mediaDownloadFetch: MediaProviderFetch = (input, init) =>
-  providerFetch(input, init, { allowLocalNetworks: undefined });
+  providerFetch(input, init, {
+    allowLocalNetworks: undefined,
+    maxResponseBytes: MAX_PROVIDER_MEDIA_BYTES,
+  });
 
 /**
  * {@link mediaDownloadFetch} for a server-managed provider: its origin may sit
@@ -58,6 +71,7 @@ export const managedMediaDownloadFetch: MediaProviderFetch = (input, init) =>
   providerFetch(input, init, {
     allowLocalNetworks: true,
     redirectAllowLocalNetworks: resolveAllowLocalNetworks(),
+    maxResponseBytes: MAX_PROVIDER_MEDIA_BYTES,
   });
 
 /** `config` with the pinned media transport for its provider installed. */
