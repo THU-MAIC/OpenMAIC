@@ -51,6 +51,7 @@ type SdkTypes = {
   GenerationStreamFrame: Sdk.GenerationStreamFrame;
   ResourceChanged: Sdk.ResourceChanged;
   NotificationFrame: Sdk.NotificationFrame;
+  ConnectionFile: Sdk.ConnectionFile;
 };
 
 declare const client: Sdk.RuntimeClient;

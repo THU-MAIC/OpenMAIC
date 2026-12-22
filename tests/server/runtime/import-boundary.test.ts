@@ -117,7 +117,7 @@ function hasClientDirective(file: string) {
 
 it('prevents new browser modules on the standalone worker graph', () => {
   const { metafile } = buildSync({
-    entryPoints: ['lib/server/runtime/main.ts'],
+    entryPoints: ['runtime/main.ts'],
     bundle: true,
     platform: 'node',
     packages: 'external',

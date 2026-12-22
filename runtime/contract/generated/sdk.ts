@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.1.0';
+export const CONTRACT_VERSION = '0.2.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -307,6 +307,20 @@ export type ResourceChanged = {
 };
 
 export type NotificationFrame = ResourceChanged | CaughtUpFrame | ResyncFrame;
+
+/** How a client on this machine reaches the runtime. */
+export type ConnectionFile = {
+  /** The format of this file. */
+  version: 1;
+  /** Where to connect, from this machine. */
+  url: string;
+  /** The local token: send it as `Authorization: Bearer <token>`. A secret. */
+  token: string;
+  /** The runtime process. */
+  pid: number;
+  contractVersion: string;
+  startedAt: string;
+};
 
 export interface OperationInfo {
   method: 'GET' | 'POST';

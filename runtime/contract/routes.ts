@@ -36,6 +36,7 @@ import {
   SceneOutline,
   StartGenerationBody,
 } from './schema/generations';
+import { ConnectionFile } from './schema/connection';
 import { NotificationFrame, ResourceChanged } from './schema/notifications';
 
 /**
@@ -68,6 +69,7 @@ export const namedSchemas = {
   GenerationStreamFrame,
   ResourceChanged,
   NotificationFrame,
+  ConnectionFile,
 } satisfies Record<string, TSchema>;
 
 export type OperationResponse =
