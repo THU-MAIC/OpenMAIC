@@ -133,7 +133,23 @@ describe('interactive design brief', () => {
     expect(withDesign!.system).toBe(withoutDesign!.system);
   });
 
-  it('3D template system prompt does not unconditionally force dark background', () => {
+  it('diagram prompts make contrast rules relative to the supplied course visual style', () => {
+    const prompt = buildPrompt(PROMPT_IDS.DIAGRAM_CONTENT, {
+      title: 'Photosynthesis',
+      diagramType: 'flowchart',
+      description: 'Light and dark reactions',
+      keyPoints: 'Chloroplasts',
+      design: 'Warm cream #faf7f2 background, deep forest green #14532d text and accents',
+      languageDirective: '',
+    });
+    expect(prompt).not.toBeNull();
+    expect(prompt!.system).not.toContain('**High contrast**: White nodes on dark background');
+    expect(prompt!.user).not.toContain('**High contrast**: White nodes on dark background');
+    expect(prompt!.system).toContain('Match the supplied course visual style when given');
+    expect(prompt!.user).toContain('Match the course visual style when given');
+  });
+
+  it('3D template system prompt makes all background instructions conditional on course visual style', () => {
     const prompt = buildPrompt(PROMPT_IDS.VISUALIZATION3D_CONTENT, {
       title: 'Solar System',
       visualizationType: 'astronomy',
@@ -145,6 +161,10 @@ describe('interactive design brief', () => {
     });
     expect(prompt).not.toBeNull();
     expect(prompt!.system).toContain('follow the course visual style when given');
+    expect(prompt!.system).toContain(
+      'Follow the supplied course visual style when given (matching body, loading overlay, and `scene.background`)',
+    );
+    expect(prompt!.system).not.toContain('- Background: Use `#0a0a1a` or dark gradient');
     expect(prompt!.system).not.toContain('var(--color-background)');
     expect(prompt!.system).not.toContain('interactive-theme-tokens');
   });
