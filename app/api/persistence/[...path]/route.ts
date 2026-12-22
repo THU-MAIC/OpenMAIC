@@ -19,6 +19,7 @@ import {
   parseDocumentAction,
   type DocumentAccess,
 } from '@/lib/persistence/document-access';
+import { runtimeForPersistenceHttp } from '@/lib/persistence/native-chat-log';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
 import { assetPrincipalForOwner, createOwnerAssetStore } from '@/lib/persistence/owner-assets';
 import {
@@ -33,7 +34,6 @@ import {
   ownerRetiredResponse,
   retiredCredentialCookies,
 } from '@/lib/persistence/owner-merges';
-import { guardedServerRuntimeStore } from '@/lib/persistence/runtime-tombstone-guard';
 import {
   getServerPersistenceProvider,
   type PersistencePoolFactory,
@@ -266,7 +266,7 @@ async function createPersistenceHandler(
     configuredAssetByteEgress(process.env.ASSET_BYTE_EGRESS),
   );
   const guardedRuntimeStore = mergeThroughClaim(
-    guardedServerRuntimeStore(runtimeStore, pool),
+    runtimeForPersistenceHttp(runtimeStore, pool),
     principal,
   );
   return createStorageHttpHandler(guardedRuntimeStore, documentStore, {
