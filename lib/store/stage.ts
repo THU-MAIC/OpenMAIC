@@ -357,15 +357,15 @@ export function serverRosterBaseOf(stageId: string): StageRosterValue | undefine
 }
 
 /**
- * Whether a write of the stage document is on the wire now (a flush round
- * that carries the stage, or a whole-document save). Its payload was captured
- * when it started, so a roster applied locally now would not be in it.
+ * Whether a write that includes the stage is on the wire now: a flush round
+ * that carries the stage or writes the whole document, or a whole-document
+ * save. Its payload was captured when it started, so a roster or a name applied
+ * locally now would not be in it.
  */
 export function isStageWriteInFlight(stageId: string): boolean {
-  return (
-    (flushInFlight?.stageId === stageId && flushInFlight.dirtySnapshot.has('stage')) ||
-    wholeDocumentSavesInFlight.has(stageId)
-  );
+  if (wholeDocumentSavesInFlight.has(stageId)) return true;
+  const round = flushInFlight?.stageId === stageId ? flushInFlight : null;
+  return round !== null && (round.dirtySnapshot.has('stage') || roundWritesWholeDocument(round));
 }
 
 /**

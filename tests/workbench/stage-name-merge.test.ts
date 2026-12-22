@@ -20,6 +20,10 @@ vi.mock('@/lib/document-store', async (importOriginal) => ({
     work: (document: unknown, store: unknown) => Promise<unknown>,
   ) => {
     const store = documents.store as { loadDocument(id: string): Promise<unknown> };
+    if (loadGate) {
+      loadsHeld += 1;
+      await loadGate;
+    }
     return work(await store.loadDocument(stageId), store);
   },
   saveCurrentScene: vi.fn().mockResolvedValue(undefined),
@@ -83,6 +87,9 @@ let rev = 1;
 let reads = 0;
 /** Held open while a test acts with a snapshot on its way back. */
 let gate: Promise<void> | null = null;
+/** Held open while a test acts with a save on its way to the store. */
+let loadGate: Promise<void> | null = null;
+let loadsHeld = 0;
 
 class MockEventSource {
   static last: MockEventSource;
@@ -136,6 +143,8 @@ beforeEach(async () => {
   rev = 1;
   reads = 0;
   gate = null;
+  loadGate = null;
+  loadsHeld = 0;
   vi.stubGlobal('EventSource', MockEventSource);
   vi.stubGlobal(
     'fetch',
@@ -216,6 +225,29 @@ describe('a course renamed elsewhere while it is open', () => {
     await act(async () => useStageStore.getState().saveToStorage());
     expect(await storedStage()).toMatchObject({ name: 'Newer name' });
     expect((await store.loadDocument(STAGE.id))!.scenes).toHaveLength(1);
+  });
+
+  it('is not renamed back by a save of the whole course that is already under way', async () => {
+    // The save has captured the old name and waits for the stored document.
+    let proceed!: () => void;
+    loadGate = new Promise((resolve) => (proceed = resolve));
+    useStageStore.getState().deleteScene('scene-2');
+    let saved!: Promise<void>;
+    await act(async () => {
+      saved = flushStageSave();
+      await vi.waitFor(() => expect(loadsHeld).toBe(1));
+    });
+    await renameElsewhere('New name');
+    await sync();
+    await act(async () => {
+      proceed();
+      await saved;
+    });
+    expect(await storedStage()).toMatchObject({ name: 'New name' });
+    expect((await store.loadDocument(STAGE.id))!.scenes).toHaveLength(1);
+    // The end of the save is enough for the page to take the name: no new
+    // announcement, and no wait for the clock.
+    await vi.waitFor(() => expect(shownName()).toBe('New name'));
   });
 
   it('takes the name while other changes of this page wait to be saved, and keeps those', async () => {

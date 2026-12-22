@@ -852,6 +852,13 @@ export function useStageFreshnessSync(
       recordWriteBaseline(renderedManifest.current);
     };
 
+    /** A stage write is on the wire; its end starts the pass that looks again. */
+    const heldBackByStageWrite = (): boolean => {
+      if (!isStageWriteInFlight(requestedStage)) return false;
+      heldBackForSave.current = true;
+      return true;
+    };
+
     /**
      * Take the course's name from the server, unless this browser renamed the
      * course itself and has not saved that yet. Other stage edits still pending
@@ -860,7 +867,7 @@ export function useStageFreshnessSync(
      */
     const syncName = (name: string, editClock: number): boolean => {
       // A stage write on the wire decides the name; look again once it landed.
-      if (isStageWriteInFlight(requestedStage)) return false;
+      if (heldBackByStageWrite()) return false;
       const { stage } = useStageStore.getState();
       if (stage?.id !== requestedStage) return false;
       if (stage.name !== name) {
@@ -895,7 +902,7 @@ export function useStageFreshnessSync(
     const syncRoster = async (): Promise<boolean> => {
       // A stage write already on the wire carries the roster it captured;
       // applying under it would be overwritten. Try again once it lands.
-      if (isStageWriteInFlight(requestedStage)) return false;
+      if (heldBackByStageWrite()) return false;
       const roster = await fetchStageRoster(requestedStage);
       if (!isCurrent()) return false;
       if (!roster) {
@@ -908,7 +915,7 @@ export function useStageFreshnessSync(
       if (store.stage?.id !== requestedStage) return false;
       // A course that never stored a roster: nothing to take from it.
       if (!roster.generatedAgentConfigs) return true;
-      if (isStageWriteInFlight(requestedStage)) return false;
+      if (heldBackByStageWrite()) return false;
       const shown = rosterOf(store.stage);
       // The server's roster in full: one without agentIds keeps the shown ones.
       const agentIds = roster.agentIds ?? shown.agentIds;
