@@ -256,7 +256,7 @@ export interface StepCommit {
  * The owner predicate: the run's owner, or any owner claimed into the reader,
  * however many claims ago (the merge records are followed transitively).
  */
-const OWNED_BY = (ownerParam: string) =>
+export const OWNED_BY = (ownerParam: string) =>
   `owner_id IN (
      WITH RECURSIVE merged(id) AS (
        SELECT ${ownerParam}::text
@@ -273,7 +273,7 @@ const schemaState = globalThis as typeof globalThis & {
   [SCHEMA_STATE_KEY]?: { connectionString: string; ready: Promise<void> };
 };
 
-async function provider() {
+export async function provider() {
   const connectionString = process.env.DATABASE_URL ?? '';
   const persistence = await getServerPersistenceProvider(connectionString);
   // Provisioned lazily, like the agent runtime's tables: the first use of

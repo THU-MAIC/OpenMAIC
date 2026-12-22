@@ -227,7 +227,7 @@ export const operations = {
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that.',
+      'Server-sent events, one stream per client. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: AfterSeqQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
     errors: [400, 429],

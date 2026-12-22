@@ -264,6 +264,13 @@ const SHIPPED: readonly (readonly [
     'f922ff516da703df9e2a05cfd038203fa6821f3d4d6a3226097790352e3a13df',
   ],
   [
+    'generation-runs',
+    7,
+    'owner_notifications',
+    true,
+    'ba27faf0947b7fcf3d2b4ab1e8fa5c0e0b38d9a2ff81aa5a07f22e8c1b6d5db4',
+  ],
+  [
     'sandbox-environments',
     1,
     'baseline',

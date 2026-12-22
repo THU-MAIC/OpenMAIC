@@ -23,7 +23,6 @@ import {
   type Parsed,
 } from '@/lib/server/generation/run/input';
 import { readGenerationRunDetails } from '@/lib/server/generation/run/snapshot';
-import { acquireRunStreamSlot } from '@/lib/server/generation/run/sse';
 import { startGenerationRunOnce, startRefusal } from '@/lib/server/generation/run/start';
 import {
   discardGenerationRun,
@@ -39,6 +38,8 @@ import {
   RUN_EVENTS_POLL_INTERVAL_MS,
   type RunStreamFrame,
 } from '@/lib/server/generation/run/stream';
+
+import { takeStreamSlot } from './stream-slot';
 
 const notFound = () => refuse(404, 'NOT_FOUND', 'Not found');
 
@@ -159,22 +160,6 @@ export const getGenerationSnapshot: OperationHandler<'getGenerationSnapshot'> = 
   const snapshot = await readGenerationRunDetails(params.id!, caller.principal.ownerId);
   return snapshot ? json(200, snapshot) : notFound();
 };
-
-/**
- * Take one of the owner's stream slots until the exchange is over, or answer
- * the refusal.
- */
-function takeStreamSlot({ caller, signal }: Pick<RuntimeRequestContext, 'caller' | 'signal'>) {
-  const release = acquireRunStreamSlot(caller.principal.ownerId);
-  if (!release) {
-    return refuse(429, 'TOO_MANY_STREAMS', 'Too many open streams; close one and try again', {
-      'retry-after': '5',
-    });
-  }
-  if (signal.aborted) release();
-  else signal.addEventListener('abort', release, { once: true });
-  return null;
-}
 
 export const streamGenerationEvents: OperationHandler<'streamGenerationEvents'> = async (
   context,

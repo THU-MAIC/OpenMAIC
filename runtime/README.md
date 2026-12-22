@@ -21,7 +21,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations)
+├── handlers/        One module per resource (capabilities, generations, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -123,6 +123,21 @@ allows per process; one more answers `429 TOO_MANY_STREAMS` with
 `Retry-After`. A comment every 25 seconds keeps an idle stream open. When the
 runtime stops, it ends the open streams at once, and a client goes on from its
 last `seq` when the runtime is back.
+
+**Notifications.** A generation's own `seq`, committed with the change, is the
+record that it changed. The `owner_notifications` table keeps the latest
+announced `seq` of each generation and the number of that announcement in the
+owner's stream. A stream that reads first numbers the owner's generations that
+moved past their announced `seq`, in one short transaction at a time per owner,
+then sends what is after its cursor. Only committed changes are numbered, so one
+that commits late gets a later number and is never skipped. Transactions that
+change a generation neither write nor wait for anything here, and an outline
+that arrives item by item is announced once per read, not once per item. The
+numbers are stored, so a cursor is good after a restart and on another process.
+A cursor belongs to one owner: after an anonymous owner is claimed into an
+account, the account's stream announces the claimed generations as new ones, and
+a client that now acts as the account starts from 0. A cursor past the owner's
+newest number starts from the beginning.
 
 The schemas are TypeBox. The contract imports nothing but TypeBox, Node
 built-ins and its own files, and nothing under `runtime/` imports zod

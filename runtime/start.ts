@@ -26,6 +26,7 @@ import {
   startGeneration,
   streamGenerationEvents,
 } from '@/runtime/handlers/generations';
+import { streamNotifications } from '@/runtime/handlers/notifications';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
   connectUrl,
@@ -88,6 +89,7 @@ const handlers: HandlerTable = {
   cancelGeneration,
   getGenerationSnapshot,
   streamGenerationEvents,
+  streamNotifications,
 };
 
 /**
