@@ -88,9 +88,9 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
     await storeFor(db, author).saveDocument(courseDocument(scope.stageId));
   });
 
-  async function begin() {
+  async function begin(lease = 30000) {
     const command = { ...scope, commandId: randomUUID(), question: 'Why?', controllerId: 'A' };
-    const first = await acceptFirstTurn(provider, command);
+    const first = await acceptFirstTurn(provider, command, lease);
     if (first.duplicate) throw new Error('Expected fresh acceptance');
     scope.instanceId = first.id;
     return first;
@@ -254,7 +254,9 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
     stream.mockImplementationOnce(() => {
       throw new Error('offline');
     });
-    await expect(history(second.writer!)).rejects.toThrow();
+    await expect(
+      second.writer!.readHistory({ ...model, contextWindow: 64000 }, new AbortController().signal),
+    ).rejects.toThrow();
     expect(await inspect()).toMatchObject({ status: 'interrupted', historySeq: null });
     const resumed = await control({ ...(await from('A')), type: 'continue' });
     expect((await history(resumed.writer!)).confirmedSummary?.text).toBe('SEALED_SUMMARY');
@@ -264,7 +266,7 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
   it('restores two checkpoints and keeps the child window independent of the Director summary', async () => {
     let writer: Writer = await begin();
     for (let i = 0; i < 38; i++) {
-      const visible = 'VISIBLE_' + i + '_END';
+      const visible = 'VISIBLE_' + i + '_END' + 'x'.repeat(2000);
       const seq = await append(writer, start, text(visible + 'UNPLAYED'));
       const replacement = await control({
         ...(await from('A')),
@@ -282,6 +284,23 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
     expect(prompts).toContain('VISIBLE_0_END');
     expect(prompts).toContain('SEALED_SUMMARY');
     expect(prompts).not.toContain('UNPLAYED');
+    await runModels(writer, input);
+    for (const source of ['pi-chat-director', 'pi-chat-native-child']) {
+      const sent = stream.mock.calls.filter(([, name]) => name === source);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const [params] of sent) {
+        const body = JSON.stringify({ system: params.system, messages: params.messages });
+        expect(body.includes('SEALED_SUMMARY')).toBe(source === 'pi-chat-director');
+        expect(body).toContain('QUESTION_37_END');
+        expect(body).toContain('VISIBLE_37_END');
+        expect(body).not.toContain('UNPLAYED');
+        expect(body).not.toContain('VISIBLE_0_END');
+        if (source === 'pi-chat-native-child')
+          expect(body.match(/VISIBLE_\d+_END/g)).toHaveLength(6);
+      }
+    }
+  });
+  async function runModels(writer: Writer, input: Awaited<ReturnType<typeof history>>) {
     stream.mockClear();
     const teacher = { ...getBuiltInAgent('default-1')!, allowedActions: [] };
     let calls = 0;
@@ -329,21 +348,7 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
         timeoutMs: 10000,
       },
     );
-    for (const source of ['pi-chat-director', 'pi-chat-native-child']) {
-      const sent = stream.mock.calls.filter(([, name]) => name === source);
-      expect(sent.length).toBeGreaterThan(0);
-      for (const [params] of sent) {
-        const body = JSON.stringify({ system: params.system, messages: params.messages });
-        expect(body.includes('SEALED_SUMMARY')).toBe(source === 'pi-chat-director');
-        expect(body).toContain('QUESTION_37_END');
-        expect(body).toContain('VISIBLE_37_END');
-        expect(body).not.toContain('UNPLAYED');
-        expect(body).not.toContain('VISIBLE_0_END');
-        if (source === 'pi-chat-native-child')
-          expect(body.match(/VISIBLE_\d+_END/g)).toHaveLength(6);
-      }
-    }
-  });
+  }
   it('drops stale summary work if a learner stops during the model call', async () => {
     const first = await begin();
     const block = 'x'.repeat(18000);
@@ -388,5 +393,132 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
       reads.mockRestore();
     }
     expect(stream).not.toHaveBeenCalled();
+  });
+  it.each([64, 2048])('sparse recent answer %i', async (n) => {
+    const w = await begin();
+    const block = 'x'.repeat(20000);
+    await append(w, start, text(block));
+    expect(await w.heartbeat()).toBe(true);
+    const [session] = await provider.runtimeStore.listSessions(scope.stageId, scope.learnerKey);
+    await db.query(
+      `INSERT INTO runtime_records (id, session_id, seq, created_at, data)
+       SELECT $3::text || i, session_id, i, created_at, data || jsonb_build_object('seq',i,'id',$3::text || i)
+       FROM runtime_records CROSS JOIN generate_series(3,$2::int+2) i WHERE session_id=$1 AND seq=2`,
+      [session.id, n, randomUUID()],
+    );
+    const seq = await append(w, text(block + 'UNPLAYED', block.length));
+    const second = await replace({ seq, event: 0, offset: block.length });
+    await history(second.writer!);
+    const third = await replace(null);
+    const reads = vi.spyOn(log, 'readNativeChatPage');
+    try {
+      expect(await texts(third.writer!)).toEqual([question, block + block, next, next]);
+      const calls = reads.mock.calls.map(([, page]) => page);
+      expect(calls.every((p) => p.throughSeq === 1 || (p.afterSeq ?? -1) >= n + 1)).toBe(true);
+      expect(calls.length).toBeLessThanOrEqual(6);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+  it('advances checkpoints without summarizing tiny messages', async () => {
+    let w: Writer = await begin();
+    for (let i = 1; i <= 35; i++) {
+      const seq = await append(w, start, text('ok'));
+      const r = await replace({ seq, event: 1, offset: 2 });
+      w = r.writer!;
+      await history(w);
+      expect(stream).not.toHaveBeenCalled();
+    }
+    expect((await inspect()).historySeq).not.toBeNull();
+    expect(await texts(w)).toHaveLength(71);
+  });
+
+  it('keeps confirmed raw history if a later summary batch fails within budget', async () => {
+    const w = await begin();
+    const block = 'a'.repeat(20000);
+    await append(w, start, text(block));
+    const seq = await append(w, text(block + 'UNPLAYED', block.length));
+    const second = await replace({ seq, event: 0, offset: block.length });
+    stream
+      .mockImplementationOnce(() => summary('PARTIAL'))
+      .mockImplementationOnce(() => {
+        throw new Error('offline');
+      });
+    const input = await history(second.writer!);
+    expect(stream).toHaveBeenCalledTimes(2);
+    expect(input.confirmedSummary).toBeUndefined();
+    expect(input.messages.map((m) => m.parts[0])).toEqual(
+      [question, block + block, next].map((text) => ({ type: 'text', text })),
+    );
+    expect(await inspect()).toMatchObject({ status: 'running', historySeq: null });
+    await runModels(second.writer!, input);
+    for (const name of ['pi-chat-director', 'pi-chat-native-child']) {
+      const sent = stream.mock.calls.filter(([, source]) => source === name);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const [params] of sent) {
+        const body = JSON.stringify({ system: params.system, messages: params.messages });
+        expect(body.includes(block + block)).toBe(true);
+        expect(body).not.toMatch(/UNPLAYED|PARTIAL/);
+      }
+    }
+  });
+  it('does not fall back to raw history when the summary is cancelled', async () => {
+    const first = await begin();
+    const block = 'a'.repeat(20000);
+    await append(first, start, text(block));
+    const seq = await append(first, text(block, block.length));
+    const second = await replace({ seq, event: 0, offset: block.length });
+    const controller = new AbortController();
+    stream.mockImplementationOnce(() => {
+      controller.abort(new Error('cancelled'));
+      throw new Error('offline');
+    });
+    await expect(second.writer!.readHistory(model, controller.signal)).rejects.toThrow('cancelled');
+    expect((await inspect()).historySeq).toBeNull();
+  });
+
+  it('resumes after two executions with seven then six displayed messages', async () => {
+    let w: Writer = await begin(1500);
+    for (const count of [7, 6]) {
+      let seq = 0;
+      for (let i = 0; i < count; i++) {
+        const messageId = 'm' + i;
+        seq = await append(
+          w,
+          { ...start, data: { ...start.data, messageId } },
+          {
+            type: 'text',
+            text: 'x'.repeat(3000) + (i === count - 1 ? 'UNPLAYED' : ''),
+            offset: 0,
+            messageId,
+          },
+        );
+      }
+      await control({
+        ...(await from('A')),
+        type: 'progress',
+        position: { seq, event: 1, offset: 3000 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1600));
+      expect((await inspect()).status).toBe('interrupted');
+      const resumed = await control({ ...(await from('A')), type: 'continue' });
+      w = resumed.writer!;
+      const h = await history(w);
+      expect(h.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+      expect(stream).not.toHaveBeenCalled();
+    }
+    const input = await history(w);
+    expect(input.messages).toHaveLength(14);
+    await runModels(w, input);
+    for (const name of ['pi-chat-director', 'pi-chat-native-child']) {
+      const calls = stream.mock.calls.filter(([, source]) => source === name);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [params] of calls) {
+        const body = JSON.stringify({ system: params.system, messages: params.messages });
+        expect(body).not.toContain('UNPLAYED');
+        if (name === 'pi-chat-director') expect(body).toContain('Latest user message: Why?');
+        else expect(body.match(/x{3000}/g)).toHaveLength(12);
+      }
+    }
   });
 });

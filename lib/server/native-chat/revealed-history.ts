@@ -31,8 +31,7 @@ type Source =
       executionId: string;
       agentId: string;
       messageId: string;
-      from: number;
-      to: number;
+      spans: [number, number][];
       offset: number;
       length: number;
     };
@@ -104,15 +103,16 @@ async function restore(
     return { ...source, text: entry.type === 'accepted' ? entry.question : entry.command.question };
   }
   let text = '';
-  for await (const { entry } of records(db, scope, id, source.from, source.to, signal)) {
-    if (entry.type !== 'output') continue;
-    valid(entry.executionId === source.executionId);
-    for (const e of entry.events) {
-      if (e.type !== 'text' || e.messageId !== source.messageId || e.offset < source.offset)
-        continue;
-      valid(e.offset === source.offset + text.length);
-      text += e.text.slice(0, source.length - text.length);
-      if (text.length === source.length) return { ...source, text };
+  for (const [from, to] of source.spans) {
+    for await (const { entry } of records(db, scope, id, from, to, signal)) {
+      valid(entry.type === 'output' && entry.executionId === source.executionId);
+      for (const e of entry.events) {
+        if (e.type !== 'text' || e.messageId !== source.messageId || e.offset < source.offset)
+          continue;
+        valid(e.offset === source.offset + text.length);
+        text += e.text.slice(0, source.length - text.length);
+        if (text.length === source.length) return { ...source, text };
+      }
     }
   }
   throw new Unavailable();
@@ -149,7 +149,9 @@ function project(start: Entry, groups: { seq: number; events: Speech[] }[]): Mes
       const prev = messages.at(-1);
       if (prev?.role === 'assistant' && prev.messageId === messageId) {
         prev.text += text;
-        prev.to = seq;
+        const last = prev.spans.at(-1)!;
+        if (seq <= last[1] + 1) last[1] = seq;
+        else prev.spans.push([seq, seq]);
         prev.length += text.length;
       } else
         messages.push({
@@ -159,8 +161,7 @@ function project(start: Entry, groups: { seq: number; events: Speech[] }[]): Mes
           messageId,
           agentId: speaker.agentId,
           text,
-          from: seq,
-          to: seq,
+          spans: [[seq, seq]],
           offset,
           length: text.length,
         });
@@ -256,19 +257,23 @@ export type HistoryModel = Pick<
 // The cut is an index in the sealed projection, never a Pi session UUID.
 async function compact(
   messages: Message[],
+  current: Message[],
   prior: Checkpoint | undefined,
   model: HistoryModel,
   signal: AbortSignal,
 ) {
   const window = model.contextWindow ?? 128_000;
   valid(Number.isSafeInteger(window) && window > 0);
+  // Soft batching target vs conservative room for raw text. Leave at
+  // least half the context for prompts, tools and generation.
+  const room = Math.min(Math.floor(window / 2), window - (model.maxOutputTokens ?? 0));
   const budget = Math.min(32 * 1024, Math.floor(window / 2));
   const start = prior?.summarized ?? 0;
   let cut = start;
   let size = 0;
   for (let i = messages.length - 1; i >= start; i--) {
     size += Buffer.byteLength(messages[i].text);
-    if (size > budget || messages.length - i > 2 * CHILD_WINDOW) {
+    if (size > budget) {
       cut = i + 1;
       break;
     }
@@ -296,20 +301,36 @@ async function compact(
       );
       batch = '';
     }
-    for (const message of messages.slice(start, cut)) {
-      const speaker = message.role === 'user' ? 'Learner' : 'Speaker ' + message.agentId;
-      // Split long individual replies too. A successful Pi cut can otherwise
-      // leave the entire oversized final message in the retained context.
-      for (let i = 0; i < message.text.length; ) {
-        let end = Math.min(message.text.length, i + Math.max(1, Math.floor(budget / 4)));
-        if (end < message.text.length && /[\uDC00-\uDFFF]/.test(message.text[end])) end++;
-        const part = speaker + ': ' + message.text.slice(i, end) + '\n';
-        if (batch && Buffer.byteLength(batch + part) > budget) await flush();
-        batch += part;
-        i = end;
+    try {
+      for (const message of messages.slice(start, cut)) {
+        const speaker = message.role === 'user' ? 'Learner' : 'Speaker ' + message.agentId;
+        // Split long individual replies too. A successful Pi cut can otherwise
+        // leave the entire oversized final message in the retained context.
+        for (let i = 0; i < message.text.length; ) {
+          let end = Math.min(message.text.length, i + Math.max(1, Math.floor(budget / 4)));
+          if (end < message.text.length && /[\uDC00-\uDFFF]/.test(message.text[end])) end++;
+          const part = speaker + ': ' + message.text.slice(i, end) + '\n';
+          if (batch && Buffer.byteLength(batch + part) > budget) await flush();
+          batch += part;
+          i = end;
+        }
       }
+      if (batch) await flush();
+    } catch (error) {
+      signal.throwIfAborted();
+      const raw = messages
+        .slice(start)
+        .concat(current)
+        .reduce(
+          (total, m) => total + Buffer.byteLength(m.text),
+          Buffer.byteLength(prior?.summary ?? ''),
+        );
+      if (raw > room || error instanceof Unavailable) throw error;
+      // Discard even successful partial batches. The existing summary still
+      // covers exactly the old prefix, and authorization is checked again below.
+      summary = prior?.summary;
+      cut = start;
     }
-    if (batch) await flush();
   }
   const drop = Math.min(cut, Math.max(0, messages.length - CHILD_WINDOW));
   return { summary, summarized: cut - drop, recent: messages.slice(drop), changed: cut > start };
@@ -346,8 +367,7 @@ export async function readHistory(
         Number.isSafeInteger(prior.summarized) &&
         prior.summarized >= 0 &&
         prior.summarized <= prior.recent.length &&
-        (prior.summarized === 0 || !!prior.summary) &&
-        prior.recent.length <= 2 * CHILD_WINDOW,
+        (prior.summarized === 0 || !!prior.summary),
     );
     for (const source of prior.recent) {
       valid(
@@ -356,27 +376,36 @@ export async function readHistory(
           source.turnSeq < prior.replayFrom &&
           (source.role === 'user' ||
             (source.role === 'assistant' &&
-              source.from > source.turnSeq &&
-              source.to >= source.from &&
-              source.to < prior.replayFrom)),
+              source.spans.length > 0 &&
+              source.spans.every(
+                ([lo, hi]) =>
+                  Number.isSafeInteger(lo) &&
+                  Number.isSafeInteger(hi) &&
+                  lo > source.turnSeq &&
+                  hi >= lo &&
+                  hi < prior!.replayFrom,
+              ))),
       );
       messages.push(await restore(provider.pool, scope, id, source, signal));
     }
   }
   const from = prior?.replayFrom ?? 0;
   const fresh = await tail(provider.pool, scope, id, from, acceptedSeq, executionId, signal);
-  // The incoming question is never part of its own history summary.
-  const question = fresh.at(-1)?.turnSeq === acceptedSeq ? fresh.pop() : undefined;
-  const result = await compact(messages.concat(fresh), prior, model, signal);
+  // A continue has a new acceptance seq but still belongs to the original
+  // question. Replay that open turn intact, outside the sealed prefix.
+  const boundary = fresh.findIndex((m) => m.role === 'user' && m.turnSeq === state.turnSeq);
+  valid(boundary >= 0);
+  const current = fresh.splice(boundary);
+  const result = await compact(messages.concat(fresh), current, prior, model, signal);
   const { summary, summarized, recent } = result;
   await provider.withTransaction(async (tx) => {
     signal.throwIfAborted();
     const turn = await authorize(tx);
     if (turn.state.historySeq !== ref) throw new Unavailable();
-    if (result.changed || acceptedSeq - from >= PAGE) {
+    if (result.changed || state.turnSeq - from >= PAGE) {
       let bytes = 0;
       const history: Checkpoint = {
-        replayFrom: acceptedSeq,
+        replayFrom: state.turnSeq,
         ...(summary ? { summary } : {}),
         summarized,
         recent: recent.map((m) => {
@@ -387,12 +416,15 @@ export async function readHistory(
           return m;
         }),
       };
+      // A checkpoint is optional. Many tiny messages or fragmented spans
+      // can exceed the record limit even when no summary is warranted.
+      if (Buffer.byteLength(JSON.stringify(history)) > 60 * 1024) return;
       turn.state.historySeq = turn.seq + 1;
       await appendLocked(tx, turn, randomUUID(), { type: 'checkpoint', history });
       signal.throwIfAborted();
     }
   });
-  if (question) recent.push(question);
+  recent.push(...current);
   return {
     messages: recent.map((m) => ({
       id: m.role === 'user' ? 'turn-' + m.turnSeq : m.executionId + '-' + m.messageId,
