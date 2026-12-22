@@ -1100,7 +1100,7 @@
     "copySuccess": "Đã sao chép khóa học vào khóa học của bạn",
     "copyFailed": "Không thể sao chép khóa học",
     "copyQuotaRefused": "Đã vượt quá dung lượng lưu trữ",
-    "copyPblV3Unsupported": "Không thể sao chép khóa học chứa dự án PBL v3",
+    "copyPblV3Unsupported": "Không thể sao chép khóa học chứa dự án PBL",
     "copyRateLimited": "Quá nhiều yêu cầu sao chép. Vui lòng đợi một chút rồi thử lại.",
     "copyGenerating": "Khóa học này vẫn đang được tạo. Hãy thử lại khi hoàn tất.",
     "recentClassrooms": "Gần đây",

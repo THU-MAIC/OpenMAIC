@@ -1100,7 +1100,7 @@
     "copySuccess": "Kurs in Ihre Kurse kopiert",
     "copyFailed": "Fehler beim Kopieren des Kurses",
     "copyQuotaRefused": "Speicherkontingent überschritten",
-    "copyPblV3Unsupported": "Kurse mit PBL v3-Projekten können nicht kopiert werden",
+    "copyPblV3Unsupported": "Kurse mit PBL-Projekten können nicht kopiert werden",
     "copyRateLimited": "Zu viele Kopieranfragen. Bitte warte einen Moment und versuche es erneut.",
     "copyGenerating": "Dieser Kurs wird noch erstellt. Versuche es erneut, sobald er fertig ist.",
     "recentClassrooms": "Zuletzt verwendet",

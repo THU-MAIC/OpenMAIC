@@ -1100,7 +1100,7 @@
     "copySuccess": "Course copied to your courses",
     "copyFailed": "Failed to copy course",
     "copyQuotaRefused": "Storage quota exceeded",
-    "copyPblV3Unsupported": "Courses containing PBL v3 projects cannot be copied",
+    "copyPblV3Unsupported": "Courses containing PBL projects cannot be copied",
     "copyRateLimited": "Too many copy requests. Please wait a moment and try again.",
     "copyGenerating": "This course is still generating. Try again when it's ready.",
     "recentClassrooms": "Recent",
