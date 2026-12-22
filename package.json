@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=24"
   },
   "scripts": {
     "postinstall": "pnpm run build:packages",
@@ -207,7 +207,7 @@
     "@types/file-saver": "^2.0.7",
     "@types/katex": "^0.16.8",
     "@types/lodash": "^4.17.23",
-    "@types/node": "^20",
+    "@types/node": "^24",
     "@types/pg": "^8.15.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
