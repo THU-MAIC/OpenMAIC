@@ -14,7 +14,13 @@
  *
  * App-side / impure: reads the store + Dexie and does IO.
  */
-import { compileVideoTimeline, emitHyperframes, toSrt, toVtt } from '@/lib/video-export';
+import {
+  compileVideoTimeline,
+  emitHyperframes,
+  toSrt,
+  toVtt,
+  type VideoTimeline,
+} from '@/lib/video-export';
 import { useStageStore } from '@/lib/store';
 import type { Locale } from '@/lib/i18n';
 import { resolveExportStageName } from './resolve-stage-name';
@@ -39,9 +45,11 @@ export {
 export interface BuildExportZipResult {
   zipBlob: Blob;
   stageName: string;
+  /** Videos left out because they are not generated or their file can't be fetched. */
+  skippedVideoCount: number;
   /** Number of asset-plan entries whose bytes couldn't be produced. */
   missingCount: number;
-  /** Non-info diagnostics from the compiler. */
+  /** Non-info diagnostics from the compiler, except those `skippedVideoCount` reports. */
   errorCount: number;
 }
 
@@ -120,6 +128,30 @@ async function compileStageIr(options: {
   return { ir, stageName, scenes, deps };
 }
 
+/**
+ * The videos the compile left out, once per slide element however often it is
+ * played. A `play_video` whose element is no longer on the slide has no video to
+ * miss, so it stays an ordinary diagnostic.
+ */
+function skippedVideos(ir: VideoTimeline): { count: number; isReported: IsReported } {
+  const elements = new Set<string>();
+  const actions = new Set<string>();
+  for (const scene of ir.scenes) {
+    for (const video of scene.videos) {
+      if (video.present || (!video.assetId && !video.geometry)) continue;
+      elements.add(JSON.stringify([scene.id, video.elementId]));
+      actions.add(JSON.stringify([scene.id, video.actionId]));
+    }
+  }
+  return {
+    count: elements.size,
+    isReported: ({ code, sceneId, actionId }) =>
+      code === 'skipped-media' && actions.has(JSON.stringify([sceneId, actionId])),
+  };
+}
+
+type IsReported = (diagnostic: VideoTimeline['diagnostics'][number]) => boolean;
+
 /** Options for a full export-ZIP build. */
 export interface BuildExportZipOptions {
   resolution: VideoResolution;
@@ -171,10 +203,14 @@ export async function buildExportZip(
   // 5. package the self-contained ZIP.
   const zipBlob = await packageVideoZip(project, blobs);
 
-  const errorCount = ir.diagnostics.filter((d) => d.severity !== 'info').length;
+  const skipped = skippedVideos(ir);
+  const errorCount = ir.diagnostics.filter(
+    (d) => d.severity !== 'info' && !skipped.isReported(d),
+  ).length;
   return {
     zipBlob,
     stageName,
+    skippedVideoCount: skipped.count,
     missingCount: missing.length,
     errorCount,
   };

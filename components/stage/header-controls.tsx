@@ -31,6 +31,7 @@ import { isVideoExportEnabled } from '@/lib/config/feature-flags';
 import { showViewerCopyHint } from '@/lib/export/copy-hint';
 import { isWorkbenchEnabled } from '@/lib/config/feature-flags';
 import { useVideoRenderStore } from '@/lib/store/video-render';
+import { isVideoExportReady } from '@/lib/video-export-app/export-ready';
 import { CircularProgress } from '@/components/ui/circular-progress';
 import { VideoExportDialog } from './video-export-dialog';
 import { LanguageSwitcher } from '../language-switcher';
@@ -177,8 +178,16 @@ export function HeaderControls({
   // are text-only, but the latest review confirmed that this menu intentionally
   // stays unavailable until all media tasks have completed or failed.
   const canExport = isScriptExportReady({ scenes, generatingOutlines, failedOutlines }, mediaTasks);
+  // The video export is the exception for videos: it skips the ones still
+  // generating and says so, so they do not hold it back.
+  const canExportVideo =
+    videoExportEnabled &&
+    isVideoExportReady({ scenes, generatingOutlines, failedOutlines }, mediaTasks);
+  const canOpenExportMenu = canExport || canExportVideo;
   const anyExporting = isExporting || isExportingZip || isExportingHtml || isExportingScript;
-  const exportLabel = canExport ? t('export.pptx') : t('share.notReady');
+  const exportLabel = canExport
+    ? t('export.pptx')
+    : t(canExportVideo ? 'export.video' : 'share.notReady');
   // Only read while the menu is open: the scan walks every scene's actions.
   const htmlHasPlaybackMedia = exportMenuOpen && classroomHasPlaybackMedia(scenes);
 
@@ -231,11 +240,11 @@ export function HeaderControls({
     <DropdownMenu modal={false} open={exportMenuOpen} onOpenChange={setExportMenuOpen}>
       <DropdownMenuTrigger asChild>
         <button
-          disabled={!canExport || anyExporting}
+          disabled={!canOpenExportMenu || anyExporting}
           title={anyExporting ? t('export.exporting') : exportLabel}
           className={cn(
             'shrink-0 p-2 rounded-full transition-all',
-            canExport && !anyExporting
+            canOpenExportMenu && !anyExporting
               ? 'text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm'
               : 'text-gray-300 dark:text-gray-600 cursor-not-allowed opacity-50',
           )}
@@ -392,10 +401,10 @@ export function HeaderControls({
         </DropdownMenuSub>
         {videoExportEnabled && (
           <ExportMenuItem
-            disabled={!canExport}
+            disabled={!canExportVideo}
             onSelect={() => setVideoDialogOpen(true)}
             className="border-t border-gray-200 dark:border-gray-700"
-            title={canExport ? undefined : t('export.mediaPending')}
+            title={canExportVideo ? undefined : t('export.mediaPending')}
             icon={<Film className="w-4 h-4 text-gray-400 shrink-0" />}
             label={t('export.video')}
             description={t('export.videoDesc')}

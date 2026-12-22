@@ -84,6 +84,7 @@ function records(over: Partial<VideoTimelineRecords> = {}): VideoTimelineRecords
   return {
     audioById: new Map(),
     mediaByElementId: new Map(),
+    videoByAssetId: new Map(),
     videoDurationMsByElementId: new Map(),
     interactiveHtml: { html: () => null, content: () => undefined },
     ...over,
@@ -241,7 +242,7 @@ describe('collectVideoAssets — ossKey fallback for evicted blobs', () => {
     expect(missing).toEqual(['audio/a.mp3']);
   });
 
-  it('fetches a video clip from ossKey and a poster from posterOssKey', async () => {
+  it('packages the video bytes the compile resolved and fetches a poster from posterOssKey', async () => {
     const fetchSpy = vi.fn(async (url: string) => new Response(new Blob([url])));
     vi.stubGlobal('fetch', fetchSpy);
     const rec = videoRecord({
@@ -256,10 +257,14 @@ describe('collectVideoAssets — ossKey fallback for evicted blobs', () => {
         { assetId: 'stage:el-1', kind: 'poster', path: 'media/v.jpg', present: true },
       ]),
       [],
-      records({ mediaByElementId: new Map([['el-1', rec]]) }),
+      records({
+        mediaByElementId: new Map([['el-1', rec]]),
+        videoByAssetId: new Map([['stage:el-1', new Blob(['compiled'])]]),
+      }),
     );
 
-    expect(await blobs.get('media/v.mp4')?.text()).toBe('https://cdn/v.mp4');
+    expect(await blobs.get('media/v.mp4')?.text()).toBe('compiled');
+    expect(fetchSpy).not.toHaveBeenCalledWith('https://cdn/v.mp4');
     expect(await blobs.get('media/v.jpg')?.text()).toBe('https://cdn/v.jpg');
     expect(missing).toHaveLength(0);
   });
