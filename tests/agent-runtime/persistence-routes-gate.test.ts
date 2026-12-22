@@ -83,6 +83,8 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 // hand it the same fake store the provider mock serves.
 vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
   getOwnerScopedDocumentStore: async () => mocks.fakeStore!.store,
+  withOwnerDocuments: async (_owner: unknown, body: (documents: unknown) => unknown) =>
+    body(mocks.fakeStore!.store),
 }));
 // The upload's pool steps (allocation, then the root-and-pointer publication)
 // have suites of their own; here they only need to succeed.
