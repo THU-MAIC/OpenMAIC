@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Running from source now needs Node.js 24 or later (it was 22.19). Install Node 24, then run `pnpm install` and rebuild. The Docker images already contain it. Remove `--experimental-async-context-frame` from any custom start command or `NODE_OPTIONS`: it is the default in Node 24, which refuses to start with the flag. Node 24 also refuses TLS connections to servers whose certificate uses an RSA key shorter than 2048 bits, which can affect a self-hosted model endpoint, database or object store with an old certificate; reissue the certificate with a longer key.
+
 ### Behavior Changes
 
 - Video: OpenRouter checks the selected model’s limits before submission, including `360p` and `2:1` where supported. Omitted options now use the model’s defaults instead of `480p`, 4 s and `16:9`, which can affect cost. If the catalog is temporarily unavailable, only explicit options are sent. Unlisted models and gateways without a catalog keep the old fallback. OpenMAIC reads the duration and dimensions from the downloaded clip when possible. If neither the clip nor the request gives a usable duration, OpenMAIC logs a warning and skips the usage entry. Across providers, course planning skips only the affected video when the outline picks an unsupported aspect ratio, such as `4:3` for Veo 3.1. [#2565](https://github.com/THU-MAIC/OpenMAIC/pull/2565) (by @YizukiAme)

@@ -12,7 +12,7 @@ OpenMAIC 是一個 Next.js 應用程式，需要一個常駐的 Node.js 行程�
 
 ## Docker
 
-儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 22，建置及執行方式如下：
+儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 24，建置及執行方式如下：
 
 ```bash
 docker build -t openmaic .
@@ -63,7 +63,7 @@ Docker 容器中的 `localhost` 指向容器本身。若 Ollama、Lemonade、Vox
 
 ## 自建 VM
 
-主機需要 Node.js `22.19.0` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
+主機需要 Node.js `24` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
 
 ```bash
 pnpm install

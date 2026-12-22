@@ -12,7 +12,7 @@ OpenMAIC は Next.js アプリケーションで、常駐する Node.js プロ�
 
 ## Docker
 
-リポジトリには本番向けの `Dockerfile` が含まれています。イメージは Node.js 22 を使用しています。ビルドして実行します：
+リポジトリには本番向けの `Dockerfile` が含まれています。イメージは Node.js 24 を使用しています。ビルドして実行します：
 
 ```bash
 docker build -t openmaic .
@@ -63,7 +63,7 @@ Docker コンテナ内の `localhost` はコンテナ自身を指します。ホ
 
 ## 自前の仮想マシンでのセルフホスト
 
-ホストには Node.js `22.19.0` 以上と pnpm `10.28.0` が必要です。`pnpm` でビルドして起動します：
+ホストには Node.js `24` 以上と pnpm `10.28.0` が必要です。`pnpm` でビルドして起動します：
 
 ```bash
 pnpm install

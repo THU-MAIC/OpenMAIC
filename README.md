@@ -103,7 +103,7 @@ https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 
 ### Prerequisites
 
-- **Node.js** >= 22.19
+- **Node.js** >= 24
 - **pnpm** >= 10
 - **PostgreSQL** 16 — courses are stored on the server. For local development
   `pnpm db:up` starts one in Docker for you.
@@ -352,7 +352,7 @@ docker build \
 ```
 
 These arguments do not accelerate Docker Hub pulls, including the Dockerfile
-frontend and the `node:22-alpine` base image. Configure a Docker daemon registry
+frontend and the `node:24-alpine` base image. Configure a Docker daemon registry
 mirror separately if those pulls are slow. The pnpm store cache is reused by the
 same BuildKit builder across builds, subject to normal cache garbage collection;
 the cache only improves performance and is not required for a correct build.
