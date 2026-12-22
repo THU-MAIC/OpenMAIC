@@ -82,6 +82,7 @@ import {
   pendingCourseName,
 } from '@/lib/generation-run-client/course-card';
 import type { RunSnapshot } from '@/lib/generation-run-client/types';
+import { useClassroomHref } from '@/lib/workbench/shell-extensions';
 import { filterByName } from '@/lib/workbench/workspace-tree';
 import { apiRenameStage, StageRenameError, STAGE_NAME_MAX_LENGTH } from '@/lib/live/server-api';
 import {
@@ -300,9 +301,7 @@ export function WorkspaceCoursesPage({
 
   /**
    * Commit a course rename through `PATCH /api/stages/:id` — the route owns the
-   * owner gate and the write, so this only maps its refusals onto copy. NOT the
-   * storage boundary's `renameStage`: that reads and rewrites the whole document
-   * client-side, which a name change in a list has no reason to do.
+   * owner gate and the write, so this only maps its refusals onto copy.
    */
   const submitCourseRename = useCallback(
     async (courseId: string, name: string): Promise<string | null> => {
@@ -1168,11 +1167,12 @@ function CourseCard({
   }, []);
 
   const name = course.name || t('workspace.untitledCourse');
+  const classroomHref = useClassroomHref();
   // A course its run is still producing opens where its progress (or Retry) is,
   // and is not renamed, filed or deleted until the run ends.
   const open = status
     ? status.kind === 'paused'
-      ? () => window.open(courseRunHref(run!), '_blank', 'noopener')
+      ? () => window.open(courseRunHref(run!, classroomHref), '_blank', 'noopener')
       : undefined
     : onOpen;
 
@@ -1290,6 +1290,7 @@ function PendingRunCard({
   readonly onDiscard?: (runId: string) => Promise<void> | void;
 }) {
   const { t } = useI18n();
+  const classroomHref = useClassroomHref();
   const status = courseRunStatus(run);
   if (!status) return null;
   const name = pendingCourseName(run) || t('workspace.untitledCourse');
@@ -1298,7 +1299,7 @@ function PendingRunCard({
       <button
         type="button"
         data-testid={`workspace-courses-run-${run.id}`}
-        onClick={() => window.open(courseRunHref(run), '_blank', 'noopener')}
+        onClick={() => window.open(courseRunHref(run, classroomHref), '_blank', 'noopener')}
         className="ws-course-card w-full text-left"
       >
         <div className="ws-course-card-thumb relative">

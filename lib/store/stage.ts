@@ -22,6 +22,7 @@ import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/doc
 import { hydratePBLScenesFromRuntime } from '@/lib/pbl/v2/runtime/hydration';
 import { runIdOfCourse } from '@/lib/generation-run-client/run-id';
 import {
+  chatSavingUnavailable,
   onlyUnmanagedChatsChanged,
   savedChatSnapshot,
   type ChatStorageSnapshot,
@@ -665,7 +666,11 @@ interface StageState {
 
   // Storage
   saveToStorage: () => Promise<boolean>;
-  loadFromStorage: (stageId: string, loadToken?: StageSceneLoadToken) => Promise<void>;
+  loadFromStorage: (
+    stageId: string,
+    loadToken?: StageSceneLoadToken,
+    nativeChat?: boolean,
+  ) => Promise<void>;
   clearStore: () => void;
 }
 
@@ -1038,6 +1043,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   setChats: (chats) => {
     const { chatSnapshot, chats: previous } = get();
     set({ chats });
+    if (chatSnapshot.managedTypes && chatSavingUnavailable(chatSnapshot)) return;
     if (onlyUnmanagedChatsChanged(chatSnapshot, previous, chats)) return;
     markPendingChanges(get().stage?.id, { kind: 'chats' });
   },
@@ -1252,7 +1258,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
     return stageId ? trackWholeDocumentSave(stageId, run()) : run();
   },
 
-  loadFromStorage: async (stageId: string, loadToken?: StageSceneLoadToken) => {
+  loadFromStorage: async (stageId, loadToken, nativeChat = false) => {
     try {
       const token = loadToken ?? claimStageSceneLoadToken();
       // Deletion handling keys on stage IDENTITY alone, deliberately BEFORE
@@ -1347,7 +1353,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
       }
 
       const { loadStageData } = await loadStageStorageModule();
-      const data = await loadStageData(stageId);
+      const data = await loadStageData(stageId, nativeChat);
 
       const outlinesRecord = data?.outline;
       const outlines = outlinesRecord?.outlines || [];

@@ -1,0 +1,9 @@
+{
+  "name": "@openmaic/cli",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "openmaic": "./openmaic.mjs"
+  }
+}

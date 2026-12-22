@@ -1,0 +1,384 @@
+/**
+ * The web routes in front of a real Runtime on PostgreSQL: who the Runtime
+ * takes a browser for, what a host's hook sees, and where the transitional
+ * `/api/generation-runs/*` routes answer differently from the contract.
+ */
+import { createHmac } from 'node:crypto';
+
+import { NextRequest } from 'next/server';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { readFrames, type NotificationFrame } from '@/runtime/contract/generated/sdk';
+import { claimOwner } from '@/lib/persistence/owner-claims';
+import {
+  configureGenerationRunHooks,
+  type GenerationStartContext,
+} from '@/lib/server/generation-run-hooks';
+import { resetGenerationRunHooksForTests } from '@/lib/server/generation-run-hooks/registry';
+import { configureOwnerAuthentication } from '@/lib/server/identity';
+import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
+import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
+import { setEmbeddedEndpoint } from '@/lib/server/runtime-forward/endpoint';
+
+import {
+  bootKernel,
+  drive,
+  MODEL_CONFIG,
+  OUTLINES,
+  SERVICE_KEY,
+  type Kernel,
+} from '../../kernel/server/_kernel';
+
+const UNTIL = { timeout: 10_000, interval: 20 };
+const ACCESS_CODE = 'demo-code-that-is-long-enough';
+
+/** A browser with cookies of its own. */
+const browser = () => ({ cookie: `anonymous_id=${crypto.randomUUID()}` });
+const ownerOf = ({ cookie }: { cookie: string }) => `anon:${cookie.split('=')[1]}`;
+
+describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime', () => {
+  let kernel: Kernel;
+
+  beforeAll(async () => {
+    kernel = await bootKernel('openmaic_runtime_forward_test');
+    setEmbeddedEndpoint({ url: kernel.connection.url, serviceKey: SERVICE_KEY });
+  });
+  beforeEach(() => {
+    vi.stubEnv('OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER', '50');
+    vi.stubEnv('OWNER_SINGLE_USER', undefined);
+    setDeploymentConfigForTests(MODEL_CONFIG);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetGenerationRunHooksForTests();
+    resetOwnerAuthenticationForTests();
+  });
+  afterAll(async () => {
+    setEmbeddedEndpoint(undefined);
+    setDeploymentConfigForTests();
+    await kernel?.close();
+  });
+
+  type Headers = Record<string, string>;
+  const request = (method: string, url: string, headers: Headers, body?: unknown) =>
+    new NextRequest(`http://localhost${url}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  async function v1(method: 'GET' | 'POST', path: string, headers: Headers, body?: unknown) {
+    const route = await import('@/app/api/v1/[...path]/route');
+    return route[method](request(method, `/api/v1${path}`, headers, body));
+  }
+  let key = 0;
+  async function start(headers: Headers, extra: object = {}): Promise<string> {
+    const response = await v1(
+      'POST',
+      '/generations',
+      { 'idempotency-key': `start-${(key += 1)}`, ...headers },
+      { requirement: 'Teach', ...extra },
+    );
+    expect(response.status).toBe(202);
+    return ((await response.json()) as { resource: { id: string } }).resource.id;
+  }
+  const waiting = async (headers: Headers, extra?: object) => {
+    const id = await start(headers, extra);
+    expect(await drive(id)).toBe('waiting');
+    return id;
+  };
+  const listed = async (headers: Headers) => {
+    const response = await v1('GET', '/generations', headers);
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { generations: Array<{ id: string }> }).generations.map(
+      ({ id }) => id,
+    );
+  };
+
+  describe('who a browser is', () => {
+    it('is its own anonymous owner', async () => {
+      const [one, two] = [browser(), browser()];
+      const id = await start(one);
+      expect(await listed(one)).toEqual([id]);
+      expect(await listed(two)).toEqual([]);
+      expect((await v1('GET', `/generations/${id}/snapshot`, two)).status).toBe(404);
+      expect(await kernel.as(ownerOf(one)).getGenerationSnapshot({ id })).toMatchObject({ id });
+    });
+
+    it('is the owner of the command line in single-user mode', async () => {
+      vi.stubEnv('OWNER_SINGLE_USER', 'true');
+      const id = await start({});
+      expect(await listed(browser())).toContain(id);
+      expect((await kernel.local.listGenerations()).generations.map((run) => run.id)).toContain(id);
+    });
+
+    it('is the shared owner behind the access code', async () => {
+      vi.stubEnv('PERSISTENCE_SHARED_OWNER_ID', 'team-7');
+      vi.stubEnv('ACCESS_CODE', ACCESS_CODE);
+      const now = String(Date.now());
+      const signature = createHmac('sha256', ACCESS_CODE).update(now).digest('hex');
+      const id = await start({ cookie: `openmaic_access=${now}.${signature}` });
+      const { generations } = await kernel.as('team-7').listGenerations();
+      expect(generations.map((run) => run.id)).toEqual([id]);
+    });
+
+    it('is the host’s account, whose credential stays with the web server', async () => {
+      configureOwnerAuthentication({
+        anonymousFallback: false,
+        methods: [
+          {
+            name: 'host',
+            authenticate: async (req) => {
+              const credential = req.headers.get('authorization');
+              if (!credential) return { status: 'not-applicable' };
+              if (credential !== 'Bearer host-token') return { status: 'invalid' };
+              return {
+                status: 'authenticated',
+                principal: {
+                  ownerId: 'account-9',
+                  kind: 'user',
+                  roles: new Set(['host:teacher']),
+                  assurance: 'verified',
+                },
+              };
+            },
+            describeStoredOwner: () => undefined,
+          },
+        ],
+      });
+      let seen: GenerationStartContext | undefined;
+      configureGenerationRunHooks({
+        name: 'host',
+        authorizeStart: async (context) => {
+          seen = context;
+          return { allow: true };
+        },
+      });
+      const id = await start({ authorization: 'Bearer host-token' });
+      expect((await kernel.as('account-9').listGenerations()).generations[0]!.id).toBe(id);
+      expect(seen!.principal).toMatchObject({ ownerId: 'account-9', kind: 'user' });
+      expect([...seen!.principal.roles]).toEqual(['host:teacher']);
+      expect(seen!.request.headers.get('authorization')).toBeNull();
+      // Neither a missing nor a wrong credential becomes anyone else.
+      expect((await v1('GET', '/generations', {})).status).toBe(401);
+      expect((await v1('GET', '/generations', { authorization: 'Bearer x' })).status).toBe(401);
+    });
+
+    it('gets every change after signing in, whatever cursor it kept', async () => {
+      const anonymous = browser();
+      const id = await start(anonymous);
+      for (let more = 0; more < 3; more += 1) await start(anonymous);
+      const account = `account-${crypto.randomUUID().slice(0, 8)}`;
+      await claimOwner(ownerOf(anonymous), account, { toKind: 'user' });
+
+      vi.stubEnv('OWNER_SINGLE_USER', 'true');
+      vi.stubEnv('OWNER_SINGLE_USER_ID', account);
+      expect(await listed({})).toContain(id);
+      // The cursor of the anonymous owner's stream, sent by a reconnecting EventSource.
+      const leave = new AbortController();
+      const route = await import('@/app/api/v1/[...path]/route');
+      const response = await route.GET(
+        new Request('http://localhost/api/v1/notifications', {
+          headers: { 'last-event-id': '900' },
+          signal: leave.signal,
+        }),
+      );
+      const named: string[] = [];
+      for await (const frame of readFrames<NotificationFrame>(response)) {
+        if (frame.type === 'resource_changed') named.push(frame.resource.id);
+        if (frame.type === 'caught_up') {
+          expect(frame.from).toBe(0);
+          break;
+        }
+      }
+      leave.abort();
+      expect(named).toHaveLength(4);
+      expect(named).toContain(id);
+    });
+  });
+
+  it('shows the host’s hook the browser’s headers on both start routes, never the service key', async () => {
+    const seen: GenerationStartContext[] = [];
+    configureGenerationRunHooks({
+      name: 'host',
+      authorizeStart: async (context) => {
+        seen.push(context);
+        const headers = new Headers({ 'retry-after': '60' });
+        headers.append('set-cookie', 'quota=0; Path=/');
+        headers.append('set-cookie', 'seen=1; Path=/');
+        return { allow: false, status: 402, code: 'QUOTA', message: 'Used up', headers };
+      },
+    });
+    const { cookie } = browser();
+    const headers = {
+      cookie: `${cookie}; host_session=s-1`,
+      'x-host-tenant': 'school-7',
+      authorization: 'Bearer from-the-browser',
+      'x-openmaic-principal': 'e30',
+      'idempotency-key': 'hook',
+    };
+    const legacy = await import('@/app/api/generation-runs/route');
+    const answers = [
+      await v1('POST', '/generations', headers, { requirement: 'x' }),
+      await legacy.POST(request('POST', '/api/generation-runs', headers, { requirement: 'x' })),
+    ];
+    expect(await answers[0]!.json()).toEqual({ error: { code: 'QUOTA', message: 'Used up' } });
+    expect(await answers[1]!.json()).toEqual({
+      success: false,
+      errorCode: 'QUOTA',
+      error: 'Used up',
+    });
+    for (const answer of answers) {
+      expect(answer.status).toBe(402);
+      expect(answer.headers.get('retry-after')).toBe('60');
+      expect(answer.headers.getSetCookie()).toEqual(
+        expect.arrayContaining(['quota=0; Path=/', 'seen=1; Path=/']),
+      );
+      expect(answer.headers.getSetCookie().join()).toContain(cookie);
+    }
+    expect(seen).toHaveLength(2);
+    for (const { request: shown, ownerId, origin } of seen) {
+      expect({ ownerId, origin }).toEqual({
+        ownerId: ownerOf({ cookie }),
+        origin: 'generation-runs',
+      });
+      expect(shown.headers.get('cookie')).toBe(headers.cookie);
+      expect(shown.headers.get('x-host-tenant')).toBe('school-7');
+      expect(shown.headers.has('authorization')).toBe(false);
+      expect(shown.headers.has('x-openmaic-principal')).toBe(false);
+      expect(JSON.stringify([...shown.headers])).not.toContain(SERVICE_KEY);
+    }
+  });
+
+  describe('the transitional routes', () => {
+    async function legacy(id: string, action: string, headers: Headers, body: unknown) {
+      const route = (await {
+        'confirm-outline': () => import('@/app/api/generation-runs/[id]/confirm-outline/route'),
+        'hold-outline': () => import('@/app/api/generation-runs/[id]/hold-outline/route'),
+        retry: () => import('@/app/api/generation-runs/[id]/retry/route'),
+      }[action]!()) as {
+        POST: (typeof import('@/app/api/generation-runs/[id]/retry/route'))['POST'];
+      };
+      const response = await route.POST(
+        request('POST', `/api/generation-runs/${id}/${action}`, headers, body),
+        { params: Promise.resolve({ id }) },
+      );
+      return { status: response.status, body: await response.json() };
+    }
+
+    it('compare a commandId within its run, where the contract compares it among all commands', async () => {
+      const who = browser();
+      const [one, two] = [await waiting(who), await waiting(who)];
+      const edit = OUTLINES.slice(0, 1);
+      const confirmed = await legacy(one, 'confirm-outline', who, {
+        commandId: 'c',
+        outlineRevision: 1,
+        outlines: edit,
+      });
+      expect(confirmed).toEqual({
+        status: 200,
+        body: { success: true, state: 'generating', seq: expect.any(Number), outlineRevision: 2 },
+      });
+      // Again, and once more with another content: what the first one did.
+      expect(
+        await legacy(one, 'confirm-outline', who, { commandId: 'c', outlineRevision: 1 }),
+      ).toMatchObject({ status: 200, body: { state: 'generating', seq: confirmed.body.seq } });
+      // The same id for another run is another command.
+      expect(
+        await legacy(two, 'confirm-outline', who, { commandId: 'c', outlineRevision: 1 }),
+      ).toMatchObject({ status: 200, body: { state: 'generating', outlineRevision: 1 } });
+
+      const three = await waiting(who);
+      const contract = (id: string) =>
+        v1(
+          'POST',
+          `/generations/${id}/confirm-outline`,
+          { ...who, 'idempotency-key': 'k' },
+          {
+            outlineRevision: 1,
+          },
+        );
+      expect((await contract(three)).status).toBe(202);
+      const reused = await contract(await waiting(who));
+      expect(reused.status).toBe(409);
+      expect(await reused.json()).toMatchObject({ error: { code: 'IDEMPOTENCY_KEY_REUSED' } });
+    });
+
+    it('are the only ones that can: neither a page nor the local token can ask for it', async () => {
+      const scope = { 'x-openmaic-key-scope': 'resource' };
+      const who = browser();
+      const [one, two] = [await waiting(who), await waiting(who)];
+      const page = (id: string) =>
+        v1(
+          'POST',
+          `/generations/${id}/hold-outline`,
+          { ...who, ...scope, 'idempotency-key': 'h' },
+          {},
+        );
+      expect((await page(one)).status).toBe(202);
+      expect((await page(two)).status).toBe(409);
+
+      const mine: string[] = [];
+      for (const idempotencyKey of ['l1', 'l2']) {
+        const { resource } = await kernel.local.startGeneration({
+          idempotencyKey,
+          body: { requirement: 'x' },
+        });
+        expect(await drive(resource.id)).toBe('waiting');
+        mine.push(resource.id);
+      }
+      const local = (id: string) =>
+        fetch(`${kernel.connection.url}/v1/generations/${id}/hold-outline`, {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${kernel.connection.token}`,
+            'content-type': 'application/json',
+            'idempotency-key': 'h',
+            ...scope,
+          },
+          body: '{}',
+        });
+      expect((await local(mine[0]!)).status).toBe(202);
+      expect((await local(mine[1]!)).status).toBe(409);
+    });
+
+    it('stream whole runs to a course list, up to the change that ends one', async () => {
+      const who = browser();
+      const id = await waiting(who);
+      const { GET } = await import('@/app/api/generation-runs/events/route');
+      const response = await GET(request('GET', '/api/generation-runs/events', who));
+      const frames: Array<{ type: string; run?: Record<string, unknown> }> = [];
+      const reading = (async () => {
+        for await (const frame of readFrames<(typeof frames)[number]>(response)) {
+          frames.push(frame);
+          if (frame.run?.state === 'ended') return;
+        }
+      })();
+      await vi.waitFor(() => expect(frames).toHaveLength(1), UNTIL);
+      expect(frames[0]).toMatchObject({ type: 'runs', runs: [{ id }] });
+      await v1('POST', `/generations/${id}/cancel`, { ...who, 'idempotency-key': 'x' }, {});
+      await reading;
+      const { run } = frames.at(-1)!;
+      expect(run).toMatchObject({ id, state: 'ended', input: { requirement: 'Teach' } });
+      expect(run).not.toHaveProperty('media');
+    });
+
+    it('answer 503 in their own envelope while the Runtime is away', async () => {
+      setEmbeddedEndpoint(undefined);
+      try {
+        const { GET } = await import('@/app/api/generation-runs/route');
+        const response = await GET(request('GET', '/api/generation-runs?active=1', browser()));
+        expect(response.status).toBe(503);
+        expect(response.headers.get('retry-after')).toBe('5');
+        expect(await response.json()).toMatchObject({
+          success: false,
+          errorCode: 'RUNTIME_UNAVAILABLE',
+        });
+        const events = await import('@/app/api/generation-runs/events/route');
+        const stream = await events.GET(request('GET', '/api/generation-runs/events', browser()));
+        expect(stream.status).toBe(503);
+      } finally {
+        setEmbeddedEndpoint({ url: kernel.connection.url, serviceKey: SERVICE_KEY });
+      }
+    });
+  });
+});

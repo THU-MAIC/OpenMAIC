@@ -18,12 +18,14 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 
 export function ClassroomFullHeader({
+  leading,
   courseName,
   sceneTitle,
   actions,
   testId = 'workbench-fullscreen-header',
   className,
 }: {
+  readonly leading?: ReactNode;
   readonly courseName: string;
   /** The current scene's title; the course name stands in when there is none. */
   readonly sceneTitle?: string;
@@ -39,6 +41,7 @@ export function ClassroomFullHeader({
         className,
       )}
     >
+      {leading}
       <div className="min-w-0 flex-1">
         <div className="truncate text-[11.5px] tracking-[0.02em] text-slate-500 dark:text-slate-400">
           {courseName}

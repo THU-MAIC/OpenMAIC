@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import type { EditorCommand } from '@/lib/edit/scene-editor-surface';
 import { useCourseHistory } from '@/lib/edit/use-course-history';
 import { classroomExitLabelKey, exitClassroom } from '@/lib/workbench/classroom-exit';
+import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 
 interface CommandBarProps {
   readonly title: string;
@@ -38,7 +39,8 @@ export function CommandBar({ title, commands, trailing }: CommandBarProps) {
   const history = useCourseHistory();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const exitLabel = t(classroomExitLabelKey(searchParams));
+  const exitHref = useClassroomExitHref();
+  const exitLabel = t(classroomExitLabelKey(searchParams, exitHref));
 
   return (
     <header className="flex h-20 shrink-0 items-center gap-3 border-b border-zinc-200/60 px-8 dark:border-zinc-800/60">
@@ -48,7 +50,7 @@ export function CommandBar({ title, commands, trailing }: CommandBarProps) {
         <IconButton
           title={exitLabel}
           aria-label={exitLabel}
-          onClick={() => exitClassroom(router, searchParams)}
+          onClick={() => exitClassroom(router, searchParams, exitHref)}
         >
           <ArrowLeft className="h-4 w-4" />
         </IconButton>

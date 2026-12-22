@@ -31,7 +31,10 @@ import type { OwnerPrincipal } from '@/lib/server/identity/types';
  */
 export type GenerationRunAttributes = Readonly<Record<string, string>>;
 
-/** The route a run was started from. */
+/**
+ * The route a run was started from. The Runtime's `POST /v1/generations` starts
+ * the same run as `POST /api/generation-runs` and is reported as that one.
+ */
 export type GenerationStartOrigin = 'generation-runs' | 'generate-classroom';
 
 /** What {@link GenerationRunHooks.authorizeStart} is given. */
@@ -44,7 +47,11 @@ export interface GenerationStartContext {
   readonly ownerId: string;
   /** The validated run input. */
   readonly input: Readonly<GenerationRunInput>;
-  /** The start request, for its headers. Its body was already read. */
+  /**
+   * The start request, for its headers. Its body was already read. For a start
+   * through the Runtime it carries that request's headers, without the
+   * credential and principal headers the Runtime authenticated it by.
+   */
   readonly request: Request;
   readonly origin: GenerationStartOrigin;
   /**

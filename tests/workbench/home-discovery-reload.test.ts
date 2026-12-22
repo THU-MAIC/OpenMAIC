@@ -37,7 +37,6 @@ vi.mock('@/lib/utils/stage-storage', () => ({
   listFolders: mocks.listFolders,
   deleteStageData: mocks.deleteStageData,
   setStageFolder: mocks.setStageFolder,
-  renameStage: vi.fn(),
   createFolder: vi.fn(),
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),

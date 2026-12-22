@@ -39,6 +39,15 @@ function managedChats(snapshot: ChatStorageSnapshot, chats: ChatSession[]): Chat
   return types ? chats.filter((chat) => types.includes(chat.type)) : chats;
 }
 
+/** Scoped writes need a trustworthy history as well as a learner. */
+export function chatSavingUnavailable(snapshot: ChatStorageSnapshot): boolean {
+  return (
+    !!snapshot.stageId &&
+    (!snapshot.learnerKey ||
+      (snapshot.managedTypes !== undefined && snapshot.restoreMarker === undefined))
+  );
+}
+
 export function onlyUnmanagedChatsChanged(
   snapshot: ChatStorageSnapshot,
   previous: ChatSession[],

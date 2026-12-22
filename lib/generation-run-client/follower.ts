@@ -1,6 +1,6 @@
 /**
  * Follow one generation run: its snapshot, then its ordered event log over
- * SSE (`GET /api/generation-runs/:id/events?after=<seq>`). A reconnecting
+ * SSE (`GET /api/v1/generations/:id/events?afterSeq=<seq>`). A reconnecting
  * `EventSource` resumes from the last frame's id; a `resync` frame (the log was
  * compacted behind the cursor) is answered by reading the snapshot again, and
  * frames that arrive meanwhile are folded in after it. Any page, reload or
@@ -20,6 +20,7 @@
  */
 import { GENERATION_RUN_EVENT_TYPES } from '@/lib/server/generation/run/types';
 
+import { runEventsUrl } from './api';
 import { applyRunEvent, followFrom, viewFromSnapshot } from './reducer';
 import { isFinishedRunState, type RunEvent, type RunSnapshot, type RunView } from './types';
 
@@ -265,9 +266,7 @@ export class RunFollower {
     if (this.closed || this.source || !this.deps.openEvents) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const source = this.deps.openEvents(
-      `/api/generation-runs/${encodeURIComponent(this.runId)}/events?after=${after}`,
-    );
+    const source = this.deps.openEvents(runEventsUrl(this.runId, after));
     this.source = source;
     // Until the stream replays what the run logged since `after`.
     if (this.state.caughtUp) this.publish({ caughtUp: false });
