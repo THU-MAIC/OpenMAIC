@@ -354,7 +354,7 @@ test('paused generation rows show a continuation affordance without another acti
       },
     }),
   );
-  await page.route('**/api/v1/notifications', (route) =>
+  await page.route('**/api/v1/notifications?*', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: '' }),
   );
   await page.goto('/');

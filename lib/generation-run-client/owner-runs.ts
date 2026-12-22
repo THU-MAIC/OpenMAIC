@@ -5,8 +5,8 @@
  * that changed, including the change that completes or ends it. The run is
  * then read. Runs that only wait for their owner (outline confirmation, a
  * paused step) change only through a command, so with none in progress the
- * list is read again now and then instead; an idle page holds no connection. A
- * stream that is refused or dropped for good is replaced by reading the list
+ * list is read again now and then instead; an idle list needs no stream. With
+ * one it is read now and then too, for a stream that went silent. A stream that is refused or dropped for good is replaced by reading the list
  * again, with a backoff.
  *
  * Each time the notifications catch up (on attach, and after every
@@ -32,7 +32,7 @@ export interface OwnerRunsDeps {
   /** A run gained its course or left the list (finished): the library should be read again. */
   onCourseChanged?: (run: RunSnapshot) => void;
   onWarn?: (message: string, error: unknown) => void;
-  /** How often the list is read without a stream (default 30 s). */
+  /** How often the list is read whatever the stream says (default 30 s). */
   idlePollMs?: number;
   /** How long one read may take before it counts as failed (default 15 s). */
   readTimeoutMs?: number;
@@ -44,7 +44,8 @@ export interface OwnerRunsDeps {
 }
 
 const EVENT_SOURCE_CLOSED = 2;
-const MAX_RETRY_MS = 30_000;
+/** With the jitter at most 30 s. */
+const MAX_RETRY_MS = 24_000;
 
 /** Keep each run's newest snapshot; finished runs leave the list. */
 export function mergeOwnerRun(runs: readonly RunSnapshot[], run: RunSnapshot): RunSnapshot[] {
@@ -117,9 +118,9 @@ export class OwnerRunsWatcher {
     if (this.closed) return;
     if (this.runs.some(runInProgress) && this.deps.openStream) {
       if (!this.source) this.open();
-      return;
+    } else {
+      this.closeSource();
     }
-    this.closeSource();
     if (!this.timer) this.schedule(this.deps.idlePollMs ?? 30_000);
   }
 
@@ -255,9 +256,10 @@ export class OwnerRunsWatcher {
       await this.readList();
     } catch (error) {
       if (this.closed) return;
-      this.failures += 1;
       this.deps.onWarn?.('Listing the active generations failed', error);
-      this.schedule(this.retryDelay());
+      // The stream is a source of its own: its state is not known to be bad.
+      if (!this.source) this.failures += 1;
+      this.schedule(this.source ? (this.deps.idlePollMs ?? 30_000) : this.retryDelay());
     }
   }
 

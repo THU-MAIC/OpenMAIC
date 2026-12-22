@@ -49,7 +49,7 @@ describe('the run calls', () => {
     expect(new Headers(init.headers).has('authorization')).toBe(false);
     // The same course asked for twice is two courses.
     expect(new Set(keys()).size).toBe(2);
-    expect(ownerNotificationsUrl()).toBe('/api/v1/notifications');
+    expect(ownerNotificationsUrl()).toBe('/api/v1/notifications?tail=true');
   });
 
   it('answer the list with its limits, and null for a run that is not there', async () => {

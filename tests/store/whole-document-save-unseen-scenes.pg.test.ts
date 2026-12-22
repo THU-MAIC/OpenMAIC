@@ -34,7 +34,7 @@ vi.mock('@/lib/document-store/current-scene', async (importOriginal) => ({
 
 import { configureDocumentStorage, resetDocumentStorageForTests } from '@/lib/document-store/store';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
-import { flushStageSave, useStageStore } from '@/lib/store/stage';
+import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
 import { forgetKnownScenes } from '@/lib/store/known-scenes';
 import type { Scene, Stage } from '@/lib/types/stage';
 
@@ -247,6 +247,24 @@ describe.skipIf(!contractUrl)('a whole-document save and scenes this browser nev
 
     const stored = await store.getScene(stageId, 'agent-new');
     expect(stored?.title).toBe('written by the agent');
+  });
+
+  it('keeps the name the course was given elsewhere since this browser loaded it', async () => {
+    await openCourse();
+    const { stage } = (await store.loadDocument(stageId))!;
+    await store.putStage(stageId, { ...stage, name: 'Renamed elsewhere' });
+
+    // A stage row of its own, then the whole document.
+    useStageStore.setState((state) => ({ stage: { ...state.stage!, style: 'plain' } }));
+    markStagePersistenceDirty([{ kind: 'stage' }]);
+    await flushStageSave();
+    expect((await store.loadDocument(stageId))!.stage).toMatchObject({
+      name: 'Renamed elsewhere',
+      style: 'plain',
+    });
+    useStageStore.getState().deleteScene('b');
+    await flushStageSave();
+    expect((await store.loadDocument(stageId))!.stage.name).toBe('Renamed elsewhere');
   });
 
   it('the aggregate save keeps an unseen scene too', async () => {
