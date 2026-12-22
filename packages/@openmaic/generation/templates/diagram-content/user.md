@@ -48,7 +48,7 @@ Generate a complete HTML diagram with:
 1. **SVG nodes** with icons, labels, and click-to-show details
 2. **Edges with arrows** connecting nodes (calculate endpoints from node dimensions)
 3. **Step-by-step reveal** (下一步/上一步)
-4. **High contrast**: White nodes on dark background, light edge labels
+4. **High contrast**: Match the course visual style when given (clear node surfaces and dark text/edge labels on light backgrounds; light nodes and edge labels on dark backgrounds); otherwise default to white/light nodes and edge labels on a dark background
 5. **Mobile-friendly**: Collapsible sidebar, doesn't block diagram
 6. **First node visible** on load
 
