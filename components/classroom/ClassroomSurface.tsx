@@ -31,7 +31,8 @@ import { ThemeProvider } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
 import { useSettingsStore } from '@/lib/store/settings';
 import { claimStageSceneLoadToken, isCurrentStageSceneLoadToken } from '@/lib/store/stage';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { NativeChatContext } from './native-chat-context';
+import { useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
@@ -78,6 +79,7 @@ function ClassroomSurfaceContent({
   readonly classroomId: string;
   readonly variant?: 'page' | 'pane';
 }) {
+  const nativeChat = useContext(NativeChatContext);
   const { loadFromStorage } = useStageStore();
   const loadedClassroomId = useStageStore((s) => s.stage?.id ?? null);
   const { t } = useI18n();
@@ -113,7 +115,7 @@ function ClassroomSurfaceContent({
           loadToken,
           isCurrent,
           loadFromStorage: async (id, token) => {
-            await loadFromStorage(id, token);
+            await loadFromStorage(id, token, nativeChat);
             // `?scene=<id>` opens the page at that scene (links from exported
             // decks). Applied before the rest of the load so the opening
             // scene's media is the one hydrated first. The pane lives inside
@@ -175,7 +177,7 @@ function ClassroomSurfaceContent({
         return isCurrent() ? 'failed' : 'cancelled';
       }
     },
-    [classroomId, loadFromStorage, variant],
+    [classroomId, loadFromStorage, nativeChat, variant],
   );
 
   const retryClassroom = useCallback(() => {
