@@ -176,6 +176,10 @@ function noticeIfRefused(stageId: string, error: unknown, writer: WriteSession):
     retainRefusedDraft(writer);
     if (writer === session) {
       cancelScheduledSave();
+      // A learner may have progressed while the rejected write was in flight.
+      for (const { change } of pendingChanges.values()) {
+        if (change.kind === 'scene') syncLearnerRuntime(stageId, change.sceneId);
+      }
       if (hasIndependentChanges()) schedulePendingSave();
     }
     return;
@@ -266,7 +270,7 @@ export function hasLearnerSceneChange(stageId: string, sceneId: string): boolean
   return isServerGeneratingStage(stageId) && learnerChangedScenes.has(sceneId);
 }
 
-/** Write a fenced course's PBL learner progress to its runtime store (no document write). */
+/** Sync PBL learner progress independently when course document writes are blocked. */
 function syncLearnerRuntime(stageId: string, sceneId: string): void {
   const pending = learnerRuntimeSyncs.get(sceneId);
   if (pending) clearTimeout(pending);
@@ -323,6 +327,7 @@ function markPendingChanges(stageId: string | undefined, ...changes: PendingChan
   const state = useStageStore.getState();
   if (state.stage?.id === stageId) rememberDraft(session, state.stage, state.scenes);
   for (const change of changes) {
+    if (session.refusal && change.kind === 'scene') syncLearnerRuntime(stageId, change.sceneId);
     pendingRevision += 1;
     pendingChanges.set(pendingChangeKey(change), { change, revision: pendingRevision });
   }

@@ -294,3 +294,54 @@ describe('PBL persistence boundary roundtrip', () => {
     expect(await runtimeStore.listSessions(stageId, LEARNER_KEY)).toEqual([]);
   });
 });
+
+it.each(['during', 'after'])(
+  'keeps learner progress updated %s a refused document write',
+  async (timing) => {
+    const stageId = 'stage-refused';
+    const sceneId = 'project';
+    const stage = makeStage(stageId);
+    const { documentStore } = await createHarness('refused');
+    const project = makeProject();
+    const design = makePBLScene(stageId, sceneId, stripToDesignTemplate(project));
+    const other = { ...makePBLScene(stageId, 'other', stripToDesignTemplate(project)), order: 1 };
+    const scenes = [design, other];
+    await documentStore.saveDocument({ stage, scenes });
+    const storage = await import('@/lib/utils/stage-storage');
+    const refusal = { status: 409, code: 'SLIDE_SIZING_UPGRADE_REQUIRED' };
+    const progress = { content: { type: 'pbl' as const, projectV2: project } };
+    const incremental = vi
+      .spyOn(storage, 'saveStageDataIncremental')
+      .mockImplementation(async () => {
+        if (timing === 'during') useStageStore.getState().updateScene(sceneId, progress);
+        throw refusal;
+      });
+    const full = vi.spyOn(storage, 'saveStageData');
+    const { useStageStore, flushStageSave, hasUnsavedSceneEdit } =
+      await import('@/lib/store/stage');
+    const { hydratePBLScenesFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
+    useStageStore.setState({ stage, scenes, currentSceneId: sceneId });
+    const state = useStageStore.getState();
+    try {
+      state.updateScene(other.id, { title: 'Unsaved course edit' });
+      await expect(flushStageSave()).rejects.toMatchObject(refusal);
+      if (timing === 'after') state.updateScene(sceneId, progress);
+      await expect(state.saveToStorage()).resolves.toBe(false);
+      await vi.waitFor(
+        async () => {
+          const saved = await documentStore.loadDocument(stageId);
+          expect(saved!.scenes[1]!.title).toBe(other.title);
+          const restored = await hydratePBLScenesFromRuntime(stageId, saved!.scenes);
+          expect(pblProject(restored[0]!).submissions).toEqual(project.submissions);
+        },
+        { timeout: 2500, interval: 150 },
+      );
+      expect(incremental).toHaveBeenCalledTimes(1);
+      expect(full).not.toHaveBeenCalled();
+      expect(hasUnsavedSceneEdit(stageId, sceneId)).toBe(true);
+    } finally {
+      state.clearStore();
+      vi.restoreAllMocks();
+    }
+  },
+);
