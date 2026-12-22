@@ -57,8 +57,12 @@ it('keeps the existing immediate-submit choice interaction', async () => {
   await mount({
     id: 'format',
     prompt: 'Choose a format',
+    responseLabel: 'Text answer',
+    rationaleLabel: 'Evidence',
     options: [{ id: 'plain', label: 'Plain text' }],
   });
+  expect(container.textContent).not.toContain('Text answer');
+  expect(container.textContent).not.toContain('Evidence');
   await act(async () => container.querySelector('button')!.click());
   expect(submit).toHaveBeenCalledWith('plain');
   expect(container.querySelector('textarea')).toBeNull();
@@ -69,8 +73,12 @@ it('requires an explanation before submitting an option with rationale', async (
     id: 'format',
     prompt: 'Choose and explain',
     requiresRationale: true,
+    rationaleLabel: 'What makes this format a good fit?',
     options: [{ id: 'plain', label: 'Plain text' }],
   });
+  expect(container.querySelector('textarea')!.labels![0]!.textContent).toBe(
+    'What makes this format a good fit?',
+  );
   const button = () => container.querySelectorAll('button')[1]!;
   await act(async () => container.querySelector('button')!.click());
   expect(submit).not.toHaveBeenCalled();
@@ -79,6 +87,30 @@ it('requires an explanation before submitting an option with rationale', async (
   expect(button().disabled).toBe(false);
   await act(async () => button().click());
   expect(submit).toHaveBeenCalledWith('plain', 'It fits my use case.');
+});
+
+it.each([
+  [undefined, undefined],
+  ['Proposed rule', undefined],
+  [undefined, 'Supporting evidence'],
+  ['Proposed rule', 'Supporting evidence'],
+])('labels each text field independently (%s, %s)', async (responseLabel, rationaleLabel) => {
+  await mount({
+    id: 'rule',
+    prompt: 'How should duplicates be handled?',
+    responseType: 'text',
+    requiresRationale: true,
+    responseLabel,
+    rationaleLabel,
+    options: [],
+  });
+  expect(container.querySelector('legend')!.textContent).toBe('How should duplicates be handled?');
+  expect(
+    [...container.querySelectorAll('textarea')].map((field) => field.labels![0]!.textContent),
+  ).toEqual([
+    responseLabel ?? 'pblV3.decisionResponse',
+    rationaleLabel ?? 'pblV3.decisionRationaleInput',
+  ]);
 });
 
 it('submits learner-authored multiline text and rationale without a prefilled answer', async () => {
@@ -176,3 +208,105 @@ it.each(['chosen', 'rationale'] as const)(
     expect(container.querySelector('button')!.disabled).toBe(false);
   },
 );
+
+it('marks only acknowledged answers submitted and enables changed or failed submissions', async () => {
+  const decision: LearningView['decisions'][number] = {
+    id: 'rule',
+    prompt: 'Describe your rule',
+    responseType: 'text',
+    options: [],
+  };
+  const selected = { id: 'rule', chosen: 'Saved rule', rationale: '', revision: 0 };
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  const render = (chosen: string, acknowledged = true, pendingChosen?: string) =>
+    act(async () =>
+      root!.render(
+        createElement(DecisionResponseForm, {
+          decision,
+          selected: acknowledged ? selected : undefined,
+          draft: { chosen, rationale: '' },
+          disabled: pendingChosen !== undefined,
+          pendingChosen,
+          onDraftChange: () => {},
+          onSubmit: submit,
+        }),
+      ),
+    );
+  await render('Saved rule');
+  expect(container.querySelector('button')!.disabled).toBe(true);
+  expect(container.querySelector('button')!.textContent).toBe('pblV3.submitted');
+  await render('Changed rule');
+  expect(container.querySelector('button')!.disabled).toBe(false);
+  expect(container.querySelector('button')!.textContent).toBe('pblV3.resubmit');
+  await render('Changed rule', true, 'Changed rule');
+  expect(container.querySelector('button')!.textContent).toBe('pblV3.submitting');
+  await render('Changed rule');
+  expect(container.querySelector('button')!.disabled).toBe(false);
+  await render('First unsaved rule', false);
+  expect(container.querySelector('button')!.textContent).toBe('pblV3.submitDecision');
+});
+
+it('distinguishes pending immediate choices from acknowledged choices and permits retry', async () => {
+  const decision: LearningView['decisions'][number] = {
+    id: 'format',
+    prompt: 'Choose a format',
+    options: [
+      { id: 'plain', label: 'Plain text' },
+      { id: 'json', label: 'JSON' },
+    ],
+  };
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  const render = (chosen?: string, pendingChosen?: string) =>
+    act(async () =>
+      root!.render(
+        createElement(DecisionResponseForm, {
+          decision,
+          selected: chosen ? { id: 'format', chosen, revision: 0 } : undefined,
+          disabled: pendingChosen !== undefined,
+          pendingChosen,
+          onDraftChange: () => {},
+          onSubmit: submit,
+        }),
+      ),
+    );
+  const status = () => container.querySelector('[role="status"]');
+  const options = () => container.querySelectorAll('button');
+  await render();
+  expect(status()).toBeNull();
+  options()[0]!.focus();
+  await render(undefined, 'plain');
+  expect(document.activeElement).toBe(options()[0]);
+  await act(async () => {
+    options()[0]!.click();
+    options()[1]!.click();
+  });
+  expect(submit).not.toHaveBeenCalled();
+  expect(status()!.textContent).toBe('pblV3.submitting');
+  await render('plain');
+  expect(status()!.textContent).toBe('pblV3.submitted');
+  expect(document.activeElement).toBe(options()[0]);
+  expect(options()[0]!.disabled).toBe(false);
+  expect(options()[0]!.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => options()[0]!.click());
+  expect(submit).not.toHaveBeenCalled();
+  expect(options()[1]!.disabled).toBe(false);
+  await render('plain', 'json');
+  expect(status()!.textContent).toBe('pblV3.submitting');
+  expect(status()!.getAttribute('aria-busy')).toBe('true');
+  expect(options()[1]!.getAttribute('aria-pressed')).toBe('true');
+  // Failed replacement: only the prior receipt remains selected; another choice can retry.
+  await render('plain');
+  expect(options()[0]!.getAttribute('aria-pressed')).toBe('true');
+  expect(options()[1]!.getAttribute('aria-pressed')).toBe('false');
+  await act(async () => options()[1]!.click());
+  expect(submit).toHaveBeenCalledWith('json');
+  await render('json');
+  expect(status()!.textContent).toBe('pblV3.submitted');
+  expect(options()[0]!.disabled).toBe(false);
+  expect(options()[1]!.disabled).toBe(false);
+  expect(options()[1]!.getAttribute('aria-disabled')).toBe('true');
+});

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
 /**
- * The client half of the course rename: `PATCH /api/stages/:id`.
+ * The client half of the course rename: `POST /api/v1/courses/:id/rename`.
  *
- * The route owns the rule (owner gate, validation, the document write) and is
- * tested against it in `tests/server/stage-rename-route.test.ts`. What is
+ * The Runtime owns the rule (owner gate, validation, the document write) and is
+ * tested against it in `tests/kernel/server/courses.pg.test.ts`. What is
  * pinned here is the wire the rail speaks over it — the method, the body, and
  * the mapping from each refusal status onto a reason the UI can put into a
  * sentence. A 403 that arrives as a generic failure is a rename that tells the
@@ -24,25 +24,32 @@ function respond(status: number, body: unknown = {}): void {
   );
 }
 
+const RECEIPT = {
+  idempotencyKey: 'key',
+  duplicate: false,
+  resource: { type: 'course', id: 'stage 1' },
+  seq: 2,
+};
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('apiRenameStage', () => {
-  it('PATCHes the name and returns what the server stored', async () => {
-    respond(200, { success: true, name: '牛顿力学' });
+  it('sends the name and returns what the server stored', async () => {
+    respond(202, RECEIPT);
     await expect(apiRenameStage('stage 1', '  牛顿力学  ')).resolves.toBe('牛顿力学');
 
     const fetchMock = vi.mocked(globalThis.fetch);
     const [url, init] = fetchMock.mock.calls[0]!;
     // Encoded: a stage id goes into the path, and the path is not a place to
     // trust raw input.
-    expect(url).toBe('/api/stages/stage%201');
-    expect(init?.method).toBe('PATCH');
+    expect(url).toBe('/api/v1/courses/stage%201/rename');
+    expect(init?.method).toBe('POST');
     expect(init?.credentials).toBe('include');
     expect(JSON.parse(String(init?.body))).toEqual({ name: '  牛顿力学  ' });
   });
 
-  it('falls back to the submitted name when the response omits one', async () => {
-    respond(200, { success: true });
+  it('returns the name without the surrounding space the server drops', async () => {
+    respond(202, RECEIPT);
     await expect(apiRenameStage('s1', ' 补上 ')).resolves.toBe('补上');
   });
 

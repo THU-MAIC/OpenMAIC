@@ -1,5 +1,7 @@
 'use client';
 
+import type { ProviderSettingsSection } from '@/lib/types/settings';
+
 import { Lock } from 'lucide-react';
 
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -13,7 +15,7 @@ import { MS } from './slot-meta';
  * The body of Course Model Config: the course model map (which model each
  * part of the product uses, edited on its card) with its legend. The models
  * come from the services set up in Model Services and Token Plan; the map
- * links there when Model Services is shown. When nothing can be changed (the
+ * links to the available settings. When nothing can be changed (the
  * administrator fixed every model), every card is read-only and one line
  * above the map says so.
  */
@@ -24,8 +26,8 @@ export function CourseModelMap({
 }: {
   view: ModelSettingsView;
   apply: ApplyChange;
-  /** Open Model Services. */
-  onManageProviders: () => void;
+  /** Open the settings for the services this workspace can manage. */
+  onManageProviders: (section: ProviderSettingsSection) => void;
 }) {
   const { t } = useI18n();
   const sections = settingsSections(view);
@@ -64,12 +66,7 @@ export function CourseModelMap({
           )}
         </div>
       </div>
-      <ModelMap
-        view={view}
-        apply={apply}
-        t={t}
-        onManageProviders={sections.modelServices.length ? onManageProviders : undefined}
-      />
+      <ModelMap view={view} apply={apply} t={t} onManageProviders={onManageProviders} />
     </div>
   );
 }

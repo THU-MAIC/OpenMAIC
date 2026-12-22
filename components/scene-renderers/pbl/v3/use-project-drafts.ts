@@ -32,6 +32,7 @@ const uiSchema = z
       .object({
         id: z.string(),
         text: z.string(),
+        suggestionAtRevision: z.number().int().nonnegative().optional(),
         recovery: z
           .object({ revision: z.number().int().nonnegative(), remainder: z.string() })
           .optional(),
@@ -47,7 +48,11 @@ const uiSchema = z
     showWorkspace: z.boolean(),
     showAssistant: z.boolean(),
   })
-  .refine((draft) => draft.showWorkspace || draft.showAssistant);
+  // Older sessions could save both panes as hidden. Keep the code pane closed
+  // and restore the assistant preference without discarding the learner's work.
+  .transform((draft) =>
+    draft.showWorkspace || draft.showAssistant ? draft : { ...draft, showAssistant: true },
+  );
 export type EditorBuffer = z.infer<typeof bufferSchema>;
 export type EditorDraft = z.infer<typeof editorSchema>;
 type StudyDraft = z.infer<typeof uiSchema>;
@@ -123,7 +128,12 @@ export function acknowledgeDecisionDraft(
 }
 
 /** Keep unconfirmed text with the draft; never persist a request for automatic replay. */
-export function beginPendingMessage(studyId: string, id: string, text: string) {
+export function beginPendingMessage(
+  studyId: string,
+  id: string,
+  text: string,
+  fromSuggestion = false,
+) {
   const draft = read(studyId, 'ui', uiSchema, emptyUi);
   // Retrying the same command sends only that original text. If failure/reentry
   // had restored it ahead of a newer draft, keep the newer remainder in place.
@@ -133,11 +143,12 @@ export function beginPendingMessage(studyId: string, id: string, text: string) {
     pending.text === text &&
     pending.recovery?.revision === draft.textRevision;
   const remaining = recoveredRetry ? pending.recovery!.remainder : draft.text;
+  const textRevision = draft.textRevision + 1;
   return write(studyId, 'ui', {
     ...draft,
-    text: remaining === text && !recoveredRetry ? '' : remaining,
-    textRevision: draft.textRevision + 1,
-    pendingMessage: { id, text },
+    text: !fromSuggestion && remaining === text && !recoveredRetry ? '' : remaining,
+    textRevision,
+    pendingMessage: { id, text, ...(fromSuggestion && { suggestionAtRevision: textRevision }) },
   });
 }
 export function acknowledgePendingMessage(studyId: string, id: string) {
@@ -156,6 +167,13 @@ export function recoverPendingMessage(studyId: string, id: string) {
   const draft = read(studyId, 'ui', uiSchema, emptyUi);
   const pending = draft.pendingMessage;
   if (pending?.id !== id || pending.recovery) return true;
+  // A failed suggestion may fill an untouched empty composer, but it never owns
+  // the learner's writing, even if its label happens to match the draft.
+  if (
+    pending.suggestionAtRevision !== undefined &&
+    (draft.text !== '' || draft.textRevision !== pending.suggestionAtRevision)
+  )
+    return write(studyId, 'ui', { ...draft, pendingMessage: undefined });
   // Surface both texts before another send can replace the single pending record.
   const text = draft.text ? `${pending.text}\n\n${draft.text}` : pending.text;
   return write(studyId, 'ui', {
@@ -212,7 +230,12 @@ export function useStudyDraft(id: string | undefined, onStorageError: () => void
     [update],
   );
   const setShowWorkspace = useCallback(
-    (value: boolean) => update((previous) => ({ ...previous, showWorkspace: value })),
+    (visible: boolean) =>
+      update((previous) => ({
+        ...previous,
+        showWorkspace: visible,
+        showAssistant: !visible || previous.showAssistant,
+      })),
     [update],
   );
   const setDecisionDrafts = useCallback(
@@ -224,7 +247,12 @@ export function useStudyDraft(id: string | undefined, onStorageError: () => void
     [update],
   );
   const setShowAssistant = useCallback(
-    (value: boolean) => update((previous) => ({ ...previous, showAssistant: value })),
+    (visible: boolean) =>
+      update((previous) => ({
+        ...previous,
+        showAssistant: visible,
+        showWorkspace: !visible || previous.showWorkspace,
+      })),
     [update],
   );
   return {

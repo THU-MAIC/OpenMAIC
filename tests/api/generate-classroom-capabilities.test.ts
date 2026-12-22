@@ -3,9 +3,10 @@ import { NextRequest } from 'next/server';
 
 import { GET as getCapabilities } from '@/app/api/generate-classroom/capabilities/route';
 import { GET as getHealth } from '@/app/api/health/route';
+import { DOCUMENT_MIME_TYPES } from '@/lib/document/mime';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
 import { WORKBENCH_MATERIAL_MIME_TYPES } from '@/lib/workbench/material-upload-policy';
-import { middleware } from '@/middleware';
+import { proxy } from '@/proxy';
 
 const config = vi.hoisted(() => ({
   pdf: {} as Record<string, object>,
@@ -86,6 +87,7 @@ describe('GET /api/generate-classroom/capabilities', () => {
     // self-contained extractors' formats are advertised.
     expect(mimesOf(body.materials.formats)).toEqual([
       'application/pdf',
+      DOCUMENT_MIME_TYPES.pptx,
       'text/plain',
       'text/markdown',
     ]);
@@ -93,6 +95,11 @@ describe('GET /api/generate-classroom/capabilities', () => {
       id: 'pdf',
       mime: 'application/pdf',
       extensions: ['.pdf'],
+    });
+    expect(body.materials.formats).toContainEqual({
+      id: 'pptx',
+      mime: DOCUMENT_MIME_TYPES.pptx,
+      extensions: ['.pptx'],
     });
     expect(body.materials.formats).toContainEqual({
       id: 'markdown',
@@ -156,7 +163,7 @@ describe('GET /api/generate-classroom/capabilities', () => {
 
   it('sits behind the access-code gate', async () => {
     vi.stubEnv('ACCESS_CODE', 'capabilities-test-secret');
-    const gated = await middleware(
+    const gated = await proxy(
       new NextRequest('http://localhost/api/generate-classroom/capabilities'),
     );
     expect(gated.status).toBe(401);

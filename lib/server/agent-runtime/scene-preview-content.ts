@@ -1,13 +1,10 @@
 /**
  * Make one persisted scene self-contained for the render service's `/preview`.
  *
- * The render service draws a scene in an isolated page that can load nothing
- * from the network, so it refuses (HTTP 422) a slide whose media slots are not
- * `data:` URLs and an interactive page that references any resource that is
- * neither inline nor a `data:` URL. Persisted courses reference media by
- * asset-pool id (`ast_…`) and interactive pages load the deployment-hosted
- * libraries, so both have to be inlined first. This module does that on a copy
- * of the scene; the stored document is never touched.
+ * The render service draws a scene in an isolated page. The app embeds slide
+ * media referenced by asset-pool ID (`ast_…`) and inlines interactive library
+ * assets to send a self-contained payload. This module prepares a copy of the
+ * scene and leaves the stored document untouched.
  *
  * Slide media slots are the DSL's own slot set (`slideMediaSlotDescriptors`),
  * the same set the render service validates. An asset id is resolved through
@@ -25,8 +22,8 @@ import {
 } from '@openmaic/dsl';
 import {
   INTERACTIVE_ASSET_PATH,
-  INTERACTIVE_LIBRARIES,
   interactiveAssetBaseUrl,
+  isHostedInteractiveLibraryDirectory,
 } from '@openmaic/generation/browser';
 
 import { inlineHtmlAssets, type FetchAsset } from '@/lib/export/inline-assets';
@@ -174,9 +171,6 @@ const LIBRARY_CONTENT_TYPES: Record<string, string> = {
  * other URL is a miss, so the preview never fetches over the network.
  */
 function libraryFetcher(read: InteractiveLibraryFileReader, signal?: AbortSignal): FetchAsset {
-  const libraryDirectories = new Set<string>(
-    INTERACTIVE_LIBRARIES.map((library) => `${library.package}@${library.version}`),
-  );
   // Relative bases are resolved against the preview origin; a configured
   // absolute base (a CDN mirror of the same files) is served from disk too.
   const bases = [
@@ -202,7 +196,7 @@ function libraryFetcher(read: InteractiveLibraryFileReader, signal?: AbortSignal
     const match = /^((?:@[^/]+\/)?[^/@]+@[^/]+)\/(.+)$/.exec(
       decodeURIComponent(href.slice(base.length)),
     );
-    if (!match || !libraryDirectories.has(match[1]!)) return null;
+    if (!match || !isHostedInteractiveLibraryDirectory(match[1]!)) return null;
     const bytes = await untilAborted(read(match[1]!, match[2]!, signal), signal).catch(() => null);
     if (!bytes) return null;
     const contentType =
@@ -342,13 +336,13 @@ async function prepareSlide(
   return { ok: true, scene: copy, notes };
 }
 
-async function prepareInteractive(
-  scene: Scene,
-  options: PreparePreviewOptions,
-  budget: number,
+export async function prepareInteractiveScenePreview(
+  scene: Extract<Scene, { type: 'interactive' }>,
+  options: Pick<PreparePreviewOptions, 'readLibraryFile' | 'signal' | 'budgetBytes'>,
 ): Promise<PreparedPreviewScene> {
-  const content = scene.content as unknown;
-  const html = isRecord(content) ? content.html : undefined;
+  options.signal?.throwIfAborted();
+  const budget = options.budgetBytes ?? PREVIEW_REQUEST_BUDGET_BYTES;
+  const html = scene.content.html;
   // The render service explains an empty page itself.
   if (typeof html !== 'string' || !html.trim()) return { ok: true, scene, notes: [] };
 
@@ -368,7 +362,7 @@ async function prepareInteractive(
   // leave a half-inlined page to send.
   options.signal?.throwIfAborted();
   const copy = structuredClone(scene);
-  (copy.content as unknown as Record<string, unknown>).html = inlined;
+  copy.content.html = inlined;
   if (jsonBytes(copy) > budget) {
     return {
       ok: false,
@@ -400,6 +394,6 @@ export async function prepareScenePreview(
   const budget = options.budgetBytes ?? PREVIEW_REQUEST_BUDGET_BYTES;
   options.signal?.throwIfAborted();
   if (scene.type === 'slide') return prepareSlide(scene, options, budget);
-  if (scene.type === 'interactive') return prepareInteractive(scene, options, budget);
+  if (scene.type === 'interactive') return prepareInteractiveScenePreview(scene, options);
   return { ok: true, scene, notes: [] };
 }

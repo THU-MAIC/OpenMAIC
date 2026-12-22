@@ -167,6 +167,36 @@ describe('translateLegacyConfig: media defaults', () => {
     });
   });
 
+  it('keeps Firecrawl and earlier providers ahead of Jina AI in legacy fallback order', () => {
+    const withFirecrawl = translateLegacyConfig(
+      server({ webSearch: { jina: { apiKey: 'j' }, firecrawl: { apiKey: 'f' } } }),
+    );
+    expect(withFirecrawl.config.slots?.webSearch).toBe('firecrawl');
+    const alone = translateLegacyConfig(server({ webSearch: { jina: { apiKey: 'j' } } }));
+    expect(alone.config.slots?.webSearch).toBe('jina');
+  });
+
+  it('lets the legacy Jina AI key serve web fetch once that slot is assigned', () => {
+    const { config } = translateLegacyConfig(
+      server({ webSearch: { jina: { apiKey: 'j', baseUrl: 'https://jina.example.com' } } }),
+    );
+    expect(config.providers?.jina).toEqual({
+      preset: 'jina',
+      apiKey: 'j',
+      baseUrl: 'https://jina.example.com',
+    });
+    expect(config.slots?.webFetch).toBeUndefined();
+    const layers = [
+      { source: 'deployment' as const, config: { ...config, slots: { webFetch: 'jina' } } },
+    ];
+    expect(resolveSlot('webFetch', layers)).toMatchObject({
+      status: 'assigned',
+      registryId: 'jina',
+      apiKey: 'j',
+      baseUrl: 'https://jina.example.com',
+    });
+  });
+
   it('prefers DEFAULT_IMAGE_PROVIDER when it names a usable image provider', () => {
     const images = server({
       image: { seedream: { apiKey: 'sk' }, 'qwen-image': { apiKey: 'sk' } },
@@ -398,7 +428,7 @@ describe('translateLegacyConfig output', () => {
   });
 });
 
-it('loads the real legacy Google compatible env through translation, slots and Pi resolution', async () => {
+it('reports old Google-compatible provider settings without assigning a Pi model', async () => {
   const snapshot = { ...process.env };
   const exists = fs.existsSync.bind(fs);
   const boundary = vi
@@ -408,7 +438,7 @@ it('loads the real legacy Google compatible env through translation, slots and P
     );
   let runtime: typeof import('@/lib/server/model-config/runtime') | undefined;
   try {
-    // Hermetic env and file boundary: the production env loader and translation stay real.
+    // Hermetic env and file boundary: the production warning and slot lookup stay real.
     for (const name of Object.keys(process.env)) {
       if (
         /(?:_API_KEY|_BASE_URL|_MODELS|_ENABLED|_PROXY)$/.test(name) ||
@@ -430,28 +460,13 @@ it('loads the real legacy Google compatible env through translation, slots and P
     runtime = await import('@/lib/server/model-config/runtime');
     runtime.setDeploymentConfigForTests();
     const loaded = runtime.deploymentConfig();
-    expect(loaded).toMatchObject({
-      legacy: true,
-      layer: {
-        config: {
-          providers: { openai: { baseUrl: process.env.OPENAI_BASE_URL } },
-          slots: { llm: 'openai:gemini-3.8-flash' },
-        },
-      },
-    });
-    expect(await runtime.lookupStage('chat-adapter', null)).toMatchObject({
-      status: 'assigned',
-      registryId: 'openai',
-      modelId: 'gemini-3.8-flash',
-      baseUrl: process.env.OPENAI_BASE_URL,
-    });
-    const { resolveModel } = await import('@/lib/server/resolve-model');
-    await expect(
-      resolveModel({ stage: 'chat-adapter', requireToolCalling: true }),
-    ).rejects.toMatchObject({ name: 'PiGeminiNativeRequiredError' });
-    await expect(resolveModel({ stage: 'quiz-grade' })).resolves.toMatchObject({
-      modelId: 'gemini-3.8-flash',
-    });
+    expect(loaded.layer).toBeNull();
+    expect(loaded.legacy).toBe(false);
+    expect(loaded.notices.join(' ')).toContain(
+      'DEFAULT_MODEL, OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_MODELS',
+    );
+    expect(loaded.notices.join(' ')).not.toContain('test-placeholder-key');
+    expect(await runtime.lookupStage('chat-adapter', null)).toMatchObject({ status: 'unassigned' });
   } finally {
     runtime?.setDeploymentConfigForTests();
     boundary.mockRestore();

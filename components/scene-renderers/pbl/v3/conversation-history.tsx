@@ -1,8 +1,9 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { History, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import type { LearningView } from '@/lib/pbl/v3/types';
 import {
   mergeConversationHistory,
@@ -19,17 +20,27 @@ type Page = {
 /** A fixed snapshot, loaded only by explicit clicks, independent of live SSE updates. */
 export function ConversationHistory({
   id,
+  journey,
   sources,
   milestones = [],
+  onOpenChange,
   renderEntry,
 }: {
   id: string;
+  journey?: LearningView['state']['journey'];
   sources: Source[];
   milestones?: ReadonlyArray<{ id: string; title: string }>;
+  onOpenChange?: (open: boolean) => void;
   renderEntry: (entry: LearningConversationEntry, dismissForNavigation: () => void) => ReactNode;
 }) {
   const { t } = useI18n();
   const [source, setSource] = useState<Source | null>(null);
+  const open = !!source;
+  useLayoutEffect(() => {
+    if (!open || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
   const [openedSources, setOpenedSources] = useState<Source[]>([]);
   const [pages, setPages] = useState<Page[]>([]);
   const [pending, setPending] = useState(false);
@@ -151,7 +162,19 @@ export function ConversationHistory({
                     className={`rounded-md px-3 py-1 text-xs ${source?.sessionId === item.sessionId ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}
                     onClick={() => select(item)}
                   >
-                    {t(`pblV3.roles.${item.role}`)}
+                    {t(`pblV3.roles.${learnerFacingRole(item.role, journey)}`)}
+                    {journey === 'four-stage' &&
+                      (item.role === 'mentor' || item.role === 'discussion') && (
+                        <>
+                          {' '}
+                          ·{' '}
+                          {t(
+                            item.role === 'discussion'
+                              ? 'pblV3.journey.steps.learnAndDecide'
+                              : 'pblV3.journey.steps.recapAndQuiz',
+                          )}
+                        </>
+                      )}
                   </button>
                 ))}
               </div>
@@ -174,14 +197,15 @@ export function ConversationHistory({
                 {t('pblV3.history.failed')}
               </p>
             )}
-            {mergeConversationHistory(pages.map((page) => page.conversation)).map((entry) => (
-              <div key={entry.id}>
-                {renderEntry(entry, () => {
-                  navigating.current = true;
-                  select(null);
-                })}
-              </div>
-            ))}
+            {source &&
+              mergeConversationHistory(pages.map((page) => page.conversation)).map((entry) => (
+                <div key={entry.id}>
+                  {renderEntry({ ...entry, id: `${source.sessionId}:${entry.id}` }, () => {
+                    navigating.current = true;
+                    select(null);
+                  })}
+                </div>
+              ))}
             {!pending &&
               !failed &&
               pages.length > 0 &&

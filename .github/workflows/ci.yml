@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
       - run: node --test .github/scripts/*.test.mjs
 
   # The required status check on main is the job *name* "Lint, Typecheck &
@@ -159,15 +159,25 @@ jobs:
           fi
           echo "Tracked package files match the commit under test."
 
-      # These four do not share state. Sequential they were ~2 minutes; the
-      # slowest (ESLint) is the new bound.
-      - name: Prettier, ESLint, TypeScript, i18n
+      # Both suites import the standalone service and need its locked dependencies.
+      # The mixed pool also loads an earlier revision from Git history.
+      - name: Render service integration tests
+        run: >-
+          pnpm exec vitest run
+          tests/api/export-video-render-mixed-pool.test.ts
+          tests/agent-runtime/scene-preview-self-contained.test.ts
+
+      # These do not share state. Sequential they were ~2 minutes; the
+      # slowest (ESLint) is the new bound. `contract` regenerates the Runtime
+      # OpenAPI document and SDK and fails when the committed files differ.
+      - name: Prettier, ESLint, TypeScript, i18n, Runtime contract
         run: |
           scripts/ci-run-parallel.sh \
             'prettier' 'pnpm check' \
             'eslint' 'pnpm lint' \
-            'tsc' 'npx tsc --noEmit' \
-            'i18n' 'pnpm check:i18n-keys'
+            'tsc' 'node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit' \
+            'i18n' 'pnpm check:i18n-keys' \
+            'contract' 'pnpm check:runtime-contract'
 
   # The root suite was ~10 minutes serial. Each shard is its own runner, so
   # shards never compete for CPU (running root vitest alongside the storage
@@ -185,16 +195,11 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      # Root proxy integration tests load current and historical render-service
-      # sources. They need the standalone service's Node dependencies as well.
-      - name: Install render-service test dependencies
-        working-directory: render-service
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: 'true'
-        run: npm ci
-
       - name: Unit Tests
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/4
+        run: >-
+          pnpm exec vitest run --shard=${{ matrix.shard }}/4
+          --exclude tests/api/export-video-render-mixed-pool.test.ts
+          --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
 
   package-tests:
     name: Unit Tests (packages)
@@ -273,13 +278,47 @@ jobs:
       - name: Unit Tests (storage)
         run: pnpm --filter @openmaic/storage test
 
+  # The `openmaic` command as real processes: the CLI, the runtime it serves and
+  # PostgreSQL, with a fake model. On its own because the PostgreSQL contract
+  # job (storage-pg-contract.yml) is close to its time limit.
+  cli-smoke:
+    name: CLI smoke (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: openmaic
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d openmaic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-workspace
+
+      # And the web app's routes in front of the Runtime, on the same database.
+      - name: CLI smoke
+        env:
+          PG_CONTRACT_URL: postgresql://postgres:postgres@localhost:5432/openmaic
+        run: >-
+          pnpm exec vitest run --reporter=verbose
+          tests/cli/cli-smoke.pg.test.ts
+          tests/server/runtime-forward/forwarding.pg.test.ts
+
   # The required check. A job skipped because something it needs failed
   # counts as passing for a required check, so this must not be skipped:
   # `always()` makes it run and fail whenever any job above failed or was
   # cancelled.
   check:
     name: Lint, Typecheck & Unit Tests
-    needs: [lint, unit, package-tests, storage-tests]
+    needs: [lint, unit, package-tests, storage-tests, cli-smoke]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -311,7 +350,7 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           # render-service is its own npm package (own lockfile, Node-only deps),
           # excluded from the root eslint/tsc/pnpm workspace — so it gets its own
           # install + quality gate here rather than riding on the `check` job.
@@ -320,7 +359,10 @@ jobs:
 
       - name: Install
         working-directory: render-service
-        run: npm ci
+        run: |
+          npm ci
+          # Shared generation source resolves dependencies from the repo root.
+          ln -s render-service/node_modules ../node_modules
 
       - name: TypeScript
         working-directory: render-service
@@ -330,10 +372,9 @@ jobs:
         working-directory: render-service
         run: npm test
 
-      # The image is built only from render-service/, and its packages come from
-      # snapshot.debian.org, so an outage there would fail pull requests that
-      # cannot affect the image. Pull requests and merge queue entries build only
-      # when an input changes; every push still builds.
+      # Limit pull request and merge queue builds to changes that affect the
+      # image so snapshot.debian.org outages only affect those builds.
+      # Every push still builds.
       - name: Detect render image changes
         id: changes
         shell: bash
@@ -352,6 +393,8 @@ jobs:
           fi
           inputs="$(git diff --name-only "$PR_BASE" "$GITHUB_SHA" | grep -E \
             -e '^render-service/' \
+            -e '^packages/@openmaic/generation/(package\.json|src/interactive-(libraries|library-mapper|post-processor)\.ts)$' \
+            -e '^scripts/sync-interactive-assets\.mjs$' \
             -e '^\.github/workflows/ci\.yml$' || true)"
           if [ -n "$inputs" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -364,7 +407,7 @@ jobs:
 
       - name: Build container image
         if: steps.changes.outputs.changed == 'true'
-        run: docker build --tag openmaic-render-service:ci render-service
+        run: docker build --file render-service/Dockerfile --tag openmaic-render-service:ci .
 
   # The Playwright suite scales with its worker count, and a 4-core runner that
   # also hosts the app server fits two workers, so more speed means more
@@ -445,13 +488,20 @@ jobs:
         env:
           INTERACTIVE_STATIC_BROWSER: '1'
 
+      # The display-state rules in the interactive page prompts, checked in
+      # Chromium against the prompt's own examples.
+      - name: Interactive display-state Chromium checks
+        run: pnpm exec vitest run tests/generation/interactive-display-state.browser.test.ts
+        env:
+          INTERACTIVE_DISPLAY_BROWSER: '1'
+
       # runner.* is only valid in step contexts (not job-level env).
       - name: Materialize Hyperframes lint samples
         run: pnpm exec vitest run tests/video-export/e2e-materialize.test.ts
         env:
           HF_E2E_DIR: ${{ runner.temp }}/openmaic-hyperframes-samples
 
-      # Hyperframes 0.7.60 reports warning-only lint with exit status zero, so
+      # Hyperframes can report warning-only lint with exit status zero, so
       # require its plain clean summary as well as a successful process.
       - name: Lint Hyperframes samples
         shell: bash
@@ -493,8 +543,12 @@ jobs:
           NEXT_PUBLIC_MAIC_EDITOR_ENABLED: 'true'
           NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED: 'true'
 
+      # playwright.config.ts maps E2E_SHARD to its files; the shards are
+      # grouped by duration, not by test count.
       - name: Run e2e tests
-        run: pnpm exec playwright test --shard=${{ matrix.shard }}/3
+        run: pnpm exec playwright test
+        env:
+          E2E_SHARD: ${{ matrix.shard }}
 
       - uses: actions/upload-artifact@v7
         if: failure()

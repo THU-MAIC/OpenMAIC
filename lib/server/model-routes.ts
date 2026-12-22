@@ -16,25 +16,17 @@
  */
 
 import { createLogger } from '@/lib/logger';
-import type {
-  ThinkingConfig,
-  ThinkingEffort,
-  ThinkingLevel,
-  ThinkingMode,
+import {
+  THINKING_EFFORTS,
+  type ThinkingConfig,
+  type ThinkingEffort,
+  type ThinkingLevel,
+  type ThinkingMode,
 } from '@/lib/types/provider';
 
 const log = createLogger('model-routes');
 
 export const VALID_MODES: readonly ThinkingMode[] = ['default', 'disabled', 'enabled', 'auto'];
-export const VALID_EFFORTS: readonly ThinkingEffort[] = [
-  'none',
-  'minimal',
-  'low',
-  'medium',
-  'high',
-  'xhigh',
-  'max',
-];
 export const VALID_LEVELS: readonly ThinkingLevel[] = ['minimal', 'low', 'medium', 'high'];
 
 /**
@@ -85,7 +77,7 @@ function parseThinking(key: string, raw: unknown): ThinkingConfig | undefined {
   };
   const mode = checkEnum<ThinkingMode>('mode', o.mode, VALID_MODES);
   if (mode) out.mode = mode;
-  const effort = checkEnum<ThinkingEffort>('effort', o.effort, VALID_EFFORTS);
+  const effort = checkEnum<ThinkingEffort>('effort', o.effort, THINKING_EFFORTS);
   if (effort) out.effort = effort;
   const level = checkEnum<ThinkingLevel>('level', o.level, VALID_LEVELS);
   if (level) out.level = level;
@@ -143,6 +135,7 @@ export const LLM_STAGES = [
   'web-search-query-rewrite',
   'maic-agent-driver',
   'conversation-title',
+  'material-chapters',
 ] as const;
 
 export type LlmStage = (typeof LLM_STAGES)[number];
@@ -211,9 +204,7 @@ function parseRouteValue(key: string, value: unknown): StageRoute | undefined {
 }
 
 /**
- * A user-level route entry (the `x-model-routes` header): a stage route plus
- * the client's own connection params for the routed provider. Server-managed providers ignore the client credentials
- * (resolveApiKey/resolveBaseUrl stay authoritative).
+ * The shape of a route entry from the retired `x-model-routes` header.
  */
 export interface UserStageRoute extends StageRoute {
   apiKey?: string;
@@ -228,7 +219,7 @@ const MAX_USER_ROUTES_HEADER_BYTES = 16 * 1024;
  * stage → `"provider:model"` or `{model, apiKey?, baseUrl?, providerType?}`.
  * Only known stages are kept; malformed entries are dropped with a warning.
  * Consulted only for a slot the configuration leaves unassigned, before the
- * client x-model (see resolveRequestedModel).
+ * client x-model in the retired request format.
  */
 export function parseUserStageRoutes(
   raw: string | null | undefined,

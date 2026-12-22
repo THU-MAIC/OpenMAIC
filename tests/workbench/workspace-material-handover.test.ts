@@ -274,6 +274,11 @@ vi.mock('@/components/workbench/workspace/MaterialLibraryPage', () => ({
 }));
 vi.mock('@/components/workbench/workspace/ResizeHandle', () => ({ ResizeHandle: () => null }));
 
+import { Images, Plus } from 'lucide-react';
+import {
+  WorkbenchShellExtensionsProvider,
+  type WorkbenchShellExtensions,
+} from '@/lib/workbench/shell-extensions';
 import { WorkspaceShell } from '@/components/workbench/workspace/WorkspaceShell';
 import { COURSE_TABS_STORAGE_KEY } from '@/lib/workbench/workspace-course-tabs';
 
@@ -437,6 +442,82 @@ const chatWith = async (id: string) => {
     }),
   );
 };
+
+describe('registered home and launch pages', () => {
+  const host: WorkbenchShellExtensions = {
+    homeView: 'gallery',
+    newSessionView: 'compose',
+    navItems: [
+      {
+        id: 'gallery',
+        label: 'Gallery',
+        icon: Images,
+        render: ({ openView }) =>
+          createElement('button', { onClick: () => openView('compose') }, 'Browse'),
+      },
+      {
+        id: 'compose',
+        label: 'Compose',
+        icon: Plus,
+        render: ({ materialSeed }) =>
+          createElement('main', null, materialSeed?.material.name ?? 'Start here'),
+      },
+    ],
+  };
+
+  const mount = () =>
+    render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: host },
+        createElement(WorkspaceShell),
+      ),
+    );
+  it('routes home, launch, shortcuts and source handovers without mounting a second composer', async () => {
+    serve();
+    mocks.searchParams = new URLSearchParams();
+    await mount();
+    expect(mocks.homeProps).toBeNull();
+    expect(mocks.railProps!.onOpenGuide).toBeUndefined();
+    const page = (id: string) =>
+      container!.querySelector('[data-testid="workspace-host-view-' + id + '"]');
+    expect(page('gallery')?.textContent).toBe('Browse');
+    await act(async () => page('gallery')!.querySelector('button')!.click());
+    expect(page('compose')?.textContent).toBe('Start here');
+    await act(async () => (mocks.railProps!.onGoHome as () => void)());
+    expect(page('gallery')).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true }));
+    });
+    expect(page('compose')).not.toBeNull();
+    await chatWith('A');
+    expect(page('compose')?.textContent).toBe('A.pdf');
+    expect(mocks.homeProps).toBeNull();
+  });
+
+  it('keeps the standard composer accessible if the configured creation page is absent', async () => {
+    serve();
+    mocks.searchParams = new URLSearchParams();
+    await render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: { ...host, newSessionView: 'missing' } },
+        createElement(WorkspaceShell),
+      ),
+    );
+    expect(mocks.homeProps).not.toBeNull();
+    expect(mocks.railProps!.onOpenGuide).toBeTypeOf('function');
+  });
+
+  it('keeps classroom edits and their attachments in the conversation beside the open course', async () => {
+    serve();
+    await mount();
+    await chatWith('B');
+    expect(container!.textContent).toContain('B.pdf');
+    expect(container!.textContent).not.toContain('Start here');
+    expect(mocks.classroomMounts).toBe(1);
+  });
+});
 
 describe('chat with this material, twice beside a classroom', () => {
   it('starts the second conversation clean: only its own source, no earlier text', async () => {
@@ -775,7 +856,9 @@ describe('a request still on its way when the teacher switches conversation', ()
       const input = container!.querySelector<HTMLInputElement>('input[type="file"]')!;
       Object.defineProperty(input, 'files', {
         configurable: true,
-        value: [new File(['x'], name, { type: 'application/pdf' })],
+        value: [
+          new File(['x'], name, { type: name.endsWith('.png') ? 'image/png' : 'application/pdf' }),
+        ],
       });
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -970,6 +1053,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     });
     // The next message's document, picked while the first is on its way.
     await pick('a-next.pdf');
+    await type(textarea(), 'Next message');
     await act(async () => sendingA.resolve(started('session-A')));
     await followPanes();
     expect(mocks.routerReplace).toHaveBeenLastCalledWith(
@@ -978,6 +1062,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     expect(mocks.store.sessionId).toBe('session-A');
     await act(async () => uploads.get('a-next.pdf')!.resolve(material('A-next', 'a-next.pdf')));
     expect(container!.textContent).toContain('a-next.pdf');
+    expect(composerText(textarea())).toBe('Next message');
     expect(container!.textContent).not.toContain('a-notes.pdf');
   });
 
@@ -1064,6 +1149,34 @@ describe('a request still on its way when the teacher switches conversation', ()
     expect(messageBodies.at(-1)!.body.text).toBe('For B');
   });
 
+  it('restores each conversation’s unsent text, mentions and staged files', async () => {
+    mocks.searchParams = new URLSearchParams('session=session-A&course=stage-1');
+    mocks.store.sessionId = 'session-A';
+    await render();
+    await type(textarea(), 'Notes for A');
+    await pick('ready.pdf');
+    await act(async () => uploads.get('ready.pdf')!.resolve(material('ready', 'ready.pdf')));
+    await pick('late.pdf');
+    await openB();
+    expect(composerText(textarea())).toBe('');
+    expect(container!.textContent).not.toContain('ready.pdf');
+    expect(container!.textContent).not.toContain('late.pdf');
+    await draftInB();
+    await act(async () => uploads.get('late.pdf')!.resolve(material('late', 'late.pdf')));
+    expect(container!.textContent).not.toContain('late.pdf');
+
+    await act(async () => (mocks.railProps!.onOpenSession as (id: string) => void)('session-A'));
+    await followPanes();
+    expect(composerText(textarea())).toBe('Notes for A');
+    expect(container!.textContent).toContain('ready.pdf');
+    expect(container!.textContent).toContain('late.pdf');
+    expect(container!.textContent).not.toContain('b-notes.pdf');
+
+    await openB();
+    expect(composerText(textarea())).toBe(B_DRAFT);
+    await sendInB();
+  });
+
   it("a late upload is kept in the library but never joins B's attachments", async () => {
     await render();
     await talkAboutCourse();
@@ -1083,6 +1196,39 @@ describe('a request still on its way when the teacher switches conversation', ()
   });
   describe('a new chat asked for on the draft whose first message is on its way', () => {
     const newChat = () => act(async () => (mocks.railProps!.onNewSession as () => void)());
+
+    it.each(['new chat', 'hand-over'])('releases a pending preview on %s', async (reset) => {
+      const revoke = vi.fn();
+      vi.stubGlobal(
+        'URL',
+        class extends URL {
+          static createObjectURL = () => 'blob:old';
+          static revokeObjectURL = revoke;
+        },
+      );
+      await render();
+      await talkAboutCourse();
+      await pick('old.png');
+      expect(uploads.has('old.png')).toBe(true);
+      expect(revoke).not.toHaveBeenCalled();
+      if (reset === 'new chat') await newChat();
+      else await chatWith('B');
+      expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:old');
+      await act(async () => uploads.get('old.png')!.resolve(material('old', 'old.png')));
+      expect(container!.textContent).not.toContain('old.png');
+      if (reset === 'hand-over') expect(container!.textContent).toContain('B.pdf');
+    });
+
+    it('clears unsent text and staged files even when the draft key is reused', async () => {
+      await render();
+      await talkAboutCourse();
+      await type(textarea(), 'Old draft');
+      await pick('old.pdf');
+      await act(async () => uploads.get('old.pdf')!.resolve(material('old', 'old.pdf')));
+      await newChat();
+      expect(composerText(textarea())).toBe('');
+      expect(container!.textContent).not.toContain('old.pdf');
+    });
 
     it('a late creation stays in the rail and leaves the new chat alone', async () => {
       const sendingA = deferred<Started>();
@@ -1182,6 +1328,16 @@ describe('an empty conversation opened for a course', () => {
     expect(sendButton()!.disabled).toBe(true);
   });
 
+  it('keeps the phone exit callback stable across shell rerenders', async () => {
+    await render();
+    const before = mocks.classroomProps!.onMobileExit;
+    // Opening a draft beside the course rerenders the whole shell controller.
+    await talkAboutCourse();
+
+    expect(typeof before).toBe('function');
+    expect(mocks.classroomProps!.onMobileExit).toBe(before);
+  });
+
   it('sent with the mention: a conversation about that course', async () => {
     await render();
     await talkAboutCourse();
@@ -1226,7 +1382,7 @@ describe('an empty conversation opened for a course', () => {
     await act(async () => {});
     expect(composerText(textarea())).toBe('@stage-2 name ');
 
-    // Once typed, the user's mentions are left as they are.
+    // Each course draft keeps its own text and mention.
     await act(async () => {
       appendComposerText(textarea(), 'compare');
     });
@@ -1236,6 +1392,12 @@ describe('an empty conversation opened for a course', () => {
       ).onActivateCourse('stage-1'),
     );
     await act(async () => {});
+    expect(composerText(textarea())).toBe('@stage-1 name ');
+    await act(async () =>
+      (
+        mocks.classroomProps!.browser as { onActivateCourse: (id: string) => void }
+      ).onActivateCourse('stage-2'),
+    );
     expect(composerText(textarea())).toBe('@stage-2 name compare');
     await send();
     expect(sentWith()).toMatchObject({ stageId: 'stage-2' });
@@ -1245,5 +1407,31 @@ describe('an empty conversation opened for a course', () => {
     await render();
     await act(async () => (mocks.railProps!.onNewSession as () => void)());
     expect(composerText(textarea())).toBe('');
+  });
+
+  it('keeps composer input mounted and focused when a draft promotes to a session', async () => {
+    mocks.startFirstMessage.mockImplementationOnce(
+      async (input: { onCreated?: (id: string) => void }) => {
+        input.onCreated?.('session-new');
+        return {
+          sessionId: 'session-new',
+          elementRefsAccepted: true,
+          courseRefsAccepted: true,
+        };
+      },
+    );
+    await render();
+    await talkAboutCourse();
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    await act(async () => {
+      appendComposerText(textarea(), 'make page 2 simpler');
+    });
+    const inputBefore = textarea();
+    expect(document.activeElement?.closest(COMPOSER_INPUT)).toBe(inputBefore);
+
+    await send();
+
+    expect(textarea()).toBe(inputBefore);
+    expect(document.activeElement?.closest(COMPOSER_INPUT)).toBe(inputBefore);
   });
 });

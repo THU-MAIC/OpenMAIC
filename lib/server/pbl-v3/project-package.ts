@@ -5,6 +5,8 @@ import type { PBLProjectPackage } from '@openmaic/dsl';
 import {
   projectSchema,
   projectAdmissionSchema,
+  fourStageProject,
+  isFourStageMilestone,
   type StageDefinition,
   type AgentRole,
 } from '@/lib/pbl/v3/domain/project/project-schema';
@@ -14,7 +16,12 @@ import { MAX_ASSESSMENT_SCRIPT_BYTES, MAX_COMMAND_BYTES } from '@/lib/sandbox/ty
 import type { InstalledProject } from './catalog';
 import { evaluationCommand } from './evaluation';
 import { stageSkill } from './skills';
-import { applicationLaunchCommand, applicationProbeCommand } from './application-command';
+import type { StageGuide } from './teaching-prompt';
+import {
+  applicationLaunchCommand,
+  applicationProbeCommand,
+  JAVA_APPLICATION_CLASSES,
+} from './application-command';
 import { validSourcePath } from './workspace-files';
 
 export { PROJECT_LIMITS, safeProjectPath } from '@/lib/pbl/v3/package-policy';
@@ -51,6 +58,9 @@ const descriptorSchema = z
     runtime: z
       .object({
         profile: z.enum(['python3', 'java']),
+        offline: z.literal(true).optional(),
+        model: z.boolean().optional(),
+        assessmentWorkspace: z.enum(['snapshot', 'exclusive']).optional(),
         sourceRoots: z.array(path).max(16),
         buildSources: z.array(path).min(1).max(128).optional(),
         evaluations: z.record(z.string(), path),
@@ -84,7 +94,8 @@ const descriptorSchema = z
           .strict()
           .optional(),
       })
-      .strict(),
+      .strict()
+      .refine((runtime) => !(runtime.offline && runtime.model)),
     teaching: z.array(binding).min(1).max(256),
   })
   .strict();
@@ -94,12 +105,10 @@ function teachingResources(
   bundle: PBLProjectPackage,
   active: ProjectDescriptor['teaching'][number],
 ) {
-  const root = bundle.files[active.entrypoint];
+  // The step's shared Skill is given once, followed by its sections in the authored order.
   return {
-    content: Object.fromEntries(
-      active.sections.map((s) => [s.name, `${root}\n\n${bundle.files[s.path]}`]),
-    ),
-    progression: ['SKILL.md', ...active.sections.map((s) => s.name)],
+    root: bundle.files[active.entrypoint] ?? '',
+    sections: active.sections.map((s) => ({ name: s.name, text: bundle.files[s.path] ?? '' })),
     documents: active.documents.map((path) => ({ path, text: bundle.files[path] })),
   };
 }
@@ -128,6 +137,24 @@ const evaluationSchema = z
 function invalid(message: string): never {
   throw new SandboxError('PBL_PACKAGE_INVALID', 400, message);
 }
+
+export function projectBuildCommand(
+  profile: ProjectDescriptor['runtime']['profile'],
+  buildSources: readonly string[],
+  verification = false,
+) {
+  const quote = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
+  // Verification compiles each variant in its own working directory.
+  const classes = verification ? '.classes' : JAVA_APPLICATION_CLASSES;
+  const buildCommand =
+    profile === 'java'
+      ? `javac -d ${classes} ${buildSources.map((name) => quote(`./${name}`)).join(' ')}`
+      : `python3 -c ${quote(`import ast,pathlib; [ast.parse(pathlib.Path(p).read_bytes(),filename=p) for p in ${JSON.stringify(buildSources)}]`)}`;
+  if (Buffer.byteLength(buildCommand) > MAX_COMMAND_BYTES)
+    return invalid('Build sources exceed the sandbox 32 KiB command limit.');
+  return buildCommand;
+}
+
 function parseJson(text: string | undefined, name: string): unknown {
   try {
     return JSON.parse(text ?? '');
@@ -268,7 +295,8 @@ export function validateProjectPackage(
       return invalid(`Invalid quiz answer in ${milestone.id}`);
     if (
       !milestone.quiz.length &&
-      milestone.stages.some((s) => s.kind === 'check' && s.checker === 'quiz')
+      (isFourStageMilestone(milestone) ||
+        milestone.stages.some((s) => s.kind === 'check' && s.checker === 'quiz'))
     )
       return invalid(`Missing quiz questions in ${milestone.id}`);
   }
@@ -323,6 +351,11 @@ export function validateProjectPackage(
       'Starter files exceed the supported source paths, 256 files or 1 MiB snapshot limit.',
     );
   const application = config.runtime.application;
+  // Version-one packages predating the execution contract already use one of these
+  // two runner layouts. Preserve their filesystem and port expectations on import.
+  const assessmentWorkspace =
+    config.runtime.assessmentWorkspace ?? (application?.frontendPath ? 'snapshot' : 'exclusive');
+  const detachedAssessment = assessmentWorkspace === 'snapshot';
   const evaluations: InstalledProject['evaluations'] = {};
   for (const [milestone, name] of Object.entries(config.runtime.evaluations)) {
     if (!config.definition.milestones.some((m) => m.id === milestone))
@@ -369,7 +402,7 @@ export function validateProjectPackage(
     );
     if (Buffer.byteLength(JSON.stringify({ ...spec, resources })) > 48 * 1024)
       return invalid(`Evaluation payload exceeds 48 KiB: ${name}`);
-    // Include the same isolated source manifest used when a standalone preview is open.
+    // Size the same working copy and transport that the runner will actually use.
     if (
       Buffer.byteLength(
         evaluationCommand(
@@ -395,12 +428,12 @@ export function validateProjectPackage(
               : {}),
           },
           '00000000-0000-0000-0000-000000000000',
-          application?.frontendPath ? files : undefined,
+          detachedAssessment ? files : undefined,
         ),
-      ) > (application?.frontendPath ? MAX_ASSESSMENT_SCRIPT_BYTES : MAX_COMMAND_BYTES)
+      ) > (detachedAssessment ? MAX_ASSESSMENT_SCRIPT_BYTES : MAX_COMMAND_BYTES)
     )
       return invalid(
-        application?.frontendPath
+        detachedAssessment
           ? `Evaluation exceeds the sandbox assessment file transport budget: ${name}`
           : `Evaluation exceeds the sandbox 32 KiB command limit: ${name}`,
       );
@@ -467,14 +500,9 @@ export function validateProjectPackage(
     )
   )
     return invalid('Build sources must name starter source files for this runtime profile.');
-  const quote = (v: string) => `'${v.replaceAll("'", "'\\''")}'`;
   const buildCommand = buildSources
-    ? config.runtime.profile === 'java'
-      ? `javac -d /tmp/pbl-project-build ${buildSources.map((name) => quote(`./${name}`)).join(' ')}`
-      : `python3 -c ${quote(`import ast,pathlib; [ast.parse(pathlib.Path(p).read_bytes(),filename=p) for p in ${JSON.stringify(buildSources)}]`)}`
+    ? projectBuildCommand(config.runtime.profile, buildSources)
     : undefined;
-  if (buildCommand && Buffer.byteLength(buildCommand) > MAX_COMMAND_BYTES)
-    return invalid('Build sources exceed the sandbox 32 KiB command limit.');
   const keys = new Set<string>();
   for (const item of config.teaching) {
     const stage = projectStages(config).find((s) => s.key === item.stage)?.stage;
@@ -501,12 +529,13 @@ export function validateProjectPackage(
   for (const milestone of config.definition.milestones) {
     for (const ref of milestone.tests) resource(ref, 'tests');
     if (
-      milestone.stages.some((s) => s.kind === 'check' && s.checker === 'tests') &&
+      (isFourStageMilestone(milestone) ||
+        milestone.stages.some((s) => s.kind === 'check' && s.checker === 'tests')) &&
       !evaluations[milestone.id]
     )
       return invalid(`Missing evaluation for ${milestone.id}`);
     for (const stage of milestone.stages)
-      if (stage.kind === 'check') {
+      if ('evaluation' in stage) {
         for (const ref of stage.evaluation?.rubricRefs ?? []) resource(ref, 'rubric');
         for (const ref of stage.evaluation?.evaluatorRefs ?? []) resource(ref, 'tests');
         if (stage.evaluation?.capabilityIds.some((id) => id !== 'exit-code'))
@@ -525,6 +554,7 @@ export function validateProjectPackage(
     files,
     sourceRoots: config.runtime.sourceRoots,
     evaluations,
+    assessmentWorkspace,
     application,
     buildCommand,
     coursePackage: { bundle, descriptor: config },
@@ -540,11 +570,16 @@ export function packageBuiltin(project: InstalledProject): PBLProjectPackage {
   const teaching: ProjectDescriptor['teaching'] = [];
   for (const { key, stage } of projectStages(project))
     if ('agent' in stage) {
-      const skill = stageSkill(stage),
+      const milestone = project.definition.milestones.find(
+        (item) => item.id === key.slice(0, key.lastIndexOf(':')),
+      );
+      const four = isFourStageMilestone(milestone);
+      const skill = stageSkill(stage, four),
         prefix = `skills/${teaching.length}`;
-      files[`${prefix}/SKILL.md`] =
-        'Use the active section only. Follow the server-controlled review and progression protocol.';
-      const sections = Object.entries(skill.content).map(([name, text]) => {
+      files[`${prefix}/SKILL.md`] = four
+        ? 'Use the sections in order for guided learning. Answer questions about any section as they arise.'
+        : 'Teach this step from the sections that follow, in their order.';
+      const sections = skill.sections.map(({ name, text }) => {
         files[`${prefix}/${name}`] = text;
         return { name, path: `${prefix}/${name}` };
       });
@@ -581,6 +616,7 @@ export function packageBuiltin(project: InstalledProject): PBLProjectPackage {
     runtime: {
       profile,
       sourceRoots: project.sourceRoots ?? [],
+      ...(project.assessmentWorkspace ? { assessmentWorkspace: project.assessmentWorkspace } : {}),
       ...(project.buildCommand
         ? {
             buildSources: Object.keys(project.files).filter((p) =>
@@ -602,17 +638,62 @@ export function packagedStageSkill(
   stage: StageDefinition,
   key: string,
   role: AgentRole,
-) {
-  if (!project.coursePackage)
-    return { ...stageSkill(stage), documents: [] as { path: string; text: string }[] };
+  repairing = false,
+): StageGuide {
+  const milestoneId = key.slice(0, key.lastIndexOf(':'));
+  const milestone = project.definition.milestones.find((m) => m.id === milestoneId);
+  const four = isFourStageMilestone(milestone);
+  if (!project.coursePackage) return { ...stageSkill(stage, four), documents: [] };
   const { bundle, descriptor } = project.coursePackage;
-  const active = descriptor.teaching.find((b) => b.stage === key && b.role === role);
-  if (!active && !('agent' in stage))
-    return {
-      content: {} as Record<string, string>,
-      progression: ['SKILL.md'],
-      documents: [] as { path: string; text: string }[],
-    };
-  if (!active) return invalid(`Teaching resources are unavailable for ${key}/${role}`);
-  return teachingResources(bundle, active);
+  const source = descriptor.definition.milestones.find((m) => m.id === milestoneId);
+  // Keep the pinned archive intact. An earlier authoring format split the same role's
+  // material across multiple entries; select by purpose, always scoped to this role.
+  let keys = [key];
+  if (four && source && !isFourStageMilestone(source)) {
+    keys = source.stages.flatMap((original, i) => {
+      const matches =
+        stage.kind === 'dialogue'
+          ? original.kind === 'dialogue' ||
+            (original.kind === 'mentor_say' && original.agent === 'discussion')
+          : stage.kind === 'produce'
+            ? (original.kind === 'produce' && original.writes === stage.writes) ||
+              (repairing &&
+                stage.writes === 'code' &&
+                original.kind === 'check' &&
+                original.checker === 'tests')
+            : original.kind === 'mentor_say' && original.agent === 'mentor';
+      return matches ? [`${milestoneId}:${i}`] : [];
+    });
+  }
+  const resources = keys.flatMap((stageKey) => {
+    const binding = descriptor.teaching.find((b) => b.stage === stageKey && b.role === role);
+    return binding ? [binding] : [];
+  });
+  if (!resources.length && !('agent' in stage)) return { root: '', sections: [], documents: [] };
+  if (!resources.length) return invalid(`Teaching resources are unavailable for ${key}/${role}`);
+  if (resources.length === 1) return teachingResources(bundle, resources[0]!);
+  const unique = (paths: string[]) => [...new Set(paths)];
+  const sectionPaths = new Set<string>();
+  return {
+    root: unique(resources.map((r) => r.entrypoint))
+      .map((p) => bundle.files[p])
+      .join('\n\n'),
+    sections: resources.flatMap((r) =>
+      r.sections.flatMap((s) => {
+        if (sectionPaths.has(s.path)) return [];
+        sectionPaths.add(s.path);
+        return [{ name: s.name, text: bundle.files[s.path]! }];
+      }),
+    ),
+    documents: unique(resources.flatMap((r) => r.documents)).map((path) => ({
+      path,
+      text: bundle.files[path]!,
+    })),
+  };
+}
+
+/** Select the teaching journey for a new study without changing the retained package bytes. */
+export function fourStageStudyProject(project: InstalledProject): InstalledProject {
+  const definition = fourStageProject(project.definition);
+  return definition === project.definition ? project : { ...project, definition };
 }

@@ -3,7 +3,12 @@ import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
+import {
+  SandboxError,
+  sandboxConflict,
+  sandboxInvalid,
+  sandboxNotFound,
+} from '@/lib/sandbox/errors';
 import {
   MAX_TEXT_FILE_BYTES,
   MAX_COMMAND_BYTES,
@@ -18,6 +23,7 @@ import {
   isLearningWorkspace,
   dispatchWorkspaceMutation,
   preservesLearningApplications,
+  verificationWorkspaceId,
   type WorkspaceMutation,
 } from './managed-workspace';
 import { issuePreviewGrant, previewConfig, verifyPreviewGrant } from './preview';
@@ -30,7 +36,7 @@ import {
 import { checkpointIO } from './checkpoint-errors';
 import type { SandboxConfig } from './config';
 import { resolvedSandboxConfig } from './settings';
-import { publicEnvironment, SandboxStore, type SandboxRow } from './store';
+import { publicEnvironment, SandboxStore, type PauseApplication, type SandboxRow } from './store';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const WORKSPACE = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -57,6 +63,7 @@ export class SandboxService {
     private readonly config: SandboxConfig,
     private readonly store: SandboxStore,
     private readonly provider: SandboxProvider,
+    private readonly verification = false,
   ) {}
 
   /**
@@ -64,14 +71,46 @@ export class SandboxService {
    * The returned service is scoped to that owner: it never reaches another owner's resources.
    * Operators bound spend with ACCESS_CODE, `maxActivePerOwner`, `maxActive` and lifetimes.
    */
-  static async forOwner(principal: OwnerPrincipal): Promise<SandboxService> {
+  static async forOwner(
+    principal: OwnerPrincipal,
+    policy?: { offline?: boolean; model?: boolean },
+  ): Promise<SandboxService> {
     const config = await resolvedSandboxConfig();
     const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');
     return new SandboxService(
       principal.ownerId,
       config,
       await SandboxStore.open(),
-      new E2BCompatibleSandboxProvider(config),
+      new E2BCompatibleSandboxProvider(config, policy),
+    );
+  }
+
+  /** Private, offline generation checks. No study, user-visible workspace, grants or preview tickets.
+   * Share the requester's existing admission limits with their learning workspaces.
+   */
+  static async forProjectVerification(
+    ownerId: string,
+  ): Promise<
+    Pick<
+      SandboxService,
+      | 'create'
+      | 'destroy'
+      | 'writeText'
+      | 'readText'
+      | 'startCommand'
+      | 'startAssessmentCommand'
+      | 'command'
+    >
+  > {
+    previewConfig();
+    const config = await resolvedSandboxConfig();
+    const { E2BCompatibleSandboxProvider } = await import('./providers/e2b-compatible');
+    return new SandboxService(
+      ownerId,
+      config,
+      await SandboxStore.open(),
+      new E2BCompatibleSandboxProvider(config, { offline: true }),
+      true,
     );
   }
 
@@ -137,6 +176,8 @@ export class SandboxService {
   private async binding(id: string): Promise<SandboxRow> {
     assertSandboxId(id);
     const row = await this.store.get(this.ownerId, id);
+    if (this.verification !== (row.workspace_id === verificationWorkspaceId(id)))
+      throw sandboxNotFound();
     if (row.connection_fingerprint !== this.config.fingerprint) {
       throw sandboxConflict(
         'This environment belongs to a different provider configuration. Restore that configuration to manage it.',
@@ -210,6 +251,9 @@ export class SandboxService {
   async listCommands(id: string) {
     return this.store.listCommands(await this.binding(id));
   }
+  async applicationStopping(id: string) {
+    return this.store.applicationStopping(await this.binding(id));
+  }
   async listTerminals(id: string) {
     return this.store.listTerminals(await this.binding(id));
   }
@@ -224,7 +268,12 @@ export class SandboxService {
       throw sandboxInvalid('Unknown runtime profile.');
     if (profile === 'desktop' && !this.config.desktopTemplate)
       throw new SandboxError('SANDBOX_UNSUPPORTED', 422, 'Desktop runtime is not configured.');
-    if (typeof workspaceId !== 'string' || !WORKSPACE.test(workspaceId)) {
+    if (
+      typeof workspaceId !== 'string' ||
+      (this.verification
+        ? workspaceId !== verificationWorkspaceId(requestId) || profile !== 'code'
+        : !WORKSPACE.test(workspaceId))
+    ) {
       throw sandboxInvalid(
         'workspaceId must be 1-128 letters, numbers, dots, colons, underscores or dashes.',
       );
@@ -247,8 +296,8 @@ export class SandboxService {
       reserved = await this.store.reserve(reservation);
     } catch (error) {
       if (!(error instanceof SandboxError) || error.code !== 'SANDBOX_LIMIT') throw error;
-      // A provider TTL can expire without the owner returning. Only confirmed missing,
-      // already-bound resources release capacity; uncertain creates remain reserved.
+      // A provider TTL can expire without the owner returning. Reconcile only confirmed
+      // releases and expired verification reservations. Keep uncertain creates reserved.
       await this.reconcileCapacity();
       reserved = await this.store.reserve(reservation);
     }
@@ -284,18 +333,41 @@ export class SandboxService {
 
   private async reconcileCapacity() {
     const rows = await this.store.reconciliationCandidates(this.config.fingerprint);
-    // Bounded parallel metadata reads, no allocation/deletion and no new scheduler.
+    // Normal user environments are only inspected. Abandoned verification
+    // environments have no interactive owner who could retry their cleanup.
     // Failures keep the reservation. Successful live checks rotate the oldest-first batch.
     await Promise.allSettled(
       rows.map((candidate) =>
         this.store.exclusive(candidate.id, async () => {
-          const row = await this.store.get(candidate.owner_id, candidate.id);
-          if (
-            !row.resource_id ||
-            row.state === 'destroyed' ||
-            row.connection_fingerprint !== this.config.fingerprint
-          )
+          let row = await this.store.get(candidate.owner_id, candidate.id);
+          if (row.state === 'destroyed' || row.connection_fingerprint !== this.config.fingerprint)
             return;
+          if (row.workspace_id === verificationWorkspaceId(row.id)) {
+            // Never race a live create. Unknown allocations have already
+            // returned to the caller and no verification can use them.
+            const expired = Date.now() - row.updated_at.getTime() > this.config.lifetimeMs + 60_000;
+            if (
+              !row.resource_id &&
+              (row.state === 'unknown' || (row.state === 'creating' && expired))
+            ) {
+              const resources = await this.provider.find(row.id);
+              if (resources.length === 1) {
+                const resource = resources[0]!;
+                row = await this.store.transition(row, [row.state], 'destroying', resource.id);
+              } else if (resources.length === 0 && expired) {
+                // These one-shot creates cannot renew a lease before binding.
+                // Require both a full lease plus grace and a successful lookup.
+                await this.store.transition(row, [row.state], 'destroyed');
+                return;
+              } else return;
+            }
+            if (row.resource_id && row.state === 'destroying') {
+              await this.provider.destroy(row.resource_id, row.id);
+              await this.store.transition(row, ['destroying'], 'destroyed');
+              return;
+            }
+          }
+          if (!row.resource_id) return;
           const resource = await this.provider.inspect(row.resource_id, row.id);
           await this.store.transition(
             row,
@@ -434,7 +506,7 @@ export class SandboxService {
 
   async writeText(id: string, path: unknown, text: unknown) {
     await this.mutation(id, 'write');
-    return this.store.exclusive(id, () => this.writeTextUnlocked(id, path, text));
+    return this.store.exclusive(id, (pause) => this.writeTextUnlocked(id, path, text, pause));
   }
 
   /** Optimistic file edits share the environment mutation lock with all host writers. */
@@ -446,28 +518,39 @@ export class SandboxService {
     beforeWrite?: () => Promise<void>,
   ) {
     await this.mutation(id, 'write');
-    return this.store.exclusive(id, async () => {
+    return this.store.exclusive(id, async (pause) => {
       const row = await this.running(id);
+      const assertMatches = (value: string) => {
+        if (createHash('sha256').update(value).digest('hex') !== expectedHash)
+          throw sandboxConflict(
+            'The file changed since it was read. Reload before saving.',
+            'WORKSPACE_FILE_CONFLICT',
+          );
+      };
+      const current = await this.readText(id, path);
+      assertMatches(current);
+      if (current === text) return false;
       if (
         isLearningWorkspace(row.workspace_id) &&
         !preservesLearningApplications(this.ownerId, row.workspace_id, row.id)
-      )
-        await this.stopApplicationsUnlocked(row);
-      const current = await this.readText(id, path);
-      if (createHash('sha256').update(current).digest('hex') !== expectedHash)
-        throw sandboxConflict(
-          'The file changed since it was read. Reload before saving.',
-          'WORKSPACE_FILE_CONFLICT',
-        );
-      if (current === text) return false;
+      ) {
+        // A real shutdown hook may have modified the same file after the initial read.
+        if (await this.stopApplicationsUnlocked(row, pause))
+          assertMatches(await this.readText(id, path));
+      }
       // Durable evidence is invalidated under the same lock, before a possibly ambiguous write.
       await beforeWrite?.();
-      await this.writeTextUnlocked(id, path, text);
+      await this.writeTextUnlocked(id, path, text, pause);
       return true;
     });
   }
 
-  private async writeTextUnlocked(id: string, path: unknown, text: unknown) {
+  private async writeTextUnlocked(
+    id: string,
+    path: unknown,
+    text: unknown,
+    pause: PauseApplication,
+  ) {
     path = `${WORKSPACE_ROOT}/${workspacePath(path)}`;
     assertPath(path);
     if (typeof text !== 'string') throw sandboxInvalid('text must be a string.');
@@ -479,7 +562,7 @@ export class SandboxService {
       isLearningWorkspace(row.workspace_id) &&
       !preservesLearningApplications(this.ownerId, row.workspace_id, row.id)
     )
-      await this.stopApplicationsUnlocked(row);
+      await this.stopApplicationsUnlocked(row, pause);
     await dispatchWorkspaceMutation(this.ownerId, row.workspace_id, row.id, 'write', () =>
       this.provider.writeText(row.resource_id, row.id, path, text),
     );
@@ -512,34 +595,40 @@ export class SandboxService {
       (typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_TEXT_FILE_BYTES)
     )
       throw sandboxInvalid('Text is too large.');
-    return this.store.exclusive(id, async () => {
+    return this.store.exclusive(id, async (pause) => {
       const row = await this.running(id);
-      await this.assertWorkspaceIdleUnlocked(row);
+      await this.assertWorkspaceIdleUnlocked(row, pause, undefined, { allowApplications: true });
       if (!this.provider.mutateFile)
         throw new SandboxError(
           'SANDBOX_UNSUPPORTED',
           422,
           'File management is unavailable for this provider.',
         );
-      const files = await this.provider.listWorkspace(row.resource_id!, row.id);
-      const existing = files.some((f) => f.path === path);
-      if (input.action === 'create' ? existing : !existing)
-        throw sandboxConflict(
-          'The file list changed. Reload the workspace.',
-          'WORKSPACE_FILE_CONFLICT',
-        );
-      if (destination && files.some((f) => f.path === destination))
-        throw sandboxConflict('The destination already exists.', 'WORKSPACE_FILE_CONFLICT');
-      if (
-        input.action !== 'create' &&
-        createHash('sha256')
-          .update(await this.readText(id, path))
-          .digest('hex') !== input.expectedHash
-      )
-        throw sandboxConflict(
-          'The file changed. Reload before continuing.',
-          'WORKSPACE_FILE_CONFLICT',
-        );
+      const assertFileConditions = async () => {
+        const files = await this.provider.listWorkspace(row.resource_id!, row.id);
+        const existing = files.some((f) => f.path === path);
+        if (input.action === 'create' ? existing : !existing)
+          throw sandboxConflict(
+            'The file list changed. Reload the workspace.',
+            'WORKSPACE_FILE_CONFLICT',
+          );
+        if (destination && files.some((f) => f.path === destination))
+          throw sandboxConflict('The destination already exists.', 'WORKSPACE_FILE_CONFLICT');
+        if (
+          input.action !== 'create' &&
+          createHash('sha256')
+            .update(await this.readText(id, path))
+            .digest('hex') !== input.expectedHash
+        )
+          throw sandboxConflict(
+            'The file changed. Reload before continuing.',
+            'WORKSPACE_FILE_CONFLICT',
+          );
+      };
+      // Reject known conflicts before stopping the application. Its shutdown
+      // hooks can change sources, so validate them again if it actually stopped.
+      await assertFileConditions();
+      if (await this.stopApplicationsUnlocked(row, pause)) await assertFileConditions();
       await beforeWrite();
       await dispatchWorkspaceMutation(this.ownerId, row.workspace_id, row.id, 'write', () =>
         this.provider.mutateFile!(row.resource_id!, row.id, { ...input, path, destination }),
@@ -571,11 +660,9 @@ export class SandboxService {
     if (!this.provider.observeApplication)
       throw new SandboxError('SANDBOX_UNSUPPORTED', 422, 'Application observation is unavailable.');
     const { applicationProbeCommand } = await import('@/lib/server/pbl-v3/application-command');
-    return this.provider.observeApplication(
-      row.resource_id,
-      row.id,
-      applicationProbeCommand(paths, port, healthPath),
-      signal,
+    const command = applicationProbeCommand(paths, port, healthPath);
+    return dispatchWorkspaceMutation(this.ownerId, row.workspace_id, row.id, 'command', () =>
+      this.provider.observeApplication!(row.resource_id, row.id, command, signal),
     );
   }
 
@@ -791,6 +878,7 @@ export class SandboxService {
     id: string,
     commandId: string,
     signal?: AbortSignal,
+    { settleUnclaimed = false }: { settleUnclaimed?: boolean } = {},
   ): Promise<SandboxCommandResult> {
     signal?.throwIfAborted();
     assertSandboxId(commandId);
@@ -801,10 +889,16 @@ export class SandboxService {
       throw sandboxConflict(
         'The command result was not collected before the sandbox became unavailable.',
       );
-    const result = await checkpointIO(
-      () => this.provider.readCommand(row.resource_id!, row.id, commandId, signal),
-      signal,
-    );
+    const observe = () =>
+      checkpointIO(
+        () => this.provider.readCommand(row.resource_id!, row.id, commandId, signal),
+        signal,
+      );
+    let result = await observe();
+    if (settleUnclaimed && result.state === 'unknown' && this.provider.settleUnclaimedCommand) {
+      await this.provider.settleUnclaimedCommand(row.resource_id, row.id, commandId);
+      result = await observe();
+    }
     signal?.throwIfAborted();
     await this.store.saveCommand(row, result);
     return (await this.store.command(row, commandId)) ?? result;
@@ -1055,23 +1149,30 @@ export class SandboxService {
   ) {
     signal?.throwIfAborted();
     await this.binding(id);
-    return this.store.exclusive(id, async () =>
-      this.assertWorkspaceIdleUnlocked(await this.running(id), signal, options),
+    return this.store.exclusive(id, async (pause) =>
+      this.assertWorkspaceIdleUnlocked(await this.running(id), pause, signal, options),
     );
   }
 
   /** Application commands remain managed writers. Cancellation must settle before evidence. */
   async stopApplications(id: string, signal?: AbortSignal) {
     const row = await this.binding(id);
-    return this.stopApplicationsUnlocked(row, signal);
+    await this.store.exclusive(id, (pause) => this.stopApplicationsUnlocked(row, pause, signal));
   }
 
-  private async stopApplicationsUnlocked(row: SandboxRow, signal?: AbortSignal) {
+  private async stopApplicationsUnlocked(
+    row: SandboxRow,
+    pause: PauseApplication,
+    signal?: AbortSignal,
+  ) {
+    let stopped = false;
     for (const cmd of await this.store.listCommands(row)) {
       if (cmd.purpose !== 'application') continue;
       let result = await this.command(row.id, cmd.id, signal);
       if (!['starting', 'running', 'unknown'].includes(result.state)) continue;
+      await pause(row.workspace_id);
       await this.cancelCommand(row.id, cmd.id);
+      stopped = true;
       const deadline = Date.now() + 5_000;
       while (['starting', 'running', 'unknown'].includes(result.state) && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -1084,16 +1185,18 @@ export class SandboxService {
           'WORKSPACE_COMMAND_ACTIVE',
         );
     }
+    return stopped;
   }
 
   private async assertWorkspaceIdleUnlocked(
     row: SandboxRow,
+    pause: PauseApplication,
     signal?: AbortSignal,
     options: { allowApplications?: boolean } = {},
   ) {
     signal?.throwIfAborted();
     // A file checkpoint is not a process or database snapshot. Quiesce managed writers first.
-    if (!options.allowApplications) await this.stopApplicationsUnlocked(row, signal);
+    if (!options.allowApplications) await this.stopApplicationsUnlocked(row, pause, signal);
     for (const cmd of await this.store.listCommands(row)) {
       if (options.allowApplications && cmd.purpose === 'application') continue;
       const result = await this.command(row.id, cmd.id, signal);
@@ -1123,14 +1226,14 @@ export class SandboxService {
     if (!Number.isSafeInteger(expectedRevision) || (expectedRevision as number) < 0)
       throw sandboxInvalid('An expected checkpoint revision is required (0 for the first save).');
     await this.mutation(id, 'checkpoint');
-    return this.store.exclusive(id, async () => {
+    return this.store.exclusive(id, async (pause) => {
       const row = await this.running(id);
       await this.renewUnlocked(
         row,
         Math.max(this.config.lifetimeMs, CHECKPOINT_MIN_LIFETIME_MS),
         signal,
       );
-      await this.assertWorkspaceIdleUnlocked(row, signal);
+      await this.assertWorkspaceIdleUnlocked(row, pause, signal);
       const checkpoint = await this.store.saveCheckpoint(
         row,
         expectedRevision as number,
@@ -1255,16 +1358,23 @@ export class SandboxService {
   }
 
   /** Only the authenticated preview gateway calls this; grants are server-issued, not owner input. */
-  private static async resolvePreviewBinding(ticket: string, host: string) {
+  private static async resolvePreviewBinding(ticket: string, host: string, document = false) {
     const grant = verifyPreviewGrant(ticket, host);
     assertSandboxId(grant.environmentId);
     const config = await resolvedSandboxConfig();
     const store = await SandboxStore.open();
     const row = await store.get(grant.ownerId, grant.environmentId);
+    if (row.workspace_id === verificationWorkspaceId(row.id)) throw sandboxNotFound();
     let frontend: string | undefined;
     if (isLearningWorkspace(row.workspace_id)) {
       const { assertLearningPreview } = await import('@/lib/server/pbl-v3/application');
-      frontend = await assertLearningPreview(grant.ownerId, row.workspace_id, row.id, grant.port);
+      frontend = await assertLearningPreview(
+        grant.ownerId,
+        row.workspace_id,
+        row.id,
+        grant.port,
+        document,
+      );
     } else assertWorkspaceMutation(grant.ownerId, row.workspace_id, row.id, 'preview');
     if (
       row.state !== 'running' ||
@@ -1300,7 +1410,7 @@ export class SandboxService {
     document = false,
     bootstrap = false,
   ) {
-    const binding = await this.resolvePreviewBinding(ticket, host);
+    const binding = await this.resolvePreviewBinding(ticket, host, document && !bootstrap);
     // The static bootstrap only sets a cookie for the existing signed grant.
     // Its next document/API request still checks the live private provider binding.
     if (bootstrap && document && !activity && binding.frontend)
@@ -1332,7 +1442,14 @@ export class SandboxService {
     const authorization = renewal
       ? { ticket: new URL(renewal.url).hash.slice(1), expiresAt }
       : undefined;
-    const common = { expiresAt, authorization, appOrigin: previewConfig().appOrigin };
+    const common = {
+      expiresAt,
+      authorization,
+      appOrigin: previewConfig().appOrigin,
+      ...(document && !bootstrap && !resolved.frontend && isLearningWorkspace(row.workspace_id)
+        ? { renewableDocument: true }
+        : {}),
+    };
     if (document && resolved.frontend)
       return { transport: 'document', html: resolved.frontend, ...common };
     if (previewConfig().transport === 'sdk')

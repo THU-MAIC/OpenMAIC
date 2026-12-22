@@ -13,6 +13,7 @@ import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
 import { LearningStore } from './store';
 import { learningView, type LearningObservation } from './runtime';
 import { workbenchView } from './workbench';
+import { environmentReleaseCommitted } from './environment';
 
 const RECONCILE_MS = 25_000;
 const EXECUTION_MS = 1_000;
@@ -34,9 +35,12 @@ export async function learningEventResponse(
   let wake: () => void = () => {};
   let closed = false;
   let observation: LearningObservation | undefined;
+  let observationVersion = 0;
   let observedAt = 0;
   let checkedAt = 0;
   let executionPending = false;
+  let sourceRetryMs = 0;
+  const pollIntervalMs = () => (executionPending ? EXECUTION_MS : sourceRetryMs || RECONCILE_MS);
   let work: LearningWorkbench | null = null;
   let workKey = '';
   let last = '';
@@ -55,7 +59,11 @@ export async function learningEventResponse(
         subscriptions.set(
           sessionId,
           subscribeAgentEventWakeup({ kind: 'session', sessionId }, () => {
-            if (sessionId === id) observation = undefined;
+            if (sessionId === id) {
+              observationVersion++;
+              observation = undefined;
+              sourceRetryMs = 0;
+            }
             wake();
           }),
         );
@@ -75,7 +83,7 @@ export async function learningEventResponse(
     },
     // Provider commands have no completion callback. Observe active execution
     // here; idle reconciliation also repairs lost NOTIFYs. Neither renews leases.
-    pollIntervalMs: () => (executionPending ? EXECUTION_MS : RECONCILE_MS),
+    pollIntervalMs,
     onClose: release,
     read: async (write, phase) => {
       // Coalesce token bursts before rebuilding the bounded transcript. The
@@ -88,6 +96,7 @@ export async function learningEventResponse(
         const roles = await store.roles(id);
         if (closed) return;
         subscribe(roles.map((role) => role.session_id));
+        const version = observationVersion;
         const now = Date.now();
         const checkHealth = !observation || now - checkedAt >= RECONCILE_MS;
         const observe =
@@ -95,24 +104,53 @@ export async function learningEventResponse(
           !observation ||
           observation.revision !== row.revision ||
           observation.environmentId !== row.environment_id ||
-          now - observedAt >= (executionPending ? EXECUTION_MS : RECONCILE_MS);
-        const view = await learningView(principal, id, {
+          now - observedAt >= pollIntervalMs();
+        let view = await learningView(principal, id, {
           passive: true,
           checkHealth,
           ...(observe ? {} : { observation }),
         });
-        if (closed) return;
+        // A failed provider read or source listing projects as "unknown". Confirm it
+        // before a single inconclusive sample tears down an existing preview.
+        if (
+          !closed &&
+          version === observationVersion &&
+          view.application &&
+          view.environment?.state === 'unknown' &&
+          !view.environment.releasing &&
+          view.environmentId &&
+          work?.environmentId === view.environmentId &&
+          row.environment_id === view.environmentId &&
+          !environmentReleaseCommitted(row, view.environmentId)
+        ) {
+          view = await learningView(principal, id, { passive: true, checkHealth: true });
+        }
+        // A confirmed file edit may wake this stream during a slow sandbox read.
+        // The queued read will see its bytes; do not cache this earlier observation over it.
+        if (closed || version !== observationVersion) return;
         if (observe) {
           observation = view;
           observedAt = now;
           if (checkHealth) checkedAt = now;
+          // A finished test or plan can briefly contend with a sandbox operation for its
+          // source read. Keep the action closed and retry the proof before the idle poll.
+          const sourcePending =
+            view.environment?.ready &&
+            !row.evaluation &&
+            (view.testedVersion === 'unavailable' || view.planApprovalHash === null);
+          sourceRetryMs = sourcePending
+            ? Math.min(sourceRetryMs ? sourceRetryMs * 2 : EXECUTION_MS, RECONCILE_MS)
+            : 0;
         }
         const key = `${view.environmentId}:${view.revision}:${view.busy}:${view.environment?.ready}`;
         if (!view.environment?.ready) {
           work = null;
           workKey = '';
         } else if (workKey !== key || observe) {
-          work = await workbenchView(principal, id, { passive: true });
+          const observedWork = await workbenchView(principal, id, { passive: true });
+          // A stop or replacement may have been published while reading the old run.
+          if (closed || version !== observationVersion) return;
+          work = observedWork;
           workKey = key;
         }
         if (closed) return;

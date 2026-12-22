@@ -11,6 +11,7 @@ import {
   loadModelCapabilities,
   mediaGenerationDisabled,
   modelCapabilities,
+  targetSupportsVision,
 } from '@/lib/model-settings/capabilities';
 import { createModelSettingsClient } from '@/lib/model-settings/client';
 import {
@@ -19,6 +20,7 @@ import {
   ttsSelection,
 } from '@/lib/audio/tts-selection';
 import { isTTSProviderEnabled } from '@/lib/audio/provider-enablement';
+import { TTS_PROVIDERS } from '@/lib/audio/constants';
 
 import { modelSettingsViewFor } from '../helpers/model-settings-view';
 
@@ -173,6 +175,22 @@ describe('loadModelCapabilities', () => {
 });
 
 describe('speech synthesis from the tts slot', () => {
+  it('uses the registry policy to scope rejected voices to a settings view', () => {
+    const view = modelSettingsViewFor({ tts: { registryId: 'openai-tts' } });
+    expect(modelCapabilities(view).ttsVoiceRejectionScope).toBeUndefined();
+    const provider = TTS_PROVIDERS['openai-tts'];
+    const entry = vi.spyOn(TTS_PROVIDERS, 'openai-tts', 'get');
+    try {
+      entry.mockReturnValue({ ...provider, scopeVoiceRejectionsToSettings: true });
+      const scope = modelCapabilities(view).ttsVoiceRejectionScope;
+      expect(scope).toBeTruthy();
+      expect(modelCapabilities(view).ttsVoiceRejectionScope).toBe(scope);
+      expect(modelCapabilities({ ...view }).ttsVoiceRejectionScope).not.toBe(scope);
+    } finally {
+      entry.mockRestore();
+    }
+  });
+
   it('offers only the slot provider to the voice helpers', () => {
     const map = slotTTSProvidersConfig({
       providerId: 'tts',
@@ -258,5 +276,84 @@ describe('a failed read is not the last word', () => {
     ensureModelSettings(client);
     await vi.advanceTimersByTimeAsync(MODEL_SETTINGS_RETRY_MS.at(-1)! * 2);
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('targetSupportsVision', () => {
+  const base = {
+    providerId: 'p',
+    providerSource: 'workspace' as const,
+    presetId: 'openai-compatible',
+    registryId: 'openai',
+  };
+
+  it.each([
+    { vision: true, declaredVision: undefined },
+    { vision: false, declaredVision: true },
+  ])('uses the signed-in account model’s vision=$vision', ({ vision, declaredVision }) => {
+    const target = {
+      ...base,
+      presetId: 'chatgpt-plan',
+      registryId: 'chatgpt-plan',
+      modelId: 'account-model',
+      declaredVision,
+    };
+    const view = modelSettingsViewFor({ classroom: target });
+    view.providers.push({
+      id: target.providerId,
+      preset: target.presetId,
+      presetName: 'ChatGPT plan',
+      presetKind: 'single',
+      source: target.providerSource,
+      accountModelsUrl: '/api/chatgpt-plan/models',
+      capabilities: {
+        chat: { models: [{ id: target.modelId, name: 'Account model', capabilities: { vision } }] },
+      },
+    });
+    expect(targetSupportsVision(target, view)).toBe(vision);
+  });
+
+  it('uses declaredVision for catalogue-less models and stays false when unset', () => {
+    expect(
+      targetSupportsVision({
+        ...base,
+        catalogue: false,
+        modelId: 'custom-vlm',
+        declaredVision: true,
+      }),
+    ).toBe(true);
+    expect(targetSupportsVision({ ...base, catalogue: false, modelId: 'custom-text' })).toBe(false);
+    expect(targetSupportsVision(null)).toBe(false);
+  });
+
+  it('lets declaredVision: false override a name-colliding catalogue entry on a custom endpoint', () => {
+    expect(
+      targetSupportsVision({
+        ...base,
+        catalogue: false,
+        modelId: 'gpt-5.6',
+        declaredVision: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('keeps catalogue precedence on a trusted provider', () => {
+    expect(
+      targetSupportsVision({
+        ...base,
+        presetId: 'atlascloud',
+        registryId: 'atlascloud',
+        modelId: 'deepseek-ai/deepseek-v4-pro',
+        declaredVision: true,
+      }),
+    ).toBe(false);
+    expect(
+      targetSupportsVision({
+        ...base,
+        presetId: 'openai',
+        registryId: 'openai',
+        modelId: 'gpt-5.6',
+      }),
+    ).toBe(true);
   });
 });

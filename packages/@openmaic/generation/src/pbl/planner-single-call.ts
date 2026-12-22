@@ -4,7 +4,7 @@
  * A single-shot alternative to the agentic tool-calling loop in
  * `./planner.ts`. The LLM is asked to emit ONE JSON object describing the
  * whole project (mirroring the slide-content generation pattern:
- * `AICallFn` with no tools → `parseJsonResponse` → deterministic
+ * `AICallFn` with no tools → `JSON.parse` → deterministic
  * post-processing). The same `PBLProjectV2` is produced, so this is a
  * package-owned project output is preserved across the re-seat.
  *
@@ -19,7 +19,6 @@
  * gate) is shared with the loop via exported helpers in `./planner-core.ts`.
  */
 
-import { parseJsonResponse } from '../json-repair.js';
 import { noopGenerationLogger } from '../logger.js';
 import type { AICallFn } from '../pipeline-types.js';
 import { normalizeProjectRuntime, normalizeScenario } from './operations/kernel/progress.js';
@@ -147,7 +146,7 @@ interface PlannerLLMOutput {
   }>;
 }
 
-/** LLM JSON has no runtime type guarantees (`parseJsonResponse` only
+/** LLM JSON has no runtime type guarantees (`JSON.parse` only
  *  confirms it parsed). Trim a parsed value ONLY if it is actually a string;
  *  a non-string scalar (e.g. `title: 123`) becomes '' instead of throwing a
  *  raw `TypeError` from `.trim()` — which would escape the PlannerV2Error /
@@ -176,7 +175,7 @@ function validateLLMOutput(
   scenarioRoleplay: boolean,
 ): string[] {
   const gaps: string[] = [];
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return ['response was not a JSON object'];
   }
 
@@ -218,7 +217,7 @@ function validateLLMOutput(
     gaps.push('instructorRole.name is empty');
   }
 
-  // `parseJsonResponse` does not type-check: a non-array `milestones`
+  // `JSON.parse` does not type-check: a non-array `milestones`
   // (object / string from schema drift) would make `.forEach` throw a raw
   // TypeError, escaping the PlannerV2Error contract and skipping the retry.
   const milestones = Array.isArray(parsed.milestones) ? parsed.milestones : [];
@@ -468,7 +467,7 @@ function hydrateProject(
 /**
  * Single-call PBL planner re-seated on the package's `AICallFn`.
  *
- * Strategy: one `AICallFn` call (no tools) → `parseJsonResponse` → validate
+ * Strategy: one `AICallFn` call (no tools) → `JSON.parse` → validate
  * (structure + topic + language) with at most one targeted retry → hydrate
  * → deterministic post-processing → completion-gate. Throws
  * `PlannerV2Error` if the model never produces a usable project; the
@@ -505,14 +504,28 @@ export async function generatePBLV2ProjectSingleCall(
 
   const basePrompt = buildSingleCallUserPrompt(scenarioRoleplay);
 
-  const callModel = async (prompt: string): Promise<PlannerLLMOutput | null> => {
+  const callModel = async (prompt: string) => {
     const result = await aiCall(systemPrompt, prompt);
-    return parseJsonResponse<PlannerLLMOutput>(result, { logger: log });
+    // Accept a single complete Markdown wrapper, but never repair or extract
+    // fragments: changing nesting can detach milestones from the project.
+    const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i.exec(result.trim());
+    let parsed: PlannerLLMOutput | null;
+    try {
+      parsed = JSON.parse(fenced?.[1] ?? result);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      // Engines can quote model content in SyntaxError messages. Keep only the offset.
+      const position = /\bposition (\d+)/.exec(error.message)?.[1];
+      const location = position ? ` at position ${position}` : '';
+      return {
+        parsed: null,
+        gaps: [`Invalid JSON syntax${location}. Check delimiters and nesting.`],
+      };
+    }
+    return { parsed, gaps: validateLLMOutput(parsed, project, scenarioRoleplay) };
   };
 
-  // First attempt.
-  let parsed = await callModel(basePrompt);
-  let gaps = validateLLMOutput(parsed, project, scenarioRoleplay);
+  let { parsed, gaps } = await callModel(basePrompt);
 
   // One targeted retry: hand the model its concrete problems back.
   if (gaps.length > 0) {
@@ -522,8 +535,7 @@ export async function generatePBLV2ProjectSingleCall(
     const retryPrompt = `${basePrompt}\n\nYour previous output had these problems:\n${gaps
       .map((g) => `- ${g}`)
       .join('\n')}\n\nFix every one of them and output the corrected single JSON object.`;
-    parsed = await callModel(retryPrompt);
-    gaps = validateLLMOutput(parsed, project, scenarioRoleplay);
+    ({ parsed, gaps } = await callModel(retryPrompt));
   }
 
   if (!parsed || gaps.length > 0) {

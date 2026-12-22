@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
@@ -16,6 +17,7 @@ import {
   collectStringFields,
   describeStringFieldsNear,
   finalizeSlideContent,
+  formatAddedElementNote,
   inventoryScene,
   textSlide,
   type SlideEditOp,
@@ -26,6 +28,8 @@ import {
 } from './course-edit/media-byte-omission';
 import { COURSE_STAGE_ID_DESCRIPTION } from './course-stage';
 import { validateSlideCanvas } from './course-edit/element-schema';
+import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
+import { interactiveRuntimeFeedback } from './interactive-runtime';
 
 const READ_PAGE_CHARS = 12_000;
 const SEARCH_CONTEXT_CHARS = 200;
@@ -228,13 +232,15 @@ function sceneTree(scene: Scene) {
     summary.htmlChars = typeof scene.content.html === 'string' ? scene.content.html.length : 0;
   } else if (scene.content.type === 'pbl') {
     const project = scene.content.projectV2;
-    summary.project = project
-      ? {
-          roles: project.roles.length,
-          milestones: project.milestones.length,
-          microtasks: project.milestones.reduce((sum, item) => sum + item.microtasks.length, 0),
-        }
-      : null;
+    summary.project = scene.content.projectV3
+      ? { mode: 'coding', authoringGuide: 'stage-dsl/references/coding-project.md' }
+      : project
+        ? {
+            roles: project.roles.length,
+            milestones: project.milestones.length,
+            microtasks: project.milestones.reduce((sum, item) => sum + item.microtasks.length, 0),
+          }
+        : null;
   } else {
     Object.assign(summary, inventory);
   }
@@ -451,10 +457,15 @@ function pagedResult(value: unknown, path: string, detail: 'tree' | 'source' | '
   });
 }
 
-function validationError(scene: Scene): string | null {
+export function validationError(scene: Scene, previous?: Scene): string | null {
   const validation = validateAppScene(scene);
   if (!validation.valid) {
     return validation.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
+  }
+  const previousRef = previous?.content.type === 'pbl' ? previous.content.projectV3 : undefined;
+  const nextRef = scene.content.type === 'pbl' ? scene.content.projectV3 : undefined;
+  if (!isDeepStrictEqual(previousRef, nextRef)) {
+    return '/content/projectV3: project references are read-only. Read stage-dsl/references/coding-project.md to edit the source.';
   }
   if (scene.content.type === 'quiz') {
     const content = scene.content as unknown as Record<string, unknown>;
@@ -532,7 +543,7 @@ function validationError(scene: Scene): string | null {
   }
   if (scene.content.type === 'pbl') {
     const unknown = Object.keys(scene.content).filter(
-      (key) => !['type', 'projectConfig', 'projectV2'].includes(key),
+      (key) => !['type', 'projectConfig', 'projectV2', 'projectV3'].includes(key),
     );
     if (unknown.length) return `/content: unknown field(s) ${unknown.join(', ')}`;
   }
@@ -625,10 +636,14 @@ function slideOperation(op: ResolvedPatchOp): SlideEditOp | string {
   };
 }
 
-interface PatchOpDetails {
+export interface PatchOpDetails {
   op: string;
   path?: string;
   occurrences?: number;
+  assignedElementId?: string;
+  elementType?: string;
+  index?: number;
+  preview?: string;
   /** Human-readable notes about how the op was interpreted. */
   notes?: string[];
 }
@@ -778,13 +793,23 @@ function applyPatchOp(scene: Scene, raw: RawPatchOp): PatchOpResult {
     const parsed = slideOperation(op);
     if (typeof parsed === 'string') return { ok: false as const, error: parsed };
     const applied = applySlideEdit(scene.content, parsed);
-    return applied.ok
-      ? withNotes({
-          ok: true as const,
-          value: { ...scene, content: applied.value } as Scene,
-          details: baseDetails,
-        })
-      : applied;
+    if (!applied.ok) return applied;
+    const added = applied.addedElement;
+    const details: PatchOpDetails = added
+      ? {
+          ...baseDetails,
+          assignedElementId: added.id,
+          elementType: added.type,
+          index: added.index,
+          ...(added.preview ? { preview: added.preview } : {}),
+          notes: [formatAddedElementNote(added)],
+        }
+      : baseDetails;
+    return withNotes({
+      ok: true as const,
+      value: { ...scene, content: applied.value } as Scene,
+      details,
+    });
   }
   if (op.op === 'str_replace') return withNotes(applyStrReplaceOp(scene, op));
   if (!op.path) return { ok: false as const, error: `${op.op} needs path` };
@@ -913,7 +938,7 @@ function currentIndexListing(scene: Scene, path: string | undefined): string {
  * audioId/audioUrl, since that audio was not generated for the current text.
  * Runs before missing ids are minted.
  */
-function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
+export function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
   if (!Array.isArray(after.actions)) return;
   const startById = new Map(
     ((start.actions ?? []) as Array<Action | null>).map((action) => [action?.id, action]),
@@ -929,7 +954,7 @@ function clearUnverifiedSpeechAudio(start: Scene, after: Scene): void {
 }
 
 /** Actions are server-identified like elements: fill a missing id. */
-function assignMissingActionIds(scene: Scene): void {
+export function assignMissingActionIds(scene: Scene): void {
   if (!Array.isArray(scene.actions)) return;
   for (const action of scene.actions as unknown[]) {
     if (!action || typeof action !== 'object' || Array.isArray(action)) continue;
@@ -941,6 +966,22 @@ function assignMissingActionIds(scene: Scene): void {
     }
     record.id = id;
   }
+}
+
+export function findDuplicateActionIds(scene: Scene): string[] {
+  const actionIds = (Array.isArray(scene.actions) ? (scene.actions as Array<Action | null>) : [])
+    .map((action) => action?.id)
+    .filter((id): id is string => typeof id === 'string');
+  return [...new Set(actionIds.filter((id, index) => actionIds.indexOf(id) !== index))];
+}
+
+export function isIncompleteInteractiveContent(content: { html?: string; url?: string }): boolean {
+  const html = content.html?.trim() ?? '';
+  return (
+    (!html && !content.url?.trim()) ||
+    /^__[A-Za-z0-9_]+__$/.test(html) ||
+    /^<!doctype\s+html\s*>$/i.test(html)
+  );
 }
 
 interface FoldedText {
@@ -1123,12 +1164,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
       clearUnverifiedSpeechAudio(resolved.scene, next);
       assignMissingActionIds(next);
       // Non-array actions are reported by the structure validation below.
-      const actionIds = (Array.isArray(next.actions) ? (next.actions as Array<Action | null>) : [])
-        .map((action) => action?.id)
-        .filter((id): id is string => typeof id === 'string');
-      const duplicateIds = [
-        ...new Set(actionIds.filter((id, index) => actionIds.indexOf(id) !== index)),
-      ];
+      const duplicateIds = findDuplicateActionIds(next);
       if (duplicateIds.length > 0) {
         return toolResult(
           `patch_stage rejected after op ${params.ops.length}: duplicate action ids ${duplicateIds.map((id) => JSON.stringify(id)).join(', ')}; every action needs a unique id (omit id on a new action and the server assigns one)`,
@@ -1151,6 +1187,40 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
             true,
           );
         }
+        const reconciledCanvas = reconcileSettledSlideVideoPlaceholders(
+          loaded.stageId,
+          next.content.canvas,
+        );
+        if (reconciledCanvas !== next.content.canvas) {
+          next = { ...next, content: { ...next.content, canvas: reconciledCanvas } } as Scene;
+        }
+        const finalElements = reconciledCanvas.elements;
+        for (const detail of opDetails) {
+          if (!detail.assignedElementId || detail.elementType === undefined) continue;
+          const finalIndex = finalElements.findIndex(
+            (element) => element.id === detail.assignedElementId,
+          );
+          if (finalIndex >= 0 && finalIndex !== detail.index) {
+            const previousNote = formatAddedElementNote({
+              id: detail.assignedElementId,
+              type: detail.elementType,
+              index: detail.index ?? finalIndex,
+              preview: detail.preview,
+            });
+            const updatedNote = formatAddedElementNote({
+              id: detail.assignedElementId,
+              type: detail.elementType,
+              index: finalIndex,
+              preview: detail.preview,
+            });
+            detail.index = finalIndex;
+            if (detail.notes) {
+              detail.notes = detail.notes.map((note) =>
+                note === previousNote ? updatedNote : note,
+              );
+            }
+          }
+        }
       }
       // Final-state placeholder guard. The per-op checks above are the friendly
       // errors for a model that copies a placeholder verbatim, but they inspect
@@ -1168,7 +1238,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           true,
         );
       }
-      const issue = validationError(next);
+      const issue = validationError(next, resolved.scene);
       if (issue) {
         return toolResult(
           `patch_stage rejected after op ${params.ops.length}: resulting scene fails structure validation (${issue})`,
@@ -1182,13 +1252,8 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         resolved.scene.content.html?.trim() &&
         next.content.html !== resolved.scene.content.html
       ) {
-        const html = next.content.html?.trim() ?? '';
         // Inspect the final batch, so temporary markers within one atomic edit are allowed.
-        if (
-          (!html && !next.content.url?.trim()) ||
-          /^__[A-Za-z0-9_]+__$/.test(html) ||
-          /^<!doctype\s+html\s*>$/i.test(html)
-        ) {
+        if (isIncompleteInteractiveContent(next.content)) {
           return toolResult(
             'patch_stage rejected: do not replace an existing interactive page with an empty value, placeholder, or DOCTYPE alone. Submit the complete replacement in one patch_stage call, or edit exact anchors in the existing HTML. The original page was unchanged.',
             { intent: params.intent, failedOp: params.ops.length },
@@ -1196,6 +1261,21 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           );
         }
       }
+      const previous = resolved.scene;
+      const checkRuntime =
+        deps.checkInteractiveRuntime &&
+        next.type === 'interactive' &&
+        previous.type === 'interactive' &&
+        (next.content.html !== previous.content.html ||
+          !isDeepStrictEqual(next.actions, previous.actions));
+      const runtimeFeedback = checkRuntime
+        ? await interactiveRuntimeFeedback(
+            deps.checkInteractiveRuntime,
+            next,
+            loaded.doc.stage,
+            signal ?? deps.abortSignal,
+          )
+        : '';
       try {
         await runStageMutation(signal, () =>
           putSceneBringingCurrent(deps.store, loaded.stageId, next),
@@ -1220,12 +1300,15 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
         (detail.notes ?? []).map((note) => `op ${index + 1}: ${note}`),
       );
       const summary = `Updated scene "${next.title}": ${params.intent}`;
-      return toolResult(notes.length ? `${summary}\nNotes: ${notes.join('; ')}` : summary, {
-        intent: params.intent,
-        updated: { sceneId: next.id, order: next.order, type: next.type, ops: params.ops.length },
-        ops: opDetails,
-        tree: sceneTree(next),
-      });
+      return toolResult(
+        `${summary}${notes.length ? `\nNotes: ${notes.join('; ')}` : ''}${runtimeFeedback}`,
+        {
+          intent: params.intent,
+          updated: { sceneId: next.id, order: next.order, type: next.type, ops: params.ops.length },
+          ops: opDetails,
+          tree: sceneTree(next),
+        },
+      );
     },
   };
 

@@ -240,7 +240,62 @@ describe('configureAssetByteStore', () => {
   });
 });
 
+describe('course hooks', () => {
+  it('binds them to the object the host passed', async () => {
+    class HostCourses {
+      #limit = 'plan limit reached';
+      async authorizeCreate() {
+        return { allow: false as const, message: this.#limit };
+      }
+    }
+    configurePersistenceHooks({ name: 'my-host', courses: new HostCourses() });
+    const { courses } = getPersistenceHooks();
+    await expect(courses!.authorizeCreate!({} as never)).resolves.toEqual({
+      allow: false,
+      message: 'plan limit reached',
+    });
+    expect(courses!.onCreated).toBeUndefined();
+  });
+
+  it('refuses a malformed or misspelled registration', () => {
+    const register = (courses: unknown) => () =>
+      configurePersistenceHooks({ name: 'my-host', courses } as never);
+    expect(register(null)).toThrow(/expects courses to be/);
+    expect(register({ onCreated: 'yes' })).toThrow(/courses.onCreated to be a function/);
+    expect(register({ authorizeCreate: 1 })).toThrow(/courses.authorizeCreate to be a function/);
+    expect(register({ onCreate: () => {} })).toThrow(/did you mean "onCreated"/);
+  });
+
+  it('refuses to be combined with either deprecated create hook', () => {
+    for (const deprecated of [
+      { authorizeCreate: async () => ({ allow: true as const }) },
+      { onCreate: async () => {} },
+    ]) {
+      expect(() =>
+        configurePersistenceHooks({
+          name: 'my-host',
+          courses: { onCreated: () => {} },
+          ...deprecated,
+        }),
+      ).toThrow(/cannot combine courses with the deprecated/);
+    }
+  });
+});
+
 describe('boot validation', () => {
+  it('warns about a deprecated create hook, and not about the ones that replace it', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    configurePersistenceHooks({ name: 'new-host', courses: { onCreated: () => {} } });
+    validatePersistenceHooksConfiguration();
+    expect(warn).not.toHaveBeenCalled();
+
+    resetPersistenceHooksForTests();
+    configurePersistenceHooks({ name: 'old-host', onCreate: async () => {} });
+    validatePersistenceHooksConfiguration();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]!.join(' ')).toMatch(/old-host.*deprecated.*courses\.onCreated/);
+  });
+
   it('accepts the built-in layers under redirect egress, as before', () => {
     vi.stubEnv('ASSET_BYTE_EGRESS', 'redirect');
     expect(() => validatePersistenceHooksConfiguration()).not.toThrow();

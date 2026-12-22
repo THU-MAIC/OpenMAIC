@@ -12,14 +12,16 @@
  * Criterion discipline: every assertion uses LITERAL values (200 / 404 / 500),
  * never constants imported from the implementation under test.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   fetchScenesByIds,
   fetchStageManifest,
+  fetchStageRoster,
   stageRosterChanged,
   type StageManifest,
 } from '@/lib/workbench/stage-freshness';
+import { scenesBody, snapshotBody } from '../helpers/course-notifications';
 
 // Upstream adaptation: the reference had a `vi.mock('@/lib/live-mode')` here
 // and a D1-F5 case asserting that a non-live build short-circuits before any
@@ -32,8 +34,10 @@ function okJson(body: unknown) {
   return { ok: true, status: 200, json: async () => body };
 }
 
-function stubFetch(impl: (url: string) => Promise<unknown>) {
-  const fn = vi.fn(async (input: RequestInfo | URL) => impl(String(input)));
+function stubFetch(impl: (url: string, init?: RequestInit) => Promise<unknown>) {
+  const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    impl(String(input), init),
+  );
   vi.stubGlobal('fetch', fn);
   return fn;
 }
@@ -52,12 +56,16 @@ afterEach(() => {
 
 describe('fetchStageManifest — 结构性缺失 vs 瞬时故障 vs ok', () => {
   it('200 + 合法 body → ok', async () => {
-    const fetchMock = stubFetch(async () => okJson(manifestBody));
+    const fetchMock = stubFetch(async () => okJson(snapshotBody(manifestBody)));
     const result = await fetchStageManifest('stage-a');
-    expect(result).toEqual({ status: 'ok', manifest: manifestBody });
+    expect(result).toEqual({ status: 'ok', manifest: manifestBody, name: 'Course' });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('/api/stages/stage-a/manifest'),
-      { credentials: 'include' },
+      '/api/v1/courses/stage-a/snapshot',
+      expect.objectContaining({
+        method: 'GET',
+        credentials: 'include',
+        signal: expect.any(AbortSignal),
+      }),
     );
   });
 
@@ -65,6 +73,11 @@ describe('fetchStageManifest — 结构性缺失 vs 瞬时故障 vs ok', () => {
     stubFetch(async () => ({ ok: false, status: 404 }));
     const result = await fetchStageManifest('stage-a');
     expect(result).toEqual({ status: 'missing' });
+  });
+
+  it('a course the viewer may only read → missing, like one of someone else', async () => {
+    stubFetch(async () => okJson(snapshotBody(manifestBody, { owned: false })));
+    expect(await fetchStageManifest('stage-a')).toEqual({ status: 'missing' });
   });
 
   it('5xx → transient（-live 瞬时故障：服务器可能领先于浏览器，保存不放行）', async () => {
@@ -106,7 +119,7 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
       // Matches the production endpoint: a chunk over the cap returns 400 — if
       // chunking ever fell back to a single request, this mock would 400.
       if (chunk.length > 200) return { ok: false, status: 400 };
-      return okJson({ scenes: chunk.map((id) => byId.get(id)).filter(Boolean) });
+      return okJson(scenesBody(chunk.map((id) => byId.get(id)).filter(Boolean)));
     });
 
     const scenes = await fetchScenesByIds('stage-a', ids);
@@ -119,6 +132,45 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('asks for the scenes an answer left out, until none is left', async () => {
+    const { ids, byId } = seedScenes(5);
+    const requested: string[][] = [];
+    stubFetch(async (url) => {
+      const wanted = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',');
+      requested.push(wanted);
+      return okJson(
+        scenesBody(
+          wanted.slice(0, 2).map((id) => byId.get(id)),
+          wanted.slice(2),
+        ),
+      );
+    });
+    const scenes = await fetchScenesByIds('stage-a', ids);
+    expect(scenes.map((s) => s.id)).toEqual(ids);
+    expect(requested).toEqual([ids, ids.slice(2), ids.slice(4)]);
+  });
+
+  it('keeps what it read when a later part is refused or brings nothing', async () => {
+    const { ids, byId } = seedScenes(3);
+    let call = 0;
+    const later = vi.fn(async (): Promise<unknown> => ({ ok: false, status: 413 }));
+    stubFetch(async () => {
+      call += 1;
+      return call % 2 === 1 ? okJson(scenesBody([byId.get(ids[0]!)], ids.slice(1))) : later();
+    });
+    expect(await fetchScenesByIds('stage-a', ids)).toHaveLength(1);
+    later.mockResolvedValue(okJson(scenesBody([], ids.slice(1))));
+    expect(await fetchScenesByIds('stage-a', ids)).toHaveLength(1);
+    expect(later).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends an id with a comma as one id', async () => {
+    const fetchMock = stubFetch(async () => okJson(scenesBody([])));
+    await fetchScenesByIds('stage-a', ['a,b', 'c']);
+    const ids = new URL(String(fetchMock.mock.calls[0]![0]), 'http://localhost').searchParams;
+    expect(ids.get('ids')!.split(',').map(decodeURIComponent)).toEqual(['a,b', 'c']);
+  });
+
   it('部分块失败 → 返回成功块的场景（未拿到的 id 留给下一 diff 重试）', async () => {
     const { ids, byId } = seedScenes(250);
     let call = 0;
@@ -126,7 +178,7 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
       call += 1;
       const chunk = new URL(url, 'http://localhost').searchParams.get('ids')!.split(',');
       if (call === 2) return { ok: false, status: 500 }; // second chunk transient failure
-      return okJson({ scenes: chunk.map((id) => byId.get(id)).filter(Boolean) });
+      return okJson(scenesBody(chunk.map((id) => byId.get(id)).filter(Boolean)));
     });
 
     const scenes = await fetchScenesByIds('stage-a', ids);
@@ -140,6 +192,113 @@ describe('fetchScenesByIds — 分块不超过服务端批量上限', () => {
     stubFetch(async () => ({ ok: false, status: 500 }));
     const scenes = await fetchScenesByIds('stage-a', ids);
     expect(scenes).toEqual([]);
+  });
+});
+
+describe('挂起的读请求在有限时间内被中止（连接饿死防护）', () => {
+  /**
+   * The never-ending-senario: on an HTTP/1.1 origin whose per-host connection
+   * slots are all held by streams (chat SSE + notifications + HMR …), a queued
+   * fetch hangs forever — the platform has no fetch timeout. Each read must
+   * abort into its own existing failure path so a sync pass always settles;
+   * otherwise one hung pass holds the sync's in-flight gate shut and the
+   * course never converges. Time bounds here are literals (5s → not yet
+   * settled, 60s → settled), never the implementation's constant.
+   */
+  function hangingFetch() {
+    return stubFetch((_url, init) => {
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('The operation was aborted.')),
+        );
+      });
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('manifest 永不响应 → 5s 时仍未定，60s 前已中止并归为 transient', async () => {
+    hangingFetch();
+    const promise = fetchStageManifest('stage-a');
+    let settled = false;
+    const probe = promise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(55_000);
+    await probe;
+    expect(await promise).toEqual({ status: 'transient' });
+  });
+
+  it('场景批量读永不响应 → 5s 时未定，60s 前拒绝（本 pass 中止，走重试预算）', async () => {
+    hangingFetch();
+    const promise = fetchScenesByIds('stage-a', ['scene-1', 'scene-2']);
+    let settled = false;
+    const probe = promise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(55_000);
+    await probe;
+    await expect(promise).rejects.toThrow();
+  });
+
+  it('响应头已到但 JSON 体停滞 → 5s 时未定，60s 前中止并归为 transient', async () => {
+    // Headers arrive (fetch resolves 200), then the body read hangs until the
+    // read is aborted — the same way a real body read rejects on abort.
+    stubFetch((_url, init) => {
+      const signal = init?.signal;
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(new Error('The operation was aborted.')),
+            );
+          }),
+      });
+    });
+    const promise = fetchStageManifest('stage-a');
+    let settled = false;
+    const probe = promise.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(55_000);
+    await probe;
+    expect(await promise).toEqual({ status: 'transient' });
+  });
+
+  it('roster 永不响应 → 60s 前中止并返回 null（下一 pass 重读，不推进基线）', async () => {
+    hangingFetch();
+    const promise = fetchStageRoster('stage-a');
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(await promise).toBeNull();
   });
 });
 

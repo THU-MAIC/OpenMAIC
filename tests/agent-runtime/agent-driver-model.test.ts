@@ -53,6 +53,7 @@ async function drain(stream: AsyncIterable<unknown>): Promise<void> {
 }
 
 const providers = {
+  plan: { preset: 'chatgpt-plan' },
   openai: { preset: 'openai', apiKey: 'sk', models: ['gpt-5.6-luna'] },
   ac: { preset: 'atlascloud', apiKey: 'sk' },
 };
@@ -162,6 +163,17 @@ describe('agent driver model', () => {
     await expect(resolve()).rejects.toThrow('does not support tool calling');
   });
 
+  it('uses the full plan model window for teaching when a paid fallback is configured', async () => {
+    const resolve = await configure({
+      model: 'plan:plan-model',
+      fallback: 'openai:unknown-window',
+    });
+    mocks.modelInfo = { contextWindow: 800_000, outputWindow: 32_000 };
+    const driver = await resolve();
+    expect(driver.teaching.piModel.contextWindow).toBe(800_000);
+    expect(driver.teaching.wireMaxOutputTokens).toBe(32_000);
+  });
+
   it('defaults the pi API dialect and passes an explicit one through', async () => {
     let resolve = await configure('openai:gpt-5.6-luna');
     expect((await resolve()).piModel).toMatchObject({
@@ -217,6 +229,26 @@ describe('agent driver model', () => {
     expect(mocks.streamLLM.mock.calls[0]?.[0]?.maxOutputTokens).toBeUndefined();
   });
 
+  it('sends the per-call summary cap for an unknown model when the stream is not uncapped', async () => {
+    // The runner's compaction summary stream: same connection, no catalog
+    // output window, but it must honor pi's explicit summary maxTokens.
+    mocks.streamLLM.mockReturnValue(finishedStream());
+    const { createCallLlmStreamFn } = await import('@/lib/agent/runtime/stream-fn');
+    const streamFn = createCallLlmStreamFn({
+      languageModel: {} as never,
+      maxOutputTokens: undefined,
+    });
+
+    const stream = await streamFn(
+      {} as never,
+      { systemPrompt: 'system', messages: [], tools: [] },
+      { maxTokens: 2_560 },
+    );
+    await drain(stream);
+
+    expect(mocks.streamLLM.mock.calls[0]?.[0]?.maxOutputTokens).toBe(2_560);
+  });
+
   it('keeps the catalog output limit on the wire for a known model', async () => {
     mocks.streamLLM.mockReturnValue(finishedStream());
     const { createCallLlmStreamFn } = await import('@/lib/agent/runtime/stream-fn');
@@ -237,6 +269,24 @@ describe('agent driver model', () => {
       await configure({ model: 'openai:gpt-5.6-luna', contextWindow: 32_000 })
     )();
     expect(resolved.piModel.contextWindow).toBe(32_000);
+  });
+
+  it('halves an output reservation that would consume the whole context window', async () => {
+    mocks.modelInfo = { contextWindow: 1_050_000, outputWindow: 128_000 };
+    const resolved = await (
+      await configure({ model: 'openai:gpt-5.6-luna', contextWindow: 32_000 })
+    )();
+    // Conversation, summary and the budget check all see the same reservation.
+    expect(resolved.reservedOutputTokens).toBe(16_000);
+    expect(resolved.wireMaxOutputTokens).toBe(16_000);
+    expect(resolved.piModel.maxTokens).toBe(16_000);
+  });
+
+  it('keeps an output reservation that fits inside the context window', async () => {
+    mocks.modelInfo = { contextWindow: 200_000, outputWindow: 128_000 };
+    const resolved = await (await configure({ model: 'openai:gpt-5.6-luna' }))();
+    expect(resolved.reservedOutputTokens).toBe(128_000);
+    expect(resolved.wireMaxOutputTokens).toBe(128_000);
   });
 
   it.each([
@@ -286,5 +336,45 @@ describe('agent driver model', () => {
     )();
     expect(resolved.teaching.wireMaxOutputTokens).toBeUndefined();
     expect(resolved.wireMaxOutputTokens).toBeUndefined();
+  });
+
+  it('plans teaching with a context window declared for the fallback', async () => {
+    const resolved = await (
+      await configure(undefined, {
+        workspace: {
+          source: 'workspace',
+          config: {
+            providers: {
+              relay: {
+                preset: 'openai-compatible',
+                apiKey: 'sk',
+                modelContextWindows: { m2: 50_000 },
+              },
+            },
+            slots: { agent: { model: 'relay:m1', fallback: 'relay:m2' } },
+          },
+        },
+      })
+    )('user:alice');
+    expect(resolved.piModel.contextWindow).toBe(200_000);
+    // The fallback sits on an endpoint the catalogue does not describe: its
+    // declared window, not the 128k estimate, caps the shared teaching budget.
+    expect(resolved.teaching.piModel.contextWindow).toBe(50_000);
+  });
+
+  it('keeps the 128k planning estimate for a fallback without a declaration', async () => {
+    const resolved = await (
+      await configure(undefined, {
+        workspace: {
+          source: 'workspace',
+          config: {
+            providers: { relay: { preset: 'openai-compatible', apiKey: 'sk' } },
+            slots: { agent: { model: 'relay:m1', fallback: 'relay:m2' } },
+          },
+        },
+      })
+    )('user:alice');
+    expect(resolved.piModel.contextWindow).toBe(200_000);
+    expect(resolved.teaching.piModel.contextWindow).toBe(128_000);
   });
 });

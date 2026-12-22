@@ -49,6 +49,7 @@ type JsonSchema = {
   minItems?: number;
   maxItems?: number;
   minimum?: number;
+  exclusiveMinimum?: number;
   maximum?: number;
 };
 
@@ -79,6 +80,7 @@ const SUPPORTED_SCHEMA_KEYWORDS = new Set([
   'minItems',
   'maxItems',
   'minimum',
+  'exclusiveMinimum',
   'maximum',
   'description',
   'default',
@@ -171,14 +173,33 @@ function schemaTypeMatches(value: unknown, type: string): boolean {
   }
 }
 
-function validateSchema(value: unknown, input: JsonSchema, path: string): string | null {
+/**
+ * Which value rules to check.
+ *
+ * - `enforce`: the full schema, for anything written now.
+ * - `stored`: structure and types only, for records written before the schema
+ *   carried value rules (non-negative sizes, opacity in [0, 1], at least one
+ *   gradient stop, and so on). Those records were checked only against the
+ *   looser schema of their time, so replay and legacy import skip numeric
+ *   bounds and minimum array lengths, except fixed-length tuples, which the
+ *   schema has always checked.
+ */
+export type WhiteboardValueRules = 'enforce' | 'stored';
+
+function validateSchema(
+  value: unknown,
+  input: JsonSchema,
+  path: string,
+  rules: WhiteboardValueRules,
+): string | null {
   const schema = resolveSchema(input);
   if (schema.$ref) return `${path} contains an unresolved schema reference`;
   if (Object.keys(schema).some((key) => !SUPPORTED_SCHEMA_KEYWORDS.has(key))) {
     return `${path} uses an unsupported schema construct`;
   }
   if (schema.anyOf) {
-    if (schema.anyOf.some((option) => validateSchema(value, option, path) === null)) return null;
+    if (schema.anyOf.some((option) => validateSchema(value, option, path, rules) === null))
+      return null;
     return `${path} does not match any allowed schema`;
   }
   if ('const' in schema && !Object.is(value, schema.const)) {
@@ -195,7 +216,11 @@ function validateSchema(value: unknown, input: JsonSchema, path: string): string
   }
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return `${path} must be finite`;
+  }
+  if (typeof value === 'number' && rules === 'enforce') {
     if (schema.minimum !== undefined && value < schema.minimum) return `${path} is too small`;
+    if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum)
+      return `${path} is too small`;
     if (schema.maximum !== undefined && value > schema.maximum) return `${path} is too large`;
   }
   if (schema.properties) {
@@ -211,14 +236,19 @@ function validateSchema(value: unknown, input: JsonSchema, path: string): string
     }
     for (const [key, nested] of Object.entries(schema.properties)) {
       if (Object.hasOwn(object, key)) {
-        const error = validateSchema(object[key], nested, `${path}.${key}`);
+        const error = validateSchema(object[key], nested, `${path}.${key}`, rules);
         if (error) return error;
       }
     }
   }
   if (schema.items) {
     if (!Array.isArray(value)) return `${path} must be an array`;
-    if (schema.minItems !== undefined && value.length < schema.minItems) {
+    const tuple = schema.maxItems !== undefined && schema.maxItems === schema.minItems;
+    if (
+      schema.minItems !== undefined &&
+      (rules === 'enforce' || tuple) &&
+      value.length < schema.minItems
+    ) {
       return `${path} has too few items`;
     }
     if (schema.maxItems !== undefined && value.length > schema.maxItems) {
@@ -227,12 +257,17 @@ function validateSchema(value: unknown, input: JsonSchema, path: string): string
     if (Array.isArray(schema.items)) {
       if (value.length !== schema.items.length) return `${path} has the wrong tuple length`;
       for (let index = 0; index < value.length; index += 1) {
-        const error = validateSchema(value[index], schema.items[index]!, `${path}[${index}]`);
+        const error = validateSchema(
+          value[index],
+          schema.items[index]!,
+          `${path}[${index}]`,
+          rules,
+        );
         if (error) return error;
       }
     } else {
       for (let index = 0; index < value.length; index += 1) {
-        const error = validateSchema(value[index], schema.items, `${path}[${index}]`);
+        const error = validateSchema(value[index], schema.items, `${path}[${index}]`, rules);
         if (error) return error;
       }
     }
@@ -240,10 +275,10 @@ function validateSchema(value: unknown, input: JsonSchema, path: string): string
   return null;
 }
 
-function validateElement(element: PPTElement): string | null {
+function validateElement(element: PPTElement, rules: WhiteboardValueRules): string | null {
   const definitionName = ELEMENT_SCHEMA_DEFINITION_BY_TYPE.get(element.type);
   const schema = definitionName ? schemaDefinitions[definitionName] : undefined;
-  return schema ? validateSchema(element, schema, 'element') : 'unknown element type';
+  return schema ? validateSchema(element, schema, 'element', rules) : 'unknown element type';
 }
 
 function validateCodeLineTargetIds(value: unknown, label: string): asserts value is string[] {
@@ -279,11 +314,14 @@ function validateCodeLines(
   }
 }
 
-export function normalizeAndValidateWhiteboardElement(value: unknown): PPTElement {
+export function normalizeAndValidateWhiteboardElement(
+  value: unknown,
+  rules: WhiteboardValueRules = 'enforce',
+): PPTElement {
   assertLosslessJson(value, '$');
   const normalized = normalizeElement(value as PPTElement);
   if (!isSafeIdentifier(normalized.id)) throw new Error('invalid element id');
-  const error = validateElement(normalized);
+  const error = validateElement(normalized, rules);
   if (error) throw new Error(error);
   return cloneCanonicalJson(normalized);
 }
@@ -376,6 +414,7 @@ export async function sha256Canonical(value: unknown): Promise<Sha256Digest> {
   return `sha256:${Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** Validate a whiteboard snapshot written before the runtime log; always under `stored` rules. */
 export function normalizeAndValidateLegacyWhiteboard(value: unknown): Whiteboard {
   assertLosslessJson(value, '$');
   const board = objectValue(value);
@@ -402,13 +441,19 @@ export function normalizeAndValidateLegacyWhiteboard(value: unknown): Whiteboard
       board.background,
       schemaDefinitions.SlideBackground ?? {},
       'background',
+      'stored',
     );
     if (error) throw new Error(error);
   }
   if (Object.hasOwn(board, 'animations')) {
     if (!Array.isArray(board.animations)) throw new Error('invalid whiteboard animations');
     for (const animation of board.animations) {
-      const error = validateSchema(animation, schemaDefinitions.PPTAnimation ?? {}, 'animation');
+      const error = validateSchema(
+        animation,
+        schemaDefinitions.PPTAnimation ?? {},
+        'animation',
+        'stored',
+      );
       if (error) throw new Error(error);
     }
   }
@@ -418,7 +463,7 @@ export function normalizeAndValidateLegacyWhiteboard(value: unknown): Whiteboard
 
   const ids = new Set<string>();
   const elements = board.elements.map((candidate) => {
-    const normalized = normalizeAndValidateWhiteboardElement(candidate);
+    const normalized = normalizeAndValidateWhiteboardElement(candidate, 'stored');
     if (ids.has(normalized.id)) throw new Error('duplicate element id');
     ids.add(normalized.id);
     return normalized;
@@ -426,8 +471,14 @@ export function normalizeAndValidateLegacyWhiteboard(value: unknown): Whiteboard
   return cloneCanonicalJson({ ...board, elements, viewportRatio } as Whiteboard);
 }
 
+/**
+ * Validate a runtime payload. New writes use the default `enforce`; replaying
+ * stored records passes `stored`. A legacy snapshot import always carries old
+ * data, so its whiteboard is checked under `stored` rules either way.
+ */
 export function validateWhiteboardRuntimePayload(
   payload: unknown,
+  rules: WhiteboardValueRules = 'enforce',
 ): { valid: true } | { valid: false; errors: { path: string; message: string }[] } {
   try {
     assertLosslessJson(payload, '$');
@@ -464,11 +515,11 @@ export function validateWhiteboardRuntimePayload(
       if (canonicalJson(normalized) !== canonicalJson(expected)) {
         throw new Error('whiteboard payload is not canonical');
       }
-    } else if (operation.kind === 'element_added') {
+    } else if (operation.kind === 'element_added' || operation.kind === 'page_started') {
       if (!hasExactOwnKeys(operation, ELEMENT_ADDED_OPERATION_KEYS)) {
         throw new Error('operation is invalid');
       }
-      const normalized = normalizeAndValidateWhiteboardElement(operation.element);
+      const normalized = normalizeAndValidateWhiteboardElement(operation.element, rules);
       if (canonicalJson(normalized) !== canonicalJson(operation.element)) {
         throw new Error('element payload is not canonical');
       }
@@ -522,13 +573,14 @@ export function validateWhiteboardRuntimePayload(
   }
 }
 
-export const whiteboardRuntimePayloadValidator: RuntimePayloadValidator =
-  validateWhiteboardRuntimePayload;
+export const whiteboardRuntimePayloadValidator: RuntimePayloadValidator = (payload) =>
+  validateWhiteboardRuntimePayload(payload);
 
 export function assertWhiteboardRuntimePayload(
   payload: unknown,
+  rules: WhiteboardValueRules = 'enforce',
 ): asserts payload is WhiteboardRuntimePayloadV1 {
-  const result = validateWhiteboardRuntimePayload(payload);
+  const result = validateWhiteboardRuntimePayload(payload, rules);
   if (!result.valid)
     throw new Error(`Invalid whiteboard runtime payload: ${result.errors[0]?.message}`);
 }

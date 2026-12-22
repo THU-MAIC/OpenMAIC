@@ -688,6 +688,39 @@
   .ws-home-first {
     --ws-home-chrome: 48px;
   }
+
+  /* Keep the header, lockup and editor in one frame as Safari pans over the keyboard. */
+  .ws-root[data-home-keyboard]:has(.ws-home-composer:focus-within) {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--ws-visible-top);
+    height: var(--ws-visible-height);
+    overscroll-behavior: none;
+
+    .ws-canvas {
+      overflow: clip;
+    }
+
+    .ws-canvas > div {
+      height: 100%;
+      padding-bottom: 0;
+    }
+
+    .ws-home-first {
+      height: 100%;
+      justify-content: flex-end;
+      padding-block: 0 12px;
+    }
+
+    .ws-home-composer {
+      animation: none;
+    }
+
+    .pro-skill-slash-popover > ul {
+      max-height: min(14rem, max(4rem, calc(var(--ws-visible-height) - 16rem)));
+      overscroll-behavior: contain;
+    }
+  }
 }
 
 /* ── Featured seam ───────────────────────────────────────────────────────
@@ -1036,6 +1069,16 @@
   opacity: 1;
 }
 
+/* Leave a separate slot for the always-visible action in the phone drawer. */
+.ws-rail[data-variant='drawer'] .ws-row-wrap-actionable .ws-chat-row {
+  padding-right: 36px;
+}
+
+.ws-rail[data-variant='drawer'] .ws-row-wrap-actionable .ws-row-meta,
+.ws-rail[data-variant='drawer'] .ws-row-trailing {
+  opacity: 1;
+}
+
 /* Revealed on hover — a per-row ⋯ shown on all 139 rows at once would be a
    column of noise — but once revealed it has to look pressable, which a bare
    grey glyph did not. It gets the rail's own surface and a hairline. */
@@ -1118,22 +1161,24 @@
    chat, which is the narrow-layout form of folding the classroom on the right.
    Nothing has to be suppressed alongside it any more — the rail's fold moved
    into its own header, so the seam carries only the resize thread. */
-.ws-root:has(> .ws-tab:not(.ws-pane-last)) > .ws-tab:not(.ws-pane-last) {
-  z-index: 30;
-  margin-inline: -15px;
-  background-color: transparent;
-  background-image: none;
-  box-shadow: none;
-}
+@media (min-width: 768px) {
+  .ws-pane-row > .ws-tab:not(.ws-pane-last) {
+    z-index: 30;
+    margin-inline: -15px;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+  }
 
-.ws-root:has(> .ws-tab:not(.ws-pane-last)) > .ws-tab:not(.ws-pane-last):hover {
-  background-color: transparent;
-}
+  .ws-pane-row > .ws-tab:not(.ws-pane-last):hover {
+    background-color: transparent;
+  }
 
-.ws-root:has(> .ws-tab:not(.ws-pane-last):hover) > .ws-rail .ws-resize-thread,
-.ws-root:has(> .ws-tab:not(.ws-pane-last):focus-visible) > .ws-rail .ws-resize-thread {
-  width: 2px;
-  background: var(--ws-ink-faint);
+  .ws-pane-row:has(> .ws-tab:not(.ws-pane-last):hover) > .ws-rail .ws-resize-thread,
+  .ws-pane-row:has(> .ws-tab:not(.ws-pane-last):focus-visible) > .ws-rail .ws-resize-thread {
+    width: 2px;
+    background: var(--ws-ink-faint);
+  }
 }
 
 /* No transition on the rail's width: it is driven straight from the pointer,
@@ -1607,8 +1652,12 @@
   transition: background-color 160ms var(--ws-ease);
 }
 
-.ws-home:hover {
-  background: var(--ws-tint);
+/* Pointer devices only: a tap leaves a sticky :hover behind on touch screens,
+   and the phone sheet opens with its logo right under the menu button's tap. */
+@media (hover: hover) {
+  .ws-home:hover {
+    background: var(--ws-tint);
+  }
 }
 
 .ws-home:focus-visible {
@@ -1828,6 +1877,29 @@
     radial-gradient(600px 400px at 6% 70%, rgba(59, 130, 246, 0.08), transparent 70%);
 }
 
+/* The phone's bar (`WorkspaceMobileBar`) is the top of the same canvas, not a
+   strip of chrome above it: it takes the canvas base so the page runs up to it. */
+.ws-root .ws-mobile-bar {
+  background-color: #f7f7fb;
+  background-image:
+    radial-gradient(900px 420px at 50% 18%, rgba(176, 160, 255, 0.16), transparent 70%),
+    radial-gradient(700px 500px at 92% 85%, rgba(214, 196, 255, 0.2), transparent 70%),
+    radial-gradient(600px 400px at 6% 70%, rgba(190, 215, 255, 0.16), transparent 70%);
+  background-repeat: no-repeat;
+  /* The canvas's own pools, laid out over the viewport, so the violet one behind
+     the hero carries on up through the bar instead of stopping under it. */
+  background-size: 100vw 100dvh;
+  background-position: top center;
+}
+
+.dark .ws-root .ws-mobile-bar {
+  background-color: #0b1020;
+  background-image:
+    radial-gradient(900px 420px at 50% 18%, rgba(139, 92, 246, 0.14), transparent 70%),
+    radial-gradient(700px 500px at 92% 85%, rgba(124, 58, 237, 0.1), transparent 70%),
+    radial-gradient(600px 400px at 6% 70%, rgba(59, 130, 246, 0.08), transparent 70%);
+}
+
 /* ── Rail ── */
 .ws-root .ws-rail {
   background-color: rgba(250, 250, 253, 0.94);
@@ -1878,6 +1950,37 @@
 .ws-nav-item:hover {
   background: rgba(124, 58, 237, 0.06);
   color: var(--ws-ink);
+}
+
+/* In the phone sheet "new chat" is an action, not a place: drawn as one of the
+   nav rows rather than as the raised button the desktop rail lifts above its
+   list, so the sheet has exactly one marked row — the page you are on. */
+.ws-rail[data-variant='drawer'] .ws-new {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.ws-rail[data-variant='drawer'] .ws-new:hover {
+  background: rgba(167, 139, 250, 0.08);
+  transform: none;
+  box-shadow: none;
+}
+
+.ws-rail[data-variant='drawer'] .ws-new svg {
+  color: var(--ws-ink-mute);
+}
+
+/* The current page, told apart by ink and weight rather than by a second filled
+   box of nearly the same shade as the one above it. */
+.ws-rail[data-variant='drawer'] .ws-nav-item[aria-current='page'] {
+  background: transparent;
+  color: var(--ws-accent);
+  font-weight: 600;
+}
+
+.ws-rail[data-variant='drawer'] .ws-nav-item[aria-current='page'] svg {
+  color: var(--ws-accent);
 }
 
 .ws-nav-item[aria-current='page'] {
@@ -2303,6 +2406,13 @@
   box-shadow: 0 1px 2px rgba(25, 25, 60, 0.04);
 }
 
+/* A phone gives the page's search its own row (see My courses' toolbar). */
+@media (max-width: 767px) {
+  .ws-page-search {
+    width: 100%;
+  }
+}
+
 .ws-page-search input {
   color: var(--ws-ink);
 }
@@ -2601,7 +2711,7 @@
 
 .ws-root .ws-composer {
   border-color: #ddd6ff;
-  border-radius: 18px;
+  border-radius: 20px;
   background-color: rgba(255, 255, 255, 0.92);
   box-shadow:
     0 10px 40px -14px rgba(108, 92, 231, 0.3),
@@ -2774,367 +2884,7 @@
   box-shadow: 0 0 0 2px var(--ws-accent-thread);
 }
 
-/* ── First-run tour ──────────────────────────────────────────────────────
-   One lit box over a dimmed workspace, and a card beside it (`WorkspaceTour`).
-   The box's own shadow is the mask, so moving the light between areas is a
-   transition of one element's box. The card is the product's card: the
-   raised surface, the violet step badge, the ink ramp. */
-.ws-tour {
-  --ws-tour-mask: rgba(15, 23, 42, 0.5);
-  --ws-tour-ring: rgba(167, 139, 250, 0.95);
-  --ws-tour-glow: rgba(124, 58, 237, 0.38);
-  --ws-tour-spring: cubic-bezier(0.32, 1.18, 0.56, 1);
-  --ws-tour-glide: cubic-bezier(0.32, 0.72, 0, 1);
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  /* The layer itself takes no pointer: its blocks and its card do, so a lit
-     element that takes its own click (\`passThrough\`) gets it. */
-  pointer-events: none;
-  animation: ws-tour-in 280ms var(--ws-ease) both;
-}
-
-.dark .ws-tour {
-  --ws-tour-mask: rgba(2, 6, 23, 0.68);
-  --ws-tour-glow: rgba(167, 139, 250, 0.32);
-}
-
-.ws-tour-leaving {
-  opacity: 0;
-  transition: opacity 200ms var(--ws-ease);
-}
-
-/* Another modal dialog is open (the tour sits above the app's dialogs): the
-   tour steps aside, unseen and taking no pointer, until it closes. */
-.ws-tour-yielded,
-.ws-tour-yielded * {
-  visibility: hidden;
-  pointer-events: none !important;
-}
-
-.ws-tour-block {
-  position: absolute;
-  inset: 0;
-  pointer-events: auto;
-}
-
-.ws-tour-hole {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  box-shadow:
-    0 0 0 1.5px var(--ws-tour-ring),
-    0 0 26px 6px var(--ws-tour-glow),
-    0 0 0 200vmax var(--ws-tour-mask);
-  transition:
-    transform 380ms var(--ws-tour-glide),
-    width 380ms var(--ws-tour-glide),
-    height 380ms var(--ws-tour-glide),
-    border-radius 380ms var(--ws-tour-glide),
-    box-shadow 240ms var(--ws-ease);
-}
-
-/* A centred step: the light is a point, its ring and glow gone. */
-.ws-tour-hole-none {
-  box-shadow:
-    0 0 0 0 transparent,
-    0 0 0 0 transparent,
-    0 0 0 200vmax var(--ws-tour-mask);
-}
-
-/* Waiting for the next area to settle on screen: the light holds and
-   breathes, the card steps back until there is somewhere true to point. */
-.ws-tour-hole-wait {
-  animation: ws-tour-wait 1100ms var(--ws-ease) infinite;
-}
-
-/* A lit element that takes its own click: a slow ring invites it. */
-.ws-tour-hole-live {
-  animation: ws-tour-live 1600ms var(--ws-ease) infinite;
-}
-
-.ws-tour-card.ws-tour-card-wait {
-  opacity: 0;
-  pointer-events: none;
-  translate: 0 4px;
-}
-
-.ws-tour-card {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 340px;
-  /* Clipped to the radius; scrolls only when the window is shorter than the
-     card (its max-height comes from the placement). */
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  border-radius: 18px;
-  border: 1px solid var(--ws-line-soft);
-  background: var(--ws-raised);
-  box-shadow:
-    0 24px 60px -18px rgba(15, 23, 42, 0.45),
-    0 2px 6px rgba(15, 23, 42, 0.08);
-  color: var(--ws-ink-soft);
-  pointer-events: auto;
-  transition:
-    transform 400ms var(--ws-tour-spring),
-    opacity 200ms var(--ws-ease),
-    translate 200ms var(--ws-ease);
-  animation: ws-tour-card-in 320ms var(--ws-tour-spring) both;
-}
-
-.dark .ws-tour-card {
-  box-shadow:
-    0 24px 60px -18px rgba(0, 0, 0, 0.7),
-    0 0 0 1px rgba(167, 139, 250, 0.12);
-}
-
-.ws-tour-progress {
-  height: 3px;
-  background: var(--ws-tint);
-}
-
-.ws-tour-progress > span {
-  display: block;
-  height: 100%;
-  transform-origin: left;
-  background: linear-gradient(90deg, #8b5cf6, #7c3aed);
-  transition: transform 380ms var(--ws-tour-glide);
-}
-
-[dir='rtl'] .ws-tour-progress > span {
-  transform-origin: right;
-}
-
-.ws-tour-content {
-  padding: 14px 16px 2px;
-  animation: ws-tour-content-in 260ms var(--ws-ease) both;
-}
-
-.ws-tour-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.ws-tour-badge {
-  display: inline-flex;
-  width: 22px;
-  height: 22px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: var(--ws-accent-wash);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ws-accent);
-  box-shadow: inset 0 0 0 1px var(--ws-accent-thread);
-}
-
-.ws-tour-title {
-  min-width: 0;
-  flex: 1;
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--ws-ink);
-}
-
-.ws-tour-close {
-  display: inline-flex;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  margin-right: -6px;
-  border-radius: 8px;
-  color: var(--ws-ink-mute);
-}
-
-.ws-tour-close:hover {
-  background: var(--ws-tint);
-  color: var(--ws-ink);
-}
-
-.ws-tour-body {
-  margin-top: 7px;
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.ws-tour-lines {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  margin-top: 9px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ws-ink-mute);
-}
-
-.ws-tour-lines li {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-}
-
-.ws-tour-lines svg {
-  margin-top: 3px;
-  flex-shrink: 0;
-  color: var(--ws-accent);
-}
-
-.ws-tour-examples {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.ws-tour-example {
-  display: flex;
-  height: 36px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border-radius: 11px;
-  border: 1px solid var(--ws-line);
-  background: var(--ws-surface);
-  font-size: 13px;
-  color: var(--ws-ink);
-  text-align: left;
-  transition:
-    border-color 160ms var(--ws-ease),
-    background-color 160ms var(--ws-ease);
-  animation: ws-tour-chip-in 300ms var(--ws-tour-spring) both;
-}
-
-.ws-tour-example svg {
-  color: var(--ws-accent);
-  transition: transform 160ms var(--ws-ease);
-}
-
-.ws-tour-example:hover {
-  border-color: var(--ws-accent-thread);
-  background: var(--ws-accent-wash);
-}
-
-.ws-tour-example:hover svg {
-  transform: translateX(2px);
-}
-
-.ws-tour-foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 12px 16px 14px;
-}
-
-.ws-tour-count {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--ws-ink-mute);
-}
-
-.ws-tour-btn {
-  display: inline-flex;
-  height: 30px;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px;
-  border-radius: 9px;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ws-ink-soft);
-}
-
-.ws-tour-btn:hover {
-  background: var(--ws-tint);
-  color: var(--ws-ink);
-}
-
-.ws-tour-btn-primary,
-.ws-tour-btn-primary:hover {
-  background: #7c3aed;
-  color: #fff;
-  box-shadow: 0 4px 12px -4px rgba(124, 58, 237, 0.55);
-}
-
-.ws-tour-btn-primary:hover {
-  opacity: 0.92;
-}
-
-.ws-tour-btn:focus-visible,
-.ws-tour-close:focus-visible,
-.ws-tour-example:focus-visible {
-  outline: 2px solid var(--ws-accent-thread);
-  outline-offset: 2px;
-}
-
-@keyframes ws-tour-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes ws-tour-card-in {
-  from {
-    opacity: 0;
-    scale: 0.96;
-  }
-}
-
-@keyframes ws-tour-content-in {
-  from {
-    opacity: 0;
-    translate: 0 4px;
-  }
-}
-
-@keyframes ws-tour-chip-in {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-}
-
-@keyframes ws-tour-wait {
-  50% {
-    box-shadow:
-      0 0 0 1.5px transparent,
-      0 0 18px 2px var(--ws-tour-glow),
-      0 0 0 200vmax var(--ws-tour-mask);
-  }
-}
-
-@keyframes ws-tour-live {
-  50% {
-    box-shadow:
-      0 0 0 3px var(--ws-tour-ring),
-      0 0 34px 10px var(--ws-tour-glow),
-      0 0 0 200vmax var(--ws-tour-mask);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ws-tour,
-  .ws-tour-card,
-  .ws-tour-content,
-  .ws-tour-example,
-  .ws-tour-hole-wait,
-  .ws-tour-hole-live {
-    animation: none;
-  }
-
-  .ws-tour-hole,
-  .ws-tour-card,
-  .ws-tour-progress > span {
-    transition: none;
-  }
-}
+/* The first-run tour's rules live with its player: `workspace/workspace-tour.css`. */
 
 /* The classroom pane's one-time hint, under its Learn | Edit switch. */
 .ws-pane-hint {
@@ -3237,4 +2987,93 @@
   border-color: transparent;
   color: #fff;
   opacity: 0.92;
+}
+
+/* Available with the workspace shell, before the playback bundle or document.
+   Keep a phone refresh in the same full-window classroom layout from first paint. */
+.classroom-pane-loading-mobile,
+.ws-classroom-loading-back {
+  display: none;
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .ws-classroom-pane:not([aria-hidden='true']) {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    animation: none;
+    background: var(--background);
+  }
+  .ws-classroom-pane:not(:has([data-classroom-stage])) > .ws-classroom-loading-back {
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 4px);
+    inset-inline-start: calc(env(safe-area-inset-left) + 6px);
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    color: var(--foreground);
+  }
+  .ws-classroom-pane > header,
+  .ws-classroom-pane > .ws-pane-hint {
+    display: none;
+  }
+  .ws-classroom-pane .classroom-pane-loading {
+    background: var(--background);
+    padding-top: env(safe-area-inset-top);
+  }
+  .ws-classroom-pane .classroom-pane-loading-canvas {
+    flex: 0 0 auto;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    max-height: 38dvh;
+  }
+  .ws-classroom-pane .classroom-pane-loading-dock {
+    height: 210px;
+    padding: 48px 12px 10px;
+    border: 0;
+    background: var(--background);
+  }
+  .ws-classroom-pane .classroom-pane-loading-mobile {
+    display: block;
+  }
+  .classroom-pane-loading-roles {
+    display: flex;
+    gap: 44px;
+    padding: 8px 4px 14px;
+  }
+  .classroom-pane-loading-roles span {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .classroom-pane-loading-speech {
+    height: 78px;
+    border-radius: 16px;
+    background: var(--muted);
+  }
+}
+
+@media (max-height: 500px) and (pointer: coarse) and (orientation: landscape) {
+  .ws-classroom-pane .classroom-pane-loading-canvas {
+    flex: 1 1 0;
+    aspect-ratio: auto;
+    max-height: none;
+  }
+  .ws-classroom-pane .classroom-pane-loading-dock {
+    height: 52px;
+    padding: 4px 12px;
+  }
+  .ws-classroom-pane .classroom-pane-loading-roles {
+    padding: 4px;
+    gap: 8px;
+  }
+  .ws-classroom-pane .classroom-pane-loading-speech {
+    display: none;
+  }
 }

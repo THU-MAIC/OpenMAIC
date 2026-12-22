@@ -9,6 +9,7 @@ import {
   workbenchZh,
 } from '@/lib/i18n/workbench';
 import { supportedLocales } from '@/lib/i18n/locales';
+import { MATERIAL_EXTRACTION_REASON_CODES } from '@/lib/types/material-extraction-failure';
 import { skillDisplayLabel, skillTitle } from '@/lib/workbench/agent-skills';
 
 const en = createWorkbenchTranslator('en-US');
@@ -162,6 +163,54 @@ describe('workbench copy covers every supported locale', () => {
       }
     }
   });
+
+  it('requires explicit context-limit copy in every supported locale', () => {
+    // Same gap as the material errors above: the merged-resource check cannot
+    // see a key an overlay dropped, and the blocked conversation's way out
+    // (the notice's action label and the closed composer's placeholder) must
+    // not silently fall back to English in any locale. The keys are
+    // section-qualified, so a key filed under the wrong section fails too.
+    const requiredContextLimitKeys = [
+      'system.startNewChat',
+      'chat.contextBlockedPlaceholder',
+    ] as const;
+    const bases: Array<[string, Map<string, string>]> = [
+      ['en', flatten(workbenchEn)],
+      ['zh-CN', flatten(workbenchZh)],
+    ];
+    for (const [name, map] of bases) {
+      for (const key of requiredContextLimitKeys) {
+        const value = map.get(key);
+        expect(value, `${name} is missing ${key}`).toEqual(expect.any(String));
+        expect(value?.trim(), `${name}.${key} is empty`).not.toBe('');
+        expect(interpolations(value!), `${name}.${key}`).toEqual([]);
+      }
+    }
+
+    const overlayLocales = supportedLocales
+      .map((locale) => locale.code)
+      .filter((code) => code !== 'zh-CN' && code !== 'en-US');
+    expect(overlayLocales).toHaveLength(10);
+    for (const code of overlayLocales) {
+      const overlay = JSON.parse(
+        fs.readFileSync(
+          path.join(process.cwd(), 'lib/i18n/workbench-locales', `${code}.json`),
+          'utf8',
+        ),
+      ) as Record<string, unknown>;
+      const flat = flatten(overlay);
+      for (const key of requiredContextLimitKeys) {
+        const value = flat.get(key);
+        expect(value, `${code} overlay is missing ${key}`).toEqual(expect.any(String));
+        expect(value?.trim(), `${code}.${key} is empty`).not.toBe('');
+        expect(interpolations(value!), `${code}.${key} changed its interpolations`).toEqual([]);
+        const [section, leaf] = key.split('.');
+        expect(workbenchResourceFor(code), `${code} did not register its overlay`).toMatchObject({
+          [section]: { [leaf]: value },
+        });
+      }
+    }
+  });
 });
 
 /**
@@ -269,19 +318,12 @@ describe('workbench hardcoded-copy contract', () => {
   });
 });
 
-it('defines all seven knowledge-base failure explanations in all twelve locale files', () => {
-  const codes = [
-    'storage_full',
-    'source_unavailable',
-    'service_unavailable',
-    'media_too_long',
-    'no_text_extracted',
-    'processing_interrupted',
-    'too_many_pages',
-  ];
+it('defines every public knowledge-base failure explanation in all twelve locale files', () => {
+  const codes = MATERIAL_EXTRACTION_REASON_CODES;
   // A page refusal states only the counts the service gave: one wording per case.
   const descriptions: Record<string, string[]> = {
     too_many_pages: ['description', 'descriptionWithoutCount', 'descriptionWithoutLimit'],
+    pages_failed: ['description', 'descriptionWithoutCount'],
   };
   for (const { code } of supportedLocales) {
     const resource = JSON.parse(
@@ -339,6 +381,17 @@ it('states the page counts of a too-many-pages refusal by interpolation in all t
       // The numbers come from the refusal, never from the copy.
       expect(copy[key], code).not.toMatch(/\d/);
     }
+  }
+});
+
+it('states the failed PDF page range in every locale', () => {
+  for (const { code } of supportedLocales) {
+    const resource = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), 'lib/i18n/locales', `${code}.json`), 'utf8'),
+    );
+    const copy = resource.workspace.knowledgeBase.failure.pages_failed;
+    expect(interpolations(copy.description), code).toEqual(['firstPage', 'lastPage']);
+    expect(interpolations(copy.descriptionWithoutCount), code).toEqual([]);
   }
 });
 

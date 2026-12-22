@@ -31,11 +31,13 @@ import { ThemeProvider } from '@/lib/hooks/use-theme';
 import { useStageStore } from '@/lib/store';
 import { useSettingsStore } from '@/lib/store/settings';
 import { claimStageSceneLoadToken, isCurrentStageSceneLoadToken } from '@/lib/store/stage';
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { NativeChatContext } from './native-chat-context';
+import { useContext, useEffect, useRef, useState, useCallback } from 'react';
 import { useNarrationAdoption } from '@/lib/audio/use-narration-adoption';
 import { createLogger } from '@/lib/logger';
 import { MediaStageProvider } from '@/lib/contexts/media-stage-context';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useClassroomExitHref } from '@/lib/workbench/shell-extensions';
 import { FileQuestion, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
@@ -48,7 +50,10 @@ import { useClassroomSession } from '@/lib/classroom/use-classroom-session';
 import { useEditModeFreshness } from '@/lib/classroom/use-edit-mode-freshness';
 import { applySceneDeepLink } from '@/lib/classroom/scene-deep-link';
 import { useRunCourse } from '@/lib/generation-run-client/use-run-course';
-import { pendingSceneFailureKey } from '@/lib/generation-run-client/failure-message';
+import {
+  pendingSceneFailureText,
+  translateFailureText,
+} from '@/lib/generation-run-client/failure-message';
 import { PblActivityProvider } from '@/components/scene-renderers/pbl/v3/activity-provider';
 
 const log = createLogger('Classroom');
@@ -74,9 +79,12 @@ function ClassroomSurfaceContent({
   readonly classroomId: string;
   readonly variant?: 'page' | 'pane';
 }) {
+  const nativeChat = useContext(NativeChatContext);
   const { loadFromStorage } = useStageStore();
   const loadedClassroomId = useStageStore((s) => s.stage?.id ?? null);
   const { t } = useI18n();
+  const hostExitHref = useClassroomExitHref();
+  const exitHref = variant === 'page' ? hostExitHref : undefined;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +115,7 @@ function ClassroomSurfaceContent({
           loadToken,
           isCurrent,
           loadFromStorage: async (id, token) => {
-            await loadFromStorage(id, token);
+            await loadFromStorage(id, token, nativeChat);
             // `?scene=<id>` opens the page at that scene (links from exported
             // decks). Applied before the rest of the load so the opening
             // scene's media is the one hydrated first. The pane lives inside
@@ -169,7 +177,7 @@ function ClassroomSurfaceContent({
         return isCurrent() ? 'failed' : 'cancelled';
       }
     },
-    [classroomId, loadFromStorage, variant],
+    [classroomId, loadFromStorage, nativeChat, variant],
   );
 
   const retryClassroom = useCallback(() => {
@@ -292,7 +300,7 @@ function ClassroomSurfaceContent({
   // The pending scene's failure card shows the first outline not yet produced;
   // the run's guidance belongs there only when that is the scene it stopped at.
   const pendingOutlineId = useStageStore((s) => s.generatingOutlines[0]?.id);
-  const failureKey = pendingSceneFailureKey(runCourse.failure, pendingOutlineId);
+  const failureText = pendingSceneFailureText(runCourse.failure, pendingOutlineId);
 
   const view = resolveClassroomSurfaceView({
     variant,
@@ -340,10 +348,10 @@ function ClassroomSurfaceContent({
                 <p className="text-lg font-medium">{t('classroom.notFound')}</p>
                 <p className="text-sm text-muted-foreground">{t('classroom.notFoundDesc')}</p>
                 <Link
-                  href="/"
+                  href={exitHref ?? '/'}
                   className="mt-2 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
                 >
-                  {t('classroom.backToHome')}
+                  {t(exitHref ? 'workbench.common.backToWorkspace' : 'classroom.backToHome')}
                 </Link>
               </div>
             </div>
@@ -379,7 +387,7 @@ function ClassroomSurfaceContent({
           ) : (
             <Stage
               classroomId={classroomId}
-              generationFailureMessage={failureKey ? t(failureKey) : undefined}
+              generationFailureMessage={failureText && translateFailureText(failureText, t)}
               onRetryOutline={mayGenerate && runCourse.runId ? runCourse.retryOutline : undefined}
             />
           )}
@@ -397,14 +405,26 @@ function ClassroomSurfaceContent({
  */
 function PaneLoadingSurface({ label }: { readonly label: string }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="classroom-pane-loading">
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-gray-50 dark:bg-gray-900">
+    <div
+      className="classroom-pane-loading flex min-h-0 flex-1 flex-col"
+      data-testid="classroom-pane-loading"
+    >
+      <div className="classroom-pane-loading-canvas flex min-h-0 flex-1 items-center justify-center bg-gray-50 dark:bg-gray-900">
         <div className="ws-load-late flex flex-col items-center gap-3 text-muted-foreground">
           <Loader2 className="h-8 w-8 animate-spin" />
           <p>{label}</p>
         </div>
       </div>
-      <div className="h-[192px] shrink-0 border-t border-gray-100 bg-white/60 dark:border-gray-800 dark:bg-gray-800/60" />
+      <div className="classroom-pane-loading-dock h-[192px] shrink-0 border-t border-gray-100 bg-white/60 dark:border-gray-800 dark:bg-gray-800/60">
+        <div className="classroom-pane-loading-mobile" aria-hidden="true">
+          <div className="classroom-pane-loading-roles">
+            <span />
+            <span />
+            <span />
+          </div>
+          <div className="classroom-pane-loading-speech" />
+        </div>
+      </div>
     </div>
   );
 }

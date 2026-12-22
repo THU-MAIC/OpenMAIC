@@ -25,11 +25,13 @@
 import {
   ALIDOCMIND_MEDIA_MIMES,
   ALIDOCMIND_MIMES,
+  DEEPSEEK_OCR_MIMES,
   DOCUMENT_MIME_TYPES,
   MINERU_CLOUD_MIMES,
   MINERU_SELFHOST_MIMES,
   MINICPM_OCR_MIMES,
   PLAIN_TEXT_MIMES,
+  LOCAL_PPTX_MIMES,
   LOCAL_FFMPEG_MEDIA_MIMES,
 } from '../mime';
 import type { DocumentExtractorCapabilities, MediaExtractorCapabilities } from '../types';
@@ -65,9 +67,8 @@ export interface MediaExtractorManifestEntry {
 
 /**
  * Document extractor metadata. Insertion order IS the auto-selection order and
- * must stay identical to the registry's provider order (`text.ts` first, then
- * `pdf.ts` in `PDF_PROVIDERS` key order) so client-side expected-extractor
- * resolution picks the same provider the server would.
+ * must stay identical to the registry's provider order. The server may
+ * prioritize the workspace's configured service before trying these defaults.
  */
 const DOCUMENT_EXTRACTOR_MANIFEST: Record<string, DocumentExtractorManifestEntry> = {
   'plain-text': {
@@ -75,6 +76,22 @@ const DOCUMENT_EXTRACTOR_MANIFEST: Record<string, DocumentExtractorManifestEntry
     displayName: 'Plain Text',
     version: '1',
     supportedMimeTypes: PLAIN_TEXT_MIMES,
+    requiresServiceConfig: false,
+    capabilities: {
+      text: true,
+      images: false,
+      tables: false,
+      formulas: false,
+      layout: false,
+      ocr: false,
+      async: false,
+    },
+  },
+  'local-pptx': {
+    id: 'local-pptx',
+    displayName: 'Local PPTX',
+    version: '1',
+    supportedMimeTypes: LOCAL_PPTX_MIMES,
     requiresServiceConfig: false,
     capabilities: {
       text: true,
@@ -166,6 +183,22 @@ const DOCUMENT_EXTRACTOR_MANIFEST: Record<string, DocumentExtractorManifestEntry
       layout: true,
       ocr: true,
       async: true,
+    },
+  },
+  'deepseek-ocr': {
+    id: 'deepseek-ocr',
+    displayName: 'DeepSeek OCR',
+    version: '1',
+    supportedMimeTypes: DEEPSEEK_OCR_MIMES,
+    requiresServiceConfig: true,
+    capabilities: {
+      text: true,
+      images: true,
+      tables: true,
+      formulas: true,
+      layout: true,
+      ocr: true,
+      async: false,
     },
   },
 };

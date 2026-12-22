@@ -8,9 +8,11 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useSlotTTSProvidersConfig, useTTSSelection } from '@/lib/audio/use-tts-selection';
+import { useAccountVoices } from '@/lib/audio/use-account-voices';
 import { useAgentRegistry } from '@/lib/orchestration/registry/store';
 import { resolveAgentVoice, getSelectableProvidersWithVoices } from '@/lib/audio/voice-resolver';
 import { playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
+import { useBrowserVoices } from '@/lib/audio/use-browser-voices';
 import { useAllVoiceProfiles } from '@/lib/audio/voxcpm-voices';
 import { resolveAgentVoiceOptions } from '@/lib/audio/agent-voice';
 import { VOXCPM_AUTO_VOICE_ID, VOXCPM_TTS_PROVIDER_ID } from '@/lib/audio/voxcpm';
@@ -79,9 +81,16 @@ function AgentVoicePill({
 }) {
   const { t, locale } = useI18n();
   const ttsProvidersConfig = useSlotTTSProvidersConfig();
+  const { unverifiedProviderId } = useAccountVoices();
   const agentVoiceOverrides = useSettingsStore((s) => s.agentVoiceOverrides);
   const setAgentVoiceOverride = useSettingsStore((s) => s.setAgentVoiceOverride);
-  const resolved = resolveAgentVoice(agent, agentIndex, availableProviders, agentVoiceOverrides);
+  const resolved = resolveAgentVoice(
+    agent,
+    agentIndex,
+    availableProviders,
+    agentVoiceOverrides,
+    unverifiedProviderId,
+  );
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [voiceQuery, setVoiceQuery] = useState('');
   const [previewingId, setPreviewingId] = useState<string | null>(null);
@@ -615,18 +624,10 @@ export function AgentBar() {
   const ttsEnabled = !!useTTSSelection();
 
   const [open, setOpen] = useState(false);
-  const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const { profiles: voiceProfiles } = useAllVoiceProfiles();
+  const browserVoices = useBrowserVoices();
+  const { catalogue } = useAccountVoices();
+  const { profiles: voiceProfiles } = useAllVoiceProfiles(catalogue);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  // Load browser native TTS voices
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
-    const loadVoices = () => setBrowserVoices(speechSynthesis.getVoices());
-    loadVoices();
-    speechSynthesis.addEventListener('voiceschanged', loadVoices);
-    return () => speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-  }, []);
 
   const allAgents = listAgents();
   const agents = allAgents.filter((a) => !a.isGenerated);

@@ -7,13 +7,20 @@
  * headers) and mapping failures to its responses.
  */
 import { authorizeMediaModel } from '@/lib/server/model-config/media';
+import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
+import {
+  describeVideoOptions,
+  formatVideoOptionsIssues,
+  UnsupportedVideoOptionsError,
+  validateVideoOptions,
+} from '@/lib/media/video-capabilities';
 import {
   generateVideo,
-  normalizeVideoOptions,
-  VIDEO_PROVIDERS,
+  liveVideoOptions,
   videoTaskEndpoint,
-} from '@/lib/media/video-providers';
+} from '@/lib/server/media/video-registry';
 import type {
+  VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
   VideoProviderId,
@@ -40,6 +47,8 @@ export interface VideoProviderTask {
 
 export interface VideoInput {
   options: VideoGenerationOptions;
+  /** Course generation and media retry use the same outline defaults. */
+  fromOutline?: boolean;
   /** The video slot's connection. */
   connection: MediaConnection;
   /**
@@ -61,7 +70,50 @@ export type VideoRefusal =
   | 'missing-api-key'
   | 'missing-model'
   /** The task to resume was submitted on another provider, model or endpoint. */
-  | 'task-connection-changed';
+  | 'task-connection-changed'
+  /** An option value the model does not accept; the message lists the supported ones. */
+  | 'invalid-options';
+
+/** Polling an existing task neither submits options nor needs today's catalog. */
+async function resolveStepOptions(
+  config: VideoGenerationConfig & { model: string },
+  input: VideoInput,
+  ctx: StepContext,
+): Promise<VideoGenerationOptions> {
+  if (input.resume) return input.options;
+  try {
+    const live = await liveVideoOptions(config);
+    // Static providers keep the course's landscape default. A catalog-backed
+    // model chooses its own ratio when the outline did not request one.
+    const options =
+      input.fromOutline && !live && input.options.aspectRatio == null
+        ? { ...input.options, aspectRatio: '16:9' as const }
+        : input.options;
+    return validateVideoOptions(config.providerId, config.model, options, live).options;
+  } catch (error) {
+    if (!(error instanceof UnsupportedVideoOptionsError)) throw error;
+    ctx.log.warn(error.message);
+    throw new StepRefusal<VideoRefusal>('invalid-options', formatVideoOptionsIssues(error.issues));
+  }
+}
+
+/**
+ * The model a video step calls on a connection. A configured slot without a
+ * model uses the provider's first catalogue model. On the legacy default
+ * provider the request's model still applies through its allowlist, as
+ * before slots.
+ */
+export function resolveVideoStepModel(
+  connection: MediaConnection,
+  requestedModel?: string,
+): string | undefined {
+  const providerId = connection.providerId as VideoProviderId;
+  return connection.origin === 'configuration'
+    ? (connection.modelId ?? VIDEO_PROVIDERS[providerId]?.models?.[0]?.id)
+    : connection.origin === 'default'
+      ? resolveVideoModel(providerId, requestedModel)
+      : connection.modelId;
+}
 
 export async function generateVideoStep(
   input: VideoInput,
@@ -76,15 +128,7 @@ export async function generateVideoStep(
       `No API key configured for video provider: ${providerId}`,
     );
   }
-  // A configured slot without a model uses the provider's first catalogue
-  // model. On the legacy default provider the request's model still applies
-  // through its allowlist, as before slots.
-  const model =
-    connection.origin === 'configuration'
-      ? (connection.modelId ?? VIDEO_PROVIDERS[providerId]?.models?.[0]?.id)
-      : connection.origin === 'default'
-        ? resolveVideoModel(providerId, input.requestedModel)
-        : connection.modelId;
+  const model = resolveVideoStepModel(connection, input.requestedModel);
   if (!model) {
     throw new StepRefusal<VideoRefusal>(
       'missing-model',
@@ -105,16 +149,15 @@ export async function generateVideoStep(
     );
   }
 
-  // Normalize options against provider capabilities
-  const options = normalizeVideoOptions(providerId, input.options);
+  const config = withVideoProviderFetch({ providerId, apiKey, baseUrl, model }, managed);
+  const options = await resolveStepOptions(config, input, ctx);
 
   ctx.log.info(
-    `Generating video: provider=${providerId}, model=${model || 'default'}, ` +
-      `prompt="${input.options.prompt.slice(0, 80)}...", duration=${options.duration ?? 'auto'}, ` +
-      `aspect=${options.aspectRatio ?? 'auto'}, resolution=${options.resolution ?? 'auto'}`,
+    `Generating video: provider=${providerId}, model=${model}${resume ? ', resume=true' : ''}, ` +
+      `prompt="${input.options.prompt.slice(0, 80)}...", ` +
+      `requested={${describeVideoOptions(input.options)}}, resolved={${describeVideoOptions(options)}}`,
   );
 
-  const config = withVideoProviderFetch({ providerId, apiKey, baseUrl, model }, managed);
   const result =
     onProviderTask || resume
       ? await generateVideo(config, options, {

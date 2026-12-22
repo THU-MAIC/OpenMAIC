@@ -1,15 +1,16 @@
 /**
- * LLM calls to a client-supplied base URL run on the pinned provider transport.
+ * LLM calls to a workspace provider's endpoint run on the pinned provider
+ * transport.
  *
- * These tests drive the real `resolveModel`, the real AI SDK model from
+ * These tests drive real slot resolution (`resolveModel` for a stage, with a
+ * workspace provider assigned to the slot), the real AI SDK model from
  * `getModel`, the real SSRF guard and the real pinned transport against
  * loopback HTTP servers speaking the OpenAI chat-completions protocol. Stubbed:
  *
- *  - `@/lib/server/provider-config`, so each test chooses whether the provider
- *    is server-managed and what the server resolves;
+ *  - the deployment and workspace layers, through the runtime test hooks;
  *  - `node:dns`, so a hostname can answer the URL-layer guard and the
  *    connect-time lookup differently (DNS rebinding); and
- *  - the global `fetch`, a spy that must not be called on the client path.
+ *  - the global `fetch`, a spy that must not be called on the pinned path.
  */
 import type { ServerResponse } from 'node:http';
 
@@ -17,6 +18,11 @@ import { generateText, streamText } from 'ai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveModel } from '@/lib/server/resolve-model';
+import {
+  setDeploymentConfigForTests,
+  setWorkspaceLayerLoaderForTests,
+} from '@/lib/server/model-config/runtime';
+import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import { toCallerSafeTransportError } from '@/lib/server/llm-provider-fetch';
 import { upstreamHttpStatus } from '@/lib/server/llm-error-response';
 import { destroyAudioProviderDispatchersForTests } from '@/lib/server/provider-fetch';
@@ -30,35 +36,16 @@ import {
 } from '@/tests/helpers/loopback-servers';
 
 const mocks = vi.hoisted(() => ({
-  serverManaged: false,
-  managedBaseUrl: undefined as string | undefined,
   promisesLookup: vi.fn(),
   callbackLookup: vi.fn(),
 }));
 
-// No openmaic.yml policy here: requests may still name their own provider.
-vi.mock('@/lib/server/model-config/runtime', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/model-config/runtime')>()),
-  requestProvidersAllowed: () => true,
-  deploymentConfig: () => ({
-    legacy: true,
-    layer: {
-      source: 'deployment',
-      config: {
-        providers: {
-          openai: { preset: 'openai', models: ['gpt-4o'] },
-          'custom-gateway': { preset: 'openai-compatible', models: ['test-model'] },
-        },
-      },
-    },
-  }),
+vi.mock('@/lib/persistence/server-provider', () => ({
+  getServerPersistenceProvider: async () => ({ pool: {} }),
 }));
-
-vi.mock('@/lib/server/provider-config', () => ({
-  isServerConfiguredProvider: () => mocks.serverManaged,
-  resolveApiKey: (_id: string, clientKey: string) => clientKey || 'server-key',
-  resolveBaseUrl: (_id: string, clientBaseUrl?: string) => clientBaseUrl ?? mocks.managedBaseUrl,
-  resolveProxy: () => undefined,
+vi.mock('@/lib/persistence/owner-merges', () => ({
+  isOwnerRetired: async () => false,
+  canonicalizeStoredOwner: async (ownerId: string) => ownerId,
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -73,6 +60,34 @@ vi.mock('node:dns', async (importOriginal) => {
     promises: { ...actual.promises, lookup: mocks.promisesLookup },
   };
 });
+
+const WORKSPACE = 'user:alice';
+const STAGE = 'quiz-grade';
+
+/** The deployment layer: empty unless a test declares providers of its own. */
+function deployment(config: ModelConfigFile = {}) {
+  setDeploymentConfigForTests({
+    layer: { source: 'deployment', config },
+    legacy: false,
+    notices: [],
+  });
+}
+
+/** The workspace layer of WORKSPACE. */
+function workspace(config: ModelConfigFile | null) {
+  setWorkspaceLayerLoaderForTests(async (ownerId) =>
+    ownerId === WORKSPACE && config ? { source: 'workspace', config } : null,
+  );
+}
+
+/** Resolve the stage through a workspace provider assigned to its slot. */
+function resolveWorkspace(
+  provider: NonNullable<ModelConfigFile['providers']>[string],
+  model: string,
+) {
+  workspace({ providers: { mine: provider }, slots: { llm: `mine:${model}` } } as ModelConfigFile);
+  return resolveModel({ stage: STAGE, workspaceId: WORKSPACE });
+}
 
 const CHUNKS = ['Hel', 'lo', ', ', 'pinned', ' world', '!', ' More', ' text', ' here', '.'];
 const CHUNK_DELAY_MS = 120;
@@ -127,12 +142,10 @@ async function startStreamingServer() {
 }
 
 async function resolveClientModel(baseUrl: string) {
-  const { model } = await resolveModel({
-    modelString: 'custom-gateway:test-model',
-    providerType: 'openai',
-    apiKey: 'client-key',
-    baseUrl,
-  });
+  const { model } = await resolveWorkspace(
+    { preset: 'openai-compatible', apiKey: 'client-key', baseUrl, models: ['test-model'] },
+    'test-model',
+  );
   return model;
 }
 
@@ -146,21 +159,18 @@ async function generateError(model: Awaited<ReturnType<typeof resolveClientModel
 }
 
 const originalAllowLocal = process.env.ALLOW_LOCAL_NETWORKS;
-const originalDefaultModel = process.env.DEFAULT_MODEL;
 const globalFetch = vi.fn();
 
-describe('resolveModel with a client-supplied base URL', () => {
+describe('a workspace chat provider on the pinned transport', () => {
   beforeEach(() => {
-    mocks.serverManaged = false;
-    mocks.managedBaseUrl = undefined;
+    deployment();
+    workspace(null);
     mocks.promisesLookup.mockReset();
     mocks.callbackLookup.mockReset();
     mocks.promisesLookup.mockResolvedValue(PUBLIC_ANSWER);
     mocks.callbackLookup.mockImplementation(answerWith(LOOPBACK_ANSWER));
     destroyAudioProviderDispatchersForTests();
     delete process.env.ALLOW_LOCAL_NETWORKS;
-    delete process.env.MODEL_ROUTES;
-    delete process.env.DEFAULT_MODEL;
     globalFetch.mockReset();
     globalFetch.mockRejectedValue(new Error('global fetch must not be used'));
     vi.stubGlobal('fetch', globalFetch);
@@ -171,8 +181,8 @@ describe('resolveModel with a client-supplied base URL', () => {
     destroyAudioProviderDispatchersForTests();
     if (originalAllowLocal === undefined) delete process.env.ALLOW_LOCAL_NETWORKS;
     else process.env.ALLOW_LOCAL_NETWORKS = originalAllowLocal;
-    if (originalDefaultModel === undefined) delete process.env.DEFAULT_MODEL;
-    else process.env.DEFAULT_MODEL = originalDefaultModel;
+    setDeploymentConfigForTests();
+    setWorkspaceLayerLoaderForTests();
     await closeLoopbackServers();
   });
 
@@ -231,32 +241,45 @@ describe('resolveModel with a client-supplied base URL', () => {
     expect(globalFetch).not.toHaveBeenCalled();
   });
 
-  it('keeps a server-managed endpoint on the operator transport', async () => {
-    // Operator-configured endpoints are trusted and not pinned: a managed
+  it('keeps a deployment endpoint on the operator transport', async () => {
+    // Operator-configured endpoints are trusted and not pinned: a deployment
     // loopback endpoint keeps working without ALLOW_LOCAL_NETWORKS.
     vi.unstubAllGlobals();
     const managed = await startStreamingServer();
-    mocks.serverManaged = true;
-    mocks.managedBaseUrl = `${managed.origin}/v1`;
+    deployment({
+      providers: {
+        gateway: {
+          preset: 'openai-compatible',
+          apiKey: 'server-key',
+          baseUrl: `${managed.origin}/v1`,
+          models: ['test-model'],
+        },
+      },
+      slots: { llm: 'gateway:test-model' },
+    } as ModelConfigFile);
 
-    const model = await resolveClientModel('http://client-choice.test/v1');
+    const { model } = await resolveModel({ stage: STAGE, workspaceId: WORKSPACE });
     const result = await generateText({ model, prompt: 'hi', maxRetries: 0 });
 
     expect(result.text).toBe('OK');
     expect(managed.requests()).toBe(1);
+    expect(managed.lastHeaders()!.authorization).toBe('Bearer server-key');
   }, 20_000);
 
-  it.each(['ollama:llama3.3', 'lemonade:Gemma-4-26B-A4B-it-GGUF'])(
-    'refuses the local catalog default of an unmanaged %s without the opt-in',
-    async (modelString) => {
-      await expect(resolveModel({ modelString })).rejects.toThrow(
+  it.each([
+    ['ollama', 'llama3.3'],
+    ['lemonade', 'Gemma-4-26B-A4B-it-GGUF'],
+  ])(
+    'refuses the local catalog default of a workspace %s provider without the opt-in',
+    async (preset, model) => {
+      await expect(resolveWorkspace({ preset }, model)).rejects.toThrow(
         /Local\/private network URLs are not allowed/,
       );
     },
   );
 
-  it('pins an unmanaged provider default endpoint when no base URL is sent', async () => {
-    const { model } = await resolveModel({ modelString: 'openai:gpt-4o', apiKey: 'client-key' });
+  it('pins a workspace provider default endpoint when it sets no base URL', async () => {
+    const { model } = await resolveWorkspace({ preset: 'openai', apiKey: 'client-key' }, 'gpt-4o');
 
     // The connect-time lookup for the catalog host answers loopback: refused.
     const error = await generateError(model);
@@ -271,25 +294,13 @@ describe('resolveModel with a client-supplied base URL', () => {
   });
 
   it('keeps an operator-selected default model on the operator transport', async () => {
-    const runtime = await import('@/lib/server/model-config/runtime');
-    runtime.setDeploymentConfigForTests({
-      layer: {
-        source: 'deployment',
-        config: {
-          providers: { ollama: { preset: 'ollama' } },
-          slots: { llm: 'ollama:llama3.3' },
-        },
-      },
-      legacy: true,
-      notices: [],
-    });
-    try {
-      const resolved = await resolveModel({ stage: 'quiz-grade' });
-      expect(resolved.providerId).toBe('ollama');
-      expect(mocks.promisesLookup).not.toHaveBeenCalled();
-    } finally {
-      runtime.setDeploymentConfigForTests();
-    }
+    deployment({
+      providers: { ollama: { preset: 'ollama' } },
+      slots: { llm: 'ollama:llama3.3' },
+    } as ModelConfigFile);
+    const resolved = await resolveModel({ stage: STAGE, workspaceId: WORKSPACE });
+    expect(resolved.providerId).toBe('ollama');
+    expect(mocks.promisesLookup).not.toHaveBeenCalled();
   });
 
   it('reports a refused connection without errno or address detail', async () => {

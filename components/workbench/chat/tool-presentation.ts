@@ -49,6 +49,7 @@
  *    through the markdown renderer and never through `dangerouslySetInnerHTML`.
  *    (Assistant TEXT is markdown; tool output is not.)
  */
+import { isPageInsert } from '@/lib/workbench/page-insert';
 import {
   AudioLines,
   Clapperboard,
@@ -271,7 +272,7 @@ function salientArg(args: Record<string, unknown>): string | undefined {
  * label with the title arriving four minutes later is exactly the "nothing is
  * happening" feeling the traces were added for.
  */
-const teachingToolLabels = {
+export const teachingToolLabels = {
   read_file: 'workbench.tool.label.readFile',
   write_file: 'workbench.tool.label.writeFile',
   list_files: 'workbench.tool.label.listFiles',
@@ -281,6 +282,11 @@ const teachingToolLabels = {
   read_next_skill: 'workbench.tool.label.readTeachingSkill',
   request_skill_review: 'workbench.tool.label.requestReview',
   respond_to_learner: 'workbench.tool.label.respondToLearner',
+  cue_user: 'workbench.tool.label.cueUser',
+  wb_open: 'workbench.tool.label.openBoard',
+  wb_close: 'workbench.tool.label.closeBoard',
+  point_at_code: 'workbench.tool.label.pointAtCode',
+  point_at_preview: 'workbench.tool.label.pointAtPreview',
   complete_stage: 'workbench.tool.label.completeTeachingStage',
 } as const;
 
@@ -740,8 +746,39 @@ export function presentTool(
       };
     }
 
+    case 'read_project':
+    case 'write_project':
+    case 'edit_project_file':
+    case 'check_project': {
+      const labels = {
+        read_project: t('workbench.tool.label.readProject'),
+        write_project: t('workbench.tool.label.writeProject'),
+        edit_project_file: t('workbench.tool.label.editProjectFile'),
+        check_project: t('workbench.tool.label.checkProject'),
+      };
+      const order = num(args.order);
+      if (order) chips.push({ label: t('workbench.tool.chip.pageOrder', { order }) });
+      return {
+        icon: name === 'check_project' ? Wrench : name === 'read_project' ? BookOpen : Pencil,
+        label: labels[name],
+        subject: plan.find((page) => page.order === order)?.title,
+        chips,
+        hidePayload: true,
+        ...(failed
+          ? {
+              errorText: t(
+                d.error === 'PROJECT_SANDBOX_BUSY'
+                  ? 'workbench.tool.error.projectBusy'
+                  : 'workbench.tool.error.project',
+              ),
+            }
+          : {}),
+      };
+    }
+
     // ── The plan ─────────────────────────────────────────────────────────────
     // ── One page ─────────────────────────────────────────────────────────────
+    case 'publish_project':
     case 'generate_scene': {
       const order = num(d.order) ?? num(args.order);
       // The settled page brief is an explicit tool argument now (no planned
@@ -754,7 +791,9 @@ export function presentTool(
         (typeof args.type === 'string'
           ? { order: order ?? 0, title: title ?? '', type: args.type }
           : undefined);
-      if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
+      if (name === 'publish_project') {
+        chips.push({ label: t('workbench.tool.pageType.project') });
+      } else if (planned) chips.push({ label: pageTypeLabel(planned.type, planned.widgetType, t) });
       if (str(args.instruction)) {
         chips.push({ label: t('workbench.tool.chip.reviseAsDirected'), tone: 'accent' });
       }
@@ -765,6 +804,7 @@ export function presentTool(
           : t('workbench.tool.label.generateScene'),
         subject: title,
         detail: str(args.instruction),
+        ...(name === 'publish_project' ? { hidePayload: true } : {}),
         chips,
         ...(failed
           ? {
@@ -959,6 +999,28 @@ export function presentTool(
     }
 
     case 'edit_deck': {
+      // A page the agent writes itself reads like any other page being made.
+      if (isPageInsert({ toolName: 'edit_deck', toolArgs: args })) {
+        const order = num(d.order) ?? num(args.atOrder);
+        const type = str(d.type) ?? str(args.type);
+        if (type) chips.push({ label: pageTypeLabel(type, undefined, t) });
+        return {
+          icon: Layers,
+          label: order
+            ? t('workbench.tool.label.generateSceneOrder', { order })
+            : t('workbench.tool.label.generateScene'),
+          subject: str(d.title) ?? str(args.title),
+          chips,
+          ...(failed
+            ? {
+                errorText: errorLine(
+                  t('workbench.tool.error.generateScene', { order: order ?? '?' }),
+                  node.toolResultText,
+                ),
+              }
+            : {}),
+        };
+      }
       return {
         icon: Pencil,
         label: t('workbench.tool.label.editDeck'),

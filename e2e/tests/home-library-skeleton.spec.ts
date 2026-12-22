@@ -34,11 +34,11 @@ async function seedCourse(page: Page, name: string): Promise<void> {
   });
 }
 
-/** Hold every `GET /api/stages` until the returned release is called. */
+/** Hold every `GET /api/v1/courses` until the returned release is called. */
 async function holdLibrary(page: Page): Promise<() => Promise<void>> {
   const held: Route[] = [];
   let released = false;
-  await page.route('**/api/stages', async (route) => {
+  await page.route('**/api/v1/courses?*', async (route) => {
     if (route.request().method() !== 'GET' || released) return route.fallback();
     held.push(route);
   });
@@ -71,15 +71,21 @@ test.describe('Home library skeleton', () => {
 
     // The first tile of the loaded grid has the skeleton tile's footprint
     // (measured once the cards' entrance has finished).
-    await page.waitForTimeout(800);
-    const first = (await page
+    const firstCard = page
       .locator('.grid.gap-x-5.gap-y-8 > div')
       .first()
-      .locator('.group.cursor-pointer')
-      .boundingBox())!;
-    expect(Math.abs(first.width - tile.width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(first.height - tile.height)).toBeLessThanOrEqual(1);
-    expect(Math.abs(first.x - tile.x)).toBeLessThanOrEqual(1);
+      .locator('.group.cursor-pointer');
+    await expect
+      .poll(async () => {
+        const first = await firstCard.boundingBox();
+        if (!first) return Number.POSITIVE_INFINITY;
+        return Math.max(
+          Math.abs(first.width - tile.width),
+          Math.abs(first.height - tile.height),
+          Math.abs(first.x - tile.x),
+        );
+      })
+      .toBeLessThanOrEqual(1);
   });
 
   test('is on screen, with the hero, before the page scripts run', async ({ page }) => {
@@ -104,12 +110,12 @@ test.describe('Home library skeleton', () => {
   });
 
   test('an empty library shows the empty state, not a skeleton', async ({ page }) => {
-    await page.route('**/api/stages', (route) =>
+    await page.route('**/api/v1/courses?*', (route) =>
       route.request().method() === 'GET'
-        ? route.fulfill({ json: { stages: [] } })
+        ? route.fulfill({ json: { courses: [] } })
         : route.fallback(),
     );
-    await page.route('**/api/folders', (route) =>
+    await page.route('**/api/v1/folders', (route) =>
       route.request().method() === 'GET'
         ? route.fulfill({ json: { folders: [] } })
         : route.fallback(),
@@ -120,7 +126,7 @@ test.describe('Home library skeleton', () => {
   });
 
   test('a library that cannot be read shows the error, not a skeleton', async ({ page }) => {
-    await page.route('**/api/stages', (route) =>
+    await page.route('**/api/v1/courses?*', (route) =>
       route.request().method() === 'GET' ? route.fulfill({ status: 500 }) : route.fallback(),
     );
     await page.goto('/');

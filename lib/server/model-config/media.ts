@@ -4,12 +4,8 @@ import type { ConfiguredTTSVoice } from '@/lib/audio/types';
  * #1725): text to speech, speech recognition, images, video, web search and
  * document extraction.
  *
- * The order matches language models: the configured slot (a lock, the
- * workspace's choice, or the server's default); the provider a request names
- * the old way (deprecated) only where nothing is assigned, or over a default
- * translated from the legacy variables; else a loud error. A slot turned off fails
- * whatever the request names, and under `allowUserKeys: false` the request's
- * provider is ignored.
+ * Media calls use the configured deployment or workspace slot. Resolution
+ * fails when the slot is off or unassigned.
  *
  * A connection is `managed` when its endpoint is operator configuration
  * (deployment or legacy providers), which media routes already trust. A
@@ -36,15 +32,14 @@ import {
   backgroundWorkspaceId,
   deploymentConfig,
   lookupSlot,
-  requestMayChoose,
-  requestProvidersAllowed,
   SlotDisabledError,
   SlotUnassignedError,
+  StaleWorkspaceSettingsError,
 } from './runtime';
 
 export { adapterOptions } from './adapter-options';
 
-/** The server-providers section whose force-off switch covers a slot. */
+/** The force-off section (`<CAP>_<VENDOR>_ENABLED=false`) that covers a slot's capability. */
 const FORCE_OFF_SECTION = {
   tts: 'tts',
   asr: 'asr',
@@ -54,8 +49,8 @@ const FORCE_OFF_SECTION = {
 } as const;
 
 /**
- * Whether the operator switched this provider off for the capability (the
- * legacy `<CAP>_<VENDOR>_ENABLED=false` switches), whoever assigns it.
+ * Whether the operator switched this provider off for the capability
+ * (`<CAP>_<VENDOR>_ENABLED=false`, see DISABLE_ENV_MAPS), whoever assigns it.
  */
 export function isForceDisabled(capability: string, registryId: string): boolean {
   const section = FORCE_OFF_SECTION[capability as keyof typeof FORCE_OFF_SECTION];
@@ -78,6 +73,8 @@ export type MediaSlot = Extract<
 export interface MediaConnection {
   /** The capability's registry id (e.g. `minimax-tts`, `tavily`). */
   providerId: string;
+  /** The configured service ID, distinguishing two accounts using the same preset. */
+  serviceId?: string;
   /** The deployment provider supplying the credential, when resolved by slot. */
   deploymentProviderId?: string;
   /** Absent: the provider's default model. */
@@ -97,12 +94,8 @@ export interface MediaConnection {
    * it runs under the strict public-network policy.
    */
   userEndpoint: boolean;
-  /**
-   * Where the connection came from: the configuration, the request (the
-   * deprecated fields), or a server default translated from the legacy
-   * variables (to which the legacy model pins still apply).
-   */
-  origin: 'configuration' | 'request' | 'default';
+  /** Whether the connection came from a configured slot or a legacy default. */
+  origin: 'configuration' | 'default';
 }
 
 /**
@@ -149,8 +142,8 @@ async function fromTarget(
   target: ResolvedModelTarget,
   origin: MediaConnection['origin'],
 ): Promise<MediaConnection> {
-  // While the legacy <CAP>_<VENDOR>_ENABLED=false switches are in effect, a
-  // provider the operator switched off stays off whoever assigns it.
+  // A provider the operator switched off with <CAP>_<VENDOR>_ENABLED=false
+  // stays off whoever assigns it.
   if (isForceDisabled(slot, target.registryId)) {
     throw new SlotDisabledError(slot);
   }
@@ -185,6 +178,7 @@ async function fromTarget(
   }
   return {
     providerId: target.registryId,
+    serviceId: target.providerId,
     ...(managed ? { deploymentProviderId: target.providerId } : {}),
     ...(target.modelId !== undefined ? { modelId: target.modelId } : {}),
     ...(target.apiKey !== undefined ? { apiKey: target.apiKey } : {}),
@@ -216,25 +210,16 @@ export function mediaConnectionFor(
 
 export interface MediaSlotOptions {
   workspaceId: string | null;
-  /**
-   * The provider the request names the old way, or undefined when it names
-   * none. Consulted only where requestMayChoose says so.
-   */
-  legacyRequest?: () => Promise<MediaConnection | undefined>;
+  /** Fence account management operations to the workspace settings the caller saw. */
+  expectedRevision?: number;
 }
 
 /** The connection for a media slot; throws when it is turned off or unassigned. */
 export async function resolveMediaSlot(
   slot: MediaSlot,
-  { workspaceId, legacyRequest }: MediaSlotOptions,
+  { workspaceId, expectedRevision }: MediaSlotOptions,
 ): Promise<MediaConnection> {
-  const resolution = await lookupSlot(slot, workspaceId);
-  // Under `allowUserKeys: false` the provider a request names is ignored:
-  // only the configuration decides.
-  if (requestMayChoose(resolution) && requestProvidersAllowed()) {
-    const requested = await legacyRequest?.();
-    if (requested) return requested;
-  }
+  const resolution = await lookupSlot(slot, workspaceId, expectedRevision);
   if (resolution.status === 'assigned') {
     const legacyDefault = resolution.source === 'default' && deploymentConfig().legacy;
     return fromTarget(slot, resolution, legacyDefault ? 'default' : 'configuration');
@@ -254,14 +239,6 @@ export async function mediaSlotAvailable(
   return (await lookupSlot(slot, workspaceId)).status === 'assigned';
 }
 
-/** A provider the request named (deprecated path) was refused with `response`. */
-export class RequestedProviderRefusedError extends Error {
-  constructor(readonly response: Response) {
-    super('the provider the request named was refused');
-    this.name = 'RequestedProviderRefusedError';
-  }
-}
-
 /**
  * The response for a resolution failure a route should answer as such (a
  * capability turned off, nothing configured, a refused credential), or
@@ -270,6 +247,8 @@ export class RequestedProviderRefusedError extends Error {
 export function mediaResolutionResponse(error: unknown, what: string): Response | undefined {
   const authorization = modelAuthorizationResponse(error);
   if (authorization) return authorization;
+  if (error instanceof StaleWorkspaceSettingsError)
+    return apiError('INVALID_REQUEST', 409, error.message);
   if (error instanceof SlotDisabledError) {
     return apiError('PROVIDER_DISABLED', 403, `${what} is turned off on this server`);
   }
@@ -277,7 +256,6 @@ export function mediaResolutionResponse(error: unknown, what: string): Response 
     return apiError('MISSING_PROVIDER', 400, `No ${what} provider is configured`);
   }
   if (error instanceof InvalidOwnerCredentialError) return invalidOwnerCredentialResponse();
-  if (error instanceof RequestedProviderRefusedError) return error.response;
   if (error instanceof WorkspaceEndpointError) return apiError('INVALID_URL', 403, error.message);
   return undefined;
 }

@@ -9,6 +9,7 @@ vi.mock('server-only', () => ({}));
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import {
   packageBuiltin,
+  fourStageStudyProject,
   validateProjectPackage,
   indexProjectFiles,
   packagedStageSkill,
@@ -23,6 +24,7 @@ import {
   DECISION_RESPONSE_CAPABILITY,
   PRESENTATION_CAPABILITY,
   DECISION_CONTEXT_CAPABILITY,
+  ASSESSMENT_WORKSPACE_CAPABILITY,
 } from '@/lib/pbl/v3/package-client';
 import type { ClassroomManifest } from '@/lib/export/classroom-zip-types';
 import { bindPackageReferences } from '@/lib/server/pbl-v3/project-resolver';
@@ -60,6 +62,74 @@ async function archive(bundle: ReturnType<typeof packageBuiltin>) {
   return JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' }));
 }
 describe('self-contained PBL project packages', () => {
+  it('preserves the model capability in an archive and rejects contradictory network policy', async () => {
+    const modelBundle = (offline = false) =>
+      revised((files) => {
+        const descriptor = JSON.parse(files['project.json']);
+        descriptor.runtime.model = true;
+        if (offline) descriptor.runtime.offline = true;
+        files['project.json'] = JSON.stringify(descriptor);
+      });
+    const bundle = modelBundle();
+    const [loaded] = await readClassroomProjects(await archive(bundle), [bundle.entry]);
+    expect(validateProjectPackage(loaded!).project.coursePackage?.descriptor.runtime.model).toBe(
+      true,
+    );
+    expect(() => validateProjectPackage(modelBundle(true))).toThrow();
+  });
+
+  it.each([
+    [false, undefined, 'exclusive'],
+    [true, undefined, 'snapshot'],
+    [false, 'snapshot', 'snapshot'],
+    [true, 'exclusive', 'exclusive'],
+  ] as const)(
+    'resolves the assessment workspace independently of page delivery (static: %s, declaration: %s)',
+    async (standalone, workspace, expected) => {
+      const bundle = revised((files) => {
+        const descriptor = JSON.parse(files['project.json']);
+        descriptor.runtime.application = {
+          title: 'Example',
+          description: 'A project',
+          port: 8000,
+          healthPath: '/',
+          argv: ['python3', 'src/main.py'],
+          ...(standalone ? { frontendPath: 'index.html' } : {}),
+        };
+        files['skeleton/src/main.py'] = 'pass';
+        files['skeleton/index.html'] = '<main>Example</main>';
+        descriptor.definition.protectedPaths.push('index.html');
+        descriptor.runtime.assessmentWorkspace = workspace;
+        files['project.json'] = JSON.stringify(descriptor);
+      });
+      expect(validateProjectPackage(bundle).project.assessmentWorkspace).toBe(expected);
+      const retained = validateProjectPackage(bundle, 'resolve');
+      expect(retained.bundle.entry.checksum).toBe(bundle.entry.checksum);
+      expect(retained.project.assessmentWorkspace).toBe(expected);
+      const m = manifest();
+      const fetcher = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(Response.json({ projects: [bundle] }));
+      try {
+        await attachClassroomProjects('example', m, new Map());
+        expect(m.requiredCapabilities!.includes(ASSESSMENT_WORKSPACE_CAPABILITY)).toBe(
+          workspace !== undefined,
+        );
+        if (workspace) {
+          m.requiredCapabilities = m.requiredCapabilities!.filter(
+            (c) => c !== ASSESSMENT_WORKSPACE_CAPABILITY,
+          );
+          fetcher.mockClear();
+          await expect(installClassroomProjects(await archive(bundle), m)).rejects.toThrow(
+            ASSESSMENT_WORKSPACE_CAPABILITY,
+          );
+          expect(fetcher).not.toHaveBeenCalled();
+        }
+      } finally {
+        fetcher.mockRestore();
+      }
+    },
+  );
   it('exports the Java-preview capability and rejects an archive without it before upload', async () => {
     const original = packageBuiltin(source('greeting-java'));
     const files = { ...original.files };
@@ -243,6 +313,54 @@ describe('self-contained PBL project packages', () => {
       }
     },
   );
+  it.each([
+    [' ', ' Why this rule? ', undefined, 'Why this rule?'],
+    [' Your rule ', { legacy: true }, 'Your rule', undefined],
+    ['x'.repeat(81), 'y'.repeat(80), undefined, 'y'.repeat(80)],
+  ])(
+    'reads decision labels independently on install and reload (%#)',
+    (answer, reason, expectedAnswer, expectedReason) => {
+      const bundle = revised((files) => {
+        const descriptor = JSON.parse(files['project.json']);
+        Object.assign(descriptor.definition.decisions[0], {
+          responseType: 'text',
+          requiresRationale: true,
+          responseLabel: answer,
+          rationaleLabel: reason,
+        });
+        files['project.json'] = JSON.stringify(descriptor);
+      });
+      for (const purpose of ['install', 'resolve'] as const) {
+        const { project } = validateProjectPackage(bundle, purpose);
+        const decision = project.definition.decisions[0]!;
+        expect(decision.responseLabel).toBe(expectedAnswer);
+        expect(decision.rationaleLabel).toBe(expectedReason);
+        expect(project.coursePackage!.bundle.files['project.json']).toBe(
+          bundle.files['project.json'],
+        );
+      }
+    },
+  );
+  it('round-trips a role voice and ignores malformed legacy voice metadata on its own role', async () => {
+    const voice = { providerId: 'custom-tts-studio', modelId: 'studio-v1', voiceId: 'guide' };
+    const bundle = revised((files) => {
+      const descriptor = JSON.parse(files['project.json']);
+      descriptor.definition.agents.mentor.voiceConfig = voice;
+      descriptor.definition.agents.planner.voiceConfig = { ...voice, voiceId: ' ' };
+      descriptor.definition.agents.coder.voiceConfig = { ...voice, baseUrl: 'not a voice field' };
+      files['project.json'] = JSON.stringify(descriptor);
+    });
+    const [loaded] = await readClassroomProjects(await archive(bundle), [bundle.entry]);
+    for (const purpose of ['install', 'resolve'] as const) {
+      const { project } = validateProjectPackage(loaded, purpose);
+      const { mentor, discussion, planner, coder } = project.definition.agents;
+      expect(mentor.voiceConfig).toEqual(voice);
+      expect(discussion.voiceConfig).toBeUndefined();
+      expect(planner.voiceConfig).toBeUndefined();
+      expect(coder.voiceConfig).toBeUndefined();
+      expect(project.coursePackage?.bundle).toEqual(bundle);
+    }
+  });
   it('retains the pre-existing quiz answer range guard on both installation and resolution', () => {
     const bundle = revised((files) => {
       const spec = JSON.parse(files['project.json']);
@@ -421,10 +539,71 @@ describe('self-contained PBL project packages', () => {
     const { project } = validateProjectPackage(bundle);
     const stage = project.definition.milestones[0].stages[0];
     const skill = packagedStageSkill(project, stage, 'greeting:0', 'discussion');
-    expect(skill.content['A-teach.md']).toContain('COURSE-SPECIFIC TEACHING');
+    // The step's shared Skill is kept apart from its sections, which keep their declared order.
+    expect(skill.root).toBe(bundle.files['skills/0/SKILL.md']);
+    expect(skill.root).toBeTruthy();
+    expect(skill.sections).toEqual([
+      { name: 'A-teach.md', text: 'COURSE-SPECIFIC TEACHING' },
+      { name: 'B-dialogue.md', text: bundle.files['skills/0/B-dialogue.md'] },
+    ]);
     expect(skill.documents).toEqual([{ path: 'docs/0.md', text: 'ACTIVE REFERENCE' }]);
     expect(JSON.stringify(skill)).not.toContain('FUTURE REFERENCE');
     expect(() => packagedStageSkill(project, stage, 'greeting:0', 'coder')).toThrow('unavailable');
+    // Tests and the quiz have no tutor of their own, so a package binds no guidance to them.
+    const milestone = project.definition.milestones[0];
+    for (const index of [4, 5])
+      expect(
+        packagedStageSkill(project, milestone.stages[index], `greeting:${index}`, 'mentor'),
+      ).toEqual({ root: '', sections: [], documents: [] });
+  });
+  it('selects both original discussion bindings and keeps the pinned archive and other roles separate', () => {
+    const original = validateProjectPackage(
+      revised((files) => {
+        files['docs/0.md'] = 'Guided concepts';
+        files['docs/1.md'] = 'Engineering choices';
+        files['docs/2.md'] = 'Planning reference';
+      }),
+    ).project;
+    const project = fourStageStudyProject(original);
+    expect(project.coursePackage).toBe(original.coursePackage);
+    expect(original.definition.milestones[0].stages).toHaveLength(7);
+    const stages = project.definition.milestones[0].stages;
+    expect(stages).toHaveLength(4);
+    const discussion = packagedStageSkill(project, stages[0], 'greeting:0', 'discussion');
+    expect(discussion.documents.map((doc) => doc.text)).toEqual([
+      'Guided concepts',
+      'Engineering choices',
+    ]);
+    const planner = packagedStageSkill(project, stages[1], 'greeting:1', 'planner');
+    expect(planner.documents.map((doc) => doc.text)).toEqual(['Planning reference']);
+    expect(() => packagedStageSkill(project, stages[0], 'greeting:0', 'coder')).toThrow();
+  });
+  it('round-trips a natively authored four-stage project with the complete optional learning sequence', () => {
+    const native = fourStageStudyProject(source());
+    const project = validateProjectPackage(packageBuiltin(native)).project;
+    expect(fourStageStudyProject(project)).toBe(project);
+    const milestone = project.definition.milestones[0];
+    const skill = packagedStageSkill(project, milestone.stages[0], 'greeting:0', 'discussion');
+    expect(skill.sections.map((item) => item.name)).toEqual([
+      'A-teach.md',
+      'B-dialogue.md',
+      'A-decide.md',
+    ]);
+    expect(skill.root).toContain('as they arise');
+  });
+  it('returns package sections in the order the package declares them', () => {
+    const bundle = revised((files) => {
+      const spec = JSON.parse(files['project.json']);
+      spec.teaching[0].sections.reverse();
+      files['project.json'] = JSON.stringify(spec);
+    });
+    const { project } = validateProjectPackage(bundle);
+    const stage = project.definition.milestones[0].stages[0];
+    expect(
+      packagedStageSkill(project, stage, 'greeting:0', 'discussion').sections.map(
+        (section) => section.name,
+      ),
+    ).toEqual(['B-dialogue.md', 'A-teach.md']);
   });
   it('accepts bound teaching documents beyond the former prompt budget', () => {
     expect(() =>
@@ -583,7 +762,7 @@ describe('self-contained PBL project packages', () => {
     expect(() =>
       validateProjectPackage(
         revised((files) => {
-          delete files['skills/1/A-teach.md'];
+          delete files['skills/1/A-decide.md'];
         }),
       ),
     ).toThrow('Missing');
@@ -737,17 +916,21 @@ describe('self-contained PBL project packages', () => {
       spec.definition.decisions[0].requiresRationale = true;
       spec.definition.decisions[0].responseType = 'text';
       spec.definition.decisions[0].options = [];
+      spec.definition.decisions[0].responseLabel = 'Your rule';
+      spec.definition.decisions[0].rationaleLabel = 'Why this rule works';
       files['project.json'] = JSON.stringify(spec);
     });
     const m = manifest();
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const input = JSON.parse(init!.body as string);
-      if (input.action === 'install')
+      if (input.action === 'install') {
+        expect(input.projects).toEqual([bundle]);
         return Response.json({
           references: [
             { ...source().ref, assetId: 'installed-template', checksum: bundle.entry.checksum },
           ],
         });
+      }
       return Response.json({ projects: input.refs.map(() => bundle) });
     });
     try {

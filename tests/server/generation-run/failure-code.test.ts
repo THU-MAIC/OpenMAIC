@@ -3,9 +3,14 @@ import { QwenVoiceCloneError } from '@/lib/audio/qwen-voice-clone';
 import { APICallError, RetryError } from 'ai';
 import { describe, expect, it } from 'vitest';
 
-import { runFailureCode } from '@/lib/server/generation/run/failure-code';
+import {
+  isActionableNarrationFailure,
+  runFailureCode,
+} from '@/lib/server/generation/run/failure-code';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { ModelConfigurationError } from '@/lib/server/model-config/llm';
+import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
 import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 
 function providerError(statusCode: number, body?: unknown) {
@@ -188,5 +193,47 @@ describe('run failure codes', () => {
       errorCode: 'MISSING_API_KEY',
     });
     expect(runFailureCode(new Error('socket hang up'))).toEqual({ errorCode: 'INTERNAL_ERROR' });
+  });
+
+  it('flags only actionable narration failures to pause the run', () => {
+    const actionRequired = new ProviderActionRequiredError('Review account usage', {
+      statusCode: 429,
+    });
+    expect(
+      isActionableNarrationFailure(new QwenVoiceCloneError('QWEN_VC_RECLONE_REQUIRED', 409)),
+    ).toBe(true);
+    expect(
+      isActionableNarrationFailure(
+        new AudioProviderError('EXAMPLE_RECREATE', 409, 'voice-incompatible'),
+      ),
+    ).toBe(true);
+    expect(
+      isActionableNarrationFailure(new ProviderQuotaExhaustedError('Example', 'no credit')),
+    ).toBe(true);
+    expect(
+      isActionableNarrationFailure(providerError(429, { error: { code: 'insufficient_quota' } })),
+    ).toBe(true);
+    expect(isActionableNarrationFailure(actionRequired)).toBe(true);
+    expect(isActionableNarrationFailure(new Error('wrapped', { cause: actionRequired }))).toBe(
+      true,
+    );
+    expect(isActionableNarrationFailure(new ModelAuthorizationError())).toBe(true);
+
+    expect(isActionableNarrationFailure(new QwenVoiceCloneError('QWEN_VC_TIMEOUT', 504))).toBe(
+      false,
+    );
+    expect(isActionableNarrationFailure(new QwenVoiceCloneError('QWEN_VC_HTTP_ERROR', 503))).toBe(
+      false,
+    );
+    expect(
+      isActionableNarrationFailure(new AudioProviderError('EXAMPLE_TIMEOUT', 504, 'timeout')),
+    ).toBe(false);
+    expect(isActionableNarrationFailure(providerError(400))).toBe(false);
+    expect(
+      isActionableNarrationFailure(providerError(429, { error: { code: 'rate_limit_exceeded' } })),
+    ).toBe(false);
+    expect(isActionableNarrationFailure(providerError(503))).toBe(false);
+    expect(isActionableNarrationFailure(new StepRefusal('no-content', 'empty'))).toBe(false);
+    expect(isActionableNarrationFailure(new Error('socket hang up'))).toBe(false);
   });
 });

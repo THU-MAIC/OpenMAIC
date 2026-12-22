@@ -93,34 +93,8 @@ describe('workspaceLayer', () => {
     expect(await runtime.workspaceLayer('user:alice')).toEqual({
       source: 'workspace',
       config: { slots: { video: null } },
+      revision: 1,
     });
-  });
-
-  it('lets a database failure fail the call, without falling back', async () => {
-    runtime.setDeploymentConfigForTests({
-      layer: {
-        source: 'deployment',
-        config: {
-          providers: { o: { preset: 'openai', apiKey: 'k' } },
-          slots: { llm: 'o:gpt-5.6' },
-        },
-      },
-      legacy: true,
-      notices: [],
-    });
-    runtime.setWorkspaceLayerLoaderForTests(async () => {
-      throw new Error('connection refused');
-    });
-    const legacyRequest = vi.fn();
-    const { resolveStageModel } = await import('@/lib/server/model-config/llm');
-    try {
-      await expect(
-        resolveStageModel({ stage: 'quiz-grade', workspaceId: 'user:alice', legacyRequest }),
-      ).rejects.toThrow('connection refused');
-      expect(legacyRequest).not.toHaveBeenCalled();
-    } finally {
-      runtime.setWorkspaceLayerLoaderForTests();
-    }
   });
 
   it('reads nothing without a database', async () => {

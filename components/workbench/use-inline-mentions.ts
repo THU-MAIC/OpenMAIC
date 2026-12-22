@@ -12,7 +12,7 @@
  * takes its reference with it. A reset (a send, a new draft) forgets the
  * mentions without touching the references, which their own paths settle.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState, useReducer } from 'react';
 
 import {
   insertMention,
@@ -46,17 +46,35 @@ export interface InlineMentions {
   readonly restore: (mentions: readonly InlineMention[]) => void;
 }
 
+export function createMentionList() {
+  let current = NONE;
+  return {
+    read() {
+      return current;
+    },
+    replace(next: readonly InlineMention[]) {
+      current = next;
+    },
+  };
+}
+
 export function useInlineMentions(
   onDropped: (mention: InlineMention) => void,
   onRevived: (mention: InlineMention) => void,
+  owned?: ReturnType<typeof createMentionList>,
 ): InlineMentions {
-  const [mentions, setMentions] = useState<readonly InlineMention[]>(NONE);
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
   // The latest list for handlers called twice in one event (pick, then edit).
-  const current = useRef(mentions);
-  const commit = useCallback((next: readonly InlineMention[]) => {
-    current.current = next;
-    setMentions(next);
-  }, []);
+  const [local] = useState(createMentionList);
+  const current = owned ?? local;
+  const mentions = current.read();
+  const commit = useCallback(
+    (next: readonly InlineMention[]) => {
+      current.replace(next);
+      refresh();
+    },
+    [current],
+  );
   const labels = useMemo(() => mentions.map((mention) => mention.label), [mentions]);
 
   const has = useCallback(
@@ -67,7 +85,7 @@ export function useInlineMentions(
 
   const add: InlineMentions['add'] = useCallback(
     (draft, start, end, pick) => {
-      const list = current.current;
+      const list = current.read();
       if (list.some((mention) => mention.kind === pick.kind && mention.id === pick.id)) {
         return null;
       }
@@ -78,27 +96,27 @@ export function useInlineMentions(
       commit([...list, { label, kind: pick.kind, id: pick.id, name: pick.name }]);
       return insertMention(draft, label, start, end);
     },
-    [commit],
+    [commit, current],
   );
 
   const afterEdit = useCallback(
     (draft: string) => {
-      const list = current.current;
+      const list = current.read();
       const kept = mentionsInDraft(draft, list);
       if (kept === list) return;
       for (const mention of list) if (!kept.includes(mention)) onDropped(mention);
       commit(kept);
     },
-    [commit, onDropped],
+    [commit, current, onDropped],
   );
 
   const revive: InlineMentions['revive'] = useCallback(
     (mention) => {
-      if (current.current.some((item) => item.label === mention.label)) return;
-      commit([...current.current, mention]);
+      if (current.read().some((item) => item.label === mention.label)) return;
+      commit([...current.read(), mention]);
       onRevived(mention);
     },
-    [commit, onRevived],
+    [commit, current, onRevived],
   );
 
   const reset = useCallback(() => commit(NONE), [commit]);

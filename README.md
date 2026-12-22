@@ -3,11 +3,17 @@
 </p> -->
 
 <p align="center">
-  <img src="assets/banner.png" alt="OpenMAIC Banner" width="680"/>
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="assets/tagi-season-banner.png" alt="TAGI Learning Season: Towards Artificial General Intelligence, an open course by Prof. Zhiyuan Liu, Dec 1–31" width="680"/></a>
 </p>
 
 <p align="center">
   Get an immersive, multi-agent learning experience in just one click
+</p>
+
+<p align="center">
+  <a href="https://open.maic.chat/tagi?ref=github"><img src="https://img.shields.io/badge/%F0%9F%8E%93%20TAGI%20Learning%20Season-Dec%201%E2%80%9331-1a4ce0?style=for-the-badge&labelColor=0b1a4a" alt="TAGI Learning Season"/></a>
+  <br/>
+  <sub><i>Towards Artificial General Intelligence</i>: 12 free lessons by Prof. Zhiyuan Liu, Tsinghua University, in OpenMAIC classrooms. <a href="https://open.maic.chat/tagi?ref=github">Take the course →</a></sub>
 </p>
 
 <p align="center">
@@ -35,14 +41,18 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> | <a href="./README-zh.md">Simplified Chinese</a>
+  <a href="./README.md">English</a> | <a href="./README-zh.md">简体中文</a>
   <br/>
   <a href="https://open.maic.chat/">Live Demo</a> · <a href="#-quick-start">Quick Start</a> · <a href="#lemonade-local-ai">Lemonade</a> · <a href="#funasr-local-asr">FunASR</a> · <a href="#-features">Features</a> · <a href="#-use-cases">Use Cases</a> · <a href="#-agent-workbench-integration">OpenClaw</a>
 </p>
 
 ## 🗞️ News
 
-- **2026-11-12** — [v1.5.0-rc.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0-rc.2): **A brand-new home, redesigned end to end** (release candidate) — the home page becomes the workbench, with the course beside the conversation and one full-screen classroom for learning and editing. Off by default (`NEXT_PUBLIC_WORKBENCH_ENABLED`).
+- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1): **Provider transport fix** — the shared provider transport now limits the decompressed size of provider responses. A patch release on top of 1.7.0 with no configuration, database or API changes; every deployment should upgrade.
+- **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0): **A redesigned four-stage PBL classroom & runnable programming projects you can generate yourself** — each project milestone now runs in four learner-paced stages (discuss and decide, review the plan, write and test the code, recap with a quiz) with a mentor, a planner and a coder, whiteboard explanations, code highlighting, an avatar-sized assistant and replies you can pause, resume or interrupt; in the Workbench the agent builds runnable programming projects, checks them in an offline sandbox and publishes them once they pass. Also adds local PPTX extraction, ElevenLabs voice cloning, MiniMax-M4 and Xiaomi MiMo Token Plan presets, and per-model image and video checks (read **Breaking Changes** before upgrading).
+- **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1): **Workbench attachments, context-limit recovery, per-model video validation & stability fixes** — adds a workbench attachment strip with thumbnails and any-file paste/drop, "Start a new chat" recovery when a conversation hits the context limit, and GLM-5.4 / MiniMax Flash effort controls; removes retired image models and validates Seedance and Kling video options per model (read **Behavior Changes** before upgrading), alongside classroom failure toasts, Pi director loop protection, graceful agent-runtime shutdown, multi-replica PBL sandbox maintenance, and malformed-table rendering fixes.
+- **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0): **PBL tutor companion & explanation boards, durable video export queue, and package-only slide rendering** — adds a guided PBL tutor companion with project explanation boards, opt-in PostgreSQL video export queuing (`RENDER_DURABLE_QUEUE`), Token Plan quota visibility, workbench voice dictation, and MiniMax voice management; removes the legacy in-app slide renderers and retires legacy provider environment variables and headers (read **Breaking Changes** before upgrading).
+- **2026-11-24** — [v1.5.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.5.0): **A brand-new home, redesigned end to end** — the home page becomes the workbench, with the course beside the conversation and one full-screen classroom for learning and editing; now also on phones. Off by default (`NEXT_PUBLIC_WORKBENCH_ENABLED`); one-way upgrade where the agent runtime runs.
 - **2026-11-09** — [v1.4.2](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.2): **course-level undo** for manual edits and agent runs; sandboxes open to every admitted owner.
 - **2026-11-05** — [v1.4.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.1): edits and learner progress kept through background syncs; faster loading on slow connections.
 - **2026-11-04** — [v1.4.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.4.0): **PBL v3** — build a working project with an AI tutor, milestone by milestone. One-way upgrade.
@@ -94,7 +104,7 @@ https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 
 ### Prerequisites
 
-- **Node.js** >= 22.19
+- **Node.js** >= 24
 - **pnpm** >= 10
 - **PostgreSQL** 16 — courses are stored on the server. For local development
   `pnpm db:up` starts one in Docker for you.
@@ -137,8 +147,8 @@ The slots you write are the server's defaults; users can change them, or connect
 | --- | --- |
 | Slots, presets, fallbacks, `lock`, `allowUserKeys`, `OPENMAIC_SECRET_KEY` | [Configuration](packages/docs/content/docs/configuration.mdx) |
 | Every provider preset and model ID | [Supported models](packages/docs/content/docs/supported-models.mdx) |
-| Upgrading: provider variables, `server-providers.yml`, `DEFAULT_MODEL` and `MODEL_FALLBACK` still work without `openmaic.yml`; `MODEL_ROUTES` must become slots | [Migrating from the legacy configuration](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) |
-| Which models users may pick: a provider whose key the server holds and that selects an upstream model offers only the models in its `models` list (`*_MODELS`), plus the slot, default and fallback models | [Model authorization](packages/docs/content/docs/configuration.mdx#model-authorization-for-server-managed-providers) |
+| Upgrading: migrate provider variables, `server-providers.yml`, `DEFAULT_MODEL`, `MODEL_FALLBACK` and `MODEL_ROUTES` to `openmaic.yml` or Model Settings | [Migrating from the legacy configuration](packages/docs/content/docs/configuration.mdx#migrating-from-the-legacy-configuration) |
+| Which models users may pick: a provider whose key the server holds and that selects an upstream model offers only the models in its `models` list, plus the slot, default and fallback models | [Model authorization](packages/docs/content/docs/configuration.mdx#model-authorization-for-server-managed-providers) |
 
 **Providers:** OpenAI, Azure OpenAI, Anthropic, Amazon Bedrock, Google Gemini, DeepSeek, Qwen, Kimi, MiniMax, Grok (xAI), OpenRouter, TokenDance, Doubao, Tencent Hunyuan/TokenHub, Xiaomi MiMo, GLM (Zhipu), Ollama, [Lemonade](#lemonade-local-ai) and [FunASR](#funasr-local-asr) (local), and any OpenAI-compatible API.
 
@@ -222,7 +232,7 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 pnpm db:up
 ```
 
-Then uncomment the local `DATABASE_URL` line in `.env.local`:
+Then uncomment the local `DATABASE_URL` line in `.env.local`. If you started the database with a different `OPENMAIC_DB_PORT`, use that same port in the URL:
 
 ```env
 DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
@@ -246,9 +256,45 @@ server refuses to start and tells you how to provide one (see
 pnpm build && DATABASE_URL=postgres://... pnpm start
 ```
 
-Keep the server running as a long-running process (a process manager or a
-container): course generation runs inside it and continues after the browser
-leaves the page. See the
+By default this one process is everything: it serves the web app, runs the
+background workers and serves the Runtime HTTP API that the web app itself uses
+(see [`runtime/README.md`](runtime/README.md)). The API listens on `127.0.0.1`
+and writes its address and a local token to `data/runtime/connection.json`,
+readable by its owner only.
+
+To run the workers and the API in a separate Node process from a source
+checkout, put this in `.env.local` and start `pnpm runtime` in a second terminal
+from the same directory:
+
+```bash
+OPENMAIC_RUNTIME_MODE=external
+OPENMAIC_RUNTIME_PORT=4000
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
+OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
+```
+
+Give both processes the same database, persistent `data/` directory, instance
+secret, model configuration, storage settings and feature flags. Keep the
+Runtime running: while it is away, creating and following courses answers 503,
+and works again once it is back. Remove `OPENMAIC_RUNTIME_MODE` to return to one
+process. More in the [deployment guide](packages/docs/content/docs/deployment.mdx#the-runtime).
+
+The `openmaic` command line uses the same API to create courses without the web
+app:
+
+```bash
+pnpm openmaic serve                                     # runs the runtime, unless one (or the web server) is running
+pnpm openmaic generate "Teach photosynthesis" --follow  # in a second terminal
+pnpm openmaic runs confirm <id>                         # confirms the outline
+```
+
+A generation goes on in the runtime when the command is closed;
+`pnpm openmaic runs follow <id>` shows it again. `pnpm openmaic courses` and
+`pnpm openmaic folders` list and organize the course library of the
+installation. See [`cli/README.md`](cli/README.md).
+
+Use a process manager or container to keep the server and any separate worker
+running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required
 configuration and for upgrading from 1.1.x.
 
@@ -309,7 +355,7 @@ docker build \
 ```
 
 These arguments do not accelerate Docker Hub pulls, including the Dockerfile
-frontend and the `node:22-alpine` base image. Configure a Docker daemon registry
+frontend and the `node:24-alpine` base image. Configure a Docker daemon registry
 mirror separately if those pulls are slow. The pnpm store cache is reused by the
 same BuildKit builder across builds, subject to normal cache garbage collection;
 the cache only improves performance and is not required for a correct build.
@@ -352,7 +398,7 @@ OpenMAIC keeps courses on the server. Course documents, folders, chat history, l
 | Single user (Compose default) | `OWNER_SINGLE_USER=true` | One library for everyone who can reach the server; guard it with `ACCESS_CODE` or loopback |
 | Shared team | `PERSISTENCE_SHARED_OWNER_ID=<id>` together with `ACCESS_CODE` | One library for the team behind the access code |
 | Anonymous (default without either) | nothing | One library per browser cookie; a second browser sees an empty one |
-| Your own accounts | owner auth methods registered in `instrumentation.ts` | One library per signed-in account |
+| Your own accounts | owner auth methods registered in `lib/server/instrumentation-node.ts` | One library per signed-in account |
 
 Set the mode before the first start of 1.2.0: classrooms that 1.1.x saved as files are imported for the owner configured then. See [Upgrading from 1.1.x](packages/docs/content/docs/deployment.mdx#upgrading-from-11x) for every kind of deployment.
 
@@ -372,7 +418,7 @@ Protect a deployment with a site-level password in `.env.local`:
 ACCESS_CODE=your-secret-code
 ```
 
-Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `middleware.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
+Use a long random value, at least 16 characters from a random generator: it is the only secret guarding the deployment. Visitors then see a password prompt, and every API route is gated too. When it is unset (the default in `.env.example`), `proxy.ts` checks no credential and every route, the API included, is reachable: an unconfigured deployment is not gated, and there is no second enforcement point. The code is remembered for 7 days in a signed HTTP-only cookie; attempts are rate limited only behind a trusted proxy with `TRUST_PROXY_HEADERS=true`. See [Configuration → ACCESS_CODE](packages/docs/content/docs/configuration.mdx#access_code--site-wide-password).
 
 ### Optional: Agent workbench and runtime
 
@@ -426,8 +472,6 @@ slots:
   image: lemonade-image
 ```
 
-With the legacy variables, the same is `LEMONADE_BASE_URL`, `TTS_LEMONADE_BASE_URL`, `ASR_LEMONADE_BASE_URL` and `IMAGE_LEMONADE_BASE_URL`.
-
 <a id="funasr-local-asr"></a>
 
 ### Optional: FunASR (Local Speech Recognition)
@@ -454,8 +498,6 @@ slots:
   asr: funasr
 ```
 
-(Legacy variable: `ASR_FUNASR_BASE_URL=http://localhost:8000/v1`.)
-
 Use `funasr-server --device cpu --model sensevoice` for a CPU-only setup. See the [FunASR deployment guide](https://github.com/modelscope/FunASR#deploy) for production options.
 
 ### Optional: Local Audio and Video Extraction
@@ -466,7 +508,7 @@ If the executables are unavailable, the local extractor is skipped. A configured
 
 ### Optional: MP4 Video Export (Render Service)
 
-The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 22, so it runs in an isolated `render-service` container rather than the app.
+The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 24, so it runs in an isolated `render-service` container rather than the app.
 
 It's opt-in. Start it with the `video-export` compose profile:
 
@@ -492,8 +534,6 @@ slots:
   document: mineru
 ```
 
-Without `openmaic.yml`, the legacy variables `PDF_MINERU_CLOUD_API_KEY` or `PDF_MINERU_BASE_URL` in `.env.local` still work.
-
 ### Optional: MiniCPM-OCR (Document Parsing)
 
 [MiniCPM-OCR](https://github.com/OpenBMB/MiniCPM-OCR) is a compact open-source OCR model from OpenBMB for text, tables, formulas and layout. Use the hosted API with an API key, or point `baseUrl` at the MiniCPM-OCR web demo from the official SDK (its routes live under `/api`).
@@ -507,8 +547,6 @@ providers:
 slots:
   document: minicpm-ocr
 ```
-
-Without `openmaic.yml`, set `PDF_MINICPM_OCR_API_KEY` (hosted) or `PDF_MINICPM_OCR_BASE_URL` (self-hosted) in `.env.local`.
 
 ### Optional: VoxCPM2 (Self-Hosted TTS with Voice Cloning)
 
@@ -539,8 +577,6 @@ slots:
 ```
 
 Voice registration works only on the `vllm-omni` backend; `python-api` and `nano-vllm` send the voice prompt with each request.
-
-Without `openmaic.yml`, the legacy `TTS_VOXCPM_BASE_URL=http://localhost:8000/v1` sets the endpoint but cannot choose a backend.
 
 **3. Manage voices.** With VoxCPM2 assigned to the `tts` slot, open **Settings → Model Services → Text-to-Speech → VoxCPM2** (the voice manager appears only when `tts` resolves to a `voxcpm-tts` provider). Three voice modes:
 
@@ -582,7 +618,7 @@ blobs:
 | **Import and inspect** | Import `.pptx` slides with their layout preserved; render scene previews for visual inspection when available |
 | **Configure the classroom** | List available voices, set the agent roster, and clone/register a voice when a pluggable registration adapter is configured |
 
-Twenty-four built-in skills cover curriculum planning, deep research, interactive,
+Built-in skills (see [skills/README.md](skills/README.md)) cover curriculum planning, deep research, interactive,
 lecture, workshop, vocational, and other teaching styles, slide/stage craft,
 PPTX import, editing, and style reuse. User-authored skills are stored per owner
 and can be created, read, and patched through the same runtime.
@@ -1003,6 +1039,7 @@ OpenMAIC/
 │   ├── @openmaic/renderer/     #   React renderer for the slide DSL
 │   ├── @openmaic/editor/       #   Composable slide editing core and React surface
 │   ├── @openmaic/importer/     #   PPTX → OpenMAIC slide importer
+│   ├── @openmaic/exporter/     #   OpenMAIC slides and classrooms → PPTX, HTML and ZIP
 │   ├── @openmaic/generation/   #   Generation contracts, pipeline, and prompt assets
 │   ├── @openmaic/storage/      #   Browser, HTTP, PostgreSQL, and S3 persistence primitives
 │   ├── pptxgenjs/              #   Customized PowerPoint generation
@@ -1010,10 +1047,13 @@ OpenMAIC/
 │
 ├── render-service/             # MP4 video export render service (Chromium + FFmpeg, standalone container)
 │
-├── skills/                     # OpenClaw / ClawHub skills
-│   └── openmaic/               #   Guided OpenMAIC setup & generation SOP
-│       ├── SKILL.md            #   Thin router with confirmation rules
-│       └── references/         #   On-demand SOP sections (generation, deployment, extending, …)
+├── skills/                     # Built-in runtime skills & external agent skill (see skills/README.md)
+│   ├── agent-runtime/          #   Built-in Agent Workbench skills (planning, teaching styles, editing, DSL)
+│   ├── classroom/              #   Classroom Q&A explanation skill
+│   ├── pbl/                    #   PBL v3 teaching harness step skills
+│   └── openmaic/               #   External OpenClaw / ClawHub / IDE guided SOP skill
+│       ├── SKILL.md            #     Thin router with confirmation rules
+│       └── references/         #     On-demand SOP sections (generation, deployment, extending, …)
 │
 ├── configs/                    # Shared constants (shapes, fonts, hotkeys, themes …)
 └── public/                     # Static assets (logos, avatars)

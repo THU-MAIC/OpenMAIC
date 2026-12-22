@@ -291,6 +291,7 @@ vi.mock('@/components/workbench/workspace/MaterialLibraryPage', () => ({
 }));
 vi.mock('@/components/workbench/workspace/ResizeHandle', () => ({ ResizeHandle: () => null }));
 
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
 import { WorkspaceShell } from '@/components/workbench/workspace/WorkspaceShell';
 import {
   CHAT_COLLAPSED_STORAGE_KEY,
@@ -302,6 +303,7 @@ import {
   LAST_WORKSPACE_SESSION_STORAGE_KEY,
   readLastWorkspaceSessionId,
 } from '@/lib/workbench/workspace-session-memory';
+import { isSnapshotRead, scenesBody, snapshotBody } from '../helpers/course-notifications';
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -821,6 +823,24 @@ describe('a course that is not in the viewer’s list', () => {
 
     // The workbench is for the course's owner.
     expect(mocks.routerReplace).toHaveBeenCalledWith('/classroom/stage-other');
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+
+  it('uses the host classroom route only after the viewer check', async () => {
+    answerStageMeta(async () => meta(false));
+    await render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        {
+          value: {
+            classroomHref: (id) => `/studio/lesson/${encodeURIComponent(id)}?source=library`,
+          },
+        },
+        createElement(WorkspaceShell),
+      ),
+    );
+    expect(mocks.routerReplace).toHaveBeenCalledWith('/studio/lesson/stage-other?source=library');
+    expect(mocks.routerReplace).not.toHaveBeenCalledWith('/classroom/stage-other');
     expect(mocks.routerPush).not.toHaveBeenCalled();
   });
 
@@ -2247,12 +2267,12 @@ describe('the knowledge base page', () => {
           ok: true,
           status: 200,
           json: async () =>
-            url.includes('/manifest')
-              ? {
+            isSnapshotRead(url)
+              ? snapshotBody({
                   rev: 1,
                   scenes: ready.has(stageId) ? [{ id: `first-${stageId}`, order: 0, rev: 1 }] : [],
-                }
-              : { scenes: [{ id: `first-${stageId}`, stageId }] },
+                })
+              : scenesBody([{ id: `first-${stageId}`, stageId }]),
         } as Response;
       });
       await render();
@@ -2363,7 +2383,7 @@ describe('the knowledge base page', () => {
         expect(mocks.routerPush).toHaveBeenCalledTimes(1);
         // No readiness reads: the page receipt is the fact.
         expect(
-          vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/manifest')),
+          vi.mocked(fetch).mock.calls.filter(([url]) => isSnapshotRead(String(url))),
         ).toHaveLength(0);
       });
 
@@ -2451,9 +2471,9 @@ describe('the knowledge base page', () => {
             ok: true,
             status: 200,
             json: async () =>
-              String(input).includes('/manifest')
-                ? { rev: 1, scenes: ready ? [{ id: 'first', order: 0, rev: 1 }] : [] }
-                : { scenes: [{ id: 'first', stageId: 'stage-1' }] },
+              isSnapshotRead(String(input))
+                ? snapshotBody({ rev: 1, scenes: ready ? [{ id: 'first', order: 0, rev: 1 }] : [] })
+                : scenesBody([{ id: 'first', stageId: 'stage-1' }]),
           }) as Response,
       );
       await render();
@@ -2576,9 +2596,9 @@ describe('the knowledge base page', () => {
             ok: true,
             status: 200,
             json: async () =>
-              String(input).includes('/manifest')
-                ? { rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] }
-                : { scenes: [{ id: 'first', stageId: 'stage-1' }] },
+              isSnapshotRead(String(input))
+                ? snapshotBody({ rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] })
+                : scenesBody([{ id: 'first', stageId: 'stage-1' }]),
           }) as Response,
       );
       await render();
@@ -3309,7 +3329,9 @@ describe('the knowledge base page', () => {
               ok: true,
               status: 200,
               json: async () =>
-                String(input).includes('/manifest') ? { rev: 1, scenes: [] } : { scenes: [] },
+                isSnapshotRead(String(input))
+                  ? snapshotBody({ rev: 1, scenes: [] })
+                  : scenesBody([]),
             }) as Response,
         );
         mocks.store.status = 'running';
@@ -3370,11 +3392,14 @@ describe('the knowledge base page', () => {
       const pane = container?.querySelector('[data-testid="workspace-request-activity"]');
       expect(pane).not.toBeNull();
       expect(pane?.getAttribute('data-scene')).toBe('asking');
-      // The plan from the stream, and the question as the answer form itself.
-      const plan = pane?.querySelector('[data-testid="request-preview-plan"]');
-      expect(plan?.textContent).toContain('Refraction');
+      // The question as the card's title and the conversation's own answer form
+      // below it. The reply stays in the conversation; only `details` would
+      // add a block here.
+      const title = pane?.querySelector('[data-testid="request-preview-title"]');
+      expect(title?.textContent).toContain('Shall I build this plan?');
+      expect(pane?.querySelector('[data-testid="request-preview-plan"]')).toBeNull();
       const form = pane?.querySelector('[data-testid="workbench-question-form"]');
-      expect(form?.textContent).toContain('Shall I build this plan?');
+      expect(form?.textContent).toContain('Go ahead');
       expect(useQuestionHost.getState().previewKey).toBe(
         sessionScopedKey(mocks.store.sessionId, 'q'),
       );
@@ -3590,7 +3615,7 @@ describe('the knowledge base page', () => {
       expect(window.location.search).toBe('?session=session-1&course=stage-2');
       expect(container?.querySelector('[data-testid="workspace-request-activity"]')).toBeNull();
       expect(
-        vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/manifest')),
+        vi.mocked(fetch).mock.calls.filter(([url]) => isSnapshotRead(String(url))),
       ).toHaveLength(0);
     });
 
@@ -3601,9 +3626,9 @@ describe('the knowledge base page', () => {
             ok: true,
             status: 200,
             json: async () =>
-              String(input).includes('/manifest')
-                ? { rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] }
-                : { scenes: [{ id: 'first', stageId: 'stage-1' }] },
+              isSnapshotRead(String(input))
+                ? snapshotBody({ rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] })
+                : scenesBody([{ id: 'first', stageId: 'stage-1' }]),
           }) as Response,
       );
       await render();

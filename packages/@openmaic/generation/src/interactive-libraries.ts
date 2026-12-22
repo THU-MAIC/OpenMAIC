@@ -54,6 +54,17 @@ export const INTERACTIVE_LIBRARIES = [
   },
 ] as const;
 
+// The app preview inliner and the isolated renderer must accept the same
+// directories. First-party modules ship with the app, outside the npm manifest.
+const hostedDirectories = new Set<string>([
+  ...INTERACTIVE_LIBRARIES.map(({ package: name, version }) => `${name}@${version}`),
+  'popbook@1.0.0',
+]);
+
+export function isHostedInteractiveLibraryDirectory(directory: string): boolean {
+  return hostedDirectories.has(directory);
+}
+
 export function interactiveAssetBaseUrl(): string {
   // Next.js exposes this public setting to browser consumers at build time.
   try {

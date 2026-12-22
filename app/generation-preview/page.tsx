@@ -24,7 +24,11 @@ import { AgentRevealModal } from '@/components/agent/agent-reveal-modal';
 import { createLogger } from '@/lib/logger';
 import { RunApiError, runApiErrorText } from '@/lib/generation-run-client/api';
 import { toast } from 'sonner';
-import { runFailureText, type FailureText } from '@/lib/generation-run-client/failure-message';
+import {
+  isNarrationFailureStep,
+  runFailureText,
+  translateFailureText,
+} from '@/lib/generation-run-client/failure-message';
 import { confirmOutline, holdOutline, retryPausedRun } from '@/lib/generation-run-client/commands';
 import { nextPreviewPhase, type PreviewPhase } from '@/lib/generation-run-client/outline-review';
 import { previewStepIds, previewStepIndex } from '@/lib/generation-run-client/preview-steps';
@@ -317,14 +321,19 @@ function GenerationPreviewContent() {
     );
   }
 
-  const failureSentence = (text: FailureText) => ('key' in text ? t(text.key) : text.text);
   const isReviewingOutlines = phase === 'review';
   // The run confirms its outline itself unless the learner opens the review.
   const isOutlineReady = phase === 'outline-ready';
-  const error =
-    commandError ??
-    (view.state === 'paused' && view.error ? failureSentence(runFailureText(view.error)) : null);
   const paused = view.state === 'paused';
+  const failureText = paused && view.error ? runFailureText(view.error) : null;
+  const error = commandError ?? (failureText ? translateFailureText(failureText, t) : null);
+  const pausedAtNarration = paused && isNarrationFailureStep(view.error?.step);
+  const errorHeading =
+    pausedAtNarration &&
+    !commandError &&
+    !(failureText && 'key' in failureText && failureText.key === 'generation.speechFailed')
+      ? t('generation.speechFailed')
+      : t('generation.generationFailed');
   const statusMessage = view.outlineRetrying
     ? t('generation.outlineRetrying')
     : retryQueued
@@ -514,7 +523,7 @@ function GenerationPreviewContent() {
                     className="space-y-2"
                   >
                     <h2 className="text-2xl font-bold tracking-tight">
-                      {error ? t('generation.generationFailed') : t(activeStep.title)}
+                      {error ? errorHeading : t(activeStep.title)}
                     </h2>
                     <p className="text-muted-foreground text-base">
                       {error ? error : statusMessage || t(activeStep.description)}

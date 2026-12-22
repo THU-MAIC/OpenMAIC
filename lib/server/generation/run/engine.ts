@@ -41,7 +41,7 @@
  * owner-bound document store); a worker executing it loses its lease.
  */
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
-import { audioFailureKind } from '@/lib/audio/provider-error';
+import { audioFailureKind, isVoiceUnavailableCode } from '@/lib/audio/provider-error';
 import { isAbortError } from '@openmaic/generation';
 import type { Queryable } from '@openmaic/storage/document/pg';
 
@@ -123,8 +123,8 @@ import {
   withRouteRetry,
   type RouteRetryOptions,
 } from './retry';
-import { STEP_DEADLINES_MS, withDeadline } from './deadline';
-import { runFailureCode, type RunFailureCode } from './failure-code';
+import { generationStepDeadlines, withDeadline } from './deadline';
+import { isActionableNarrationFailure, runFailureCode, type RunFailureCode } from './failure-code';
 import { reportCommittedRunEvents } from './hook-events';
 import type { RunMaterialImage, RunStepServices } from './services';
 import {
@@ -403,6 +403,7 @@ async function executeClaimedRun(
 ): Promise<RunExecutionOutcome> {
   const { lease } = claim;
   const { services, signal } = options;
+  const deadlines = generationStepDeadlines();
   let run: StoredRun = claim.run;
   const input = run.input;
   // The owner the run works for now, refreshed at every step boundary: a
@@ -510,7 +511,7 @@ async function executeClaimedRun(
     const research = output<ResearchOutput>('research');
     return withRouteRetry(
       () =>
-        withDeadline(stepId, STEP_DEADLINES_MS.sceneContent, contentSignal, (callSignal) =>
+        withDeadline(stepId, deadlines.sceneContent, contentSignal, (callSignal) =>
           services.sceneContent(
             owner,
             {
@@ -635,16 +636,12 @@ async function executeClaimedRun(
 
       case 'research': {
         const pdfText = output<MaterialOutput>('material-analysis')?.pdfText;
-        const result = await withDeadline(
-          stepId,
-          STEP_DEADLINES_MS.research,
-          signal,
-          (callSignal) =>
-            services.research(
-              owner,
-              { query: input.requirement, ...(pdfText ? { pdfText } : {}) },
-              { log, signal: callSignal },
-            ),
+        const result = await withDeadline(stepId, deadlines.research, signal, (callSignal) =>
+          services.research(
+            owner,
+            { query: input.requirement, ...(pdfText ? { pdfText } : {}) },
+            { log, signal: callSignal },
+          ),
         );
         const sources = (result?.sources ?? []).map((source) => ({
           title: source.title,
@@ -718,7 +715,7 @@ async function executeClaimedRun(
         const userProfile = learnerProfileText(input);
         const result = await withRouteRetry(
           () =>
-            withDeadline(stepId, STEP_DEADLINES_MS.sceneActions, signal, async (callSignal) => {
+            withDeadline(stepId, deadlines.sceneActions, signal, async (callSignal) => {
               const generated = await services.sceneActions(
                 owner,
                 {
@@ -814,7 +811,7 @@ async function executeClaimedRun(
     };
     let result: OutlineResult;
     try {
-      result = await withDeadline(stepId, STEP_DEADLINES_MS.outline, signal, (callSignal) =>
+      result = await withDeadline(stepId, deadlines.outline, signal, (callSignal) =>
         services.outline(
           owner,
           {
@@ -911,7 +908,7 @@ async function executeClaimedRun(
         const target = await services.narrationTarget(owner);
         const profiles = await withDeadline(
           'agents',
-          STEP_DEADLINES_MS.agentProfiles,
+          deadlines.agentProfiles,
           signal,
           (callSignal) =>
             services.agentProfiles(
@@ -1001,14 +998,14 @@ async function executeClaimedRun(
     const stageId = agents().stage.id;
     const { languageDirective } = outline();
     const allocated: string[] = [];
-    // Clips left silent: the asset store refused them, or the voice is not the slot's.
+    // Clips left silent: the asset store refused them, the voice is not the
+    // slot's, or a non-actionable TTS failure degraded after normal retries.
     let unvoiced = 0;
     const fence = (tx: Queryable) => fenceGenerationRunWriteIn(tx, lease);
 
     const narrate = async (
       action: SpeechAction,
       override?: ResolvedVoice,
-      hops = 0,
     ): Promise<string | null> => {
       const chosen = clipVoice({
         target,
@@ -1029,7 +1026,7 @@ async function executeClaimedRun(
       try {
         return await withRouteRetry(
           () =>
-            withDeadline(stepId, STEP_DEADLINES_MS.narrationClip, signal, (callSignal) =>
+            withDeadline(stepId, deadlines.narrationClip, signal, (callSignal) =>
               services.narrateClip(
                 owner,
                 {
@@ -1049,27 +1046,42 @@ async function executeClaimedRun(
         );
       } catch (error) {
         // The bound voice's clone is gone: one retry with a different voice.
-        if (
-          errorCode(error) === 'QWEN_VC_VOICE_NOT_FOUND' &&
-          bound &&
-          hops < 1 &&
-          voiceBindingKey(voice) === voiceBindingKey(bound)
-        ) {
-          unavailableBindings.add(voiceBindingKey(bound));
+        if (isVoiceUnavailableCode(errorCode(error)) && bound) {
+          unavailableBindings.add(voiceBindingKey(voice));
           const retryVoice = clipVoiceAfterMissingClone({
             target,
             bound,
             globalVoice,
             failed: voice,
             usedFallbackVoice: !!override,
+            unavailable: unavailableBindings,
           });
-          if (retryVoice) return narrate(action, retryVoice, hops + 1);
+          if (retryVoice) return narrate(action, retryVoice);
         }
         throw error;
       }
     };
     const narrateOne = async (action: SpeechAction) => {
-      const assetId = await narrate(action);
+      let assetId: string | null;
+      try {
+        assetId = await narrate(action);
+      } catch (error) {
+        if (
+          signal.aborted ||
+          isAbortError(error) ||
+          isGenerationRunLeaseLostError(error) ||
+          error instanceof RunCourseDeletedError ||
+          isNonRetryableHostFailure(error) ||
+          isActionableNarrationFailure(error)
+        ) {
+          throw error;
+        }
+        log.warn(
+          `run ${run.id}: ${stepId} clip ${action.id} narration failed; continuing unvoiced:`,
+          error,
+        );
+        assetId = null;
+      }
       if (assetId) {
         allocated.push(assetId);
         action.audioId = assetId;

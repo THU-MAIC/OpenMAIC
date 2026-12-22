@@ -7,9 +7,9 @@
  * Every handler is owner-scoped exactly like the stage routes: the
  * owner resolves through the owner identity seam (`withRequestOwner`) and is
  * never a request parameter, and all reads and writes go through the owner-bound
- * document store (`getOwnerScopedDocumentStore`), the same seam the runner
- * binds for the stage tools. A folder created here is visible to this browser
- * and to nobody else.
+ * document store, the writes as the shared folder commands
+ * (`lib/server/courses/commands.ts`). A folder created here is visible to this
+ * browser and to nobody else.
  *
  * Name validation is the shared display-width rule (full-width = 2, half-width
  * = 1, ≤ 40) from `lib/utils/folder-name-validation.ts` — the same module the
@@ -27,10 +27,11 @@ import type { DocumentFolder, DocumentFolderStore } from '@openmaic/storage';
 import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { ownerJson } from '@/lib/server/agent-runtime/route-response';
+import { createFolder } from '@/lib/server/courses/commands';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { folderNameErrorResponse } from '@/lib/server/folder-name-errors';
-import { createFolderForOwner, listFoldersForOwner } from '@/lib/server/folder-persistence';
+import { listFoldersForOwner } from '@/lib/server/folder-persistence';
 import { validateFolderName } from '@/lib/utils/folder-name-validation';
 
 export const runtime = 'nodejs';
@@ -98,10 +99,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
+    const { ownerId } = principal;
     try {
-      const store = (await getOwnerScopedDocumentStore(ownerId)) as unknown as DocumentFolderStore;
-      const { folder } = await createFolderForOwner(store, trimmed, { reuseExisting: false });
+      const folder = await createFolder(principal, trimmed);
       return ownerJson({ folder: folderResponse(folder, ownerId) }, 200, responseHeaders);
     } catch (error) {
       const claimed = ownerWriteErrorResponse(error, responseHeaders);

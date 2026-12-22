@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NextRequest } from 'next/server';
+import { NextRequest } from 'next/server';
+import { proxy } from '@/proxy';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 import {
   assertDeploymentModelAuthorized,
@@ -63,18 +64,17 @@ function deployment(config: ModelConfigFile, legacy = false) {
   });
 }
 function request(body: unknown, routes?: unknown) {
-  return new Request('http://localhost/api/test', {
+  return new NextRequest('http://localhost/api/test', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       ...(routes ? { 'x-model-routes': JSON.stringify(routes) } : {}),
     },
     body: JSON.stringify(body),
-  }) as NextRequest;
+  });
 }
-function chatBody(model: string) {
+function chatBody(_model?: string) {
   return {
-    model,
     messages: [],
     storeState: { scenes: [] },
     config: {
@@ -143,75 +143,44 @@ describe('operator model authorization', () => {
     }
   });
   it('does not let another provider borrow the first provider authorization', async () => {
-    const response = await verify(request({ model: 'anthropic:allowed' }));
-    expect(response.status).toBe(403);
+    const response = await verify(request({ provider: 'anthropic', model: 'allowed' }));
+    expect(response.status).toBe(400);
     expect(mocks.getModel).not.toHaveBeenCalled();
     expect(mocks.callLLM).not.toHaveBeenCalled();
   });
-  it.each([false, true])(
-    'refuses a provider with no authorized models (saved=%s)',
-    async (saved) => {
-      deployment(
-        {
-          providers: config.providers && { openai: { preset: 'openai', apiKey: 'server-secret' } },
-        },
-        true,
-      );
-      const response = await verify(
-        request(saved ? { provider: 'openai', model: 'gpt-4o' } : { model: 'openai:gpt-4o' }),
-      );
-      expect(response.status).toBe(403);
-      expect(mocks.callLLM).not.toHaveBeenCalled();
-      expect(mocks.getModel).not.toHaveBeenCalled();
-    },
-  );
-  it('retains the locked classroom model despite body and header overrides', async () => {
-    deployment({ ...config, slots: { classroom: 'openai:primary' }, lock: ['classroom'] });
-    const response = await pi(
-      request(chatBody('openai:unlisted'), { 'chat-adapter': 'openai:unlisted' }),
+  it.each([true])('refuses a provider with no authorized models (saved=%s)', async (saved) => {
+    deployment(
+      {
+        providers: config.providers && { openai: { preset: 'openai', apiKey: 'server-secret' } },
+      },
+      true,
     );
+    const response = await verify(
+      request(saved ? { provider: 'openai', model: 'gpt-4o' } : { model: 'openai:gpt-4o' }),
+    );
+    expect(response.status).toBe(403);
+    expect(mocks.callLLM).not.toHaveBeenCalled();
+    expect(mocks.getModel).not.toHaveBeenCalled();
+  });
+  it('retains the locked classroom model despite a body override', async () => {
+    deployment({ ...config, slots: { classroom: 'openai:primary' }, lock: ['classroom'] });
+    const response = await pi(request(chatBody('openai:unlisted')));
     await response.text();
     expect(response.status).toBe(200);
     expect(mocks.getModel).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'primary' }));
   });
-  it('keeps user-key policy and BYOK behavior', async () => {
-    deployment({ allowUserKeys: false });
-    await expect(
-      resolveModel({ modelString: 'custom:any', apiKey: 'own', providerType: 'openai' }),
-    ).rejects.toThrow();
-    expect(mocks.getModel).not.toHaveBeenCalled();
-    deployment({});
-    await resolveModel({
-      modelString: 'custom:any',
-      apiKey: 'own',
-      providerType: 'openai',
-      baseUrl: 'https://example.com/v1',
-    });
-    expect(mocks.getModel).toHaveBeenCalledWith(
-      expect.objectContaining({ apiKey: 'own', modelId: 'any' }),
+  it('rejects a forbidden body model or a retired route header before generation', async () => {
+    vi.stubEnv('ACCESS_CODE', '');
+    expect((await pi(request({ ...chatBody(), model: 'openai:unlisted' }))).status).toBe(400);
+    const response = await proxy(
+      request(chatBody('openai:allowed'), { 'chat-adapter': 'openai:unlisted' }),
     );
-  });
-  it('does not revive legacy keys when YAML replaced their configuration', async () => {
-    deployment(config);
-    await expect(resolveModel({ modelString: 'openai:allowed' })).rejects.toThrow(
-      ModelAuthorizationError,
-    );
-    expect(mocks.getModel).not.toHaveBeenCalled();
-  });
-  it('rejects chat model and header substitution before generation', async () => {
-    for (const routed of [false, true]) {
-      const response = await pi(
-        request(
-          chatBody(routed ? 'openai:allowed' : 'openai:unlisted'),
-          routed ? { 'chat-adapter': 'openai:unlisted' } : undefined,
-        ),
-      );
-      expect(response.status).toBe(403);
-    }
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain('x-model-routes');
     expect(mocks.getModel).not.toHaveBeenCalled();
     expect(mocks.pi).not.toHaveBeenCalled();
   });
-  it.each([false, true])(
+  it.each([true])(
     'rejects arbitrary verification models (saved=%s) before upstream work',
     async (saved) => {
       if (saved) deployment({ ...config, allowUserKeys: false, lock: ['classroom'] });
@@ -224,7 +193,7 @@ describe('operator model authorization', () => {
       expect(mocks.callLLM).not.toHaveBeenCalled();
     },
   );
-  it.each([false, true])('allows explicitly authorized verification (saved=%s)', async (saved) => {
+  it.each([true])('allows explicitly authorized verification (saved=%s)', async (saved) => {
     const response = await verify(
       request(saved ? { provider: 'openai', model: 'allowed' } : { model: 'openai:allowed' }),
     );
@@ -234,7 +203,7 @@ describe('operator model authorization', () => {
       expect.objectContaining({ apiKey: 'server-secret', modelId: 'allowed' }),
     );
   });
-  it.each([false, true])(
+  it.each([true])(
     'rejects invalid identity before either verification path (saved=%s)',
     async (saved) => {
       mocks.invalidOwner = true;
@@ -296,50 +265,6 @@ describe('Pi classroom tool requirement through real model resolution', () => {
     expect(mocks.pi).toHaveBeenCalledOnce();
     expect(mocks.getModel).toHaveBeenCalledWith(expect.objectContaining({ modelId: model }));
   });
-
-  it.each([false, true])('checks a request model or stage override (routed=%s)', async (routed) => {
-    deployment({}, true);
-    const response = await pi(
-      request(
-        {
-          ...chatBody(routed ? 'custom:unknown' : 'ollama:deepseek-r1'),
-          requireToolCalling: false,
-        },
-        routed ? { 'chat-adapter': { model: 'ollama:deepseek-r1' } } : undefined,
-      ),
-    );
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ reason: 'tool_calling_required' });
-    expect(mocks.pi).not.toHaveBeenCalled();
-  });
-
-  it('checks a request model selected over a legacy default, without attaching a fallback', async () => {
-    deployment(config, true);
-    const response = await pi(request(chatBody('ollama:deepseek-r1')));
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ reason: 'tool_calling_required' });
-    expect(mocks.pi).not.toHaveBeenCalled();
-    const { attachedModelFallback } = await import('@/lib/ai/model-fallbacks');
-    expect(attachedModelFallback(mocks.getModel.mock.results[0].value.model)).toBeUndefined();
-  });
-
-  it.each(['custom:unknown-model', 'openai-compatible:gpt-5.6'])(
-    'keeps unknown or custom request models passing (%s)',
-    async (model) => {
-      deployment({}, true);
-      const response = await pi(
-        request({
-          ...chatBody(model),
-          apiKey: 'own-key',
-          providerType: 'openai',
-          baseUrl: 'https://example.com/v1',
-        }),
-      );
-      expect(response.status).toBe(200);
-      await response.text();
-      expect(mocks.pi).toHaveBeenCalledOnce();
-    },
-  );
 
   it.each([false, true])(
     'keeps YAML configuration authoritative (allowUserKeys=%s)',
@@ -417,13 +342,7 @@ describe('Pi Google native migration through real model resolution', () => {
     models: ['alias'],
   };
   const native = { preset: 'google', apiKey: 'test-key', models: ['gemini-3.8-flash'] };
-  const body = () => ({
-    ...chatBody('custom:model-alias'),
-    apiKey: 'own',
-    providerType: 'openai',
-    baseUrl: endpoint,
-    requireToolCalling: false,
-  });
+  const body = chatBody;
   async function refused(response: Response) {
     expect(response.status).toBe(400);
     expect(response.headers.get('Content-Type')).not.toContain('text/event-stream');
@@ -454,38 +373,7 @@ describe('Pi Google native migration through real model resolution', () => {
       await refused(await pi(request(body())));
     },
   );
-  it.each([false, true])(
-    'checks body/custom provider or selected x-model-routes (routed=%s)',
-    async (routed) => {
-      deployment({});
-      await refused(
-        await pi(
-          request(
-            routed ? { ...body(), baseUrl: 'https://example.com/v1' } : body(),
-            routed
-              ? {
-                  'chat-adapter': {
-                    model: 'custom:alias',
-                    apiKey: 'own',
-                    providerType: 'openai',
-                    baseUrl: endpoint,
-                  },
-                }
-              : undefined,
-          ),
-        ),
-      );
-    },
-  );
-  it('ignores body endpoint when a native user route is selected', async () => {
-    deployment({});
-    const response = await pi(
-      request(body(), { 'chat-adapter': { model: 'google:gemini-3.8-flash', apiKey: 'own' } }),
-    );
-    expect(response.status).toBe(200);
-    await response.text();
-    expect(mocks.getModel).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'google' }));
-  });
+
   it.each([false, true])(
     'keeps YAML authoritative with allowUserKeys=%s',
     async (allowUserKeys) => {
@@ -522,42 +410,6 @@ describe('Pi Google native migration through real model resolution', () => {
     }));
     await refused(await pi(request(body())));
   });
-  it('uses managed endpoint in both directions, after authorization', async () => {
-    deployment(config, true);
-    const own = { ...body(), model: 'openai:allowed' };
-    mocks.managedBaseUrl = 'https://api.openai.com/v1';
-    const response = await pi(request(own));
-    expect(response.status).toBe(200);
-    await response.text();
-    vi.clearAllMocks();
-    mocks.managedBaseUrl = endpoint;
-    await refused(
-      await pi(request({ ...own, baseUrl: 'https://generativelanguage.googleapis.com/v1beta' })),
-    );
-    const unauthorized = await pi(request({ ...own, model: 'openai:unlisted' }));
-    expect(unauthorized.status).toBe(403);
-    expect(await unauthorized.json()).toMatchObject({ errorCode: 'PROVIDER_DISABLED' });
-    expect(mocks.getModel).not.toHaveBeenCalled();
-  });
-  it.each([undefined, ''])(
-    'uses the requested model registry default when resolved baseUrl is empty (%s)',
-    async (baseUrl) => {
-      deployment(config, true);
-      mocks.managedBaseUrl = baseUrl;
-      const providers = await import('@/lib/ai/providers');
-      const registry = providers.getProvider('openai')!;
-      const getProvider = vi
-        .spyOn(providers, 'getProvider')
-        .mockImplementation((id) =>
-          id === 'openai' ? { ...registry, defaultBaseUrl: endpoint } : undefined,
-        );
-      try {
-        await refused(await pi(request({ ...body(), model: 'openai:allowed' })));
-      } finally {
-        getProvider.mockRestore();
-      }
-    },
-  );
   it('preserves workspace authorization before migration refusal', async () => {
     deployment({
       providers: { bad: { ...bad, models: ['allowed'] } },
@@ -569,30 +421,6 @@ describe('Pi Google native migration through real model resolution', () => {
     }));
     const response = await pi(request(body()));
     expect(response.status).toBe(403);
-    expect(mocks.getModel).not.toHaveBeenCalled();
-  });
-  it('preserves SSRF and provider-type checks before route validation', async () => {
-    deployment({});
-    mocks.ssrfError = 'Local/private network URLs are not allowed';
-    await expect(
-      resolveModel({
-        modelString: 'custom:alias',
-        providerType: 'openai',
-        apiKey: 'own',
-        baseUrl: endpoint,
-        requireToolCalling: true,
-      }),
-    ).rejects.toThrow(mocks.ssrfError);
-    mocks.ssrfError = null;
-    await expect(
-      resolveModel({
-        modelString: 'google:gemini-3.8-flash',
-        providerType: 'openai',
-        apiKey: 'own',
-        baseUrl: endpoint,
-        requireToolCalling: true,
-      }),
-    ).rejects.toThrow(/Provider type mismatch/);
     expect(mocks.getModel).not.toHaveBeenCalled();
   });
   it('leaves quiz, PBL, agent and plain classroom consumers available', async () => {

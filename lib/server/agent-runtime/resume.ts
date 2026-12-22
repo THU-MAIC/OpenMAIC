@@ -19,7 +19,9 @@
  *                                   which is the run's terminal "waiting for the
  *                                   user's answer" state and settles as
  *                                   already-complete (the agent must not answer
- *                                   its own question)
+ *                                   its own question). A tutor's offered replies
+ *                                   (`cue_user`) end a teaching turn likewise, when
+ *                                   every call of that batch succeeded.
  *   ends with `assistant` + calls-> we died DURING tool execution. The calls have
  *                                   no results, so the transcript is not a legal
  *                                   continuation point. We report the dangling
@@ -119,18 +121,28 @@ export function planResume(transcript: AgentMessage[] | null): ResumeAction {
     // batch (ask_user issued together with another tool — a mixed trailing batch) is caught even
     // when another result landed last. An ERRORING ask_user is a plain tool
     // result the model must recover from, so it stays a normal continuation.
-    // Teaching review/completion receipts have the same terminal semantics.
-    const trailingToolResults = [];
-    for (let i = messages.length - 1; i >= 0 && messages[i].role === 'toolResult'; i -= 1) {
-      trailingToolResults.push(messages[i] as ToolResultMessage);
+    const trailingToolResults: ToolResultMessage[] = [];
+    let batchStart = messages.length - 1;
+    for (; batchStart >= 0 && messages[batchStart].role === 'toolResult'; batchStart -= 1) {
+      trailingToolResults.push(messages[batchStart] as ToolResultMessage);
     }
     const terminalSideEffectComplete = trailingToolResults.some(
-      (result) =>
-        ['ask_user', 'create_skill', 'request_skill_review', 'complete_stage'].includes(
-          result.toolName,
-        ) && !result.isError,
+      (result) => ['ask_user', 'create_skill'].includes(result.toolName) && !result.isError,
     );
     if (terminalSideEffectComplete) return { kind: 'already-complete', messages };
+    // A tutor's offered replies (cue_user) end a teaching turn too: the learner answers
+    // next. The live loop ends that batch only when every call in it succeeded, so a batch
+    // with a failed or unanswered sibling is still the model's to recover from here.
+    const batch = batchStart >= 0 ? messages[batchStart] : undefined;
+    const issued =
+      batch?.role === 'assistant'
+        ? (batch as AssistantMessage).content.filter((c): c is ToolCall => c.type === 'toolCall')
+        : [];
+    const offeredReplies =
+      trailingToolResults.some((result) => result.toolName === 'cue_user') &&
+      trailingToolResults.every((result) => !result.isError) &&
+      issued.every((call) => trailingToolResults.some((result) => result.toolCallId === call.id));
+    if (offeredReplies) return { kind: 'already-complete', messages };
     return { kind: 'continue', messages, repairedToolCalls: [] };
   }
 

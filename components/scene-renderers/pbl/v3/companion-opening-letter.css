@@ -1,0 +1,454 @@
+/* An envelope in the avatar's workspace. The anchor chooses its available size and origin. */
+.pbl-opening-letter {
+  --pbl-envelope-height: min(92px, max(50px, calc(var(--pbl-opening-max-height, 180px) - 28px)));
+  --letter-seal-x: 76%;
+  --letter-flap: polygon(0 0, 100% 0, var(--letter-seal-x) 100%);
+  --letter-body: polygon(0 0, var(--letter-seal-x) 39%, 100% 0, 100% 100%, 0 100%);
+  --letter-paper: #fffaf0;
+  --letter-back: #f2e8d4;
+  --letter-edge: #d8c9b3;
+  --letter-ink: #392f38;
+  --letter-muted: #756571;
+  --letter-accent: #78577c;
+  --letter-guide-tip: #986347;
+  --letter-shadow: 0 7px 22px -8px rgb(58 42 62 / 30%), 0 1px 3px rgb(58 42 62 / 12%);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: var(--pbl-opening-max-height, 100%);
+  pointer-events: auto;
+  transform-origin: var(--pbl-opening-origin-x, 50%) var(--pbl-opening-origin-y, 100%);
+}
+.dark .pbl-opening-letter {
+  --letter-paper: #302c31;
+  --letter-back: #3c333b;
+  --letter-edge: #655661;
+  --letter-ink: #f4e9df;
+  --letter-muted: #c8b8be;
+  --letter-accent: #dfb8d9;
+  --letter-guide-tip: #ffe3b5;
+  --letter-shadow: 0 8px 24px -8px rgb(0 0 0 / 60%), 0 1px 3px rgb(0 0 0 / 30%);
+}
+.pbl-companion-opening:has(> .pbl-opening-letter[data-phase='sealed']),
+.pbl-opening-letter[data-phase='sealed'] {
+  pointer-events: none;
+}
+.pbl-opening-envelope {
+  --flight-x: clamp(-226px, -17vw, -90px);
+  --flight-y: clamp(-112px, -12vh, -58px);
+  --flight-bank: -13deg;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--pbl-envelope-height);
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  /* The animated face is clickable where it is painted. The button keeps its tab position. */
+  pointer-events: none;
+}
+.pbl-opening-envelope .pbl-opening-envelope-face {
+  pointer-events: auto;
+  box-shadow:
+    0 0 0 1px rgb(255 232 193 / 80%),
+    0 0 10px rgb(255 209 153 / 50%),
+    0 0 27px rgb(220 167 218 / 28%),
+    var(--letter-shadow);
+}
+.pbl-opening-envelope:focus-visible {
+  outline: none;
+}
+.pbl-opening-envelope:focus-visible .pbl-opening-envelope-face {
+  outline: 2px solid #f7ce91;
+  outline-offset: 3px;
+}
+.pbl-opening-paper:focus-visible {
+  outline: 2px solid var(--pbl-guidance, var(--letter-accent));
+  outline-offset: 2px;
+}
+.pbl-opening-arrival,
+.pbl-opening-envelope-face {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+[data-facing='right'] .pbl-opening-envelope {
+  --flight-x: clamp(90px, 17vw, 226px);
+  --flight-bank: 13deg;
+}
+[data-facing='right'] .pbl-opening-letter {
+  --letter-seal-x: 24%;
+}
+:is([data-side='below'], [data-side='beside']) .pbl-opening-letter {
+  --letter-flap: polygon(0 100%, 100% 100%, var(--letter-seal-x) 0);
+  --letter-body: polygon(0 100%, var(--letter-seal-x) 61%, 100% 100%, 100% 0, 0 0);
+  --letter-lift-angle: -135deg;
+}
+:is([data-side='below'], [data-side='beside']) .pbl-opening-envelope {
+  --flight-y: clamp(58px, 12vh, 112px);
+}
+.pbl-opening-envelope[data-fly] .pbl-opening-arrival {
+  animation: pbl-opening-deliver 1650ms cubic-bezier(0.3, 0.08, 0.36, 1) both;
+}
+.pbl-opening-envelope-face {
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--letter-edge);
+  border-radius: 8px;
+  background: linear-gradient(156deg, var(--letter-paper) 20%, var(--letter-back) 120%);
+  box-shadow: var(--letter-shadow);
+  text-align: start;
+  transform-origin: 77% 80%;
+}
+/* Two fine diagonal folds meet at the seal. The unprinted lower half carries the address. */
+.pbl-opening-flap {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 38%;
+  overflow: hidden;
+  background: var(--letter-edge);
+  clip-path: var(--letter-flap);
+}
+.pbl-opening-flap::before {
+  position: absolute;
+  inset: 0 0 1.2px;
+  content: '';
+  clip-path: var(--letter-flap);
+  background: linear-gradient(172deg, var(--letter-paper), var(--letter-back));
+}
+.pbl-opening-envelope-copy {
+  position: absolute;
+  inset: auto 40px 10px 13px;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--letter-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+.pbl-opening-envelope-copy strong {
+  overflow: hidden;
+  color: var(--letter-ink);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pbl-opening-envelope-copy > span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--letter-accent);
+}
+[data-facing='right'] .pbl-opening-envelope-copy {
+  right: 13px;
+  left: 40px;
+  justify-items: end;
+  text-align: right;
+}
+.pbl-opening-postage {
+  position: absolute;
+  top: 21%;
+  left: calc(var(--letter-seal-x) - 12px);
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--letter-accent) 45%, var(--letter-edge));
+  border-radius: 50%;
+  color: var(--letter-accent);
+  background: var(--letter-paper);
+  box-shadow:
+    inset 0 0 0 2px var(--letter-paper),
+    inset 0 0 0 3px var(--letter-edge);
+}
+:is([data-side='below'], [data-side='beside']) .pbl-opening-flap {
+  top: auto;
+  bottom: 0;
+}
+:is([data-side='below'], [data-side='beside']) .pbl-opening-flap::before {
+  inset: 1.2px 0 0;
+}
+:is([data-side='below'], [data-side='beside']) .pbl-opening-postage {
+  top: auto;
+  bottom: 21%;
+}
+:is([data-side='below'], [data-side='beside']) .pbl-opening-envelope-copy {
+  top: 10px;
+  bottom: auto;
+}
+/* The sheet is the same ProjectOverview used by the floating and docked assistant. */
+.pbl-opening-paper {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: var(--pbl-opening-max-height, 100%);
+}
+.pbl-opening-caught {
+  display: none;
+}
+.pbl-opening-letter[data-unfolding] .pbl-opening-paper {
+  transform-origin: 0 0;
+  animation: pbl-opening-unfold 490ms cubic-bezier(0.2, 0.68, 0.18, 1) both;
+}
+.pbl-opening-letter[data-unfolding] .pbl-opening-caught {
+  position: absolute;
+  z-index: 1;
+  left: var(--opening-x, 0);
+  top: var(--opening-y, 0);
+  display: block;
+  width: var(--opening-width, 190px);
+  height: var(--opening-height, 84px);
+  pointer-events: none;
+  animation: pbl-opening-release 290ms ease-out both;
+}
+.pbl-opening-caught .pbl-opening-envelope-face {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+.pbl-opening-caught .pbl-opening-envelope-face::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  clip-path: var(--letter-body);
+  border: 1px solid var(--letter-edge);
+  border-radius: 8px;
+  background: linear-gradient(154deg, var(--letter-back), var(--letter-paper) 56%);
+}
+.pbl-opening-caught .pbl-opening-postage {
+  z-index: 1;
+}
+.pbl-opening-caught .pbl-opening-flap {
+  height: 50%;
+  transform-origin: 50% 0;
+  animation: pbl-opening-lift 220ms ease-out both;
+}
+:is([data-side='below'], [data-side='beside']) .pbl-opening-caught .pbl-opening-flap {
+  transform-origin: 50% 100%;
+}
+.pbl-opening-caught .pbl-opening-postage {
+  animation: pbl-opening-lift 220ms ease-out both;
+}
+.pbl-opening-letter[data-phase='returning'] {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: pbl-opening-return 460ms cubic-bezier(0.42, 0, 0.23, 1) both;
+}
+/* The trail enters from the open workspace and ends just before the wax seal. */
+.pbl-letter-guide {
+  --guide-inset: calc(var(--pbl-envelope-height) * 0.21 + 8px);
+  --guide-room: calc(var(--pbl-opening-max-height, 180px) - var(--pbl-envelope-height) + 14px);
+  position: absolute;
+  right: calc(24% + 7px);
+  bottom: calc(100% - var(--guide-inset));
+  width: min(192px, 74%, max(32px, calc(var(--guide-room) * 1.88)));
+  height: auto;
+  aspect-ratio: 166 / 88;
+  overflow: visible;
+  pointer-events: none;
+  color: #eed2fb;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px rgb(205 143 241 / 72%)) drop-shadow(0 0 6px rgb(192 117 227 / 32%));
+  transform: scale(var(--guide-x, 1), var(--guide-y, 1));
+}
+[data-facing='right'] .pbl-letter-guide {
+  right: auto;
+  left: calc(24% + 7px);
+  --guide-x: -1;
+}
+:is([data-side='below'], [data-side='beside']) .pbl-letter-guide {
+  top: calc(100% - var(--guide-inset));
+  bottom: auto;
+  --guide-y: -1;
+}
+.pbl-letter-guide-line {
+  stroke-dasharray: 3 5.5;
+}
+.pbl-letter-guide-head {
+  stroke: var(--letter-guide-tip);
+  stroke-width: 2.25;
+}
+.pbl-letter-guide-flash {
+  stroke: #ffdfa7;
+  stroke-width: 2.25;
+  stroke-dasharray: 0.065 1.16;
+  opacity: 0;
+  animation: pbl-opening-glint 7.2s linear 600ms infinite;
+}
+.pbl-opening-envelope .pbl-opening-envelope-face {
+  animation: pbl-opening-sway 7.2s ease-in-out 600ms infinite;
+}
+.pbl-opening-envelope[data-fly] .pbl-opening-envelope-face,
+.pbl-opening-envelope[data-fly] .pbl-letter-guide-flash {
+  animation-delay: 3850ms;
+}
+.pbl-opening-envelope[data-fly] .pbl-letter-guide {
+  animation: pbl-opening-tip 160ms ease-out 2110ms both;
+}
+.pbl-opening-envelope[data-fly] .pbl-letter-guide-draw {
+  stroke-dasharray: 1;
+  animation: pbl-opening-draw 1450ms cubic-bezier(0.34, 0.12, 0.46, 0.94) 2110ms both;
+}
+.pbl-opening-envelope[data-fly] .pbl-letter-guide-head {
+  animation: pbl-opening-tip 240ms ease-out 3440ms both;
+}
+.pbl-opening-envelope[data-paused]
+  :is(
+    .pbl-opening-arrival,
+    .pbl-opening-envelope-face,
+    .pbl-letter-guide,
+    .pbl-letter-guide-draw,
+    .pbl-letter-guide-head,
+    .pbl-letter-guide-flash
+  ) {
+  animation-play-state: paused;
+}
+@keyframes pbl-opening-deliver {
+  from {
+    opacity: 0;
+    transform: translate(var(--flight-x), var(--flight-y)) rotate(var(--flight-bank)) scale(0.72);
+  }
+  30% {
+    opacity: 1;
+  }
+  61% {
+    transform: translate(calc(var(--flight-x) * 0.33), calc(var(--flight-y) * 0.13))
+      rotate(calc(var(--flight-bank) * -0.28)) scale(0.95);
+  }
+  86% {
+    transform: translate(calc(var(--flight-x) * 0.04), calc(var(--flight-y) * -0.035))
+      rotate(calc(var(--flight-bank) * 0.09)) scale(1.01);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes pbl-opening-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pbl-opening-tip {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pbl-opening-glint {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 0.15;
+  }
+  3% {
+    opacity: 1;
+  }
+  22% {
+    opacity: 1;
+    stroke-dashoffset: -0.96;
+  }
+  25%,
+  100% {
+    opacity: 0;
+    stroke-dashoffset: -1.13;
+  }
+}
+@keyframes pbl-opening-sway {
+  0%,
+  26%,
+  48%,
+  100% {
+    transform: none;
+  }
+  34% {
+    transform: translateY(-3px) rotate(-1deg);
+  }
+  40% {
+    transform: translateY(-1px) rotate(0.65deg);
+  }
+}
+@keyframes pbl-opening-unfold {
+  0%,
+  14% {
+    opacity: 0;
+    transform: translate(var(--opening-x, 0), var(--opening-y, 0))
+      scale(var(--opening-scale-x, 0.6), var(--opening-scale-y, 0.22));
+  }
+  46% {
+    opacity: 0.95;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pbl-opening-lift {
+  from {
+    transform: perspective(240px) rotateX(0deg);
+  }
+  to {
+    transform: perspective(240px) rotateX(var(--letter-lift-angle, 135deg));
+  }
+}
+@keyframes pbl-opening-release {
+  0%,
+  35% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes pbl-opening-return {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.012);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pbl-opening-letter,
+  .pbl-opening-envelope[data-fly] .pbl-opening-arrival,
+  .pbl-opening-letter .pbl-opening-envelope-face,
+  .pbl-opening-envelope[data-fly] .pbl-letter-guide,
+  .pbl-opening-envelope[data-fly] .pbl-letter-guide-draw,
+  .pbl-opening-envelope[data-fly] .pbl-letter-guide-head,
+  .pbl-opening-envelope .pbl-letter-guide-flash,
+  .pbl-opening-letter[data-phase] .pbl-opening-paper,
+  .pbl-opening-letter[data-phase='returning'] {
+    animation: none;
+  }
+  .pbl-opening-letter[data-unfolding] .pbl-opening-caught {
+    display: none;
+  }
+  .pbl-opening-letter[data-phase='returning'] {
+    opacity: 0;
+  }
+}

@@ -36,6 +36,8 @@ def collect_output():
         state[k] = encoded[:remaining].decode('utf-8', errors='ignore')
         remaining -= len(state[k].encode('utf-8'))
 try:
+    if spec.get('onlyIfUnclaimed'):
+        open(root + '/cancel', 'a').close()
     if os.path.exists(root + '/cancel'):
         state['state'] = 'cancelled'
     else:

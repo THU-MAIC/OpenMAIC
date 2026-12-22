@@ -2,6 +2,9 @@
 
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+const editable =
+  'input:not(:disabled):not([readonly]), textarea:not(:disabled):not([readonly]), [contenteditable="true"]';
+
 /** Learner-wide V3 completion is authoritative; drafting defers this visit's auto-entry. */
 export function useWorkbenchOnboarding({
   root,
@@ -32,11 +35,10 @@ export function useWorkbenchOnboarding({
     if (unavailable) setOpenStudy(null);
   }
   const returnFocus = useRef<HTMLElement | null>(null);
-  const deferredStudy = useRef<string | undefined>(undefined);
+  const [deferredStudy, setDeferredStudy] = useState<string>();
+  if (studyId && hasDraft && deferredStudy !== studyId) setDeferredStudy(studyId);
   useLayoutEffect(() => {
     const element = root.current;
-    const editable =
-      'input:not(:disabled):not([readonly]), textarea:not(:disabled):not([readonly]), [contenteditable="true"]';
     const defer = (event: Event) => {
       if (
         event.target instanceof Element &&
@@ -44,10 +46,11 @@ export function useWorkbenchOnboarding({
           event.type === 'focusin' ? editable : 'input, textarea, [contenteditable="true"]',
         )
       )
-        deferredStudy.current = studyId;
+        setDeferredStudy(studyId);
     };
     if (element?.contains(document.activeElement) && document.activeElement?.matches(editable))
-      deferredStudy.current = studyId;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Focus may predate the owner-bound study and its event listeners.
+      setDeferredStudy(studyId);
     element?.addEventListener('focusin', defer, true);
     element?.addEventListener('keydown', defer, true);
     element?.addEventListener('beforeinput', defer, true);
@@ -62,25 +65,27 @@ export function useWorkbenchOnboarding({
     };
   }, [root, studyId]);
   const active = !!studyId && openStudy === studyId && !unavailable;
+  const pendingAutoStart =
+    !!studyId &&
+    autoStart &&
+    !completed &&
+    !hasDraft &&
+    deferredStudy !== studyId &&
+    finishedStudy !== studyId;
   useLayoutEffect(() => {
-    if (hasDraft) deferredStudy.current = studyId;
     if (
-      !autoStart ||
-      completed ||
+      !pendingAutoStart ||
       !ready ||
-      !studyId ||
       blocked ||
-      hasDraft ||
-      deferredStudy.current === studyId ||
-      finishedStudy === studyId ||
-      openStudy === studyId
+      openStudy === studyId ||
+      (root.current?.contains(document.activeElement) && document.activeElement?.matches(editable))
     )
       return;
     // Atomic loading-to-guide handoff before paint, including recovery of an unfinished guide.
     returnFocus.current = root.current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Modal ownership must transfer before paint.
     setOpenStudy(studyId);
-  }, [autoStart, completed, ready, studyId, blocked, hasDraft, finishedStudy, openStudy, root]);
+  }, [pendingAutoStart, ready, studyId, blocked, openStudy, root]);
   const replay = () => {
     if (!studyId || !ready || blocked) return;
     returnFocus.current =
@@ -92,5 +97,12 @@ export function useWorkbenchOnboarding({
     setFinishedStudy(studyId ?? null);
     setOpenStudy(null);
   };
-  return { active, replay, close, returnFocus };
+  return {
+    active,
+    pendingAutoStart,
+    dismissedThisVisit: !!studyId && finishedStudy === studyId,
+    replay,
+    close,
+    returnFocus,
+  };
 }

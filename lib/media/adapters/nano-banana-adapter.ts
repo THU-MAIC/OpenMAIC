@@ -122,6 +122,9 @@ export async function generateWithNanoBanana(
         ],
         generationConfig: {
           responseModalities: ['IMAGE'],
+          // Without an aspect ratio Gemini returns a square image. The image
+          // size is left to the model's default (1K).
+          ...(options.aspectRatio ? { imageConfig: { aspectRatio: options.aspectRatio } } : {}),
         },
       }),
     },

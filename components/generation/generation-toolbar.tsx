@@ -39,17 +39,27 @@ import {
 } from '@/lib/model-settings/capabilities';
 import { assignmentRefs, modelChange, modelRef, providerLabel } from '@/lib/model-settings/edit';
 import { serviceEntries, slotThinking, thinkingChange } from '@/lib/model-settings/services';
-import { canChangeDefaultModel, settingsSections, slotEditable } from '@/lib/model-settings/shape';
+import { canChangeDefaultModel, chatSetupSection, slotEditable } from '@/lib/model-settings/shape';
 import { useModelSettingsView } from '@/lib/model-settings/use-model-settings';
+import { formatBytes } from '@/lib/generation-run-client/api';
 import { modelSettingsClient } from '@/lib/model-settings/client';
-import { getAcceptStringForProviders, isMimeSupportedByProviders } from '@/lib/document/mime';
-import { MAX_DOCUMENT_BUNDLE_FILES } from '@/lib/document/bundle';
+import {
+  getAcceptStringForProviders,
+  isMimeSupportedByProviders,
+  LOCAL_COURSE_DOCUMENT_PROVIDERS,
+} from '@/lib/document/mime';
+import {
+  MAX_DOCUMENT_BUNDLE_FILES,
+  MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES,
+} from '@/lib/document/bundle';
 import {
   combinedTruncation,
   type CourseMaterialEntry,
   type CourseMaterialMessage,
 } from '@/lib/generation-run-client/use-course-materials';
 import { ModelPicker } from '@/components/settings/model-picker';
+import { getProvider } from '@/lib/ai/providers';
+import type { ProviderId } from '@/lib/types/provider';
 import { useLLMPickerGroups } from '@/components/settings/use-llm-picker-groups';
 
 import {
@@ -62,11 +72,10 @@ export {
   unsupportedCourseMaterialMessage,
 } from '@/lib/generation-run-client/course-material-formats';
 
-// ─── Constants ───────────────────────────────────────────────
-const MAX_COURSE_MATERIAL_SIZE_MB = 50;
-
 // ─── Types ───────────────────────────────────────────────────
 export interface GenerationToolbarProps {
+  /** Effective document/image upload cap supplied by the server-rendered home page. */
+  maxDocumentBytes: number;
   /** Desktop popover, phone navigation entry, or the shared material body. */
   materialView?: 'popover' | 'entry' | 'panel';
   onMaterialOpen?: () => void;
@@ -96,6 +105,7 @@ export interface GenerationToolbarProps {
 
 // ─── Component ───────────────────────────────────────────────
 export function GenerationToolbar({
+  maxDocumentBytes,
   materialView = 'popover',
   onMaterialOpen,
   courseMaterials,
@@ -108,7 +118,7 @@ export function GenerationToolbar({
   materialsLocked = false,
   onSettingsOpen,
 }: GenerationToolbarProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -117,6 +127,10 @@ export function GenerationToolbar({
   const view = useModelSettingsView();
   const llmSlot = view ? findSlot(view, 'llm') : undefined;
   const llm = effectiveTarget(view, 'llm');
+  // A course model on a server account shows where its usage is reviewed.
+  const accountUsageUrl = llm
+    ? getProvider(llm.registryId as ProviderId)?.serverAdapter?.usageUrl
+    : undefined;
   const providerId = llm?.providerId ?? '';
   const modelId = llm?.modelId ?? '';
   const llmPickerGroups = useLLMPickerGroups(view);
@@ -124,14 +138,13 @@ export function GenerationToolbar({
   // A shortcut for the default model: not rendered at all where it cannot change it.
   const llmEditable = !!view && canChangeDefaultModel(view);
   // Where the settings can still set up a language model, if anywhere.
-  const sections = view ? settingsSections(view) : null;
-  const setupSection: SettingsSection | undefined = !sections
-    ? undefined
-    : sections.modelServices.includes('chat')
-      ? 'model-services'
-      : slotEditable(llmSlot)
-        ? 'course-models'
-        : undefined;
+  const setupSection: SettingsSection | undefined = view
+    ? (chatSetupSection(view) ?? (slotEditable(llmSlot) ? 'course-models' : undefined))
+    : undefined;
+  const needsPlanSetup =
+    !!onSettingsOpen &&
+    setupSection === 'token-plan' &&
+    !llmPickerGroups.some((group) => group.models.length);
   const applyChange = async (change: ModelSettingsChange | undefined) => {
     if (!change) return;
     const result = await modelSettingsClient.apply(change);
@@ -181,11 +194,9 @@ export function GenerationToolbar({
     }
   };
 
-  // Course material handler. `plain-text` is always active alongside the
-  // workspace's extractor so txt/md files remain uploadable without
-  // configuring an external service.
+  // Built-in extractors are available alongside the workspace's document service.
   const activeDocumentProviderIds = useMemo(
-    () => [documentProviderId, 'plain-text'] as const,
+    () => [documentProviderId, ...LOCAL_COURSE_DOCUMENT_PROVIDERS],
     [documentProviderId],
   );
   const acceptForCurrentProvider = useMemo(
@@ -347,11 +358,18 @@ export function GenerationToolbar({
             <p className="text-[10px] text-muted-foreground/70 mt-0.5 text-center">
               {t('upload.courseMaterialFormats', {
                 formats: courseMaterialFormatList(t, activeDocumentProviderIds),
-                size: MAX_COURSE_MATERIAL_SIZE_MB,
               })}
             </p>
             <p className="text-[10px] text-muted-foreground/70 text-center">
-              {t('upload.courseMaterialCountLimit', { n: MAX_DOCUMENT_BUNDLE_FILES })}
+              {t('upload.courseMaterialDocumentLimit', {
+                size: formatBytes(maxDocumentBytes, locale),
+              })}
+            </p>
+            <p className="text-[10px] text-muted-foreground/70 text-center">
+              {t('upload.courseMaterialBundleLimit', {
+                count: MAX_DOCUMENT_BUNDLE_FILES,
+                size: formatBytes(MAX_DOCUMENT_BUNDLE_TOTAL_SIZE_BYTES, locale),
+              })}
             </p>
           </div>
 
@@ -409,7 +427,7 @@ export function GenerationToolbar({
   return (
     <div className="flex items-center gap-1 flex-wrap">
       {/* ── Course model: pill (picker popover), or Set-up CTA (#580) ── */}
-      {llmEditable ? (
+      {llmEditable && !needsPlanSetup ? (
         // Editable: the picker, with nothing selected while `llm` resolves to
         // nothing (no default model); picking a model sets the llm slot, which
         // every slot that follows it (the course stages, the classroom, the
@@ -432,7 +450,7 @@ export function GenerationToolbar({
         />
       ) : (
         view &&
-        !courseGenerationUsable(modelCapabilities(view)) &&
+        (needsPlanSetup || !courseGenerationUsable(modelCapabilities(view))) &&
         onSettingsOpen &&
         setupSection && (
           <Tooltip>
@@ -453,6 +471,23 @@ export function GenerationToolbar({
           </Tooltip>
         )
       )}
+
+      {accountUsageUrl &&
+        llmPickerGroups.some(
+          (group) => group.id === providerId && group.models.some((model) => model.id === modelId),
+        ) && (
+          <span className="inline-flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
+            {t('toolbar.usingAccount', { provider: currentProviderName })}
+            <a
+              href={accountUsageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-2"
+            >
+              {t('settings.modelServices.manageUsage')}
+            </a>
+          </span>
+        )}
 
       {materialView === 'entry' ? (
         materialTrigger
@@ -582,7 +617,10 @@ export function CourseMaterialChip({
           </p>
           {failed ? (
             <p
-              className="mt-0.5 line-clamp-2 break-words text-[10px] leading-snug text-destructive"
+              className={cn(
+                'mt-0.5 break-words text-[10px] leading-snug text-destructive',
+                material.extraction?.reasonCode !== 'pptx_no_text' && 'line-clamp-2',
+              )}
               title={failureText || undefined}
             >
               {t('toolbar.materialFailed')}

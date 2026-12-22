@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentSessionMaterial } from '@openmaic/storage';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { VoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
+import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 
 import {
   qwenVoiceCloneRegistrationAdapter,
@@ -620,6 +621,40 @@ describe('voice clone agent tools', () => {
     });
     await register.execute('cached-ready', params);
     expect(adapter.registerVoice).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an enrollment awaiting verification out of the roster and does not create it again', async () => {
+    mocks.enabledServerTTSProviderIds.mockReturnValue(['fake-tts']);
+    const pending = new VoiceVerificationRequiredError('pending');
+    const adapter = fakeAdapter();
+    adapter.registerVoice.mockRejectedValue(pending);
+    mocks.getVoiceRegistrationAdapter.mockReturnValue(adapter);
+    const registeredVoices: never[] = [];
+    const register = tool(
+      buildVoiceCloneTools({
+        ttsConnection: ttsFromMocks(),
+        sessionId: 'ses_1',
+        getMaterial: vi.fn().mockResolvedValue(material()),
+        readRawAsset: vi
+          .fn()
+          .mockResolvedValue({ bytes: synthesizeVoiceCloneWav(), mime: 'audio/wav' }),
+        registeredVoices,
+      }),
+      'register_voice',
+    );
+    const params = { name: 'Teacher', clipId: 'mat_clip' } as never;
+    for (const call of ['first', 'retry']) {
+      const result = await register.execute(call, params);
+      expect(result.details).toMatchObject({
+        providerId: 'fake-tts',
+        voiceId: 'pending',
+        registered: false,
+        requiresVerification: true,
+      });
+      expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(result.details) }]);
+    }
+    expect(adapter.registerVoice).toHaveBeenCalledTimes(1);
+    expect(registeredVoices).toEqual([]);
   });
 
   it('records the registered voice in the shared session registry (deduped)', async () => {

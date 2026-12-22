@@ -11,6 +11,22 @@ const log = createLogger('AudioRecorder');
 export const ASR_NOT_CONFIGURED_MESSAGE = 'Speech recognition is not set up';
 
 /**
+ * Form fields `/api/transcription` reads. Caller-supplied transcription fields
+ * with these names are dropped, so they cannot replace the audio or language
+ * or choose a provider.
+ */
+export const TRANSCRIPTION_REQUEST_FIELDS: ReadonlySet<string> = new Set([
+  'audio',
+  'language',
+  'providerId',
+  'modelId',
+  'apiKey',
+  'baseUrl',
+  'previewProvider',
+  'previewModel',
+]);
+
+/**
  * The provider the workspace's asr slot resolves to (its registry id), and the
  * user's language for it. The provider, model and key are the server's.
  */
@@ -36,19 +52,30 @@ async function asrSetup(locale: string): Promise<{
 // declarations in types/web-speech.d.ts; this hook casts the richer instance.
 
 export interface UseAudioRecorderOptions {
-  onTranscription?: (text: string) => void;
+  onTranscription?: (text: string, attribution?: { callId: string }) => void;
   onError?: (error: string) => void;
   /** When true and using browser-native ASR, recognition stays active until explicitly stopped. */
   continuous?: boolean;
+  /**
+   * Extra fields for the server transcription request, for example to relate
+   * it to the caller's context. The latest value is read when a recording is
+   * uploaded. Names the transcription route reads are ignored. Browser-native
+   * recognition sends no request, so it does not use them.
+   */
+  transcriptionFields?: Readonly<Record<string, string>>;
 }
 
 export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
-  const { onTranscription, onError, continuous = false } = options;
+  const { onTranscription, onError, continuous = false, transcriptionFields } = options;
   const { locale } = useI18n();
   const localeRef = useRef(locale);
   useEffect(() => {
     localeRef.current = locale;
   }, [locale]);
+  const transcriptionFieldsRef = useRef(transcriptionFields);
+  useEffect(() => {
+    transcriptionFieldsRef.current = transcriptionFields;
+  }, [transcriptionFields]);
 
   const [isStarting, setIsStarting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -150,6 +177,13 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         } else {
           formData.append('audio', audioBlob, 'recording.webm');
         }
+        for (const [name, value] of Object.entries(transcriptionFieldsRef.current ?? {})) {
+          if (TRANSCRIPTION_REQUEST_FIELDS.has(name)) {
+            log.warn(`Ignoring reserved transcription field: ${name}`);
+            continue;
+          }
+          formData.append(name, value);
+        }
 
         if (!isCurrentSession(session)) return;
         const response = await fetch('/api/transcription', {
@@ -164,7 +198,11 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
         }
 
         const result = await response.json();
-        if (isCurrentSession(session)) onTranscription?.(result.text);
+        if (isCurrentSession(session)) {
+          if (typeof result.callId === 'string' && result.callId)
+            onTranscription?.(result.text, { callId: result.callId });
+          else onTranscription?.(result.text);
+        }
       } catch (error) {
         if (!isCurrentSession(session) || controller.signal.aborted) return;
         log.error('Transcription error:', error);
@@ -259,6 +297,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
 
           recognition.onerror = (event: { error: string }) => {
             if (!isCurrentSession(session)) return;
+            setIsProcessing(false);
             setIsStarting(false);
             log.error('Speech recognition error:', event.error);
             let errorMessage = '语音识别失败';
@@ -303,6 +342,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
           recognition.onend = () => {
             if (!isCurrentSession(session)) return;
             speechRecognitionRef.current = null;
+            setIsProcessing(false);
             setIsStarting(false);
             busyRef.current = false;
             setIsRecording(false);
@@ -393,6 +433,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
   // Explicit stop preserves the final transcription; cancellation discards it.
   const stopRecording = useCallback(() => {
     if (speechRecognitionRef.current) {
+      setIsProcessing(true);
       speechRecognitionRef.current.stop();
       setIsStarting(false);
       setIsRecording(false);

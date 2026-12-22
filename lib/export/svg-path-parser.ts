@@ -52,15 +52,23 @@ export const toPoints = (d: string) => {
       log.warn('Invalid SVG path:', validation.error);
       return [];
     }
-    pathData = new SVGPathData(validation.commands);
+    pathData = new SVGPathData(validation.commands).toAbs().normalizeHVZ(false).normalizeST();
   } catch (err) {
     log.warn('Failed to parse SVG path:', err);
     return [];
   }
 
   const points = [];
+  let subpathStart: { x: number; y: number } | undefined;
   for (const item of pathData.commands) {
     const type = typeMap[item.type];
+
+    if (item.type === 2) {
+      subpathStart = { x: item.x, y: item.y };
+    } else if (item.type !== 1 && points.at(-1)?.close && subpathStart) {
+      // Drawing after Z starts a new subpath at the previous moveto.
+      points.push({ ...subpathStart, relative: false, type: 'M' });
+    }
 
     if (item.type === 2 || item.type === 16) {
       points.push({
@@ -97,14 +105,14 @@ export const toPoints = (d: string) => {
         type,
       });
     } else if (item.type === 512) {
-      const lastPoint = points[points.length - 1];
+      const lastPoint: { type: string; x?: number; y?: number } | undefined = points.at(-1);
       // An arc may appear before any anchor point (e.g. a path that starts with
       // "A", or one whose leading commands push no point). Without `lastPoint`
       // there is nothing to arc from, so skip it instead of throwing — this keeps
       // the documented "malformed path returns []" contract.
       if (!lastPoint || !['M', 'L', 'Q', 'C'].includes(lastPoint.type)) continue;
 
-      const cubicBezierPoints = arcToBezier({
+      const cubicBezierPoints: ReturnType<typeof arcToBezier> = arcToBezier({
         px: lastPoint.x as number,
         py: lastPoint.y as number,
         cx: item.x,

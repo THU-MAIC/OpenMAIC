@@ -27,7 +27,7 @@ describe('polled video adapter compatibility', () => {
     vi.useRealTimers();
   });
 
-  it.each(['doubao-seedance-2-0-260128', 'doubao-seedance-1-0-lite-t2v-250428'])(
+  it.each(['doubao-seedance-2-0-260128', 'doubao-seedance-2-0-mini-260615'])(
     'keeps Seedance task routing and success extraction unchanged for %s',
     async (model) => {
       fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'seed-task' })).mockResolvedValueOnce(
@@ -63,6 +63,57 @@ describe('polled video adapter compatibility', () => {
       );
     },
   );
+
+  it('sends the Seedance 2.0 values as given', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'seed-task' })).mockResolvedValueOnce(
+      jsonResponse({
+        id: 'seed-task',
+        status: 'succeeded',
+        content: { video_url: 'https://cdn.example.com/seed.mp4' },
+        resolution: '4k',
+        ratio: '21:9',
+        duration: 11,
+      }),
+    );
+
+    const promise = generateWithSeedance(
+      { providerId: 'seedance', apiKey: 'seed-key', model: 'doubao-seedance-2-0-260128' },
+      { prompt: 'a paper city', aspectRatio: 'adaptive', resolution: '4k', duration: -1 },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+    await promise;
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      ratio: 'adaptive',
+      resolution: '4k',
+      duration: -1,
+    });
+  });
+
+  it.each([
+    ['16:9', '16:9'],
+    ['adaptive', 'adaptive'],
+    ['no ratio', undefined],
+  ])('reports a 4k result with %s as 3840x2160', async (_case, ratio) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'seed-task' })).mockResolvedValueOnce(
+      jsonResponse({
+        id: 'seed-task',
+        status: 'succeeded',
+        content: { video_url: 'https://cdn.example.com/seed.mp4' },
+        resolution: '4k',
+        ...(ratio ? { ratio } : {}),
+        duration: 15,
+      }),
+    );
+
+    const promise = generateWithSeedance(
+      { providerId: 'seedance', apiKey: 'seed-key', model: 'doubao-seedance-2-0-260128' },
+      { prompt: 'a paper city', resolution: '4k', duration: 15 },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(promise).resolves.toMatchObject({ width: 3840, height: 2160, duration: 15 });
+  });
 
   it('preserves the Seedance timeout message and exact poll count', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ id: 'seed-timeout' })).mockImplementation(() =>
@@ -140,6 +191,93 @@ describe('polled video adapter compatibility', () => {
     expect(fetchMock.mock.calls[1][0]).toBe(
       'https://kling.example/v1/videos/text2video/kling-task',
     );
+    // No resolution: Kling's own default, std (720p).
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      model_name: 'kling-v2-6',
+      mode: 'std',
+      duration: '5',
+      aspect_ratio: '16:9',
+    });
+  });
+
+  function klingSucceeds(taskId: string) {
+    return jsonResponse({
+      code: 0,
+      message: 'success',
+      data: {
+        task_id: taskId,
+        task_status: 'succeed',
+        task_result: {
+          videos: [{ id: 'video-1', url: 'https://cdn.example.com/kling.mp4', duration: '10' }],
+        },
+      },
+    });
+  }
+
+  const klingConfig = {
+    providerId: 'kling',
+    apiKey: 'access:secret',
+    baseUrl: 'https://kling.example',
+    model: 'kling-v2-6',
+  } as const;
+
+  it('requests 1080p from Kling as pro and reports a 1080p size', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 0,
+          message: 'success',
+          data: { task_id: 'kling-pro', task_status: 'submitted' },
+        }),
+      )
+      .mockResolvedValueOnce(klingSucceeds('kling-pro'));
+
+    const promise = generateWithKling(klingConfig, {
+      prompt: 'a paper city',
+      aspectRatio: '9:16',
+      duration: 10,
+      resolution: '1080p',
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/kling.mp4',
+      duration: 10,
+      width: 1080,
+      height: 1920,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toMatchObject({
+      mode: 'pro',
+      duration: '10',
+      aspect_ratio: '9:16',
+    });
+  });
+
+  it('submits nothing to Kling for a resolution it does not render', async () => {
+    await expect(
+      generateWithKling(klingConfig, { prompt: 'a paper city', resolution: '480p' }),
+    ).rejects.toThrow('Kling does not support resolution 480p');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps polling a resumed Kling task whatever resolution it was submitted with', async () => {
+    fetchMock.mockResolvedValueOnce(klingSucceeds('kling-old'));
+
+    const promise = generateWithKling(
+      klingConfig,
+      { prompt: 'a paper city', aspectRatio: '1:1', resolution: '4k' },
+      { resumeTaskId: 'kling-old' },
+    );
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/kling.mp4',
+      duration: 10,
+      width: 720,
+      height: 720,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://kling.example/v1/videos/text2video/kling-old');
   });
 
   it('preserves the Kling timeout message and exact poll count', async () => {
@@ -243,13 +381,77 @@ describe('polled video adapter compatibility', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
 
+    // No resolution was set, so Grok renders its default 480p.
     await expect(promise).resolves.toEqual({
       url: 'https://cdn.example.com/grok.mp4',
       duration: 6,
-      width: 1280,
-      height: 720,
+      width: 854,
+      height: 480,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      model: 'grok-imagine-video',
+      prompt: 'a paper city',
+      duration: 6,
+      aspect_ratio: '16:9',
     });
     expect(fetchMock.mock.calls[1][0]).toBe('https://grok.example/v1/videos/grok-request');
+  });
+
+  it('sends Grok the requested aspect ratio and resolution', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ request_id: 'grok-portrait' }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          status: 'done',
+          video: { url: 'https://cdn.example.com/grok.mp4', duration: 10 },
+        }),
+      );
+
+    const promise = generateWithGrokVideo(
+      { providerId: 'grok-video', apiKey: 'grok-key', model: 'grok-imagine-video' },
+      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '720p', duration: 10 },
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/grok.mp4',
+      duration: 10,
+      width: 720,
+      height: 1280,
+    });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      model: 'grok-imagine-video',
+      prompt: 'a paper city',
+      duration: 10,
+      aspect_ratio: '9:16',
+      resolution: '720p',
+    });
+  });
+
+  it('keeps polling a resumed Grok task whatever options it was submitted with', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        status: 'done',
+        video: { url: 'https://cdn.example.com/old.mp4', duration: 6 },
+      }),
+    );
+
+    // Before Grok was validated per model, any resolution was kept but never sent.
+    const promise = generateWithGrokVideo(
+      { providerId: 'grok-video', apiKey: 'grok-key', model: 'grok-imagine-video' },
+      { prompt: 'a paper city', aspectRatio: '1:1', resolution: '4k' },
+      { resumeTaskId: 'grok-old' },
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/old.mp4',
+      duration: 6,
+      width: 480,
+      height: 480,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.x.ai/v1/videos/grok-old');
   });
 
   it('preserves the Grok timeout message and exact poll count', async () => {
@@ -336,6 +538,36 @@ describe('polled video adapter compatibility', () => {
     });
     expect(fetchMock.mock.calls[1][0]).toBe(
       'https://dashscope.aliyuncs.com/api/v1/tasks/horse-task',
+    );
+  });
+
+  it('keeps polling a resumed HappyHorse task whatever options it was submitted with', async () => {
+    // The task reports no usage; the stored options were never validated.
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        output: {
+          task_id: 'horse-old',
+          task_status: 'SUCCEEDED',
+          video_url: 'https://cdn.example.com/old.mp4',
+        },
+      }),
+    );
+    const promise = generateWithHappyHorse(
+      { providerId: 'happyhorse', apiKey: 'horse-key', model: 'happyhorse-1.0-t2v' },
+      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '4k' },
+      { resumeTaskId: 'horse-old' },
+    );
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/old.mp4',
+      duration: 5,
+      width: 720,
+      height: 1280,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://dashscope.aliyuncs.com/api/v1/tasks/horse-old',
     );
   });
 
@@ -430,7 +662,7 @@ describe('polled video adapter compatibility', () => {
         baseUrl: 'https://gateway.example/minimax/',
         model: 'minimax-h3',
       },
-      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '1080p', duration: 10 },
+      { prompt: 'a paper city', aspectRatio: '9:16', resolution: '2k', duration: 10 },
     );
 
     const [submitUrl, submitInit] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -438,8 +670,8 @@ describe('polled video adapter compatibility', () => {
     expect(submitInit.headers).toMatchObject({ Authorization: 'Bearer gateway-key' });
     expect(JSON.parse(submitInit.body as string)).toEqual({
       model: 'minimax-h3',
-      resolution: '768P',
-      duration: 6,
+      resolution: '2K',
+      duration: 10,
       ratio: '9:16',
       content: [{ type: 'text', text: 'a paper city' }],
     });
@@ -447,9 +679,9 @@ describe('polled video adapter compatibility', () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await expect(promise).resolves.toEqual({
       url: 'https://cdn.example.com/h3.mp4',
-      duration: 6,
-      width: 768,
-      height: 1366,
+      duration: 10,
+      width: 1440,
+      height: 2560,
     });
     expect(fetchMock.mock.calls[1][0]).toBe(
       'https://gateway.example/minimax/v2/query/video_generation/h3-task',
@@ -480,6 +712,53 @@ describe('polled video adapter compatibility', () => {
       width: 768,
       height: 768,
     });
+  });
+
+  it('prefers the size and length a finished H3 task reports', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ task_id: 'h3-reported' })).mockResolvedValueOnce(
+      jsonResponse({
+        status: 'succeeded',
+        content: { url: 'https://cdn.example.com/h3.mp4' },
+        resolution: '768P',
+        duration: 8,
+        ratio: '4:3',
+      }),
+    );
+    const promise = generateWithMiniMaxVideo(
+      { providerId: 'minimax-video', apiKey: 'gateway-key', model: 'MiniMax-H3' },
+      { prompt: 'a paper city', aspectRatio: '16:9', resolution: '2k', duration: 10 },
+    );
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/h3.mp4',
+      duration: 8,
+      width: 1024,
+      height: 768,
+    });
+  });
+
+  it('keeps polling a resumed H3 task whatever options it was submitted with', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ status: 'succeeded', content: { url: 'https://cdn.example.com/old.mp4' } }),
+    );
+    const promise = generateWithMiniMaxVideo(
+      { providerId: 'minimax-video', apiKey: 'gateway-key', model: 'minimax-h3' },
+      { prompt: 'a paper city', aspectRatio: 'adaptive', resolution: '1080p' },
+      { resumeTaskId: 'h3-old' },
+    );
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(promise).resolves.toEqual({
+      url: 'https://cdn.example.com/old.mp4',
+      duration: 6,
+      width: 1366,
+      height: 768,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://api.minimaxi.com/v2/query/video_generation/h3-old',
+    );
   });
 
   it('reports a terminal MiniMax H3 v2 failure with its error message', async () => {

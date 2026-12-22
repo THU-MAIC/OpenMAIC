@@ -5,6 +5,14 @@ React component for rendering PPTist-style `Slide` JSON. Extracted from [OpenMAI
 > `@openmaic/renderer` is the read-only canvas package. Editing lives in the
 > separate `@openmaic/editor` package, which depends on this renderer.
 
+## Malformed persisted tables
+
+Read-only table rendering uses the DSL normalizer to check row, cell and column-width
+structure. A table that cannot be safely rendered is omitted, so an invalid table
+in a lazily loaded thumbnail does not crash the classroom. Other elements remain
+visible; the renderer does not rewrite stored data or infer missing table layout.
+Producers should normalize their input before saving it.
+
 ## Migrating from 0.0.x
 
 Version `0.1.0` removes the experimental `@openmaic/renderer/editing` subpath.

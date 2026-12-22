@@ -1,0 +1,64 @@
+/**
+ * Server-sent events over a Node response: the only place that knows how a
+ * frame is written to the wire.
+ */
+import type { ServerResponse } from 'node:http';
+
+import type { StreamItem } from './handler';
+
+/** A comment often enough that no intermediary takes the stream for idle. */
+export const SSE_HEARTBEAT_INTERVAL_MS = 25_000;
+
+function encodeSse({ frame, cursor }: StreamItem<{ type: string }>): string {
+  const id = cursor === undefined ? '' : `id: ${cursor}\n`;
+  return `${id}event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`;
+}
+
+/** Resolves once the response takes more, or `signal` aborts. */
+function drained(res: ServerResponse, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => {
+      res.off('drain', done);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    res.on('drain', done);
+    signal.addEventListener('abort', done);
+  });
+}
+
+/**
+ * Send `frames` until they end or `signal` aborts (the client went away, or
+ * the runtime is stopping). The next frame is taken only when the socket
+ * accepted the one before, so a slow client never makes the runtime buffer
+ * its stream.
+ */
+export async function sendSse(
+  res: ServerResponse,
+  frames: AsyncIterable<StreamItem<{ type: string }>>,
+  signal: AbortSignal,
+  heartbeatIntervalMs = SSE_HEARTBEAT_INTERVAL_MS,
+): Promise<void> {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache, no-transform',
+    'x-content-type-options': 'nosniff',
+    // A stream is the last answer on its connection.
+    connection: 'close',
+  });
+  // The client learns the stream is open before its first frame.
+  res.flushHeaders();
+  const heartbeat = setInterval(() => {
+    if (!res.writableNeedDrain) res.write(': ping\n\n');
+  }, heartbeatIntervalMs);
+  try {
+    for await (const item of frames) {
+      if (signal.aborted) break;
+      if (!res.write(encodeSse(item))) await drained(res, signal);
+    }
+    res.end();
+  } finally {
+    clearInterval(heartbeat);
+  }
+}

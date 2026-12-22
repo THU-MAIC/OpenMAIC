@@ -21,10 +21,14 @@ it.each(['interactive', 'complete'] as const)(
     document.body.append(frame);
     vi.spyOn(Document.prototype, 'URL', 'get').mockReturnValue('https://isolated.example/');
     vi.spyOn(Document.prototype, 'readyState', 'get').mockReturnValue(state);
-    installPreviewReadiness(frame, 'https://app.example', prepare);
+    const expiresAt = Date.now() + 45_000;
+    installPreviewReadiness(frame, 'https://app.example', prepare, expiresAt);
     await vi.advanceTimersByTimeAsync(100);
     expect(prepare).toHaveBeenCalledOnce();
-    expect(notify).toHaveBeenCalledWith({ type: 'openmaic-preview-ready' }, 'https://app.example');
+    expect(notify).toHaveBeenCalledWith(
+      { type: 'openmaic-preview-ready', expiresAt },
+      'https://app.example',
+    );
     await vi.advanceTimersByTimeAsync(500);
     expect(notify).toHaveBeenCalledOnce();
   },

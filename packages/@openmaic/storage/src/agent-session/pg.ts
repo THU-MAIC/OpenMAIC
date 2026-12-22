@@ -29,8 +29,10 @@ import {
   type AgentSessionSkillStore,
   type AgentSessionTitleStore,
   type AgentSessionTransaction,
+  type AgentClusterCapacity,
   type AgentSessionUrlSource,
   type AgentSessionUrlStore,
+  type AgentSessionQuestionAnswer,
   type AgentSessionUserMessage,
   type ClaimedAgentSession,
   type ClaimAgentSessionOptions,
@@ -40,7 +42,9 @@ import {
   type NewOwnerSessionEvent,
   type OwnerSessionEventProjection,
   type PersistedAgentSessionEvent,
+  type RunnerWorkerHeartbeat,
   type PersistedOwnerSessionEvent,
+  type PostAgentUserMessageInput,
   type PostAgentUserMessageOptions,
   type PostAgentUserMessageResult,
 } from './types.js';
@@ -54,6 +58,7 @@ export interface AgentSessionTableNames {
   ownerEventCounters: string;
   ownerEvents: string;
   urls: string;
+  workers: string;
 }
 
 export const DEFAULT_AGENT_SESSION_TABLE_NAMES: Readonly<AgentSessionTableNames> = {
@@ -63,6 +68,7 @@ export const DEFAULT_AGENT_SESSION_TABLE_NAMES: Readonly<AgentSessionTableNames>
   ownerEventCounters: 'agent_owner_session_event_counters',
   ownerEvents: 'agent_owner_session_events',
   urls: 'agent_session_urls',
+  workers: 'agent_runner_workers',
 };
 
 const OWNER_EVENT_TYPE_CONSTRAINT_V2 = 'agent_owner_session_events_type_known_v2';
@@ -329,6 +335,32 @@ WHERE s.id = pending.session_id AND s.open_question_seq IS NULL;
 `;
 
 /**
+ * Version 5: one row per runner replica, the capacity word its heartbeat
+ * refreshes (cap, busy slots, draining, when it last spoke). The claim loop
+ * is cluster-wide — `claimNextSession` scans this shared store — so the
+ * queue-wait signal a session's owner sees has to sum every live,
+ * non-draining replica's slots, not one instance's cap. A replica that stops
+ * speaking stops counting: its sessions are claimable again exactly as an
+ * expired lease is, so no row is trusted past the lease TTL. A clean shutdown
+ * deletes its row and owes no TTL wait.
+ */
+const AGENT_SESSION_PG_RUNNER_WORKERS_V5 = `
+CREATE TABLE IF NOT EXISTS agent_runner_workers (
+  worker_id      TEXT PRIMARY KEY,
+  max_concurrent INTEGER NOT NULL,
+  active_count   INTEGER NOT NULL DEFAULT 0,
+  draining       BOOLEAN NOT NULL DEFAULT FALSE,
+  heartbeat_at   BIGINT NOT NULL,
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT agent_runner_workers_counts_nonnegative
+    CHECK (max_concurrent >= 0 AND active_count >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS agent_runner_workers_live_idx
+  ON agent_runner_workers (heartbeat_at) WHERE NOT draining;
+`;
+
+/**
  * The agent-session backend's migrations, for the default table names
  * (recorded under the store `agent-session`). Both run outside a transaction:
  * each constraint install must release its ACCESS EXCLUSIVE lock before the
@@ -355,6 +387,12 @@ export const AGENT_SESSION_PG_MIGRATIONS: SchemaMigrationSet = {
       version: 4,
       name: 'open_question_seq',
       up: AGENT_SESSION_PG_OPEN_QUESTION_V4,
+      transaction: true,
+    },
+    {
+      version: 5,
+      name: 'runner_workers',
+      up: AGENT_SESSION_PG_RUNNER_WORKERS_V5,
       transaction: true,
     },
   ],
@@ -394,6 +432,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
   const c = quoteIdentifier(names.ownerEventCounters);
   const o = quoteIdentifier(names.ownerEvents);
   const u = quoteIdentifier(names.urls);
+  const w = quoteIdentifier(names.workers);
   // Index names derive from the table-name substitution verbatim: the template
   // index names (`agent_sessions_status_live_idx`, ...) are re-keyed by the
   // same replaceAll that re-keys their tables, so no separate prefix rewriting
@@ -403,6 +442,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
     .replaceAll(OWNER_EVENT_TYPE_CONSTRAINT_V2, OWNER_EVENT_TYPE_CONSTRAINT_V2_SENTINEL)
     .replaceAll('agent_owner_session_event_counters', names.ownerEventCounters)
     .replaceAll('agent_owner_session_events', names.ownerEvents)
+    .replaceAll('agent_runner_workers', names.workers)
     .replaceAll('agent_session_entries', names.entries)
     .replaceAll('agent_session_events', names.events)
     .replaceAll('agent_session_urls', names.urls)
@@ -428,6 +468,7 @@ function renameTables(names: AgentSessionTableNames, sql: string): string {
       `CREATE TABLE IF NOT EXISTS ${o}`,
     )
     .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.urls}`, `CREATE TABLE IF NOT EXISTS ${u}`)
+    .replaceAll(`CREATE TABLE IF NOT EXISTS ${names.workers}`, `CREATE TABLE IF NOT EXISTS ${w}`)
     .replaceAll(OWNER_EVENT_TYPE_CONSTRAINT_V2_SENTINEL, OWNER_EVENT_TYPE_CONSTRAINT_V2)
     .replaceAll(TITLE_STATE_CONSTRAINT_SENTINEL, TITLE_STATE_CONSTRAINT);
 }
@@ -546,6 +587,35 @@ function sessionMeta(row: SessionRow): AgentSessionMeta {
 function decodedObject(value: unknown): Record<string, unknown> {
   const decoded = typeof value === 'string' ? (JSON.parse(value) as unknown) : value;
   return decoded && typeof decoded === 'object' ? (decoded as Record<string, unknown>) : {};
+}
+
+const QUESTION_ANSWER_SOURCES: ReadonlySet<string> = new Set([
+  'option',
+  'free_text',
+  'auto_confirm',
+]);
+
+/**
+ * A user message's `ask_user` answer provenance in its stored shape, or
+ * undefined when the value is not one. Used on write, so only the known
+ * fields reach the log, and on read, so a hand-edited row cannot surface a
+ * malformed value.
+ */
+function questionAnswerOf(value: unknown): AgentSessionQuestionAnswer | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { questionSeq, source, optionIds } = value as Record<string, unknown>;
+  if (typeof questionSeq !== 'number' || !Number.isSafeInteger(questionSeq) || questionSeq < 1) {
+    return undefined;
+  }
+  if (typeof source !== 'string' || !QUESTION_ANSWER_SOURCES.has(source)) return undefined;
+  const ids = Array.isArray(optionIds)
+    ? optionIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+    : [];
+  return {
+    questionSeq,
+    source: source as AgentSessionQuestionAnswer['source'],
+    ...(ids.length ? { optionIds: ids } : {}),
+  };
 }
 
 let savepointSerial = 0;
@@ -900,6 +970,68 @@ export class PgAgentSessionStore
   }
 
   /**
+   * Write or refresh a runner's capacity word. Upsert by worker id: a
+   * restarted replica (same identity or not) overwrites its stale row rather
+   * than colliding with it.
+   */
+  async heartbeatWorker(heartbeat: RunnerWorkerHeartbeat): Promise<void> {
+    await this.queryable.query(
+      `INSERT INTO ${this.table('workers')}
+         (worker_id, max_concurrent, active_count, draining, heartbeat_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, now())
+       ON CONFLICT (worker_id) DO UPDATE SET
+         max_concurrent = EXCLUDED.max_concurrent,
+         active_count = EXCLUDED.active_count,
+         draining = EXCLUDED.draining,
+         heartbeat_at = EXCLUDED.heartbeat_at,
+         updated_at = now()`,
+      [
+        heartbeat.workerId,
+        heartbeat.maxConcurrent,
+        heartbeat.activeCount,
+        heartbeat.draining,
+        heartbeat.at,
+      ],
+    );
+  }
+
+  async removeRunnerWorker(workerId: string): Promise<void> {
+    await this.queryable.query(`DELETE FROM ${this.table('workers')} WHERE worker_id = $1`, [
+      workerId,
+    ]);
+  }
+
+  /**
+   * Sum the claimable slots of every live, non-draining runner as of the
+   * cutoff. A runner the cutoff has expired counts for nothing — its leases
+   * are expired too, so its slots are exactly as claimable as its sessions.
+   * `busySlots` is the runners' own word (`activeCount`), the same number
+   * their claim loop compares against `maxConcurrent` before scanning.
+   */
+  async clusterCapacity(staleBefore: number): Promise<AgentClusterCapacity> {
+    const result = await this.queryable.query<{
+      total: number | string;
+      busy: number | string;
+      workers: number | string;
+    }>(
+      `SELECT coalesce(sum(max_concurrent), 0) AS total,
+              coalesce(sum(active_count), 0) AS busy,
+              count(*) AS workers
+       FROM ${this.table('workers')}
+       WHERE NOT draining AND heartbeat_at >= $1`,
+      [staleBefore],
+    );
+    const total = Number(result.rows[0]?.total ?? 0);
+    const busy = Number(result.rows[0]?.busy ?? 0);
+    return {
+      totalSlots: total,
+      busySlots: busy,
+      freeSlots: Math.max(0, total - busy),
+      liveWorkers: Number(result.rows[0]?.workers ?? 0),
+    };
+  }
+
+  /**
    * Terminal bookkeeping for a cancel-requested session the claim scan just
    * encountered, mirroring what the runner's own cancel path does: the row
    * settles as `cancelled` with the attempt reset and the cancel request
@@ -1201,33 +1333,35 @@ export class PgAgentSessionStore
 
   async appendUserMessage(
     sessionId: string,
-    input: { text: string; delivery: 'steer' | 'queued'; clientRequestId?: string },
+    input: {
+      text: string;
+      delivery: 'steer' | 'queued';
+      clientRequestId?: string;
+      questionAnswer?: AgentSessionQuestionAnswer;
+    },
   ): Promise<number> {
     return this.transaction(async (tx) => {
       const parent = await this.lockForAppend(tx, sessionId, null);
       if (!parent)
         throw new Error(`@openmaic/storage: unknown session ${JSON.stringify(sessionId)}`);
+      const { questionAnswer, ...rest } = input;
+      const answer = questionAnswerOf(questionAnswer);
       return this.insertEvent(tx, sessionId, {
         ts: this.clock(),
         attempt: 0,
         type: AGENT_SESSION_LIFECYCLE.userMessage,
-        data: input,
+        data: { ...rest, ...(answer ? { questionAnswer: answer } : {}) },
       });
     });
   }
 
   async postUserMessage(
     sessionId: string,
-    input: {
-      text: string;
-      materials?: unknown[];
-      elementRefs?: unknown[];
-      courseRefs?: unknown[];
-      locale?: string;
-    },
+    input: PostAgentUserMessageInput,
     options: PostAgentUserMessageOptions = {},
   ): Promise<PostAgentUserMessageResult> {
     const clientRequestId = this.createId();
+    const questionAnswer = questionAnswerOf(input.questionAnswer);
     return this.transaction(async (tx) => {
       if (options.expectedOwnerId) {
         const finalOwner = await this.resolveOwnerHook(tx, options.expectedOwnerId);
@@ -1271,6 +1405,7 @@ export class PgAgentSessionStore
           ...(input.elementRefs?.length ? { elementRefs: input.elementRefs } : {}),
           ...(input.courseRefs?.length ? { courseRefs: input.courseRefs } : {}),
           ...(input.locale ? { locale: input.locale.slice(0, 35) } : {}),
+          ...(questionAnswer ? { questionAnswer } : {}),
         },
       });
       const row = await this.loadSession(tx, sessionId, false);
@@ -1316,6 +1451,7 @@ export class PgAgentSessionStore
     );
     return result.rows.map((row) => {
       const data = decodedObject(row.data);
+      const questionAnswer = questionAnswerOf(data.questionAnswer);
       return {
         seq: Number(row.seq),
         ts: Number(row.ts),
@@ -1324,6 +1460,7 @@ export class PgAgentSessionStore
         materials: Array.isArray(data.materials) ? data.materials : [],
         ...(Array.isArray(data.courseRefs) ? { courseRefs: data.courseRefs } : {}),
         ...(typeof data.locale === 'string' && data.locale ? { locale: data.locale } : {}),
+        ...(questionAnswer ? { questionAnswer } : {}),
       };
     });
   }

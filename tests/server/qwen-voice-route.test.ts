@@ -1,3 +1,4 @@
+import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
@@ -20,11 +21,9 @@ function request(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      providerId: 'qwen-tts',
+      expectedProviderId: 'qwen-tts',
       voiceId,
       referenceAudioBase64,
-      ttsApiKey: 'client-key',
-      ttsModelId: 'qwen3-tts-vc-test',
     }),
   });
 }
@@ -56,10 +55,30 @@ function validReferenceAudioBase64(seconds = 5): string {
 
 describe('Qwen voice registration route', () => {
   beforeEach(() => {
+    setDeploymentConfigForTests({
+      layer: {
+        source: 'deployment',
+        config: {
+          providers: {
+            qwen: {
+              preset: 'qwen-tts',
+              apiKey: 'client-key',
+              models: ['qwen3-tts-flash', 'cosyvoice-v3.5-plus'],
+            },
+          },
+          slots: { tts: 'qwen:qwen3-tts-flash' },
+        },
+      },
+      legacy: false,
+      notices: [],
+    });
     clearQwenVoiceRegistrationMemoForTests();
     fetchMock.mockReset();
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    setDeploymentConfigForTests();
+    vi.restoreAllMocks();
+  });
 
   it('uses the shared default Qwen base URL when the request omits one', async () => {
     const fetchSpy = fetchMock.mockResolvedValue(

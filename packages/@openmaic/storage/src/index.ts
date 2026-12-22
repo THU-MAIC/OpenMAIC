@@ -202,6 +202,8 @@ export {
   type AgentSessionUrlSource,
   type AgentSessionUrlStore,
   type AgentSessionUserMessage,
+  type AgentSessionQuestionAnswer,
+  type AgentSessionQuestionAnswerSource,
   type ClaimedAgentSession,
   type ClaimAgentSessionOptions,
   type CreateAgentSessionInput,
@@ -214,6 +216,8 @@ export {
   type PersistedOwnerSessionEvent,
   type PostAgentUserMessageOptions,
   type PostAgentUserMessageResult,
+  type AgentClusterCapacity,
+  type RunnerWorkerHeartbeat,
 } from './agent-session/types.js';
 
 // Re-export the DSL-owned asset contract for convenience, so consumers can get

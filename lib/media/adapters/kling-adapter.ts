@@ -14,7 +14,11 @@
  * - kling-v2-6     (latest)
  * - kling-v1-6     (v1)
  *
- * API docs: https://docs.klingai.com/api
+ * The resolution is sent as `mode`: std renders 720p, pro renders 1080p.
+ *
+ * API docs:
+ * https://klingai.com/document-api/api/video/2-6/text-to-video/legacy
+ * https://klingai.com/document-api/guides/capability-map/video
  */
 
 import crypto from 'crypto';
@@ -23,6 +27,7 @@ import type {
   VideoGenerationConfig,
   VideoGenerationOptions,
   VideoGenerationResult,
+  VideoResolution,
 } from '../types';
 import { mediaFetchFor } from '../media-fetch';
 import { probeAuth } from '../probe-auth';
@@ -109,19 +114,33 @@ interface KlingPollResponse {
 // Dimension helpers
 // ---------------------------------------------------------------------------
 
-function getDimensions(aspectRatio?: string): {
+/** The `mode` that renders each resolution Kling accepts. */
+const KLING_MODES: Partial<Record<VideoResolution, 'std' | 'pro'>> = {
+  '720p': 'std',
+  '1080p': 'pro',
+};
+
+/**
+ * Estimated size of the delivered clip; Kling's task result reports none.
+ * Tolerant of any value: a task submitted before the current options were
+ * checked may carry one, and polling it must not fail on that.
+ */
+function getDimensions(
+  resolution?: string,
+  aspectRatio?: string,
+): {
   width: number;
   height: number;
 } {
+  const short = resolution === '1080p' ? 1080 : 720;
+  const long = Math.round((short * 16) / 9);
   switch (aspectRatio) {
     case '9:16':
-      return { width: 720, height: 1280 };
+      return { width: short, height: long };
     case '1:1':
-      return { width: 1080, height: 1080 };
-    case '4:3':
-      return { width: 1024, height: 768 };
+      return { width: short, height: short };
     default:
-      return { width: 1280, height: 720 }; // 16:9
+      return { width: long, height: short }; // 16:9
   }
 }
 
@@ -167,11 +186,17 @@ async function submitTask(
   model: string,
   options: VideoGenerationOptions,
 ): Promise<string> {
+  // Options are checked against the model before any call; this only guards
+  // a direct caller, so nothing is submitted in a mode the request did not ask for.
+  const resolution = options.resolution ?? '720p';
+  const mode = KLING_MODES[resolution];
+  if (!mode) throw new Error(`Kling does not support resolution ${resolution}`);
+
   const body: Record<string, unknown> = {
     model_name: model,
     prompt: options.prompt,
     negative_prompt: '',
-    mode: 'pro',
+    mode,
   };
 
   if (options.duration) body.duration = String(options.duration);
@@ -263,7 +288,7 @@ export async function generateWithKling(
         if (!video?.url) {
           throw new Error('Kling task succeeded but no video URL returned');
         }
-        const { width, height } = getDimensions(options.aspectRatio);
+        const { width, height } = getDimensions(options.resolution, options.aspectRatio);
         return {
           status: 'done',
           result: {

@@ -7,6 +7,7 @@ import { createLogger } from '@/lib/logger';
 import { FetchEventSource } from '@/lib/utils/fetch-event-source';
 
 import { fetchGenerationRun } from './api';
+import { openNotifiedRunEvents } from './notified-run-events';
 import { RunFollower, type RunFollowerState, type RunFollowStatus } from './follower';
 import type { RunView } from './types';
 
@@ -25,7 +26,18 @@ export interface FollowedRun {
 
 const INITIAL: RunFollowerState = { view: null, status: 'loading', caughtUp: false };
 
-export function useGenerationRun(runId: string | null): FollowedRun {
+export interface GenerationRunOptions {
+  /**
+   * Read the run's events when the page's notifications name it, and hold no
+   * stream for it: for a page that listens to the notifications anyway.
+   */
+  notified?: boolean;
+}
+
+export function useGenerationRun(
+  runId: string | null,
+  { notified = false }: GenerationRunOptions = {},
+): FollowedRun {
   const [state, setState] = useState<{ runId: string | null; value: RunFollowerState }>({
     runId,
     value: INITIAL,
@@ -37,7 +49,11 @@ export function useGenerationRun(runId: string | null): FollowedRun {
     const follower = new RunFollower(runId, {
       fetchSnapshot: fetchGenerationRun,
       openEvents:
-        typeof EventSource === 'undefined' ? null : (url: string) => new FetchEventSource(url),
+        typeof EventSource === 'undefined'
+          ? null
+          : notified
+            ? (_url, after) => openNotifiedRunEvents(runId, after)
+            : (url) => new FetchEventSource(url),
       onChange: (value) => setState({ runId, value }),
       onWarn: (message, error) => log.warn(`${message}:`, error),
       isVisible: () => document.visibilityState === 'visible',
@@ -55,7 +71,7 @@ export function useGenerationRun(runId: string | null): FollowedRun {
       follower.close();
       if (followerRef.current === follower) followerRef.current = null;
     };
-  }, [runId]);
+  }, [runId, notified]);
 
   const refresh = useCallback(async () => {
     await followerRef.current?.wake();

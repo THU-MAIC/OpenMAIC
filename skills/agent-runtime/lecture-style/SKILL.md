@@ -11,8 +11,8 @@ the subject to being able to explain it, and the pages exist to support that
 explanation rather than to interrupt it. Density is a feature here: a lecture
 page that says one thing is a wasted page.
 
-`stage-design` still governs how the stage is built — outline, roster, one page
-per `generate_scene`, audio before done. This skill governs what the stage
+`stage-design` still governs how the stage is built — plan, roster, one page
+at a time, audio before done. This skill governs what the stage
 contains and how it sounds.
 
 ## The shape
@@ -87,21 +87,16 @@ the lecturing manner in the persona text and the pacing in
 `voiceDesign.delivery` — 「calm measured authoritative, unhurried」 rather than
 「lively energetic」.
 
-## Carrying the style into the generators
+## Carrying the style into every page
 
-There is no outline generator: you plan the course in the conversation, then
-call `create_stage` and one `generate_scene` per page with an explicit brief.
-Page content and narration are written by separate calls that see only the
-page's brief, the page content and the roster. So the style has to be carried
-there explicitly:
+Plan the course in the conversation, then `create_stage` and build each page
+from an explicit brief. The style has to reach every page:
 
-- put the arc structure and the density expectation into each page's
-  `generate_scene` `brief`;
+- put the arc structure and the density expectation into each page's brief;
 - put the lecturing manner into each persona of `set_roster`;
-- pass the narration directive for each page in `generate_scene.materialFacts`
-  — e.g. 「旁白为连续讲述，四到六句一段，先定义再机制再案例」「本页复用前一页
-  的同一家公司作为案例」. Naming this skill in a prompt does nothing; only the
-  text you place in those fields is seen.
+- hold every page's narration to this manner, e.g. "continuous
+  narration, four to six sentences per paragraph, definition then mechanism
+  then case" or "this page reuses the company from the previous page".
 
 ## Scene naming
 

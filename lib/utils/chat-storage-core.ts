@@ -20,6 +20,92 @@ const RUNTIME_GENERATION_SEPARATOR = ':generation:';
 const MAX_FOUR_DIGIT_ISO_TIMESTAMP = 253_402_300_799_999;
 const LEGACY_TIMESTAMP_REPAIR_ANCHOR = Date.UTC(2026, 7, 1);
 
+export interface ChatStorageSnapshot {
+  sessions: ChatSession[];
+  /** `undefined` means the runtime generation could not be read authoritatively. */
+  restoreMarker?: string | null;
+  stageId?: string;
+  learnerKey?: string;
+  /** Omitted for complete saves. The caller chooses which types it owns. */
+  managedTypes?: readonly ChatSession['type'][];
+  /** Additional observed sessions deliberately removed from this save. */
+  deleteIds?: readonly string[];
+}
+
+export class InvalidChatSaveScopeError extends Error {}
+
+function managedChats(snapshot: ChatStorageSnapshot, chats: ChatSession[]): ChatSession[] {
+  const types = snapshot.managedTypes;
+  return types ? chats.filter((chat) => types.includes(chat.type)) : chats;
+}
+
+/** Scoped writes need a trustworthy history as well as a learner. */
+export function chatSavingUnavailable(snapshot: ChatStorageSnapshot): boolean {
+  return (
+    !!snapshot.stageId &&
+    (!snapshot.learnerKey ||
+      (snapshot.managedTypes !== undefined && snapshot.restoreMarker === undefined))
+  );
+}
+
+export function onlyUnmanagedChatsChanged(
+  snapshot: ChatStorageSnapshot,
+  previous: ChatSession[],
+  next: ChatSession[],
+): boolean {
+  if (!snapshot.managedTypes || snapshot.deleteIds?.length) return false;
+  return isEqual(managedChats(snapshot, previous), managedChats(snapshot, next));
+}
+
+/** Project both sides of the diff. Only the observed side can authorize omission. */
+export function scopedChatSave(snapshot: ChatStorageSnapshot, chats: ChatSession[]) {
+  if (
+    !snapshot.managedTypes ||
+    !snapshot.stageId ||
+    !snapshot.learnerKey ||
+    snapshot.restoreMarker === undefined
+  ) {
+    throw new InvalidChatSaveScopeError('Scoped chat saves require an authoritative snapshot');
+  }
+  const observed = new Map(snapshot.sessions.map((chat) => [chat.id, chat]));
+  const current = new Map(chats.map((chat) => [chat.id, chat]));
+  if (
+    observed.size !== snapshot.sessions.length ||
+    current.size !== chats.length ||
+    chats.some((chat) => observed.has(chat.id) && observed.get(chat.id)!.type !== chat.type)
+  ) {
+    throw new InvalidChatSaveScopeError('Ambiguous chat identity in scoped save');
+  }
+  const deletions = new Set(snapshot.deleteIds);
+  const baseline = managedChats(snapshot, snapshot.sessions);
+  for (const id of deletions) {
+    const chat = observed.get(id);
+    if (!chat || current.has(id)) {
+      throw new InvalidChatSaveScopeError('Only observed, omitted chats can be deleted');
+    }
+    if (!snapshot.managedTypes.includes(chat.type)) baseline.push(chat);
+  }
+  const sessions = managedChats(snapshot, chats);
+  const targets = new Map([...baseline, ...sessions].map((chat) => [chat.id, chat.type]));
+  return { baseline, sessions, targets };
+}
+
+export function savedChatSnapshot(
+  snapshot: ChatStorageSnapshot,
+  chats: ChatSession[],
+): ChatStorageSnapshot {
+  if (!snapshot.managedTypes) return { ...snapshot, sessions: structuredClone(chats) };
+  const { sessions, targets } = scopedChatSave(snapshot, chats);
+  return {
+    ...snapshot,
+    deleteIds: undefined,
+    sessions: [
+      ...snapshot.sessions.filter((chat) => !targets.has(chat.id)),
+      ...structuredClone(sessions),
+    ],
+  };
+}
+
 export interface ChatMessagePayload extends ChatMessageSkeleton {
   kind: 'chat_message';
   payloadVersion: typeof CHAT_PAYLOAD_VERSION;
@@ -565,9 +651,12 @@ export function planChatSync(desired: ChatSyncDesired, views: ChatRuntimeView[])
 
   const changes = changesForSession(session, destination.folded);
   const appendCount = changes.changedMessages.length + (changes.stateChanged ? 1 : 0);
+  // A single append is atomic, so streaming updates to one message can land in
+  // the active session. Multi-record updates build a new generation so a failed
+  // append cannot expose a half-applied snapshot.
   if (
     destination.folded.state &&
-    changes.changedMessages.length > 0 &&
+    appendCount > 1 &&
     destination.runtimeSession.status !== 'completed'
   ) {
     return { kind: 'complete-and-refresh', destination };

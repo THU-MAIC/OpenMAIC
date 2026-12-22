@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book title</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/interactive/three@0.160.0/build/three.module.js",
+          "popbook": "/vendor/interactive/popbook@1.0.0/popbook.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <script type="module">
+      import { create, ART, mount } from 'popbook';
+      const book = create({ size: [80, 56], paper: '#efe6d0', cover: '#7a3b2e', light: 'day' });
+      book.paint((p) => {
+        p.blob(-20, 0, 14, 10, '#c9d7a6', 1); // one coloured patch per place
+        p.road(
+          [
+            [-20, 0],
+            [0, 4],
+            [20, -2],
+          ],
+          2,
+        ); // paths, rivers, fields, labels
+        p.label('Place', -20, 8, 1.6);
+      });
+      book.add('base', ART.tree(), { x: -34, z: 18, sway: 0.4 }); // 'base' stands on every page
+      book.add('place1', ART.house({ label: 'Name' }), {
+        x: -20,
+        z: -2,
+        id: 'house1',
+        label: 'Name',
+        note: 'A short note appears on tap.',
+      });
+      book.add('place2', ART.person({ robe: '#3d6f8c' }), { x: 20, z: -2 });
+      book.stop('place1', [-20, 0], 34).stop('place2', [20, 0], 34).stop('all', [0, 0], 'fit');
+      book.route([
+        [-20, 4],
+        [20, 2],
+      ]);
+
+      const STEPS = [
+        {
+          stop: 'place1',
+          show: ['place1'],
+          place: 'Stop 1 · Place',
+          sum: 'Title',
+          body: 'Two short sentences.',
+        },
+        {
+          stop: 'place2',
+          show: ['place2'],
+          place: 'Stop 2 · Place',
+          sum: 'Title',
+          body: 'Card text.',
+          quiz: { q: 'Check …?', opts: ['A', 'B', 'C'], right: 1, yes: 'Correct. …', no: '…' },
+        },
+        {
+          stop: 'all',
+          show: ['place1', 'place2'],
+          place: 'Review',
+          sum: 'Summary',
+          body: '…',
+          keep: 'One takeaway.',
+        },
+      ];
+
+      mount(book, STEPS, { subtitle: 'Subtitle' });
+    </script>
+  </body>
+</html>

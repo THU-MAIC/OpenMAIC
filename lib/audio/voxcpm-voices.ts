@@ -1,8 +1,17 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { db, type VoiceProfileRecord } from '@/lib/device-storage/database';
-import type { TTSVoiceInfo } from '@/lib/audio/types';
+import { deviceOwnerKey } from '@/lib/device-storage/owner-key';
+import {
+  savedVoiceIsAvailable,
+  voiceAccountScope,
+  type AccountVoiceCatalogue,
+} from '@/lib/audio/voice-account';
+import { TTS_PROVIDERS } from '@/lib/audio/constants';
+import { findSlot } from '@/lib/model-settings/client';
+import { useModelSettingsView } from '@/lib/model-settings/use-model-settings';
+import type { BuiltInTTSProviderId, TTSVoiceInfo } from '@/lib/audio/types';
 import {
   VOXCPM_AUTO_VOICE,
   VOXCPM_AUTO_VOICE_ID,
@@ -22,6 +31,8 @@ import {
 } from '@/lib/audio/voice-registration-client';
 import {
   InvalidReferenceAudioError,
+  MIN_REFERENCE_DURATION_SECONDS,
+  MINIMAX_MIN_REFERENCE_DURATION_SECONDS,
   QWEN_MIN_REFERENCE_DURATION_SECONDS,
   validateReferenceAudio,
 } from '@/lib/audio/wav-validate';
@@ -85,6 +96,7 @@ function writeAscii(view: DataView, offset: number, value: string): void {
 export function audioBufferToMonoWav(
   audioBuffer: AudioBuffer,
   sampleRate = audioBuffer.sampleRate,
+  minDurationSeconds = MIN_REFERENCE_DURATION_SECONDS,
 ): ArrayBuffer {
   // Tolerate only small decoder padding. Truncating a genuinely long upload
   // would silently pair a partial recording with the full transcript.
@@ -92,7 +104,7 @@ export function audioBufferToMonoWav(
     audioBuffer.duration >
     VOXCPM_REFERENCE_AUDIO_MAX_SECONDS + QWEN_DECODER_PADDING_TOLERANCE_SECONDS
   ) {
-    throw new InvalidReferenceAudioError();
+    throw new InvalidReferenceAudioError(minDurationSeconds);
   }
   const sampleCount = Math.min(Math.round(audioBuffer.duration * sampleRate), 60 * sampleRate);
   const dataSize = sampleCount * 2;
@@ -159,21 +171,31 @@ async function audioBlobToWav(blob: Blob): Promise<Blob> {
   return new Blob([audioBufferToMonoWav(audioBuffer)], { type: 'audio/wav' });
 }
 
-export async function normalizeQwenReferenceAudio(
+async function normalizeCloneReferenceAudio(
   blob: Blob,
-  fileName?: string,
+  fileName: string | undefined,
+  minDurationSeconds: number,
 ): Promise<{ blob: Blob; name: string; mimeType: string }> {
   const audioBuffer = await decodeAudioBlob(blob);
-  const wav = new Blob([audioBufferToMonoWav(audioBuffer, 24_000)], { type: 'audio/wav' });
-  validateReferenceAudio(
-    new Uint8Array(await wav.arrayBuffer()),
-    QWEN_MIN_REFERENCE_DURATION_SECONDS,
-  );
+  const pcm = audioBufferToMonoWav(audioBuffer, 24_000, minDurationSeconds);
+  validateReferenceAudio(new Uint8Array(pcm), minDurationSeconds);
   return {
-    blob: wav,
+    blob: new Blob([pcm], { type: 'audio/wav' }),
     name: replaceFileExtension(fileName, 'wav'),
     mimeType: 'audio/wav',
   };
+}
+
+export function normalizeQwenReferenceAudio(blob: Blob, fileName?: string) {
+  return normalizeCloneReferenceAudio(blob, fileName, QWEN_MIN_REFERENCE_DURATION_SECONDS);
+}
+
+export function normalizeMiniMaxReferenceAudio(file: File) {
+  return normalizeCloneReferenceAudio(file, file.name, MINIMAX_MIN_REFERENCE_DURATION_SECONDS);
+}
+
+export function normalizeElevenLabsReferenceAudio(file: File) {
+  return normalizeCloneReferenceAudio(file, file.name, MIN_REFERENCE_DURATION_SECONDS);
 }
 
 export async function validateVoxCPMReferenceAudio(blob: Blob): Promise<void> {
@@ -323,28 +345,116 @@ export function useVoxCPMVoiceProfiles() {
   return { profiles, loading, refresh, addPromptVoice, addCloneVoice, deleteVoice };
 }
 
-export function useAllVoiceProfiles() {
-  const [profiles, setProfiles] = useState<VoiceProfileRecord[]>([]);
+export function useAllVoiceProfiles(catalogue?: AccountVoiceCatalogue) {
+  const view = useModelSettingsView();
+  const target = view && findSlot(view, 'tts')?.effective;
+  const providerId = target?.status === 'assigned' ? target.registryId : undefined;
+  const account = voiceAccountScope(view);
+  const [result, setResult] = useState<{
+    account?: string;
+    providerId?: string;
+    scope?: string;
+    profiles: VoiceProfileRecord[];
+    error?: string;
+  }>();
   const [loading, setLoading] = useState(true);
+  const read = useRef(0);
 
   const refresh = useCallback(async () => {
+    const request = ++read.current;
     setLoading(true);
     try {
-      const rows = await db.voiceProfiles.toArray();
-      rows.sort((a, b) => b.updatedAt - a.updatedAt);
-      setProfiles(rows);
+      const [rows, ownerKey] = await Promise.all([
+        db.voiceProfiles.toArray(),
+        account ? deviceOwnerKey() : undefined,
+      ]);
+      if (request !== read.current) return;
+      const scope = ownerKey ? `${ownerKey}:${account}` : undefined;
+      const profiles = rows.filter((row) => {
+        if (!TTS_PROVIDERS[row.providerId as BuiltInTTSProviderId]?.supportsAccountVoices)
+          return true;
+        return row.providerId === providerId && !!scope && row.accountScope === scope;
+      });
+      profiles.sort((a, b) => b.updatedAt - a.updatedAt);
+      setResult({ account, providerId, scope, profiles });
+    } catch (error) {
+      if (request === read.current) {
+        setResult({
+          account,
+          providerId,
+          profiles: [],
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     } finally {
-      setLoading(false);
+      if (request === read.current) setLoading(false);
     }
-  }, []);
+  }, [account, providerId]);
 
   useEffect(() => {
     void refresh();
+    const onOwnerChange = () => {
+      setResult(undefined);
+      void refresh();
+    };
     window.addEventListener(VOICE_PROFILES_CHANGED, refresh);
-    return () => window.removeEventListener(VOICE_PROFILES_CHANGED, refresh);
+    window.addEventListener('auth-change', onOwnerChange);
+    return () => {
+      read.current += 1;
+      window.removeEventListener(VOICE_PROFILES_CHANGED, refresh);
+      window.removeEventListener('auth-change', onOwnerChange);
+    };
   }, [refresh]);
 
-  return { profiles, loading, refresh };
+  // A new provider must never render the preceding account's rows while IndexedDB is read.
+  const current =
+    result?.account === account && result?.providerId === providerId ? result : undefined;
+  const profiles = useMemo(
+    () =>
+      catalogue
+        ? (current?.profiles.filter((profile) => savedVoiceIsAvailable(profile, catalogue)) ?? [])
+        : (current?.profiles ?? []),
+    [current, catalogue],
+  );
+  return {
+    profiles,
+    loading: loading || !current,
+    refresh,
+    accountScope: current?.scope,
+    error: current?.error,
+  };
+}
+
+export async function saveAccountVoice(
+  providerId: string,
+  id: string,
+  name: string,
+  accountScope: string,
+) {
+  const now = Date.now();
+  await db.voiceProfiles.put({
+    id,
+    name: name.trim(),
+    providerId,
+    kind: 'clone',
+    accountScope,
+    createdAt: now,
+    updatedAt: now,
+  });
+  notifyVoiceProfilesChanged();
+}
+
+export async function removeLocalAccountVoice(
+  providerId: string,
+  id: string,
+  accountScope: string,
+) {
+  await db.voiceProfiles
+    .where('id')
+    .equals(id)
+    .and((row) => row.providerId === providerId && row.accountScope === accountScope)
+    .delete();
+  notifyVoiceProfilesChanged();
 }
 
 export function useQwenVoiceProfiles() {

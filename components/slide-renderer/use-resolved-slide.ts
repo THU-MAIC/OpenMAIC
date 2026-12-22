@@ -50,6 +50,26 @@ function leaseFor(
   );
 }
 
+function isPoolLeasable(ref: string | undefined): ref is string {
+  return !!ref && !isConcreteMediaAddress(ref) && mayNameAPoolAsset(ref);
+}
+
+/**
+ * The reference whose lease paints an element's media. Normally the element's
+ * own; but between a completion frame and the document catching up, the
+ * element still names the generation placeholder, which the pool cannot hold,
+ * while the task already names the allocated id. Leasing that id lets the media
+ * show when the frame arrives instead of when the sync lands (#1522). It is only
+ * ever a second choice: a leasable document reference always counts first.
+ */
+function paintLeaseRef(
+  sourceRef: string | undefined,
+  task: MediaTask | undefined,
+): string | undefined {
+  if (isPoolLeasable(sourceRef)) return sourceRef;
+  return isPoolLeasable(task?.objectUrl) ? task.objectUrl : sourceRef;
+}
+
 export function resolveSlideMediaState(
   slide: Slide,
   stageId: string | undefined,
@@ -93,6 +113,11 @@ export function resolveSlideMediaState(
         }
       : slide.background;
   const elements = slide.elements.map((element) => {
+    if (element.type === 'audio' && mayNameAPoolAsset(element.src)) {
+      const lease = leaseFor(element.src, options.assetLeases, options.assetUrls);
+      const resolution = resolveMediaRef(element.src, undefined, lease);
+      return { ...element, src: renderableMediaUrl(resolution) ?? '' };
+    }
     if (element.type !== 'image' && element.type !== 'video') return element;
 
     const videoBinding =
@@ -106,7 +131,7 @@ export function resolveSlideMediaState(
       resolveMediaRef(
         sourceRef,
         task,
-        leaseFor(sourceRef, options.assetLeases, options.assetUrls),
+        leaseFor(paintLeaseRef(sourceRef, task), options.assetLeases, options.assetUrls),
         element.type === 'image'
           ? options.imageGenerationDisabled
           : options.videoGenerationDisabled,
@@ -166,11 +191,11 @@ export function resolveSlideMedia(
 /**
  * Every reference on a slide that is worth asking the asset pool about.
  *
- * A slide carries media in four places — an image source, a video source, a
- * video poster, and an image background — and each of them has to apply the
+ * A slide carries media in image, audio, and video sources, as well as a
+ * video poster and an image background. Each of them has to apply the
  * same two tests before a lease is opened: a concrete address (a URL or a data
  * URI) resolves itself, and a reference the pool never issued would only
- * answer 404. Collecting all four here rather than inline in the hook is what
+ * answer 404. Collecting them here rather than inline in the hook is what
  * makes that rule testable: a site that forgets a test still renders correctly
  * while spending a request per element per load, so nothing else would fail.
  *
@@ -188,12 +213,18 @@ export function poolLeasableSlideRefs(
     values.push(ref);
   };
   for (const element of slide.elements) {
+    if (element.type === 'audio') consider(element.src);
     if (element.type === 'image') {
-      consider(mediaTaskRefForElement(element) ?? element.src);
+      const ref = mediaTaskRefForElement(element) ?? element.src;
+      consider(ref);
+      if (!isPoolLeasable(ref)) {
+        consider(resolveMediaTaskForElement(tasks, element, stageId)?.objectUrl);
+      }
     }
     if (element.type === 'video') {
       const binding = resolveVideoMediaForElement(tasks, element, stageId);
       consider(binding.sourceRef);
+      if (!isPoolLeasable(binding.sourceRef)) consider(binding.task?.objectUrl);
       consider(binding.posterRef);
     }
   }
@@ -236,10 +267,11 @@ export function useResolvedSlideMedia(slide: Slide): ResolvedSlideMedia {
       .join('');
   });
 
-  const refs = useMemo(
-    () => poolLeasableSlideRefs(slide, stageId, useMediaGenerationStore.getState().tasks),
-    [slide, stageId],
-  );
+  // The signature names each task's objectUrl, which may be the pool id to lease.
+  const refs = useMemo(() => {
+    void signature;
+    return poolLeasableSlideRefs(slide, stageId, useMediaGenerationStore.getState().tasks);
+  }, [slide, stageId, signature]);
   const assetLeases = useAssetUrlLeases(refs);
   const mayGenerate = useMayGenerateForStage(stageId);
 

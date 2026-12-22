@@ -25,7 +25,8 @@ export type BuiltInProviderId =
   | 'xiaomi'
   | 'tokendance'
   | 'lemonade'
-  | 'ollama';
+  | 'ollama'
+  | 'chatgpt-plan';
 
 /**
  * Provider ID (built-in or custom)
@@ -48,7 +49,17 @@ export type ThinkingControlType =
   | 'budget-only';
 
 export type ThinkingMode = 'default' | 'disabled' | 'enabled' | 'auto';
-export type ThinkingEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export const THINKING_EFFORTS = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+] as const;
+export type ThinkingEffort = (typeof THINKING_EFFORTS)[number];
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 
 export type ThinkingRequestAdapter =
@@ -177,6 +188,20 @@ export interface ProviderConfig {
    */
   alternateBaseUrls?: { label: string; url: string }[];
   requiresApiKey: boolean;
+  /**
+   * The server signs in to an account for this provider and builds its models
+   * itself (`lib/server/model-config/server-adapters.ts`): `getModel` refuses
+   * it, and settings show the account's sign-in instead of a key and endpoint.
+   */
+  serverAdapter?: {
+    /** Where the account owner reviews the account's usage. */
+    usageUrl: string;
+  };
+  /**
+   * The provider keeps no state between requests, so a tool follow-up sends
+   * the earlier reasoning items back (`preservesReasoning`).
+   */
+  replaysReasoning?: true;
   icon?: string;
   models: ModelInfo[];
 }

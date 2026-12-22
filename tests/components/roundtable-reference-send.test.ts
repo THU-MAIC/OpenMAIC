@@ -3,11 +3,13 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+type Transcribe = (text: string, attribution?: { callId: string }) => void;
+
 const audio = vi.hoisted(() => ({
-  onTranscription: undefined as ((text: string) => void) | undefined,
+  onTranscription: undefined as Transcribe | undefined,
 }));
 vi.mock('@/lib/hooks/use-audio-recorder', () => ({
-  useAudioRecorder: (options: { onTranscription: (text: string) => void }) => {
+  useAudioRecorder: (options: { onTranscription: Transcribe }) => {
     audio.onTranscription = options.onTranscription;
     return {
       isRecording: false,
@@ -69,13 +71,52 @@ describe('reference rejection preserves the question composer', () => {
     expect(onMessageSend).toHaveBeenCalledExactlyOnceWith('Why this formula?');
   });
 
-  it('moves a rejected voice question into the editable composer without sending', async () => {
+  it.each([
+    { mobile: false, replacement: { callId: 'new' }, text: 'Second', ids: ['new'] },
+    { mobile: false, replacement: undefined, text: 'Second', ids: [] },
+    { mobile: true, replacement: { callId: 'new' }, text: 'First Second', ids: ['old', 'new'] },
+  ])(
+    'attributes only the speech kept in the draft ($text, $ids)',
+    async ({ mobile, replacement, text, ids }) => {
+      const onMessageSend = vi.fn();
+      const canSendMessage = vi.fn(() => false);
+      await act(async () =>
+        root.render(createElement(Roundtable, { mobile, canSendMessage, onMessageSend })),
+      );
+      act(() => audio.onTranscription?.('First', { callId: 'old' }));
+      act(() => audio.onTranscription?.('Second', replacement));
+      expect(onMessageSend).not.toHaveBeenCalled();
+      const input = container.querySelector('textarea')!;
+      expect(input.value).toBe(text);
+      canSendMessage.mockReturnValue(true);
+      if (mobile)
+        act(() => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+      else
+        act(() =>
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+        );
+      expect(onMessageSend).toHaveBeenCalledExactlyOnceWith(text, {
+        inputSource: 'speech',
+        ...(ids.length ? { transcriptionCallIds: ids } : {}),
+      });
+    },
+  );
+
+  it('preserves speech attribution when a rejected voice question is sent from the composer', async () => {
     const onMessageSend = vi.fn();
+    const canSendMessage = vi.fn(() => false);
     await act(async () =>
-      root.render(createElement(Roundtable, { canSendMessage: () => false, onMessageSend })),
+      root.render(createElement(Roundtable, { canSendMessage, onMessageSend })),
     );
-    act(() => audio.onTranscription?.('Explain the selected equation.'));
+    act(() => audio.onTranscription?.('Explain the selected equation.', { callId: 'voice' }));
     expect(onMessageSend).not.toHaveBeenCalled();
-    expect(container.querySelector('textarea')?.value).toBe('Explain the selected equation.');
+    const input = container.querySelector('textarea')!;
+    expect(input.value).toBe('Explain the selected equation.');
+    canSendMessage.mockReturnValue(true);
+    act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(onMessageSend).toHaveBeenCalledExactlyOnceWith('Explain the selected equation.', {
+      inputSource: 'speech',
+      transcriptionCallIds: ['voice'],
+    });
   });
 });

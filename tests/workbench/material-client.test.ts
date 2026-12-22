@@ -225,6 +225,10 @@ describe('workbench material client', () => {
       expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
         status === 415 ? '不支持此文件类型，请选择受支持的文件。' : '已达到材料上传限额。',
       );
+      // The few-word form a card's popover falls back to where the sentence would wrap.
+      expect(error.briefMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
+        status === 415 ? '不支持此文件类型' : '已达上传限额',
+      );
     },
   );
 
@@ -251,6 +255,13 @@ describe('workbench material client', () => {
       );
       expect(error.userMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
         `File too large. Please select a file no larger than ${mb} MB.`,
+      );
+      // The brief form keeps the limit.
+      expect(error.briefMessage(createWorkbenchTranslator('en-US'), 'en-US')).toBe(
+        `Over the ${mb} MB limit`,
+      );
+      expect(error.briefMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe(
+        `超过 ${mb}MB 上限`,
       );
     },
   );

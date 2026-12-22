@@ -11,7 +11,6 @@ import { useSettingsStore } from '@/lib/store/settings';
 import { useUserProfileStore } from '@/lib/store/user-profile';
 
 import { RunApiError, startGenerationRun, type StartRunInput } from './api';
-import type { RunSnapshot } from './types';
 
 /** A start refused before anything was submitted; `reason` is the translation key that says why. */
 export class RunStartRefusedError extends Error {
@@ -71,7 +70,7 @@ export async function startClassicRun(input: {
   interactive: boolean;
   taskEngine: boolean;
   capabilities: ModelCapabilities;
-}): Promise<RunSnapshot> {
+}): Promise<{ id: string }> {
   const agents = await selectedRunAgents();
   const materialIds = [...input.materialIds];
 

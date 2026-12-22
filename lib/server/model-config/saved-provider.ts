@@ -28,8 +28,8 @@ const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /**
  * The saved provider a request names (`provider`, with an optional `model`),
- * as a model reference; undefined when it names none (the request then uses
- * the older fields). Throws SavedProviderError for a malformed id.
+ * as a model reference. Returns undefined when absent and throws
+ * SavedProviderError for a malformed id.
  */
 export function savedProviderRef(provider: unknown, model?: unknown): string | undefined {
   if (provider === undefined || provider === null || provider === '') return undefined;
@@ -92,13 +92,14 @@ export function savedProviderResponse(error: unknown, what: string): Response | 
 export async function savedChatEndpoint(
   req: OwnerAuthRequest,
   providerId: string,
-): Promise<{ baseUrl?: string; apiKey: string }> {
+): Promise<{ registryId: string; baseUrl?: string; apiKey: string }> {
   const target = await savedProviderTarget(providerId, 'chat', await requestWorkspaceId(req), {
     workspaceOnly: true,
     providerOnly: true,
   });
   const registered = getProvider(target.registryId as ProviderId);
   return {
+    registryId: target.registryId,
     baseUrl: target.baseUrl ?? registered?.defaultBaseUrl,
     apiKey: target.apiKey ?? '',
   };

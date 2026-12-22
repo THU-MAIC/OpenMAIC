@@ -1,6 +1,10 @@
 import 'server-only';
 import { createLogger } from '@/lib/logger';
-import { projectReportMilestones, projectReportSummary } from '@/lib/pbl/v3/report-summary';
+import {
+  projectReportMilestones,
+  projectReportOutcomes,
+  projectReportSummary,
+} from '@/lib/pbl/v3/report-summary';
 import { responseLanguage } from './communication';
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -13,7 +17,7 @@ import { reportTextExcerpt } from '@/lib/pbl/v3/report';
 import { handoffEchoes } from '@/lib/pbl/v3/conversation';
 import { LearningStore, type Study, type RoleBinding } from './store';
 import { projectFor } from './runtime';
-import { canonicalReview, reviewQuestions } from './review-question';
+import { reviewQuestions } from './review-question';
 import { canViewProjectReport } from './stage-progress';
 import { decisionResponseLabel } from '@/lib/pbl/v3/domain/orchestration/decisions';
 import { abortable } from '@/lib/server/agent-runtime/abortable';
@@ -25,6 +29,7 @@ const RECORD_BYTES = 32768;
 const TEXT_LIMIT = 240000;
 const DETAIL_LIMIT = 12000;
 const DECISION_FIELD_LIMIT = 4000;
+const currentRole = "r.context_key <> ('history:' || r.session_id)";
 
 /** Bounded presentation of durable evidence; the underlying append-only history is retained. */
 async function buildLearningEvidence(db: PoolClient, row: Study): Promise<LearningReport> {
@@ -39,6 +44,33 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
     return clipped;
   };
   const evidence: LearningReport['evidence'] = [];
+  // A new decision invalidates all preceding answers. New tests keep the same
+  // decision, plan and code, but supersede the old verdict and reflection.
+  // Keep timestamp precision in PostgreSQL for evidence without an event sequence.
+  const {
+    rows: [cutoff],
+  } = await db.query<{
+    decision: number;
+    assessment: number;
+    decisionAt: string;
+    assessmentAt: string;
+  }>(
+    `SELECT
+       COALESCE(max((state->>'lastSequence')::int) FILTER (WHERE impact='decision'),-1) AS decision,
+       COALESCE(max((state->>'lastSequence')::int),-1) AS assessment,
+       COALESCE(max(created_at) FILTER (WHERE impact='decision'),'-infinity')::text AS "decisionAt",
+       COALESCE(max(created_at),'-infinity')::text AS "assessmentAt"
+     FROM pbl_v3_publication_history WHERE study_id=$1`,
+    [id],
+  );
+  const eventParams = [id, row.state.lastSequence, cutoff!.decision, cutoff!.assessment];
+  const currentEvents = `FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 AND sequence>$3
+    AND (sequence>$4 OR NOT (
+      event->>'type' IN ('evaluation.recorded','remediation.entered','quiz.recorded','recap.completed',
+        'milestone.completed','session.completed')
+      OR (event->>'type'='artifact.review.completed' AND event->>'artifactKind'='code')
+      OR (event->>'type'='stage.completed' AND event->>'stageIndex' IN ('2','3'))
+    ))`;
   const records = await db.query<{
     sequence: number;
     at: number;
@@ -49,13 +81,13 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
        CASE WHEN event->>'type'='decision.recorded' THEN jsonb_build_object(
          'type','decision.recorded','milestoneId',event->>'milestoneId',
          'decisionId',event->>'decisionId',
-         'chosen',left(event->>'chosen',$5),
-         'rationale',left(event->>'rationale',$5))
-       WHEN octet_length(event::text)<=$4 THEN event END AS event,
+         'chosen',left(event->>'chosen',$7),
+         'rationale',left(event->>'rationale',$7))
+       WHEN octet_length(event::text)<=$6 THEN event END AS event,
        (event->>'type'='decision.recorded' AND
-         (length(event->>'chosen')>$5 OR length(event->>'rationale')>$5)) AS clipped
-     FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 ORDER BY sequence DESC LIMIT $3`,
-    [id, row.state.lastSequence, HISTORY_LIMIT + 1, RECORD_BYTES, DECISION_FIELD_LIMIT],
+         (length(event->>'chosen')>$7 OR length(event->>'rationale')>$7)) AS clipped
+     ${currentEvents} ORDER BY sequence DESC LIMIT $5`,
+    [...eventParams, HISTORY_LIMIT + 1, RECORD_BYTES, DECISION_FIELD_LIMIT],
   );
   if (records.rows.length > HISTORY_LIMIT) truncated = true;
   const versions = new Map<string, string>();
@@ -107,6 +139,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
         learnerText = { answer, ...(rationale ? { rationale } : {}) };
         const label = decisionResponseLabel(d, event.chosen ?? '');
         decisionContext = {
+          ...(d && { responseType: d.responseType ?? 'choice' }),
           question: reportTextExcerpt(d?.decisionPrompt ?? event.decisionId, allowance),
           answerLabel: reportTextExcerpt(label, allowance),
         };
@@ -177,8 +210,8 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
   const counts = Object.fromEntries(
     (
       await db.query<{ kind: string; count: number }>(
-        "SELECT event->>'type' AS kind,count(*)::int AS count FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 GROUP BY event->>'type'",
-        [id, row.state.lastSequence],
+        `SELECT event->>'type' AS kind,count(*)::int AS count ${currentEvents} GROUP BY event->>'type'`,
+        eventParams,
       )
     ).rows.map((r) => [r.kind, r.count]),
   );
@@ -188,26 +221,19 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
     RoleBinding & {
       available: boolean;
       last: number;
-      omitted: boolean;
-      last_input: { id: number; at: number } | null;
     }
   >(
     `SELECT r.session_id,r.role,r.context_key,r.stage_key,
-       CASE WHEN octet_length(r.guided::text)<=$3 THEN r.guided END AS guided,
-       COALESCE(octet_length(r.guided::text)>$3,false) AS omitted,
        a.id IS NOT NULL AND a.deleted_at IS NULL AS available,
-       (SELECT jsonb_build_object('id',seq,'at',ts) FROM agent_session_events
-         WHERE session_id=r.session_id AND type='user_message' ORDER BY seq DESC LIMIT 1) AS last_input,
        COALESCE((SELECT max(seq) FROM agent_session_events WHERE session_id=r.session_id),0) AS last
      FROM pbl_v3_roles r LEFT JOIN agent_sessions a ON a.id=r.session_id
-     WHERE r.study_id=$1 ORDER BY a.updated_at DESC NULLS LAST,r.session_id LIMIT $2`,
-    [id, HISTORY_LIMIT + 1, RECORD_BYTES],
+     WHERE r.study_id=$1 AND ${currentRole} ORDER BY a.updated_at DESC NULLS LAST,r.session_id LIMIT $2`,
+    [id, HISTORY_LIMIT + 1],
   );
   if (bindings.rows.length > HISTORY_LIMIT) truncated = true;
   let eventsRemaining = HISTORY_LIMIT;
   const visibleBindings = bindings.rows.slice(0, HISTORY_LIMIT);
   for (const [bindingIndex, binding] of visibleBindings.entries()) {
-    if (binding.omitted) truncated = true;
     if (!binding.available) {
       truncated = true;
       continue;
@@ -227,7 +253,8 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
            ORDER BY u.seq DESC LIMIT 1
          ) i ON true
          WHERE e.session_id=$1 AND e.seq<=$2 AND (
-           (e.type='user_message' AND COALESCE(e.data->>'pblOpening','false')<>'true') OR
+           (e.type='user_message' AND COALESCE(e.data->>'pblOpening','false')<>'true'
+             AND e.data->>'pblRepairEvaluationId' IS NULL) OR
            (e.type='message_end' AND e.data->'message'->>'role'='assistant'
              AND jsonb_path_exists(e.data,'$.message.content[*] ? (@.type == "text" && @.text != "")')) OR
            (e.type='pbl_learner_handoff' AND jsonb_typeof(e.data->'question')='string'
@@ -256,7 +283,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
            'pblTextClipped',length(e.data->>'text')>$5)
          WHEN e.type='pbl_learner_handoff' THEN jsonb_build_object(
            'question',left(e.data->>'question',$5),'canonical',e.data->'canonical',
-           'toolCallId',e.data->'toolCallId','pblTextClipped',length(e.data->>'question')>$5)
+           'toolCallId',e.data->'toolCallId','spokenAt',e.data->'spokenAt','pblTextClipped',length(e.data->>'question')>$5)
          WHEN octet_length(e.data::text)<=$4 THEN e.data END) ||
          jsonb_build_object('pblInputId',e.input_id) AS data
        FROM sampled e ORDER BY e.seq DESC`,
@@ -277,6 +304,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
         scope: string;
         inputId?: number;
         messageId?: number;
+        spokenAt?: number;
         handoff: boolean;
         canonical?: boolean;
       }
@@ -286,7 +314,13 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
       at: number,
       role: 'user' | 'assistant',
       text: string,
-      source: { inputId?: number; messageId?: number; handoff?: boolean; canonical?: boolean } = {},
+      source: {
+        inputId?: number;
+        messageId?: number;
+        spokenAt?: number;
+        handoff?: boolean;
+        canonical?: boolean;
+      } = {},
     ) => {
       if (text)
         messages.push({
@@ -299,12 +333,9 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
           canonical: source.canonical,
           inputId: source.inputId,
           messageId: source.messageId,
+          spokenAt: source.spokenAt,
         });
     };
-    // Pending delivery follows the actual input, even when that input is an
-    // automatic opening or absent from the bounded visible sample.
-    const latestInputSequence = binding.last_input?.id;
-    const latestInputAt = binding.last_input?.at ?? 0;
     const questions = reviewQuestions(selected);
     for (const entry of selected) {
       if (!entry.data) {
@@ -316,19 +347,24 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
         pblOpening?: boolean;
         pblInputId?: number;
         pblTextClipped?: boolean;
-        message?: { role?: string; content?: { type: string; text?: string }[] };
+        message?: {
+          role?: string;
+          timestamp?: number;
+          content?: { type: string; text?: string }[];
+        };
       };
       if (data.pblTextClipped) conversationTruncated = true;
       const inputId =
         typeof data.pblInputId === 'number' && Number.isSafeInteger(data.pblInputId)
           ? data.pblInputId
           : undefined;
-      const question = questions.get(entry.id);
-      if (question !== undefined)
-        pushMessage(entry.id, entry.at, 'assistant', question, {
+      const receipt = questions.get(entry.id);
+      if (receipt)
+        pushMessage(entry.id, entry.at, 'assistant', receipt.text, {
           inputId,
           handoff: true,
-          canonical: canonicalReview(entry),
+          canonical: receipt.canonical,
+          spokenAt: receipt.spokenAt,
         });
       if (entry.type === 'user_message') {
         // Only real learner messages belong in the visible transcript.
@@ -345,32 +381,12 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
           .map((p) => p.text ?? '')
           .join('\n');
         if (text)
-          pushMessage(entry.id, entry.at, 'assistant', text, { inputId, messageId: entry.id });
+          pushMessage(entry.id, entry.at, 'assistant', text, {
+            inputId,
+            messageId: entry.id,
+            spokenAt: data.message.timestamp,
+          });
       }
-    }
-    for (const pending of [binding.guided?.pending, binding.guided?.handoff]) {
-      if (
-        latestInputSequence !== undefined &&
-        pending?.runId === `${binding.stage_key}:${latestInputSequence}` &&
-        !messages.some(
-          (m) =>
-            m.sequence > latestInputSequence &&
-            m.role === 'assistant' &&
-            m.text ===
-              (('displayText' in pending ? pending.displayText : undefined) ?? pending.question),
-        )
-      )
-        pushMessage(
-          binding.last + 1,
-          selected[0]?.at ?? latestInputAt,
-          'assistant',
-          ('displayText' in pending ? pending.displayText : undefined) || pending.question,
-          {
-            inputId: latestInputSequence,
-            handoff: true,
-            canonical: 'displayText' in pending && !!pending.displayText,
-          },
-        );
     }
     const duplicates = handoffEchoes(messages);
     const retained = messages.filter((message) => !duplicates.has(message));
@@ -406,8 +422,10 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
   }>(
     `SELECT id,(extract(epoch FROM created_at)*1000)::float8 AS at,milestone_id,kind,actor,
        CASE WHEN octet_length(detail::text)<=$3 THEN detail END AS detail
-     FROM pbl_v3_evidence WHERE study_id=$1 AND kind<>'response-language' ORDER BY id DESC LIMIT $2`,
-    [id, HISTORY_LIMIT + 1, RECORD_BYTES],
+     FROM pbl_v3_evidence WHERE study_id=$1 AND kind<>'response-language' AND created_at>$4
+       AND (created_at>$5 OR detail->>'artifactKind' IS DISTINCT FROM 'final')
+     ORDER BY id DESC LIMIT $2`,
+    [id, HISTORY_LIMIT + 1, RECORD_BYTES, cutoff!.decisionAt, cutoff!.assessmentAt],
   );
   if (saved.rows.length > HISTORY_LIMIT) truncated = true;
   const savedEvidence: LearningReport['evidence'] = [];
@@ -454,11 +472,11 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
        SELECT event->>'milestoneId' AS milestone,event->>'decisionId' AS decision,
          jsonb_build_array(event->>'chosen',event->>'rationale') AS chosen,
          row_number() OVER w AS n,lag(jsonb_build_array(event->>'chosen',event->>'rationale')) OVER w AS previous
-       FROM pbl_v3_events WHERE study_id=$1 AND sequence<=$2 AND event->>'type'='decision.recorded'
+       ${currentEvents} AND event->>'type'='decision.recorded'
        WINDOW w AS (PARTITION BY event->>'milestoneId',event->>'decisionId' ORDER BY sequence)
      ) SELECT count(DISTINCT (milestone,decision))::int AS decisions,
        count(*) FILTER (WHERE n>1 AND chosen IS DISTINCT FROM previous)::int AS changes FROM choices`,
-      [id, row.state.lastSequence],
+      eventParams,
     )
   ).rows[0]!;
   const totals = (
@@ -474,10 +492,11 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
          max(e.seq) FILTER (WHERE e.type IN ('user_message','pbl_turn_retried')) OVER
          (PARTITION BY e.session_id ORDER BY e.seq ROWS UNBOUNDED PRECEDING) AS run_id
        FROM pbl_v3_roles r JOIN agent_sessions a ON a.id=r.session_id AND a.deleted_at IS NULL
-       JOIN agent_session_events e ON e.session_id=r.session_id WHERE r.study_id=$1
+       JOIN agent_session_events e ON e.session_id=r.session_id
+       WHERE r.study_id=$1 AND ${currentRole}
       ) SELECT
        count(*) FILTER (WHERE e.type='user_message' AND jsonb_typeof(e.data->'text')='string'
-         AND COALESCE(e.data->>'pblOpening','false')<>'true')::int AS learner,
+         AND COALESCE(e.data->>'pblOpening','false')<>'true' AND e.data->>'pblRepairEvaluationId' IS NULL)::int AS learner,
        count(DISTINCT (e.session_id,COALESCE(e.input_id,e.seq))) FILTER (WHERE
          (e.type='message_end' AND e.data#>>'{message,role}'='assistant'
           AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE
@@ -493,13 +512,14 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
        -- legacy openings without either marker use one session-local fallback.
        count(DISTINCT (e.session_id,COALESCE(e.run_id,0))) FILTER (WHERE e.type='session_interrupted' OR
          (e.type='session_end' AND e.data->>'status'='failed'))::int AS interrupted,
-       (SELECT count(*)::int FROM pbl_v3_evidence WHERE study_id=$1 AND kind='file-edit') AS edits
+       (SELECT count(*)::int FROM pbl_v3_evidence WHERE study_id=$1 AND kind='file-edit' AND created_at>$2) AS edits
      FROM events e`,
-      [id],
+      [id, cutoff!.decisionAt],
     )
   ).rows[0]!;
   return {
     formatVersion: REPORT_FORMAT_VERSION,
+    journey: row.state.journey,
     responseLocale: (await responseLanguage(db, id))?.locale,
     summary: projectReportSummary(project.definition, row.state),
     facts: {
@@ -517,21 +537,7 @@ async function buildLearningEvidence(db: PoolClient, row: Study): Promise<Learni
     revision: row.revision,
     requiredComplete: canViewProjectReport(row.state),
     milestones: projectReportMilestones(project.definition, row.state),
-    outcomes: project.definition.milestones.map((m) => {
-      const collected = row.state.collected[m.id];
-      return {
-        milestoneId: m.id,
-        tests: collected?.tests?.status ?? null,
-        quiz: collected?.quiz
-          ? {
-              score: collected.quiz.score,
-              total: collected.quiz.total,
-              attempt: collected.quiz.attempt,
-            }
-          : null,
-        reflected: collected?.recapCompleted === true,
-      };
-    }),
+    outcomes: projectReportOutcomes(project.definition, row.state),
     evidence,
     counts,
     conversations,
@@ -576,7 +582,7 @@ async function readReportSnapshot(
   if (evidenceOnly) return { report: await buildLearningEvidence(db, row), completionRevision };
   const active = await db.query(
     `SELECT 1 FROM pbl_v3_roles r JOIN agent_sessions a ON a.id=r.session_id
-     WHERE r.study_id=$1 AND a.deleted_at IS NULL AND a.status IN ('queued','running') LIMIT 1`,
+     WHERE r.study_id=$1 AND ${currentRole} AND a.deleted_at IS NULL AND a.status IN ('queued','running') LIMIT 1`,
     [id],
   );
   if (active.rows.length)
@@ -590,14 +596,19 @@ async function readReportSnapshot(
       [id, completionRevision],
     )
   ).rows[0];
-  if (saved?.status === 'ready' && saved.document?.formatVersion === REPORT_FORMAT_VERSION)
+  if (saved?.status === 'ready' && saved.document?.formatVersion === REPORT_FORMAT_VERSION) {
+    const project = projectFor(row).definition;
     return {
       report: {
         ...saved.document,
-        milestones: projectReportMilestones(projectFor(row).definition, row.state),
+        journey: row.state.journey,
+        summary: projectReportSummary(project, row.state),
+        milestones: projectReportMilestones(project, row.state),
+        outcomes: projectReportOutcomes(project, row.state),
       },
       completionRevision,
     };
+  }
   const evidence = await buildLearningEvidence(db, row);
   const stale = saved?.status === 'generating' && Date.now() - saved.updated_at.getTime() > 120000;
   const report: LearningReport = {

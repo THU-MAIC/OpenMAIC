@@ -77,7 +77,7 @@ Pointer write against what `detail:"source"` just returned.
 | Reword / insert / remove / reorder narration    | `patch_stage` | scene-root pointers under `/actions/...`; rewrite a complete array for insertion/reorder |
 | Edit a PBL brief, roles, milestones, microtasks | `patch_stage` | `set` / `remove` against `/content/projectV2/...`                                 |
 | Rename / insert / delete / reorder whole pages  | `edit_deck`                      | `retitle` / `insert` / `delete` / `reorder`                                       |
-| Rewrite one page from scratch                   | `generate_scene` + `instruction` | **only** on explicit user intent for a full-page rewrite                         |
+| Rewrite one page from scratch                   | see "Writing pages"              | **only** on explicit user intent for a full-page rewrite                         |
 
 Rules of the matrix:
 
@@ -97,14 +97,12 @@ Rules of the matrix:
   the id, and inserts at `afterId` or `index` (one or the other).
 - Nothing normalises your values. No colour, font or theme is rewritten toward a
   house style, so an edit that looks wrong is your value, not the tool's.
-- `edit_deck insert` creates an empty stub; fill it with `generate_scene` using
-  that new page's explicit `type` and `brief`, or patch an already valid scene.
-- A slide that `generate_scene` writes or rewrites into an existing course
-  carries a `design` that restates the course's established style — its
-  background, palette, type scale, title placement and layout grammar, read
+- Add a new page the way the system prompt's "Writing pages" section describes.
+- A slide added to or rebuilt in an existing course follows the course's
+  established style — its background, palette, type scale, title placement and layout grammar, read
   from the existing pages — so the page joins the deck instead of starting a
   new one. Change the style only when the user asks for it.
-- `generate_scene` with `instruction` discards the page and regenerates it. That is
+- Rebuilding a page discards it and writes a new one. That is
   a rewrite, not an edit: reserve it for the moment the user plainly wants a page
   rebuilt, never as a shortcut around careful editing.
 - If the session has attached materials or web access, use them to ground the
@@ -117,8 +115,7 @@ Rules of the matrix:
   while you are on one page.
 - Keep the course's own voice: match its existing terminology, register and
   visual language. An edit should not be visible as an edit.
-- Prefer fine per-field `patch_stage` ops over
-  `generate_scene` whenever the
+- Prefer fine per-field `patch_stage` ops over rebuilding whenever the
   target is narrower than a whole page.
 - For any slide edit that touches geometry, colour, text length or rich-text
   structure, load `slide-craft`: it carries the design law the page was drawn

@@ -7,6 +7,7 @@
  *
  * POST /api/generate/tts
  */
+import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
 import { modelAuthorizationResponse } from '@/lib/server/api-response';
 
 import { NextRequest } from 'next/server';
@@ -15,23 +16,13 @@ import {
   TTSInvalidResponseError,
   TTSRateLimitError,
 } from '@/lib/audio/tts-providers';
-import {
-  isServerConfiguredProvider,
-  isServerTTSProviderDisabled,
-  resolveTTSApiKey,
-  resolveTTSBaseUrl,
-  TTSModelNotAllowedError,
-} from '@/lib/server/provider-config';
-import type { TTSProviderId } from '@/lib/audio/types';
+import { TTSModelNotAllowedError } from '@/lib/server/provider-config';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess, type ApiErrorCode } from '@/lib/server/api-response';
-import { findUnsafeNetworkTargetError, validatePublicUrlForSSRF } from '@/lib/server/ssrf-guard';
+import { findUnsafeNetworkTargetError } from '@/lib/server/ssrf-guard';
 import { QwenVoiceCloneError, qwenVoiceCloneErrorMessage } from '@/lib/audio/qwen-voice-clone';
-import {
-  RequestedProviderRefusedError,
-  resolveMediaSlot,
-  type MediaConnection,
-} from '@/lib/server/model-config/media';
+import { TTSVoiceUnavailableError } from '@/lib/audio/provider-error';
+import { resolveMediaSlot, type MediaConnection } from '@/lib/server/model-config/media';
 import { requestWorkspaceId } from '@/lib/server/model-config/runtime';
 import {
   savedMediaConnection,
@@ -45,6 +36,28 @@ import {
 } from '@/lib/server/generation/steps/narration';
 
 const log = createLogger('TTS API');
+
+// Undici's "fetch failed" omits the cause from its stack. Only record known
+// transport codes: a cause's message can contain endpoint or credential details.
+const transportCodes = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'CERT_HAS_EXPIRED',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+]);
 
 /** Every narration refusal is the request's to fix. */
 const REFUSAL_CODES: Record<NarrationRefusal, ApiErrorCode> = {
@@ -60,19 +73,14 @@ export async function POST(req: NextRequest) {
   let audioId: string | undefined;
   try {
     const body = await req.json();
-    const { text, ttsModelId, ttsSpeed, ttsApiKey, ttsBaseUrl, ttsProviderOptions } = body as {
-      text: string;
-      audioId: string;
-      ttsProviderId: TTSProviderId;
-      ttsModelId?: string;
-      ttsVoice: string;
-      ttsSpeed?: number;
-      ttsApiKey?: string;
-      ttsBaseUrl?: string;
-      ttsProviderOptions?: Record<string, unknown>;
-    };
-    const requestedProviderId =
-      typeof body.ttsProviderId === 'string' && body.ttsProviderId ? body.ttsProviderId : undefined;
+    const retired = retiredProviderFieldsResponse(body, [
+      'ttsProviderId',
+      'ttsApiKey',
+      'ttsBaseUrl',
+      'ttsModelId',
+    ]);
+    if (retired) return retired;
+    const { text, ttsSpeed, ttsProviderOptions } = body;
     const requestedVoice = typeof body.ttsVoice === 'string' ? body.ttsVoice.trim() : undefined;
     audioId = body.audioId;
 
@@ -85,8 +93,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // The tts slot decides; the provider, key and base URL a request names
-    // (deprecated) count only when it is unassigned.
+    // Synthesis uses the configured TTS slot.
     // A settings preview names a saved provider instead (`previewProvider`,
     // with an optional `previewModel`): the server's configuration of it.
     let connection: MediaConnection;
@@ -96,29 +103,25 @@ export async function POST(req: NextRequest) {
         ? await savedMediaConnection(req, 'tts', preview)
         : await resolveMediaSlot('tts', {
             workspaceId: await requestWorkspaceId(req),
-            legacyRequest: async () =>
-              requestedProviderId
-                ? requestedTTSProvider(requestedProviderId, ttsApiKey, ttsBaseUrl)
-                : undefined,
           });
     } catch (error) {
       const refused = savedProviderResponse(error, 'Text to speech');
       if (refused) return refused;
       throw error;
     }
+    const resumable = body.resumableNarration === true;
     const narration = await synthesizeNarration(
       {
         text,
         audioId,
         connection,
-        requestedProviderId,
         requestedVoice,
-        requestedModelId: ttsModelId,
         speed: ttsSpeed,
         providerOptions: ttsProviderOptions,
+        retryConnectTimeout: resumable,
         trace,
       },
-      { log },
+      { log, signal: resumable ? req.signal : undefined },
     );
 
     // Convert to base64
@@ -135,8 +138,13 @@ export async function POST(req: NextRequest) {
     if (error instanceof StepRefusal) {
       return apiError(REFUSAL_CODES[error.reason as NarrationRefusal], 400, error.message);
     }
+    const code =
+      error instanceof TypeError
+        ? (error.cause as NodeJS.ErrnoException | undefined)?.code
+        : undefined;
+    const transport = code && transportCodes.has(code) ? `, transport=${code}` : '';
     log.error(
-      `TTS generation failed [provider=${trace.providerId ?? 'unknown'}, voice=${trace.voice ?? 'unknown'}, audioId=${audioId ?? 'unknown'}]:`,
+      `TTS generation failed [provider=${trace.providerId ?? 'unknown'}, voice=${trace.voice ?? 'unknown'}, audioId=${audioId ?? 'unknown'}${transport}]:`,
       error,
     );
     const blocked = findUnsafeNetworkTargetError(error);
@@ -146,7 +154,7 @@ export async function POST(req: NextRequest) {
     if (error instanceof TTSRateLimitError) {
       return apiError('RATE_LIMITED', 429, error.message);
     }
-    if (error instanceof TTSInvalidResponseError) {
+    if (error instanceof TTSInvalidResponseError || error instanceof TTSVoiceUnavailableError) {
       return apiError(error.code, error.httpStatus, error.message);
     }
     if (error instanceof QwenVoiceCloneError) {
@@ -164,37 +172,4 @@ export async function POST(req: NextRequest) {
       error instanceof Error ? error.message : String(error),
     );
   }
-}
-
-/**
- * The TTS provider a request names in its body (deprecated), with the key and
- * base URL it sends for an unmanaged provider.
- */
-async function requestedTTSProvider(
-  providerId: string,
-  clientApiKey: string | undefined,
-  clientBaseUrl: string | undefined,
-): Promise<MediaConnection> {
-  // A force-disabled provider is off for everyone (#665).
-  if (isServerTTSProviderDisabled(providerId)) {
-    throw new RequestedProviderRefusedError(
-      apiError('PROVIDER_DISABLED', 403, 'This TTS provider is disabled by the server'),
-    );
-  }
-  // Managed providers are admin-owned: ignore any client-sent key/baseUrl.
-  const managed = isServerConfiguredProvider('tts', providerId);
-  const baseUrlFromClient = managed ? undefined : clientBaseUrl || undefined;
-  if (baseUrlFromClient) {
-    const ssrfError = await validatePublicUrlForSSRF(baseUrlFromClient);
-    if (ssrfError) throw new RequestedProviderRefusedError(apiError('INVALID_URL', 403, ssrfError));
-  }
-  const baseUrl = resolveTTSBaseUrl(providerId, baseUrlFromClient);
-  return {
-    providerId,
-    apiKey: resolveTTSApiKey(providerId, managed ? undefined : clientApiKey || undefined),
-    ...(baseUrl ? { baseUrl } : {}),
-    managed,
-    userEndpoint: Boolean(baseUrlFromClient),
-    origin: 'request',
-  };
 }

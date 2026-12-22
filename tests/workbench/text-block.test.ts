@@ -39,6 +39,20 @@ const renderWorkspaceText = (
 };
 
 describe('Workbench assistant Markdown', () => {
+  it('renders an attribute-free underline in lesson prose only, preserving emphasis and code', () => {
+    const text =
+      '*Practice* <u title="omit" style="color:red">one **step**</u> with `<u>literal</u>`.';
+    const lesson = parseHTML(
+      renderToStaticMarkup(createElement(TextBlock, { text, variant: 'lesson' })),
+    ).document;
+    const underline = lesson.querySelector('u')!;
+    expect(underline.getAttributeNames()).toEqual([]);
+    expect(underline.querySelector('[data-streamdown="strong"]')?.textContent).toBe('step');
+    expect(lesson.querySelector('em')?.textContent).toBe('Practice');
+    expect(lesson.querySelector('code')?.textContent).toBe('<u>literal</u>');
+    expect(parseHTML(renderText(text)).document.querySelector('u')).toBeNull();
+  });
+
   it('adds presentation-only leads for standalone emphasis only in lessons, keeping inline emphasis and content intact', () => {
     const text =
       '**清单的工作方式**\n\n输入**事项**，再添加到清单。\n\n### 实现顺序\n\n1. 添加事项\n2. 删除事项';
@@ -54,6 +68,31 @@ describe('Workbench assistant Markdown', () => {
     expect(original.querySelector('[data-pbl-lead]')).toBeNull();
     expect(lesson.body.textContent).toBe(original.body.textContent);
   });
+  it('renders only references to known lesson files as local navigation, before URL filtering', () => {
+    const text =
+      '[range](PLAN.md#pbl-file=PLAN.md&line=35&end=41) [plan](PLAN.md) [other](notes.md) [mismatch](notes.md#pbl-file=PLAN.md) [external](https://example.com/#pbl-file=PLAN.md) `[literal](PLAN.md)`';
+    const doc = parseHTML(
+      renderToStaticMarkup(
+        createElement(TextBlock, {
+          text,
+          variant: 'lesson',
+          lessonFiles: ['PLAN.md'],
+        }),
+      ),
+    ).document;
+    const links = Array.from(doc.querySelectorAll('a')).map((a) => [
+      a.textContent,
+      a.getAttribute('href'),
+    ]);
+    expect(links).toContainEqual(['range', '#pbl-file=PLAN.md&line=35&end=41']);
+    expect(links).toContainEqual(['plan', '#pbl-file=PLAN.md']);
+    expect(links).toContainEqual(['external', 'https://example.com/#pbl-file=PLAN.md']);
+    expect(links.map(([name]) => name)).not.toEqual(expect.arrayContaining(['other']));
+    expect(links.map(([name]) => name)).not.toContain('mismatch');
+    expect(doc.querySelector('code')?.textContent).toBe('[literal](PLAN.md)');
+    expect(renderText('[plan](PLAN.md)')).not.toContain('#pbl-file=');
+  });
+
   it.each([
     ['settled', false],
     ['streaming', true],

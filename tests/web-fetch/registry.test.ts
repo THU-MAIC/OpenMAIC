@@ -8,7 +8,13 @@ import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 
 describe('web fetch registry and configuration', () => {
   it('lists and looks up each provider', () => {
-    expect(Object.keys(WEB_FETCH_PROVIDERS)).toEqual(['builtin', 'kimi', 'deepseek', 'firecrawl']);
+    expect(Object.keys(WEB_FETCH_PROVIDERS)).toEqual([
+      'builtin',
+      'kimi',
+      'deepseek',
+      'firecrawl',
+      'jina',
+    ]);
     for (const provider of Object.values(WEB_FETCH_PROVIDERS))
       expect(getWebFetchProvider(provider.id)).toBe(provider);
   });
@@ -57,6 +63,21 @@ describe('web fetch registry and configuration', () => {
     expect(getProviderPreset('firecrawl')?.capabilities).toEqual({
       webSearch: { registryId: 'firecrawl' },
       webFetch: { registryId: 'firecrawl' },
+    });
+  });
+  it('validates and resolves a Jina AI assignment with its own key', () => {
+    const config = parseModelConfig(
+      'providers:\n  reader:\n    preset: jina\n    apiKey: test-key\nslots:\n  webFetch: reader\n',
+    );
+    expect(resolveSlot('webFetch', [{ source: 'deployment', config }])).toMatchObject({
+      status: 'assigned',
+      registryId: 'jina',
+      apiKey: 'test-key',
+    });
+    // One Jina AI account serves web search and web fetch.
+    expect(getProviderPreset('jina')?.capabilities).toEqual({
+      webSearch: { registryId: 'jina' },
+      webFetch: { registryId: 'jina' },
     });
   });
   it('accepts an explicit builtin assignment without credentials', () => {

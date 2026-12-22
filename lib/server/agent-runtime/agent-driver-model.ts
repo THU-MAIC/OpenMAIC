@@ -2,6 +2,7 @@ import type { Api, Model } from '@earendil-works/pi-ai';
 import { getModelInfo } from '@/lib/ai/providers';
 import type { ProviderId } from '@/lib/types/provider';
 
+import { serverLanguageModelAdapter } from '@/lib/server/model-config/server-adapters';
 import { slotLanguageModel } from '@/lib/server/model-config/llm';
 import {
   lookupSlot,
@@ -9,6 +10,7 @@ import {
   SlotUnassignedError,
 } from '@/lib/server/model-config/runtime';
 import type { ResolvedModel } from '@/lib/server/resolve-model';
+import { ContextBudgetError } from '@/lib/agent/runtime/context-budget-error';
 
 export const AGENT_DRIVER_STAGE = 'maic-agent-driver' as const;
 export const UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS = 8_192;
@@ -62,7 +64,7 @@ export function buildPiDriverModel(
 export async function resolveAgentDriverModel(workspaceId: string | null = null): Promise<{
   connection: ResolvedModel;
   piModel: Model<Api>;
-  /** Catalog-backed API limit; undefined means omit max_tokens on the wire. */
+  /** Catalog limit clamped to the context window; undefined omits max_tokens on the wire. */
   wireMaxOutputTokens?: number;
   /** Internal compaction output-space estimate; never used as a conversation API limit. */
   reservedOutputTokens: number;
@@ -88,21 +90,48 @@ export async function resolveAgentDriverModel(workspaceId: string | null = null)
     );
   }
   const connection = await slotLanguageModel(resolution);
-  const wireMaxOutputTokens = connection.modelInfo?.outputWindow;
   const piModel = buildPiDriverModel(
     connection,
     resolution.api ?? DEFAULT_DRIVER_API,
     resolution.contextWindow,
   );
+  // Reconcile the output reservation with the effective context window so the
+  // conversation, its compaction summary and the context budget check agree.
+  // Only a reservation that consumes the entire window is repaired (to half
+  // the window, sent on the wire too); every other cap is kept as configured.
+  const outputCeiling = Math.floor(piModel.contextWindow / 2);
+  const requestedOutput =
+    connection.modelInfo?.outputWindow ?? UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS;
+  if (
+    !Number.isFinite(outputCeiling) ||
+    outputCeiling < 1 ||
+    !Number.isFinite(requestedOutput) ||
+    requestedOutput < 1
+  ) {
+    throw new ContextBudgetError('invalid_output_budget');
+  }
+  const needsOutputFallback = requestedOutput >= piModel.contextWindow;
+  const reservedOutputTokens = needsOutputFallback ? outputCeiling : requestedOutput;
+  const wireMaxOutputTokens =
+    connection.modelInfo?.outputWindow !== undefined || needsOutputFallback
+      ? reservedOutputTokens
+      : undefined;
+  piModel.maxTokens = reservedOutputTokens;
   const capacity = (value: number | undefined) =>
     value !== undefined && Number.isFinite(value) && value >= 1 ? Math.floor(value) : undefined;
-  const fallback = resolution.fallbackRequirements?.some((check) => check.status === 'unmet')
-    ? undefined
-    : resolution.fallback;
+  const fallback =
+    serverLanguageModelAdapter(resolution.registryId) ||
+    resolution.fallbackRequirements?.some((check) => check.status === 'unmet')
+      ? undefined
+      : resolution.fallback;
   const fallbackInfo =
     fallback?.catalogue !== false && fallback?.modelId
       ? getModelInfo(fallback.registryId as ProviderId, fallback.modelId)
       : undefined;
+  // A context window declared for the fallback covers one the catalogue does
+  // not describe. A fallback on an endpoint that distrusts the catalogue is
+  // never looked up there, so its declaration also wins a name collision.
+  const fallbackContextWindow = fallbackInfo?.contextWindow ?? fallback?.declaredContextWindow;
   const primaryOutput = capacity(wireMaxOutputTokens);
   const fallbackOutput = capacity(fallbackInfo?.outputWindow);
   // Do not copy a primary-only allowance/window to a smaller fallback. Unknown
@@ -114,7 +143,7 @@ export async function resolveAgentDriverModel(workspaceId: string | null = null)
           ...piModel,
           contextWindow: Math.min(
             capacity(piModel.contextWindow) ?? 128_000,
-            capacity(fallbackInfo?.contextWindow) ?? 128_000,
+            capacity(fallbackContextWindow) ?? 128_000,
           ),
           maxTokens: Math.min(
             primaryOutput ?? UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS,
@@ -132,7 +161,7 @@ export async function resolveAgentDriverModel(workspaceId: string | null = null)
     connection,
     piModel,
     wireMaxOutputTokens,
-    reservedOutputTokens: wireMaxOutputTokens ?? UNKNOWN_MODEL_RESERVED_OUTPUT_TOKENS,
+    reservedOutputTokens,
     teaching,
   };
 }

@@ -72,11 +72,17 @@ export enum ElementTypes {
  */
 export type GradientType = 'linear' | 'radial';
 export type GradientColor = {
+  /**
+   * Stop position in percent.
+   * @minimum 0
+   * @maximum 100
+   */
   pos: number;
   color: string;
 };
 export interface Gradient {
   type: GradientType;
+  /** @minItems 1 */
   colors: GradientColor[];
   rotate: number;
 }
@@ -97,6 +103,7 @@ export type LineStyleType = 'solid' | 'dashed' | 'dotted';
 export interface PPTElementShadow {
   h: number;
   v: number;
+  /** @minimum 0 */
   blur: number;
   color: string;
 }
@@ -112,6 +119,7 @@ export interface PPTElementShadow {
  */
 export interface PPTElementOutline {
   style?: LineStyleType;
+  /** @minimum 0 */
   width?: number;
   color?: string;
 }
@@ -159,7 +167,9 @@ export interface PPTBaseElement {
   top: number;
   lock?: boolean;
   groupId?: string;
+  /** @minimum 0 */
   width: number;
+  /** @minimum 0 */
   height: number;
   rotate: number;
   link?: PPTElementLink;
@@ -217,8 +227,13 @@ export interface PPTTextElement extends PPTBaseElement {
   defaultColor: string;
   outline?: PPTElementOutline;
   fill?: string;
+  /** @exclusiveMinimum 0 */
   lineHeight?: number;
   wordSpace?: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
   opacity?: number;
   shadow?: PPTElementShadow;
   paragraphSpace?: number;
@@ -345,6 +360,7 @@ export interface PPTImageElement extends PPTBaseElement {
   flipH?: boolean;
   flipV?: boolean;
   shadow?: PPTElementShadow;
+  /** @minimum 0 */
   radius?: number;
   colorMask?: string;
   imageType?: ImageType;
@@ -386,6 +402,7 @@ export interface ShapeText {
   defaultColor: string;
   /** @default "middle" */
   align: ShapeTextAlign;
+  /** @exclusiveMinimum 0 */
   lineHeight?: number;
   wordSpace?: number;
   paragraphSpace?: number;
@@ -440,6 +457,10 @@ export interface PPTShapeElement extends PPTBaseElement {
   gradient?: Gradient;
   pattern?: string;
   outline?: PPTElementOutline;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
   opacity?: number;
   flipH?: boolean;
   flipV?: boolean;
@@ -477,8 +498,13 @@ export type LinePoint = '' | 'arrow' | 'dot';
  *
  * cubic?: 三次曲线控制点位置（[[x1, y1], [x2, y2]]）
  */
-export interface PPTLineElement extends Omit<PPTBaseElement, 'height' | 'rotate'> {
+export interface PPTLineElement extends Omit<PPTBaseElement, 'width' | 'height' | 'rotate'> {
   type: 'line';
+  /**
+   * Stroke thickness in canvas units.
+   * @exclusiveMinimum 0
+   */
+  width: number;
   start: [number, number];
   end: [number, number];
   /** @default "solid" */
@@ -856,6 +882,7 @@ export interface PPTCodeElement extends PPTBaseElement {
   lines: CodeLine[];
   fileName?: string;
   showLineNumbers?: boolean;
+  /** @exclusiveMinimum 0 */
   fontSize?: number;
 }
 

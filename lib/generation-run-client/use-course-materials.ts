@@ -24,6 +24,7 @@ import type { SelectedCourseMaterial } from '@/lib/types/generation';
 
 import {
   fetchMaterialPolicy,
+  formatBytes,
   fetchOwnerMaterial,
   materialMime,
   retryMaterialExtraction,
@@ -104,7 +105,11 @@ function fromServer(entry: CourseMaterialEntry, view: OwnerMaterialView): Course
       status === 'failed'
         ? {
             stage: 'extraction',
-            ...(extraction?.error ? { text: extraction.error } : { key: 'toolbar.materialFailed' }),
+            ...(extraction?.reasonCode === 'pptx_no_text'
+              ? { key: 'workspace.knowledgeBase.failure.pptx_no_text.description' }
+              : extraction?.error
+                ? { text: extraction.error }
+                : { key: 'toolbar.materialFailed' }),
           }
         : undefined,
   };
@@ -157,6 +162,7 @@ export function policyRefusal(
   policy: MaterialPolicy,
   current: readonly Pick<SelectedCourseMaterial, 'size'>[],
   files: readonly File[],
+  locale: string,
 ): CourseMaterialMessage | null {
   const supported = new Set(policy.formats.map((format) => format.mime));
   if (files.some((file) => !supported.has(materialMime(file)))) {
@@ -170,7 +176,7 @@ export function policyRefusal(
     const max = kindOfFile(tooLarge) === 'media' ? policy.maxMediaBytes : policy.maxDocumentBytes;
     return {
       key: 'upload.materialTooLarge',
-      values: { name: tooLarge.name, size: `${Math.floor(max / 1024 / 1024)}MB` },
+      values: { name: tooLarge.name, size: formatBytes(max, locale) },
     };
   }
   if (current.length + files.length > policy.maxCount) {
@@ -182,7 +188,7 @@ export function policyRefusal(
   if (total > policy.maxTotalBytes) {
     return {
       key: 'upload.courseMaterialTotalSizeLimit',
-      values: { n: Math.floor(policy.maxTotalBytes / 1024 / 1024) },
+      values: { size: formatBytes(policy.maxTotalBytes, locale) },
     };
   }
   return null;
@@ -209,7 +215,7 @@ export interface CourseMaterials {
   verify(): Promise<boolean>;
 }
 
-export function useCourseMaterials(): CourseMaterials {
+export function useCourseMaterials(locale: string): CourseMaterials {
   const [materials, setMaterials] = useState<CourseMaterialEntry[]>([]);
   const latest = useRef(materials);
   latest.current = materials;
@@ -235,6 +241,7 @@ export function useCourseMaterials(): CourseMaterials {
       const abort = new AbortController();
       uploads.current.set(id, abort);
       void uploadMaterial(file, {
+        locale,
         signal: abort.signal,
         onProgress: (sent) => update(id, (entry) => ({ ...entry, progress: sent })),
       })
@@ -258,7 +265,7 @@ export function useCourseMaterials(): CourseMaterials {
           pump();
         });
     }
-  }, [update]);
+  }, [update, locale]);
 
   const add = useCallback(
     async (incoming: File[]): Promise<CourseMaterialMessage | null> => {
@@ -304,7 +311,7 @@ export function useCourseMaterials(): CourseMaterials {
       });
       let refusal: CourseMaterialMessage | null;
       try {
-        refusal = policyRefusal(await policy.current, before, fresh);
+        refusal = policyRefusal(await policy.current, before, fresh, locale);
       } catch (error) {
         withdraw();
         return uploadFailure(error);
@@ -321,7 +328,7 @@ export function useCourseMaterials(): CourseMaterials {
       pump();
       return null;
     },
-    [pump],
+    [pump, locale],
   );
 
   const remove = useCallback((id: string) => {

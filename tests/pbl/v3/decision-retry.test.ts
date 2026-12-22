@@ -92,6 +92,7 @@ it.each(['success', 'retry', 'retry-newer', 'lost-ack'])(
         collected: { first: { decisions: [] } },
       },
       environment: { ready: true },
+      lifecycleError: mode === 'retry-newer' ? 'archive failed' : null,
       stage: { kind: 'dialogue', agent: 'discussion' },
       decisions: [
         {
@@ -157,7 +158,16 @@ it.each(['success', 'retry', 'retry-newer', 'lost-ack'])(
         rationale: 'Submitted reason',
       });
       if (mode === 'retry-newer') await type(1, 'Newer unsaved reason');
-      await click('pblV3.retry');
+      const retry = container.querySelector<HTMLButtonElement>('[data-status-action="command"]')!;
+      expect(retry.getAttribute('aria-label')).toBe('pblV3.statusDetails.retrySubmission');
+      if (mode === 'retry-newer') {
+        const notices = container.querySelector('[data-testid="pbl-workspace-status"] details')!;
+        expect(notices.textContent).toContain('pblV3.statusDetails.decisionIssue');
+        expect([...notices.querySelectorAll('button')].map((button) => button.textContent)).toEqual(
+          ['pblV3.statusDetails.retrySubmission', 'pblV3.statusDetails.retryCheckpoint'],
+        );
+      }
+      await act(async () => retry.click());
       expect(requests[1]).toEqual(requests[0]);
     }
     expect(stored()).toEqual(

@@ -1,4 +1,4 @@
-import type { ProjectDefinition } from '../project/project-schema';
+import { isFourStageMilestone, type ProjectDefinition } from '../project/project-schema';
 import type { CollectedMilestoneState, PblSessionState } from './types';
 
 export function createCollectedMilestoneState(): CollectedMilestoneState {
@@ -18,6 +18,9 @@ export function createCollectedMilestoneState(): CollectedMilestoneState {
 
 export function createPblSessionState(project: ProjectDefinition): PblSessionState {
   return {
+    ...(project.milestones.length && project.milestones.every(isFourStageMilestone)
+      ? { journey: 'four-stage' as const }
+      : {}),
     status: 'created',
     position: { milestoneIndex: 0, milestoneId: null, stageIndex: -1 },
     milestones: project.milestones.map((milestone) => ({

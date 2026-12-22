@@ -196,20 +196,27 @@ describe('the attach-time policy', () => {
     new File([new Uint8Array(size)], name, { type });
 
   it('refuses unsupported types, oversize files, too many and too much', () => {
-    expect(policyRefusal(POLICY, [], [file('a.exe', 'application/x-msdownload', 1)])).toEqual({
+    expect(
+      policyRefusal(POLICY, [], [file('a.exe', 'application/x-msdownload', 1)], 'en-US'),
+    ).toEqual({
       key: 'upload.unsupportedMaterialFormat',
     });
-    expect(policyRefusal(POLICY, [], [file('a.pdf', 'application/pdf', 41)])?.key).toBe(
+    expect(policyRefusal(POLICY, [], [file('a.pdf', 'application/pdf', 41)], 'en-US')?.key).toBe(
       'upload.materialTooLarge',
     );
     // Audio has the media cap.
-    expect(policyRefusal(POLICY, [], [file('a.mp3', 'audio/mpeg', 60)])).toBeNull();
+    expect(policyRefusal(POLICY, [], [file('a.mp3', 'audio/mpeg', 60)], 'en-US')).toBeNull();
     expect(
-      policyRefusal(POLICY, [{ size: 1 }, { size: 1 }], [file('a.pdf', 'application/pdf', 1)]),
+      policyRefusal(
+        POLICY,
+        [{ size: 1 }, { size: 1 }],
+        [file('a.pdf', 'application/pdf', 1)],
+        'en-US',
+      ),
     ).toEqual({ key: 'upload.courseMaterialCountLimit', values: { n: 2 } });
-    expect(policyRefusal(POLICY, [{ size: 70 }], [file('a.pdf', 'application/pdf', 35)])?.key).toBe(
-      'upload.courseMaterialTotalSizeLimit',
-    );
+    expect(
+      policyRefusal(POLICY, [{ size: 70 }], [file('a.pdf', 'application/pdf', 35)], 'en-US')?.key,
+    ).toBe('upload.courseMaterialTotalSizeLimit');
   });
 });
 
@@ -217,7 +224,7 @@ describe('the composer materials', () => {
   let root: Root;
   const probe: { current?: CourseMaterials } = {};
   function Probe(): ReactNode {
-    const materials = useCourseMaterials();
+    const materials = useCourseMaterials('en-US');
     useEffect(() => {
       probe.current = materials;
     });

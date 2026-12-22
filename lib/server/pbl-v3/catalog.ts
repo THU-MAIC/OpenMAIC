@@ -12,6 +12,8 @@ export interface InstalledProject {
   sourceRoots?: readonly string[];
   /** Trusted deployment-owned commands, never read from browser scene content. */
   evaluations: Record<string, ProjectEvaluation>;
+  /** A snapshot runner uses only its copied sources and private per-run resources. */
+  assessmentWorkspace?: 'snapshot' | 'exclusive';
   buildCommand?: string;
   application?: import('./project-package').ProjectDescriptor['runtime']['application'];
   coursePackage?: {
@@ -60,14 +62,14 @@ const greeting: InstalledProject = {
     testing: { runCmd: 'host', reportPath: 'report', reportFormat: 'exit-code' },
     agents: {
       commonRules:
-        '\nUse only the supplied tools. Never claim a test passed without an observed result. Do not advance stages yourself.',
+        '\nUse only the supplied tools. Never claim a test passed without an observed result.',
       mentor: agent('mentor'),
       discussion: agent('discussion'),
       planner: agent('planner'),
       coder: agent('coder'),
     },
     intro: {
-      say: 'Introduce the goal: implement greet(name), returning Hello, <name>!. Ask the learner to continue when ready.',
+      say: 'Introduce the goal: implement greet(name), returning Hello, <name>!.',
     },
     visibility: {
       roleViews: { discussion: [], planner: [], coder: [] },
@@ -128,7 +130,7 @@ const greeting: InstalledProject = {
           {
             kind: 'mentor_say',
             agent: 'discussion',
-            say: 'Explain function parameters and return values. Ask the learner to explain the difference before confirming teaching completion.',
+            say: 'Explain function parameters and return values, and how the two differ.',
             studentActions: ['chat', 'next'],
           },
           {

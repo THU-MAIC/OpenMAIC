@@ -34,13 +34,19 @@ describe.each(['webSearch', 'webFetch'] as const)('%s workspace endpoints', (slo
     ['kimi', 'https://api.kimi.com/coding/v1'],
     ['kimi', 'https://api.kimi.ai/coding/v1'],
     ['kimi-coding-plan', 'https://api.moonshot.cn/v1'],
+    ['jina', 'https://s.jina.ai'],
+    ['jina', 'https://r.jina.ai'],
   ])('%s at %s', (preset, officialBaseUrl) => {
     it.each(['', '/', '///'])('resolves the official endpoint with suffix "%s"', async (suffix) => {
       const baseUrl = officialBaseUrl + suffix;
       const config = workspace(preset, baseUrl);
       config.slots = { [slot]: 'account' };
       await expect(resolveMediaSlot(slot, { workspaceId: 'user:alice' })).resolves.toMatchObject({
-        providerId: preset.startsWith('deepseek') ? 'deepseek' : 'kimi',
+        providerId: preset.startsWith('deepseek')
+          ? 'deepseek'
+          : preset === 'jina'
+            ? 'jina'
+            : 'kimi',
         apiKey: 'test-key',
         baseUrl,
         managed: false,
@@ -66,15 +72,17 @@ describe.each(['webSearch', 'webFetch'] as const)('%s workspace endpoints', (slo
     );
   });
 
-  describe.each(['deepseek', 'deepseek-token-plan', 'kimi', 'kimi-coding-plan'])(
+  describe.each(['deepseek', 'deepseek-token-plan', 'kimi', 'kimi-coding-plan', 'jina'])(
     '%s custom endpoints',
     (preset) => {
       it.each([
         'https://gateway.example/v1',
         'https://api.deepseek.com.evil.example/v1',
         'https://api.moonshot.cn.evil.example/v1',
+        'https://s.jina.ai.evil.example',
         'https://api.deepseek.com/v1/custom',
         'https://api.moonshot.cn/v1/custom',
+        'https://s.jina.ai/custom',
       ])('refuses resolution and saving at %s', async (baseUrl) => {
         const config = workspace(preset, baseUrl);
         config.slots = { [slot]: 'account' };

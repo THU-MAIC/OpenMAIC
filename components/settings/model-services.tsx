@@ -7,6 +7,7 @@ import { registryIdsFor } from '@/components/settings/service-display';
  * workspace's model configuration on the server; keys are written there and
  * never come back, and services the server configures are shown read-only.
  */
+import { isServerAccount } from '@/lib/model-settings/server-accounts';
 import { useMemo, useState } from 'react';
 import {
   Box,
@@ -148,7 +149,9 @@ export function ModelServicesPanel({
     // Kimi 推广位：置顶于内置服务之首（其他账号/自定义服务在前，其余保持原顺序）。
     const rank = (entry: ServiceEntry) =>
       entry.provider && !entry.serviceId ? 0 : entry.id === PINNED_PROVIDER_ID ? 1 : 2;
-    return capability === 'chat' ? [...list].sort((a, b) => rank(a) - rank(b)) : list;
+    return capability === 'chat'
+      ? list.filter((entry) => !isServerAccount(entry.registryId)).sort((a, b) => rank(a) - rank(b))
+      : list;
   }, [view, capability]);
   const [selected, setSelected] = useState<Partial<Record<ServiceTab, string>>>({});
   const [showAddProvider, setShowAddProvider] = useState(false);

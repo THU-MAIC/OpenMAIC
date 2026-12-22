@@ -114,6 +114,8 @@ export type ArtifactRecord = PlanArtifactRecord | CodeArtifactRecord;
 
 export interface QuizAttempt {
   id: string;
+  /** Delivered grading receipt, including when its mentor conversation is unavailable. */
+  closing?: { at: number; text: string };
   attempt: number;
   passed: boolean;
   score: number;
@@ -129,8 +131,16 @@ export interface QuizAttempt {
 }
 
 export interface CollectedMilestoneState {
+  /** A revised decision reopens the lesson with the learner's existing files. */
+  preserveExistingWork?: true;
+  /** Stage indexes whose tutor opening reached the learner. Recorded by the host, never by a model. */
+  openedStages?: number[];
   teachingCompleted?: boolean;
   recapCompleted?: boolean;
+  /** A learner message in the four-stage opening discussion, even if its role session is replaced. */
+  discussionParticipated?: boolean;
+  /** An actual learner message in this milestone's recap, independent of quiz completion. */
+  recapParticipated?: boolean;
   planReviewCompleted?: boolean;
   codeReviewCompleted?: boolean;
   decisions: DecisionRecord[];
@@ -173,6 +183,8 @@ export interface CourseProgress {
 }
 
 export interface PblSessionState {
+  /** Saved indexes use the original descriptor when absent. */
+  journey?: 'four-stage';
   status: SessionStatus;
   position: SessionPosition;
   milestones: MilestoneProgress[];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatAttributes, toHTML } from '@/lib/export/html-parser/stringify';
-import type { ElementAttribute } from '@/lib/export/html-parser/types';
+import { formatAttributes, toHTML } from '@openmaic/exporter/html';
+import type { ElementAttribute } from '@openmaic/exporter/html';
 
 describe('formatAttributes', () => {
   it('omits an empty style attribute without dropping the others', () => {

@@ -14,6 +14,7 @@ import { supportedLocaleOf } from '@/lib/i18n/types';
 import { MAX_SESSION_TEXT_LENGTH } from '@/lib/server/agent-runtime/limits';
 import { findSkill, inferSkillIdFromPrompt, listSkills } from '@/lib/server/agent-runtime/skills';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
+import { sessionQueueWait } from '@/lib/server/agent-runtime/queue-signal';
 import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
 import { scheduleConversationTitle } from '@/lib/server/agent-runtime/conversation-title-task';
 import {
@@ -183,9 +184,14 @@ export async function POST(req: NextRequest) {
       throw error;
     }
 
+    // The queue-wait word rides on the creation response itself: the preview
+    // knows at once whether a runner anywhere can pick this request up, with
+    // no separate probe endpoint to poll (see sessionQueueWait).
+    const queueWait = await sessionQueueWait(store);
+
     if (!hasOpeningContext) {
       if (!existingCourse) scheduleConversationTitle(meta.id, ownerId);
-      return NextResponse.json(meta, { status: 202, headers: responseHeaders });
+      return NextResponse.json({ ...meta, queueWait }, { status: 202, headers: responseHeaders });
     }
 
     try {
@@ -208,6 +214,7 @@ export async function POST(req: NextRequest) {
         {
           ...meta,
           status: 'queued',
+          queueWait,
           ...(decodedCourseRefs.refs.length ? { courseRefs: decodedCourseRefs.refs } : {}),
         },
         { status: 202, headers: responseHeaders },

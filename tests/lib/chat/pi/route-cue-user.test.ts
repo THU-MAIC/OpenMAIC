@@ -113,7 +113,6 @@ function makeBody() {
       ],
     },
     apiKey: '',
-    model: 'test:model',
   };
 }
 

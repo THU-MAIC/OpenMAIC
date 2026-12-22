@@ -2,7 +2,8 @@ import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { AssetStore } from '@openmaic/storage';
 import { Type, type Static } from 'typebox';
 
-import { generateImage, IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { IMAGE_PROVIDERS } from '@/lib/media/image-providers';
+import { generateImage } from '@/lib/server/media/image-registry';
 import { managedMediaProviderFetch, mediaProviderFetch } from '@/lib/server/media-provider-fetch';
 import { serverMediaConnection, type MediaConnection } from '@/lib/server/model-config/media';
 import type {
@@ -13,7 +14,11 @@ import type {
 } from '@/lib/media/types';
 import { enabledProviderIds, isServerProviderDisabled } from '@/lib/server/provider-config';
 import { createLogger } from '@/lib/logger';
-import { resolveImageSize } from '@/lib/server/image-sizing';
+import {
+  formatImageSizeIssues,
+  UnsupportedImageSizeError,
+  validateImageSize,
+} from '@/lib/media/image-size-rules';
 import { recordGenerationUsage } from '@/lib/server/usage-storage';
 import { fetchProviderResultUrl } from '@/lib/server/provider-result-fetch';
 import {
@@ -274,7 +279,7 @@ export function hasConfiguredImageGeneration(
 export function generateImagePromptBlock(): string {
   return [
     'When the page needs a new visual rather than an existing URL, call `generate_image` first, then apply its returned `src` with `patch_stage` set or add an image element; generate_image never edits the page.',
-    "When a NEW page needs visuals, obtain that page's real srcs right before generating it, by reusing material or calling generate_image, then pass each image src with its description and dimensions in `generate_scene.media` so the content model sees the media while composing the page; media generation tools never edit the page.",
+    "When a NEW page needs visuals, obtain that page's real srcs right before generating it, by reusing material or calling generate_image, then put each image on the page as you build it, as the Writing pages section describes, so the layout is made around it; media generation tools never edit the page.",
     'Generate images one page at a time, just before the page that uses them, never as a batch for the whole course before its first page exists.',
   ].join('\n');
 }
@@ -379,12 +384,24 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         );
       }
 
-      const options = resolveImageSize({
-        prompt: params.styleHint
-          ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
-          : prompt,
-        aspectRatio: params.aspectRatio ?? '16:9',
-      });
+      let options: ImageGenerationOptions;
+      try {
+        options = validateImageSize(providerId, model, {
+          prompt: params.styleHint
+            ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
+            : prompt,
+          aspectRatio: params.aspectRatio ?? '16:9',
+        }).options;
+      } catch (error) {
+        if (!(error instanceof UnsupportedImageSizeError)) throw error;
+        // The provider and model stay in the server log; the agent gets the
+        // size and what the model accepts, and can call again with valid ones.
+        log.warn(`[${toolCallId}] Image generation rejected: ${error.message}`);
+        return errorResult(formatImageSizeIssues(error.issues), {
+          stageId,
+          reason: MEDIA_TOOL_ERROR_REASONS.invalidOptions,
+        });
+      }
       const ioSignal = combineSignals(callerSignal, deps.timeoutMs ?? GENERATE_IMAGE_TIMEOUT_MS);
 
       try {

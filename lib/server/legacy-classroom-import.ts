@@ -222,7 +222,9 @@ async function importClassroomMedia(
     let assetId: string | null = null;
     try {
       if (!classroomRoot) throw new ImportRefusedError();
-      const realPath = await fs.realpath(path.join(classroomRoot, relativeFile));
+      const realPath = await fs.realpath(
+        path.join(/* turbopackIgnore: true */ classroomRoot, relativeFile),
+      );
       if (!realPath.startsWith(classroomRoot + path.sep)) throw new ImportRefusedError();
       const bytes = await fs.readFile(realPath);
       const mimeType = classroomMediaMimeType(path.extname(realPath)) ?? 'application/octet-stream';

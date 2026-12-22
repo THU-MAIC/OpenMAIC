@@ -118,23 +118,6 @@ describe('narration step', () => {
     );
   });
 
-  it("uses the provider's default voice for a voice chosen for another provider", async () => {
-    await synthesizeNarration(
-      {
-        text: 'Hello',
-        audioId: 'a1',
-        connection,
-        requestedProviderId: 'another-tts',
-        requestedVoice: 'someone',
-      },
-      { log: testLogger() },
-    );
-    expect(mocks.generateTTS).toHaveBeenCalledWith(
-      expect.objectContaining({ voice: 'alloy' }),
-      'Hello',
-    );
-  });
-
   it.each([
     [{ ...connection, apiKey: undefined }, 'missing-api-key'],
     [{ ...connection, providerId: 'browser-native-tts' }, 'client-side-provider'],

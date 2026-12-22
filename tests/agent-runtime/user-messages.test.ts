@@ -62,6 +62,32 @@ describe('readAgentMessageLog', () => {
     expect(store.listUserMessages).not.toHaveBeenCalled();
   });
 
+  it('supersedes only the stopped PBL opening when a newer input arrives', async () => {
+    const events: PersistedAgentSessionEvent[] = [
+      {
+        id: 1,
+        ts: 1,
+        attempt: 0,
+        type: 'user_message',
+        data: { text: 'Host opening', pblOpening: true },
+      },
+      { id: 2, ts: 2, attempt: 0, type: 'pbl_opening_paused', data: { inputSeq: 1 } },
+    ];
+    const store = { readEventsAfter: async () => events, listUserMessages: async () => [] };
+    const inputs = async (session: string) =>
+      (await listAgentUserMessages(store, session)).map((x) => x.text);
+    expect(await inputs('pbl-role-1')).toEqual(['Host opening']);
+    events.push({
+      id: 3,
+      ts: 3,
+      attempt: 0,
+      type: 'user_message',
+      data: { text: 'Why use a list?' },
+    });
+    expect(await inputs('pbl-role-1')).toEqual(['Why use a list?']);
+    expect(await inputs('ordinary-session')).toEqual(['Host opening', 'Why use a list?']);
+  });
+
   it('ignores malformed recovery receipts', async () => {
     const data = [
       null,
@@ -106,4 +132,71 @@ describe('readAgentMessageLog', () => {
       expect(await readAgentMessageLog(store, 'session-1')).toHaveProperty('openingMessageSeq', 1);
     },
   );
+
+  it('reports the interruption reason only when the log ENDS on that interruption', async () => {
+    const store = (events: PersistedAgentSessionEvent[]) => ({
+      readEventsAfter: vi.fn(async (_id: string, after: number) =>
+        events.filter((event) => event.id > after),
+      ),
+      listUserMessages: vi.fn(async () => []),
+    });
+    const boundary = (id: number, type: string, data: Record<string, unknown> = {}) => ({
+      id,
+      ts: id,
+      attempt: 1,
+      type,
+      data,
+    });
+
+    // A clean step-boundary handoff is the last thing written: the next claim
+    // resumes it silently.
+    expect(
+      await readAgentMessageLog(
+        store([
+          boundary(1, 'session_start', { prompt: 'p' }),
+          boundary(2, 'session_interrupted', { reason: 'clean handoff' }),
+        ]),
+        'session-1',
+      ),
+    ).toHaveProperty('lastInterruptedReason', 'clean handoff');
+
+    // A forced handoff keeps its own reason; the runner only special-cases the
+    // clean one.
+    expect(
+      await readAgentMessageLog(
+        store([boundary(1, 'session_interrupted', { reason: 'runner shutdown' })]),
+        'session-1',
+      ),
+    ).toHaveProperty('lastInterruptedReason', 'runner shutdown');
+
+    // A crash leaves NO event: the dead run's own `session_resumed` is the last
+    // boundary, so an OLDER clean handoff must not be mistaken for this one.
+    expect(
+      await readAgentMessageLog(
+        store([
+          boundary(1, 'session_interrupted', { reason: 'clean handoff' }),
+          boundary(2, 'session_resumed', { reason: 'clean_handoff' }),
+          boundary(3, 'user_message', { text: 'another turn' }),
+        ]),
+        'session-1',
+      ),
+    ).not.toHaveProperty('lastInterruptedReason');
+
+    // The same for a run that ended and then started another run.
+    expect(
+      await readAgentMessageLog(
+        store([
+          boundary(1, 'session_interrupted', { reason: 'clean handoff' }),
+          boundary(2, 'session_end', { status: 'succeeded' }),
+          boundary(3, 'session_start', { prompt: 'p' }),
+        ]),
+        'session-1',
+      ),
+    ).not.toHaveProperty('lastInterruptedReason');
+
+    // An interruption without a reason is not a clean handoff.
+    expect(
+      await readAgentMessageLog(store([boundary(1, 'session_interrupted', {})]), 'session-1'),
+    ).not.toHaveProperty('lastInterruptedReason');
+  });
 });

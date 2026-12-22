@@ -48,8 +48,12 @@ import {
   prepareInteractiveHtmlScenes,
   type PreparedInteractiveHtmlSet,
 } from './prepare-interactive-html';
-import { useMediaGenerationStore } from '@/lib/store/media-generation';
+import { createAssetFetcher } from '@/lib/export/inline-assets';
+import { MAX_VIDEO_CAPTURE_ASSET_BYTES } from './prepare-capture-assets';
+import { createProxiedFetch } from '@/lib/export/proxied-fetch';
+import { useMediaGenerationStore, type MediaTask } from '@/lib/store/media-generation';
 import { resolveVideoMediaForElement } from '@/lib/media/media-task-resolution';
+import { resolveVideoBytes } from './media-bytes';
 import { resolveAudioBlob } from '@/lib/media/resolve-audio-bytes';
 import { fetchMediaUrl } from '@/lib/media/fetch-media-url';
 import { mapWithConcurrency } from '@/lib/utils/concurrency';
@@ -60,6 +64,11 @@ export interface VideoTimelineRecords {
   audioById: Map<string, AudioFileRecord>;
   /** Media records by `elementId` (the `stageId:` prefix stripped). */
   mediaByElementId: Map<string, MediaFileRecord>;
+  /**
+   * Bytes of every `play_video` target by asset id, resolved before the compile;
+   * `null` for one with no playable file, which the export skips.
+   */
+  videoByAssetId: Map<string, Blob | null>;
   /** Probed video durations (ms) by `elementId`; absent when unprobeable. */
   videoDurationMsByElementId: Map<string, number>;
   /** Prepared self-contained HTML pages, addressable by asset id. */
@@ -74,44 +83,46 @@ export interface VideoTimelineDeps {
   records: VideoTimelineRecords;
 }
 
-/**
- * A media record is "present" when its bytes are recoverable at collect time:
- * either a real local blob, or a CDN `ossKey` to fetch from (live-mode records
- * whose local blob was LRU-evicted). Failed tasks (`error`) are never present.
- */
-function mediaPresent(record: MediaFileRecord | undefined): record is MediaFileRecord {
-  return !!record && !record.error && (record.blob.size > 0 || !!record.ossKey);
-}
-
 /** File-extension hint from a mime type (`video/mp4` → `mp4`), for the asset-plan naming. */
 function formatFromMime(mimeType: string | undefined): string | undefined {
   return mimeType?.split('/')[1] || undefined;
 }
 
 /**
- * The generated-media reference a slide element points at, mirroring the live
- * playback engine's bridge (`lib/action/engine.ts` `resolveMediaPlaceholderId`):
- * use the unified video binding so a playable concrete `src` wins over a stale
- * opaque `mediaRef`; images retain their legacy placeholder selection.
+ * The generated media a slide element points at (its reference, and for a video
+ * the task that governs it), mirroring the live playback engine's bridge
+ * (`lib/action/engine.ts` `resolveMediaPlaceholderId`): use the unified video
+ * binding so a playable concrete `src` wins over a stale opaque `mediaRef`;
+ * images retain their legacy placeholder selection.
  *
  * A `play_video` action targets the slide element by its `.id`, but the media
  * records are keyed by this ref (`gen_vid_…`), so the asset/duration lookups must
  * bridge id → ref or every generated video misses and is dropped from the export.
  */
-function elementMediaRef(
+function elementMedia(
   el: PPTElement,
-  tasks: ReturnType<typeof useMediaGenerationStore.getState>['tasks'],
+  tasks: Record<string, MediaTask>,
   stageId: string,
   documentElements: readonly PPTElement[],
-): string | undefined {
+): ElementMedia | undefined {
   if (el.type === 'video') {
-    return resolveVideoMediaForElement(tasks, el as PPTVideoElement, stageId, documentElements)
-      .sourceRef;
+    const { sourceRef, task } = resolveVideoMediaForElement(
+      tasks,
+      el as PPTVideoElement,
+      stageId,
+      documentElements,
+    );
+    return sourceRef ? { ref: sourceRef, task } : undefined;
   }
   if (el.type === 'image' && typeof el.src === 'string' && isMediaPlaceholder(el.src)) {
-    return el.src;
+    return { ref: el.src };
   }
   return undefined;
+}
+
+interface ElementMedia {
+  readonly ref: string;
+  readonly task?: MediaTask;
 }
 
 /** Per-probe timeout (ms). A blob whose metadata never loads must not wedge export. */
@@ -121,17 +132,19 @@ const PROBE_CONCURRENCY = 6;
 
 /**
  * Probe a video blob's natural duration (ms) via an off-document `<video>`.
- * Resolves `null` when metadata never loads (the compiler then caps the dwell).
- * A watchdog forces `null` after {@link PROBE_TIMEOUT_MS} so a blob that never
- * fires `loadedmetadata`/`error` can't leave the whole export stuck compiling.
+ * Resolves `null` when the duration stays unknown (the compiler then caps the
+ * dwell), and `'unplayable'` when the browser rejects the bytes as video, e.g. an
+ * error page a storage host served with a 200. A watchdog forces `null` after
+ * {@link PROBE_TIMEOUT_MS} so a blob that never fires `loadedmetadata`/`error`
+ * can't leave the whole export stuck compiling.
  */
-function probeVideoDurationMs(blob: Blob): Promise<number | null> {
+function probeVideoDurationMs(blob: Blob): Promise<number | null | 'unplayable'> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const video = document.createElement('video');
     video.preload = 'metadata';
     let settled = false;
-    const done = (value: number | null) => {
+    const done = (value: number | null | 'unplayable') => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -142,7 +155,7 @@ function probeVideoDurationMs(blob: Blob): Promise<number | null> {
     const timer = setTimeout(() => done(null), PROBE_TIMEOUT_MS);
     video.onloadedmetadata = () =>
       done(Number.isFinite(video.duration) ? Math.round(video.duration * 1000) : null);
-    video.onerror = () => done(null);
+    video.onerror = () => done('unplayable');
     video.src = url;
   });
 }
@@ -207,7 +220,12 @@ export async function createVideoTimelineDeps(input: {
 
   const interactiveHtml = skipInteractiveHtml
     ? emptyPreparedInteractiveHtmlSet()
-    : await prepareInteractiveHtmlScenes(scenes);
+    : await prepareInteractiveHtmlScenes(scenes, {
+        fetcher: createAssetFetcher({
+          fetchImpl: createProxiedFetch({ crossOriginOnly: true, directFirst: true }),
+          maxAssetBytes: MAX_VIDEO_CAPTURE_ASSET_BYTES,
+        }),
+      });
 
   // The standardized asset manifest names exactly the media references this
   // document holds. Video compilation consumes audio only through speech
@@ -334,7 +352,7 @@ export async function createVideoTimelineDeps(input: {
   // last-writer-wins and would resolve an earlier scene's `play_video` to a
   // later scene's media ref — the wrong asset and duration. Keying by scene id
   // keeps each slide's bridge isolated.
-  const mediaRefBySceneElement = new Map<string, Map<string, string>>();
+  const mediaBySceneElement = new Map<string, Map<string, ElementMedia>>();
   const mediaTasks = useMediaGenerationStore.getState().tasks;
   const documentElements = scenes.flatMap((scene) =>
     scene.type === 'slide'
@@ -344,16 +362,16 @@ export async function createVideoTimelineDeps(input: {
   for (const scene of scenes) {
     if (scene.type !== 'slide') continue;
     const elements = (scene.content as SlideContent)?.canvas?.elements ?? [];
-    const byElement = new Map<string, string>();
+    const byElement = new Map<string, ElementMedia>();
     for (const el of elements) {
-      const ref = elementMediaRef(el as PPTElement, mediaTasks, stage.id, documentElements);
-      if (ref) byElement.set((el as { id: string }).id, ref);
+      const media = elementMedia(el as PPTElement, mediaTasks, stage.id, documentElements);
+      if (media) byElement.set((el as { id: string }).id, media);
     }
-    if (byElement.size > 0) mediaRefBySceneElement.set(scene.id, byElement);
+    if (byElement.size > 0) mediaBySceneElement.set(scene.id, byElement);
   }
   /** Resolve a `play_video` element id to the media map's key (its ref) within a scene, or pass through. */
   const resolveMediaKey = (elementId: string, sceneId: string): string =>
-    mediaRefBySceneElement.get(sceneId)?.get(elementId) ?? elementId;
+    mediaBySceneElement.get(sceneId)?.get(elementId)?.ref ?? elementId;
 
   // `timing.videoDurationMs` receives only the action (no scene), but the bridge
   // above is now scene-scoped, so pre-resolve each `play_video`'s media ref by
@@ -363,25 +381,34 @@ export async function createVideoTimelineDeps(input: {
   // `getVideoDurationMs` — the same identity contract `resolveAvailableVideos`
   // relies on. Falls back to the raw element id for any action not seen here.
   const videoRefByAction = new Map<PlayVideoAction, string>();
+  const videoTargets = new Map<string, MediaTask | undefined>();
   for (const scene of scenes) {
     for (const action of scene.actions ?? []) {
       if (action.type !== 'play_video') continue;
       const playVideo = action as PlayVideoAction;
-      videoRefByAction.set(playVideo, resolveMediaKey(playVideo.elementId, scene.id));
+      const ref = resolveMediaKey(playVideo.elementId, scene.id);
+      videoRefByAction.set(playVideo, ref);
+      const media = mediaBySceneElement.get(scene.id)?.get(playVideo.elementId);
+      if (!videoTargets.has(ref) && (media || mediaByElementId.has(ref))) {
+        videoTargets.set(ref, media?.task);
+      }
     }
   }
 
-  // Probe video durations up front so `videoDurationMs` can be synchronous.
-  // Only local blobs are probed; ossKey-only (evicted) records have no bytes to
-  // probe here, so the compiler caps their dwell — the bytes are still fetched at
-  // collect time for the render. Bounded concurrency + per-probe timeout, as above.
+  // Resolve the bytes of every `play_video` target now, not at collect time: the
+  // timeline and the emitted `<video>` are fixed by the compile, so a video that
+  // is still generating, failed, or whose file cannot be fetched has to be known
+  // missing here for the compiler to skip it. Durations are probed from the same
+  // bytes so `videoDurationMs` can be synchronous. Bounded concurrency +
+  // per-probe timeout, as above.
+  const videoByAssetId = new Map<string, Blob | null>();
   const videoDurationMsByElementId = new Map<string, number>();
-  const probableVideo = [...mediaByElementId].filter(
-    ([, record]) => record.type === 'video' && !record.error && record.blob.size > 0,
-  );
-  await mapWithConcurrency(probableVideo, PROBE_CONCURRENCY, async ([elementId, record]) => {
-    const ms = await probeVideoDurationMs(record.blob);
-    if (ms !== null) videoDurationMsByElementId.set(elementId, ms);
+  await mapWithConcurrency([...videoTargets], PROBE_CONCURRENCY, async ([ref, task]) => {
+    const record = mediaByElementId.get(ref);
+    const blob = await resolveVideoBytes(ref, record, stage.id, task);
+    const ms = blob && (await probeVideoDurationMs(blob));
+    videoByAssetId.set(record?.id ?? ref, ms === 'unplayable' ? null : blob);
+    if (typeof ms === 'number') videoDurationMsByElementId.set(ref, ms);
   });
 
   // The key a speech action's audio lives under: its id when that resolves,
@@ -435,15 +462,14 @@ export async function createVideoTimelineDeps(input: {
       // scoped to this scene (element ids recur across slides).
       const key = resolveMediaKey(elementId, scene.id);
       const record = mediaByElementId.get(key);
-      const hasExplicitRef = mediaRefBySceneElement.get(scene.id)?.has(elementId) ?? false;
       if (!record) {
-        if (!hasExplicitRef) return null;
+        if (!mediaBySceneElement.get(scene.id)?.has(elementId)) return null;
         return {
           id: key,
+          mimeType: videoByAssetId.get(key)?.type || undefined,
           format: key.match(/\.([a-zA-Z0-9]+)(?:[?#]|$)/)?.[1],
-          // Collection still has the pre-resolution browser fetch path. Plan
-          // the asset so that path gets a chance before declaring it missing.
-          present: true,
+          durationMs: videoDurationMsByElementId.get(key),
+          present: !!videoByAssetId.get(key),
         };
       }
       return {
@@ -451,7 +477,7 @@ export async function createVideoTimelineDeps(input: {
         mimeType: record.mimeType,
         format: formatFromMime(record.mimeType),
         durationMs: videoDurationMsByElementId.get(key),
-        present: mediaPresent(record) || hasExplicitRef,
+        present: !!videoByAssetId.get(record.id),
       };
     },
   };
@@ -501,6 +527,12 @@ export async function createVideoTimelineDeps(input: {
     assets,
     geometry,
     interactive: interactiveHtml,
-    records: { audioById, mediaByElementId, videoDurationMsByElementId, interactiveHtml },
+    records: {
+      audioById,
+      mediaByElementId,
+      videoByAssetId,
+      videoDurationMsByElementId,
+      interactiveHtml,
+    },
   };
 }

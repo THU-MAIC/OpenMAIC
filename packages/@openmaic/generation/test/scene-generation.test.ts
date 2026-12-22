@@ -365,9 +365,12 @@ describe('scene generation primitives', () => {
       updatedAt: '2026-01-01T00:00:00.000Z',
     }));
 
+    const onFailure = vi.fn();
     const content = await generateSceneContent(pblOutline(), async () => '{}', {
       pblLoopFallback: fallback,
+      onFailure,
     });
+    expect(onFailure).not.toHaveBeenCalled();
     expect(fallback).toHaveBeenCalledTimes(1);
     expect(content).toMatchObject({ projectV2: { title: 'Recovered project' } });
   });

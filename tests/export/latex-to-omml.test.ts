@@ -1,3 +1,4 @@
+import { mml2omml } from 'mathml2omml';
 import { describe, expect, it } from 'vitest';
 import { latexToOmml } from '@/lib/export/latex-to-omml';
 
@@ -32,4 +33,12 @@ describe('latexToOmml', () => {
     expect(omml).toMatch(/<m:rPr>[\s\S]*?<\/m:rPr>\s*<a:rPr[\s\S]*?<\/a:rPr>\s*<m:t/);
     expect(omml).not.toMatch(/<a:rPr[\s\S]*?<\/a:rPr>\s*<m:rPr>/);
   });
+});
+
+it('escapes delimiter characters in Office Math attributes', () => {
+  const math =
+    '<math><mrow><mo fence="true">&lt;</mo><mi>x</mi><mo fence="true">"</mo></mrow></math>';
+  const omml = mml2omml(math);
+  expect(omml).toContain('<m:begChr m:val="&lt;"/>');
+  expect(omml).toContain('<m:endChr m:val="&quot;"/>');
 });

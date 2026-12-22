@@ -1,47 +1,32 @@
 import 'server-only';
-import type { Queryable } from '@openmaic/storage/agent-session/pg';
 
+/**
+ * Reading side of the earlier teaching protocol, in which a tutor's reply was registered through
+ * a tool and published as a handoff event. Nothing writes these any more: a reply is now the
+ * assistant's own text. Conversations and reports recorded before that change are still read
+ * here, so a learner returning to old work sees what their tutor actually said.
+ */
 export const LEARNER_HANDOFF_EVENT = 'pbl_learner_handoff';
+/** The host settled a recovered reply against its earlier spoken question. */
+export const RETAINED_REVIEW = 'pblRetainedReview';
+/** Original speech frame kept by a recovered review, independent of the registering attempt. */
+export const REVIEW_SOURCE_AT = 'pblReviewSourceAt';
 
-/** One authored message supplies both display text and the question recorded for feedback. */
-export function reviewResponse(response: string): { response: string; question: string } {
-  const text = response.trim();
-  if (!text) throw new Error('A complete review response is required.');
-  const question = text
-    .split(/\r?\n[ \t]*\r?\n/)
-    .at(-1)!
-    .trim();
-  return { response: text, question };
-}
-
-/** Support-only inputs stay in history but cannot become later understanding/approval evidence. */
-export async function supportTurnSequences(
-  db: Queryable,
-  sessionId: string,
-  stageKey: string,
-): Promise<Set<number>> {
-  const result = await db.query<{ source: string }>(
-    `SELECT data->>'sourceUserSeq' AS source FROM agent_session_events
-     WHERE session_id=$1 AND type=$2 AND data->>'kind'='support' AND data->>'stageKey'=$3`,
-    [sessionId, LEARNER_HANDOFF_EVENT, stageKey],
-  );
-  return new Set(
-    result.rows
-      .map((row) => Number(row.source))
-      .filter((seq) => Number.isSafeInteger(seq) && seq > 0),
-  );
-}
+const HANDOFF_TOOLS = ['request_skill_review', 'respond_to_learner', 'request_learner_help'];
 
 /** A committed full response is the sole prose delivery for its input; tool cards stay visible. */
-function reviewReceipt(event: {
-  type: string;
-  data: unknown;
-}): { text: string; canonical: boolean } | null {
+type ReviewReceipt = { text: string; canonical: boolean; spokenAt?: number };
+
+function reviewReceipt(event: { type: string; data: unknown }): ReviewReceipt | null {
   if (!event.data || typeof event.data !== 'object') return null;
   if (event.type === LEARNER_HANDOFF_EVENT) {
-    const data = event.data as { question?: unknown; canonical?: unknown };
+    const data = event.data as { question?: unknown; canonical?: unknown; spokenAt?: unknown };
     return typeof data.question === 'string' && data.question.trim()
-      ? { text: data.question, canonical: data.canonical === true }
+      ? {
+          text: data.question,
+          canonical: data.canonical === true,
+          spokenAt: typeof data.spokenAt === 'number' ? data.spokenAt : undefined,
+        }
       : null;
   }
   if (event.type !== 'tool_execution_end') return null;
@@ -50,13 +35,7 @@ function reviewReceipt(event: {
     isError?: boolean;
     result?: { content?: { type: string; text?: string }[] };
   };
-  if (
-    !['request_skill_review', 'request_learner_help', 'respond_to_learner'].includes(
-      data.toolName ?? '',
-    ) ||
-    data.isError
-  )
-    return null;
+  if (!HANDOFF_TOOLS.includes(data.toolName ?? '') || data.isError) return null;
   for (const block of data.result?.content ?? []) {
     if (block.type !== 'text' || !block.text) continue;
     try {
@@ -68,37 +47,40 @@ function reviewReceipt(event: {
       )
         return { text: receipt.response, canonical: true };
       if (data.toolName === 'respond_to_learner' && typeof receipt.response === 'string')
-        return { text: receipt.response, canonical: false };
-      if (typeof receipt.question === 'string') return { text: receipt.question, canonical: false };
+        return {
+          text: receipt.response,
+          canonical: false,
+          spokenAt: typeof receipt.spokenAt === 'number' ? receipt.spokenAt : undefined,
+        };
+      if (typeof receipt.question === 'string')
+        return {
+          text: receipt.question,
+          canonical: false,
+          spokenAt: typeof receipt.spokenAt === 'number' ? receipt.spokenAt : undefined,
+        };
     } catch {
       /* Malformed or unrelated output is not a teaching response. */
     }
   }
   return null;
 }
-export function reviewQuestion(event: { type: string; data: unknown }): string | null {
-  return reviewReceipt(event)?.text ?? null;
-}
-export function canonicalReview(event: { type: string; data: unknown }): boolean {
-  return reviewReceipt(event)?.canonical === true;
-}
-
 /** Prefer the ordered SDK display event; the atomic handoff survives a crash before it arrives. */
-export function reviewQuestions(events: readonly { id: number; type: string; data: unknown }[]) {
-  const displayed = new Set(
-    events.flatMap((event) => {
-      if (event.type !== 'tool_execution_end' || !reviewQuestion(event)) return [];
-      const id = (event.data as { toolCallId?: unknown }).toolCallId;
-      return typeof id === 'string' ? [id] : [];
-    }),
-  );
-  const questions = new Map<number, string>();
+export function reviewQuestions(
+  events: readonly { id: number; attempt?: number; type: string; data: unknown }[],
+) {
+  const questions = new Map<number, ReviewReceipt>();
+  const displayed = new Set<string>();
+  const atomic = new Map<number, string>();
   for (const event of events) {
-    const id = (event.data as { toolCallId?: unknown } | null)?.toolCallId;
-    if (event.type === LEARNER_HANDOFF_EVENT && typeof id === 'string' && displayed.has(id))
-      continue;
-    const question = reviewQuestion(event);
-    if (question !== null) questions.set(event.id, question);
+    const receipt = reviewReceipt(event);
+    if (!receipt) continue;
+    questions.set(event.id, receipt);
+    const id = (event.data as { toolCallId?: unknown }).toolCallId;
+    if (typeof id !== 'string') continue;
+    const call = `${event.attempt ?? ''}:${id}`;
+    if (event.type === 'tool_execution_end') displayed.add(call);
+    else atomic.set(event.id, call);
   }
+  for (const [event, call] of atomic) if (displayed.has(call)) questions.delete(event);
   return questions;
 }

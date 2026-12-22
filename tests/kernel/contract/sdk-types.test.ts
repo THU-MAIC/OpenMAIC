@@ -1,0 +1,160 @@
+/**
+ * Type sentinels for the generated SDK. `tsc --noEmit` is what checks this
+ * file: each `@ts-expect-error` below must stay an error, so a regression that
+ * makes a wrong call compile fails the type check (an unused directive is an
+ * error itself).
+ */
+import type { Static, TSchema } from 'typebox';
+import { describe, expectTypeOf, it } from 'vitest';
+
+import type { namedSchemas } from '@/runtime/contract/routes';
+import type * as Sdk from '@/runtime/contract/generated/sdk';
+import type { GenerationRunInput, GenerationRunSnapshot } from '@/lib/server/generation/run/types';
+
+/** Mutual assignability: the printed SDK type and the TypeBox type accept the same values. */
+type Equivalent<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+type StaticOf<Name extends keyof typeof namedSchemas> = (typeof namedSchemas)[Name] extends TSchema
+  ? Static<(typeof namedSchemas)[Name]>
+  : never;
+
+// Each named schema's SDK type is equivalent to its TypeBox type.
+type Checks = {
+  [Name in keyof typeof namedSchemas]: Equivalent<
+    StaticOf<Name>,
+    Name extends keyof SdkTypes ? SdkTypes[Name] : never
+  >;
+};
+type SdkTypes = {
+  ErrorBody: Sdk.ErrorBody;
+  ResourceRef: Sdk.ResourceRef;
+  CommandReceipt: Sdk.CommandReceipt;
+  CaughtUpFrame: Sdk.CaughtUpFrame;
+  ResyncFrame: Sdk.ResyncFrame;
+  Principal: Sdk.Principal;
+  CallerPrincipal: Sdk.CallerPrincipal;
+  Capabilities: Sdk.Capabilities;
+  GenerationState: Sdk.GenerationState;
+  GenerationAgents: Sdk.GenerationAgents;
+  OutlineReview: Sdk.OutlineReview;
+  StartGenerationBody: Sdk.StartGenerationBody;
+  GenerationInput: Sdk.GenerationInput;
+  SceneOutline: Sdk.SceneOutline;
+  GenerationOutline: Sdk.GenerationOutline;
+  GenerationAgentsResult: Sdk.GenerationAgentsResult;
+  GenerationFailure: Sdk.GenerationFailure;
+  GenerationMediaState: Sdk.GenerationMediaState;
+  GenerationSnapshot: Sdk.GenerationSnapshot;
+  GenerationListItem: Sdk.GenerationListItem;
+  GenerationList: Sdk.GenerationList;
+  ConfirmOutlineBody: Sdk.ConfirmOutlineBody;
+  RetryGenerationBody: Sdk.RetryGenerationBody;
+  GenerationEvent: Sdk.GenerationEvent;
+  GenerationStreamFrame: Sdk.GenerationStreamFrame;
+  CourseListItem: Sdk.CourseListItem;
+  CourseList: Sdk.CourseList;
+  CourseSceneEntry: Sdk.CourseSceneEntry;
+  CourseSnapshot: Sdk.CourseSnapshot;
+  CourseScene: Sdk.CourseScene;
+  CourseScenes: Sdk.CourseScenes;
+  CreateCourseBody: Sdk.CreateCourseBody;
+  RenameCourseBody: Sdk.RenameCourseBody;
+  MoveCourseBody: Sdk.MoveCourseBody;
+  Folder: Sdk.Folder;
+  FolderList: Sdk.FolderList;
+  FolderNameBody: Sdk.FolderNameBody;
+  ResourceChanged: Sdk.ResourceChanged;
+  NotificationFrame: Sdk.NotificationFrame;
+  ConnectionFile: Sdk.ConnectionFile;
+};
+
+declare const client: Sdk.RuntimeClient;
+
+describe('runtime SDK types', () => {
+  it('prints every named schema as a type equivalent to its TypeBox type', () => {
+    expectTypeOf<Checks>().toEqualTypeOf<{ [Name in keyof typeof namedSchemas]: true }>();
+    // A schema added to namedSchemas must be listed in SdkTypes too.
+    expectTypeOf<keyof SdkTypes>().toEqualTypeOf<keyof typeof namedSchemas>();
+  });
+
+  it('expresses the stored generation-run shapes without loss', () => {
+    // What `lib/server/generation/run` stores fits the contract as it is.
+    expectTypeOf<GenerationRunInput>().toExtend<Sdk.GenerationInput>();
+    expectTypeOf<GenerationRunSnapshot>().toExtend<Sdk.GenerationListItem>();
+    expectTypeOf<
+      GenerationRunSnapshot & { media: Record<string, Sdk.GenerationMediaState> }
+    >().toExtend<Sdk.GenerationSnapshot>();
+  });
+
+  it('types the inputs and answers of each operation', () => {
+    expectTypeOf<
+      Sdk.RuntimeClient['getCapabilities']
+    >().returns.resolves.toEqualTypeOf<Sdk.Capabilities>();
+    expectTypeOf<
+      Sdk.RuntimeClient['startGeneration']
+    >().returns.resolves.toEqualTypeOf<Sdk.CommandReceipt>();
+    expectTypeOf<
+      Sdk.RuntimeClient['cancelGeneration']
+    >().returns.resolves.toEqualTypeOf<Sdk.CommandReceipt>();
+    expectTypeOf<
+      Sdk.RuntimeClient['getGenerationSnapshot']
+    >().returns.resolves.toEqualTypeOf<Sdk.GenerationSnapshot>();
+    expectTypeOf<
+      Sdk.RuntimeClient['streamGenerationEvents']
+    >().returns.resolves.toEqualTypeOf<Response>();
+    expectTypeOf<Sdk.RuntimeClient['startGeneration']>().parameter(0).toEqualTypeOf<{
+      idempotencyKey: string;
+      body: Sdk.StartGenerationBody;
+    }>();
+  });
+
+  it('refuses wrong calls at compile time', () => {
+    // Every call is only type-checked, never made.
+    const typeOnly = (_: () => unknown) => undefined;
+
+    typeOnly(() => client.getCapabilities());
+    typeOnly(() => client.startGeneration({ idempotencyKey: 'k', body: { requirement: 'r' } }));
+    // @ts-expect-error a command needs its Idempotency-Key
+    typeOnly(() => client.startGeneration({ body: { requirement: 'r' } }));
+    // @ts-expect-error requirement is required
+    typeOnly(() => client.startGeneration({ idempotencyKey: 'k', body: {} }));
+    typeOnly(() =>
+      client.startGeneration({
+        idempotencyKey: 'k',
+        // @ts-expect-error outlineReview is one of wait, countdown, auto
+        body: { requirement: 'r', outlineReview: 'later' },
+      }),
+    );
+    typeOnly(() =>
+      client.startGeneration({
+        idempotencyKey: 'k',
+        // @ts-expect-error a preset roster names agentIds, not presetAgentIds
+        body: { requirement: 'r', agents: { mode: 'preset', presetAgentIds: [] } },
+      }),
+    );
+    // @ts-expect-error a generation operation needs its id
+    typeOnly(() => client.getGenerationSnapshot({}));
+    typeOnly(() =>
+      client.confirmGenerationOutline({
+        id: 'x',
+        idempotencyKey: 'k',
+        // @ts-expect-error outlineRevision is a number
+        body: { outlineRevision: '1' },
+      }),
+    );
+    // @ts-expect-error afterSeq is a number
+    typeOnly(() => client.streamNotifications({ afterSeq: '3' }));
+    // @ts-expect-error no such operation
+    typeOnly(() => client.deleteGeneration({ id: 'x' }));
+
+    typeOnly(async () => {
+      const receipt = await client.retryGeneration({ id: 'x', idempotencyKey: 'k', body: {} });
+      // @ts-expect-error a receipt carries no outline; read the snapshot
+      void receipt.outline;
+      const snapshot = await client.getGenerationSnapshot({ id: 'x' });
+      // @ts-expect-error states are a closed set
+      const state: 'running' = snapshot.state;
+      void state;
+    });
+  });
+});

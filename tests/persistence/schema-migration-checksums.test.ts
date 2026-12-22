@@ -68,6 +68,20 @@ const SHIPPED: readonly (readonly [
     '604cdd8de13dc8cb8b5f70a97d2e37deba1bc7eb67b687d6d7b3b3d59c631c79',
   ],
   [
+    'course-host-attributes',
+    1,
+    'baseline',
+    false,
+    '56a8a18bd0d49084b45541329680935ba116e0872790e8c809dded7136431930',
+  ],
+  [
+    'resource-revisions',
+    1,
+    'baseline',
+    false,
+    'b738605821626736962df07ab2e30d39f7291858ebbe00283883b45e48fc73ff',
+  ],
+  [
     'owner-material',
     1,
     'baseline',
@@ -131,6 +145,13 @@ const SHIPPED: readonly (readonly [
     '69c2f4cfe961b9f95f745e7cd412426d5d42a365ee57aebd8d56209c6739b6d1',
   ],
   [
+    'asset',
+    5,
+    'prefixed_bytes',
+    true,
+    '90d1d22db8fb40c0e0d7f745a1083e24b8c9418405cf5e33c663a633f53fa016',
+  ],
+  [
     'legacy-classroom-imports',
     1,
     'baseline',
@@ -150,6 +171,13 @@ const SHIPPED: readonly (readonly [
     'baseline',
     true,
     'c7eaf8e6df8b27b2cb1a4f38ad908e7d790a4f8af8ee865268df19ed543231c8',
+  ],
+  [
+    'runtime-commands',
+    1,
+    'baseline',
+    false,
+    'a4435a15813d1d1f4682e210c7a88035d71fd15efe26dc9a9ac3578d68201d66',
   ],
   [
     'agent-session',
@@ -178,6 +206,13 @@ const SHIPPED: readonly (readonly [
     'open_question_seq',
     true,
     '857da1dbde2235b46e7a94e7c93ec59c217f7b8a9df6571027d5ae00c9fab96f',
+  ],
+  [
+    'agent-session',
+    5,
+    'runner_workers',
+    true,
+    '2efe27feb3a47abe8f50f1808bf2f70cc5b4c8f7019b4cc4e7fac6f53edb6099',
   ],
   [
     'agent-session-material',
@@ -241,6 +276,20 @@ const SHIPPED: readonly (readonly [
     'host_attributes',
     true,
     '73994d78d22a31a3b7c62f9ecb147a20bd70ffa17ab036f7bd6a75df682d9827',
+  ],
+  [
+    'generation-runs',
+    6,
+    'command_keys',
+    true,
+    'f922ff516da703df9e2a05cfd038203fa6821f3d4d6a3226097790352e3a13df',
+  ],
+  [
+    'generation-runs',
+    7,
+    'owner_notifications',
+    true,
+    'ba27faf0947b7fcf3d2b4ab1e8fa5c0e0b38d9a2ff81aa5a07f22e8c1b6d5db4',
   ],
   [
     'sandbox-environments',
@@ -327,6 +376,20 @@ const SHIPPED: readonly (readonly [
     '8ce2ab0cdf1a49271d597e22cd293be301794be34715ccd11ef9a9497f574180',
   ],
   [
+    'pbl-projects',
+    2,
+    'private-project-drafts',
+    true,
+    'b2b7ffec8021558e9c786ff6e6cc47b7a5887a01ec9f1d51e9dee27c4727f3e0',
+  ],
+  [
+    'pbl-projects',
+    3,
+    'published-project-source',
+    true,
+    'c7f0365872b522ddda2dcada3b6f602cf5ebc61ca1e6edecedd26bd9689913b4',
+  ],
+  [
     'pbl-v3',
     1,
     'learning-runtime',
@@ -402,6 +465,48 @@ const SHIPPED: readonly (readonly [
     'workbench-guide-completion',
     true,
     'c71e6f11af3f4185aeb490b762d9a2b6ccb88e7cbd5c5251254500aac46e08c9',
+  ],
+  [
+    'pbl-v3',
+    12,
+    'retire-reset-studies',
+    true,
+    '7474a8e5b2a047c8bbfd29af4c92ac04f3814cd910a57b1d6c9b4cdbb082fe0d',
+  ],
+  [
+    'pbl-v3',
+    13,
+    'author-project-publications',
+    true,
+    '8a29023751f548e8a4aead2f32d085e97e959f1a10bc86418c7207afe49f2179',
+  ],
+  [
+    'pbl-v3',
+    14,
+    'author-study-publication-history',
+    true,
+    '8abb6c3b6704cfee1efd8dc91e49b7f0cb4848f2eae5de1c70b8a50576266e05',
+  ],
+  [
+    'render-jobs',
+    1,
+    'baseline',
+    false,
+    'a41e539f575c30beb0276d7479acd37664490f51d5bed0b95c181dfaae6d33c0',
+  ],
+  [
+    'chatgpt-plan',
+    1,
+    'baseline',
+    true,
+    '2da226996b0653223215f6f35d3195797709cada0bae94bec1a51a4a07b10c5b',
+  ],
+  [
+    'chatgpt-plan',
+    2,
+    'sign-in-outcomes',
+    true,
+    'd47e3610f9b09b887fbf0d11ed6cb39f9254df599fb8a51d9a1ec5cd4d90988e',
   ],
 ];
 

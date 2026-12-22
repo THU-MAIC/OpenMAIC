@@ -7,7 +7,7 @@ OpenMAIC is a Next.js application that runs on your own machine. You need to con
 
 ## Prerequisites
 
-- **Node.js** 22.19.0 or later
+- **Node.js** 24 or later
 - **pnpm** 10.28.0 (if needed, run `npm install -g pnpm@10.28.0`)
 - At least one LLM provider; cloud providers usually require an API key, while local Ollama or Lemonade does not
 
@@ -47,14 +47,9 @@ slots:
   llm: openai:gpt-5.5
 ```
 
-`openmaic.example.yml` is this same starting point, with optional providers and slots commented out. Without the file, the legacy provider variables still work as long as `DEFAULT_MODEL` names the model:
+`openmaic.example.yml` is this same starting point, with optional providers and slots commented out.
 
-```bash title=".env.local"
-ANTHROPIC_API_KEY=sk-ant-...
-DEFAULT_MODEL=anthropic:claude-sonnet-4-6
-```
-
-To skip both, start the app and enter a plan's key in **Settings → Token Plan**, or a service's key in **Settings → Model Services**. Without `openmaic.yml`, `DEFAULT_MODEL` or a service set up there, no model is configured and generation fails.
+Alternatively, start the app and enter a key in **Settings → Token Plan** or **Settings → Model Services**.
 
 See [Configuration](./configuration.mdx) for complete provider, image/video generation, TTS, ASR, document parsing, web search, access control, and feature flag configuration.
 

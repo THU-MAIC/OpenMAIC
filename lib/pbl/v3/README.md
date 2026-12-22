@@ -1,13 +1,17 @@
 # PBL v3 learning runtime
 
+For how a teaching step runs — what a model turn is, how a learner leaves a step, which
+tools and Skills a role gets, and what a course package may write — see
+[Teaching harness](TEACHING-HARNESS.md). It is the authoritative description; this
+document summarizes it where needed.
 For the dedicated classroom file, execution and recovery controls, see
 [Learning workbench and recovery](WORKBENCH.md).
 For self-contained `.maic.zip` delivery, see
 [Project packages, permissions and verification](PROJECT-PACKAGES.md).
 For the pre-course scope audit and its verification boundaries, see
 [Course readiness checklist](READINESS.md).
-For product-aware Agent guidance, assistance receipts and the course-content
-handoff, see [Teaching guidance and FS checklist](TEACHING-GUIDANCE.md).
+For product-aware Agent guidance and the course-content checklist, see
+[Teaching guidance and FS checklist](TEACHING-GUIDANCE.md).
 For role-local model budgets, incremental history summaries and recovery, see
 [Teaching context and model windows](TEACHING-CONTEXT.md).
 
@@ -29,13 +33,10 @@ Use the application's existing configuration:
 Open `/pbl-v3` and choose a Java or Python sample. The classroom first shows the
 existing project Hero; Start/Continue uses the same web-fullscreen reveal as v2,
 with the v3 workbench inside. Entering the project automatically prepares its hosted
-environment and opens the first teaching step. There is no
+environment; the learner begins the first teaching step with the workbench's start
+button, and later steps open by themselves. There is no
 learner setup click or deployment choice. Setup failure offers an explicit retry.
-The configured sandbox template must have Python 3. Follow the teaching sections,
-record a decision, review the plan and implementation, run and collect tests,
-complete the quiz, and reflect with the mentor. Use **Continue** to confirm stage
-progression. Confirming a plan or code stage also saves a durable checkpoint before
-advancing. The current learner UI does not expose a manual checkpoint control.
+The configured sandbox template must have Python 3. New studies combine learning and deciding, planning, implementation with testing, and recap with quiz. The workbench offers actions as soon as the current learner can use them. Decision submission and entering planning are independent. The planner handoff accepts the current saved plan. Passing tests pins the source revision; a successful final quiz completes the project and offers the report.
 
 A PBL scene selects `{ projectV3: { id, version } }`. The server resolves that
 reference against installed content. The scene never supplies model credentials,
@@ -57,11 +58,10 @@ Scene re-entry reloads durable study state. Dirty file tabs, the unsent reply, q
 choices and pane visibility are retained per study in tab-local browser storage;
 these drafts are not submitted learning records or durable checkpoints.
 
-The project welcome and background/process questions before readiness disable
-thinking. Once the existing readiness tool opens formal teaching, all role requests
-use low effort, including later milestone openings, planning, coding, review and
-repair. The mode follows authoritative teaching state on each model request, so a
-readiness transition takes effect within the same turn; tools have no separate mode.
+The reply to a host step-entry wake-up disables thinking so it starts at once, except
+in the plan and code steps, where the role first has to produce the artifact. Every
+other teaching request uses low effort (`thinkingConfig` in
+`lib/server/pbl-v3/runner-tools.ts`); tools have no separate mode.
 Report analysis keeps thinking disabled, including on provider model aliases.
 
 V3 teaching has no total learning duration, conversation-round or tool-call-count
@@ -73,10 +73,11 @@ existing 15-minute LLM transport window: received stream parts reset it; local
 worker heartbeats and browser SSE do not. Silence produces a retryable request
 failure, not proof that the model crashed. Continuous reasoning/output can run
 longer than that window. SOCKS5 retains Undici's existing 300-second transport
-fallback. A prose-only stop gets one receipt-repair continuation, then fails
-explicitly if still incomplete; normal tool/model loops have no count ceiling.
-A blocked required build can hand control back with `request_learner_help`, without
-creating review, coverage or approval evidence. The prior reply remains recovery context.
+fallback. A turn is complete when it has a reply. A run that stops with an empty reply,
+or that opens a plan or code step without writing the artifact, gets one continuation
+pass; a turn that still has no reply fails explicitly and can be retried. Normal
+tool/model loops have no count ceiling. See
+[Teaching harness](TEACHING-HARNESS.md#a-turn).
 Package size/path validation, history pagination, worker admission and writer fences
 are independent protections. Non-teaching model/tool policies remain unchanged.
 
@@ -91,14 +92,14 @@ The stream pauses while the page is hidden and reconnects with bounded backoff a
 transport failures. The existing SSE queue and per-owner stream limits remain in force.
 Server observation collects provider commands that lack completion callbacks; a slower
 idle reconciliation repairs lost notifications and checks environment health. Neither
-subscription nor passive observation renews a sandbox or records student feedback. The host's ThinkingBlock and WaitingBar
+subscription nor passive observation renews a sandbox or records learner activity. The host's ThinkingBlock and WaitingBar
 and the OpenPBL-derived PBL tool cards render a one-line thinking
 preview, expandable full thinking text, pre-content waiting, ordered calls and elapsed
 times inside role turns. Tool groups start open and remain under manual fold control;
 each tool card starts folded. Text snapshots replace earlier snapshots; completed thoughts stop timing
 when prose or a tool takes over. Terminal and interrupted turns settle on replay.
 Tool cards show the full emitted input, output, progress and display payloads, including
-failed results and loaded teaching sections, as plain text. Payloads are not interpreted
+failed results, as plain text. Payloads are not interpreted
 as HTML or Markdown or filtered by tool name. Raw replay reads retain at most
 512 KiB of historical/tool payloads per role, plus bounded status metadata.
 Current assistant prose and thinking remain complete regardless of reply length;
@@ -111,13 +112,26 @@ Recent conversations span the current milestone roles and project mentor; older
 records remain saved; the completion report uses bounded excerpts. Explicit sends re-anchor the conversation;
 reading older messages does not force scrolling to the bottom.
 
-Stage guidance, selected decisions, version-bound review and quiz actions use the
+Stage guidance, selected decisions, the next-step button and quiz actions use the
 server's progress/actions. Quiz answer drafts are scoped to their milestone/stage.
 Reports summarize retained test/quiz/reflection results and link to historical
 evidence without claiming that old test results certify subsequently edited files.
 
-The workbench places the IDE on the left and teaching assistant on the right,
-with adjustable panel widths. The IDE includes an authorized file tree, Monaco
+The workbench has two layouts, selected by `OPENMAIC_PBL_V3_WHITEBOARD`.
+
+- **Whiteboard on.** The work keeps the whole area. The role is a companion at a corner
+  of it (`companion-layer.tsx`): its bubble carries what it is saying, the current step's
+  task (decision form, quiz, test result), the step's primary action (the next-step
+  button, or Run tests) and the learner's reply box. The full conversation is put away
+  at first and opens as a floating window or docks as the right-hand panel. The
+  whiteboard is a window over the work: it is out of view until the role draws on it or
+  calls for it, steps aside while the role points at code or the application, and can
+  be put away or brought back with the header's whiteboard toggle. Each step starts with
+  the whiteboard away.
+- **Whiteboard off.** The IDE is on the left and the teaching assistant on the right.
+
+In both layouts docked panels have adjustable widths, and header controls show or hide
+the code area and the assistant. The IDE includes an authorized file tree, Monaco
 editor, per-file tabs and drafts, and build output. Shell controls are disabled for
 the current activity. Projects declaring `runtime.application` expose an isolated, collapsible application
 panel between the IDE and assistant, with a header control to reopen it. The assistant keeps its conversation scroll separate from stage controls and
@@ -152,17 +166,19 @@ reply, unavailable environment, unsaved files or unfinished opening. Environment
 restoration and failed-opening retries are available beside the draft. These
 actions preserve the message and never submit it automatically.
 
-A compact status strip above the composer shows the milestone and current step (1/7
-for a seven-step milestone). Teaching and reflection have no expandable task drawer.
-Decision, artifact, test and quiz stages expose only their current task details in an
-upward drawer; closing it preserves answer drafts and never displaces the composer.
+A compact status strip above the composer shows the milestone and current activity. Its task drawer opens upward in every step: it begins with
+the current milestone's goal and outcome and adds the current step's details (decisions,
+artifact status, tests or quiz); closing it preserves answer drafts and never displaces
+the composer. Once the next-step button is available and no role is running, the strip
+says so and names the button.
 The project introduction belongs to the first teaching step, not an extra step.
-After environment preparation and each confirmed stage transition, the active role
-opens the stage once through the existing runner. Durable stage-entry events supply
-conversation dividers on replay. Opening wakeups are explicitly system-originated:
-they are not shown as learner messages and cannot count as review feedback. Reloads
-reuse the current role and its saved history and position; a failed opening uses
-the normal retry path.
+When the learner starts the project, and after each stage transition, the browser sends
+`begin` once the environment is ready, and the active role opens the step once through
+the existing runner. Durable stage-entry
+events supply conversation dividers on replay. Opening wake-ups are explicitly
+system-originated: they are not shown as learner messages and are never treated as
+learner input. Reloads reuse the current role and its saved history and position; a
+failed opening uses the normal retry path.
 The scene uses OpenPBL's blue-gray/green palette in dark mode and its light counterpart,
 scoped to the workbench and following the host theme. Project web applications and their API contracts are supplied by the course package;
 the registered application profile and deployment gateway must support them.
@@ -172,41 +188,43 @@ Monaco is loaded only in the browser. Install/dev/build copy its bundled assets 
 No third-party editor CDN is required. Source hashes, stage gates, file durability
 and recovery still come from the existing backend.
 
-![Classroom teaching conversation — local API fixtures](screenshots/conversation.png)
+### Teaching protocol
 
-### Teaching protocol reuse
+[Teaching harness](TEACHING-HARNESS.md) is the full description. In short:
 
-`teaching-sections.ts` adapts the general OpenPBL pre-decision, PLAN and implementation
-review sections. Project names, language-specific assumptions and legacy tool calls
-are removed; project teaching materials still come from the installed catalog.
-Shared rules preserve ordered section disclosure, direct help before further
-questioning, meaningful rather than keyword-based feedback, non-repetitive review,
-and fresh approval after a changed artifact. The project welcome stays inside the first milestone's first step: greeting, project
-and milestone overview, a compact seven-step/Agent explanation, then a readiness
-question. Lesson resources are withheld until a real later reply indicates readiness;
-background questions keep the welcome pending. It never becomes a step zero, and
-existing started lessons do not replay the welcome when instructions change.
+- A tutor's reply is ordinary streamed text. A turn is complete when it has a reply. No
+  tool reports progress, registers a question or completes a step.
+- Starting a four-stage project makes its authored decisions available immediately.
+  Learners can submit a decision during the opening or a later reply. Planning becomes
+  available after the opening is delivered and all decisions are saved. Learners can
+  resume a stopped opening with their decisions in place. The planner's saved plan
+  and summary unlock implementation. Learners can
+  keep discussing before choosing to advance when the tutor is idle.
+- Implementation includes formal testing and repair. A passing result on the current
+  source unlocks recap. The mentor's opening unlocks the quiz. A full score is shown in the mentor's
+  closing message. The learner chooses when to start the next milestone. The final full score
+  opens the report invitation directly.
+- In a plan or code step the click accepts the version that is saved: the host reads
+  the files, checks them (`assertArtifactExit`), records that version and saves a
+  checkpoint before advancing. A later change to those files clears the recorded
+  results that depended on them, and the exits of later steps recheck the actual file
+  fingerprint.
+- How a step runs belongs to the platform: the Skills under `skills/pbl/` are placed in
+  the system prompt by `lib/server/pbl-v3/base-skills.ts`. What a step teaches belongs
+  to the course: its guidance follows the platform Skill for that step, all at once and
+  in the authored order. `teaching-sections.ts` holds that guidance for the built-in
+  samples.
+- The project welcome is part of the first milestone's first step:
+  `definition.intro.say` reaches that step's role as its introduction. It never becomes
+  a step zero.
 
-Guided-review receipts keep ordered disclosure and current artifact versions. New
-questions require real later learner feedback, but an answer that already covers a
-subsequent section can be credited with `reuseFeedback`. The stored coverage points
-to an actual same-stage learner message and the validated artifact digest. It cannot
-bypass a new unanswered question, reuse another stage's reply, or approve changed
-files. Correct answers and explicit confident understanding are accepted without
-extra knowledge questions when no factual error or unresolved concern remains.
-Current-version plan/code approval is still needed; an already explicit approval
-need not be solicited twice.
-The role receives the current/next learning step and remaining section boundaries.
-Only a successful `complete_stage` receipt and valid stage evidence authorize
-Continue; an ordinary follow-up message does not revoke a completed review. File
-changes still invalidate affected approvals, and progression rechecks the actual
-artifact fingerprint. Required decisions must all be submitted before Continue
-is offered. The learner confirms the transition, then the next role opens its step.
-Named Discussion Skills select teaching, not mentor reflection. Public assets contain
-no private course decisions, tests, reference answers or milestone-specific material.
+Public assets contain no private course decisions, tests, reference answers or
+milestone-specific material.
 
-The new interface copy is provided in English and Simplified Chinese; other locale
-bundles currently retain the English fallback for these additions.
+Most workbench copy is provided in English and Simplified Chinese, with the other locale
+bundles keeping the English text. The copy about leaving a step (step hints, exit
+refusal messages, the finish-project label) and the no-reply failure message are
+translated in every bundle.
 
 ## Execution and persistence
 
@@ -228,7 +246,7 @@ bundles currently retain the English fallback for these additions.
   status projection and event stream omit them, and the chat deletion server action
   refuses them. Generic detail, title, message, cancellation and per-session event
   endpoints return 404 for teaching IDs; only the learning API controls them. A previously deleted role is recreated on the next learning message;
-  progress and files remain, while that role's review receipts restart.
+  progress, opened steps and files remain, while that role starts a new conversation.
 - The runner owns leases, attempt fences, background execution, cancellation,
   durable messages and reconnection. There is no additional process or worker pool.
   Its existing concurrency limit applies. Teaching has no application-defined total
@@ -237,25 +255,27 @@ bundles currently retain the English fallback for these additions.
 - Cancellation uses an owner-checked control path outside the learning lock and
   accepts stale progress revisions. Failed/cancelled turns have a visible status
   and an explicit retry through the existing runner. Retry reuses the original
-  student message, so it cannot count as new feedback. Raw provider errors are
+  input and creates no new learner message. Raw provider errors are
   replaced with fixed public failure categories.
 - Role tools recheck binding, stage, owner, lease and expiring sandbox delegation.
-  PLAN writes are restricted to planning. File writes compare an observed hash
-  under the sandbox mutation lock. A pending write invalidates affected approvals
-  before crossing the network.
-- Guided review receipts require a later real student message and the same artifact
-  digest. Completion signals cannot advance the stage. The server validates
-  artifacts/tests, and the learner separately confirms progression. A committed
-  review or completion receipt ends model execution even in a mixed tool batch.
-  Retry/takeover preserves the wait and file-write restriction until a new student
-  reply; a saved question remains visible even if its runner display event was lost.
+  The planner writes only `PLAN.md`; the coder writes it only while repairing after a
+  failed test. File writes compare an observed hash
+  under the sandbox mutation lock. A pending write clears the recorded results that
+  depend on the file (review completion, tests, quiz, recap) before crossing the
+  network.
+- A teaching turn is complete when it has a reply; no tool reports progress or
+  completes a step. The learner leaves a step with its next-step button, and at that
+  click the server validates artifacts, tests and quiz from its own records and file
+  snapshot. In a tutor-led step the button is offered once the host has recorded that
+  the tutor's opening reached the learner (`stage.opened`). See
+  [Teaching harness](TEACHING-HARNESS.md).
 - Tests run as sandbox background commands, with stable IDs and explicit result
   collection. Changed input invalidates the result; unknown execution is not a
   failed student test. Learning progress survives page refresh independently of
   the execution environment. File durability requires a successful checkpoint.
 - Learner commands, file access and tools renew the environment, throttled to
-  once per 20 seconds. Passive SSE snapshots do not renew it, count as student
-  feedback or change the learning revision. Provider uncertainty leaves progress
+  once per 20 seconds. Passive SSE snapshots do not renew it, count as learner
+  activity or change the learning revision. Provider uncertainty leaves progress
   readable and does not authorize another allocation. Idle/close lifecycle policy
   remains the provider lifecycle workstream.
 - Entry setup automatically reconciles an unavailable environment and restores
@@ -300,7 +320,7 @@ no tables, workers, provider, or configuration switches.
   irreversible discard intent before their destroy-only scope. Fresh readiness, teaching
   commits and checkpoint publication reject that discarded binding, including stale callers.
   Scope matches owner, workspace, current/recovery environment IDs and specific
-  operations; it expires when the awaited action ends. Stage, role, feedback and
+  operations; it expires when the awaited action ends. Stage, role and
   optimistic revision checks still run before mutation. No HTTP parameter creates
   this scope. Lock order remains study then sandbox; the sandbox layer never takes
   a study lock. Observations, renewal, command cancellation and terminal closure
@@ -313,7 +333,7 @@ no tables, workers, provider, or configuration switches.
   a stale pass. Learner command receipts may still increment the progress revision;
   this does not change the content fingerprint. Reload the file after an ambiguous
   write before submitting another edit.
-- **One source set.** File reads, learner/role edits, review/test fingerprints and
+- **One source set.** File reads, learner/role edits, accepted-version/test fingerprints and
   recovery use the installed project's source policy. Existing packages keep their
   closed starter-file set. Optional trusted `sourceRoots` name relative directories
   without trailing slashes; supported text source files below them participate in
@@ -340,22 +360,23 @@ contract; its release synchronization and runtime topology are not copied.
 
 | Capability | Implementation and boundary |
 | --- | --- |
-| Teaching / discussion | Active milestone concepts and boundaries, learner decisions, and fresh feedback gates. Role context stays owner- and milestone-scoped. |
-| Plan and code review | Trusted segmented Skills in `lib/server/pbl-v3/skills.ts`; one section/question at a time. Incremental PLAN keeps the full prior approved prefix, even if report excerpts are clipped. |
-| Build before code review | Configured projects expose `run_build` / `collect_build` and a learner build button. Success must match the current source fingerprint; pending/failed builds cannot unlock review. |
-| Completion | Validate artifacts and persist successful transitions before ending the role turn. Invalid artifacts can be corrected in that same turn, followed by fresh review of changed files. |
+| Teaching / discussion | The opening covers the project's outcome, milestone goals, concepts and engineering decision. The learner can submit, ask about any topic, or follow the course's guided sequence. Role context stays owner- and milestone-scoped. |
+| Plan and code | The planner writes `PLAN.md` and the coder writes the source when the learner enters the step. The learner reads, asks for changes, and accepts the saved version with the next-step button. Incremental PLAN keeps the full prior accepted prefix, even if report excerpts are clipped. |
+| Build before leaving the code step | Configured projects expose `run_build` / `collect_build` and a learner build button. Where the stage sets `compileBeforeReview`, a successful build must match the current source fingerprint; with a pending or failed build the exit is refused (`PBL_EXIT_BUILD_REQUIRED`). |
+| Leaving a step | At the learner's click the host reads a fresh file snapshot, checks it, records the accepted version and saves a checkpoint before the transition. A refused click says what is missing; the learner asks the role to fix it and clicks again. |
 | Tests | A host-owned parent driver runs independent child checks and requires every expected result. A student module exiting with code 0 cannot pass by suppressing assertions. |
 | Cross-milestone | The same workspace and PLAN continue; project roles change context. Checkpoints record the saved milestone/stage; recovery clears downstream gates if saved work predates current progress. |
-| Report | Available only after the final milestone recap is completed by `complete_stage`. The report button makes one bounded analysis request; the result and its evidence are saved. Returning to the workbench and reopening reads the saved report. No live sandbox is required to read it. |
+| Report | Available after the learner gets every answer right in the final milestone's quiz and the host saves completion. Opening the report requests an analysis whose result and evidence are saved. Returning to the workbench and reopening reads the saved report even when the sandbox is offline. |
 
 PBL v3 is pre-release and does not preserve obsolete development-course definitions.
-Every milestone uses the same seven steps. The project welcome is delivered inside
+Stored studies predating the four-stage journey keep their original seven positions. The project welcome is delivered inside
 its first teaching step, without an independent intro stage or teaching binding.
 Local fixtures may be recreated when their schema changes; the runtime does not
 migrate obsolete study or welcome states.
 
-The final recap completes the project. Report reads wait until the last Agent turn
-has finished persisting, then use the completed study revision. The saved report is
+The accepted final quiz submission completes a four-stage project. Report reads wait
+until the last Agent turn has finished persisting, then use the completed study revision.
+The saved report is
 a fixed completion snapshot: GET never calls a model, repeated report actions reuse
 it, failed/stale generation is retryable, and attempt fencing prevents a late result
 from replacing a newer retry. Completed studies reject further learning mutations.
@@ -372,19 +393,6 @@ messages. Citation IDs remain tied to their source records when display order ch
 The complete append-only history remains stored. Quantitative counts are computed
 over the full snapshot in SQL, independently of excerpt limits; assistant turns
 count completed text messages, excluding thinking and tool/protocol events.
-
-Review feedback is bound to durable student messages after the pending question's
-turn in the same stage. The teaching role can assess multiple replies together and
-quote or summarize them in `studentFeedback`; literal substring matching is not an
-authorization check. The role still assesses whether the answer addresses the
-question, while the server enforces real feedback or validated prior coverage, artifact versions and stage
-boundaries. Artifact stages additionally require an approval-request receipt for
-the current version. Conceptual coverage alone cannot approve a plan/code artifact.
-The final artifact section records an approval request; an earlier explicit request
-can set `request_skill_review.approval` and reuse its actual same-version reply
-without asking twice. The role still interprets whether that reply approves or
-requests changes; this is not a keyword-based consent classifier. Retries and
-assistant messages do not create student feedback.
 
 The source set, stage locks, writer-idle checks and ordinary sandbox restrictions
 remain the shared contract above. The merged workbench supplies file management and
@@ -420,20 +428,25 @@ pnpm exec playwright test e2e/tests/pbl-v3-workspace.spec.ts
 ```
 
 The PG suite drives actual role tools and the Pi loop, uses real local Python/Java
-execution, and covers both complete sample journeys, invalid completion and repair,
-compile gates, earlier-plan preservation, completion-gated reports and workspace recovery.
+execution, and covers both complete sample journeys, turn completion and continuation,
+refused and accepted exits, repair, compile gates, earlier-plan preservation,
+completion-gated reports and workspace recovery. Turn verdicts, the exit checks, the
+state machine's exits, the prompt layers and the platform Skills have their own unit
+tests (`teaching-turn.test.ts`, `stage-exit.test.ts`, `transition-exit.test.ts`,
+`teaching-prompt.test.ts`, `base-skills.test.ts`).
 Model transport and cloud provisioning are replaced by fixtures. The browser suite
 uses the real classroom entry and persisted sample document but fixtures the learning
 API; it checks rendering, report navigation and progress/file-response races.
 Neither suite establishes live-model/live-provider acceptance.
 
 On an authorized test installation, verify both languages through teaching, decisions,
-plan review, code review, tests, quiz and reflection across both milestones. Combine
-with the workbench change to exercise edit → run → stop → save → review → test →
+plan, code, tests, quiz and reflection across both milestones. Combine
+with the workbench change to exercise edit → run → stop → save → accept → test →
 next milestone → expire/recover. Inspect that restored files and current gates agree;
-historical report entries should retain their original versions. Finish the final recap,
-open the report, return to the workbench, and reopen the same report while the sandbox
-is unavailable. Earlier milestones and an ordinary text handoff must not open a report.
+historical report entries should retain their original versions. Finish the project from
+the final quiz, open the report, return to the workbench, and reopen the same
+report while the sandbox is unavailable. Earlier milestones and a chat message must not
+open a report.
 
 The report below is from the local classroom browser fixture, with saved evidence supplied by the test API.
 
@@ -447,30 +460,30 @@ local Docker providers are not added here. The legacy `course` stage schema is n
 an installed sample feature. The previous standalone platform embedded its introductory
 course; OpenMAIC instead hosts PBL alongside other course scenes. No nested-course
 adapter or browser-reported course-completion shortcut is added. Course content
-assembly remains separate from the seven-step project learning flow.
+assembly remains separate from the project learning flow.
 
 The #1951 follow-ups for evaluator false passes and completion-before-validation are
 addressed here. Dedicated workspace controls are provided by the merged workbench;
 real-provider concurrency and capacity remain acceptance work. Shared no-op saves,
 mutation scope and source policies remain supplied by the parent workspace contract.
 
-Guided teaching, planning, implementation and reflection turns finish only after a committed
-review question or stage completion. A normal model text stop alone is not completion. The
-runner makes at most one continuation attempt with the same real learner input and current
-protocol state, then reports an explicit retryable failure if the turn is still unclosed.
-Retry and worker takeover preserve the same rule; no synthetic learner approval is added.
-Successful completion displays a localized handoff above the composer. Progression remains
-a separate learner action for intermediate stages, with existing artifact, test and quiz checks unchanged.
-The final project recap commits completion directly through its validated tool result.
+A teaching, planning, implementation or reflection turn finishes with the tutor's reply.
+The runner makes at most one continuation pass, for an empty reply or for a plan or code
+step opened without its artifact, using a request-only instruction and the same real
+input; a turn that still has no reply is an explicit retryable failure. Retry and worker
+takeover follow the same rule, and no synthetic learner input is added. The learner
+explicitly chooses when to enter planning, implementation and recap. The host validates
+the relevant evidence each time. A fully correct intermediate quiz unlocks the next milestone's entry. The final full score completes the project. An incorrect answer keeps the quiz open for revision.
 
-Assessment stages use dedicated control instructions, not the guided review question protocol.
+Assessment steps are driven by their controls, not by the conversation.
 The task bar runs tests directly and shows a running indicator or the saved verdict without
 opening the drawer. Terminal runs are collected automatically, including on refresh; a failed
 collection offers an explicit retry. Collection names its evaluation ID, is idempotent after
 saving, and rejects a stale request for a different pending run. The drawer shows safe per-case
 results. Hidden test programs, expected values and raw provider/runner tracebacks are omitted.
 A missing or invalid receipt is an evaluation error, not an implementation failure. A new
-pending run takes precedence over an earlier pass; only a saved current verdict unlocks Next.
+pending run takes precedence over an earlier pass; only a saved current verdict unlocks
+the next-step button.
 
 ### Saved project report
 
@@ -482,11 +495,11 @@ refreshing/reopening reads the saved result. Failed or abandoned attempts can be
 explicitly. A failed model request does not erase learning records or undo completion.
 
 The existing event and agent stores retain decisions and revisions, all test and quiz
-attempts, real learner messages and assistant replies/questions. Append-only evidence
-also records learner/assistant file edits, workbench operation admissions, complete
-reviewed source snapshots and a final source snapshot. Source snapshots retain the
+attempts, real learner messages and assistant replies. Append-only evidence
+also records learner/assistant file edits, workbench operation admissions, a complete
+source snapshot for every accepted plan or code version and a final source snapshot. Source snapshots retain the
 runtime's 1 MiB bound. Terminal keystrokes are not a separate learning metric; arbitrary
-shell edits are captured by the subsequent review/final snapshot, not per keystroke.
+shell edits are captured by the subsequent accepted/final snapshot, not per keystroke.
 No-op saves are not counted as edits. Code changes are compared against the preceding
 saved snapshot. Report presentation reads bounded recent excerpts from durable
 history, with explicit omission indicators and full-snapshot SQL counts.
@@ -497,9 +510,9 @@ an exact learner quote. Unknown references or invented quotes are rejected. The 
 analysis samples across the journey and explicitly marks omitted/shortened inputs;
 missing historical records cannot be reconstructed. Raw thinking, system stage openings,
 private course protocols, expected test answers and internal workspace fingerprints are
-excluded from the report. Reviewed/tested versions are labeled v1, v2, etc. in
-chronological order; matching saved snapshots reuse those labels. Unreviewed source
-edits receive no reviewed-version label.
+excluded from the report. Accepted/tested versions are labeled v1, v2, etc. in
+chronological order; matching saved snapshots reuse those labels. Source edits that
+were never accepted receive no version label.
 
 ### Private evaluation material
 
@@ -562,7 +575,12 @@ activity clock. Activity requires a private shell capability in addition to the 
 cookie; application scripts cannot mint it using their cookie alone. Loading, observing,
 authorization checks and silent viewing do not renew activity. The private capability is
 scoped to the epoch-bound preview origin, so renewing a shared cookie in another tab
-does not invalidate an active shell. Service-worker script requests remain blocked by
+does not invalidate an active shell. While the embedded process-served page remains open
+and visible, the authenticated workbench can refresh its short-lived cookie in place.
+The host checks the same run, source version and environment before issuing a grant.
+This refresh neither extends the provider lease nor records learner activity. A
+collapsed, expired or replaced process page cannot resume through a late refresh.
+Service-worker script requests remain blocked by
 the gateway before proxying; apps cannot register a worker to intercept shell requests.
 The new-tab fallback
 authorizes and navigates directly to the application, preserving top-level behavior and
@@ -584,7 +602,7 @@ writer/lifecycle registry but are excluded from one-shot workbench execution pol
 cancel and collect them; file/assessment operations cannot mistake a cancellation request
 for a stopped writer. Idle maintenance stops them rather than granting another retention
 interval. Restarting or recovering an in-memory app can clear its data. Reopen after an
-edit/build/test/checkpoint; access tickets expire after five minutes and can be renewed
+edit/build/test/checkpoint; access tickets last up to fifteen minutes and can be renewed
 without inventing a new learning prerequisite.
 
 All roles receive the declared interface description and can use `inspect_application`
@@ -593,7 +611,7 @@ probe uses isolated Python imports, so workspace modules cannot execute during i
 Package validation and runtime dispatch both check the final UTF-8 command size after
 quoting/encoding. The tool never starts/restarts the application, clicks business actions or sees the learner's
 screen. It does not widen role file permissions. Runtime observations are untrusted learner
-output, separate from builds, formal tests, understanding and version-bound approvals.
+output, separate from builds, formal tests, understanding and accepted plan or code versions.
 Reflection can invite learners to try their artifact after tests pass without adding an
 eighth stage or a completion gate. No course-specific UI, answers or private media belong
 in the platform repository.

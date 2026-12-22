@@ -7,13 +7,15 @@ import { BrowserRuntimeStore } from '@openmaic/storage';
 import { createCallLlmStreamFn } from '@/lib/agent/runtime/stream-fn';
 import { runNativeChild } from '@/lib/agent/runtime/run-native-child';
 import { buildNativeChildPrompt, buildNativeChildTurnPrompt } from '@/lib/chat/pi/prompts';
+import { createChildTailStateTransform } from '@/lib/chat/pi/child-tail-state';
 import { buildNativeWhiteboardTools } from '@/lib/chat/pi/tools/native-whiteboard';
-import { settleWhiteboardVisibility } from '@/lib/chat/pi/whiteboard-visibility';
+import { createNativeWhiteboardObservation } from '@/lib/chat/pi/whiteboard-observation';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
 import type { StatelessChatRequest } from '@/lib/types/chat';
 import { createWhiteboardRuntimeService } from '@/lib/whiteboard/runtime/store';
-import { resolveModel } from '@/lib/server/resolve-model';
+import { languageModelFor } from '@/lib/server/model-config/llm';
+import { savedProviderTarget } from '@/lib/server/model-config/runtime';
 import {
   areBasicShapes,
   assessComposition,
@@ -55,7 +57,6 @@ const teacher: AgentConfig = {
   isDefault: true,
 };
 const body: StatelessChatRequest = {
-  apiKey: '',
   messages: [],
   storeState: {
     stage: null,
@@ -107,7 +108,7 @@ const cases: Scenario[] = [
 
 async function runCase(modelString: string, scenario: Scenario, options: RunOptions) {
   const started = Date.now();
-  const resolved = await resolveModel({ modelString });
+  const resolved = await languageModelFor(await savedProviderTarget(modelString, 'chat', null));
   const store = new BrowserRuntimeStore({
     indexedDB: new IDBFactory(),
     payloadValidators: APP_RUNTIME_PAYLOAD_VALIDATORS,
@@ -119,22 +120,17 @@ async function runCase(modelString: string, scenario: Scenario, options: RunOpti
   });
   const calls: Array<{ name: string; args: unknown; result?: unknown; error?: string }> = [];
   let injected = false;
+  // As in the classroom, the board state appended to each request sets the write basis.
+  const observation = createNativeWhiteboardObservation();
   const tools = buildNativeWhiteboardTools({
     agent: teacher,
     messageId: `${modelString}:${scenario.id}`,
     service,
     stageId: 'shape-eval',
-    learnerKey: 'eval',
+    requestStartWhiteboardOpen: true,
     requestStartManualVisibilityRevision: 0,
-    send: async (event) => {
-      if (event.type === 'whiteboard' && event.data.kind === 'visibility_query')
-        settleWhiteboardVisibility({
-          queryId: event.data.queryId,
-          stageId: 'shape-eval',
-          learnerKey: 'eval',
-          visibility: 'open',
-        });
-    },
+    observation,
+    send: async () => {},
   }).map((tool) => ({
     ...tool,
     prepareArguments: (args: unknown) => {
@@ -175,6 +171,13 @@ async function runCase(modelString: string, scenario: Scenario, options: RunOpti
       maxOutputTokens: 4096,
     }),
     tools,
+    transformContext: createChildTailStateTransform({
+      agentId: teacher.id,
+      messageId: `${modelString}:${scenario.id}`,
+      service,
+      stageId: 'shape-eval',
+      observation,
+    }),
     allowedToolNames: new Set(tools.map((t) => t.name)),
     timeoutMs: options.timeoutMs,
     maxProviderTransports: options.maxProviderTransports,
