@@ -38,7 +38,7 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
         'classroom.copySuccess': 'Course copied to your courses',
         'classroom.copyFailed': 'Failed to copy course',
         'classroom.copyQuotaRefused': 'Storage quota exceeded',
-        'classroom.copyPblV3Unsupported': 'Courses containing PBL v3 projects cannot be copied',
+        'classroom.copyPblV3Unsupported': 'Courses containing PBL projects cannot be copied',
         'classroom.copyRateLimited': 'Too many copy requests. Please wait a moment and try again.',
         'classroom.copyGenerating': "This course is still generating. Try again when it's ready.",
       };
@@ -123,13 +123,34 @@ describe('HeaderControls Copy to my courses UI', () => {
 
     act(() => {
       root.render(
-        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          makeOwnCourseHref: '/',
+          canCopyCourse: true,
+        }),
       );
     });
 
     const button = container.querySelector('button[title="Copy to my courses"]');
     expect(button).not.toBeNull();
     expect(button?.textContent).toContain('Copy to my courses');
+  });
+
+  it('hides Copy to my courses button when canCopyCourse is false even if makeOwnCourseHref is set', () => {
+    mocks.stageState.isOwner = false;
+
+    act(() => {
+      root.render(
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          makeOwnCourseHref: '/',
+          canCopyCourse: false,
+        }),
+      );
+    });
+
+    expect(container.querySelector('button[title="Copy to my courses"]')).toBeNull();
+    expect(container.querySelector('[data-testid="classroom-make-own-course"]')).not.toBeNull();
   });
 
   it('does NOT render Copy to my courses button for owners', () => {
@@ -176,7 +197,11 @@ describe('HeaderControls Copy to my courses UI', () => {
 
     act(() => {
       root.render(
-        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          makeOwnCourseHref: '/',
+          canCopyCourse: true,
+        }),
       );
     });
 
@@ -213,7 +238,11 @@ describe('HeaderControls Copy to my courses UI', () => {
 
     act(() => {
       root.render(
-        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          makeOwnCourseHref: '/',
+          canCopyCourse: true,
+        }),
       );
     });
 
@@ -241,7 +270,11 @@ describe('HeaderControls Copy to my courses UI', () => {
 
     act(() => {
       root.render(
-        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          makeOwnCourseHref: '/',
+          canCopyCourse: true,
+        }),
       );
     });
 
@@ -270,7 +303,11 @@ describe('HeaderControls Copy to my courses UI', () => {
 
     act(() => {
       root.render(
-        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          makeOwnCourseHref: '/',
+          canCopyCourse: true,
+        }),
       );
     });
 
@@ -298,7 +335,11 @@ describe('HeaderControls Copy to my courses UI', () => {
 
     act(() => {
       root.render(
-        createElement(HeaderControls, { showCourseActions: true, makeOwnCourseHref: '/' }),
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          makeOwnCourseHref: '/',
+          canCopyCourse: true,
+        }),
       );
     });
 

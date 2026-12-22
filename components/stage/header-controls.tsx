@@ -117,6 +117,13 @@ interface HeaderControlsProps {
    * icon alone on a narrow screen, so the course title keeps its room.
    */
   readonly makeOwnCourseHref?: string;
+  /**
+   * Whether the viewer can copy this course via `POST /api/stages/[id]/copy`.
+   * Separate from `makeOwnCourseHref` because PBL courses still offer
+   * "Make your own course" and local-only deployments without server
+   * persistence cannot serve the copy route.
+   */
+  readonly canCopyCourse?: boolean;
   readonly showGlobalControls?: boolean;
   readonly showCourseActions?: boolean;
   /**
@@ -148,6 +155,7 @@ export function HeaderControls({
   workbenchControls = false,
   onOpenInWorkspace,
   makeOwnCourseHref,
+  canCopyCourse = false,
   showGlobalControls = true,
   showCourseActions = true,
   variant = 'default',
@@ -471,7 +479,7 @@ export function HeaderControls({
             description={t('export.videoDesc')}
           />
         )}
-        {!makeOwnCourseHref &&
+        {!canCopyCourse &&
         showViewerCopyHint({ isOwner, workbench: isWorkbenchEnabled(), scenes }) ? (
           // Someone else's course: how to make an editable copy of their own.
           <p
@@ -589,8 +597,8 @@ export function HeaderControls({
         </div>
       ) : null}
 
-      {/* Copy to my courses — for non-owners only */}
-      {makeOwnCourseHref && stage?.id && showCourseActions && mode !== 'edit' && (
+      {/* Copy to my courses — for non-owners when server copy is supported */}
+      {canCopyCourse && stage?.id && showCourseActions && mode !== 'edit' && (
         <button
           type="button"
           data-testid="classroom-copy-course"

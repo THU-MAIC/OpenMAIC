@@ -19,6 +19,7 @@ interface HeaderProps {
   readonly workbenchControls?: boolean;
   readonly onOpenInWorkspace?: () => void;
   readonly makeOwnCourseHref?: string;
+  readonly canCopyCourse?: boolean;
 }
 
 /**
@@ -41,6 +42,7 @@ export function Header({
   workbenchControls,
   onOpenInWorkspace,
   makeOwnCourseHref,
+  canCopyCourse,
 }: HeaderProps) {
   const { t } = useI18n();
   const router = useRouter();
@@ -80,6 +82,7 @@ export function Header({
             workbenchControls
             onOpenInWorkspace={onOpenInWorkspace}
             makeOwnCourseHref={makeOwnCourseHref}
+            canCopyCourse={canCopyCourse}
           />
         }
       />
@@ -122,6 +125,7 @@ export function Header({
           workbenchControls={workbenchControls}
           onOpenInWorkspace={onOpenInWorkspace}
           makeOwnCourseHref={makeOwnCourseHref}
+          canCopyCourse={canCopyCourse}
         />
       </header>
     </>
