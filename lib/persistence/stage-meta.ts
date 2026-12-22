@@ -2,6 +2,7 @@ import { DocumentNotFoundError } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import { applySchemaMigrations, type SchemaMigrationSet } from '@openmaic/storage/pg-migrations';
 
+import { ensureCourseHostAttributeSchema } from './course-host-attributes';
 import { ensureLegacyImportBindingSchema } from './legacy-import-bindings';
 import { ensureOwnerMergeSchema } from './owner-merges';
 
@@ -143,7 +144,10 @@ export const STAGE_META_MIGRATIONS: SchemaMigrationSet = {
   ],
 };
 
-/** Ensure the schema of course ownership, the claim records and the import bindings. */
+/**
+ * Ensure the schema of course ownership, the claim records, the import
+ * bindings and the hosts' course attributes.
+ */
 export async function ensureStageMetaSchema(queryable: Queryable): Promise<void> {
   await applySchemaMigrations(queryable, STAGE_META_MIGRATIONS);
   // The record of ownership moving between owners (claims), provisioned with
@@ -153,6 +157,9 @@ export async function ensureStageMetaSchema(queryable: Queryable): Promise<void>
   // Which owner a browser's pre-server data belongs to: a claim moves these
   // with the rest of the owner's rows (see ./legacy-import-bindings.ts).
   await ensureLegacyImportBindingSchema(queryable);
+  // What a host attached to a course it admitted: written by the transaction
+  // that records the course's ownership (see ./course-host-attributes.ts).
+  await ensureCourseHostAttributeSchema(queryable);
 }
 
 export async function readStageMeta(

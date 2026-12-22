@@ -68,6 +68,13 @@ const SHIPPED: readonly (readonly [
     '604cdd8de13dc8cb8b5f70a97d2e37deba1bc7eb67b687d6d7b3b3d59c631c79',
   ],
   [
+    'course-host-attributes',
+    1,
+    'baseline',
+    false,
+    '56a8a18bd0d49084b45541329680935ba116e0872790e8c809dded7136431930',
+  ],
+  [
     'owner-material',
     1,
     'baseline',

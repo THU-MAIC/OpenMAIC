@@ -24,20 +24,18 @@ import type {
   SceneValidator,
   StageValidator,
 } from '@openmaic/storage';
-import {
-  DocumentNotFoundError,
-  DocumentVersionError,
-  DocumentWriteRefusedError,
-} from '@openmaic/storage';
+import { DocumentNotFoundError, DocumentVersionError } from '@openmaic/storage';
 
 import { putSceneBringingCurrent } from '@/lib/server/agent-runtime/document-writes';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import {
+  BACKGROUND_CREATE_REFUSED_MESSAGE,
+  CREATE_REFUSED,
+  runCreateHooks,
+  type CreateHooks,
+} from '@/lib/server/persistence-hooks/course-create';
 import { getPersistenceHooks } from '@/lib/server/persistence-hooks/registry';
-import type {
-  CreateDecision,
-  DocumentActor,
-  PersistenceHooks,
-} from '@/lib/server/persistence-hooks/types';
+import type { DocumentActor } from '@/lib/server/persistence-hooks/types';
 import { sanitizeSceneContent } from '@/lib/server/sanitize-scene-content';
 
 import { assetReferencePrincipalsForOwner } from './owner-assets';
@@ -87,60 +85,7 @@ export interface OwnerBoundDocumentStoreOptions {
   createHooks?: CreateHooks;
 }
 
-type CreateHooks = Pick<PersistenceHooks, 'name' | 'authorizeCreate' | 'onCreate'>;
-
-/** The code a refused course creation answers with, as `403`. */
-export const CREATE_REFUSED = 'CREATE_REFUSED';
-
-/**
- * The message a refusal carries on a background (agent run) write. Fixed, so a
- * host's refusal text -- meant for its own client -- never reaches a model
- * transcript through a tool error.
- */
-export const BACKGROUND_CREATE_REFUSED_MESSAGE = 'course creation was refused by this deployment';
-
-function isCreateDecision(value: unknown): value is CreateDecision {
-  if (!value || typeof value !== 'object') return false;
-  const decision = value as { allow?: unknown; message?: unknown };
-  if (decision.allow === true) return true;
-  return (
-    decision.allow === false &&
-    (decision.message === undefined || typeof decision.message === 'string')
-  );
-}
-
-/**
- * Run the host create hooks inside the create transaction. Called only by the
- * transaction that inserted the course's ownership row, so each created course
- * sees them exactly once; a save of an existing course never does.
- */
-async function runCreateHooks(
-  hooks: CreateHooks,
-  queryable: Queryable,
-  actor: DocumentActor,
-  stageId: string,
-): Promise<void> {
-  if (hooks.authorizeCreate) {
-    const decision: unknown = await hooks.authorizeCreate(queryable, actor, stageId);
-    if (!isCreateDecision(decision)) {
-      // A host bug, not a refusal: surfaces as a 500 and still rolls back.
-      throw new Error(
-        `Persistence hooks ${hooks.name}: authorizeCreate must resolve { allow: true } or ` +
-          '{ allow: false, message? }',
-      );
-    }
-    if (!decision.allow) {
-      throw new DocumentWriteRefusedError(
-        stageId,
-        CREATE_REFUSED,
-        actor.source === 'request'
-          ? (decision.message ?? 'course creation refused')
-          : BACKGROUND_CREATE_REFUSED_MESSAGE,
-      );
-    }
-  }
-  if (hooks.onCreate) await hooks.onCreate(queryable, actor, stageId);
-}
+export { BACKGROUND_CREATE_REFUSED_MESSAGE, CREATE_REFUSED };
 
 /**
  * A document with its slide HTML restricted to the renderer's vocabulary.
@@ -398,7 +343,7 @@ async function finishCreateIn(
   // One guide course per library (see `./guide-courses.ts`).
   if (created) await refuseSecondGuideCourse(tx.db, courseId, tx.actor.ownerId);
   if (operation.completesGeneration) await markStageGenerationComplete(tx.db, courseId);
-  if (created) await runCreateHooks(hooks, tx.db, tx.actor, courseId);
+  if (created) await runCreateHooks(hooks, tx, courseId);
   if (operation.exclusive) {
     // An exclusive create found no row above and holds the create lock,
     // so it must be the transaction that created the course. Anything
