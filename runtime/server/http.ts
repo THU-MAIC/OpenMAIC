@@ -47,7 +47,7 @@ function send(
   res: ServerResponse,
   status: number,
   body: unknown,
-  extra: Readonly<Record<string, string>> = {},
+  extra: ErrorResult['headers'] = {},
 ) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -66,7 +66,7 @@ function sendError(
   status: number,
   code: string,
   message: string,
-  extra?: Readonly<Record<string, string>>,
+  extra?: ErrorResult['headers'],
 ) {
   send(res, status, { error: { code, message } } satisfies ErrorBody, extra);
 }
@@ -158,8 +158,18 @@ export function createRuntimeRequestListener(
   };
 }
 
-/** How long a stopping listener lets open answers finish. */
-const CLOSE_GRACE_MS = 1_000;
+/**
+ * How long a stopping listener lets open answers finish: as long as the web
+ * server lets open requests finish, whose forwarded commands these are. A
+ * process that has drained earlier exits earlier.
+ */
+const CLOSE_GRACE_MS = 10_000;
+
+/**
+ * Node's default is 16 KiB for a browser's whole request. The web server
+ * forwards a start with the browser's headers and adds its key and principal.
+ */
+const MAX_HEADER_BYTES = 32 * 1024;
 
 /**
  * Stop listening: the open streams end (their clients see the end of the
@@ -192,7 +202,10 @@ export function listen(
 ): Promise<RuntimeListener> {
   const streams = new Set<AbortController>();
   const listener = createRuntimeRequestListener(options, streams);
-  const server = createServer((req, res) => void listener(req, res));
+  const server = createServer(
+    { maxHeaderSize: MAX_HEADER_BYTES },
+    (req, res) => void listener(req, res),
+  );
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen({ host, port }, () => {
