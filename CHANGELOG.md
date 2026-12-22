@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-22
+
+1.7.1 is a patch release on top of 1.7.0 with one fix to the shared provider transport. Every deployment should upgrade. There are no configuration, database or API changes, and none of the changes merged on `main` since 1.7.0 are included.
+
+### Bug Fixes
+
+- Providers: the shared provider transport now limits how large a provider response may grow after it is decompressed. A response past its limit is cancelled while it streams and the request fails with an error, instead of being read into memory in full. The limits are 8 MiB for model lists, 32 MiB for non-streaming LLM answers, 64 MiB for image and video API answers, 200 MiB for media downloads and TTS audio, and 256 MiB for streamed LLM answers and every other provider response. An oversized model list returns HTTP 502 without a retry.
+
 ## [1.7.0] - 2026-12-18
 
 1.7.0 brings **a redesigned four-stage PBL classroom** and **runnable programming projects you can generate yourself**. Each project milestone now runs in four stages instead of seven: discuss and decide, review the plan, write and test the code, and a recap with a quiz. Learners move on as soon as their work is ready. Three AI partners share the project: a mentor who explains the project, leads the opening discussion and returns for the recap, a planner who lays out the plan, and a coder who implements it with the learner. Tutors explain on the whiteboard and highlight the code they are talking about, the assistant can shrink to an avatar beside the work, replies can be paused, resumed or interrupted with a new question, and the running project preview no longer reloads when the lesson moves on. In the Workbench, the agent can now build a runnable programming project for a course: it writes the project, checks it in an offline sandbox and publishes it only when the checks pass. Alongside: local PPTX material extraction, ElevenLabs voice cloning, MiniMax-M4, Xiaomi MiMo Token Plan presets, per-model image size checks, and an opt-in `@openmaic/exporter` export path.
