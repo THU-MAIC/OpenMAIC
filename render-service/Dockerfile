@@ -14,6 +14,7 @@ ARG NPM_REGISTRY
 COPY packages/@openmaic/generation/package.json ./packages/@openmaic/generation/
 COPY packages/@openmaic/generation/src/interactive-libraries.ts ./packages/@openmaic/generation/src/
 COPY scripts/sync-interactive-assets.mjs ./scripts/
+COPY public/vendor/interactive/popbook@1.0.0/popbook.js ./public/vendor/interactive/popbook@1.0.0/
 RUN node --input-type=module -e '\
     import { writeFileSync } from "node:fs"; \
     import { INTERACTIVE_LIBRARIES } from "./packages/@openmaic/generation/src/interactive-libraries.ts"; \

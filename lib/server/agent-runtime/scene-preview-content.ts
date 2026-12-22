@@ -22,8 +22,8 @@ import {
 } from '@openmaic/dsl';
 import {
   INTERACTIVE_ASSET_PATH,
-  INTERACTIVE_LIBRARIES,
   interactiveAssetBaseUrl,
+  isHostedInteractiveLibraryDirectory,
 } from '@openmaic/generation/browser';
 
 import { inlineHtmlAssets, type FetchAsset } from '@/lib/export/inline-assets';
@@ -171,9 +171,6 @@ const LIBRARY_CONTENT_TYPES: Record<string, string> = {
  * other URL is a miss, so the preview never fetches over the network.
  */
 function libraryFetcher(read: InteractiveLibraryFileReader, signal?: AbortSignal): FetchAsset {
-  const libraryDirectories = new Set<string>(
-    INTERACTIVE_LIBRARIES.map((library) => `${library.package}@${library.version}`),
-  );
   // Relative bases are resolved against the preview origin; a configured
   // absolute base (a CDN mirror of the same files) is served from disk too.
   const bases = [
@@ -199,7 +196,7 @@ function libraryFetcher(read: InteractiveLibraryFileReader, signal?: AbortSignal
     const match = /^((?:@[^/]+\/)?[^/@]+@[^/]+)\/(.+)$/.exec(
       decodeURIComponent(href.slice(base.length)),
     );
-    if (!match || !libraryDirectories.has(match[1]!)) return null;
+    if (!match || !isHostedInteractiveLibraryDirectory(match[1]!)) return null;
     const bytes = await untilAborted(read(match[1]!, match[2]!, signal), signal).catch(() => null);
     if (!bytes) return null;
     const contentType =
