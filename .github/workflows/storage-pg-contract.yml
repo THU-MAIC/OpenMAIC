@@ -115,6 +115,7 @@ jobs:
             tests/persistence/runtime-tombstone-collision.pg.test.ts \
             tests/persistence/native-chat-log.pg.test.ts \
             tests/server/native-chat/first-turn.pg.test.ts \
+            tests/server/native-chat/turn-control.pg.test.ts \
             tests/agent-runtime/cluster-capacity.pg.test.ts \
             tests/agent-runtime/conversation-title-recovery.pg.test.ts \
             tests/agent-runtime/event-notify.pg.test.ts \
