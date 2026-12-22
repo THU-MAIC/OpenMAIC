@@ -19,7 +19,7 @@
  * - Saves as a completed classroom through `saveCompletedClassroom`.
  * - Does not copy conversations, generation runs, publish state, folders, material links,
  *   learner progress, or quiz attempts.
- * - Refuses PBL v3 courses with a 400 error.
+ * - Refuses PBL courses with a 409 error.
  * - Enforces 1 copy in flight per owner, total media size limit (500 MiB), and rate limits.
  * - On failure, releases pending asset allocations via `provider.assetStore.releasePending`.
  */
@@ -45,11 +45,7 @@ import { loadLocaleResource } from '@/lib/i18n/load-resource';
 import { matchLocale, resolveRequestLocale, LOCALE_COOKIE } from '@/lib/i18n/resolve-locale';
 import { clientIdentity } from '@/lib/server/client-identity';
 import { isSameOriginJsonRequest } from '@/lib/persistence/owner-claim-http';
-import {
-  canonicalizeOwner,
-  isOwnerRetiredError,
-  ownerWriteErrorResponse,
-} from '@/lib/persistence/owner-merges';
+import { canonicalizeOwner, ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -539,7 +535,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         }
 
         // Dedicated pool asset reference resolution.
-        if (mayNameAPoolAsset(ref) || !isConcreteMediaAddress(ref)) {
+        if (mayNameAPoolAsset(ref)) {
           let resolution = await resolveOwnedAsset(
             ref,
             access.ownerId,
@@ -677,24 +673,16 @@ export async function POST(req: NextRequest, { params }: Params) {
           newStage.videoManifest = rewrittenManifest;
         }
 
-        // Save through normal creation path. A claim can retire the original
-        // owner mid-copy; resolve the current owner and retry once if the
-        // write raced a claim that committed after we resolved it.
-        for (let attempt = 0; ; attempt += 1) {
-          const currentOwnerId = await canonicalizeOwner(queryable, ownerId);
-          const ownerArg = currentOwnerId === principal.ownerId ? principal : currentOwnerId;
-          try {
-            await saveCompletedClassroom(ownerArg, {
-              stage: newStage,
-              scenes: newScenes,
-              outlines: newOutlines,
-            });
-            break;
-          } catch (error) {
-            if (attempt === 0 && isOwnerRetiredError(error)) continue;
-            throw error;
-          }
-        }
+        // Save through the request's owner-scoped store so host create
+        // authorization (`authorizeCreate`) always runs. If a concurrent claim
+        // retired this anonymous owner mid-copy, `OwnerRetiredError` propagates
+        // to the catch block, releases pending allocations under the post-claim
+        // owner, and returns `ownerWriteErrorResponse` so the client retries.
+        await saveCompletedClassroom(principal, {
+          stage: newStage,
+          scenes: newScenes,
+          outlines: newOutlines,
+        });
 
         return ownerJson({ id: newStageId }, 200, responseHeaders);
       } catch (error) {

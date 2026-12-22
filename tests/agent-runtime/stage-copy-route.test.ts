@@ -5,6 +5,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 import { DocumentWriteRefusedError } from '@openmaic/storage';
+import { OwnerRetiredError } from '@/lib/persistence/owner-merges';
 import type { PPTImageElement, Slide, SlideContent } from '@openmaic/dsl';
 import type { AppDocument } from '@/lib/document-store/persistence-types';
 import type { AppScene, GeneratedAgentConfig, PBLContent, Stage } from '@/lib/types/stage';
@@ -874,15 +875,37 @@ describe('POST /api/stages/[id]/copy', () => {
     );
   });
 
-  it('saves a copy under the post-claim owner when the source owner is claimed mid-copy', async () => {
-    mocks.resolveRequestOwnerId.mockReturnValue('anon:00000000-0000-4000-8000-000000000002');
+  it('returns ownerWriteErrorResponse and releases allocations when the owner is retired mid-copy', async () => {
+    const anonOwner = 'anon:00000000-0000-4000-8000-000000000002';
+    mocks.resolveRequestOwnerId.mockReturnValue(anonOwner);
     mocks.canonicalizeOwner.mockResolvedValue('user:account');
+    mocks.saveCompletedClassroom.mockRejectedValueOnce(new OwnerRetiredError(anonOwner));
+
+    const res = await callCopy(SOURCE_STAGE_ID);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatchObject({ code: 'OWNER_RETIRED' });
+    // Preserves the OwnerPrincipal so host authorizeCreate is never bypassed via background store.
+    expect(mocks.saveCompletedClassroom).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: anonOwner }),
+      expect.objectContaining({ stage: expect.objectContaining({ name: expect.any(String) }) }),
+    );
+    expect(mocks.releasePending).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'owner:user:account' }),
+      expect.stringMatching(/^ast_copied_/),
+    );
+  });
+
+  it('skips asset-store lookups for generated media placeholders', async () => {
+    const sourceDoc = mocks.fakeStore!.docs.get(SOURCE_STAGE_ID)!;
+    slideElements(sourceDoc.scenes[0]!).push(makeImageElement('el-placeholder', 'gen_img_pending'));
 
     const res = await callCopy(SOURCE_STAGE_ID);
     expect(res.status).toBe(200);
-    expect(mocks.saveCompletedClassroom).toHaveBeenCalledWith(
-      'user:account',
-      expect.objectContaining({ stage: expect.objectContaining({ name: expect.any(String) }) }),
+    expect(mocks.resolveOwnedAsset).not.toHaveBeenCalledWith(
+      'gen_img_pending',
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
     );
   });
 
