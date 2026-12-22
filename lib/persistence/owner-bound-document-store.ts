@@ -31,7 +31,6 @@ import {
 } from '@openmaic/storage';
 
 import { putSceneBringingCurrent } from '@/lib/server/agent-runtime/document-writes';
-import type { EndedGenerationRun } from '@/lib/server/generation/run/store';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { getPersistenceHooks } from '@/lib/server/persistence-hooks/registry';
 import type {
@@ -42,8 +41,14 @@ import type {
 import { sanitizeSceneContent } from '@/lib/server/sanitize-scene-content';
 
 import { assetReferencePrincipalsForOwner } from './owner-assets';
-import { fenceOwnerWrite } from './owner-merges';
 import { refuseSecondGuideCourse } from './guide-courses';
+import {
+  queryableFor,
+  runOwnerTransaction,
+  runTransaction,
+  type OwnerTransaction,
+  type TransactionSource,
+} from './owner-transaction';
 import {
   claimStageMeta,
   markStageGenerationComplete,
@@ -52,17 +57,15 @@ import {
 } from './stage-meta';
 import { STAGE_META_OWNERSHIP } from './stage-meta-ownership';
 
-export interface PoolClientLike {
-  query(text: string, params?: unknown[]): Promise<{ rows: unknown[] }>;
-  release(): void;
-}
-
-export interface TransactionSource {
-  connect(): Promise<PoolClientLike>;
-}
+export type { PoolClientLike, TransactionSource } from './owner-transaction';
 
 export interface OwnerBoundDocumentStoreOptions {
-  pool: TransactionSource;
+  /**
+   * Where each operation opens its transaction, or one already open: every
+   * operation of the store then joins it. A write that throws may have written
+   * already, so its error must end the transaction.
+   */
+  pool: TransactionSource | OwnerTransaction;
   ownerId: string;
   validateScene: SceneValidator;
   validateStage: StageValidator;
@@ -81,8 +84,10 @@ export interface OwnerBoundDocumentStoreOptions {
    */
   principal?: OwnerPrincipal;
   /** The create hooks; defaults to the registered ones (`configurePersistenceHooks`). */
-  createHooks?: Pick<PersistenceHooks, 'name' | 'authorizeCreate' | 'onCreate'>;
+  createHooks?: CreateHooks;
 }
+
+type CreateHooks = Pick<PersistenceHooks, 'name' | 'authorizeCreate' | 'onCreate'>;
 
 /** The code a refused course creation answers with, as `403`. */
 export const CREATE_REFUSED = 'CREATE_REFUSED';
@@ -110,7 +115,7 @@ function isCreateDecision(value: unknown): value is CreateDecision {
  * sees them exactly once; a save of an existing course never does.
  */
 async function runCreateHooks(
-  hooks: Pick<PersistenceHooks, 'name' | 'authorizeCreate' | 'onCreate'>,
+  hooks: CreateHooks,
   queryable: Queryable,
   actor: DocumentActor,
   stageId: string,
@@ -315,14 +320,96 @@ interface RawOwnershipRow extends Record<string, unknown> {
   deleted_at: Date | string | null;
 }
 
-function queryableFor(connection: Pick<PoolClientLike, 'query'>): Queryable {
-  return {
-    async query<TRow extends Record<string, unknown>>(text: string, params?: unknown[]) {
-      const result = await connection.query(text, params);
-      return { rows: result.rows as TRow[] };
-    },
-  };
+/**
+ * Take the course's ownership row for a write of `tx`'s owner and refuse what
+ * the owner may not write: another owner's course, a deleted one, a missing
+ * one (unless the write creates it), or the content of a course its generation
+ * run is still producing.
+ */
+async function openCourseIn(
+  tx: OwnerTransaction,
+  courseId: string,
+  operation: PendingOperation,
+  generationRunId?: string,
+): Promise<void> {
+  const { ownerId } = tx.actor;
+  if (operation.mode === 'create') {
+    // Creates of one course id take turns. The probe below reads
+    // `stage_meta` and then `document_stages` in two statements, and a
+    // concurrent create of the same id commits both rows in between, so
+    // an unserialized second create could find the document row without
+    // its ownership row and refuse it as reserved. Serialized, the
+    // second create finds the first one's ownership row: for the same
+    // owner it is an update (no create hooks run again), for another
+    // owner a foreign refusal. Transaction-scoped; taken after the
+    // identity lock, and no claim takes it, so it adds no lock-order edge.
+    await tx.db.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('openmaic.stage-create:' || $1, 0))",
+      [courseId],
+    );
+  }
+  const result = await tx.db.query<RawOwnershipRow>(
+    'SELECT owner_id, deleted_at FROM stage_meta WHERE stage_id = $1 FOR UPDATE',
+    [courseId],
+  );
+  const row = result.rows[0];
+  if (!row) {
+    if (operation.mode !== 'create') throw new StageAccessError(courseId, ownerId, 'unclaimed');
+    const occupied = await tx.db.query<{ exists: boolean } & Record<string, unknown>>(
+      'SELECT EXISTS(SELECT 1 FROM document_stages WHERE id = $1) AS exists',
+      [courseId],
+    );
+    if (occupied.rows[0]?.exists) {
+      if (operation.exclusive) throw new StageIdTakenError(courseId);
+      throw new StageAccessError(courseId, ownerId, 'reserved-document');
+    }
+    return;
+  }
+  if (operation.exclusive) throw new StageIdTakenError(courseId);
+  if (row.owner_id !== ownerId) throw new StageAccessError(courseId, ownerId, 'foreign');
+  if (row.deleted_at !== null && operation.mode !== 'delete') {
+    throw new StageAccessError(courseId, ownerId, 'tombstoned');
+  }
+  if (operation.content) {
+    // A course is read-only while its generation run produces it.
+    // Decided under the ownership row lock taken above, which every
+    // run commit into the course takes too.
+    const { assertCourseWritableIn } = await import('@/lib/server/generation/run/store');
+    await assertCourseWritableIn(tx.db, courseId, generationRunId);
+  }
 }
+
+/**
+ * Finish a create once the course rows are written. "Created" means exactly
+ * this: the transaction that inserts the ownership row. A save of a course the
+ * owner already holds -- found by {@link openCourseIn}, or committed by a
+ * concurrent create of the same id first -- is an update and runs no create
+ * hook. The hooks run after the course rows are written and before COMMIT, on
+ * this transaction, so a refusal or a throw rolls the course and the ownership
+ * row back together with anything the hooks wrote.
+ */
+async function finishCreateIn(
+  tx: OwnerTransaction,
+  courseId: string,
+  operation: PendingOperation,
+  hooks: CreateHooks,
+): Promise<void> {
+  const created = await claimStageMeta(tx.db, courseId, tx.actor.ownerId);
+  // One guide course per library (see `./guide-courses.ts`).
+  if (created) await refuseSecondGuideCourse(tx.db, courseId, tx.actor.ownerId);
+  if (operation.completesGeneration) await markStageGenerationComplete(tx.db, courseId);
+  if (created) await runCreateHooks(hooks, tx.db, tx.actor, courseId);
+  if (operation.exclusive) {
+    // An exclusive create found no row above and holds the create lock,
+    // so it must be the transaction that created the course. Anything
+    // else is a broken invariant: refuse rather than commit without
+    // the rows `inTransaction` owes.
+    if (!created) throw new StageIdTakenError(courseId);
+    await operation.exclusive.inTransaction?.(tx.db);
+  }
+}
+
+type WithWriteTransaction = <T>(body: (tx: OwnerTransaction) => Promise<T>) => Promise<T>;
 
 class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   implements
@@ -335,6 +422,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     private readonly inner: PgDocumentStore<TScene, TStage>,
     private readonly operations: OperationScope,
     private readonly runTransaction: WithTransaction,
+    private readonly runWrite: WithWriteTransaction,
     private readonly ownerId: string,
     /** The same store, pinned to one already-open transaction. See its use. */
     private readonly pinnedToTransaction: (queryable: Queryable) => PgDocumentStore<TScene, TStage>,
@@ -517,11 +605,10 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
    */
   async deleteDocument(stageId: string): Promise<void> {
     this.assertStorableId(stageId);
-    // The runs the deletion ended, reported to the host once it committed.
-    let ended: EndedGenerationRun[] = [];
     await this.tagged({ stageId, mode: 'delete' }, () =>
-      this.runTransaction(async (queryable) => {
-        // By the time this body runs, `runTransaction` has already taken the
+      this.runWrite(async (tx) => {
+        const queryable = tx.db;
+        // By the time this body runs, `runWrite` has already taken the
         // `stage_meta` row `FOR UPDATE` and refused a foreign owner, so the
         // delete is decided before anything below is written.
         await tombstoneStageMeta(queryable, stageId);
@@ -532,9 +619,11 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         ]);
         // A course that is still generating ends with its deletion, in this
         // transaction, whatever state its run is in.
-        const { endGenerationRunsOfDeletedCourseIn } =
+        const { endGenerationRunsOfDeletedCourseIn, reportEndedGenerationRuns } =
           await import('@/lib/server/generation/run/store');
-        ended = await endGenerationRunsOfDeletedCourseIn(queryable, stageId);
+        const ended = await endGenerationRunsOfDeletedCourseIn(queryable, stageId);
+        // The host hears of the runs the deletion ended once it committed.
+        if (ended.length > 0) tx.afterCommit(() => reportEndedGenerationRuns(ended));
         await queryable.query('UPDATE document_stages SET folder_id = NULL WHERE id = $1', [
           stageId,
         ]);
@@ -573,10 +662,6 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         }
       }),
     );
-    if (ended.length > 0) {
-      const { reportEndedGenerationRuns } = await import('@/lib/server/generation/run/store');
-      reportEndedGenerationRuns(ended);
-    }
   }
 
   /** Refuse an id no course can have as a missing one, before PostgreSQL rejects the text. */
@@ -656,13 +741,17 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   }
 
   moveDocumentToFolder(stageId: string, folderId: string): Promise<boolean> {
-    return this.tagged({ stageId, mode: 'mutate' }, () =>
-      this.inner.moveDocumentToFolder(stageId, folderId),
-    );
+    return this.setStageFolder(stageId, folderId);
   }
 
   renameFolder(id: string, name: string): Promise<DocumentFolder | null> {
-    return this.tagged({ mode: 'library' }, () => this.inner.renameFolder(id, name));
+    // The package's rename is one statement outside any transaction hook, so
+    // it is run on the write's own transaction.
+    return this.tagged({ mode: 'library' }, () =>
+      this.runTransaction((queryable) =>
+        this.pinnedToTransaction(queryable).renameFolder(id, name),
+      ),
+    );
   }
 
   deleteFolder(
@@ -672,10 +761,24 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     return this.tagged({ mode: 'library' }, () => this.inner.deleteFolder(id, mode));
   }
 
-  setStageFolder(stageId: string, folderId: string | null): Promise<boolean> {
-    return this.tagged({ stageId, mode: 'mutate' }, () =>
-      this.inner.setStageFolder(stageId, folderId),
-    );
+  /**
+   * File the owner's course (`folderId` null: unfile it). A course that is
+   * missing, deleted or another owner's is never written: filing it answers
+   * `false`, as an unknown folder does, and unfiling it `true`, since it is in
+   * no folder of this owner.
+   */
+  async setStageFolder(stageId: string, folderId: string | null): Promise<boolean> {
+    if (UNSTORABLE_TEXT.test(stageId)) return false;
+    try {
+      return await this.tagged({ stageId, mode: 'mutate' }, () =>
+        this.runTransaction((queryable) =>
+          this.pinnedToTransaction(queryable).setStageFolder(stageId, folderId),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof StageAccessError) return folderId === null;
+      throw error;
+    }
   }
 }
 
@@ -697,121 +800,72 @@ export function createOwnerBoundDocumentStore<
     ? { source: 'request', ownerId: options.ownerId, principal: options.principal }
     : { source: 'background', ownerId: options.ownerId };
 
+  const { pool } = options;
+  const joined = 'afterCommit' in pool ? pool : undefined;
+  if (joined && joined.actor.ownerId !== options.ownerId) {
+    throw new Error('createOwnerBoundDocumentStore: transaction does not match ownerId');
+  }
+
+  const read = async <T>(
+    db: Queryable,
+    courseId: string | undefined,
+    body: (queryable: Queryable) => Promise<T>,
+  ): Promise<T> => {
+    if (courseId) {
+      const { rows } = await db.query<RawOwnershipRow>(
+        'SELECT owner_id, deleted_at FROM stage_meta WHERE stage_id = $1 FOR SHARE',
+        [courseId],
+      );
+      if (!rows[0]) throw new StageAccessError(courseId, options.ownerId, 'unclaimed');
+      if (rows[0].deleted_at !== null) {
+        throw new StageAccessError(courseId, options.ownerId, 'tombstoned');
+      }
+    }
+    return body(db);
+  };
+
+  const write = async <T>(
+    tx: OwnerTransaction,
+    operation: PendingOperation,
+    body: (queryable: Queryable) => Promise<T>,
+  ): Promise<T> => {
+    const { stageId } = operation;
+    if (stageId) await openCourseIn(tx, stageId, operation, options.generationRunId);
+    const result = await body(tx.db);
+    if (operation.content && stageId) {
+      const { assertDocumentProjectsInstalled } = await import('./pbl-projects');
+      await assertDocumentProjectsInstalled(tx.db, stageId, options.ownerId);
+    }
+    if (operation.mode === 'create') await finishCreateIn(tx, stageId!, operation, createHooks);
+    if (operation.mode === 'mutate') await operation.inTransaction?.(tx.db);
+    return result;
+  };
+
+  const withWrite: WithWriteTransaction = (body) => {
+    const operation = operations.current();
+    if (!operation || operation.mode === 'read') {
+      throw new Error('an owner-bound document write ran outside its operation');
+    }
+    const run = (tx: OwnerTransaction) => write(tx, operation, () => body(tx));
+    return joined
+      ? run(joined)
+      : runOwnerTransaction(pool as TransactionSource, actor, run, {
+          fence: options.mutationFence,
+          courseId: operation.stageId,
+        });
+  };
+
   const withTransaction: WithTransaction = async (body) => {
     // Read before the first await, from this call's own context (see `tagged`).
     const operation = operations.current();
-    const client = await options.pool.connect();
-    try {
-      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-      try {
-        const queryable = queryableFor(client);
-        if (operation && operation.mode !== 'read') {
-          // First, before any row lock: the identity lock orders this write
-          // against a claim of its owner, and a retired owner writes nothing
-          // (see `./owner-merges.ts`). A background run forwards its owner
-          // before it gets here (`getOwnerScopedDocumentStore`).
-          await fenceOwnerWrite(queryable, options.ownerId, operation.stageId);
-          await options.mutationFence?.(queryable);
-        }
-        if (operation?.mode === 'create' && operation.stageId) {
-          // Creates of one course id take turns. The probe below reads
-          // `stage_meta` and then `document_stages` in two statements, and a
-          // concurrent create of the same id commits both rows in between, so
-          // an unserialized second create could find the document row without
-          // its ownership row and refuse it as reserved. Serialized, the
-          // second create finds the first one's ownership row: for the same
-          // owner it is an update (no create hooks run again), for another
-          // owner a foreign refusal. Transaction-scoped; taken after the
-          // identity lock, and no claim takes it, so it adds no lock-order edge.
-          await queryable.query(
-            "SELECT pg_advisory_xact_lock(hashtextextended('openmaic.stage-create:' || $1, 0))",
-            [operation.stageId],
-          );
-        }
-        if (operation?.stageId) {
-          const lock = operation.mode === 'read' ? 'FOR SHARE' : 'FOR UPDATE';
-          const result = await queryable.query<RawOwnershipRow>(
-            `SELECT owner_id, deleted_at FROM stage_meta WHERE stage_id = $1 ${lock}`,
-            [operation.stageId],
-          );
-          const row = result.rows[0];
-          if (row && operation.exclusive) {
-            throw new StageIdTakenError(operation.stageId);
-          }
-          if (row) {
-            if (operation.mode !== 'read' && row.owner_id !== options.ownerId) {
-              throw new StageAccessError(operation.stageId, options.ownerId, 'foreign');
-            }
-            if (row.deleted_at !== null && operation.mode !== 'delete') {
-              throw new StageAccessError(operation.stageId, options.ownerId, 'tombstoned');
-            }
-            if (operation.content) {
-              // A course is read-only while its generation run produces it.
-              // Decided under the ownership row lock taken above, which every
-              // run commit into the course takes too.
-              const { assertCourseWritableIn } = await import('@/lib/server/generation/run/store');
-              await assertCourseWritableIn(queryable, operation.stageId, options.generationRunId);
-            }
-          } else if (operation.mode === 'create') {
-            const occupied = await queryable.query<{ exists: boolean } & Record<string, unknown>>(
-              'SELECT EXISTS(SELECT 1 FROM document_stages WHERE id = $1) AS exists',
-              [operation.stageId],
-            );
-            if (occupied.rows[0]?.exists) {
-              if (operation.exclusive) throw new StageIdTakenError(operation.stageId);
-              throw new StageAccessError(operation.stageId, options.ownerId, 'reserved-document');
-            }
-          } else {
-            throw new StageAccessError(operation.stageId, options.ownerId, 'unclaimed');
-          }
-        }
-
-        const result = await body(queryable);
-        if (operation?.content && operation.stageId) {
-          const { assertDocumentProjectsInstalled } = await import('./pbl-projects');
-          await assertDocumentProjectsInstalled(queryable, operation.stageId, options.ownerId);
-        }
-        if (operation?.mode === 'create') {
-          // "Created" means exactly this: the transaction that inserts the
-          // ownership row. A save of a course the owner already holds -- found
-          // above, or committed by a concurrent create of the same id first --
-          // is an update and runs no create hook. The hooks run after the
-          // course rows are written and before COMMIT, on this transaction, so
-          // a refusal or a throw rolls the course and the ownership row back
-          // together with anything the hooks wrote.
-          const created = await claimStageMeta(queryable, operation.stageId!, options.ownerId);
-          // One guide course per library (see `./guide-courses.ts`).
-          if (created)
-            await refuseSecondGuideCourse(queryable, operation.stageId!, options.ownerId);
-          if (operation.completesGeneration) {
-            await markStageGenerationComplete(queryable, operation.stageId!);
-          }
-          if (created) await runCreateHooks(createHooks, queryable, actor, operation.stageId!);
-          if (operation.exclusive) {
-            // An exclusive create found no row above and holds the create lock,
-            // so it must be the transaction that created the course. Anything
-            // else is a broken invariant: refuse rather than commit without
-            // the rows `inTransaction` owes.
-            if (!created) throw new StageIdTakenError(operation.stageId!);
-            await operation.exclusive.inTransaction?.(queryable);
-          }
-        }
-        if (operation?.mode === 'mutate') await operation.inTransaction?.(queryable);
-        if (operation && operation.mode !== 'read') await options.mutationFence?.(queryable);
-        await client.query('COMMIT');
-        return result;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      }
-    } finally {
-      client.release();
-    }
+    if (operation && operation.mode !== 'read') return withWrite((tx) => body(tx.db));
+    const run = (db: Queryable) => read(db, operation?.stageId, body);
+    return joined ? run(joined.db) : runTransaction(pool as TransactionSource, run);
   };
 
-  const queryable: Queryable = {
+  const queryable: Queryable = joined?.db ?? {
     async query<TRow extends Record<string, unknown>>(text: string, params?: unknown[]) {
-      const client = await options.pool.connect();
+      const client = await (pool as TransactionSource).connect();
       try {
         return await queryableFor(client).query<TRow>(text, params);
       } finally {
@@ -859,6 +913,7 @@ export function createOwnerBoundDocumentStore<
     inner,
     operations,
     withTransaction,
+    withWrite,
     options.ownerId,
     pinnedToTransaction,
   );
