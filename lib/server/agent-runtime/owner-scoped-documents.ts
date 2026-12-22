@@ -10,7 +10,7 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import {
   createOwnerBoundDocumentStore,
   type CreateOnlyDocumentStore,
-  type OwnerBoundDocumentStoreOptions,
+  type DocumentConnection,
   type StageRowStore,
 } from '@/lib/persistence/owner-bound-document-store';
 import { canonicalizeOwner, isOwnerRetiredError } from '@/lib/persistence/owner-merges';
@@ -48,7 +48,7 @@ export async function getOwnerScopedDocumentStore(
 ): Promise<OwnerScopedDocumentStore> {
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
   return ownerBoundStore(
-    pool,
+    { pool },
     owner,
     mutationFence,
   )(typeof owner === 'string' ? owner : owner.ownerId);
@@ -65,12 +65,12 @@ export function withOwnerDocuments<T>(
 ): Promise<T> {
   const { ownerId } = principal;
   return withOwnerTransaction({ source: 'request', ownerId, principal }, (tx) =>
-    body(ownerBoundStore(tx, principal)(ownerId)),
+    body(ownerBoundStore({ transaction: tx }, principal)(ownerId)),
   );
 }
 
 function ownerBoundStore(
-  pool: OwnerBoundDocumentStoreOptions['pool'],
+  connection: DocumentConnection,
   owner: string | OwnerPrincipal,
   mutationFence?: (queryable: Queryable) => Promise<void>,
   generationRunId?: string,
@@ -81,7 +81,7 @@ function ownerBoundStore(
   return (ownerId) =>
     withPlainJsonDocumentWrites(
       createOwnerBoundDocumentStore<AppScene, AppStage>({
-        pool,
+        ...connection,
         ownerId,
         ...(principal ? { principal } : {}),
         validateScene: validateAppScene,
@@ -108,7 +108,7 @@ export async function getBackgroundDocumentStore(
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
   return forwardingDocumentStore(
     storedOwnerId,
-    ownerBoundStore(pool, storedOwnerId, mutationFence, generationRunId),
+    ownerBoundStore({ pool }, storedOwnerId, mutationFence, generationRunId),
     pool as unknown as Queryable,
   );
 }

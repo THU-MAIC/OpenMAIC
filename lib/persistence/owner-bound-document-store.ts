@@ -57,13 +57,18 @@ import { STAGE_META_OWNERSHIP } from './stage-meta-ownership';
 
 export type { PoolClientLike, TransactionSource } from './owner-transaction';
 
-export interface OwnerBoundDocumentStoreOptions {
-  /**
-   * Where each operation opens its transaction, or one already open: every
-   * operation of the store then joins it. A write that throws may have written
-   * already, so its error must end the transaction.
-   */
-  pool: TransactionSource | OwnerTransaction;
+/**
+ * Where a store runs its operations: each in a transaction it opens on `pool`,
+ * or all of them in the open `transaction` of its owner. A write that throws
+ * may have written already, so in an open transaction its error must end it.
+ */
+export type DocumentConnection =
+  | { pool: TransactionSource; transaction?: undefined }
+  | { transaction: OwnerTransaction; pool?: undefined };
+
+export type OwnerBoundDocumentStoreOptions = DocumentConnection & OwnerBoundStoreOptions;
+
+interface OwnerBoundStoreOptions {
   ownerId: string;
   validateScene: SceneValidator;
   validateStage: StageValidator;
@@ -745,8 +750,9 @@ export function createOwnerBoundDocumentStore<
     ? { source: 'request', ownerId: options.ownerId, principal: options.principal }
     : { source: 'background', ownerId: options.ownerId };
 
-  const { pool } = options;
-  const joined = 'afterCommit' in pool ? pool : undefined;
+  const joined = options.transaction;
+  // One of the two is set (see `DocumentConnection`).
+  const pool = options.pool as TransactionSource;
   if (joined && joined.actor.ownerId !== options.ownerId) {
     throw new Error('createOwnerBoundDocumentStore: transaction does not match ownerId');
   }
@@ -794,7 +800,7 @@ export function createOwnerBoundDocumentStore<
     const run = (tx: OwnerTransaction) => write(tx, operation, () => body(tx));
     return joined
       ? run(joined)
-      : runOwnerTransaction(pool as TransactionSource, actor, run, {
+      : runOwnerTransaction(pool, actor, run, {
           fence: options.mutationFence,
           courseId: operation.stageId,
         });
@@ -805,12 +811,12 @@ export function createOwnerBoundDocumentStore<
     const operation = operations.current();
     if (operation && operation.mode !== 'read') return withWrite((tx) => body(tx.db));
     const run = (db: Queryable) => read(db, operation?.stageId, body);
-    return joined ? run(joined.db) : runTransaction(pool as TransactionSource, run);
+    return joined ? run(joined.db) : runTransaction(pool, run);
   };
 
   const queryable: Queryable = joined?.db ?? {
     async query<TRow extends Record<string, unknown>>(text: string, params?: unknown[]) {
-      const client = await (pool as TransactionSource).connect();
+      const client = await pool.connect();
       try {
         return await queryableFor(client).query<TRow>(text, params);
       } finally {
