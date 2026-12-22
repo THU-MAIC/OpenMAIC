@@ -255,9 +255,43 @@ server refuses to start and tells you how to provide one (see
 pnpm build && DATABASE_URL=postgres://... pnpm start
 ```
 
-Keep the server running as a long-running process (a process manager or a
-container): course generation runs inside it and continues after the browser
-leaves the page. See the
+By default this one process is everything: it serves the web app, runs the
+background workers and serves the Runtime HTTP API that the web app itself uses
+(see [`runtime/README.md`](runtime/README.md)). The API listens on `127.0.0.1`
+and writes its address and a local token to `data/runtime/connection.json`,
+readable by its owner only.
+
+To run the workers and the API in a separate Node process from a source
+checkout, put this in `.env.local` and start `pnpm runtime` in a second terminal
+from the same directory:
+
+```bash
+OPENMAIC_RUNTIME_MODE=external
+OPENMAIC_RUNTIME_PORT=4000
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
+OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
+```
+
+Give both processes the same database, persistent `data/` directory, instance
+secret, model configuration, storage settings and feature flags. Keep the
+Runtime running: while it is away, creating and following courses answers 503,
+and works again once it is back. Remove `OPENMAIC_RUNTIME_MODE` to return to one
+process. More in the [deployment guide](packages/docs/content/docs/deployment.mdx#the-runtime).
+
+The `openmaic` command line uses the same API to create courses without the web
+app:
+
+```bash
+pnpm openmaic serve                                     # runs the runtime, unless one (or the web server) is running
+pnpm openmaic generate "Teach photosynthesis" --follow  # in a second terminal
+pnpm openmaic runs confirm <id>                         # confirms the outline
+```
+
+A generation goes on in the runtime when the command is closed;
+`pnpm openmaic runs follow <id>` shows it again. See [`cli/README.md`](cli/README.md).
+
+Use a process manager or container to keep the server and any separate worker
+running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required
 configuration and for upgrading from 1.1.x.
 

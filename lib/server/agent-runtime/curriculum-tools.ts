@@ -11,7 +11,11 @@
  */
 import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { DocumentFolderLimitError, isDocumentWriteRefusedError } from '@openmaic/storage';
+import {
+  DocumentFolderLimitError,
+  DocumentNotFoundError,
+  isDocumentWriteRefusedError,
+} from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
 import type { StageLinkLifecycleData } from '@/lib/agent-runtime/lifecycle';
 
@@ -457,23 +461,22 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       const access = await deps.stageAccess(params.stageId);
       if (signal?.aborted) throw new Error('aborted');
       if (access.kind !== 'owned') return notYoursResult(`Stage "${params.stageId}"`);
-      const doc = await deps.store.loadDocument(params.stageId);
-      if (signal?.aborted) throw new Error('aborted');
-      if (!doc) {
+      const description = params.description?.trim();
+      try {
+        await runStageMutation(signal, () =>
+          deps.store.renameStage(params.stageId, {
+            name,
+            ...(description ? { description } : {}),
+          }),
+        );
+      } catch (error) {
+        if (!(error instanceof DocumentNotFoundError)) throw error;
         return toolResult(
           'Course document not found; it may have been deleted.',
           { refused: true },
           true,
         );
       }
-      const description = params.description?.trim();
-      const renamed = {
-        ...doc.stage,
-        name,
-        updatedAt: Date.now(),
-        ...(description ? { description } : {}),
-      };
-      await runStageMutation(signal, () => deps.store.saveDocument({ ...doc, stage: renamed }));
       if (signal?.aborted) throw new Error('aborted');
       deps.onCheckpoint?.({
         tool: 'rename_stage',

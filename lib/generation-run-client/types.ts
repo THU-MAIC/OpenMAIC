@@ -22,7 +22,7 @@ export type {
   GenerationRunState,
 } from '@/lib/server/generation/run/types';
 
-/** `GET /api/generation-runs/:id` (`media` is absent from the list and owner-stream snapshots). */
+/** A generation's snapshot (`media` is absent from the list). */
 export interface RunSnapshot {
   id: string;
   state: GenerationRunState;
@@ -44,7 +44,7 @@ export interface RunSnapshot {
   materialTruncated?: { textChars?: number; images?: { total: number; max: number } };
 }
 
-/** One frame of `GET /api/generation-runs/:id/events`. */
+/** One frame of a generation's event stream. */
 export interface RunEvent {
   seq: number;
   type: GenerationRunEventType;

@@ -76,6 +76,8 @@ import {
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
 
+import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_runs_test';
 const OWNER_COOKIE = '4a1f2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
@@ -318,6 +320,7 @@ function cookie(value: string) {
 describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
+  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -334,6 +337,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
+    runtime = await startTestEmbeddedRuntime();
   });
 
   beforeEach(() => {
@@ -342,6 +346,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    await runtime.close();
     await stopAgentEventNotifyBus();
     for (const [name, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[name];

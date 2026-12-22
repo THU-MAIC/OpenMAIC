@@ -104,7 +104,8 @@ describe('OwnerRunsWatcher', () => {
     const warnings: string[] = [];
     const watcher = new OwnerRunsWatcher({
       listActive: listActive as never,
-      openStream: () => new FetchEventSource('/api/generation-runs/events'),
+      fetchRun: async () => null,
+      openStream: () => new FetchEventSource('/api/v1/notifications'),
       onChange() {},
       onCourseChanged() {},
       onWarn: (message) => warnings.push(message),

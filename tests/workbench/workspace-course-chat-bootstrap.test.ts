@@ -291,6 +291,7 @@ vi.mock('@/components/workbench/workspace/MaterialLibraryPage', () => ({
 }));
 vi.mock('@/components/workbench/workspace/ResizeHandle', () => ({ ResizeHandle: () => null }));
 
+import { WorkbenchShellExtensionsProvider } from '@/lib/workbench/shell-extensions';
 import { WorkspaceShell } from '@/components/workbench/workspace/WorkspaceShell';
 import {
   CHAT_COLLAPSED_STORAGE_KEY,
@@ -821,6 +822,24 @@ describe('a course that is not in the viewer’s list', () => {
 
     // The workbench is for the course's owner.
     expect(mocks.routerReplace).toHaveBeenCalledWith('/classroom/stage-other');
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+  });
+
+  it('uses the host classroom route only after the viewer check', async () => {
+    answerStageMeta(async () => meta(false));
+    await render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        {
+          value: {
+            classroomHref: (id) => `/studio/lesson/${encodeURIComponent(id)}?source=library`,
+          },
+        },
+        createElement(WorkspaceShell),
+      ),
+    );
+    expect(mocks.routerReplace).toHaveBeenCalledWith('/studio/lesson/stage-other?source=library');
+    expect(mocks.routerReplace).not.toHaveBeenCalledWith('/classroom/stage-other');
     expect(mocks.routerPush).not.toHaveBeenCalled();
   });
 

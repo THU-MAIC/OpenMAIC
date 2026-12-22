@@ -410,6 +410,16 @@ describe('merging nested providers', () => {
     );
   });
 
+  it('can override a classroom exit without replacing the entry builder', () => {
+    const outer = {
+      classroomHref: (id: string) => `/studio/lesson/${id}`,
+      classroomExitHref: '/studio',
+    };
+    const inner = { classroomExitHref: '/studio?view=library' };
+    expect(mergeWorkbenchShellExtensions(outer, {})).toMatchObject(outer);
+    expect(mergeWorkbenchShellExtensions(outer, inner)).toMatchObject({ ...outer, ...inner });
+  });
+
   it('merges through the provider tree', async () => {
     const seen = vi.fn();
     function Probe() {

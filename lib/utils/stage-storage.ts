@@ -19,7 +19,7 @@ import {
   loadChatSessions,
   type ChatStorageSnapshot,
 } from './chat-storage';
-import { InvalidChatSaveScopeError } from './chat-storage-core';
+import { chatSavingUnavailable, InvalidChatSaveScopeError } from './chat-storage-core';
 import isEqual from 'lodash/isEqual';
 import { clearCursor } from '@/lib/playback/cursor';
 import {
@@ -226,8 +226,7 @@ async function saveStageChats(
   data: StageStoreData,
   globalLockHeld = false,
 ): Promise<ChatSaveFailure | undefined> {
-  // Never claim this mount's unowned chats with a later account, even on retry.
-  if (data.chatSnapshot?.stageId && !data.chatSnapshot.learnerKey) return 'chats-dropped';
+  if (data.chatSnapshot && chatSavingUnavailable(data.chatSnapshot)) return 'chats-dropped';
   try {
     await saveChatSessions(stageId, data.chats, {
       ...(globalLockHeld ? { globalLockHeld: true } : {}),
@@ -716,7 +715,10 @@ export function resetUnloadWriteStateForTests(): void {
 /**
  * Load stage data from IndexedDB
  */
-export async function loadStageData(stageId: string): Promise<StageStoreData | null> {
+export async function loadStageData(
+  stageId: string,
+  nativeChat = false,
+): Promise<StageStoreData | null> {
   try {
     // Read chats alongside the document. A chat outage must not block the course.
     let chatSnapshot: ChatStorageSnapshot = { stageId, sessions: [], restoreMarker: undefined };
@@ -739,11 +741,19 @@ export async function loadStageData(stageId: string): Promise<StageStoreData | n
     }
     if (!access.readOnlyLegacy) storedDocuments.add(stageId);
     const currentScene = await loadCurrentScene(stageId);
-    // Retry only an unresolved identity, once, before the classroom can create
-    // chats. A history failure with a known learner keeps its existing fallback.
+    // Retry once before mounting, so the UI and the deletion baseline see
+    // the same history. Never adopt another learner during a history retry.
     let chats = await chatsLoad;
-    if (chats === null && !chatSnapshot.learnerKey) chats = await readChats();
+    if (chats === null && (nativeChat || !chatSnapshot.learnerKey)) {
+      const first = chatSnapshot;
+      chats = await readChats();
+      if (first.learnerKey && first.learnerKey !== chatSnapshot.learnerKey) {
+        chatSnapshot = first;
+        chats = null;
+      }
+    }
     chats ??= [];
+    if (nativeChat) chatSnapshot.managedTypes = ['qa', 'discussion'];
 
     log.info(`Loaded stage: ${stageId}, scenes: ${document.scenes.length}, chats: ${chats.length}`);
 
@@ -1361,22 +1371,6 @@ export async function loadCourseCover(
     cover: interactive ? { kind: 'interactive', scene: interactive } : null,
     complete: true,
   };
-}
-
-/**
- * Rename a stage (updates only the name field in IndexedDB)
- */
-export async function renameStage(stageId: string, newName: string): Promise<void> {
-  try {
-    await mutateDocument(stageId, async (document, store) => {
-      if (!document) throw new Error(`Stage not found: ${stageId}`);
-      await store.putStage(stageId, { ...document.stage, name: newName, updatedAt: Date.now() });
-    });
-    log.info(`Renamed stage ${stageId} to "${newName}"`);
-  } catch (error) {
-    log.error('Failed to rename stage:', error);
-    throw error;
-  }
 }
 
 /**

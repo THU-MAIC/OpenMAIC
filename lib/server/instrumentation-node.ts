@@ -1,15 +1,8 @@
 /**
- * Process-scoped startup work.
- *
- * Next calls `register` once per server instance, before it serves a request.
- * That makes it the only place in this app where a background schedule can
- * live: a route module has no such guarantee — it can be instantiated more than
- * once and gets no shutdown hook — so anything periodic started from one is
- * really started per instantiation.
- *
- * `register` must return before the server is ready, so nothing here may block
- * on I/O. Starting a timer does not.
+ * Process-scoped boot, schema monitoring and shutdown for both Node roles.
+ * Next waits for register(), so the schedules must not block on database I/O.
  */
+import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
 import type { ExitHold } from '@/lib/server/exit-hold';
 
 const SCHEMA_RETIREMENT_TIMEOUT_MS = 30_000;
@@ -18,7 +11,7 @@ const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
 /** After a signal, how long Next.js may keep finishing open requests once the shutdown is done. */
 const HTTP_CLOSE_GRACE_MS = 10_000;
 
-export async function registerNode(): Promise<void> {
+export async function registerNode(role: 'next' | 'standalone' = 'next'): Promise<void> {
   const { warnIfDefaultDatabasePasswordIsPublished } =
     await import('@/lib/server/database-password-warning');
   warnIfDefaultDatabasePasswordIsPublished();
@@ -31,7 +24,7 @@ export async function registerNode(): Promise<void> {
   // one line with the original message, anything else with its stack. The
   // rethrow is reached only where the exit is stubbed (tests).
   try {
-    await validateBootConfiguration();
+    await validateBootConfiguration(role);
   } catch (error) {
     const { exitOnBootFailure } = await import('@/lib/server/boot-failure');
     await exitOnBootFailure(error);
@@ -74,40 +67,7 @@ export async function registerNode(): Promise<void> {
   const { warnAboutInstanceSecret } = await import('@/lib/server/instance-secret-check');
   void warnAboutInstanceSecret();
 
-  // The one-time import of classrooms earlier versions stored as files
-  // (lib/server/legacy-classroom-import.ts). It reads the disk and the
-  // database, so it runs in the background, retrying with backoff until it
-  // completes: `register` must not wait on it.
-  const { startLegacyClassroomImport } = await import('@/lib/server/legacy-classroom-import');
-  const legacyClassroomImport = startLegacyClassroomImport();
-
-  const { startAssetCollectorSchedule } =
-    await import('@/lib/persistence/asset-collector-schedule');
-  const assetSchedule = startAssetCollectorSchedule();
-  const { startCheckpointCollector } = await import('@/lib/server/sandbox/checkpoint-collector');
-  const checkpointSchedule = startCheckpointCollector();
-  const { startLearningLifecycle } = await import('@/lib/server/pbl-v3/lifecycle-schedule');
-  const learningLifecycle = startLearningLifecycle();
-  const { startTeachingExecutionWatchdog } = await import('@/lib/server/pbl-v3/execution-watchdog');
-  const teachingWatchdog = startTeachingExecutionWatchdog();
-
-  let runner: import('@/lib/server/agent-runtime/runner').AgentRunnerHandle | undefined;
-  let extractionRunner:
-    | import('@/lib/server/material-extraction/runner').MaterialExtractionRunnerHandle
-    | undefined;
-  let ownerExtractionRunner:
-    | import('@/lib/server/material-extraction/owner-extraction').OwnerExtractionRunnerHandle
-    | undefined;
-  let stopAgentEventNotifyBus: (() => Promise<void>) | null = null;
-  let generationRunner:
-    | import('@/lib/server/generation/run/runner').GenerationRunnerHandle
-    | undefined;
-  let renderQueueRunner:
-    | import('@/lib/server/render-queue/runner').RenderQueueRunnerHandle
-    | undefined;
-  let materialExtractor:
-    | import('@/lib/server/materials/extractor-wake').OwnerMaterialExtractorHandle
-    | undefined;
+  const workers: BackgroundWorkers = {};
   let schemaMonitor: ReturnType<typeof startRuntimeSchemaMonitor> | undefined;
   let shutdownPromise: Promise<void> | undefined;
   // Holds Next's exit on SIGTERM/SIGINT until the shutdown below has settled.
@@ -116,16 +76,16 @@ export async function registerNode(): Promise<void> {
     shutdownPromise ??= (async () => {
       // Stop every worker from claiming immediately, then await all parks before
       // closing their shared pool. A busy extractor must not delay other stops.
-      const workers = [
-        ['Material extraction runner', extractionRunner],
-        ['Material extractor', materialExtractor],
-        ['Agent runner', runner],
-        ['Generation runner', generationRunner],
-        ['Render queue runner', renderQueueRunner],
-        ['Learning lifecycle', learningLifecycle],
+      const draining = [
+        ['Material extraction runner', workers.extractionRunner],
+        ['Material extractor', workers.materialExtractor],
+        ['Agent runner', workers.agentRunner],
+        ['Generation runner', workers.generationRunner],
+        ['Render queue runner', workers.renderQueueRunner],
+        ['Learning lifecycle', workers.learningLifecycle],
       ] as const;
       await Promise.all([
-        ...workers.map(async ([name, worker]) => {
+        ...draining.map(async ([name, worker]) => {
           try {
             await worker?.stop();
           } catch (error) {
@@ -138,7 +98,7 @@ export async function registerNode(): Promise<void> {
             // when the pool closes cannot commit anything (every write of it
             // checks its claim in a transaction of its own); its lease expires
             // and another instance claims the source again.
-            const drained = await ownerExtractionRunner?.stop();
+            const drained = await workers.ownerExtractionRunner?.stop();
             if (drained && !drained.drained) {
               console.warn(
                 `[instrumentation] Owner extraction not drained: ${drained.running} run(s) still going`,
@@ -156,24 +116,24 @@ export async function registerNode(): Promise<void> {
         // Started at boot with the agent runtime, or on demand by the first
         // stream that subscribes to it (a generation run's events).
         await (
-          stopAgentEventNotifyBus ??
+          workers.stopAgentEventNotifyBus ??
           (await import('@/lib/server/agent-runtime/event-notify-bus')).stopAgentEventNotifyBus
         )();
       } catch (error) {
         console.error('[instrumentation] Agent event notify bus drain failed', error);
       }
       try {
-        await legacyClassroomImport.stop();
+        await workers.legacyClassroomImport?.stop();
       } catch (error) {
         console.error('[instrumentation] Legacy classroom import drain failed', error);
       }
       try {
-        await assetSchedule?.stop();
+        await workers.assetSchedule?.stop();
       } catch (error) {
         console.error('[instrumentation] Asset collector drain failed', error);
       }
-      await checkpointSchedule?.stop();
-      await teachingWatchdog?.stop();
+      await workers.checkpointSchedule?.stop();
+      await workers.teachingWatchdog?.stop();
       const connectionString = process.env.DATABASE_URL?.trim();
       if (connectionString) {
         try {
@@ -194,7 +154,7 @@ export async function registerNode(): Promise<void> {
       // No session may keep running against the refused schema: hand them all
       // off now, so the shutdown below has nothing to drain.
       try {
-        runner?.handOff();
+        workers.agentRunner?.handOff();
       } catch (failure) {
         console.error('[instrumentation] Agent runner handoff failed', failure);
       }
@@ -234,86 +194,8 @@ export async function registerNode(): Promise<void> {
     return schemaRetirement;
   };
 
-  try {
-    // Course generation runs on the server in every deployment (classic
-    // generation is the default product), so its worker does not depend on
-    // the agent runtime being enabled. It only installs a timer; its tables
-    // are provisioned by the first scan.
-    const { startGenerationRunner } = await import('@/lib/server/generation/run/runner');
-    generationRunner = startGenerationRunner();
-  } catch (error) {
-    console.error('[instrumentation] Generation runner startup failed', error);
-  }
-  try {
-    // The durable video export queue (RENDER_DURABLE_QUEUE=true): this
-    // process sends queued exports to the render service and follows them.
-    // Off, the export routes relay to the render service as before.
-    const { isRenderDurableQueueEnabled } = await import('@/lib/server/render-queue/config');
-    if (isRenderDurableQueueEnabled()) {
-      const { startRenderQueueRunner } = await import('@/lib/server/render-queue/runner');
-      renderQueueRunner = startRenderQueueRunner();
-    }
-  } catch (error) {
-    console.error('[instrumentation] Render queue runner startup failed', error);
-  }
-  try {
-    // Uploaded materials are extracted in the background from their upload
-    // on (lib/server/materials/extraction.ts), wherever uploads are served.
-    const { isServerPersistenceConfigured } = await import('@/lib/config/feature-flags');
-    if (isServerPersistenceConfigured()) {
-      const { startOwnerMaterialExtractor } = await import('@/lib/server/materials/extraction');
-      materialExtractor = startOwnerMaterialExtractor();
-    }
-  } catch (error) {
-    console.error('[instrumentation] Material extractor startup failed', error);
-  }
-  try {
-    const { isAgentRuntimeConfigured } = await import('@/lib/config/feature-flags');
-    if (isAgentRuntimeConfigured()) {
-      // One dedicated LISTEN connection per application instance. The HTTP
-      // SSE routes and the runner share its in-process fanout registry; it is
-      // not a pool client and never scales with the number of streams.
-      const { startAgentEventNotifyBus } =
-        await import('@/lib/server/agent-runtime/event-notify-bus');
-      const eventNotifyBus = startAgentEventNotifyBus();
-      stopAgentEventNotifyBus = () => eventNotifyBus.stop();
-      // startAgentRunner only installs a timer. Store/schema initialization is
-      // retained behind the store's lazy promise and never blocks register().
-      const runtime = await import('@/lib/server/agent-runtime/runner');
-      runner = runtime.startAgentRunner({
-        onSchemaRefusal: retireOnSchemaRefusal,
-      });
-      const extraction = await import('@/lib/server/material-extraction/runner');
-      if (!shutdownPromise) extractionRunner = extraction.startMaterialExtractionRunner();
-      if (!shutdownPromise) {
-        // Owner-level extraction of library sources (RFC #1716): what a
-        // conversation links is extracted once per owner, beside the session
-        // chain, which keeps serving copies made before links.
-        const ownerExtraction = await import('@/lib/server/material-extraction/owner-extraction');
-        ownerExtractionRunner = ownerExtraction.startOwnerExtractionRunner();
-        // Two bounded passes over old material objects, one per start each;
-        // neither blocks register() (see lib/server/materials/migrate-to-pool.ts).
-        const materialPasses = import('@/lib/server/materials/migrate-to-pool');
-        // Moving pre-pool material uploads into the asset pool is opt-in: it
-        // deletes their old objects, so an operator turns it on only once every
-        // instance runs this release.
-        if (process.env.MATERIALS_POOL_BACKFILL === '1') {
-          void materialPasses
-            .then(({ migrateOwnerMaterialsToPool }) => migrateOwnerMaterialsToPool())
-            .then((report) => console.info('[material-backfill] pass finished', report))
-            .catch((error) => console.error('[material-backfill] pass failed', error));
-        }
-        // Old originals of deleted sources whose cleanup after deletion failed.
-        // No new read reaches a deleted row, and this only retries a cleanup
-        // the deletion already authorized, so it needs no flag.
-        void materialPasses
-          .then(({ removeDeletedOriginals }) => removeDeletedOriginals())
-          .then((report) => console.info('[material-delete] cleanup pass finished', report))
-          .catch((error) => console.error('[material-delete] cleanup pass failed', error));
-      }
-    }
-  } catch (error) {
-    console.error('[instrumentation] Agent runtime startup failed', error);
+  if (role === 'standalone' || process.env.OPENMAIC_RUNTIME_MODE?.trim() !== 'external') {
+    await startBackgroundWorkers(workers, retireOnSchemaRefusal, () => !!shutdownPromise);
   }
 
   // Next.js handles SIGTERM/SIGINT itself: it stops accepting connections,
@@ -329,7 +211,7 @@ export async function registerNode(): Promise<void> {
         console.error('[instrumentation] Shutdown failed', error),
       ),
       signalCode,
-      httpGraceMs: HTTP_CLOSE_GRACE_MS,
+      httpGraceMs: role === 'next' ? HTTP_CLOSE_GRACE_MS : 0,
       deadlineMs: Math.max(SIGNAL_EXIT_TIMEOUT_MS, agentRuntimeConfig.stopTimeoutMs + 5_000),
       exitOwnedElsewhere: () => schemaRetirement !== undefined,
     });
@@ -346,7 +228,7 @@ export async function registerNode(): Promise<void> {
  * not start with, and the throw stops the process (see `register`). Warnings (the unset ACCESS_CODE warning, the model-routing
  * checks) are not here and never stop the process.
  */
-async function validateBootConfiguration(): Promise<void> {
+async function validateBootConfiguration(role: 'next' | 'standalone'): Promise<void> {
   // Each check runs through runConfigurationCheck, so only what the check
   // itself throws is reported as a refused configuration; a module that fails
   // to load is reported as a startup failure, with its stack.
@@ -359,6 +241,19 @@ async function validateBootConfiguration(): Promise<void> {
   // `docker compose up` for a deployment).
   const { requireDatabaseUrl } = await import('@/lib/server/database-requirement');
   runConfigurationCheck(() => requireDatabaseUrl());
+  runConfigurationCheck(() => {
+    const mode = process.env.OPENMAIC_RUNTIME_MODE?.trim();
+    if (mode && mode !== 'embedded' && mode !== 'external') {
+      throw new Error('OPENMAIC_RUNTIME_MODE must be embedded or external');
+    }
+  });
+  if (role === 'next') {
+    const { isRuntimeExternal, readExternalEndpoint } =
+      await import('@/lib/server/runtime-forward/endpoint');
+    runConfigurationCheck(() => {
+      if (isRuntimeExternal()) readExternalEndpoint();
+    });
+  }
   const { pblIdleTimeoutMs, pblArchiveFailureGraceMs } =
     await import('@/lib/server/pbl-v3/lifecycle-config');
   runConfigurationCheck(() => pblIdleTimeoutMs());

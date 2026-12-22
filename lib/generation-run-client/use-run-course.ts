@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 
 import { hasLearnerSceneChange, setServerGeneratingStage, useStageStore } from '@/lib/store/stage';
 import { useModelCapabilities } from '@/lib/model-settings/use-model-settings';
+import { useClassroomHref } from '@/lib/workbench/shell-extensions';
 import { fetchScenesByIds, fetchStageManifest } from '@/lib/workbench/stage-freshness';
 import { createLogger } from '@/lib/logger';
 import { getClientTranslation } from '@/lib/i18n';
@@ -267,6 +268,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
     [refresh],
   );
 
+  const classroomHref = useClassroomHref();
   const runStatus = view && !finished ? courseRunStatus(view) : null;
   const pausedOutline = view
     ? pausedOutlineOfRun(view, view.outline?.outlines ?? storeOutlines)
@@ -281,7 +283,10 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
       view && runStatus
         ? {
             status: runStatus,
-            href: courseRunHref({ id: view.runId, state: view.state, stageId: input.classroomId }),
+            href: courseRunHref(
+              { id: view.runId, state: view.state, stageId: input.classroomId },
+              classroomHref,
+            ),
           }
         : null,
     retryOutline,

@@ -22,10 +22,8 @@ export class StageRenameError extends Error {
 /**
  * Rename a course through `PATCH /api/stages/:id`, which owns the whole rule:
  * the owner gate is re-checked inside the write transaction and the name lands
- * in the stage document. Deliberately NOT `renameStage` from the storage
- * boundary — that path is a client-side read-modify-write of the whole
- * document, which a course list has no reason to pull down just to change a
- * name.
+ * in the stage document alone, so whatever else the course holds by then is
+ * kept. A client-side read-modify-write of the document could not promise that.
  *
  * Returns the name the server stored (its own trim), so the caller renders what
  * was persisted rather than what was typed.

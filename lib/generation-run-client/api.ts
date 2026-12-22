@@ -1,13 +1,20 @@
 /**
- * The run API as the browser calls it (`/api/generation-runs/**`) and the
- * material upload a run is started from (`POST /api/materials`). Every call is
- * owner-scoped by the request's identity; a failure throws a
- * {@link RunApiError} carrying the route's error code.
+ * The run API as the browser calls it (the Runtime contract, which the web
+ * server forwards under `/api/v1`) and the material upload a run is started
+ * from (`POST /api/materials`). Every call is owner-scoped by the request's
+ * identity; a failure throws a {@link RunApiError} carrying the error code.
  */
 import { resolveWorkbenchMaterialMime } from '@/lib/workbench/material-upload-policy';
+import {
+  createRuntimeClient,
+  operationUrl,
+  RuntimeApiError,
+  type CommandReceipt,
+} from '@/runtime/contract/generated/sdk';
 
 import { announceRunsChanged } from './runs-changed';
 import type { GenerationRunInput, RunSnapshot } from './types';
+import type { SceneOutline } from '@/lib/types/generation';
 
 /**
  * A refused or failed call. `serverMessage` is the route's caller-facing
@@ -61,6 +68,41 @@ async function failure(
   );
 }
 
+/** In front of the contract's own `/v1` paths. */
+const RUNTIME_BASE_URL = '/api';
+
+/** No token: the web server resolves the owner from the page's own identity. */
+const runtime = createRuntimeClient({
+  baseUrl: RUNTIME_BASE_URL,
+  fetch: (url, init) => fetch(url, { ...init, cache: 'no-store' }),
+});
+
+/** Answers whose message says no more than their status: the learner reads `fallbackKey`. */
+const UNEXPLAINED = new Set(['NOT_FOUND', 'INTERNAL_ERROR']);
+
+/** A Runtime call whose refusal is a {@link RunApiError}. */
+async function ask<T>(call: Promise<T>, fallbackKey: string): Promise<T> {
+  try {
+    return await call;
+  } catch (error) {
+    if (!(error instanceof RuntimeApiError)) throw error;
+    // `HTTP_<status>`: not an answer of the contract, such as a proxy's page.
+    const code = error.code.startsWith('HTTP_') ? undefined : error.code;
+    const message = code && !UNEXPLAINED.has(code) ? error.message : undefined;
+    throw new RunApiError(error.status, code, message, fallbackKey);
+  }
+}
+
+/** The event log of a run after `afterSeq`, for an `EventSource`. */
+export function runEventsUrl(runId: string, afterSeq: number): string {
+  return operationUrl(RUNTIME_BASE_URL, 'streamGenerationEvents', { id: runId, afterSeq });
+}
+
+/** Which of the owner's runs change, for an `EventSource`. */
+export function ownerNotificationsUrl(): string {
+  return operationUrl(RUNTIME_BASE_URL, 'streamNotifications');
+}
+
 async function postJson<T>(url: string, body: unknown, fallbackKey: string): Promise<T> {
   const response = await fetch(url, {
     method: 'POST',
@@ -71,17 +113,17 @@ async function postJson<T>(url: string, body: unknown, fallbackKey: string): Pro
   return (await response.json()) as T;
 }
 
-/** The run input the browser sends: what `POST /api/generation-runs` reads. */
+/** The run input the browser sends. */
 export type StartRunInput = GenerationRunInput;
 
-export async function startGenerationRun(input: StartRunInput): Promise<RunSnapshot> {
-  const body = await postJson<{ run: RunSnapshot }>(
-    '/api/generation-runs',
-    input,
+export async function startGenerationRun(input: StartRunInput): Promise<{ id: string }> {
+  // One id per call: sending the same course again is a second course.
+  const receipt = await ask(
+    runtime.startGeneration({ idempotencyKey: newCommandId('start'), body: input }),
     'upload.generateFailed',
   );
   announceRunsChanged();
-  return body.run;
+  return { id: receipt.resource.id };
 }
 
 /** The run's snapshot, or null when the owner has no such run. */
@@ -89,13 +131,16 @@ export async function fetchGenerationRun(
   runId: string,
   signal?: AbortSignal,
 ): Promise<RunSnapshot | null> {
-  const response = await fetch(`/api/generation-runs/${encodeURIComponent(runId)}`, {
-    cache: 'no-store',
-    ...(signal ? { signal } : {}),
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw await failure(response, 'generation.runLoadFailed');
-  return ((await response.json()) as { run: RunSnapshot }).run;
+  try {
+    const run = await ask(
+      runtime.getGenerationSnapshot({ id: runId }, { signal }),
+      'generation.runLoadFailed',
+    );
+    return run as RunSnapshot;
+  } catch (error) {
+    if (error instanceof RunApiError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 /** The owner's limits on runs: in progress, and waiting for their outline to be confirmed. */
@@ -104,55 +149,56 @@ export interface RunLimits {
   maxWaiting: number;
 }
 
-export async function listActiveGenerationRuns(): Promise<{
+export async function listActiveGenerationRuns(signal?: AbortSignal): Promise<{
   runs: RunSnapshot[];
   limits?: RunLimits;
 }> {
-  const response = await fetch('/api/generation-runs?active=1', { cache: 'no-store' });
-  if (!response.ok) throw await failure(response, 'generation.runLoadFailed');
-  return (await response.json()) as { runs: RunSnapshot[]; limits?: RunLimits };
+  const { generations, limits } = await ask(
+    runtime.listGenerations({}, { signal }),
+    'generation.runLoadFailed',
+  );
+  return { runs: generations as RunSnapshot[], limits };
 }
 
 export function confirmRunOutline(
   runId: string,
-  command: { commandId: string; outlineRevision: number; outlines?: unknown[] },
-): Promise<{ state: string; outlineRevision: number }> {
-  return postJson(
-    `/api/generation-runs/${encodeURIComponent(runId)}/confirm-outline`,
-    command,
+  { commandId, ...body }: { commandId: string; outlineRevision: number; outlines?: SceneOutline[] },
+): Promise<CommandReceipt> {
+  return ask(
+    runtime.confirmGenerationOutline({ id: runId, idempotencyKey: commandId, body }),
     'generation.outlineGenerateFailed',
   );
 }
 
 export function holdRunOutline(
   runId: string,
-  command: { commandId: string },
-): Promise<{ state: string }> {
-  return postJson(
-    `/api/generation-runs/${encodeURIComponent(runId)}/hold-outline`,
-    command,
+  { commandId }: { commandId: string },
+): Promise<CommandReceipt> {
+  return ask(
+    runtime.holdGenerationOutline({ id: runId, idempotencyKey: commandId }),
     'generation.outlineGenerateFailed',
   );
 }
 
 export function retryRun(
   runId: string,
-  command: { commandId: string; media?: { elementId: string } },
-): Promise<{ state: string }> {
-  return postJson(
-    `/api/generation-runs/${encodeURIComponent(runId)}/retry`,
-    command,
+  { commandId, ...body }: { commandId: string; media?: { elementId: string } },
+): Promise<CommandReceipt> {
+  return ask(
+    runtime.retryGeneration({ id: runId, idempotencyKey: commandId, body }),
     'generation.sceneGenerateFailed',
   );
 }
 
 /** Discard a run that has no course yet (its pending course card). */
 export async function discardGenerationRun(runId: string): Promise<void> {
-  const response = await fetch(`/api/generation-runs/${encodeURIComponent(runId)}`, {
-    method: 'DELETE',
-  });
-  if (!response.ok && response.status !== 404) {
-    throw await failure(response, 'upload.generateFailed');
+  try {
+    await ask(
+      runtime.cancelGeneration({ id: runId, idempotencyKey: newCommandId('discard') }),
+      'upload.generateFailed',
+    );
+  } catch (error) {
+    if (!(error instanceof RunApiError && error.status === 404)) throw error;
   }
   announceRunsChanged();
 }

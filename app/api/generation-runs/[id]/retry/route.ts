@@ -9,9 +9,10 @@
  *     else of the run runs again (409 `RUN_STATE_CONFLICT` for an element
  *     that has not failed, or failed for a reason Retry cannot change).
  *     Idempotent by `commandId`.
+ *
+ * Transitional: forwards to the Runtime contract, see
+ * `lib/server/runtime-forward/legacy-runs.ts`. The web app uses `/api/v1/*`.
  */
-import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
-import { GENERATION_MODEL_SLOTS } from '@/lib/server/generation/run/start';
 import type { NextRequest } from 'next/server';
 
 import { apiSuccess } from '@/lib/server/api-response';
@@ -25,22 +26,15 @@ import {
   parseRetry,
   readJsonBody,
 } from '@/lib/server/generation/run/input';
-import { generationRunConfig } from '@/lib/server/generation/run/config';
-import { wakeGenerationRunner } from '@/lib/server/generation/run/runner';
-import {
-  ActiveRunLimitError,
-  isRunId,
-  retryGenerationRun,
-  RunCommandConflictError,
-} from '@/lib/server/generation/run/store';
+import { isRunId } from '@/lib/server/generation/run/store';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
-import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
+import { forwardCommand } from '@/lib/server/runtime-forward/legacy-runs';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     if (!isRunId(id)) return ownerNotFound(responseHeaders);
     const body = await readJsonBody(req, MAX_COMMAND_BODY_BYTES);
     if (!body.ok) {
@@ -50,24 +44,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!command.ok) {
       return ownerApiError('INVALID_REQUEST', 400, command.message, responseHeaders);
     }
-    try {
-      await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
-      const result = await retryGenerationRun(id, ownerId, command.value, {
-        maxActiveRunsPerOwner: generationRunConfig().maxActiveRunsPerOwner,
-      });
-      if (!result) return ownerNotFound(responseHeaders);
-      wakeGenerationRunner();
-      // A Retry at the materials restarts their failed extractions.
-      wakeOwnerMaterialExtractor();
-      return withOwnerResponseHeaders(apiSuccess({ ...result }), responseHeaders);
-    } catch (error) {
-      if (error instanceof RunCommandConflictError) {
-        return ownerApiError('RUN_STATE_CONFLICT', 409, error.message, responseHeaders);
-      }
-      if (error instanceof ActiveRunLimitError) {
-        return ownerApiError('ACTIVE_RUN_LIMIT', 429, error.message, responseHeaders);
-      }
-      throw error;
-    }
+    const { commandId, media } = command.value;
+    const retried = await forwardCommand(
+      'retryGeneration',
+      principal,
+      id,
+      commandId,
+      { media },
+      responseHeaders,
+    );
+    if (!retried.ok) return retried.response;
+    return withOwnerResponseHeaders(apiSuccess(retried.value), responseHeaders);
   });
 }
