@@ -45,6 +45,8 @@ type SdkTypes = {
   GenerationFailure: Sdk.GenerationFailure;
   GenerationMediaState: Sdk.GenerationMediaState;
   GenerationSnapshot: Sdk.GenerationSnapshot;
+  GenerationListItem: Sdk.GenerationListItem;
+  GenerationList: Sdk.GenerationList;
   ConfirmOutlineBody: Sdk.ConfirmOutlineBody;
   RetryGenerationBody: Sdk.RetryGenerationBody;
   GenerationEvent: Sdk.GenerationEvent;
@@ -66,6 +68,7 @@ describe('runtime SDK types', () => {
   it('expresses the stored generation-run shapes without loss', () => {
     // What `lib/server/generation/run` stores fits the contract as it is.
     expectTypeOf<GenerationRunInput>().toExtend<Sdk.GenerationInput>();
+    expectTypeOf<GenerationRunSnapshot>().toExtend<Sdk.GenerationListItem>();
     expectTypeOf<
       GenerationRunSnapshot & { media: Record<string, Sdk.GenerationMediaState> }
     >().toExtend<Sdk.GenerationSnapshot>();

@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.3.0';
+export const CONTRACT_VERSION = '0.4.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -249,6 +249,33 @@ export type GenerationSnapshot = {
   updatedAt: string;
 };
 
+export type GenerationListItem = {
+  id: string;
+  state: GenerationState;
+  /** The step running now, the step a paused job stopped at, or null. */
+  step: string | null;
+  seq: number;
+  input: GenerationInput;
+  outline: GenerationOutline | null;
+  agents: GenerationAgentsResult | null;
+  /** The course, once its document exists. */
+  stageId: string | null;
+  progress: {
+    scenesTotal: number;
+    scenesCompleted: number;
+  };
+  error: GenerationFailure | null;
+  /** A countdown job waiting for its outline: when it confirms it itself. */
+  outlineAutoConfirmAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type GenerationList = {
+  /** Oldest first. The media and material details are in the snapshot. */
+  generations: GenerationListItem[];
+};
+
 export type ConfirmOutlineBody = {
   /** The revision the caller saw; if the outline moved on, the command answers 409 RUN_STATE_CONFLICT. */
   outlineRevision: number;
@@ -340,6 +367,13 @@ export const OPERATIONS = {
     command: false,
     stream: false,
   },
+  listGenerations: {
+    method: 'GET',
+    path: '/v1/generations',
+    query: [],
+    command: false,
+    stream: false,
+  },
   startGeneration: {
     method: 'POST',
     path: '/v1/generations',
@@ -402,6 +436,8 @@ export type OperationId = keyof typeof OPERATIONS;
 
 export type GetCapabilitiesInput = Record<string, never>;
 
+export type ListGenerationsInput = Record<string, never>;
+
 export type StartGenerationInput = {
   /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
@@ -452,6 +488,8 @@ export type StreamNotificationsInput = {
 export interface RuntimeClient {
   /** GET /v1/capabilities: The runtime version, its enabled features, and who the caller is. */
   getCapabilities(input?: GetCapabilitiesInput, options?: RequestOptions): Promise<Capabilities>;
+  /** GET /v1/generations: The owner's active generations. */
+  listGenerations(input?: ListGenerationsInput, options?: RequestOptions): Promise<GenerationList>;
   /** POST /v1/generations: Start generating a course. */
   startGeneration(input: StartGenerationInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/generations/{id}/confirm-outline: Confirm the outline the generation waits on, optionally edited. */

@@ -22,6 +22,7 @@ import {
   confirmGenerationOutline,
   getGenerationSnapshot,
   holdGenerationOutline,
+  listGenerations,
   retryGeneration,
   startGeneration,
   streamGenerationEvents,
@@ -82,6 +83,7 @@ export interface RuntimeExtensions {
 
 const handlers: HandlerTable = {
   getCapabilities,
+  listGenerations,
   startGeneration,
   confirmGenerationOutline,
   holdGenerationOutline,

@@ -27,8 +27,10 @@ import { startGenerationRunOnce, startRefusal } from '@/lib/server/generation/ru
 import {
   discardGenerationRun,
   holdGenerationRunOutline,
+  listActiveGenerationRuns,
   readGenerationRun,
   RunCommandConflictError,
+  runSnapshot,
   type CommandKey,
   type CommandResult,
 } from '@/lib/server/generation/run/store';
@@ -103,6 +105,11 @@ function hookRequest(headers: RuntimeRequestContext['headers']): Request {
   }
   return new Request('http://localhost/v1/generations', { method: 'POST', headers: forwarded });
 }
+
+export const listGenerations: OperationHandler<'listGenerations'> = async ({ caller }) => {
+  const runs = await listActiveGenerationRuns(caller.principal.ownerId);
+  return json(200, { generations: runs.map(runSnapshot) });
+};
 
 export const startGeneration: OperationHandler<'startGeneration'> = (context) =>
   command(context, () =>
