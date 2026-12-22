@@ -350,7 +350,7 @@ function UsageFill({ share, used }: { readonly share: number; readonly used: num
  * media -- counted separately. Without a pool quota only the usage is shown,
  * and nothing when the server sends no pool usage.
  */
-function FileStorage({
+function _FileStorage({
   limits,
   locale,
   t,
@@ -1665,16 +1665,12 @@ export function MaterialLibraryPage({
         </header>
 
         {tree.limits ? (
-          // One panel, two measures side by side: the knowledge base's own
-          // allowance, and the file storage counted apart from it.
-          <section
-            className={cn(
-              'grid overflow-hidden rounded-xl border border-[color:var(--ws-line)] bg-[color:var(--ws-surface)] shadow-[var(--ws-lift-sm)]',
-              Number.isFinite(tree.limits.assetUsedBytes) && 'sm:grid-cols-2',
-            )}
-          >
+          // Single-panel storage meter: the knowledge base allowance only.
+          // FileStorage (the per-owner asset pool) is intentionally hidden
+          // until a user-facing management or cleanup interface exists.
+          // See THU-MAIC/OpenMAIC#2578.
+          <section className="overflow-hidden rounded-xl border border-[color:var(--ws-line)] bg-[color:var(--ws-surface)] shadow-[var(--ws-lift-sm)]">
             <Usage limits={tree.limits} locale={locale} t={t} />
-            <FileStorage limits={tree.limits} locale={locale} t={t} />
           </section>
         ) : null}
 
