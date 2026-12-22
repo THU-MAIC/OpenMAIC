@@ -124,7 +124,7 @@ import {
   type RouteRetryOptions,
 } from './retry';
 import { generationStepDeadlines, withDeadline } from './deadline';
-import { runFailureCode, type RunFailureCode } from './failure-code';
+import { isActionableNarrationFailure, runFailureCode, type RunFailureCode } from './failure-code';
 import { reportCommittedRunEvents } from './hook-events';
 import type { RunMaterialImage, RunStepServices } from './services';
 import {
@@ -998,7 +998,8 @@ async function executeClaimedRun(
     const stageId = agents().stage.id;
     const { languageDirective } = outline();
     const allocated: string[] = [];
-    // Clips left silent: the asset store refused them, or the voice is not the slot's.
+    // Clips left silent: the asset store refused them, the voice is not the
+    // slot's, or a non-actionable TTS failure degraded after normal retries.
     let unvoiced = 0;
     const fence = (tx: Queryable) => fenceGenerationRunWriteIn(tx, lease);
 
@@ -1061,7 +1062,26 @@ async function executeClaimedRun(
       }
     };
     const narrateOne = async (action: SpeechAction) => {
-      const assetId = await narrate(action);
+      let assetId: string | null;
+      try {
+        assetId = await narrate(action);
+      } catch (error) {
+        if (
+          signal.aborted ||
+          isAbortError(error) ||
+          isGenerationRunLeaseLostError(error) ||
+          error instanceof RunCourseDeletedError ||
+          isNonRetryableHostFailure(error) ||
+          isActionableNarrationFailure(error)
+        ) {
+          throw error;
+        }
+        log.warn(
+          `run ${run.id}: ${stepId} clip ${action.id} narration failed; continuing unvoiced:`,
+          error,
+        );
+        assetId = null;
+      }
       if (assetId) {
         allocated.push(assetId);
         action.audioId = assetId;

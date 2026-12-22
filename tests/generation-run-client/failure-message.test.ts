@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyRunEvent, viewFromSnapshot } from '@/lib/generation-run-client/reducer';
-import { runFailureText, sceneFailureText } from '@/lib/generation-run-client/failure-message';
+import {
+  isNarrationFailureStep,
+  pendingSceneFailureText,
+  runFailureText,
+  sceneFailureText,
+} from '@/lib/generation-run-client/failure-message';
 import { RunApiError, runApiErrorText } from '@/lib/generation-run-client/api';
 
 import { event, snapshot } from './fixtures';
@@ -132,5 +137,59 @@ describe('what a paused run says', () => {
       errorCode: 'UPSTREAM_ERROR',
       statusCode: 502,
     });
+  });
+
+  it('recognizes narration steps and surfaces actionable narration guidance on pending cards', () => {
+    expect(isNarrationFailureStep('scene:0:narration')).toBe(true);
+    expect(isNarrationFailureStep('scene:12:narration')).toBe(true);
+    expect(isNarrationFailureStep('scene:0:content')).toBe(false);
+    expect(isNarrationFailureStep(null)).toBe(false);
+
+    expect(
+      pendingSceneFailureText(
+        {
+          step: 'scene:2:narration',
+          errorCode: 'QWEN_VC_RECLONE_REQUIRED',
+          outlineId: 'o3',
+        },
+        'o3',
+      ),
+    ).toEqual({ key: 'generation.qwenCloneNewGenerationHint' });
+    expect(
+      pendingSceneFailureText(
+        {
+          step: 'scene:2:narration',
+          errorCode: 'PROVIDER_QUOTA_EXHAUSTED',
+          outlineId: 'o3',
+        },
+        'o3',
+      ),
+    ).toEqual({ key: 'generation.quotaExhausted' });
+    expect(
+      pendingSceneFailureText(
+        {
+          step: 'scene:2:narration',
+          errorCode: 'PROVIDER_ACTION_REQUIRED',
+          message: 'Review your account usage.',
+          outlineId: 'o3',
+        },
+        'o3',
+      ),
+    ).toEqual({ text: 'Review your account usage.' });
+    expect(pendingSceneFailureText({ step: 'scene:2:narration', outlineId: 'o3' }, 'o3')).toEqual({
+      key: 'generation.speechFailed',
+    });
+    expect(
+      pendingSceneFailureText(
+        { step: 'scene:2:narration', errorCode: 'QWEN_VC_RECLONE_REQUIRED', outlineId: 'o3' },
+        'o2',
+      ),
+    ).toBeUndefined();
+    expect(
+      pendingSceneFailureText(
+        { step: 'scene:2:actions', errorCode: 'RATE_LIMITED', outlineId: 'o3' },
+        'o3',
+      ),
+    ).toBeUndefined();
   });
 });
