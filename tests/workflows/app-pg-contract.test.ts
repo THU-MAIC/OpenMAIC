@@ -14,7 +14,11 @@ interface Workflow {
   >;
 }
 
-const CLI_SMOKE = 'tests/cli/cli-smoke.pg.test.ts';
+/** Suites that start real servers, so they run in the CLI smoke job instead. */
+const CLI_SMOKE_SUITES = [
+  'tests/cli/cli-smoke.pg.test.ts',
+  'tests/server/runtime-forward/forwarding.pg.test.ts',
+];
 
 const readWorkflow = (file: string) =>
   load(readFileSync(resolve(process.cwd(), '.github/workflows', file), 'utf8')) as Workflow;
@@ -22,7 +26,7 @@ const readWorkflow = (file: string) =>
 it('runs the CLI smoke in a job of its own, which gates the merge', () => {
   const { jobs } = readWorkflow('ci.yml');
   const step = jobs['cli-smoke']!.steps.find((candidate) => candidate.name === 'CLI smoke');
-  expect(step?.run?.split(/\s+/)).toContain(CLI_SMOKE);
+  expect(step?.run?.split(/\s+/)).toEqual(expect.arrayContaining(CLI_SMOKE_SUITES));
   expect(step?.env?.PG_CONTRACT_URL).toBeTruthy();
   expect(jobs.check!.needs).toContain('cli-smoke');
 });
@@ -47,7 +51,7 @@ it('runs every other tracked app PostgreSQL suite with bounded file parallelism 
     encoding: 'utf8',
   })
     .split('\0')
-    .filter((suite) => suite && suite !== CLI_SMOKE)
+    .filter((suite) => suite && !CLI_SMOKE_SUITES.includes(suite))
     .sort();
   expect(suites.length).toBeGreaterThan(0);
   // Only the timeout options may accompany the suite paths; any other option
