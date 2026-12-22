@@ -8,7 +8,6 @@ import {
   createCallLlmStreamFn,
 } from '@/lib/agent/runtime/stream-fn';
 import { getModel } from '@/lib/ai/providers';
-import { withRequestStateTail } from '@/lib/agent/runtime/request-state-tail';
 import type { ToolCallProviderMetadata } from '@/lib/agent/runtime/provider-metadata';
 import type {
   AssistantMessage,
@@ -38,157 +37,6 @@ function emptyPartial(): AssistantMessage {
 }
 
 describe('createPartMapper — reasoning/thinking channel', () => {
-  it('closes each card with its own public topic before emitting any answer text', () => {
-    const partial = emptyPartial();
-    const closed: unknown[] = [];
-    const spoken: string[] = [];
-    const mapper = createPartMapper(
-      partial,
-      (event) => {
-        if (event.type === 'thinking_end')
-          closed.push(structuredClone(partial.content[event.contentIndex]));
-        if (event.type === 'text_delta') spoken.push(event.delta);
-      },
-      { headlineLocale: 'zh-CN' },
-    );
-    for (const topic of ['空列表的平均值', '保留原次序']) {
-      mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
-      mapper.handle({ type: 'reasoning-end' });
-      const before = closed.length;
-      mapper.handle({ type: 'text-delta', text: '[[to' });
-      mapper.handle({ type: 'text-delta', text: 'pic:' + topic + ']' });
-      expect(closed).toHaveLength(before);
-      mapper.handle({ type: 'text-delta', text: ']' });
-      expect(closed.at(-1)).toMatchObject({
-        headline: { text: topic, locale: 'zh-CN' },
-        headlineEndedAt: expect.any(Number),
-      });
-      mapper.handle({ type: 'text-delta', text: '正文。' });
-    }
-    mapper.finalize();
-    expect(spoken).toEqual(['正文。', '正文。']);
-  });
-
-  it.each([
-    { chunks: ['A plain answer.'], body: 'A plain answer.' },
-    { chunks: ['[[topic:中文]]', 'Answer'], body: 'Answer' },
-    { chunks: ['[[topic:' + 'x'.repeat(150), 'hidden tail]', ']    code'], body: '    code' },
-    { chunks: ['[[topic:rows[ids[', 'x'.repeat(150), ']] discarded]]Answer'], body: 'Answer' },
-    { chunks: ['[[topic:Read items[0]]', 'Answer'], body: 'Answer' },
-    { chunks: ['[[topic:unfinished'], body: '' },
-    { chunks: ['[[topic:broken\nAnswer'], body: 'Answer' },
-  ])('preserves the reply when a topic is absent or invalid: $body', ({ chunks, body }) => {
-    const partial = emptyPartial();
-    const mapper = createPartMapper(partial, () => {}, { headlineLocale: 'en-US' });
-    mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
-    for (const text of chunks) mapper.handle({ type: 'text-delta', text });
-    mapper.finalize();
-    expect(partial.content[0]).not.toHaveProperty('headline');
-    expect(
-      partial.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(''),
-    ).toBe(body);
-  });
-
-  it.each(['读取 tasks[0]', '比较 index[ids[0]] 对应元素', '检查 [[1], [2]]'])(
-    'keeps bracketed code in the topic at every chunk boundary: %s',
-    (title) => {
-      const header = `[[topic:${title}]]`;
-      const text = '[查看文件](#pbl-file=main.py)';
-      for (let split = 1; split <= header.length; split++) {
-        const partial = emptyPartial();
-        const deltas: string[] = [];
-        const mapper = createPartMapper(
-          partial,
-          (event) => {
-            if (event.type === 'text_delta') deltas.push(event.delta);
-          },
-          { headlineLocale: 'zh-CN' },
-        );
-        mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
-        mapper.handle({ type: 'text-delta', text: header.slice(0, split) });
-        mapper.handle({ type: 'text-delta', text: header.slice(split) + text });
-        mapper.finalize();
-        expect(partial.content[0]).toMatchObject({ headline: { text: title } });
-        expect(deltas.join('')).toBe(text);
-      }
-    },
-  );
-
-  it('binds the topic to the last metadata-only reasoning item and preserves provider replay', () => {
-    const partial = emptyPartial();
-    const closed: unknown[] = [];
-    const mapper = createPartMapper(
-      partial,
-      (event) => {
-        if (event.type === 'thinking_end')
-          closed.push(structuredClone(partial.content[event.contentIndex]));
-      },
-      { keepReasoningMetadata: true, headlineLocale: 'en-US' },
-    );
-    const providerMetadata = { openai: { itemId: 'rs_1', reasoningEncryptedContent: 'opaque' } };
-    mapper.handle({ type: 'reasoning-delta', text: 'First' });
-    mapper.handle({ type: 'reasoning-end' });
-    mapper.handle({ type: 'reasoning-start' });
-    mapper.handle({ type: 'reasoning-end', providerMetadata });
-    mapper.handle({ type: 'text-delta', text: '[[topic:Compare' });
-    mapper.handle({ type: 'text-delta', text: ' inputs]]Answer' });
-    mapper.finalize();
-    expect(closed).toHaveLength(2);
-    expect(closed[0]).not.toHaveProperty('headline');
-    expect(closed[1]).toMatchObject({
-      thinking: '',
-      providerMetadata,
-      headlineEndedAt: expect.any(Number),
-      headline: { text: 'Compare inputs', locale: 'en-US' },
-    });
-    expect(
-      toModelMessages([partial], { includeReasoning: true, headlineLocale: 'en-US' }),
-    ).toMatchObject([
-      {
-        content: [
-          { type: 'reasoning', text: 'First' },
-          { type: 'reasoning', text: '', providerOptions: providerMetadata },
-          { type: 'text', text: '[[topic:Compare inputs]]' },
-          { type: 'text', text: 'Answer' },
-        ],
-      },
-    ]);
-    expect(toModelMessages([partial])).toEqual([
-      { role: 'assistant', content: [{ type: 'text', text: 'Answer' }] },
-    ]);
-  });
-
-  it('finishes a tool-only card without borrowing a later title', () => {
-    const partial = emptyPartial();
-    const mapper = createPartMapper(partial, () => {}, { headlineLocale: 'en-US' });
-    mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
-    mapper.handle({ type: 'tool-call', toolCallId: 'ex', toolName: 'example', input: {} });
-    mapper.finalize();
-    expect(partial.content).toMatchObject([
-      { type: 'thinking', headlineEndedAt: expect.any(Number) },
-      { type: 'toolCall' },
-    ]);
-    expect(partial.content[0]).not.toHaveProperty('headline');
-  });
-
-  it('leaves an encrypted item without a public topic empty across a tool boundary', () => {
-    const partial = emptyPartial();
-    const mapper = createPartMapper(partial, () => {}, {
-      keepReasoningMetadata: true,
-      headlineLocale: 'en-US',
-    });
-    const providerMetadata = { openai: { itemId: 'rs_2', reasoningEncryptedContent: 'opaque' } };
-    mapper.handle({ type: 'reasoning-start' });
-    mapper.handle({ type: 'reasoning-end', providerMetadata });
-    mapper.handle({ type: 'tool-call', toolCallId: 'ex', toolName: 'example', input: {} });
-    mapper.finalize();
-    expect(partial.content).toMatchObject([
-      { type: 'thinking', thinking: '', providerMetadata, headlineEndedAt: expect.any(Number) },
-      { type: 'toolCall' },
-    ]);
-    expect(partial.content[0]).not.toHaveProperty('headline');
-  });
-
   it('maps reasoning-delta parts to thinking_start + thinking_delta and accumulates a thinking content block', () => {
     const partial = emptyPartial();
     const events: AssistantMessageEvent[] = [];
@@ -529,14 +377,12 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   async function driveDeepseekTurn(
     thinkingConfig?: { enabled?: boolean },
     messages: PiMessage[] = priorTurnMessages(),
-    headlineLocale?: string,
-    chunks = [chunk({ content: 'done' }), chunk({}, 'stop')],
   ) {
     const requestBodies: Array<Record<string, unknown>> = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       requestBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return sseBody(chunks);
+      return sseBody([chunk({ content: 'done' }), chunk({}, 'stop')]);
     }) as typeof globalThis.fetch;
 
     try {
@@ -548,25 +394,24 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
       const streamFn = createCallLlmStreamFn({
         languageModel: model,
         thinkingConfig,
-        headlineLocale,
         omitMaxOutputTokens: true,
       });
       const stream = streamFn(
         { id: 'maic-connector' } as never,
-        withRequestStateTail({ systemPrompt: 'sys', messages }, 'Sample host state.'),
+        { systemPrompt: 'sys', messages },
         undefined,
       );
-      let final: AssistantMessage | undefined;
-      for await (const event of stream as AsyncIterable<AssistantMessageEvent>)
-        if (event.type === 'done') final = event.message;
-      return { requestBodies, final };
+      for await (const _event of stream as unknown as AsyncIterable<unknown>) {
+        void _event;
+      }
+      return requestBodies;
     } finally {
       globalThis.fetch = originalFetch;
     }
   }
 
   it('carries the prior thinking block as reasoning_content when thinking is on', async () => {
-    const { requestBodies } = await driveDeepseekTurn({ enabled: true });
+    const requestBodies = await driveDeepseekTurn({ enabled: true });
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -575,101 +420,8 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
     expect(assistant?.reasoning_content).toBe('use the lookup tool');
   });
 
-  it('handles actual thinking blocks even when a teaching call requests a direct reply', async () => {
-    for (const enabled of [true, false]) {
-      const { requestBodies, final } = await driveDeepseekTurn(
-        { enabled },
-        priorTurnMessages(),
-        'en-US',
-        [
-          chunk({ reasoning_content: 'Sample' }),
-          chunk({ content: '[[topic:Default names]]Hello!' }),
-          chunk({}, 'stop'),
-        ],
-      );
-      expect(requestBodies).toHaveLength(1);
-      const wire = requestBodies[0]!.messages as { role: string; content: string }[];
-      expect(wire.at(-1)?.content).toContain('[[topic:TITLE]]');
-      expect(wire.at(-1)?.content).toContain('en-US');
-      expect(final?.content).toMatchObject([
-        { type: 'thinking', headline: { text: 'Default names', locale: 'en-US' } },
-        { type: 'text', text: 'Hello!' },
-      ]);
-    }
-  });
-
-  it('restores the public topic before speech and tools on the next teaching pass', async () => {
-    const messages = priorTurnMessages();
-    const preceding = messages[1] as AssistantMessage;
-    Object.assign(preceding.content[0]!, { headline: { text: 'Input shape', locale: 'en-US' } });
-    preceding.content.splice(1, 0, { type: 'text', text: 'Compare these inputs.' });
-    const { requestBodies, final } = await driveDeepseekTurn(
-      { enabled: false },
-      messages,
-      'en-US',
-      [
-        chunk({ reasoning_content: 'Sample' }),
-        chunk({ content: '[[topic:Output shape]]Now compare their outputs.' }),
-        chunk({
-          tool_calls: [
-            {
-              index: 0,
-              id: 'call-2',
-              type: 'function',
-              function: { name: 'lookup', arguments: '{}' },
-            },
-          ],
-        }),
-        chunk({}, 'tool_calls'),
-      ],
-    );
-    const wire = requestBodies[0]!.messages as { role: string; content: string }[];
-    const history = wire.find((m) => m.role === 'assistant');
-    expect(history?.content).toMatch(/\[\[topic:Input shape\]\]\s*Compare these inputs\./);
-    expect(history).not.toHaveProperty('reasoning_content');
-    expect(wire.at(-1)?.content).toContain('full speech, then native tools');
-    expect(wire.at(-1)?.content).not.toContain('A direct reply with no thinking block');
-    expect(wire[0]!.content).not.toContain('A direct reply with no thinking block');
-    expect(final?.content).toMatchObject([
-      { type: 'thinking', headline: { text: 'Output shape', locale: 'en-US' } },
-      { type: 'text', text: 'Now compare their outputs.' },
-      { type: 'toolCall', id: 'call-2' },
-    ]);
-    const nextTurn = [...messages, messages[0]!];
-    for (const view of [
-      toModelMessages(messages),
-      toModelMessages(messages, { headlineLocale: 'zh-CN' }),
-      toModelMessages(nextTurn, { headlineLocale: 'en-US' }),
-    ])
-      expect(JSON.stringify(view)).not.toContain('[[topic:');
-  });
-
-  it('requests a separate topic after a tool and passes untitled speech through without retrying', async () => {
-    const messages = priorTurnMessages();
-    const preceding = messages[1] as AssistantMessage;
-    Object.assign(preceding.content[0]!, { headline: { text: 'Input shape', locale: 'en-US' } });
-    preceding.content.splice(1, 0, { type: 'text', text: 'Compare these inputs.' });
-    const { requestBodies, final } = await driveDeepseekTurn({ enabled: true }, messages, 'en-US', [
-      chunk({ reasoning_content: 'Check the result.' }),
-      chunk({ content: 'The' }),
-      chunk({ content: ' second input is longer.' }),
-      chunk({}, 'stop'),
-    ]);
-    expect(requestBodies).toHaveLength(1);
-    const wire = requestBodies[0]!.messages as { role: string; content: string }[];
-    expect(wire.at(-2)?.role).toBe('tool');
-    expect(wire.at(-1)?.content).toContain('The previous topic covers only the earlier step');
-    expect(wire.at(-1)?.content).toContain('[[topic:TITLE]]');
-    expect(wire[0]!.content).not.toContain('The previous topic');
-    expect(final?.content).toMatchObject([
-      { type: 'thinking', thinking: 'Check the result.', headlineEndedAt: expect.any(Number) },
-      { type: 'text', text: 'The second input is longer.' },
-    ]);
-    expect(final?.content[0]).not.toHaveProperty('headline');
-  });
-
   it('strips the private marker instead of shipping it on a disabled turn', async () => {
-    const { requestBodies } = await driveDeepseekTurn({ enabled: false });
+    const requestBodies = await driveDeepseekTurn({ enabled: false });
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -680,10 +432,7 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   });
 
   it('round-trips an empty prior thinking block as an empty field without the marker', async () => {
-    const { requestBodies } = await driveDeepseekTurn(
-      { enabled: true },
-      emptyThinkingTurnMessages(),
-    );
+    const requestBodies = await driveDeepseekTurn({ enabled: true }, emptyThinkingTurnMessages());
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(
@@ -694,10 +443,7 @@ describe('createCallLlmStreamFn — reasoning round-trip on the driver wire', ()
   });
 
   it('drops an empty prior thinking block without a trace on a disabled turn', async () => {
-    const { requestBodies } = await driveDeepseekTurn(
-      { enabled: false },
-      emptyThinkingTurnMessages(),
-    );
+    const requestBodies = await driveDeepseekTurn({ enabled: false }, emptyThinkingTurnMessages());
 
     expect(requestBodies).toHaveLength(1);
     const assistant = (requestBodies[0]?.messages as Array<Record<string, unknown>>).find(

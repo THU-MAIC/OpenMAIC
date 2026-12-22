@@ -1025,7 +1025,6 @@ export async function teachingRunnerConfig(input: {
   const spoke = (messages: readonly AgentMessage[]) =>
     teachingTurn(messages).spoke || !!historyWindow.deliveredReply?.trim();
   return {
-    headlineLocale: uiLocale,
     drawingReceipts: boardTeaching && four ? drawingReceiptIds() : undefined,
     tools,
     systemPrompt,

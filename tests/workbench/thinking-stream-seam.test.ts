@@ -92,6 +92,24 @@ describe('reasoning stream through the workbench seams', () => {
     const html = renderToStaticMarkup(createElement(ChatTimeline, { chat: state.chat, plan: [] }));
     expect(html).toContain('data-testid="workbench-thinking-bar"');
     expect(html).toContain('data-streaming="true"');
+    expect(html).toContain('Check the source first');
+  });
+
+  it('ends thinking immediately and forwards the first teaching delta verbatim', () => {
+    const partial = emptyPartial();
+    const events: AssistantMessageEvent[] = [];
+    const mapper = createPartMapper(partial, (e) => events.push(e));
+    mapper.handle({ type: 'reasoning-delta', text: 'Review the example' });
+    mapper.handle({ type: 'reasoning-end' });
+    expect(events.at(-1)?.type).toBe('thinking_end');
+    const first = '[[topic:An unfinished example ' + 'a'.repeat(120) + ' Keep this sentence.';
+    mapper.handle({ type: 'text-delta', text: first });
+    expect(events.at(-1)).toMatchObject({ type: 'text_delta', delta: first });
+    mapper.finalize();
+    expect(partial.content).toEqual([
+      { type: 'thinking', thinking: 'Review the example' },
+      { type: 'text', text: first },
+    ]);
   });
 
   it('does not let an empty thinking_start consume the runner throttle slot', () => {
@@ -104,28 +122,6 @@ describe('reasoning stream through the workbench seams', () => {
         message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'now visible' }] },
       }),
     ).toBe(true);
-  });
-
-  it('lets a public topic through the runner even when reasoning is metadata-only', () => {
-    const partial = emptyPartial();
-    const mapper = createPartMapper(partial, () => {}, {
-      keepReasoningMetadata: true,
-      headlineLocale: 'en-US',
-    });
-    const update = { message: partial };
-    mapper.handle({ type: 'reasoning-start' });
-    mapper.handle({
-      type: 'reasoning-end',
-      providerMetadata: { openai: { reasoningEncryptedContent: 'opaque' } },
-    });
-    expect(hasRenderableAssistantUpdate(update)).toBe(false);
-    mapper.handle({ type: 'text-delta', text: '[[topic:List indexes]' });
-    expect(hasRenderableAssistantUpdate(update)).toBe(false);
-    mapper.handle({ type: 'text-delta', text: ']' });
-    expect(hasRenderableAssistantUpdate(update)).toBe(true);
-    expect(partial.content).toMatchObject([
-      { type: 'thinking', thinking: '', headline: { text: 'List indexes', locale: 'en-US' } },
-    ]);
   });
 
   it('snapshots the shared partial before the driver mutates its next delta', () => {

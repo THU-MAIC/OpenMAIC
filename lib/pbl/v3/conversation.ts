@@ -119,7 +119,8 @@ export interface LearningConversationEntry {
       }
     | {
         kind: 'thinking';
-        headline?: { text: string; locale: string };
+        /** Sole tool call in this model message. Only its visible receipt can label this card. */
+        actionToolId?: string;
         id: string;
         messageId?: number;
         text: string;

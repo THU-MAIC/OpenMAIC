@@ -2730,22 +2730,23 @@ it.each([false, true])(
         ...first,
         streaming: false,
         endedAt: 2100,
-        headline: { text: 'Compare options', locale: 'en-US' },
+        actionToolId: 'draw',
       };
       await publish({ ...view, revision: 2, conversation: [{ ...entry, parts: [finished] }] });
       expect(cards()[0]).toBe(card);
       expect(card.hasAttribute('data-streaming')).toBe(false);
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
       await act(async () => toggle.click());
-      expect(card.textContent).toContain(finished.headline.text);
+      expect(toggle.textContent).toBe('workbench.thinking.doneWithDuration');
+      expect(card.textContent).not.toContain(first.text);
       expect(mocks.speak).not.toHaveBeenCalled();
       expect(prose()).toBeUndefined();
       const speech = { ...entry.parts[0]!, text: 'Consider both options. '.repeat(8).trim() };
       const next = {
-        ...finished,
+        kind: 'thinking' as const,
         id: 'second',
-        text: '',
-        headline: { text: 'Trace changes', locale: 'en-US' },
+        text: '**Not a public summary**',
+        streaming: false,
       };
       await publish({
         ...view,
@@ -2772,12 +2773,15 @@ it.each([false, true])(
       await readFor(500);
       expect(prose()?.length).toBeGreaterThan(0);
       expect(prose()!.length).toBeLessThan(speech.text.length);
+      expect(toggle.textContent).not.toContain('workbench.tool.label.openBoard');
       expect(cards()).toHaveLength(1);
       expect(board()).toBeNull();
       await readFor(15000);
       expect(cards()).toHaveLength(2);
-      expect(cards()[1]?.textContent).toContain(next.headline.text);
-      expect(cards()[1]?.querySelector('button')?.disabled).toBe(true);
+      expect(toggle.textContent).toContain('workbench.tool.label.openBoard');
+      expect(cards()[1]?.textContent).toBe('workbench.thinking.done');
+      await act(async () => cards()[1]!.querySelector('button')!.click());
+      expect(cards()[1]?.querySelector('pre')?.textContent).toBe(next.text);
       if (companion) expect(board()).not.toBeNull();
       // The text-only workbench uses the same reader without mounting TTS.
       expect(mocks.speak.mock.calls.map(([, , text]) => text)).toEqual(

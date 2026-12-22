@@ -203,9 +203,8 @@ it('reveals consecutive cards only up to the next unread speech or action', () =
   const first = { kind: 'thinking', id: 'first', text: '#', streaming: true } as const;
   const next = {
     kind: 'thinking',
-    id: 'title',
-    text: '',
-    headline: { text: 'Read', locale: 'en-US' },
+    id: 'next',
+    text: 'A',
   } as const;
   const reply = entry([
     first,
@@ -217,7 +216,7 @@ it('reveals consecutive cards only up to the next unread speech or action', () =
   ]);
   const start = { replyId: reply.id, partId: null };
   const through = withAdjacentThinking(reply, start);
-  expect(through).toEqual({ replyId: reply.id, partId: 'title', offset: 0 });
+  expect(through).toEqual({ replyId: reply.id, partId: 'next', offset: 1 });
   expect(visibleThroughCursor(reply, through, true).parts).toMatchObject([
     first,
     { ...next, streaming: false },

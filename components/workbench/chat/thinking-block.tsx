@@ -19,7 +19,7 @@ export function ThinkingBlock({
   streaming = false,
   startedAt,
   endedAt,
-  headline,
+  collapsedPreview = thinkingBarPreview(text),
   stackPosition = 'single',
   t = defaultWorkbenchTranslator,
 }: {
@@ -27,16 +27,14 @@ export function ThinkingBlock({
   streaming?: boolean;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
-  /** PBL supplies null for an untitled card. Other callers keep their live preview. */
-  headline?: string | null;
+  /** Pass null for a status-only card. Omit to retain the workbench's live excerpt. */
+  collapsedPreview?: string | null;
   stackPosition?: ToolStackPosition;
   t?: WorkbenchTranslator;
 }) {
   const { expanded, toggle } = useThinkingBar();
 
-  const canExpand = headline === undefined ? !!text : !!text.trim();
-  if (!canExpand && !headline) return null;
-  const open = canExpand && expanded;
+  if (!text) return null;
 
   const summary = thinkingBarSummary(
     {
@@ -45,12 +43,11 @@ export function ThinkingBlock({
     },
     t,
   );
-  const preview = headline === undefined ? thinkingBarPreview(text) : streaming ? null : headline;
 
   return (
     <div
       className={styles.thinking.box}
-      data-open={open}
+      data-open={expanded}
       data-stack={stackPosition}
       data-streaming={streaming || undefined}
       data-testid="workbench-thinking-bar"
@@ -58,8 +55,7 @@ export function ThinkingBlock({
       <button
         type="button"
         className={styles.thinking.head}
-        aria-expanded={canExpand ? open : undefined}
-        disabled={!canExpand}
+        aria-expanded={expanded}
         onClick={toggle}
       >
         <span className={styles.thinking.icon} aria-hidden="true">
@@ -67,19 +63,17 @@ export function ThinkingBlock({
         </span>
         <span className={styles.thinking.text}>
           <span className={styles.thinking.name}>{summary}</span>
-          {!open && preview ? (
-            <span className={styles.thinking.arg} title={preview}>
-              {preview}
+          {!expanded && collapsedPreview ? (
+            <span className={styles.thinking.arg} title={collapsedPreview}>
+              {collapsedPreview}
             </span>
           ) : null}
         </span>
-        {canExpand && (
-          <span className={styles.thinking.car} aria-hidden="true">
-            {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          </span>
-        )}
+        <span className={styles.thinking.car} aria-hidden="true">
+          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        </span>
       </button>
-      {open ? (
+      {expanded ? (
         <div className={styles.thinking.body}>
           <pre className={styles.thinking.detail}>{text}</pre>
         </div>

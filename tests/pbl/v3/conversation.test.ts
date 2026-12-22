@@ -51,6 +51,36 @@ const message = (text: string) => ({
   },
 });
 describe('student conversation projection', () => {
+  it('links only a single reasoning block to a single later call in the same message', () => {
+    const thought = { type: 'thinking', thinking: 'Check this' };
+    const call = { type: 'toolCall', name: 'read_file', id: 'file' };
+    const end = (id: number, ...content: unknown[]) =>
+      event(id, 'message_end', { message: { role: 'assistant', content } });
+    const parts = projectConversation(
+      [
+        end(1, thought, { type: 'text', text: 'First, read the file.' }, call),
+        event(2, 'tool_execution_end', { toolCallId: call.id, toolName: call.name }),
+        end(3, thought),
+        end(4, call),
+        end(5, thought, call, { ...call, id: 'other' }),
+        end(6, thought, { ...thought }, call),
+        end(7, call, thought),
+      ],
+      'coder',
+      false,
+    ).flatMap((entry) => entry.parts);
+    const cards = parts.filter((part) => part.kind === 'thinking');
+    expect(parts.find((part) => part.kind === 'tool')?.id).toBe('tool-1-file');
+    expect(cards.map((part) => part.actionToolId)).toEqual([
+      'tool-1-file',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('marks stage-opening replies and their retries separately from questions and repairs', () => {
     const replies = projectConversation(
       [

@@ -401,21 +401,8 @@ export function hasRenderableAssistantUpdate(data: unknown): boolean {
   if (message?.role !== 'assistant' || !Array.isArray(message.content)) return true;
   return message.content.some((rawBlock) => {
     if (!rawBlock || typeof rawBlock !== 'object' || Array.isArray(rawBlock)) return false;
-    const block = rawBlock as {
-      type?: string;
-      text?: string;
-      thinking?: string;
-      headline?: { text?: string; locale?: string };
-    };
-    if (block.type === 'thinking') {
-      const { headline } = block;
-      return Boolean(
-        String(block.thinking ?? '').trim() ||
-        (typeof headline?.locale === 'string' &&
-          typeof headline.text === 'string' &&
-          headline.text.trim()),
-      );
-    }
+    const block = rawBlock as { type?: string; text?: string; thinking?: string };
+    if (block.type === 'thinking') return Boolean(String(block.thinking ?? '').trim());
     if (block.type === 'text') return Boolean(String(block.text ?? '').trim());
     return true;
   });
@@ -1367,7 +1354,6 @@ async function executeSession(
   let messageHadThinking = false;
   let thinkingEndPending = false;
   let thinkingEndEmitted = false;
-  let lastHeadlineFrameIndex = -1;
   const trackThinking = meta.id.startsWith('pbl-role-') ? createThinkingTimingTracker() : undefined;
 
   const appendEvent = (type: string, data: unknown, ts: number): void => {
@@ -1444,7 +1430,6 @@ async function executeSession(
     if (leaseLost) return;
 
     const now = Date.now();
-    let immediateHeadlineFrame = false;
     if (trackThinking) data = trackThinking(type, data, now);
     const endOwesThinkingEnd = type === 'message_end' && thinkingEndPending && !thinkingEndEmitted;
     if (type === 'message_start' || type === 'message_end') {
@@ -1452,31 +1437,17 @@ async function executeSession(
       messageHadThinking = false;
       thinkingEndPending = false;
       thinkingEndEmitted = false;
-      lastHeadlineFrameIndex = -1;
     }
     if (type === 'message_start' || type === 'message_update') {
       const message = (data as { message?: { role?: string; content?: unknown[] } })?.message;
       if (message?.role === 'assistant' && Array.isArray(message.content)) {
         let hasThinking = false;
         let hasText = false;
-        for (const [index, block] of (
-          message.content as Array<{
-            type?: string;
-            text?: string;
-            thinking?: string;
-            headlineEndedAt?: number | null;
-          }>
-        ).entries()) {
-          // Publish the completed card and the first nonempty reply without waiting
-          // for the token throttle. An empty text_start must not consume that slot.
-          if (
-            index > lastHeadlineFrameIndex &&
-            (typeof block?.headlineEndedAt === 'number' ||
-              (lastHeadlineFrameIndex >= 0 && block?.type === 'text' && block.text?.trim()))
-          ) {
-            lastHeadlineFrameIndex = index;
-            immediateHeadlineFrame = true;
-          }
+        for (const block of message.content as Array<{
+          type?: string;
+          text?: string;
+          thinking?: string;
+        }>) {
           if (block?.type === 'thinking' && String(block.thinking ?? '').trim()) {
             hasThinking = true;
           }
@@ -1488,8 +1459,7 @@ async function executeSession(
     }
     if (type === 'message_update') {
       if (!hasRenderableAssistantUpdate(data)) return;
-      if (!immediateHeadlineFrame && now - lastMessageUpdateAt < MESSAGE_UPDATE_MIN_INTERVAL_MS)
-        return;
+      if (now - lastMessageUpdateAt < MESSAGE_UPDATE_MIN_INTERVAL_MS) return;
       lastMessageUpdateAt = now;
     }
 
@@ -1861,7 +1831,6 @@ async function executeSession(
       supportsToolImages: driver.connection.modelInfo?.capabilities?.vision,
       maxOutputTokens: wireOutputTokens,
       omitMaxOutputTokens: wireOutputTokens === undefined,
-      headlineLocale: teaching?.headlineLocale,
       thinkingConfig: teaching ? teaching.thinkingConfig : driver.connection.thinkingConfig,
       unbounded: !!teaching,
       responseIdleTimeoutMs: teaching ? LLM_FETCH_TIMEOUT_MS : undefined,

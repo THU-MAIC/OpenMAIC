@@ -575,8 +575,7 @@ export function withAdjacentThinking(
     const part = entry.parts[next]!;
     if (part.kind === 'text' && !part.text.trim() && !part.afterBoardCalls?.length) continue;
     if (part.kind !== 'thinking') break;
-    if (part.text.trim() || part.headline?.text.trim())
-      cursor = { replyId: entry.id, partId: part.id, offset: part.text.length };
+    if (part.text.trim()) cursor = { replyId: entry.id, partId: part.id, offset: part.text.length };
   }
   return cursor;
 }

@@ -206,10 +206,9 @@ export function projectConversation(
   const supersededCursors = new Map<number, ReplyDisplayCursor>();
   const visiblePartIds = new Map<number, Set<string>>();
   const questions = reviewQuestions(events);
-  const pendingHeadline = new WeakSet<Part>();
-  const settleThinking = (ts: number, legacySignal = false) => {
+  const settleThinking = (ts: number) => {
     for (const part of blocks.values())
-      if (part.kind === 'thinking' && !(legacySignal && pendingHeadline.has(part))) {
+      if (part.kind === 'thinking') {
         part.streaming = false;
         part.endedAt ??= ts;
       }
@@ -445,7 +444,7 @@ export function projectConversation(
       continue;
     }
     if (event.type === 'thinking_end') {
-      settleThinking(event.ts, true);
+      settleThinking(event.ts);
       continue;
     }
     const message = record(data.message);
@@ -488,15 +487,7 @@ export function projectConversation(
         }
         if (block.type !== 'text' && block.type !== 'thinking') continue;
         const text = block.type === 'thinking' ? block.thinking : block.text;
-        const rawHeadline = record(block.headline);
-        const headline =
-          block.type === 'thinking' &&
-          typeof rawHeadline.text === 'string' &&
-          rawHeadline.text.trim() &&
-          typeof rawHeadline.locale === 'string'
-            ? { text: rawHeadline.text, locale: rawHeadline.locale }
-            : undefined;
-        if (typeof text !== 'string' || (!text && !headline)) continue;
+        if (typeof text !== 'string' || !text) continue;
         let part = blocks.get(index);
         if (!part) {
           if (block.type === 'text') settleThinking(event.ts);
@@ -518,13 +509,9 @@ export function projectConversation(
           precedingBoardCalls = [];
         }
         if (part.kind === 'thinking') {
-          if (block.headlineEndedAt === null) pendingHeadline.add(part);
-          else pendingHeadline.delete(part);
-          if (headline) part.headline = headline;
           const timing = record(record(data.pblThinkingTimings)[index]);
           if (typeof timing.startedAt === 'number') part.startedAt = timing.startedAt;
-          if (typeof block.headlineEndedAt === 'number') part.endedAt = block.headlineEndedAt;
-          else if (typeof timing.endedAt === 'number') part.endedAt = timing.endedAt;
+          if (typeof timing.endedAt === 'number') part.endedAt = timing.endedAt;
         }
         if (part.kind === 'text' && typeof message.timestamp === 'number')
           part.spokenAt = message.timestamp;
@@ -541,6 +528,23 @@ export function projectConversation(
           event.type !== 'message_end' && (part.kind !== 'thinking' || part.endedAt === undefined);
       }
       if (event.type === 'message_end') {
+        // A reply may join several model messages. Match the call in this
+        // message only, never the next tool in the displayed transcript.
+        const steps = content.filter(
+          (block) => block?.type === 'thinking' || block?.type === 'toolCall',
+        );
+        const [reasoning, call] = steps;
+        if (
+          steps.length === 2 &&
+          reasoning.type === 'thinking' &&
+          call.type === 'toolCall' &&
+          typeof call.id === 'string' &&
+          call.id
+        ) {
+          const thought = blocks.get(content.indexOf(reasoning));
+          if (thought?.kind === 'thinking')
+            thought.actionToolId = `tool-${event.attempt}-${call.id}`;
+        }
         settleThinking(event.ts);
         for (const part of blocks.values()) part.streaming = false;
         blocks.clear();
