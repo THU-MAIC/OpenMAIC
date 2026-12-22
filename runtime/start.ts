@@ -38,7 +38,7 @@ import {
   type RuntimeEnv,
   type RuntimeListenConfig,
 } from '@/runtime/server/config';
-import { removeConnectionFile, writeConnectionFile } from '@/runtime/server/connection-file';
+import { holdConnectionFile } from '@/runtime/server/connection-file';
 import { generateLocalToken } from '@/runtime/server/credentials';
 import type { HandlerTable } from '@/runtime/server/handler';
 import { listen } from '@/runtime/server/http';
@@ -165,7 +165,7 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
   }
 
   const url = connectUrl(address.address, address.port);
-  writeConnectionFile(config.connectionFile, {
+  const connectionFile = await holdConnectionFile(config.connectionFile, {
     version: 1,
     url,
     token: authenticator.localToken,
@@ -173,8 +173,7 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
     contractVersion: CONTRACT_VERSION,
     startedAt: new Date().toISOString(),
   });
-  const removeFile = () => removeConnectionFile(config.connectionFile, authenticator.localToken);
-  process.once('exit', removeFile);
+  process.once('exit', connectionFile.release);
   log.info(
     `Runtime listening on ${url}` +
       (isLoopbackAddress(address.address) ? '' : ` (bound to ${address.address})`) +
@@ -186,9 +185,9 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
     (closing ??= (async () => {
       process.off('SIGTERM', onSignal);
       process.off('SIGINT', onSignal);
+      connectionFile.release();
+      process.off('exit', connectionFile.release);
       await listener.close();
-      removeFile();
-      process.off('exit', removeFile);
     })());
   // The workers drain on the same signals (instrumentation-node.ts); stop
   // taking requests and end the open streams at once.

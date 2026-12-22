@@ -26,6 +26,16 @@ function next(request: NextRequest, identity: NavigationIdentity | undefined): N
   return response;
 }
 
+/** `/api/v1/*` answers in the Runtime contract's error shape, every other route in the app's. */
+function apiError(pathname: string, status: number, contractCode: string, message: string) {
+  return NextResponse.json(
+    pathname.startsWith('/api/v1/')
+      ? { error: { code: contractCode, message } }
+      : { success: false, errorCode: 'INVALID_REQUEST', error: message },
+    { status },
+  );
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -52,13 +62,11 @@ export async function proxy(request: NextRequest) {
     if (pathname.startsWith('/api/') && pathname !== '/api/health') {
       const deprecated = DEPRECATED_PROVIDER_HEADERS.filter((name) => request.headers.has(name));
       if (deprecated.length) {
-        return NextResponse.json(
-          {
-            success: false,
-            errorCode: 'INVALID_REQUEST',
-            error: `Remove deprecated provider headers: ${deprecated.join(', ')}. Configure providers and slots in OpenMAIC instead. Migration: ${PROVIDER_MIGRATION_URL}`,
-          },
-          { status: 400 },
+        return apiError(
+          pathname,
+          400,
+          'INVALID_REQUEST',
+          `Remove deprecated provider headers: ${deprecated.join(', ')}. Configure providers and slots in OpenMAIC instead. Migration: ${PROVIDER_MIGRATION_URL}`,
         );
       }
     }
@@ -83,10 +91,7 @@ export async function proxy(request: NextRequest) {
 
   // API requests without valid cookie → 401
   if (pathname.startsWith('/api/')) {
-    return NextResponse.json(
-      { success: false, errorCode: 'INVALID_REQUEST', error: 'Access code required' },
-      { status: 401 },
-    );
+    return apiError(pathname, 401, 'UNAUTHENTICATED', 'Access code required');
   }
 
   // Page requests → let through, frontend shows modal

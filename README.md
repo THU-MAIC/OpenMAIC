@@ -255,25 +255,34 @@ server refuses to start and tells you how to provide one (see
 pnpm build && DATABASE_URL=postgres://... pnpm start
 ```
 
-By default Next.js also runs the background workers (`OPENMAIC_RUNTIME_MODE=embedded`).
-To run them in a separate Node process from a source checkout, set
-`OPENMAIC_RUNTIME_MODE=external` on the web server and start `pnpm runtime` in
-a second terminal from the same directory. The worker reads `.env.local` if
-present. Give both processes the same database, persistent `data/` directory,
-instance secret, model configuration, storage settings and feature flags.
-The worker always runs the enabled schedules, even with `external` set. Keep it
-running while the web server accepts jobs. In external mode jobs wait for a
-worker to pick them up on its next scan. Restart Next with the default setting
-to return to one process.
+By default this one process is everything: it serves the web app, runs the
+background workers and serves the Runtime HTTP API that the web app itself uses
+(see [`runtime/README.md`](runtime/README.md)). The API listens on `127.0.0.1`
+and writes its address and a local token to `data/runtime/connection.json`,
+readable by its owner only.
 
-`pnpm runtime` also serves the Runtime HTTP API (see [`runtime/README.md`](runtime/README.md)).
-It listens on `127.0.0.1` and writes its address and a local token to
-`data/runtime/connection.json`, readable by its owner only.
-
-The `openmaic` command line uses that API to create courses without the web app:
+To run the workers and the API in a separate Node process from a source
+checkout, put this in `.env.local` and start `pnpm runtime` in a second terminal
+from the same directory:
 
 ```bash
-pnpm openmaic serve                                     # runs the runtime, unless one is running
+OPENMAIC_RUNTIME_MODE=external
+OPENMAIC_RUNTIME_PORT=4000
+OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000
+OPENMAIC_RUNTIME_SERVICE_KEY=   # the output of: openssl rand -base64 48
+```
+
+Give both processes the same database, persistent `data/` directory, instance
+secret, model configuration, storage settings and feature flags. Keep the
+Runtime running: while it is away, creating and following courses answers 503,
+and works again once it is back. Remove `OPENMAIC_RUNTIME_MODE` to return to one
+process. More in the [deployment guide](packages/docs/content/docs/deployment.mdx#the-runtime).
+
+The `openmaic` command line uses the same API to create courses without the web
+app:
+
+```bash
+pnpm openmaic serve                                     # runs the runtime, unless one (or the web server) is running
 pnpm openmaic generate "Teach photosynthesis" --follow  # in a second terminal
 pnpm openmaic runs confirm <id>                         # confirms the outline
 ```

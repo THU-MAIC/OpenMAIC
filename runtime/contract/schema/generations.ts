@@ -272,6 +272,13 @@ export const GenerationList = Type.Object({
   generations: Type.Array(GenerationListItem, {
     description: 'Oldest first. The media and material details are in the snapshot.',
   }),
+  limits: Type.Object(
+    {
+      maxActive: Type.Integer({ description: 'In progress at once.' }),
+      maxWaiting: Type.Integer({ description: 'Waiting for their outline at once.' }),
+    },
+    { description: 'How many generations the owner may have; one more answers 429.' },
+  ),
 });
 export type GenerationList = Static<typeof GenerationList>;
 

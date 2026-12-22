@@ -32,9 +32,18 @@ import {
 import { hasAgentEventWakeupSubscriber } from '@/lib/server/agent-runtime/event-notify-bus';
 import { setMaterialByteStoreForTests } from '@/lib/server/materials/bytes';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
+import { setEmbeddedEndpoint } from '@/lib/server/runtime-forward/endpoint';
 import { Value } from 'typebox/value';
 
-import { bootKernel, drive, framesUntil, MODEL_CONFIG, OUTLINES, type Kernel } from './_kernel';
+import {
+  bootKernel,
+  drive,
+  framesUntil,
+  MODEL_CONFIG,
+  OUTLINES,
+  SERVICE_KEY,
+  type Kernel,
+} from './_kernel';
 
 const UNKNOWN = 'run-AAAAAAAAAAAAAAAA';
 const UNTIL = { timeout: 10_000, interval: 20 };
@@ -107,6 +116,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       duplicate: false,
       resource: { type: 'generation', id: expect.stringMatching(/^run-/) },
       seq: 1,
+      state: 'preparing',
     });
     const { id } = receipt.resource;
     expect(await drive(id)).toBe('waiting');
@@ -136,7 +146,10 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
 
   it('lists the active generations of the caller only', async () => {
     const client = kernel.as(owner());
-    expect(await client.listGenerations()).toEqual({ generations: [] });
+    expect(await client.listGenerations()).toEqual({
+      generations: [],
+      limits: { maxActive: expect.any(Number), maxWaiting: expect.any(Number) },
+    });
     const outlined = await waiting(client, 'a');
     const completed = await waiting(client, 'b');
     await client.confirmGenerationOutline({
@@ -187,6 +200,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
         duplicate: true,
         resource: { type: 'generation', id },
         seq: 1,
+        state: 'preparing',
       });
     });
 
@@ -427,6 +441,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       const cookie = '7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d';
       const client = kernel.as(`anon:${cookie}`);
       const { resource } = await client.startGeneration({ idempotencyKey: 'start', body });
+      setEmbeddedEndpoint({ url: kernel.connection.url, serviceKey: SERVICE_KEY });
       const { DELETE } = await import('@/app/api/generation-runs/[id]/route');
       const discard = (key?: string) =>
         DELETE(

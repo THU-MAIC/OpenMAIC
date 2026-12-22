@@ -303,10 +303,14 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
+      # And the web app's routes in front of the Runtime, on the same database.
       - name: CLI smoke
         env:
           PG_CONTRACT_URL: postgresql://postgres:postgres@localhost:5432/openmaic
-        run: pnpm exec vitest run --reporter=verbose tests/cli/cli-smoke.pg.test.ts
+        run: >-
+          pnpm exec vitest run --reporter=verbose
+          tests/cli/cli-smoke.pg.test.ts
+          tests/server/runtime-forward/forwarding.pg.test.ts
 
   # The required check. A job skipped because something it needs failed
   # counts as passing for a required check, so this must not be skipped:

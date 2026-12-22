@@ -12,22 +12,15 @@
  * Another owner's run answers the same 404 as an unknown one; an owner
  * holding too many run streams gets 429. The stream only reads: closing it
  * never affects the run.
+ *
+ * Transitional: forwards to the Runtime contract, see
+ * `lib/server/runtime-forward/legacy-runs.ts`. The web app uses `/api/v1/*`.
  */
 import type { NextRequest } from 'next/server';
 
-import { isRunId, readGenerationRun } from '@/lib/server/generation/run/store';
-import {
-  acquireRunStreamSlot,
-  polledEventStream,
-  sseFrame,
-  sseHeaders,
-} from '@/lib/server/generation/run/sse';
-import {
-  readRunFrames,
-  RUN_EVENTS_POLL_INTERVAL_MS,
-  type RunStreamFrame,
-} from '@/lib/server/generation/run/stream';
+import { isRunId } from '@/lib/server/generation/run/store';
 import { authenticateRequestOwner } from '@/lib/server/identity/with-owner';
+import { forwardStream, runEventFrames } from '@/lib/server/runtime-forward/legacy-runs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,49 +29,22 @@ function parseCursor(value: string | null): number {
   return value && /^\d{1,15}$/.test(value) ? Number(value) : 0;
 }
 
-function encode(runId: string, frame: RunStreamFrame): string {
-  switch (frame.type) {
-    case 'event':
-      return sseFrame(frame.event.type, { ...frame.event, phase: frame.phase }, frame.event.seq);
-    case 'caught_up':
-      return sseFrame('caught_up', frame);
-    case 'resync':
-      return sseFrame('resync', {
-        type: 'resync',
-        reason: 'compacted',
-        from: frame.from,
-        snapshot: `/api/generation-runs/${runId}`,
-        oldestSeq: frame.oldestSeq,
-      });
-  }
-}
-
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const owner = await authenticateRequestOwner(req);
   if (!owner.ok) return owner.response;
   const { principal, responseHeaders } = owner;
-  const run = isRunId(id) ? await readGenerationRun(id, principal.ownerId) : null;
-  if (!run) return new Response('Not found', { status: 404, headers: responseHeaders });
-  const release = acquireRunStreamSlot(principal.ownerId);
-  if (!release) {
-    responseHeaders.set('Retry-After', '5');
-    return new Response('Too many open generation run streams', {
-      status: 429,
-      headers: responseHeaders,
-    });
-  }
-
+  if (!isRunId(id)) return new Response('Not found', { status: 404, headers: responseHeaders });
   const url = new URL(req.url);
-  const from = parseCursor(req.headers.get('last-event-id') ?? url.searchParams.get('after'));
-  const read = readRunFrames(id, from);
-
-  const stream = polledEventStream({
-    wakeup: { kind: 'generation-run', runId: id },
-    pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
-    onClose: release,
-    signal: req.signal,
-    read: (write) => read((frame) => write(encode(id, frame))),
-  });
-  return new Response(stream, { headers: sseHeaders(responseHeaders) });
+  const afterSeq = parseCursor(req.headers.get('last-event-id') ?? url.searchParams.get('after'));
+  return forwardStream(
+    {
+      operationId: 'streamGenerationEvents',
+      principal,
+      input: { id, afterSeq },
+      signal: req.signal,
+    },
+    responseHeaders,
+    (answer) => runEventFrames(id, answer),
+  );
 }

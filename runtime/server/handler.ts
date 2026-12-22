@@ -77,7 +77,7 @@ export interface ErrorResult {
   readonly kind: 'error';
   readonly status: number;
   readonly error: ErrorBody['error'];
-  readonly headers?: Readonly<Record<string, string>>;
+  readonly headers?: Readonly<Record<string, string | string[]>>;
 }
 
 export type OperationHandler<Id extends OperationId> = (
@@ -98,7 +98,7 @@ export function refuse(
   status: number,
   code: string,
   message: string,
-  headers?: Record<string, string>,
+  headers?: ErrorResult['headers'],
 ): ErrorResult {
   return { kind: 'error', status, error: { code, message }, ...(headers ? { headers } : {}) };
 }

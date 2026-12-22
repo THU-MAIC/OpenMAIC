@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.4.0';
+export const CONTRACT_VERSION = '0.5.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -35,6 +35,8 @@ export type CommandReceipt = {
   resource: ResourceRef;
   /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
   seq: number;
+  /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+  state?: string;
 };
 
 /** Sent once per connection, after the backlog after `afterSeq`. */
@@ -274,6 +276,13 @@ export type GenerationListItem = {
 export type GenerationList = {
   /** Oldest first. The media and material details are in the snapshot. */
   generations: GenerationListItem[];
+  /** How many generations the owner may have; one more answers 429. */
+  limits: {
+    /** In progress at once. */
+    maxActive: number;
+    /** Waiting for their outline at once. */
+    maxWaiting: number;
+  };
 };
 
 export type ConfirmOutlineBody = {
@@ -523,10 +532,13 @@ export interface RuntimeClient {
   ): Promise<Response>;
 }
 export interface RuntimeClientOptions {
-  /** The runtime's address, such as the `url` of its connection file. */
+  /** The runtime's address, such as the `url` of its connection file. In a browser it may be a path. */
   baseUrl: string;
-  /** The local token, or the service key. */
-  token: string;
+  /**
+   * The local token, or the service key. Left out where something in front of
+   * the runtime authenticates the caller, as the web app does for its pages.
+   */
+  token?: string;
   /** With the service key: the owner the call acts for, sent in the principal header. */
   principal?: Principal;
   fetch?: typeof fetch;
@@ -606,6 +618,29 @@ export async function* readFrames<Frame>(response: Response): AsyncGenerator<Fra
 type AnyInput = Record<string, unknown> & { idempotencyKey?: string; body?: unknown };
 
 /**
+ * The URL of an operation with its path and query parameters, for a caller
+ * that opens it without {@link createRuntimeClient}, such as an `EventSource`.
+ */
+export function operationUrl(
+  baseUrl: string,
+  operationId: OperationId,
+  input: object = {},
+): string {
+  const operation: OperationInfo = OPERATIONS[operationId];
+  const values = input as Record<string, unknown>;
+  const path = operation.path.replace(/\{(\w+)\}/g, (_, name: string) =>
+    encodeURIComponent(String(values[name])),
+  );
+  const query = new URLSearchParams();
+  for (const name of operation.query) {
+    if (values[name] !== undefined) query.set(name, String(values[name]));
+  }
+  const search = query.toString();
+  // Appended, not resolved: a base URL with a path prefix keeps it.
+  return baseUrl.replace(/\/+$/, '') + path + (search && `?${search}`);
+}
+
+/**
  * A client with one method per operation. JSON operations answer their
  * parsed body and throw {@link RuntimeApiError} for any other status; stream
  * operations answer the open `Response`, whose body is the SSE stream
@@ -613,18 +648,10 @@ type AnyInput = Record<string, unknown> & { idempotencyKey?: string; body?: unkn
  */
 export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClient {
   const doFetch = options.fetch ?? fetch;
-  // Appended, not resolved: a base URL with a path prefix keeps it.
-  const base = options.baseUrl.replace(/\/+$/, '');
   const call = async (operationId: OperationId, input: AnyInput, request: RequestOptions) => {
     const operation: OperationInfo = OPERATIONS[operationId];
-    const path = operation.path.replace(/\{(\w+)\}/g, (_, name: string) =>
-      encodeURIComponent(String(input[name])),
-    );
-    const url = new URL(base + path);
-    for (const name of operation.query) {
-      if (input[name] !== undefined) url.searchParams.set(name, String(input[name]));
-    }
-    const headers: Record<string, string> = { authorization: `Bearer ${options.token}` };
+    const headers: Record<string, string> = {};
+    if (options.token !== undefined) headers.authorization = `Bearer ${options.token}`;
     if (options.principal) headers[PRINCIPAL_HEADER] = encodePrincipal(options.principal);
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
     if (operation.stream) headers.accept = 'text/event-stream';
@@ -633,7 +660,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
     }
-    const response = await doFetch(url, {
+    const response = await doFetch(operationUrl(options.baseUrl, operationId, input), {
       method: operation.method,
       headers,
       body,

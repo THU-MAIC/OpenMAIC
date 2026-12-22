@@ -14,6 +14,15 @@ import { credentialMatches, decodeForwardedPrincipal } from './credentials';
 
 export const SERVICE_KEY_ENV = 'OPENMAIC_RUNTIME_SERVICE_KEY';
 
+/**
+ * Transitional, for the web app's `/api/generation-runs/*` routes only, and
+ * deleted with them: a service that sends `resource` has its command's key
+ * compared within its generation and by action only, as those routes always
+ * compared a `commandId`. Not part of the contract, and ignored from any other
+ * caller.
+ */
+export const KEY_SCOPE_HEADER = 'x-openmaic-key-scope';
+
 /** Shorter keys are refused at startup. */
 export const MIN_SERVICE_KEY_LENGTH = 32;
 

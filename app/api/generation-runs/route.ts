@@ -20,7 +20,12 @@
  *     outlining or generating; `maxWaiting` runs waiting for confirmation),
  *     so a client can tell before uploading materials that a start would be
  *     refused.
+ *
+ * Transitional: forwards to the Runtime contract, see
+ * `lib/server/runtime-forward/legacy-runs.ts`. The web app uses `/api/v1/*`.
  */
+import { randomUUID } from 'node:crypto';
+
 import type { NextRequest } from 'next/server';
 
 import { apiSuccess } from '@/lib/server/api-response';
@@ -30,10 +35,9 @@ import {
   parseRunInput,
   readJsonBody,
 } from '@/lib/server/generation/run/input';
-import { generationRunConfig } from '@/lib/server/generation/run/config';
-import { startGenerationRun, startRefusal } from '@/lib/server/generation/run/start';
-import { listActiveGenerationRuns, runSnapshot } from '@/lib/server/generation/run/store';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { forwardJson, readRun, withoutDetails } from '@/lib/server/runtime-forward/legacy-runs';
+import type { CommandReceipt, GenerationList } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
 
 const log = createLogger('GenerationRuns API');
@@ -42,7 +46,6 @@ export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
   return withRequestOwner(req, async (principal, responseHeaders) => {
-    const { ownerId } = principal;
     const body = await readJsonBody(req, MAX_START_BODY_BYTES);
     if (!body.ok) {
       return ownerApiError('INVALID_REQUEST', body.status, body.message, responseHeaders);
@@ -51,24 +54,25 @@ export async function POST(req: NextRequest) {
     if (!parsed.ok) return ownerApiError('INVALID_REQUEST', 400, parsed.message, responseHeaders);
 
     try {
-      const run = await startGenerationRun(ownerId, parsed.value, {
-        principal,
-        request: req,
-        origin: 'generation-runs',
-      });
-      return withOwnerResponseHeaders(apiSuccess({ run: runSnapshot(run) }, 202), responseHeaders);
+      const started = await forwardJson<CommandReceipt>(
+        {
+          operationId: 'startGeneration',
+          principal,
+          // This route never had a key: every request is a start of its own.
+          headers: { 'idempotency-key': `start-${randomUUID()}` },
+          caller: req.headers,
+          body: JSON.stringify(parsed.value),
+        },
+        responseHeaders,
+      );
+      if (!started.ok) return started.response;
+      const run = await readRun(principal, started.value.resource.id, responseHeaders);
+      if (!run.ok) return run.response;
+      return withOwnerResponseHeaders(
+        apiSuccess({ run: withoutDetails(run.value) }, 202),
+        responseHeaders,
+      );
     } catch (error) {
-      const refusal = startRefusal(error);
-      if (refusal) {
-        const response = ownerApiError(
-          refusal.code,
-          refusal.status,
-          refusal.message,
-          responseHeaders,
-        );
-        for (const [key, value] of refusal.headers ?? []) response.headers.append(key, value);
-        return response;
-      }
       log.error('Generation run creation failed:', error);
       return ownerApiError(
         'INTERNAL_ERROR',
@@ -81,7 +85,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     if (new URL(req.url).searchParams.get('active') !== '1') {
       return ownerApiError(
         'INVALID_REQUEST',
@@ -90,17 +94,12 @@ export async function GET(req: NextRequest) {
         responseHeaders,
       );
     }
-    const runs = await listActiveGenerationRuns(ownerId);
-    const config = generationRunConfig();
-    return withOwnerResponseHeaders(
-      apiSuccess({
-        runs: runs.map(runSnapshot),
-        limits: {
-          maxActive: config.maxActiveRunsPerOwner,
-          maxWaiting: config.maxWaitingRunsPerOwner,
-        },
-      }),
+    const listed = await forwardJson<GenerationList>(
+      { operationId: 'listGenerations', principal },
       responseHeaders,
     );
+    if (!listed.ok) return listed.response;
+    const { generations: runs, limits } = listed.value;
+    return withOwnerResponseHeaders(apiSuccess({ runs, limits }), responseHeaders);
   });
 }

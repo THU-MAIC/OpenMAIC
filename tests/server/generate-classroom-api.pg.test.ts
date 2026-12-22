@@ -33,6 +33,8 @@ import type { LlmStage } from '@/lib/server/model-routes';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
 
+import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generate_classroom_api_test';
 const OWNER_COOKIE = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
@@ -166,6 +168,7 @@ const MODEL_CONFIG = {
 describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
+  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
   const bytes = new Map<string, Buffer>();
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
@@ -183,6 +186,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
+    runtime = await startTestEmbeddedRuntime();
     setMaterialByteStoreForTests({
       put: async (key, body) => {
         bytes.set(key, Buffer.from(await new Response(body as BodyInit).arrayBuffer()));
@@ -202,6 +206,7 @@ describe.skipIf(!contractUrl)('the headless classroom API on PostgreSQL', () => 
   });
 
   afterAll(async () => {
+    await runtime.close();
     await stopAgentEventNotifyBus();
     setDeploymentConfigForTests();
     setMaterialByteStoreForTests(null);

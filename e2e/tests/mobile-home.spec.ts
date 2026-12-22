@@ -289,11 +289,10 @@ test('paused generation rows show a continuation affordance without another acti
   await page.setViewportSize({ width: 320, height: 780 });
   const name = 'Create a course about photosynthesis and plant growth';
   await page.route('**/api/stages', (route) => route.fulfill({ json: { stages: [] } }));
-  await page.route('**/api/generation-runs?active=1', (route) =>
+  await page.route('**/api/v1/generations', (route) =>
     route.fulfill({
       json: {
-        success: true,
-        runs: [
+        generations: [
           {
             id: 'compact-paused',
             state: 'paused',
@@ -313,7 +312,7 @@ test('paused generation rows show a continuation affordance without another acti
       },
     }),
   );
-  await page.route('**/api/generation-runs/events', (route) =>
+  await page.route('**/api/v1/notifications', (route) =>
     route.fulfill({ contentType: 'text/event-stream', body: '' }),
   );
   await page.goto('/');

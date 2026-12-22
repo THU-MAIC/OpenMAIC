@@ -54,6 +54,12 @@ export const CommandReceipt = Type.Object(
       description:
         "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here.",
     }),
+    state: Type.Optional(
+      Type.String({
+        description:
+          "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since.",
+      }),
+    ),
   },
   { description: 'The receipt of an accepted command.' },
 );

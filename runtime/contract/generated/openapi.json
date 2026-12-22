@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -582,6 +582,10 @@
             "type": "integer",
             "minimum": 0,
             "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+          },
+          "state": {
+            "type": "string",
+            "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
           }
         },
         "description": "The receipt of an accepted command."
@@ -1119,12 +1123,24 @@
       },
       "GenerationList": {
         "type": "object",
-        "required": ["generations"],
+        "required": ["generations", "limits"],
         "properties": {
           "generations": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/GenerationListItem" },
             "description": "Oldest first. The media and material details are in the snapshot."
+          },
+          "limits": {
+            "type": "object",
+            "required": ["maxActive", "maxWaiting"],
+            "properties": {
+              "maxActive": { "type": "integer", "description": "In progress at once." },
+              "maxWaiting": {
+                "type": "integer",
+                "description": "Waiting for their outline at once."
+              }
+            },
+            "description": "How many generations the owner may have; one more answers 429."
           }
         }
       },

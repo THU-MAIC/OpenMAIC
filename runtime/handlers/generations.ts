@@ -15,7 +15,9 @@ import {
   type RuntimeRequestContext,
   type StreamItem,
 } from '@/runtime/server/handler';
+import { KEY_SCOPE_HEADER } from '@/runtime/server/service-key';
 import { confirmRunOutline, retryRun } from '@/lib/server/generation/run/commands';
+import { generationRunConfig } from '@/lib/server/generation/run/config';
 import {
   parseConfirmOutline,
   parseRetry,
@@ -45,7 +47,13 @@ import { takeStreamSlot } from './stream-slot';
 
 const notFound = () => refuse(404, 'NOT_FOUND', 'Not found');
 
-type Accepted = Pick<CommandReceipt, 'seq'> & { id: string; duplicate: boolean };
+type Accepted = Pick<CommandReceipt, 'seq' | 'state'> & { id: string; duplicate: boolean };
+
+/** Every `Set-Cookie` of a host's refusal, which an object of strings would reduce to the last. */
+function headersOf(headers: Headers): ErrorResult['headers'] {
+  const cookies = headers.getSetCookie();
+  return { ...Object.fromEntries(headers), ...(cookies.length ? { 'set-cookie': cookies } : {}) };
+}
 
 /** Run a command and answer its receipt, or the refusal its failure stands for. */
 async function command(
@@ -55,12 +63,13 @@ async function command(
   try {
     const accepted = await apply();
     if ('kind' in accepted) return accepted;
-    const { id, seq, duplicate } = accepted;
+    const { id, seq, state, duplicate } = accepted;
     return json<'startGeneration'>(202, {
       idempotencyKey,
       duplicate,
       resource: { type: 'generation', id },
       seq,
+      state,
     });
   } catch (error) {
     if (error instanceof RunCommandConflictError) {
@@ -74,7 +83,7 @@ async function command(
       refusal.status,
       refusal.code,
       refusal.message,
-      refusal.headers && Object.fromEntries(refusal.headers),
+      refusal.headers && headersOf(refusal.headers),
     );
   }
 }
@@ -87,11 +96,19 @@ function parsed<T>(result: Parsed<T>, apply: (value: T) => Promise<Accepted | Er
 }
 
 const accepted = (id: string, result: CommandResult | null): Accepted | ErrorResult =>
-  result ? { id, seq: result.seq, duplicate: result.duplicate === true } : notFound();
+  result
+    ? { id, seq: result.seq, state: result.state, duplicate: result.duplicate === true }
+    : notFound();
 
-const keyOf = (context: { idempotencyKey: string }): Required<CommandKey> => ({
-  commandId: context.idempotencyKey,
-  ownerWide: true,
+const keyOf = ({
+  idempotencyKey,
+  caller,
+  headers,
+}: Pick<RuntimeRequestContext, 'caller' | 'headers'> & {
+  idempotencyKey: string;
+}): Required<CommandKey> => ({
+  commandId: idempotencyKey,
+  ownerWide: !(caller.channel === 'service' && headers[KEY_SCOPE_HEADER] === 'resource'),
 });
 
 /**
@@ -108,7 +125,14 @@ function hookRequest(headers: RuntimeRequestContext['headers']): Request {
 
 export const listGenerations: OperationHandler<'listGenerations'> = async ({ caller }) => {
   const runs = await listActiveGenerationRuns(caller.principal.ownerId);
-  return json(200, { generations: runs.map(runSnapshot) });
+  const config = generationRunConfig();
+  return json(200, {
+    generations: runs.map(runSnapshot),
+    limits: {
+      maxActive: config.maxActiveRunsPerOwner,
+      maxWaiting: config.maxWaitingRunsPerOwner,
+    },
+  });
 };
 
 export const startGeneration: OperationHandler<'startGeneration'> = (context) =>
@@ -121,7 +145,7 @@ export const startGeneration: OperationHandler<'startGeneration'> = (context) =>
         context.idempotencyKey,
         { principal, request: hookRequest(context.headers), origin: 'generation-runs' },
       );
-      return { id: runId, seq, duplicate };
+      return { id: runId, seq, state: 'preparing', duplicate };
     }),
   );
 

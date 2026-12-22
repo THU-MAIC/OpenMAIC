@@ -137,8 +137,8 @@ describe('runtime SDK types', () => {
 
     typeOnly(async () => {
       const receipt = await client.retryGeneration({ id: 'x', idempotencyKey: 'k', body: {} });
-      // @ts-expect-error a receipt carries no state; read the snapshot
-      void receipt.state;
+      // @ts-expect-error a receipt carries no outline; read the snapshot
+      void receipt.outline;
       const snapshot = await client.getGenerationSnapshot({ id: 'x' });
       // @ts-expect-error states are a closed set
       const state: 'running' = snapshot.state;

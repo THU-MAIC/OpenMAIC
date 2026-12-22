@@ -31,8 +31,11 @@ export function readListenConfig(env: RuntimeEnv = process.env): RuntimeListenCo
       `${PORT_ENV} must be a port number from 0 to 65535, got ${JSON.stringify(rawPort)}.`,
     );
   }
+  // The web server's build includes this file (../embedded.ts): without the
+  // comment its tracer takes the unknown path for a reason to ship the whole
+  // repository in the standalone output.
   const connectionFile = path.resolve(
-    env[CONNECTION_FILE_ENV]?.trim() ||
+    /* turbopackIgnore: true */ env[CONNECTION_FILE_ENV]?.trim() ||
       path.join(process.cwd(), 'data', 'runtime', 'connection.json'),
   );
   return { host, port, connectionFile };

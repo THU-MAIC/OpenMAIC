@@ -74,8 +74,9 @@ jobs:
       # asset ones provision `stage_meta`, whose foreign key to
       # `document_stages` would break the package suite's non-cascading
       # TRUNCATE in a shared database. This list is every app `*.pg.test.ts`
-      # but tests/cli/cli-smoke.pg.test.ts, which has a job of its own in
-      # ci.yml: a suite left off both skips everywhere, since no other job runs
+      # but tests/cli/cli-smoke.pg.test.ts and
+      # tests/server/runtime-forward/forwarding.pg.test.ts, which the CLI smoke
+      # job in ci.yml runs: a suite left off both skips everywhere, since no other job runs
       # the app suites against a database.
       - name: App-domain PostgreSQL contracts
         # These suites create schemas and run races against a shared database
