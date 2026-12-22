@@ -16,11 +16,8 @@ import {
 } from '../runtime/contract/generated/sdk';
 
 import { CliError, EXIT } from './errors';
-import { plain } from './output';
+import { refusalText, type Resource } from './refusals';
 import { NoTargetError, type ResolveTarget, type RuntimeTarget } from './target';
-
-/** Everything the commands use is behind this feature. */
-const REQUIRED_FEATURE = 'generations';
 
 export interface ConnectionTimings {
   /** An answer has to start within this time. */
@@ -94,14 +91,19 @@ async function readCapabilities(
   );
 }
 
-async function connect(target: RuntimeTarget, options: RequestOptions): Promise<RuntimeClient> {
+async function connect(
+  target: RuntimeTarget,
+  resource: Resource,
+  options: RequestOptions,
+): Promise<RuntimeClient> {
   const client = createRuntimeClient({ baseUrl: target.url, token: target.token });
   const { contractVersion, features } = await readCapabilities(client, target, options);
+  const feature = `${resource}s`;
   const problem =
     contractProblem(contractVersion) ??
-    (features.includes(REQUIRED_FEATURE)
+    (features.includes(feature)
       ? null
-      : `The runtime at ${target.url} does not offer "${REQUIRED_FEATURE}", which this command needs.`);
+      : `The runtime at ${target.url} does not offer "${feature}", which this command needs.`);
   if (problem) throw new CliError(EXIT.connection, problem);
   return client;
 }
@@ -117,6 +119,8 @@ export class RuntimeConnection {
     private readonly notice: (text: string) => void,
     private readonly signal: AbortSignal,
     private readonly timings: ConnectionTimings = TIMINGS,
+    /** What the command works on. */
+    private readonly resource: Resource = 'generation',
   ) {}
 
   /**
@@ -187,7 +191,7 @@ export class RuntimeConnection {
       const same =
         this.current?.target.url === target.url && this.current.target.token === target.token;
       if (!this.current || !same) {
-        this.current = { target, client: await connect(target, options) };
+        this.current = { target, client: await connect(target, this.resource, options) };
       }
       return await send(this.current.client, options);
     } finally {
@@ -201,7 +205,10 @@ export class RuntimeConnection {
     if (!this.outage || (this.upSince !== undefined && now - this.upSince >= STABLE_MS)) {
       this.outage = { since: now, attempts: 0 };
     }
-    if (this.upSince !== undefined) this.notice('Lost the runtime; connecting again...');
+    // Also when the very first request is lost: the wait may be a long one.
+    if (this.upSince !== undefined || !this.outage.attempts) {
+      this.notice('Lost the runtime; connecting again...');
+    }
     this.upSince = undefined;
     if (now - this.outage.since >= giveUpAfterMs) {
       throw new CliError(
@@ -220,8 +227,7 @@ export class RuntimeConnection {
     if (error instanceof CliError) return error;
     if (this.current) {
       if (!(error instanceof RuntimeApiError)) return error;
-      const message = error.code === 'NOT_FOUND' ? 'There is no such generation' : error.message;
-      return new CliError(EXIT.refused, `${plain(message)} (${plain(error.code)})`);
+      return new CliError(EXIT.refused, refusalText(error, this.resource));
     }
     const { url, source } = this.resolve();
     if (isUnauthorized(error)) {

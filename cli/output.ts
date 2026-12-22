@@ -10,6 +10,8 @@ import type {
   GenerationState,
 } from '../runtime/contract/generated/sdk';
 
+import { fitted } from './text-width';
+
 export interface Writer {
   write(text: string): unknown;
 }
@@ -33,14 +35,12 @@ export class Output {
 /** Text a model, a user or a provider wrote: on one line, without terminal control codes. */
 export function plain(text: unknown): string {
   return String(text ?? '')
-    .replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, ' ')
+    .replace(/[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, ' ')
     .trim();
 }
 
-function shortened(text: string, length: number): string {
-  const line = plain(text);
-  return line.length > length ? `${line.slice(0, length - 3)}...` : line;
-}
+/** The same, cut to `max` columns of the terminal. */
+export const shortened = (text: string, max: number): string => fitted(plain(text), max);
 
 const STATES: Record<GenerationState, string> = {
   preparing: 'preparing',
