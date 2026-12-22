@@ -10,9 +10,11 @@ import { validateAppScene, validateAppStage } from '@/lib/document-store/validat
 import {
   createOwnerBoundDocumentStore,
   type CreateOnlyDocumentStore,
+  type OwnerBoundDocumentStoreOptions,
   type StageRowStore,
 } from '@/lib/persistence/owner-bound-document-store';
 import { canonicalizeOwner, isOwnerRetiredError } from '@/lib/persistence/owner-merges';
+import { withOwnerTransaction } from '@/lib/persistence/owner-transaction';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { AppScene } from '@/lib/types/stage';
@@ -52,8 +54,23 @@ export async function getOwnerScopedDocumentStore(
   )(typeof owner === 'string' ? owner : owner.ownerId);
 }
 
+/**
+ * Run `body` as one write of the request's owner. Every operation of the store
+ * it is given joins the same transaction, so they commit together or not at
+ * all; what `body` throws rolls all of them back.
+ */
+export function withOwnerDocuments<T>(
+  principal: OwnerPrincipal,
+  body: (documents: OwnerScopedDocumentStore) => Promise<T>,
+): Promise<T> {
+  const { ownerId } = principal;
+  return withOwnerTransaction({ source: 'request', ownerId, principal }, (tx) =>
+    body(ownerBoundStore(tx, principal)(ownerId)),
+  );
+}
+
 function ownerBoundStore(
-  pool: Awaited<ReturnType<typeof getServerPersistenceProvider>>['pool'],
+  pool: OwnerBoundDocumentStoreOptions['pool'],
   owner: string | OwnerPrincipal,
   mutationFence?: (queryable: Queryable) => Promise<void>,
   generationRunId?: string,
