@@ -34,10 +34,13 @@ Business logic stays in `lib/server/**` for now; handlers call it directly and
 only convert between it and the contract's shapes. The web routes call the same
 functions.
 
+The `openmaic` command line lives in [`cli/`](../cli/README.md). It is a client:
+it imports the generated SDK and nothing else from here.
+
 ## Running and connecting
 
 `pnpm runtime` starts the background workers and the HTTP listener in one
-process. It needs the same configuration as the web server (database, data
+process; `pnpm openmaic serve` does the same unless one is already running. It needs the same configuration as the web server (database, data
 directory, instance secret, model configuration).
 
 | Setting | Default | Meaning |

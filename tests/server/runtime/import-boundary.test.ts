@@ -189,6 +189,23 @@ it('finds zod in every import form', () => {
   ]);
 });
 
+// The `openmaic` command line is a client like any other: the generated SDK,
+// its own files and Node. `tsx` only loads its sources.
+it('keeps the CLI on the SDK and Node built-ins', () => {
+  const outside: string[] = [];
+  for (const file of sourceFiles('cli')) {
+    for (const target of importsOf(file)) {
+      const path = target.startsWith('.') ? posix.join(posix.dirname(file), target) : target;
+      const allowed =
+        path.startsWith('node:') ||
+        path.startsWith('cli/') ||
+        path === 'runtime/contract/generated/sdk';
+      if (!allowed) outside.push(`${file} -> ${target}`);
+    }
+  }
+  expect(outside).toEqual(['cli/openmaic.mjs -> tsx']);
+});
+
 it('keeps the contract self-contained', () => {
   const outside: string[] = [];
   for (const file of sourceFiles('runtime/contract')) {

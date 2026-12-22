@@ -270,6 +270,17 @@ to return to one process.
 It listens on `127.0.0.1` and writes its address and a local token to
 `data/runtime/connection.json`, readable by its owner only.
 
+The `openmaic` command line uses that API to create courses without the web app:
+
+```bash
+pnpm openmaic serve                                     # runs the runtime, unless one is running
+pnpm openmaic generate "Teach photosynthesis" --follow  # in a second terminal
+pnpm openmaic runs confirm <id>                         # confirms the outline
+```
+
+A generation goes on in the runtime when the command is closed;
+`pnpm openmaic runs follow <id>` shows it again. See [`cli/README.md`](cli/README.md).
+
 Use a process manager or container to keep the server and any separate worker
 running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required
