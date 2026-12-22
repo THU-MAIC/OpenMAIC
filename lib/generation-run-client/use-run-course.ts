@@ -107,7 +107,7 @@ export function useRunCourse(input: { classroomId: string; ready: boolean }): {
   const loadedId = useStageStore((s) => s.stage?.id ?? null);
   const runId =
     input.ready && loadedId === input.classroomId ? runIdOfCourse(producer, producerRef) : null;
-  const { view, status, refresh } = useGenerationRun(runId);
+  const { view, status, refresh } = useGenerationRun(runId, { notified: true });
   const capabilities = useModelCapabilities();
   const viewRef = useRef<RunView | null>(null);
   useEffect(() => {

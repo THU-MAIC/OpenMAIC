@@ -1825,6 +1825,16 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   ) {
     setLoadedCourseNames((names) => new Map(names).set(loadedStageId, loadedStageName));
   }
+  // The open course took a name it was given elsewhere: the list, which names the
+  // tabs, still has the old one.
+  const shownCourseRef = useRef({ id: loadedStageId, name: loadedStageName });
+  useEffect(() => {
+    const before = shownCourseRef.current;
+    shownCourseRef.current = { id: loadedStageId, name: loadedStageName };
+    if (loadedStageId && before.id === loadedStageId && before.name !== loadedStageName) {
+      void reloadCourses();
+    }
+  }, [loadedStageId, loadedStageName, reloadCourses]);
 
   /* ── What a course is CALLED ───────────────────────────────────────────
      Tabs and in-chat links both need a name and a page count for an id, and

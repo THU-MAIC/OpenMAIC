@@ -41,6 +41,7 @@ import {
 } from '@/lib/utils/deleted-stages';
 
 import { recordKnownScenes, resetKnownScenes } from '@/lib/store/known-scenes';
+import { recordServerCourseName } from '@/lib/utils/server-course-names';
 
 const log = createLogger('StageStore');
 
@@ -1442,6 +1443,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
           mode: 'playback',
         });
         resetPendingChanges(stageId);
+        recordServerCourseName(stageId, data.stage.name);
         // A course its generation run is still producing is read-only from
         // the moment it is shown (the classroom's run follower lifts it).
         if (

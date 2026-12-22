@@ -99,9 +99,12 @@ export function runEventsUrl(runId: string, afterSeq: number): string {
   return operationUrl(RUNTIME_BASE_URL, 'streamGenerationEvents', { id: runId, afterSeq });
 }
 
-/** Which of the owner's runs change, for an `EventSource`. */
+/**
+ * Which of the owner's resources change from now on, for an `EventSource` (the
+ * page's one is `lib/owner-notifications-client.ts`).
+ */
 export function ownerNotificationsUrl(): string {
-  return operationUrl(RUNTIME_BASE_URL, 'streamNotifications');
+  return operationUrl(RUNTIME_BASE_URL, 'streamNotifications', { tail: true });
 }
 
 async function postJson<T>(url: string, body: unknown, fallbackKey: string): Promise<T> {

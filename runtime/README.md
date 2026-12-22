@@ -85,6 +85,16 @@ the same `Idempotency-Key`. Opening and saving a course still use
 list, rename, move and delete routes under `/api/stages` and `/api/folders`:
 they stay for pages that were open during an upgrade and for other clients.
 
+A page holds one notification stream (`lib/owner-notifications-client.ts`), and
+the course lists, the open course and the generation that produces it share it.
+An open course that is named reads its snapshot and then only the scenes whose
+`seq` moved; its generation, when named, reads its events up to `caught_up` and
+closes them again. Only the generation preview holds the event stream of its
+generation instead. Whatever the stream says, each of them also reads at least
+every 30 seconds, which is all that is left while the stream is refused or the
+Runtime is away. The pages no longer call `/api/stages/{id}/manifest`,
+`/freshness` and `/scenes`, which stay for the same reason as above.
+
 ## Running and connecting
 
 `pnpm runtime` starts the background workers and the HTTP listener in one

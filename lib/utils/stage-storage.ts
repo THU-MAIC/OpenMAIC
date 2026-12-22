@@ -38,6 +38,7 @@ import { beginStageRuntimeDeletionSafely } from '@/lib/runtime/store';
 import { clearStageDrainWatermarks } from '@/lib/pbl/v2/runtime/drain';
 import { createLogger } from '@/lib/logger';
 import { settleKnownScenes, unseenScenes } from '@/lib/store/known-scenes';
+import { courseNameToSave, recordServerCourseName } from '@/lib/utils/server-course-names';
 import {
   withRuntimeStorageExclusiveLockUntilSettled,
   withRuntimeStorageSharedLock,
@@ -140,6 +141,25 @@ function stampStage(stageId: string, stage: Stage, now: number): Stage {
     createdAt: stage.createdAt || now,
     updatedAt: now,
   };
+}
+
+/**
+ * The data to write, and what to record once it is stored. The course keeps the
+ * name it has on the server unless this browser renamed it: a page that has not
+ * heard of a rename yet would otherwise put the old name back.
+ */
+function underCurrentName<T extends { stage: Stage }>(
+  stageId: string,
+  data: T,
+  stored: { readonly stage?: { readonly name?: string } } | null | undefined,
+): { data: T; recordName: () => void } {
+  const shown = data.stage.name;
+  const name = courseNameToSave(stageId, shown, stored?.stage?.name);
+  // A name taken from the server is the page's only once its sync applies it.
+  if (name !== shown) {
+    return { data: { ...data, stage: { ...data.stage, name } }, recordName: () => {} };
+  }
+  return { data, recordName: () => recordServerCourseName(stageId, shown) };
 }
 
 function stampScene(stageId: string, scene: Scene, index: number, now: number): Scene {
@@ -332,12 +352,14 @@ export async function saveStageData(
             dropped = true;
             return;
           }
+          const named = underCurrentName(stageId, data, existing);
           await saveWholeDocument(
             store,
             stageId,
             existing,
-            documentSnapshot(stageId, data, existingOutline, now),
+            documentSnapshot(stageId, named.data, existingOutline, now),
           );
+          named.recordName();
           if (isStageWriteStale(stageId, capturedEpoch)) {
             dropped = true;
             return;
@@ -439,17 +461,19 @@ export async function saveStageDataIncremental(
               dropped = true;
               return;
             }
+            const named = underCurrentName(stageId, data, existing);
             await saveWholeDocument(
               store,
               stageId,
               existing,
               documentSnapshot(
                 stageId,
-                { ...data, scenes: persistedScenes },
+                { ...named.data, scenes: persistedScenes },
                 existing?.outline as AppDocumentOutline | undefined,
                 now,
               ),
             );
+            named.recordName();
           };
 
           // The incremental fast path is deliberately homogeneous. Combining
@@ -487,7 +511,9 @@ export async function saveStageDataIncremental(
                 dropped = true;
                 return;
               }
-              await store.putStage(stageId, stampStage(stageId, data.stage, now));
+              const named = underCurrentName(stageId, data, existing);
+              await store.putStage(stageId, stampStage(stageId, named.data.stage, now));
+              named.recordName();
             }
           } catch (error) {
             // Incremental APIs reject pre-versioned destinations. The aggregate
