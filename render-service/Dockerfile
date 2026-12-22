@@ -1,11 +1,11 @@
-# Isolated render service: Node 22 + Chromium headless shell + FFmpeg.
+# Isolated render service: Node 24 + Chromium headless shell + FFmpeg.
 #
 # Debian (bookworm-slim), NOT Alpine: @hyperframes/producer drives Chromium via
 # puppeteer, and Chromium + its shared libraries are far simpler to provision on
 # glibc/Debian than on musl/Alpine. Producer's beginFrame capture requires the
 # old headless shell binary; regular Chromium exposes the resolver path but then
 # rejects HeadlessExperimental.beginFrame and silently falls back to screenshots.
-FROM node:22.22.2-bookworm-slim@sha256:f3a68cf41a855d227d1b0ab832bed9749469ef38cf4f58182fb8c893bc462383 AS node
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS node
 
 # Use the app's pinned library manifest and copy script without building the app.
 FROM node AS interactive-assets

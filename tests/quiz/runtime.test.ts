@@ -42,6 +42,11 @@ function wrapStore(store: RuntimeStore, overrides: Partial<RuntimeStore>): Runti
   });
 }
 
+/** A browser without Web Locks. Node 24 has a real `navigator.locks` of its own. */
+function withoutWebLocks(): void {
+  vi.stubGlobal('navigator', {});
+}
+
 describe('quiz attempt runtime persistence', () => {
   beforeEach(() => {
     Object.defineProperty(globalThis, 'IDBKeyRange', {
@@ -52,6 +57,7 @@ describe('quiz attempt runtime persistence', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('coalesces rapid draft changes into one latest snapshot', async () => {
@@ -256,6 +262,7 @@ describe('quiz attempt runtime persistence', () => {
   });
 
   it('recovers when another tab wins the same session create race without Web Locks', async () => {
+    withoutWebLocks();
     const { store } = makeHarness();
     let missingReads = 0;
     let releaseBoth!: () => void;
@@ -300,6 +307,7 @@ describe('quiz attempt runtime persistence', () => {
   });
 
   it('deduplicates concurrent identical lifecycle writes without Web Locks', async () => {
+    withoutWebLocks();
     const { store } = makeHarness();
     await store.createSession({
       id: 'attempt-race',
@@ -352,7 +360,8 @@ describe('quiz attempt runtime persistence', () => {
     ]);
   });
 
-  it('rolls over when another tab completes after this tab observed active', async () => {
+  it('rolls over when another tab completes after this tab observed active without Web Locks', async () => {
+    withoutWebLocks();
     const { store } = makeHarness();
     await store.createSession({
       id: 'attempt-race',
@@ -479,7 +488,8 @@ describe('quiz attempt runtime persistence', () => {
     });
   });
 
-  it('reuses one active retry for concurrent retry requests across tabs', async () => {
+  it('reuses one active retry for concurrent retry requests across tabs without Web Locks', async () => {
+    withoutWebLocks();
     const { store, deps } = makeHarness();
     const base = {
       stageId: 'stage-1',

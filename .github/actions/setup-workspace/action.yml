@@ -19,8 +19,8 @@ description: >-
 # change to a package source, its build config or a dependency misses the
 # cache and runs the real `build:packages`, which then saves the result.
 # The outputs are plain JS, JSON and .d.ts from rollup and tsc, so the key
-# does not include the Node patch version: `node-version: 22` resolves to
-# whichever 22.x the runner image carries, and that differs between runners
+# does not include the Node patch version: `node-version: 24` resolves to
+# whichever 24.x the runner image carries, and that differs between runners
 # in the same run.
 #
 # Skipping lifecycle scripts drops nothing else: pnpm 10 runs no dependency
@@ -48,7 +48,7 @@ runs:
 
     - uses: actions/setup-node@v5
       with:
-        node-version: 22
+        node-version: 24
         cache: pnpm
 
     - name: Install dependencies

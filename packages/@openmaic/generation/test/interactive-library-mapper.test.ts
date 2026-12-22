@@ -21,6 +21,12 @@ describe('library URL compatibility', () => {
       );
     },
   );
+  it('maps a caret range whichever way the URL parser writes the caret', () => {
+    for (const range of ['^0.16.9', '%5E0.16.9', '%5e0.16.9'])
+      expect(mapInteractiveLibraryUrl(`https://unpkg.com/katex@${range}/dist/katex.min.js`)).toBe(
+        katex,
+      );
+  });
   it.each(['0.15.6', '0.17.0', '^0.17', 'next', '>=0.16', '0'])(
     'leaves incompatible or ambiguous version %s',
     (version) => {
