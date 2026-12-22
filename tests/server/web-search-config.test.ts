@@ -87,6 +87,7 @@ describe('server web search config', () => {
     ['exa', 'exa', 'https://proxy.example.com/exa', 'exa-server-key'],
     ['firecrawl', 'firecrawl', 'https://firecrawl.example.com', 'fc-server-key'],
     ['jina', 'jina', 'https://jina.example.com', 'jina-server-key'],
+    ['tinyfish', 'tinyfish', 'https://tinyfish.example.com', 'tf-server-key'],
     ['minimax-search', 'minimax', 'https://api.minimaxi.com', 'minimax-server-key'],
     ['searxng', 'searxng', 'http://search.example.com:6060', undefined],
   ])(
@@ -128,6 +129,24 @@ describe('server web search config', () => {
     expect(() =>
       resolveSafeClientWebSearchBaseUrl('claude', 'https://evil.example.com/v1'),
     ).toThrow('Unsupported Claude base URL');
+  });
+
+  it('allows the official TinyFish client base URL and rejects others', async () => {
+    const { resolveSafeClientWebSearchBaseUrl } = await import('@/lib/server/web-search-config');
+
+    expect(resolveSafeClientWebSearchBaseUrl('tinyfish', 'https://api.search.tinyfish.ai/')).toBe(
+      'https://api.search.tinyfish.ai',
+    );
+    for (const url of [
+      'https://api.search.tinyfish.ai.evil.com',
+      'http://api.search.tinyfish.ai',
+      'https://x@api.search.tinyfish.ai',
+      'https://api.search.tinyfish.ai/other',
+    ]) {
+      expect(() => resolveSafeClientWebSearchBaseUrl('tinyfish', url)).toThrow(
+        'Unsupported TinyFish base URL',
+      );
+    }
   });
 
   it('allows official Jina AI client base URLs and rejects others', async () => {

@@ -61,6 +61,7 @@ const ENV_PREFIXES_TO_CLEAR = [
   'EXA',
   'FIRECRAWL',
   'JINA',
+  'TINYFISH',
   'BOCHA',
   'WEB_SEARCH_MINIMAX',
   'WEB_SEARCH_KIMI',
@@ -373,6 +374,13 @@ describe('provider-config', () => {
       vi.stubEnv('JINA_ENABLED', 'false');
       const { getServerWebSearchProviders } = await import('@/lib/server/provider-config');
       expect(getServerWebSearchProviders().jina).toEqual({ disabled: true });
+    });
+
+    it('web-search: force-disables TinyFish through TINYFISH_ENABLED=false', async () => {
+      vi.stubEnv('TINYFISH_API_KEY', 'tf-key');
+      vi.stubEnv('TINYFISH_ENABLED', 'false');
+      const { getServerWebSearchProviders } = await import('@/lib/server/provider-config');
+      expect(getServerWebSearchProviders().tinyfish).toEqual({ disabled: true });
     });
 
     it('web-search: force-disables the keyless SearXNG provider via env', async () => {

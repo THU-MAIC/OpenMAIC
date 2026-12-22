@@ -67,6 +67,19 @@ describe('web search provider constants', () => {
     expect(getAllWebSearchProviders().map((provider) => provider.id)).toContain('jina');
   });
 
+  it('registers TinyFish as an API-key provider held to its official endpoint', () => {
+    expect(WEB_SEARCH_PROVIDERS.tinyfish).toMatchObject({
+      id: 'tinyfish',
+      name: 'TinyFish',
+      requiresApiKey: true,
+      legacyEnvPrefix: 'TINYFISH',
+      officialBaseUrls: ['https://api.search.tinyfish.ai'],
+      defaultBaseUrl: 'https://api.search.tinyfish.ai',
+      endpointPath: '/',
+    });
+    expect(getAllWebSearchProviders().map((provider) => provider.id)).toContain('tinyfish');
+  });
+
   it('registers Claude as an API-key web search provider with a model list', () => {
     expect(WEB_SEARCH_PROVIDERS.claude).toMatchObject({
       id: 'claude',

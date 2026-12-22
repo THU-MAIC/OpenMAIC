@@ -1388,6 +1388,7 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
+      "tinyfish": "TinyFish",
       "builtin": "내장 리더",
       "chatgpt-plan": "ChatGPT 요금제"
     },

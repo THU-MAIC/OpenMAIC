@@ -1388,6 +1388,7 @@
       "baidu": "Baidu",
       "claude": "Claude",
       "searxng": "SearXNG",
+      "tinyfish": "TinyFish",
       "builtin": "Built-in reader",
       "chatgpt-plan": "ChatGPT plan"
     },

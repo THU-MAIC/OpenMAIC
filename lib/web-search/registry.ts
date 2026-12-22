@@ -22,6 +22,7 @@ import { searchWithKimi } from './kimi';
 import { searchWithMiniMax } from './minimax';
 import { searchWithSearxng } from './searxng';
 import { searchWithTavily } from './tavily';
+import { searchWithTinyFish } from './tinyfish';
 import type { WebSearchProviderId } from './types';
 
 export interface WebSearchRequest {
@@ -90,6 +91,7 @@ export const WEB_SEARCH_REGISTRY: Readonly<Record<WebSearchProviderId, WebSearch
       ...(signal ? { signal } : {}),
     }),
   tavily: standardAdapter(searchWithTavily),
+  tinyfish: standardAdapter(searchWithTinyFish),
 };
 
 /**

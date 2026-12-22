@@ -4,6 +4,7 @@
 
 import { FIRECRAWL_DEFAULT_BASE_URL, FIRECRAWL_OFFICIAL_BASE_URLS } from './firecrawl-endpoint';
 import { JINA_OFFICIAL_BASE_URLS, JINA_SEARCH_DEFAULT_BASE_URL } from './jina-endpoint';
+import { TINYFISH_SEARCH_DEFAULT_BASE_URL } from './tinyfish-endpoint';
 import type { WebSearchProviderId, WebSearchProviderConfig } from './types';
 
 /** The provider a search that names none means when the server configures none. */
@@ -140,6 +141,16 @@ export const WEB_SEARCH_PROVIDERS: Record<WebSearchProviderId, WebSearchProvider
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     endpointPath: '/tools/search',
     icon: '/logos/deepseek.svg',
+  },
+  tinyfish: {
+    id: 'tinyfish',
+    name: 'TinyFish',
+    // Gives the TINYFISH_ENABLED force-off switch; keys come from openmaic.yml.
+    legacyEnvPrefix: 'TINYFISH',
+    officialBaseUrls: [TINYFISH_SEARCH_DEFAULT_BASE_URL],
+    requiresApiKey: true,
+    defaultBaseUrl: TINYFISH_SEARCH_DEFAULT_BASE_URL,
+    endpointPath: '/',
   },
 };
 

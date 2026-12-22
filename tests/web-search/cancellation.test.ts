@@ -13,6 +13,7 @@ import { searchWithDoubao } from '@/lib/web-search/doubao';
 import { searchWithMiniMax } from '@/lib/web-search/minimax';
 import { searchWithSearxng } from '@/lib/web-search/searxng';
 import { searchWithTavily } from '@/lib/web-search/tavily';
+import { searchWithTinyFish } from '@/lib/web-search/tinyfish';
 
 describe('registered Web Search provider cancellation', () => {
   beforeEach(() => {
@@ -21,6 +22,7 @@ describe('registered Web Search provider cancellation', () => {
 
   it.each([
     ['tavily', (signal: AbortSignal) => searchWithTavily({ query: 'q', apiKey: 'k', signal })],
+    ['tinyfish', (signal: AbortSignal) => searchWithTinyFish({ query: 'q', apiKey: 'k', signal })],
     ['bocha', (signal: AbortSignal) => searchWithBocha({ query: 'q', apiKey: 'k', signal })],
     ['brave', (signal: AbortSignal) => searchWithBrave({ query: 'q', signal })],
     ['baidu', (signal: AbortSignal) => searchWithBaidu({ query: 'q', apiKey: 'k', signal })],

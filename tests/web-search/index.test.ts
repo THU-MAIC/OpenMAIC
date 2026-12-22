@@ -13,6 +13,7 @@ const searchWithExaMock = vi.hoisted(() => vi.fn());
 const searchWithFirecrawlMock = vi.hoisted(() => vi.fn());
 const searchWithJinaMock = vi.hoisted(() => vi.fn());
 const searchWithSearxngMock = vi.hoisted(() => vi.fn());
+const searchWithTinyFishMock = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/web-search/bocha', () => ({
   searchWithBocha: searchWithBochaMock,
@@ -62,6 +63,10 @@ vi.mock('@/lib/web-search/searxng', () => ({
   searchWithSearxng: searchWithSearxngMock,
 }));
 
+vi.mock('@/lib/web-search/tinyfish', () => ({
+  searchWithTinyFish: searchWithTinyFishMock,
+}));
+
 import { searchWeb } from '@/lib/web-search';
 import { WEB_SEARCH_PROVIDERS } from '@/lib/web-search/constants';
 import { getWebSearchAdapter, WEB_SEARCH_REGISTRY } from '@/lib/web-search/registry';
@@ -81,6 +86,7 @@ describe('searchWeb', () => {
     searchWithFirecrawlMock.mockReset();
     searchWithJinaMock.mockReset();
     searchWithSearxngMock.mockReset();
+    searchWithTinyFishMock.mockReset();
   });
 
   it('dispatches Tavily provider requests', async () => {
@@ -400,6 +406,7 @@ describe('searchWeb', () => {
       { providerId: 'exa', adapter: searchWithExaMock },
       { providerId: 'firecrawl', adapter: searchWithFirecrawlMock },
       { providerId: 'jina', adapter: searchWithJinaMock },
+      { providerId: 'tinyfish', adapter: searchWithTinyFishMock },
       { providerId: 'bocha', adapter: searchWithBochaMock },
       { providerId: 'brave', adapter: searchWithBraveMock },
       { providerId: 'baidu', adapter: searchWithBaiduMock },
