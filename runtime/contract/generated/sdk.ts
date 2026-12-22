@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.6.0';
+export const CONTRACT_VERSION = '0.7.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -600,7 +600,7 @@ export const OPERATIONS = {
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
-    query: ['afterSeq'],
+    query: ['afterSeq', 'tail'],
     command: false,
     stream: true,
   },
@@ -721,6 +721,8 @@ export type DeleteFolderInput = {
 export type StreamNotificationsInput = {
   /** Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence. */
   afterSeq?: number;
+  /** true: skip the backlog and send only what changes from now on. A cursor other than 0 takes precedence, so an EventSource that reconnects with one misses nothing. */
+  tail?: boolean;
 };
 
 export interface RuntimeClient {

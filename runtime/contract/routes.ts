@@ -141,6 +141,16 @@ const AfterSeqQuery = Type.Object({
   ),
 });
 
+const NotificationsQuery = Type.Object({
+  ...AfterSeqQuery.properties,
+  tail: Type.Optional(
+    Type.Boolean({
+      description:
+        'true: skip the backlog and send only what changes from now on. A cursor other than 0 takes precedence, so an EventSource that reconnects with one misses nothing.',
+    }),
+  ),
+});
+
 const START_BODY_BYTES = 64 * 1024;
 const SMALL_BODY_BYTES = 64 * 1024;
 /** An edited outline travels in a command. */
@@ -408,8 +418,8 @@ export const operations = {
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. Only generations are announced so far. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
-    query: AfterSeqQuery,
+      'Server-sent events, one stream per client. It names the owner’s generations, courses and folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses and folders the owner had before it first opened this stream are not named until they change. A deleted course or folder is named once more; it is gone from the lists. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+    query: NotificationsQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
     errors: [400, 429],
   },

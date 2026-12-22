@@ -34,7 +34,7 @@ export interface RuntimeCall {
   readonly operationId: OperationId;
   readonly principal: OwnerPrincipal;
   /** Path and query parameters. */
-  readonly input?: Readonly<Record<string, string | number | undefined>>;
+  readonly input?: Readonly<Record<string, string | number | boolean | undefined>>;
   /** Request headers of the contract, such as `idempotency-key`. */
   readonly headers?: Readonly<Record<string, string | undefined>>;
   /** The browser's request headers. Used for a start only. */

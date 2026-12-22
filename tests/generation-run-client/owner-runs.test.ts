@@ -185,6 +185,31 @@ describe('the owner run list', () => {
     watcher.close();
   });
 
+  it('ignores every other resource, known to it or not', async () => {
+    const own = snapshot({ id: 'run-a', state: 'generating', seq: 4 });
+    const { watcher, listActive, fetchRun, live } = setup([[own]]);
+    await watcher.poll();
+    const stream = live()[0]!;
+    stream.emit('caught_up', { type: 'caught_up', from: 0, seq: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    const before = watcher.current.runs;
+    for (const type of ['course', 'folder', 'profile']) {
+      // The id of a run it knows: only the type tells them apart.
+      stream.emit('resource_changed', {
+        type: 'resource_changed',
+        seq: 2,
+        resource: { type, id: 'run-a' },
+        resourceSeq: 99,
+      });
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetchRun).not.toHaveBeenCalled();
+    expect(listActive).toHaveBeenCalledTimes(2);
+    expect(watcher.current.runs).toBe(before);
+    expect(live()).toEqual([stream]);
+    watcher.close();
+  });
+
   it('reads a run that changes in a burst now and then, and ends at its latest state', async () => {
     const at = (seq: number) => snapshot({ id: 'run-g', state: 'outlining', seq });
     const { watcher, fetchRun, live, change } = setup([[at(1)]]);

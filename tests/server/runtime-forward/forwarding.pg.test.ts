@@ -242,6 +242,41 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       expect((await command(`/courses/${first}/delete`, who)).status).toBe(202);
     });
 
+    it('is announced to the browser as it changes, without a backlog', async () => {
+      const who = browser();
+      const id = await created('/courses', who, 'Before');
+      const leave = new AbortController();
+      const route = await import('@/app/api/v1/[...path]/route');
+      const stream = await route.GET(
+        new Request('http://localhost/api/v1/notifications?tail=true', {
+          headers: who,
+          signal: leave.signal,
+        }),
+      );
+      const named: object[] = [];
+      let folderId: string | undefined;
+      for await (const frame of readFrames<NotificationFrame>(stream)) {
+        if (frame.type === 'caught_up') {
+          expect(named).toEqual([]);
+          await command(`/courses/${id}/rename`, who, { name: 'After' });
+          folderId = await created('/folders', who, 'Science');
+        } else if (frame.type === 'resource_changed') {
+          named.push(frame.resource);
+          if (named.length === 2) break;
+        }
+      }
+      leave.abort();
+      // Changes read together come in no particular order.
+      expect(named).toHaveLength(2);
+      expect(named).toEqual(
+        expect.arrayContaining([
+          { type: 'course', id },
+          { type: 'folder', id: folderId },
+        ]),
+      );
+      expect((await v1('GET', '/notifications?tail=yes', who)).status).toBe(400);
+    });
+
     it('drops the cookie of an identity that was claimed', async () => {
       const who = browser();
       const id = await created('/courses', who, 'Mine');

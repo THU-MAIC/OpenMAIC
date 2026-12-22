@@ -71,7 +71,7 @@ describe('run event streams', () => {
   it('releases its slot when the client goes away', async () => {
     const release = acquireRunStreamSlot('owner-close')!;
     const stream = polledEventStream({
-      wakeup: { kind: 'generation-run-owner', ownerId: 'owner-close' },
+      wakeup: { kind: 'owner-resources', ownerId: 'owner-close' },
       pollIntervalMs: 60_000,
       read: async () => undefined,
       onClose: release,
@@ -116,7 +116,7 @@ describe('run event streams', () => {
     const release = acquireRunStreamSlot('owner-abort')!;
     const request = new AbortController();
     const stream = polledEventStream({
-      wakeup: { kind: 'generation-run-owner', ownerId: 'owner-abort' },
+      wakeup: { kind: 'owner-resources', ownerId: 'owner-abort' },
       pollIntervalMs: 60_000,
       read: async () => undefined,
       onClose: release,
