@@ -5,14 +5,31 @@ import { load } from 'js-yaml';
 import { expect, it } from 'vitest';
 
 interface Workflow {
-  jobs: Record<string, { steps: Array<{ name?: string; run?: string }> }>;
+  jobs: Record<
+    string,
+    {
+      needs?: string[];
+      steps: Array<{ name?: string; run?: string; env?: Record<string, string> }>;
+    }
+  >;
 }
 
-it('runs every tracked app PostgreSQL suite with bounded file parallelism in the database-backed CI step', () => {
+const CLI_SMOKE = 'tests/cli/cli-smoke.pg.test.ts';
+
+const readWorkflow = (file: string) =>
+  load(readFileSync(resolve(process.cwd(), '.github/workflows', file), 'utf8')) as Workflow;
+
+it('runs the CLI smoke in a job of its own, which gates the merge', () => {
+  const { jobs } = readWorkflow('ci.yml');
+  const step = jobs['cli-smoke']!.steps.find((candidate) => candidate.name === 'CLI smoke');
+  expect(step?.run?.split(/\s+/)).toContain(CLI_SMOKE);
+  expect(step?.env?.PG_CONTRACT_URL).toBeTruthy();
+  expect(jobs.check!.needs).toContain('cli-smoke');
+});
+
+it('runs every other tracked app PostgreSQL suite with bounded file parallelism in the database-backed CI step', () => {
   const root = process.cwd();
-  const workflow = load(
-    readFileSync(resolve(root, '.github/workflows/storage-pg-contract.yml'), 'utf8'),
-  ) as Workflow;
+  const workflow = readWorkflow('storage-pg-contract.yml');
   const step = workflow.jobs['storage-pg-contract'].steps.find(
     (candidate) => candidate.name === 'App-domain PostgreSQL contracts',
   );
@@ -30,7 +47,7 @@ it('runs every tracked app PostgreSQL suite with bounded file parallelism in the
     encoding: 'utf8',
   })
     .split('\0')
-    .filter(Boolean)
+    .filter((suite) => suite && suite !== CLI_SMOKE)
     .sort();
   expect(suites.length).toBeGreaterThan(0);
   // Only the timeout options may accompany the suite paths; any other option

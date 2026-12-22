@@ -12,7 +12,11 @@ import {
   type GenerationStreamFrame,
   type RuntimeClient,
 } from '@/runtime/contract/generated/sdk';
-import { GenerationSnapshot, GenerationStreamFrame as FrameSchema } from '@/runtime/contract';
+import {
+  GenerationList,
+  GenerationSnapshot,
+  GenerationStreamFrame as FrameSchema,
+} from '@/runtime/contract';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import {
   configureGenerationRunHooks,
@@ -128,6 +132,32 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('generations over the Runtime entr
       stageId: expect.stringMatching(/^stage-/),
       progress: { scenesTotal: 2, scenesCompleted: 2 },
     });
+  });
+
+  it('lists the active generations of the caller only', async () => {
+    const client = kernel.as(owner());
+    expect(await client.listGenerations()).toEqual({ generations: [] });
+    const outlined = await waiting(client, 'a');
+    const completed = await waiting(client, 'b');
+    await client.confirmGenerationOutline({
+      id: completed,
+      idempotencyKey: 'confirm',
+      body: { outlineRevision: 1 },
+    });
+    expect(await drive(completed)).toBe('completed');
+    const { resource: cancelled } = await client.startGeneration({ idempotencyKey: 'c', body });
+    await client.cancelGeneration({ id: cancelled.id, idempotencyKey: 'cancel' });
+    const { resource: started } = await client.startGeneration({ idempotencyKey: 'd', body });
+    await waiting(kernel.as(owner()));
+
+    const list = await client.listGenerations();
+    expect(Value.Check(GenerationList, list)).toBe(true);
+    expect(list.generations.map(({ id, state }) => [id, state])).toEqual([
+      [outlined, 'awaiting_outline_confirmation'],
+      [started.id, 'preparing'],
+    ]);
+    const { media: _media, ...snapshot } = await client.getGenerationSnapshot({ id: outlined });
+    expect(list.generations[0]).toEqual(snapshot);
   });
 
   describe('starting once per key', () => {

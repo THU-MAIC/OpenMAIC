@@ -259,6 +259,22 @@ export const GenerationSnapshot = Type.Object({
 });
 export type GenerationSnapshot = Static<typeof GenerationSnapshot>;
 
+/** One entry of `GET /v1/generations`: the snapshot without its media and material details. */
+export const GenerationListItem = Type.Omit(GenerationSnapshot, [
+  'media',
+  'materialKinds',
+  'materialTruncated',
+]);
+export type GenerationListItem = Static<typeof GenerationListItem>;
+
+/** `GET /v1/generations`. */
+export const GenerationList = Type.Object({
+  generations: Type.Array(GenerationListItem, {
+    description: 'Oldest first. The media and material details are in the snapshot.',
+  }),
+});
+export type GenerationList = Static<typeof GenerationList>;
+
 /** `POST /v1/generations/{id}/confirm-outline`. */
 export const ConfirmOutlineBody = Type.Object({
   outlineRevision: Type.Integer({

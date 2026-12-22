@@ -31,7 +31,7 @@ const BOOT_TIMEOUT_MS = 90_000;
 const isEvent = (frame: GenerationStreamFrame): frame is GenerationEvent => 'generationId' in frame;
 
 describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime process', () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openmaic-runtime-course-'));
+  let directory: string;
   let admin: Pool;
   let model: FakeModel;
   let child: ChildProcess;
@@ -40,6 +40,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
   let client: RuntimeClient;
 
   beforeAll(async () => {
+    // Here and not in the suite's body, which also runs when the suite is skipped.
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openmaic-runtime-course-'));
     const contractUrl = process.env.PG_CONTRACT_URL!;
     admin = new Pool({ connectionString: contractUrl });
     await admin.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);

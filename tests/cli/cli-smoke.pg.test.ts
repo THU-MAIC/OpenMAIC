@@ -1,0 +1,311 @@
+/**
+ * The `openmaic` command as a user runs it: real CLI processes, the real
+ * runtime process `openmaic serve` starts, and PostgreSQL. Only the model is
+ * a fake, behind its HTTP API.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import { createServer, request as httpRequest, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { ConnectionFile } from '@/runtime/contract/generated/sdk';
+
+import { closeLoopbackServers } from '../helpers/loopback-servers';
+import { startFakeModel } from '../kernel/server/_model';
+
+const SCHEMA = 'openmaic_cli_smoke_test';
+const BOOT_TIMEOUT_MS = 90_000;
+
+type Line = Record<string, unknown>;
+
+interface Running {
+  child: ChildProcess;
+  /** What it printed with `--json`, so far. A line that is not JSON throws. */
+  lines(): Line[];
+  stdout(): string;
+  stderr(): string;
+  exited: Promise<number | null>;
+}
+
+describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
+  let directory: string;
+  let file: string;
+  let env: Record<string, string>;
+  let admin: Pool;
+  const children = new Map<ChildProcess, Promise<unknown>>();
+  /** Every local token there was: none may be printed. */
+  const tokens: string[] = [];
+
+  function openmaic(args: string[], overrides: Record<string, string> = {}): Running {
+    const child = spawn(process.execPath, [path.resolve('cli/openmaic.mjs'), ...args], {
+      // Anywhere: the command finds its checkout itself.
+      cwd: directory,
+      env: { ...env, ...overrides } as Record<string, string> as NodeJS.ProcessEnv,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout!.on('data', (chunk) => (stdout += chunk));
+    child.stderr!.on('data', (chunk) => (stderr += chunk));
+    const exited = new Promise<number | null>((resolve) =>
+      child.once('close', (code) => {
+        children.delete(child);
+        resolve(code);
+      }),
+    );
+    children.set(child, exited);
+    return {
+      child,
+      stdout: () => stdout,
+      stderr: () => stderr,
+      lines: () =>
+        stdout
+          .slice(0, stdout.lastIndexOf('\n') + 1)
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as Line),
+      exited,
+    };
+  }
+
+  /** Runs to its end with `--json`. */
+  async function finished(args: string[], overrides?: Record<string, string>) {
+    const running = openmaic([...args, '--json'], overrides);
+    const code = await running.exited;
+    for (const token of tokens) expect(running.stdout() + running.stderr()).not.toContain(token);
+    return { code, lines: running.lines(), stderr: running.stderr() };
+  }
+
+  async function serve() {
+    const server = openmaic(['serve', '--json']);
+    const deadline = Date.now() + BOOT_TIMEOUT_MS;
+    while (!server.lines().length) {
+      if (server.child.exitCode !== null || Date.now() > deadline) {
+        throw new Error(`The runtime did not start:\n${server.stderr()}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const connection = JSON.parse(fs.readFileSync(file, 'utf8')) as ConnectionFile;
+    expect(server.lines()).toEqual([
+      { status: 'started', url: connection.url, pid: connection.pid, connectionFile: file },
+    ]);
+    tokens.push(connection.token);
+    return { ...server, connection };
+  }
+
+  let server: Awaited<ReturnType<typeof serve>>;
+
+  /** Until `running` has printed an event of `type`; answers the generation's id. */
+  async function printed(running: Running, type: string, state?: string): Promise<string> {
+    const found = () =>
+      running
+        .lines()
+        .find(
+          (line) =>
+            line.type === type && (!state || (line.data as Line | undefined)?.state === state),
+        );
+    await expect
+      .poll(() => !!found() || running.child.exitCode !== null, { timeout: 60_000, interval: 5 })
+      .toBe(true);
+    if (!found()) throw new Error(`No ${type} event:\n${running.stdout()}${running.stderr()}`);
+    return found()!.generationId as string;
+  }
+
+  const events = (...runs: Running[]) =>
+    runs.flatMap((running) => running.lines()).filter((line) => 'generationId' in line);
+
+  /** The events are the generation's whole log, each once and in order, up to its completion. */
+  function expectWholeLog(list: Line[], last: Line | undefined) {
+    expect(last).toMatchObject({
+      type: 'snapshot',
+      snapshot: { state: 'completed', progress: { scenesTotal: 2, scenesCompleted: 2 } },
+    });
+    const { seq } = last!.snapshot as { seq: number };
+    expect(list.map((event) => event.seq)).toEqual(Array.from({ length: seq }, (_, i) => i + 1));
+  }
+
+  beforeAll(async () => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openmaic-cli-smoke-'));
+    file = path.join(directory, 'connection.json');
+    admin = new Pool({ connectionString: process.env.PG_CONTRACT_URL! });
+    await admin.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await admin.query(`CREATE SCHEMA ${SCHEMA}`);
+    // Slow enough to act while the outline is being written.
+    const model = await startFakeModel(200);
+    const config = path.join(directory, 'openmaic.yml');
+    fs.writeFileSync(
+      config,
+      [
+        'providers:',
+        '  fake:',
+        '    preset: openai-compatible',
+        `    baseUrl: ${model.baseUrl}`,
+        '    models: [fake]',
+        'slots:',
+        '  llm: fake:fake',
+        '',
+      ].join('\n'),
+    );
+    const databaseUrl = new URL(process.env.PG_CONTRACT_URL!);
+    databaseUrl.searchParams.set('options', `-c search_path=${SCHEMA}`);
+    env = {
+      PATH: process.env.PATH ?? '',
+      HOME: directory,
+      DATABASE_URL: databaseUrl.href,
+      OPENMAIC_CONFIG: config,
+      OPENMAIC_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
+      OPENMAIC_RUNTIME_CONNECTION_FILE: file,
+      ALLOW_LOCAL_NETWORKS: 'true',
+    };
+    server = await serve();
+  }, BOOT_TIMEOUT_MS + 10_000);
+
+  afterAll(async () => {
+    // Not SIGKILL: `serve` passes the signal on to its runtime and waits for it.
+    for (const child of children.keys()) child.kill('SIGTERM');
+    await Promise.all(children.values());
+    await closeLoopbackServers();
+    await admin?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await admin?.end();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }, 60_000);
+
+  it('does not start a second runtime', async () => {
+    const { url, pid } = server.connection;
+    expect(await finished(['serve'])).toMatchObject({
+      code: 0,
+      lines: [{ status: 'already_running', url, pid, connectionFile: file }],
+    });
+  });
+
+  it('follows a course to its end', async () => {
+    const { code, lines } = await finished([
+      ...['generate', 'Teach photosynthesis', '--follow'],
+      ...['--outline-review', 'auto'],
+    ]);
+    expect(code).toBe(0);
+    expect(lines[0]).toMatchObject({ duplicate: false, resource: { type: 'generation' } });
+    expectWholeLog(lines.slice(1, -1), lines.at(-1));
+  }, 60_000);
+
+  it('goes on after the CLI was killed, and confirms the outline', async () => {
+    const first = openmaic(['generate', 'Teach photosynthesis', '--follow', '--json']);
+    const id = await printed(first, 'outline_item');
+    first.child.kill('SIGKILL');
+    await first.exited;
+    const { seq } = events(first).at(-1) as { seq: number };
+
+    const second = openmaic(['runs', 'follow', id, '--after', String(seq), '--json']);
+    await printed(second, 'state', 'awaiting_outline_confirmation');
+    await expect.poll(() => second.stderr()).toContain(`openmaic runs confirm ${id} --revision 1`);
+    expect((await finished(['runs', 'list'])).lines).toMatchObject([
+      { generations: [{ id, state: 'awaiting_outline_confirmation' }] },
+    ]);
+    expect(await finished(['runs', 'confirm', id, '--revision', '2'])).toMatchObject({
+      code: 4,
+      lines: [],
+      stderr: expect.stringContaining('RUN_STATE_CONFLICT'),
+    });
+    expect(await finished(['runs', 'confirm', id])).toMatchObject({
+      code: 0,
+      lines: [{ duplicate: false, resource: { id } }],
+    });
+    expect(await second.exited).toBe(0);
+    expectWholeLog(events(first, second), second.lines().at(-1));
+  }, 60_000);
+
+  it('keeps following across a restart of the runtime', async () => {
+    const following = openmaic(['generate', 'Teach photosynthesis', '--follow', '--json']);
+    const id = await printed(following, 'outline_item');
+    const before = server.connection;
+    server.child.kill('SIGTERM');
+    expect(await server.exited).toBe(143);
+    expect(fs.existsSync(file)).toBe(false);
+    // As a runtime that was killed leaves it: `serve` must not take it for a running one.
+    fs.writeFileSync(file, JSON.stringify(before), { mode: 0o600 });
+    server = await serve();
+    expect(server.connection.token).not.toBe(before.token);
+
+    await printed(following, 'state', 'awaiting_outline_confirmation');
+    expect((await finished(['runs', 'confirm', id])).code).toBe(0);
+    expect(await following.exited).toBe(0);
+    expectWholeLog(events(following), following.lines().at(-1));
+    // The outline was interrupted, and written again by the new process.
+    expect(events(following).map(({ type }) => type)).toContain('outline_reset');
+    expect(following.stderr()).toContain('Lost the runtime; connecting again...\nConnected again.');
+    for (const token of tokens)
+      expect(following.stdout() + following.stderr()).not.toContain(token);
+  }, 120_000);
+
+  it('starts one course when the answer to a start is lost', async () => {
+    const { url } = server.connection;
+    const keys: unknown[] = [];
+    // Passes everything on, but cuts the connection instead of the first receipt.
+    const proxy: Server = createServer((req, res) => {
+      const start = req.method === 'POST' && req.url === '/v1/generations';
+      if (start) keys.push(req.headers['idempotency-key']);
+      const lost = start && keys.length === 1;
+      const { method, headers } = req;
+      const upstream = httpRequest(url + req.url, { method, headers }, (answer) => {
+        if (lost) return void answer.resume().on('end', () => res.destroy());
+        res.writeHead(answer.statusCode!, answer.headers);
+        answer.pipe(res);
+      });
+      req.pipe(upstream);
+    });
+    await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    try {
+      const proxied = path.join(directory, 'proxied.json');
+      const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+      const contents = JSON.stringify({ ...server.connection, url: proxyUrl });
+      fs.writeFileSync(proxied, contents, { mode: 0o600 });
+      const count = async () =>
+        (await admin.query(`SELECT count(*)::int AS n FROM ${SCHEMA}.generation_runs`)).rows[0].n;
+      const before = await count();
+      const { code, lines } = await finished(['generate', 'Teach photosynthesis'], {
+        OPENMAIC_RUNTIME_CONNECTION_FILE: proxied,
+      });
+      expect(code).toBe(0);
+      expect(lines).toMatchObject([{ duplicate: true }]);
+      expect(keys).toHaveLength(2);
+      expect(keys[1]).toBe(keys[0]);
+      expect(await count()).toBe(before + 1);
+      const { id } = (lines[0]!.resource as Line) ?? {};
+      expect((await finished(['runs', 'cancel', String(id)])).code).toBe(0);
+      expect((await finished(['runs', 'follow', String(id)])).code).toBe(5);
+    } finally {
+      proxy.closeAllConnections();
+      proxy.close();
+    }
+  }, 60_000);
+
+  it('explains a wrong token without printing it', async () => {
+    const wrong = path.join(directory, 'wrong.json');
+    const token = 'not-the-token-of-this-runtime';
+    fs.writeFileSync(wrong, JSON.stringify({ ...server.connection, token }), { mode: 0o600 });
+    const { code, lines, stderr } = await finished(['runs', 'list'], {
+      OPENMAIC_RUNTIME_CONNECTION_FILE: wrong,
+    });
+    expect({ code, lines }).toEqual({ code: 3, lines: [] });
+    expect(stderr).toContain('refused the token');
+    expect(stderr).not.toContain(token);
+  });
+
+  it('stops following on Ctrl-C, not the generation', async () => {
+    const following = openmaic(['generate', 'Teach photosynthesis', '--follow', '--json']);
+    const id = await printed(following, 'outline_item');
+    // Twice, as it arrives under `pnpm openmaic`.
+    following.child.kill('SIGINT');
+    following.child.kill('SIGINT');
+    expect(await following.exited).toBe(130);
+    expect(following.stderr()).toMatch(new RegExp(`openmaic runs follow ${id} --after \\d+`));
+    await expect
+      .poll(async () => (await finished(['runs', 'show', id])).lines[0]?.state, { timeout: 30_000 })
+      .toBe('awaiting_outline_confirmation');
+  }, 60_000);
+});

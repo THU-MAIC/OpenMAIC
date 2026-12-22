@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -29,6 +29,26 @@
       }
     },
     "/v1/generations": {
+      "get": {
+        "operationId": "listGenerations",
+        "tags": ["generations"],
+        "summary": "The owner's active generations",
+        "description": "Every generation that is not `completed` or `ended`: in progress, waiting for its outline, or paused. A finished one is still read by its id. All of them in one answer, without pages.",
+        "responses": {
+          "200": {
+            "description": "The active generations",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/GenerationList" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
       "post": {
         "operationId": "startGeneration",
         "tags": ["generations"],
@@ -1040,6 +1060,72 @@
           },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "GenerationListItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "step",
+          "seq",
+          "input",
+          "outline",
+          "agents",
+          "stageId",
+          "progress",
+          "error",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" },
+          "state": { "$ref": "#/components/schemas/GenerationState" },
+          "step": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The step running now, the step a paused job stopped at, or null."
+          },
+          "seq": { "type": "integer", "minimum": 0 },
+          "input": { "$ref": "#/components/schemas/GenerationInput" },
+          "outline": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationOutline" }, { "type": "null" }]
+          },
+          "agents": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationAgentsResult" }, { "type": "null" }]
+          },
+          "stageId": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The course, once its document exists."
+          },
+          "progress": {
+            "type": "object",
+            "required": ["scenesTotal", "scenesCompleted"],
+            "properties": {
+              "scenesTotal": { "type": "integer", "minimum": 0 },
+              "scenesCompleted": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "error": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationFailure" }, { "type": "null" }]
+          },
+          "outlineAutoConfirmAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A countdown job waiting for its outline: when it confirms it itself."
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "GenerationList": {
+        "type": "object",
+        "required": ["generations"],
+        "properties": {
+          "generations": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/GenerationListItem" },
+            "description": "Oldest first. The media and material details are in the snapshot."
+          }
         }
       },
       "ConfirmOutlineBody": {

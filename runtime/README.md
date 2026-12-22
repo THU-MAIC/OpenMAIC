@@ -34,10 +34,13 @@ Business logic stays in `lib/server/**` for now; handlers call it directly and
 only convert between it and the contract's shapes. The web routes call the same
 functions.
 
+The `openmaic` command line lives in [`cli/`](../cli/README.md). It is a client:
+it imports the generated SDK and nothing else from here.
+
 ## Running and connecting
 
 `pnpm runtime` starts the background workers and the HTTP listener in one
-process. It needs the same configuration as the web server (database, data
+process; `pnpm openmaic serve` does the same unless one is already running. It needs the same configuration as the web server (database, data
 directory, instance secret, model configuration).
 
 | Setting | Default | Meaning |
@@ -96,6 +99,7 @@ follows the same pattern:
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
 | Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`) |
+| `GET /v1/{resource}` | The owner's active ones |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
 | `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq` |
@@ -171,6 +175,7 @@ The `generations` resource is the existing generation run
 | `POST …/:id/hold-outline` `{ commandId }` | `POST /v1/generations/{id}/hold-outline`, `Idempotency-Key` |
 | `POST …/:id/retry` `{ commandId, media? }` | `POST /v1/generations/{id}/retry`, `Idempotency-Key`, `{ media? }` |
 | `DELETE …/:id` (discard) | `POST /v1/generations/{id}/cancel`, `Idempotency-Key` |
+| `GET /api/generation-runs?active=1` | `GET /v1/generations` (`GenerationList`: the same active generations, without the `limits`) |
 | `GET …/:id` | `GET /v1/generations/{id}/snapshot` (`GenerationSnapshot`, same fields) |
 | `GET …/:id/events?after=N` | `GET /v1/generations/{id}/events?afterSeq=N`; frames keep their names and fields, with `runId` renamed `generationId` |
 | `GET /api/generation-runs/events` (owner run frames) | `GET /v1/notifications` (references and sequence numbers only) |
