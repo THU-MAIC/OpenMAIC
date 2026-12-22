@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 const platform = process.platform;
@@ -122,6 +129,11 @@ for (const path of readdirSync('package', { recursive: true }).sort()) {
   const stat = lstatSync(file);
   if (stat.isDirectory() || path === 'SHA256SUMS') continue;
   assert(stat.isFile(), `Unexpected link or special file: ${path}`);
+  // zic uses hard links for zone aliases. Keep every path independently packable by npm.
+  if (stat.nlink > 1) {
+    copyFileSync(file, file + '.copy');
+    renameSync(file + '.copy', file);
+  }
   rows.push(`${hash(readFileSync(file))}  ${path}\n`);
 }
 write('SHA256SUMS', rows.join(''));

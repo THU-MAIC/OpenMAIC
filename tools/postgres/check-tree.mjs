@@ -70,6 +70,7 @@ for (const path of readdirSync(root, { recursive: true }).sort()) {
   const stat = lstatSync(file);
   if (stat.isDirectory() || path === 'SHA256SUMS') continue;
   assert(stat.isFile(), path);
+  assert.equal(stat.nlink, 1, path);
   const bytes = readFileSync(file);
   for (const prefix of blocked) assert(!bytes.includes(prefix), `${file} includes ${prefix}`);
   if (path.startsWith('bin/') || path.startsWith('lib/')) {
