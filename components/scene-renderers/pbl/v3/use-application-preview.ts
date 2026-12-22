@@ -8,18 +8,20 @@ import { pblRequest } from './request';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { SandboxRequestError } from '@/components/sandbox/client';
 
-// The preview frame and the workbench can both replace the same HttpOnly
-// cookie. Check the receipt against the cookie the browser actually sends.
-// Only the browser supplies the HttpOnly cookie. The app never sees the ticket.
-async function confirmPreviewCookie(url: string, expiresAt: number, receipt: string) {
-  if (typeof receipt !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(receipt)) return false;
-  const response = await fetch(new URL('/__openmaic_confirm', url), {
-    method: 'POST',
-    credentials: 'include',
-    body: JSON.stringify({ expiresAt, receipt }),
-    signal: AbortSignal.timeout(5_000),
-  });
-  return response.status === 204;
+// A message can bring a check forward, but cannot replace a workbench grant.
+interface PreviewSchedule {
+  checkBy: number;
+  channel?: BroadcastChannel;
+  rearm?: () => void;
+  revoked?: boolean;
+  exchangedAt?: number;
+  nextAttempt?: number;
+}
+
+function suggestDeadline(schedule: PreviewSchedule, deadline: number, current?: number) {
+  if (deadline >= schedule.checkBy || schedule.revoked) return;
+  schedule.checkBy = deadline;
+  if (deadline < (current ?? Infinity)) schedule.rearm?.();
 }
 
 interface ApplicationLaunch {
@@ -415,14 +417,22 @@ export function useApplicationPreview(
   const renewableDocument = standaloneFrontend || renewalRun ? document : undefined;
   const documentUrl = renewableDocument?.url;
   const documentDeadline = renewableDocument?.expiresAt;
-  // Compare local cookie observations, never the numerical lifetimes of grants.
-  // A document replacement also invalidates outstanding cookie checks.
   const url = document?.url;
-  const authorization = useRef({ sent: 0, accepted: 0, requireReceipt: false, revoked: false });
+  const scheduleRef = useRef<PreviewSchedule>({ checkBy: Infinity });
   useLayoutEffect(() => {
-    authorization.current = { sent: 0, accepted: 0, requireReceipt: false, revoked: false };
+    const schedule: PreviewSchedule = { checkBy: Infinity };
+    scheduleRef.current = schedule;
+    if (!url || unavailable || !window.BroadcastChannel) return;
+    // Embedded tabs share a partitioned cookie per preview origin. Never share
+    // the URL fragment or use a peer's deadline to grant or extend access.
+    const channel = new BroadcastChannel('preview:' + new URL(url).origin);
+    schedule.channel = channel;
+    channel.onmessage = ({ data }) => {
+      if (Number.isSafeInteger(data) && data > 0)
+        suggestDeadline(schedule, data, previewDeadline.current);
+    };
+    return () => channel.close();
   }, [binding, frameVersion, url, unavailable]);
-  const nextProcessRefresh = useRef<{ url: string; at: number } | null>(null);
   useEffect(() => {
     if (
       !open ||
@@ -436,15 +446,16 @@ export function useApplicationPreview(
       return;
     const abort = new AbortController();
     const hostDocument = window.document;
-    const renewAt = documentDeadline - 60_000;
-    const order = authorization.current;
+    const plan = scheduleRef.current;
+    plan.nextAttempt ??= renewalRun ? 0 : Date.now() + 15_000;
+    const checkBy = () => Math.min(documentDeadline, plan.checkBy);
+    const renewAt = () => checkBy() - 60_000;
     let timer: ReturnType<typeof setTimeout>;
     let renewing = false;
-    let consecutiveFailures = 0;
     // Leave time for another exchange on a short lease. Keep a floor for
     // repeated identical caps and the existing backoff on an expired page.
     const retryDelay = () => {
-      const remaining = documentDeadline - Date.now();
+      const remaining = checkBy() - Date.now();
       if (remaining <= 0) return 15_000;
       const reserve = Math.min(5_000, Math.ceil(remaining / 2));
       return Math.min(15_000, Math.max(1_000, remaining - reserve));
@@ -456,8 +467,8 @@ export function useApplicationPreview(
     // A passive refresh never brings an expired or superseded process page back.
     const stale = () =>
       abort.signal.aborted ||
-      order !== authorization.current ||
-      order.revoked ||
+      plan !== scheduleRef.current ||
+      plan.revoked ||
       (renewalRun !== undefined &&
         (hostDocument.visibilityState === 'hidden' ||
           previewDeadline.current !== documentDeadline ||
@@ -498,36 +509,28 @@ export function useApplicationPreview(
         });
         if (stale()) return;
         if (response.status === 403) {
-          order.revoked = true;
+          plan.revoked = true;
           setExpiredAt(documentDeadline);
           return;
         }
         if (!response.ok) throw new Error('Preview authorization unavailable');
-        // Headers precede JSON decoding. Fence earlier checks here, but only
-        // adopt the deadline if the browser kept this response's cookie.
-        const sequence = ++order.sent;
-        order.requireReceipt = true;
-        order.accepted = sequence;
-        const { expiresAt, receipt } = await response.json();
+        // The exchange supersedes earlier hints. Keep any that arrive while
+        // decoding the response, including changes made by another tab.
+        plan.exchangedAt = Date.now();
+        plan.checkBy = Infinity;
+        const { expiresAt } = await response.json();
         if (stale()) return;
         if (
           !Number.isSafeInteger(expiresAt) ||
           expiresAt <= Date.now() ||
-          expiresAt > grant.expiresAt ||
-          (receipt !== undefined && !(await confirmPreviewCookie(documentUrl, expiresAt, receipt)))
+          expiresAt > grant.expiresAt
         )
           throw new Error('Invalid preview authorization');
-        if (stale()) return;
-        if (expiresAt <= Date.now() || sequence !== order.accepted) {
-          // An activity may have confirmed exactly the same deadline. In that
-          // case no state change will re-arm the timer for us.
-          schedule(retryDelay());
-          return;
-        }
+        plan.nextAttempt = Date.now() + 15_000;
+        plan.channel?.postMessage(expiresAt);
         // The existing iframe URL remains the document identity. Only its
         // gateway cookie and deadline are replaced.
         if (renewalRun) {
-          nextProcessRefresh.current = { url: documentUrl, at: Date.now() + 15_000 };
           setObservation((current) =>
             current?.runId === renewalRun &&
             current.preview?.url === documentUrl &&
@@ -544,7 +547,6 @@ export function useApplicationPreview(
               : current,
           );
         }
-        consecutiveFailures = 0;
         if (expiresAt === documentDeadline) schedule(retryDelay());
       } catch (error) {
         if (stale()) return;
@@ -555,37 +557,42 @@ export function useApplicationPreview(
               error.reason ?? '',
             )
           ) {
-            order.revoked = true;
+            plan.revoked = true;
             setExpiredAt(documentDeadline);
             return;
           }
           if (renewalRun && error.status >= 400 && error.status < 500 && error.status !== 429)
             return;
         }
-        if (++consecutiveFailures < 4) schedule(retryDelay());
+        // A failed early check must not cancel renewal of the original grant.
+        if (Date.now() < documentDeadline) schedule(retryDelay());
       } finally {
         renewing = false;
       }
     };
     const onVisible = () => {
-      if (hostDocument.visibilityState === 'visible' && Date.now() >= renewAt) {
-        consecutiveFailures = 0;
+      if (hostDocument.visibilityState === 'visible' && Date.now() >= renewAt())
         void refreshGrant();
-      }
     };
     // A newly uncovered process page may have less than one retry interval left.
     // Keep short gateway deadlines from immediately scheduling another successful renewal.
-    const next = nextProcessRefresh.current;
-    const now = Date.now();
-    const earliest = renewalRun ? (next?.url === documentUrl ? next.at : now) : now + 15_000;
-    schedule(Math.max(0, Math.min(earliest - now, retryDelay()), renewAt - now));
+    plan.rearm = () => {
+      if (renewing || plan.revoked) return;
+      const now = Date.now();
+      const cooldown = Math.min((plan.nextAttempt ?? 0) - now, retryDelay());
+      schedule(Math.max(0, cooldown, renewAt() - now));
+    };
+    plan.rearm();
     hostDocument.addEventListener('visibilitychange', onVisible);
     window.addEventListener('pageshow', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
+      plan.rearm = undefined;
       abort.abort();
       clearTimeout(timer);
       hostDocument.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pageshow', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [
     open,
@@ -991,63 +998,43 @@ export function useApplicationPreview(
     load,
   ]);
   const renew = useCallback(
-    async (expiresAt: number, receipt?: string) => {
+    (expiresAt: number, startedAt?: number) => {
+      const plan = scheduleRef.current;
       if (
         !currentBinding ||
         unavailable ||
-        authorization.current.revoked ||
+        plan.revoked ||
         !url ||
         !Number.isSafeInteger(expiresAt) ||
         expiresAt <= Date.now() ||
         expiresAt > Date.now() + PREVIEW_GRANT_TTL_MS
       )
         return;
-      const order = authorization.current;
-      const sequence = ++order.sent;
-      if (receipt !== undefined) {
-        try {
-          if (!(await confirmPreviewCookie(url, expiresAt, receipt))) return;
-          order.requireReceipt = true;
-        } catch {
-          // A mismatched cookie has no CORS response. Never adopt its deadline.
-          return;
-        }
-      } else if (order.requireReceipt) {
-        // An older gateway cannot identify which side of an owner exchange
-        // its queued activity message belongs to.
-        return;
-      }
-      if (
-        authorization.current !== order ||
-        order.revoked ||
-        sequence <= order.accepted ||
-        expiresAt <= Date.now()
-      )
-        return;
-      order.accepted = sequence;
-      if (standaloneFrontend) {
-        setFrontend((current) =>
-          current?.binding === binding &&
-          current.grant?.url === url &&
-          expiresAt !== current.grant.expiresAt
-            ? { ...current, grant: { ...current.grant, expiresAt } }
-            : current,
-        );
+      if (!standaloneFrontend) plan.channel?.postMessage(expiresAt);
+      // Only input started after the last owner exchange can extend its
+      // process page. Overlapping or unmarked notices may still wake it early.
+      const followsExchange =
+        plan.exchangedAt === undefined ||
+        (typeof startedAt === 'number' && startedAt > plan.exchangedAt && startedAt <= Date.now());
+      if (standaloneFrontend || !followsExchange || expiresAt <= (previewDeadline.current ?? 0)) {
+        suggestDeadline(plan, expiresAt, previewDeadline.current);
         return;
       }
       setObservation((current) =>
         current?.runId === frontendRunId &&
         current?.preview?.url === url &&
-        expiresAt !== current.preview.expiresAt
+        expiresAt > current.preview.expiresAt
           ? { ...current, preview: { ...current.preview, expiresAt } }
           : current,
       );
     },
-    [binding, currentBinding, unavailable, url, frontendRunId, standaloneFrontend],
+    [currentBinding, unavailable, url, frontendRunId, standaloneFrontend],
   );
   const documentReady = useCallback(
     (version: number, canReconnect = false, expiresAt?: number) => {
       if (version !== frameVersion) return;
+      if (expiresAt && Number.isSafeInteger(expiresAt))
+        scheduleRef.current.channel?.postMessage(expiresAt);
       if (standaloneFrontend && canReconnect)
         setFrontend((current) =>
           current?.grant && !current.canReconnect ? { ...current, canReconnect: true } : current,

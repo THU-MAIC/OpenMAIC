@@ -313,7 +313,7 @@ function ApplicationPreviewContent({
         event.origin === candidateOrigin &&
         event.data?.type === 'openmaic-preview-activity'
       )
-        void renew(event.data.expiresAt, event.data.receipt);
+        renew(event.data.expiresAt, event.data.startedAt);
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
@@ -625,8 +625,10 @@ function ApplicationPreviewContent({
                   title={visible ? application.title : t('pblV3.application.updating')}
                   src={(() => {
                     const target = new URL(item.url);
-                    if (target.pathname === '/__openmaic_preview')
+                    if (target.pathname === '/__openmaic_preview') {
                       target.searchParams.set('openmaic-input', '1');
+                      if (standalone) target.searchParams.set('openmaic-renew', 'owner');
+                    }
                     return target.href;
                   })()}
                   onLoad={(event) => {
