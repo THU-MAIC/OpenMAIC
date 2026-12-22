@@ -303,7 +303,7 @@ async function notifyOwner(tx: Queryable, ownerId: string): Promise<void> {
   // The owner, and every account it was claimed into since, read its runs.
   let current: string | undefined = ownerId;
   for (let hop = 0; current && hop <= MAX_MERGE_HOPS; hop += 1) {
-    await notifyDurableAgentEvent(tx, { kind: 'generation-run-owner', ownerId: current });
+    await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId: current });
     const merged: { rows: Array<{ to_owner_id: string }> } = await tx.query<{
       to_owner_id: string;
     }>('SELECT to_owner_id FROM owner_merges WHERE from_owner_id = $1', [current]);

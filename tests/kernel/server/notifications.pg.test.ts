@@ -9,14 +9,21 @@ import { Value } from 'typebox/value';
 import { NotificationFrame as FrameSchema } from '@/runtime/contract';
 import {
   createRuntimeClient,
+  readFrames,
   type NotificationFrame,
   type ResourceChanged,
   type RuntimeClient,
 } from '@/runtime/contract/generated/sdk';
 import { claimOwner } from '@/lib/persistence/owner-claims';
+import {
+  getBackgroundDocumentStore,
+  getOwnerScopedDocumentStore,
+} from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { hasAgentEventWakeupSubscriber } from '@/lib/server/agent-runtime/event-notify-bus';
 import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
+import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
+import { resetPersistenceHooksForTests } from '@/lib/server/persistence-hooks/registry';
 import { startRuntime } from '@/runtime/start';
 
 import {
@@ -145,7 +152,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('notifications over the Runtime en
     );
     await vi.waitFor(
       () =>
-        expect(hasAgentEventWakeupSubscriber({ kind: 'generation-run-owner', ownerId: mine })).toBe(
+        expect(hasAgentEventWakeupSubscriber({ kind: 'owner-resources', ownerId: mine })).toBe(
           true,
         ),
       UNTIL,
@@ -276,6 +283,290 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('notifications over the Runtime en
     const beyond = await backlog(kernel.as(account), 99);
     expect(beyond.from).toBe(0);
     expect(beyond.changes.map((change) => change.resource.id)).toEqual([own, ...claimed]);
+  });
+
+  describe('of courses and folders', () => {
+    const page = (stageId: string, id: string, title = 'Page') => ({
+      id,
+      stageId,
+      type: 'quiz',
+      title,
+      order: 1,
+      content: { type: 'quiz', questions: [] },
+    });
+    /** Saved whole, as the editor does. */
+    async function save(ownerId: string, id: string, title?: string) {
+      const store = await getOwnerScopedDocumentStore(ownerId);
+      const stage = { id, name: 'Saved', createdAt: 1, updatedAt: 1 };
+      await store.saveDocument({ stage, scenes: [page(id, 'p1', title)] } as never);
+      return store;
+    }
+    const names = ({ changes }: { changes: ResourceChanged[] }) =>
+      changes.map(({ resource, resourceSeq }) => [resource.type, resource.id, resourceSeq]);
+    const newKey = () => `key-${(serial += 1)}`;
+    const courseSeq = async (client: RuntimeClient, id: string) =>
+      (await client.getCourseSnapshot({ id })).seq;
+
+    /** Courses and a deleted folder from before the owner ever opened a stream. */
+    async function older(ownerId: string, count: number) {
+      const template = `${ownerId}-template`;
+      await save(ownerId, template);
+      await kernel.pool.query(
+        `INSERT INTO document_stages (id, name, created_at, updated_at, data)
+         SELECT $1 || '-' || n, name, 1, 1, data
+           FROM document_stages, generate_series(1, $3::int) n WHERE id = $2`,
+        [ownerId, template, count],
+      );
+      await kernel.pool.query(
+        `INSERT INTO stage_meta (stage_id, owner_id, deleted_at)
+         SELECT $1 || '-' || n, $1, CASE WHEN n % 2 = 0 THEN now() END
+           FROM generate_series(1, $2::int) n`,
+        [ownerId, count],
+      );
+      const store = await getOwnerScopedDocumentStore(ownerId);
+      await store.createFolder('gone', 'Gone');
+      await store.deleteFolder('gone', 'ungroup');
+    }
+
+    it('names what the editor, an agent and a command change, once each', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      let { cursor } = await backlog(client);
+      const next = async () => {
+        const read = await backlog(client, cursor);
+        cursor = read.cursor;
+        return names(read);
+      };
+
+      await save(ownerId, `${ownerId}-course`);
+      const id = `${ownerId}-course`;
+      expect(await next()).toEqual([['course', id, await courseSeq(client, id)]]);
+      const agent = await getBackgroundDocumentStore(ownerId);
+      for (const title of ['One', 'Two', 'Three']) {
+        await agent.putScene(id, page(id, 'p2', title) as never);
+      }
+      expect(await next()).toEqual([['course', id, await courseSeq(client, id)]]);
+      const renamed = await client.renameCourse({
+        id,
+        idempotencyKey: newKey(),
+        body: { name: 'Renamed' },
+      });
+      expect(await next()).toEqual([['course', id, renamed.seq]]);
+      expect(await next()).toEqual([]);
+
+      const body = { name: 'Science' };
+      const folder = await client.createFolder({ idempotencyKey: newKey(), body });
+      const folderId = folder.resource.id;
+      expect(await next()).toEqual([['folder', folderId, 1]]);
+      const moved = await client.moveCourse({
+        id,
+        idempotencyKey: newKey(),
+        body: { folderId },
+      });
+      expect(await next()).toEqual([['course', id, moved.seq]]);
+      // The course in the folder leaves it, which is a change of the course.
+      const emptied = await client.deleteFolder({ id: folderId, idempotencyKey: newKey() });
+      expect((await next()).sort()).toEqual([
+        ['course', id, await courseSeq(client, id)],
+        ['folder', folderId, emptied.seq],
+      ]);
+      const deleted = await client.deleteCourse({ id, idempotencyKey: newKey() });
+      expect(await next()).toEqual([['course', id, deleted.seq]]);
+      await expect(client.getCourseSnapshot({ id })).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('names a course that came and went between two reads: a list may have shown it', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      const { cursor } = await backlog(client);
+      const body = { name: 'Short' };
+      const { id } = (await client.createCourse({ idempotencyKey: newKey(), body })).resource;
+      const { seq } = await client.deleteCourse({ id, idempotencyKey: newKey() });
+      expect(names(await backlog(client, cursor))).toEqual([['course', id, seq]]);
+    });
+
+    it('starts an older library where it is, whoever connects first', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      const run = await start(client, 'before');
+      await older(ownerId, 1_200);
+
+      const began = performance.now();
+      const readers = await Promise.all(Array.from({ length: 5 }, () => backlog(client)));
+      // None of them failed on the others and waited for the fallback poll.
+      expect(performance.now() - began).toBeLessThan(4_000);
+      for (const reader of readers) {
+        expect(names(reader)).toEqual([['generation', run, 1]]);
+        expect(reader.cursor).toBe(1);
+      }
+      const { rows } = await kernel.pool.query(
+        `SELECT count(*)::int AS n, count(*) FILTER (WHERE seq > 0)::int AS sent, min(seq)::int AS low
+           FROM owner_notifications WHERE owner_id = $1`,
+        [ownerId],
+      );
+      // The run; the courses with their template, the folder, and a mark for either kind.
+      expect(rows).toEqual([{ n: 1 + 1_201 + 1 + 2, sent: 1, low: -1_203 }]);
+
+      // From here on an old course is like any other.
+      const [changed, removed] = [`${ownerId}-1`, `${ownerId}-3`];
+      const agent = await getBackgroundDocumentStore(ownerId);
+      await agent.putScene(changed, page(changed, 'p1', 'New') as never);
+      await client.deleteCourse({ id: removed, idempotencyKey: newKey() });
+      const after = await backlog(client, 1);
+      expect(after.changes.map((change) => [change.seq, change.resource.id])).toEqual([
+        [2, changed],
+        [3, removed],
+      ]);
+      // Neither does a client without a cursor hear of the rest later.
+      expect((await backlog(client)).changes).toHaveLength(3);
+    });
+
+    it('leaves the first number of an owner with old courses only to the next change', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      await older(ownerId, 4);
+      expect(await backlog(client)).toEqual({ changes: [], from: 0, cursor: 0 });
+      // A server from before courses were announced counts on from this.
+      const { rows } = await kernel.pool.query(
+        'SELECT max(seq)::int AS newest FROM owner_notifications WHERE owner_id = $1',
+        [ownerId],
+      );
+      expect(rows).toEqual([{ newest: 0 }]);
+      const run = await start(client, 'a');
+      expect(await backlog(client)).toMatchObject({
+        changes: [{ seq: 1, resource: { type: 'generation', id: run } }],
+        cursor: 1,
+      });
+    });
+
+    it('does not skip a course whose change began earlier and committed later', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      const [slow, quick] = [`${ownerId}-slow`, `${ownerId}-quick`];
+      await save(ownerId, slow);
+      await save(ownerId, quick);
+      const { cursor } = await backlog(client);
+      const late = await kernel.pool.connect();
+      await late.query('BEGIN');
+      await late.query('UPDATE document_stages SET updated_at = 2 WHERE id = $1', [slow]);
+      await save(ownerId, quick, 'New');
+      const between = await backlog(client, cursor);
+      expect(between.changes.map((change) => change.resource.id)).toEqual([quick]);
+      await finish(late, 'COMMIT');
+      const after = await backlog(client, between.cursor);
+      expect(after.changes.map((change) => change.resource.id)).toEqual([slow]);
+    });
+
+    it('announces claimed courses and folders to the account', async () => {
+      const anonymous = `anon:${crypto.randomUUID()}`;
+      const account = owner();
+      const client = kernel.as(account);
+      const { cursor } = await backlog(client);
+      const id = `${account}-claimed`;
+      const store = await save(anonymous, id);
+      await store.createFolder('folder-claimed', 'Science');
+      const response = await client.streamNotifications({ afterSeq: cursor });
+      const live = framesUntil<NotificationFrame>(
+        response,
+        (frame) => changed(frame) && frame.seq === cursor + 2,
+      );
+      await vi.waitFor(
+        () =>
+          expect(hasAgentEventWakeupSubscriber({ kind: 'owner-resources', ownerId: account })).toBe(
+            true,
+          ),
+        UNTIL,
+      );
+      await claimOwner(anonymous, account, { toKind: 'user' });
+      expect(names({ changes: (await live).filter(changed) }).sort()).toEqual([
+        ['course', id, await courseSeq(client, id)],
+        ['folder', 'folder-claimed', 2],
+      ]);
+    });
+
+    it('never names a course of another owner, listed by the host or not', async () => {
+      const [mine, theirs] = [owner(), owner()];
+      const client = kernel.as(mine);
+      const id = `${theirs}-shared`;
+      await save(theirs, id);
+      resetPersistenceHooksForTests();
+      configurePersistenceHooks({
+        name: 'test-host',
+        library: { name: 'shared', list: async () => [id] },
+      });
+      try {
+        expect((await client.listCourses()).courses.map((course) => course.id)).toEqual([id]);
+        const { cursor } = await backlog(client);
+        await save(theirs, id, 'New');
+        expect((await backlog(client, cursor)).changes).toEqual([]);
+        expect((await backlog(client)).changes).toEqual([]);
+      } finally {
+        resetPersistenceHooksForTests();
+      }
+    });
+
+    it('skips the backlog on request, and goes on from a cursor all the same', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      await backlog(client);
+      await save(ownerId, `${ownerId}-a`);
+      await save(ownerId, `${ownerId}-b`);
+      const tail = async (query: { afterSeq?: number }) =>
+        framesUntil<NotificationFrame>(
+          await client.streamNotifications({ ...query, tail: true }),
+          caughtUp,
+        );
+      expect(await tail({})).toEqual([{ type: 'caught_up', from: 2, seq: 2 }]);
+      expect(await tail({ afterSeq: 0 })).toEqual([{ type: 'caught_up', from: 2, seq: 2 }]);
+      expect((await tail({ afterSeq: 1 })).filter(changed).map(({ seq }) => seq)).toEqual([2]);
+      // An EventSource connects to the same address again, with the last id it saw.
+      const again = await kernel.fetch(ownerId, '/v1/notifications?tail=true', {
+        headers: { 'last-event-id': '1' },
+      });
+      const frames = await framesUntil<NotificationFrame>(again, caughtUp);
+      expect(frames.filter(changed).map(({ seq }) => seq)).toEqual([2]);
+      const full = await framesUntil<NotificationFrame>(
+        await client.streamNotifications({ tail: false }),
+        caughtUp,
+      );
+      expect(full).toHaveLength(3);
+      expect((await kernel.fetch(ownerId, '/v1/notifications?tail=1')).status).toBe(400);
+    });
+
+    it('wakes an open stream on every save, and reads for a burst of them now and then', async () => {
+      const ownerId = owner();
+      const client = kernel.as(ownerId);
+      const id = `${ownerId}-live`;
+      const store = await save(ownerId, id);
+      const leave = new AbortController();
+      const response = await client.streamNotifications({ tail: true }, { signal: leave.signal });
+      const frames: ResourceChanged[] = [];
+      let attached = false;
+      const reading = (async () => {
+        for await (const frame of readFrames<NotificationFrame>(response)) {
+          if (changed(frame)) frames.push(frame);
+          else attached = true;
+        }
+      })().catch(() => {});
+      await vi.waitFor(() => expect(attached).toBe(true), UNTIL);
+
+      const began = performance.now();
+      let writes = 0;
+      while (performance.now() - began < 1_000) {
+        await store.putScene(id, page(id, 'p1', `Title ${writes}`) as never);
+        writes += 1;
+      }
+      const latest = await courseSeq(client, id);
+      // Well before the fallback poll.
+      await vi.waitFor(() => expect(frames.at(-1)?.resourceSeq).toBe(latest), {
+        timeout: 2_500,
+        interval: 20,
+      });
+      expect(writes).toBeGreaterThan(10);
+      expect(frames.length).toBeLessThanOrEqual(8);
+      leave.abort();
+      await reading;
+    });
   });
 
   it('shares the owner’s stream slots and gives its own back', async () => {

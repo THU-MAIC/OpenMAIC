@@ -160,7 +160,7 @@ follow the same pattern:
 | `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses in pages, all folders |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`. Only generations are announced so far |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses and folders. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`.
 
@@ -186,20 +186,32 @@ allows per process; one more answers `429 TOO_MANY_STREAMS` with
 runtime stops, it ends the open streams at once, and a client goes on from its
 last `seq` when the runtime is back. Other open requests get up to 10 seconds.
 
-**Notifications.** A generation's own `seq`, committed with the change, is the
+**Notifications.** A resource's own `seq`, committed with the change, is the
 record that it changed. The `owner_notifications` table keeps the latest
-announced `seq` of each generation and the number of that announcement in the
-owner's stream. A stream that reads first numbers the owner's generations that
+announced `seq` of each resource and the number of that announcement in the
+owner's stream. A stream that reads first numbers the owner's resources that
 moved past their announced `seq`, in one short transaction at a time per owner,
 then sends what is after its cursor. Only committed changes are numbered, so one
 that commits late gets a later number and is never skipped. Transactions that
-change a generation neither write nor wait for anything here, and an outline
+change a resource write nothing here and wait for nothing here, and an outline
 that arrives item by item is announced once per read, not once per item. The
 numbers are stored, so a cursor is good after a restart and on another process.
 A cursor belongs to one owner: after an anonymous owner is claimed into an
-account, the account's stream announces the claimed generations as new ones, and
-a client that now acts as the account starts from 0. A cursor past the owner's
-newest number starts from the beginning.
+account, the account's stream announces what was claimed as new, and a client
+that now acts as the account starts from 0. A cursor past the owner's newest
+number starts from the beginning.
+
+What an owner had before its first stream is recorded then and not announced,
+except its generations: the courses of years are no news, deleted ones least of
+all. So a client reads its lists after `caught_up`, and again after every later
+`caught_up` unless it connected with a cursor. A deletion is a change like any
+other: the resource is named, and is gone when the client reads it. Courses the
+host adds to a library are not the owner's and are never named.
+
+Every write of an owner (`OwnerTransaction`) and every claim wakes the owner's
+streams when it commits; a poll every 5 seconds covers what wakes none. A stream
+reads at most four times a second, so an agent that writes page after page
+costs no more than that.
 
 **Query parameters** are checked against the operation's schema like a body
 (`400`), and a repeated one is refused. One the operation does not have is
@@ -244,6 +256,9 @@ dependencies, so a client can use it without TypeBox.
    write has; `refusalOf` maps the resource's own errors.
 5. Register the handler in `start.ts` and the feature in
    `handlers/capabilities.ts`.
+6. Its notifications: an entry in `lib/server/notifications/sources.ts` that
+   selects the owner's resources with their `seq`, deleted ones included. One
+   counted in `resource_revisions` needs only `counted('<type>')`.
 
 The contract lives here rather than in `packages/@openmaic/` because it
 changes with every step of v1.8.0 and nothing outside this repository

@@ -101,16 +101,18 @@ export function readIdempotencyKey(
 export function readQuery(
   query: URLSearchParams,
   operation: OperationDefinition,
-): Parsed<Record<string, string | number> | undefined> {
+): Parsed<Record<string, string | number | boolean> | undefined> {
   if (!operation.query) return { value: undefined };
-  const value: Record<string, string | number> = {};
+  const value: Record<string, string | number | boolean> = {};
   for (const [name, schema] of Object.entries(operation.query.properties)) {
     const [text, ...more] = query.getAll(name);
     if (more.length > 0) return invalid(`The query parameter ${name} is repeated`);
     if (text !== undefined) {
-      const isInteger = (schema as { type?: unknown }).type === 'integer';
+      const { type } = schema as { type?: unknown };
       // At most 15 digits: always a safe integer. Anything else fails the schema.
-      value[name] = isInteger && /^\d{1,15}$/.test(text) ? Number(text) : text;
+      if (type === 'integer' && /^\d{1,15}$/.test(text)) value[name] = Number(text);
+      else if (type === 'boolean' && /^(true|false)$/.test(text)) value[name] = text === 'true';
+      else value[name] = text;
     }
     const required = operation.query.required?.includes(name);
     if (text === undefined ? required : !Value.Check(schema, value[name])) {

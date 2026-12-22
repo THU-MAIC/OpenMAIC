@@ -63,16 +63,33 @@ const BATCH = 500;
 /**
  * The frames of `read` as they are consumed: a batch is read only once the one
  * before it was taken, so a slow consumer holds at most one batch. Between
- * reads it waits for the wake-up or the fallback poll. Ends when `signal`
- * aborts; a failed read is retried by the next one.
+ * reads it waits for the wake-up or the fallback poll, and with `minGapMs` at
+ * least that long after the last read began, so that a burst of wake-ups costs
+ * one read. Ends when `signal` aborts; a failed read is retried by the next one.
  */
 export async function* followFrames<Frame>(
   read: FrameRead<Frame>,
-  options: { wakeup: AgentEventWakeupRoute; pollIntervalMs: number; signal: AbortSignal },
+  options: {
+    wakeup: AgentEventWakeupRoute;
+    pollIntervalMs: number;
+    minGapMs?: number;
+    signal: AbortSignal;
+  },
 ): AsyncGenerator<Frame, void, undefined> {
-  const { signal } = options;
+  const { signal, minGapMs = 0 } = options;
   let woken = false;
   let wake = () => {};
+  /** For `ms`, or until the next wake-up or the abort. */
+  const pause = async (ms: number) => {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      wake = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+    wake = () => {};
+  };
   const onWake = () => {
     woken = true;
     wake();
@@ -83,6 +100,7 @@ export async function* followFrames<Frame>(
   try {
     while (!signal.aborted) {
       woken = false;
+      const nextRead = performance.now() + minGapMs;
       const batch: Frame[] = [];
       let more = false;
       try {
@@ -101,15 +119,11 @@ export async function* followFrames<Frame>(
         if (signal.aborted) return;
         yield frame;
       }
-      if (more || woken) continue;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, options.pollIntervalMs);
-        wake = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-      });
-      wake = () => {};
+      if (more) continue;
+      if (!woken) await pause(options.pollIntervalMs);
+      for (let left; !signal.aborted && (left = nextRead - performance.now()) > 0; ) {
+        await pause(left);
+      }
     }
   } finally {
     signal.removeEventListener('abort', onWake);

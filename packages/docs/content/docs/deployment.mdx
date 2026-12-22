@@ -112,7 +112,7 @@ Every server process runs a generation worker; it does not depend on `OPENMAIC_A
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | Runs one owner may have in progress. A run waiting for its outline to be confirmed, or paused at a failed step, does not count. Over the limit, starting, confirming or retrying answers `429 ACTIVE_RUN_LIMIT`. |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | Runs one owner may have waiting for outline confirmation. |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | Runs one process executes at once. |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | Run event streams one owner may hold open on one process. |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | Run event streams one owner may hold open on one process. |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | How long a finished run keeps its full event log before it is compacted. |
 | `OPENMAIC_GENERATION_LLM_STEP_DEADLINE_MS` | Unset | Sets one absolute deadline in milliseconds for each LLM step. Defaults are 300000 for research, outline and scene content, 120000 for agent profiles and 180000 for scene actions. |
 | `OPENMAIC_GENERATION_SCENE_CONTENT_DEADLINE_MS` | LLM step deadline or `300000` | Overrides the deadline for each scene-content attempt, even when shorter than the LLM step deadline. |

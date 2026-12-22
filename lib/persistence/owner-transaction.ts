@@ -14,6 +14,7 @@
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { createLogger } from '@/lib/logger';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import type { DocumentActor } from '@/lib/server/persistence-hooks/types';
 
 import { fenceOwnerWrite } from './owner-merges';
@@ -92,6 +93,8 @@ export async function runOwnerTransaction<T>(
     await fenceOwnerWrite(db, actor.ownerId, courseId);
     await fence?.(db);
     const value = await body({ actor, db, afterCommit: (task) => void tasks.push(task) });
+    // Wakes the owner's notification streams once this commits.
+    await notifyDurableAgentEvent(db, { kind: 'owner-resources', ownerId: actor.ownerId });
     await fence?.(db);
     return value;
   });

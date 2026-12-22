@@ -84,6 +84,7 @@ import { PgRuntimeStore } from '@openmaic/storage/runtime/pg';
 import { PgUserSkillStore } from '@openmaic/storage/skill/pg';
 
 import { APP_RUNTIME_PAYLOAD_VALIDATORS } from '@/lib/runtime/payload-validators';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import { rekeyOwnerAgents } from '@/lib/server/agents/store';
 import type { OwnerAssurance, OwnerPrincipal, SubjectKind } from '@/lib/server/identity/types';
 import { isStorableOwnerId } from '@/lib/server/identity/types';
@@ -289,8 +290,6 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
         // Wake both owners' session-list streams: the account's to show what
         // arrived, the anonymous one's to notice it was retired. Lossy, and
         // delivered only on commit.
-        const { notifyDurableAgentEvent } =
-          await import('@/lib/server/agent-runtime/event-notify-bus');
         await notifyDurableAgentEvent(tx, { kind: 'owner', ownerId: to });
         await notifyDurableAgentEvent(tx, { kind: 'owner', ownerId: from });
         return moved;
@@ -495,6 +494,8 @@ async function claimInTransaction(
        VALUES ($1, $2, $3, $4::jsonb)`,
       [fromOwnerId, toOwnerId, options.fromAssurance ?? null, JSON.stringify(moved)],
     );
+    // The account's notifications name what arrived.
+    await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId: toOwnerId });
     return { status: 'claimed', moved } as const;
   }
 }
