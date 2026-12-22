@@ -1,6 +1,6 @@
 {
   "name": "@openmaic/generation",
-  "version": "0.3.40",
+  "version": "0.3.41",
   "description": "Pure generation pipeline contracts and packaged prompt assets for OpenMAIC consumers.",
   "type": "module",
   "main": "./dist/index.js",
