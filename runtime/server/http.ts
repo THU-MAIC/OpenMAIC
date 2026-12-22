@@ -17,7 +17,7 @@ import { createLogger } from '@/lib/logger';
 import { authenticate, type Authenticator } from './auth';
 import { readBearer } from './credentials';
 import type { ErrorResult, HandlerTable, OperationHandler, RuntimeRequestContext } from './handler';
-import { readBody, readCursor, readIdempotencyKey } from './request';
+import { readBody, readCursor, readIdempotencyKey, readQuery } from './request';
 import { matchRoute } from './router';
 import { sendSse } from './sse';
 
@@ -130,12 +130,15 @@ export function createRuntimeRequestListener(
       if ('refusal' in key) return sendRefusal(res, key.refusal);
       const cursor = readCursor(headers, url.searchParams, operation);
       if ('refusal' in cursor) return sendRefusal(res, cursor.refusal);
+      const query = readQuery(url.searchParams, operation);
+      if ('refusal' in query) return sendRefusal(res, query.refusal);
       const body = await readBody(req, operation);
       if ('refusal' in body) return sendRefusal(res, body.refusal);
       const result = await handler({
         caller: auth.caller,
         params: route.params,
         body: body.value,
+        query: query.value,
         idempotencyKey: key.value,
         afterSeq: cursor.value,
         headers: withoutCredentials(headers),

@@ -125,6 +125,7 @@ jobs:
             tests/server/generation-runs.pg.test.ts \
             tests/server/generation-run-hooks.pg.test.ts \
             tests/kernel/server/course-generation.pg.test.ts \
+            tests/kernel/server/courses.pg.test.ts \
             tests/kernel/server/generations.pg.test.ts \
             tests/kernel/server/notifications.pg.test.ts \
             tests/server/render-queue.pg.test.ts \

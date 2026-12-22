@@ -72,12 +72,12 @@ describe('course commands and access', () => {
     await commands.renameCourse(ALICE, course.id, 'Botany');
     const folder = await commands.createFolder(ALICE, 'Science');
     await expect(commands.moveCourse(ALICE, course.id, folder.id)).resolves.toBe(true);
-    await expect(access.listReadableCourses(db, ALICE)).resolves.toMatchObject([
+    await expect(access.listReadableCourses(db, ALICE, { limit: 100 })).resolves.toMatchObject([
       { id: course.id, name: 'Botany', folderId: folder.id },
     ]);
 
     await commands.deleteCourse(ALICE, course.id);
-    await expect(access.listReadableCourses(db, ALICE)).resolves.toEqual([]);
+    await expect(access.listReadableCourses(db, ALICE, { limit: 100 })).resolves.toEqual([]);
     await expect(commands.moveCourse(ALICE, course.id, folder.id)).resolves.toBe(false);
     await expect(commands.renameCourse(ALICE, course.id, 'Again')).rejects.toMatchObject(notFound);
   });
@@ -90,7 +90,7 @@ describe('course commands and access', () => {
       await expect(commands.deleteCourse(BOB, target)).rejects.toMatchObject(notFound);
       await expect(commands.moveCourse(BOB, target, folder.id)).resolves.toBe(false);
     }
-    await expect(access.listReadableCourses(db, ALICE)).resolves.toMatchObject([
+    await expect(access.listReadableCourses(db, ALICE, { limit: 100 })).resolves.toMatchObject([
       { id, name: 'Plants' },
     ]);
   });
@@ -112,7 +112,7 @@ describe('course commands and access', () => {
     await expect(commands.deleteFolder(ALICE, science.id, 'remove')).resolves.toEqual({
       removedStageIds: [id],
     });
-    const [course] = await access.listReadableCourses(db, ALICE);
+    const [course] = await access.listReadableCourses(db, ALICE, { limit: 100 });
     expect(course).not.toHaveProperty('folderId');
   });
 
@@ -128,7 +128,7 @@ describe('course commands and access', () => {
         await documents.deleteDocument('stage-missing');
       }),
     ).rejects.toMatchObject(notFound);
-    const [course] = await access.listReadableCourses(db, ALICE);
+    const [course] = await access.listReadableCourses(db, ALICE, { limit: 100 });
     expect(course).toMatchObject({ id, name: 'Plants' });
     expect(course).not.toHaveProperty('folderId');
     expect((await pool.query('SELECT 1 FROM document_folders')).rows).toEqual([]);
@@ -153,7 +153,8 @@ describe('course commands and access', () => {
       const { configurePersistenceHooks } = await import('@/lib/server/persistence-hooks');
       configurePersistenceHooks({ name: 'test-host', library: { name: 'saved', list } });
     }
-    const listed = async () => (await access.listReadableCourses(db, ALICE)).map(({ id }) => id);
+    const listed = async () =>
+      (await access.listReadableCourses(db, ALICE, { limit: 100 })).map(({ id }) => id).sort();
 
     it('is its owner alone without a host library, whoever knows the id', async () => {
       await expect(listed()).resolves.toEqual([aliceCourse]);
@@ -172,7 +173,7 @@ describe('course commands and access', () => {
 
     it('adds what the host lists, to read and not to change', async () => {
       await provide(async () => [bobCourse, bobDeleted, 'stage-missing', bobCourse]);
-      await expect(listed()).resolves.toEqual([aliceCourse, bobCourse]);
+      await expect(listed()).resolves.toEqual([aliceCourse, bobCourse].sort());
       await expect(access.authorizeCourseRead(db, ALICE, bobCourse)).resolves.toEqual({
         owned: false,
       });
