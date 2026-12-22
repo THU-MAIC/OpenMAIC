@@ -13,11 +13,15 @@ interface Launch extends Options {
   web: 'dev' | 'start';
   webDirectory: string;
   webPort: number;
+  appEnv?: NodeJS.ProcessEnv;
+  embedded?: boolean;
+  beforeStart?: () => void;
+  onOpen?: () => void;
   startupMs?: number;
   shutdownMs?: number;
 }
 
-interface Ready {
+export interface Ready {
   url: string;
   webUrl: string;
   connectionFile: string;
@@ -173,9 +177,11 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   }
 
   try {
-    database = await openInstance(options, options.mode, () =>
-      quiescent(dir, Math.min(timeout, 5000)),
-    );
+    database = await openInstance(options, options.mode, async () => {
+      options.beforeStart?.();
+      await quiescent(dir, Math.min(timeout, 5000));
+    });
+    options.onOpen?.();
     fs.mkdirSync(dir, { mode: 0o700 });
     const production = options.web === 'start';
     const env: NodeJS.ProcessEnv = {
@@ -196,6 +202,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
     phase = 'Runtime workers and capabilities';
     const connectionFile = join(home, 'connection.json');
     const shared = {
+      ...options.appEnv,
       ...env,
       OPENMAIC_SECRET_KEY: database.instanceSecret,
       OWNER_SINGLE_USER: 'true',
@@ -206,38 +213,45 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       OPENMAIC_RUNTIME_HOST: host,
       OPENMAIC_RUNTIME_PORT: '0',
     };
-    const runtime = launch('runtime', shared);
-    await wait(() => !!runtime.result.url);
-    const url = runtime.result.url!;
-    privatePath(connectionFile);
-    const connection = JSON.parse(read(connectionFile));
-    const pid = runtime.child.pid;
+    const startWeb = async (url?: string) => {
+      phase = 'web server and forwarding';
+      check(!(await listening(webPort)), `Web port ${webPort} is occupied.`);
+      launch('web', {
+        ...shared,
+        OPENMAIC_RUNTIME_MODE: url ? 'external' : 'embedded',
+        OPENMAIC_RUNTIME_URL: url,
+        NEXT_TELEMETRY_DISABLED: '1',
+        NEXT_EXIT_TIMEOUT_MS: '35000',
+      });
+      await wait(() => fs.readdirSync(dir).some((f) => f.startsWith(`port-${webPort}-`)));
+    };
+    function readRuntime() {
+      privatePath(connectionFile);
+      try {
+        return JSON.parse(read(connectionFile));
+      } catch {
+        throw new Error('Invalid Runtime connection file.');
+      }
+    }
+    const runtime = options.embedded ? undefined : launch('runtime', shared);
+    if (runtime) await wait(() => !!runtime.result.url);
+    else {
+      await startWeb();
+      await wait(() => exists(connectionFile) && exists(join(dir, 'pid-' + readRuntime().pid)));
+    }
+    const { url, token, pid } = readRuntime();
     check(
-      pid &&
-        connection.pid === pid &&
-        connection.url === url &&
+      Number.isSafeInteger(pid) &&
+        typeof url === 'string' &&
+        (!runtime || (pid === runtime.child.pid && url === runtime.result.url)) &&
         /^http:\/\/127\.0\.0\.1:\d+$/.test(url) &&
         exists(join(dir, `port-${new URL(url).port}-${pid}`)) &&
-        connection.token,
+        token,
       'Invalid Runtime connection file.',
     );
-    const contract = await capabilities(
-      url + '/v1/capabilities',
-      owner,
-      abort.signal,
-      connection.token,
-    );
+    const contract = await capabilities(url + '/v1/capabilities', owner, abort.signal, token);
 
-    phase = 'web server and forwarding';
-    check(!(await listening(webPort)), `Web port ${webPort} is occupied.`);
-    launch('web', {
-      ...shared,
-      OPENMAIC_RUNTIME_MODE: 'external',
-      OPENMAIC_RUNTIME_URL: url,
-      NEXT_TELEMETRY_DISABLED: '1',
-      NEXT_EXIT_TIMEOUT_MS: '35000',
-    });
-    await wait(() => fs.readdirSync(dir).some((f) => f.startsWith(`port-${webPort}-`)));
+    if (runtime) await startWeb(url);
     const webUrl = `http://${host}:${webPort}`;
     check(
       (await capabilities(webUrl + '/api/v1/capabilities', owner, abort.signal)) === contract,
