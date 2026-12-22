@@ -2730,7 +2730,7 @@ it.each([false, true])(
         ...first,
         streaming: false,
         endedAt: 2100,
-        actionToolId: 'draw',
+        actionTool: { id: 'draw', name: 'wb_open' },
       };
       await publish({ ...view, revision: 2, conversation: [{ ...entry, parts: [finished] }] });
       expect(cards()[0]).toBe(card);
@@ -2747,6 +2747,8 @@ it.each([false, true])(
         id: 'second',
         text: '**Not a public summary**',
         streaming: false,
+        // A replay can reuse a call ID whose earlier receipt is still visible.
+        actionTool: { id: 'draw', name: 'wb_open' },
       };
       await publish({
         ...view,

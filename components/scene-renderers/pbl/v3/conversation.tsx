@@ -16,7 +16,7 @@ import { UserBubble } from '@/components/workbench/chat/user-bubble';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { learnerFacingRole } from '@/lib/pbl/v3/mentor-identity';
 import type { LearningView } from '@/lib/pbl/v3/types';
-import type { LearningConversationEntry } from '@/lib/pbl/v3/conversation';
+import { thinkingReceipts, type LearningConversationEntry } from '@/lib/pbl/v3/conversation';
 import { ROLE_PERSONAS } from '@/lib/pbl/v3/personas';
 import { AvatarDisplay } from '@/components/ui/avatar-display';
 
@@ -73,8 +73,7 @@ function AgentTurn({
   const parts = entry.parts.filter((part) =>
     part.kind === 'tool' ? !part.recovered : part.text.trim(),
   );
-  const visibleTools = new Map<string, ToolPart>();
-  for (const part of parts) if (part.kind === 'tool') visibleTools.set(part.id, part);
+  const receipts = thinkingReceipts(entry.parts);
   const hasActiveIndicator = parts.some((part) =>
     part.kind === 'tool' ? part.status === 'running' : part.kind === 'thinking' && part.streaming,
   );
@@ -165,9 +164,7 @@ function AgentTurn({
               key={part.id}
               text={part.text}
               collapsedPreview={
-                !part.streaming && part.actionToolId
-                  ? thinkingActionLabel(visibleTools.get(part.actionToolId), t)
-                  : null
+                part.streaming ? null : thinkingActionLabel(receipts.get(part.id), t)
               }
               streaming={part.streaming}
               startedAt={part.startedAt}

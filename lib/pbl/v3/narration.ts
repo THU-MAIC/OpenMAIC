@@ -573,7 +573,16 @@ export function withAdjacentThinking(
   }
   for (; next < entry.parts.length; next++) {
     const part = entry.parts[next]!;
-    if (part.kind === 'text' && !part.text.trim() && !part.afterBoardCalls?.length) continue;
+    if (part.kind === 'text' && !part.text.trim()) {
+      // Ordering moves received board calls ahead of the separator but keeps its IDs.
+      if (part.afterBoardCalls?.length) {
+        const shown = entry.parts
+          .slice(0, next)
+          .filter((p) => p.kind === 'tool' && p.status !== 'running');
+        if (!part.afterBoardCalls.every((id) => shown.some((tool) => tool.id === id))) break;
+      }
+      continue;
+    }
     if (part.kind !== 'thinking') break;
     if (part.text.trim()) cursor = { replyId: entry.id, partId: part.id, offset: part.text.length };
   }

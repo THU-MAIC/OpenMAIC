@@ -256,6 +256,18 @@ it('skips blank separators between cards without crossing pending board calls', 
   expect(narrationSteps(reply)).toEqual([]);
 });
 
+it('reveals thinking across a blank separator once its board call has been shown', () => {
+  const reply = entry([
+    board('shown', ['item']),
+    text('separator', '\n', { afterBoardCalls: ['shown'] }),
+    { kind: 'thinking', id: 'next', text: 'New thought', streaming: true },
+  ]);
+  reply.status = 'running';
+  const cursor = { replyId: reply.id, partId: 'shown' };
+  expect(withAdjacentThinking(reply, cursor).partId).toBe('next');
+  expect(narrationSteps(reply).map((step) => step.id)).toEqual(['shown']);
+});
+
 it('holds the clicked Markdown offset when the reply grows before the stop receipt arrives', () => {
   const markdown = 'Read **both**.';
   const reply = entry([text('body', markdown)]);

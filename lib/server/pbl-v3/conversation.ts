@@ -539,11 +539,13 @@ export function projectConversation(
           reasoning.type === 'thinking' &&
           call.type === 'toolCall' &&
           typeof call.id === 'string' &&
-          call.id
+          call.id &&
+          typeof call.name === 'string' &&
+          call.name
         ) {
           const thought = blocks.get(content.indexOf(reasoning));
           if (thought?.kind === 'thinking')
-            thought.actionToolId = `tool-${event.attempt}-${call.id}`;
+            thought.actionTool = { id: `tool-${event.attempt}-${call.id}`, name: call.name };
         }
         settleThinking(event.ts);
         for (const part of blocks.values()) part.streaming = false;
