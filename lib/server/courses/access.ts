@@ -2,11 +2,11 @@
  * Which courses a principal may list and read: the one rule the Runtime's
  * course operations go through.
  *
- * | Who                                      | List | Read | Change |
- * |------------------------------------------|------|------|--------|
- * | The course's owner                       | yes  | yes  | yes    |
- * | A principal the host's library lists it for | yes | yes | no    |
- * | Anyone else                              | no   | no   | no     |
+ * | Who                                 | List | Read | Change |
+ * |-------------------------------------|------|------|--------|
+ * | The course's owner                  | yes  | yes  | yes    |
+ * | Whom the host's library lists it to | yes  | yes  | no     |
+ * | Anyone else                         | no   | no   | no     |
  *
  * A course the principal may not read answers as a missing one. A host's
  * {@link LibraryProvider} only adds courses: an owner keeps listing and

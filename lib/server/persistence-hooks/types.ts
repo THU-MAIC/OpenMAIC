@@ -91,7 +91,8 @@ export interface CourseHooks {
    * it commits. A refusal rolls the creation back and answers
    * `403 CREATE_REFUSED`. The creation holds locks while it waits, so answer
    * fast: a throw, a malformed answer or none within 5 seconds fails the
-   * creation with a `500`, and nothing is created.
+   * creation with a `500`, and nothing is created. No other connection sees
+   * the course yet, so rows that reference it belong in {@link onCreated}.
    */
   authorizeCreate?(context: CourseCreateContext): Promise<CourseCreateDecision>;
   /**

@@ -5,9 +5,10 @@
  * Every handler is owner-scoped exactly like the agent tools: the owner
  * resolves through the owner identity seam (`withRequestOwner`) and is never
  * a request parameter, the listing goes through the owner-bound document
- * store (`getOwnerScopedDocumentStore`), and a create is the course command
- * every client shares (`lib/server/courses/commands.ts`). A stage created here is visible to this owner
- * (with the default anonymous owner, this browser) and to nobody else.
+ * store (`getOwnerScopedDocumentStore`), and a create is the shared course
+ * command (`lib/server/courses/commands.ts`). A stage created here is visible
+ * to this owner (with the default anonymous owner, this browser) and to
+ * nobody else.
  *
  * Server persistence gates the whole family (`isServerPersistenceConfigured`,
  * a non-empty DATABASE_URL): these routes need the database and nothing else,

@@ -8,8 +8,8 @@
  * owner resolves through the owner identity seam (`withRequestOwner`) and is
  * never a request parameter, and all reads and writes go through the owner-bound
  * document store, the writes as the shared folder commands
- * (`lib/server/courses/commands.ts`). A folder created here is visible to this browser
- * and to nobody else.
+ * (`lib/server/courses/commands.ts`). A folder created here is visible to this
+ * browser and to nobody else.
  *
  * Name validation is the shared display-width rule (full-width = 2, half-width
  * = 1, ≤ 40) from `lib/utils/folder-name-validation.ts` — the same module the
