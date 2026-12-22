@@ -40,6 +40,298 @@ const sourceWrite = [
   },
 ] as LearningView['conversation'];
 const workbench = { environmentId: 'environment', epoch: 0 } as LearningWorkbench;
+const fixedPage: LearningView = {
+  ...view,
+  application: { ...view.application!, standaloneFrontend: true },
+};
+const previewOrigin = 'https://isolated.example';
+
+async function signalPreview(frame: HTMLIFrameElement, data: Record<string, unknown>) {
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin: previewOrigin,
+        data,
+      }),
+    );
+  });
+}
+
+function mockPreviewGrants(lifetime = 900_000) {
+  mocks.request.mockImplementation(async (_url, input) => ({
+    ...running,
+    preview: {
+      url: previewOrigin + '/__openmaic_preview#' + input.id,
+      expiresAt: Date.now() + lifetime,
+    },
+  }));
+}
+
+async function openFixedPage(f: Awaited<ReturnType<typeof fixture>>) {
+  await act(async () =>
+    f.root.render(createElement(Harness, { current: fixedPage, automatic: true })),
+  );
+  const frame = f.host.querySelector('iframe')!;
+  await signalPreview(frame, { type: 'openmaic-preview-ready' });
+  return frame;
+}
+
+const receipt = 'a'.repeat(43);
+function mockGateway() {
+  const renew = vi.fn(async () => Response.json({ expiresAt: Date.now() + 300_000, receipt }));
+  const check = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal('fetch', (url: URL, options: RequestInit) => {
+    expect(url.origin).toBe(previewOrigin);
+    expect(options).toMatchObject({ method: 'POST', credentials: 'include' });
+    if (url.pathname === '/__openmaic_confirm') {
+      expect(JSON.parse(String(options.body))).toMatchObject({ receipt });
+      return check();
+    }
+    expect(url.pathname).toBe('/__openmaic_renew');
+    return renew();
+  });
+  return { renew, check };
+}
+const activity = (expiresAt: number) => ({ type: 'openmaic-preview-activity', expiresAt, receipt });
+
+it.each(['fixed HTML', 'process'] as const)(
+  'renews before a shorter activity deadline without replaying application input (%s)',
+  async (kind) => {
+    vi.useFakeTimers();
+    mockPreviewGrants();
+    const { renew: exchange, check } = mockGateway();
+    const f = await fixture();
+    try {
+      const current = kind === 'fixed HTML' ? fixedPage : view;
+      await act(async () =>
+        f.root.render(createElement(Harness, { current, runtime: displayedRuntime })),
+      );
+      await f.click();
+      const frame = f.host.querySelector('iframe')!;
+      await signalPreview(frame, { type: 'openmaic-preview-ready' });
+      const page = frame.contentDocument!;
+      page.write('<!doctype html><input><button>Run</button>');
+      page.close();
+      const input = page.querySelector('input')!;
+      const execute = vi.fn();
+      page.querySelector('button')!.onclick = execute;
+      input.value = 'unfinished';
+      input.focus();
+      const src = frame.src;
+      await signalPreview(frame, activity(Date.now() + 100_000));
+      expect(check).toHaveBeenCalledOnce();
+      await act(async () => vi.advanceTimersByTimeAsync(39_999));
+      expect(exchange).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(exchange).toHaveBeenCalledOnce();
+      expect(check).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(60_001));
+      expect(f.host.querySelector('iframe')).toBe(frame);
+      expect(frame.src).toBe(src);
+      expect(frame.hidden || frame.hasAttribute('inert')).toBe(false);
+      expect(frame.contentDocument!.activeElement).toBe(input);
+      expect(input.value).toBe('unfinished');
+      expect(execute).not.toHaveBeenCalled();
+      frame.contentDocument!.querySelector('button')!.click();
+      expect(execute).toHaveBeenCalledOnce();
+      expect(mocks.request.mock.calls.map(([, body]) => body.action)).toEqual(
+        kind === 'fixed HTML' ? ['open', 'frontend', 'frontend'] : ['open', 'renew'],
+      );
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('ignores old activity on either side of an owner exchange, then accepts the current cookie', async () => {
+  vi.useFakeTimers();
+  mockPreviewGrants(300_000);
+  const pending = Promise.withResolvers<Response>();
+  const { renew, check } = mockGateway();
+  check
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce(new TypeError('Cookie changed'));
+  const f = await fixture();
+  try {
+    const frame = await openFixedPage(f);
+    await act(async () => vi.advanceTimersByTimeAsync(239_000));
+    // A check sent with the old cookie only finishes after the owner exchange.
+    const old = activity(Date.now() + 100_000);
+    await signalPreview(frame, old);
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(renew).toHaveBeenCalledOnce();
+    await act(async () => pending.resolve(new Response(null, { status: 204 })));
+    // The same notice delivered after Set-Cookie no longer matches.
+    await signalPreview(frame, old);
+    await signalPreview(frame, { type: old.type, expiresAt: old.expiresAt });
+    await act(async () => vi.advanceTimersByTimeAsync(101_000));
+    expect(frame.hidden).toBe(false);
+    expect(renew).toHaveBeenCalledOnce();
+    // Even after an owner exchange a genuinely newer cookie can end sooner.
+    await signalPreview(frame, activity(Date.now() + 100_000));
+    await act(async () => vi.advanceTimersByTimeAsync(40_000));
+    expect(check).toHaveBeenCalledTimes(5);
+    expect(renew).toHaveBeenCalledTimes(2);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it.each([60_000, 100_000])(
+  'keeps a confirmed %i ms lease while the previous renewal body is still decoding',
+  async (remaining) => {
+    vi.useFakeTimers();
+    mockPreviewGrants(300_000);
+    const body = Promise.withResolvers<{ expiresAt: number }>();
+    const delayed = Response.json({});
+    vi.spyOn(delayed, 'json').mockReturnValue(body.promise);
+    const { renew } = mockGateway();
+    renew.mockResolvedValueOnce(delayed);
+    const f = await fixture();
+    try {
+      const frame = await openFixedPage(f);
+      await act(async () => vi.advanceTimersByTimeAsync(240_000));
+      await signalPreview(frame, activity(Date.now() + remaining));
+      await act(async () => body.resolve({ expiresAt: Date.now() + 300_000 }));
+      await act(async () => vi.advanceTimersByTimeAsync(remaining === 60_000 ? 15_000 : 40_000));
+      expect(renew).toHaveBeenCalledTimes(2);
+      expect(frame.hidden).toBe(false);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it.each(['released', 'replaced'])(
+  'drops activity from a %s preview even while confirmation is pending',
+  async (reason) => {
+    vi.useFakeTimers();
+    mockPreviewGrants();
+    const pending = Promise.withResolvers<Response>();
+    const { renew, check } = mockGateway();
+    check.mockReturnValueOnce(pending.promise);
+    const f = await fixture();
+    const render = (ready: boolean, previewChecksum: string) =>
+      act(async () =>
+        f.root.render(
+          createElement(Harness, {
+            current: { ...fixedPage, environment: { ...fixedPage.environment!, ready } },
+            automatic: true,
+            previewChecksum,
+          }),
+        ),
+      );
+    try {
+      await render(true, 'first');
+      const first = f.host.querySelector('iframe')!;
+      await signalPreview(first, { type: 'openmaic-preview-ready' });
+      const old = activity(Date.now() + 90_000);
+      await signalPreview(first, old);
+      await render(reason === 'replaced', 'second');
+      await act(async () => pending.resolve(new Response(null, { status: 204 })));
+      if (reason === 'replaced') {
+        const frames = f.host.querySelectorAll('iframe');
+        expect(frames).toHaveLength(2);
+        expect(first.hasAttribute('inert')).toBe(true);
+        await signalPreview(first, old);
+        await signalPreview(frames[1], { type: 'openmaic-preview-ready' });
+      }
+      await act(async () => vi.advanceTimersByTimeAsync(90_001));
+      expect(first.isConnected).toBe(false);
+      expect(f.host.querySelectorAll('iframe')).toHaveLength(reason === 'replaced' ? 1 : 0);
+      expect(check).toHaveBeenCalledOnce();
+      expect(renew).not.toHaveBeenCalled();
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('renews a short fixed-page cookie on wake and coalesces simultaneous wake events', async () => {
+  vi.useFakeTimers();
+  mockPreviewGrants();
+  const visible = vi.spyOn(document, 'visibilityState', 'get');
+  const { renew } = mockGateway();
+  const f = await fixture();
+  try {
+    const frame = await openFixedPage(f);
+    await signalPreview(frame, activity(Date.now() + 10_000));
+    visible.mockReturnValue('hidden');
+    await act(async () => vi.advanceTimersByTimeAsync(6_000));
+    expect(renew).not.toHaveBeenCalled();
+    visible.mockReturnValue('visible');
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(4_001));
+    expect(renew).toHaveBeenCalledOnce();
+    expect(frame.hidden || frame.hasAttribute('inert')).toBe(false);
+  } finally {
+    await f.cleanup();
+  }
+});
+
+it.each(['unchanged', 'unconfirmed', 'unavailable'])(
+  'retries a short lease before expiry when the result is %s',
+  async (outcome) => {
+    vi.useFakeTimers();
+    mockPreviewGrants();
+    const { renew, check } = mockGateway();
+    const f = await fixture();
+    try {
+      const frame = await openFixedPage(f);
+      const deadline = Date.now() + 10_000;
+      await signalPreview(frame, activity(deadline));
+      if (outcome === 'unconfirmed') check.mockRejectedValueOnce(new TypeError('Cookie changed'));
+      if (outcome === 'unchanged')
+        renew.mockResolvedValueOnce(Response.json({ expiresAt: deadline, receipt }));
+      if (outcome === 'unavailable')
+        renew.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      await act(async () => vi.advanceTimersByTimeAsync(5_000));
+      expect(renew).toHaveBeenCalledOnce();
+      await act(async () => vi.advanceTimersByTimeAsync(2_500));
+      expect(renew).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(2_501));
+      expect(renew).toHaveBeenCalledTimes(2);
+      expect(frame.hidden || frame.hasAttribute('inert')).toBe(false);
+    } finally {
+      await f.cleanup();
+    }
+  },
+);
+
+it('does not revive a released page from a pending receipt or a wake event', async () => {
+  vi.useFakeTimers();
+  mockPreviewGrants(300_000);
+  const pending = Promise.withResolvers<Response>();
+  const { renew, check } = mockGateway();
+  check.mockReturnValueOnce(pending.promise);
+  const f = await fixture();
+  try {
+    const frame = await openFixedPage(f);
+    await signalPreview(frame, activity(Date.now() + 600_000));
+    mocks.request.mockRejectedValueOnce(
+      new SandboxRequestError('Released', 409, undefined, 'ENVIRONMENT_UNAVAILABLE'),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(240_000));
+    await act(async () => pending.resolve(new Response(null, { status: 204 })));
+    await signalPreview(frame, activity(Date.now() + 600_000));
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    expect(frame.hasAttribute('inert')).toBe(true);
+    expect(frame.hidden).toBe(true);
+    expect(check).toHaveBeenCalledOnce();
+    expect(renew).not.toHaveBeenCalled();
+    expect(mocks.request).toHaveBeenCalledTimes(3);
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it('renews the standalone preview before expiry without replacing its iframe', async () => {
   vi.useFakeTimers();
   const current: LearningView = {

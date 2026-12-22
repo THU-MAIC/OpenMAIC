@@ -282,7 +282,6 @@ function ApplicationPreviewContent({
   const documentReady = preview.documentReady;
   useLayoutEffect(() => {
     if (!url) return;
-    const origin = new URL(previous?.url ?? url).origin;
     const candidateOrigin = new URL(url).origin;
     const receive = (event: MessageEvent) => {
       if (event.data?.type === 'openmaic-preview-input-request') {
@@ -309,17 +308,18 @@ function ApplicationPreviewContent({
         }
       }
       if (
+        currentReady &&
         event.source === frame.current?.contentWindow &&
-        event.origin === origin &&
+        event.origin === candidateOrigin &&
         event.data?.type === 'openmaic-preview-activity'
       )
-        renew(event.data.expiresAt);
+        void renew(event.data.expiresAt, event.data.receipt);
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
   }, [
     url,
-    previous?.url,
+    currentReady,
     preview.frameVersion,
     renew,
     documentReady,

@@ -146,7 +146,14 @@ export function installPreviewActivity(frame, activityKey, appOrigin, controlled
           header(responseHeaders(response), 'x-openmaic-preview-expires-at'),
         );
         if (Number.isFinite(expiresAt) && expiresAt > now() && expiresAt <= now() + maxGrantAgeMs)
-          notify({ type: 'openmaic-preview-activity', expiresAt }, appOrigin);
+          notify(
+            {
+              type: 'openmaic-preview-activity',
+              expiresAt,
+              receipt: header(responseHeaders(response), 'x-openmaic-preview-receipt') ?? undefined,
+            },
+            appOrigin,
+          );
       }
       if ((code < 200 || code >= 300) && code !== 403) changed = enabled;
     } catch {

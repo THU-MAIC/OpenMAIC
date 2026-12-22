@@ -157,13 +157,16 @@ it('notifies only the app origin of a confirmed renewal, without forwarding cred
   fetchMock.mockResolvedValue(
     new Response(null, {
       status: 204,
-      headers: { 'x-openmaic-preview-expires-at': String(expiresAt) },
+      headers: {
+        'x-openmaic-preview-expires-at': String(expiresAt),
+        'x-openmaic-preview-receipt': 'a'.repeat(43),
+      },
     }),
   );
   listeners.get('keydown')!({ isTrusted: true });
   await vi.advanceTimersByTimeAsync(0);
   expect(notify).toHaveBeenCalledWith(
-    { type: 'openmaic-preview-activity', expiresAt },
+    { type: 'openmaic-preview-activity', expiresAt, receipt: 'a'.repeat(43) },
     'https://app.example.com',
   );
   expect(JSON.stringify(notify.mock.calls)).not.toContain('capability');

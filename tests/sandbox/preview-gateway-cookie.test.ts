@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import http from 'node:http';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -77,6 +77,7 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
             transport: 'document',
             ...(JSON.parse(text).bootstrap === true ? {} : { html: '<h1>Standalone</h1>' }),
             expiresAt,
+            appOrigin: 'https://app.example.test',
           }),
         );
         return;
@@ -91,6 +92,7 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
                 headers: { 'e2b-traffic-access-token': 'test-only-provider-token' },
               }),
           expiresAt,
+          appOrigin: 'https://app.example.test',
           ...(JSON.parse(text).activity === true
             ? { authorization: { ticket: 'renewed-input-grant', expiresAt } }
             : {}),
@@ -259,6 +261,63 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
       (await request('/ws', { headers: { cookie, connection: 'Upgrade', upgrade: 'websocket' } }))
         .status,
     ).toBe(403);
+  });
+  it('checks the current cookie and its original deadline without issuing another grant', async () => {
+    standalone = true;
+    const appOrigin = 'https://app.example.test';
+    const bootstrap = await request('/__openmaic_authorize', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: 'initial-ticket' }),
+    });
+    const cookieOf = (r: { headers: Headers }) => r.headers.getSetCookie().at(-1)!.split(';')[0];
+    const input = await request('/__openmaic_activity', {
+      method: 'POST',
+      headers: {
+        cookie: cookieOf(bootstrap),
+        'x-openmaic-preview-activity': JSON.parse(bootstrap.body).activityKey,
+      },
+    });
+    const receipt = input.headers.get('x-openmaic-preview-receipt');
+    const expiresAt = Number(input.headers.get('x-openmaic-preview-expires-at'));
+    expect(receipt).toMatch(/^[\w-]{43}$/);
+    const confirm = (cookie: string, deadline = expiresAt, origin = appOrigin, proof = receipt) =>
+      request('/__openmaic_confirm', {
+        method: 'POST',
+        headers: { cookie, origin, 'content-type': 'text/plain' },
+        body: JSON.stringify({ expiresAt: deadline, receipt: proof }),
+      });
+    const resolve = vi.fn(async () => {});
+    onResolve = resolve;
+    const current = cookieOf(input);
+    const valid = await confirm(current);
+    expect(valid.status).toBe(204);
+    expect(valid.headers.get('access-control-allow-origin')).toBe(appOrigin);
+    expect(valid.headers.get('access-control-allow-credentials')).toBe('true');
+    expect(valid.headers.get('set-cookie')).toBeNull();
+    expect(valid.body).toBe('');
+    for (const invalid of [
+      await confirm(cookieOf(bootstrap)),
+      await confirm(current, expiresAt - 1),
+      await confirm(current, expiresAt, 'https://other.example.test'),
+      await confirm(''),
+    ]) {
+      expect(invalid.status).toBe(403);
+      expect(invalid.headers.get('access-control-allow-origin')).toBeNull();
+    }
+    expect(resolve).not.toHaveBeenCalled();
+    expect(activitySignals).toBe(1);
+    const renewal = await request('/__openmaic_renew', {
+      method: 'POST',
+      headers: { cookie: current, origin: appOrigin, 'content-type': 'text/plain' },
+      body: 'replacement-ticket',
+    });
+    const fresh = cookieOf(renewal);
+    expect((await confirm(fresh)).status).toBe(403);
+    const owner = JSON.parse(renewal.body);
+    expect((await confirm(fresh, owner.expiresAt, appOrigin, owner.receipt)).status).toBe(204);
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(activitySignals).toBe(1);
   });
   it('reports only explicit protected preview input, not passive resolve requests', async () => {
     const authorized = await request('/__openmaic_authorize', {

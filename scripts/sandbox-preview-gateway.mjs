@@ -66,6 +66,13 @@ function token(req) {
   if (matches.length !== 1) throw new Error('Preview authorization required');
   return matches[0].slice(cookieName.length + 1);
 }
+// A receipt confirms which cookie the browser kept. It cannot be used as a
+// preview ticket or as an activity capability, and never leaves the two origins.
+function deadlineReceipt(host, origin, ticket, expiresAt) {
+  return createHmac('sha256', gatewayKey)
+    .update('preview-deadline-v1:' + JSON.stringify([host, origin, ticket, expiresAt]))
+    .digest('base64url');
+}
 function activityKey(host) {
   // The origin already binds owner/environment/port/epoch. Tabs share its cookie,
   // so a legitimate renewal must not invalidate another shell's private capability.
@@ -308,7 +315,12 @@ const server = http.createServer(async (req, res) => {
           'content-type': 'application/json',
           'set-cookie': previewAuthorizationCookies(cookieName, ticket, target.expiresAt),
         });
-        res.end(JSON.stringify({ expiresAt: target.expiresAt }));
+        res.end(
+          JSON.stringify({
+            expiresAt: target.expiresAt,
+            receipt: deadlineReceipt(host, target.appOrigin, ticket, target.expiresAt),
+          }),
+        );
         return;
       }
       res.writeHead(200, {
@@ -325,6 +337,43 @@ const server = http.createServer(async (req, res) => {
           standaloneDocument: target.transport === 'document',
         }),
       );
+      return;
+    }
+    if (path.pathname === '/__openmaic_confirm') {
+      // A delayed postMessage can arrive after another response set the cookie.
+      // Match the actual partitioned cookie without minting a grant, contacting
+      // the sandbox, or returning any credential to the embedding page.
+      const origin = req.headers.origin;
+      if (
+        !origin ||
+        req.method !== 'POST' ||
+        !req.headers['content-type']?.startsWith('text/plain')
+      )
+        throw new Error('Invalid preview confirmation');
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 128) throw new Error('Body limit');
+      }
+      const { expiresAt, receipt } = JSON.parse(body);
+      if (
+        !Number.isSafeInteger(expiresAt) ||
+        expiresAt <= Date.now() ||
+        typeof receipt !== 'string' ||
+        !/^[A-Za-z0-9_-]{43}$/.test(receipt) ||
+        !timingSafeEqual(
+          Buffer.from(receipt),
+          Buffer.from(deadlineReceipt(host, origin, token(req), expiresAt)),
+        )
+      )
+        throw new Error('Stale preview confirmation');
+      res.writeHead(204, {
+        'access-control-allow-origin': origin,
+        'access-control-allow-credentials': 'true',
+        vary: 'Origin',
+        'cache-control': 'no-store',
+      });
+      res.end();
       return;
     }
     if (path.pathname === '/__openmaic_activity') {
@@ -359,6 +408,12 @@ const server = http.createServer(async (req, res) => {
                 renewed.expiresAt,
               ),
               'x-openmaic-preview-expires-at': String(renewed.expiresAt),
+              'x-openmaic-preview-receipt': deadlineReceipt(
+                host,
+                target.appOrigin,
+                renewed.ticket,
+                renewed.expiresAt,
+              ),
             }
           : {}),
       });
