@@ -141,6 +141,30 @@ describe('the rail’s destinations', () => {
     expect(onOpenSearch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])('uses one registered creation page, collapsed=%s', async (collapsed) => {
+    const extensions = mergeWorkbenchShellExtensions(
+      { newSessionView: 'compose', preservePathname: true },
+      { navItems: [{ id: 'compose', label: 'Compose', icon: Images, render: () => null }] },
+    );
+    const { onOpenView } = await renderRail({ extensions, collapsed });
+    expect(byTestId(collapsed ? 'pro-nav-home-mini' : 'pro-nav-home')?.getAttribute('href')).toBe(
+      '?',
+    );
+    expect(byTestId('pro-workspace-new-session' + (collapsed ? '-mini' : ''))).toBeNull();
+    await act(async () => byTestId('pro-nav-host-compose')!.click());
+    expect(onOpenView).toHaveBeenCalledWith('compose');
+  });
+
+  it('falls back to the built-in action for an unregistered page or external link', async () => {
+    await renderRail({
+      extensions: {
+        newSessionView: 'link',
+        navItems: [{ id: 'link', label: 'Link', icon: Images, href: '/learn' }],
+      },
+    });
+    expect(byTestId('pro-workspace-new-session')).not.toBeNull();
+  });
+
   it('states the new-chat shortcut on its button', async () => {
     await renderRail();
     expect(byTestId('pro-workspace-new-session')?.getAttribute('aria-keyshortcuts')).toMatch(
