@@ -54,6 +54,7 @@ import {
   tombstoneStageMeta,
 } from './stage-meta';
 import { STAGE_META_OWNERSHIP } from './stage-meta-ownership';
+import { bumpResourceRevision } from './resource-revisions';
 
 export type { PoolClientLike, TransactionSource } from './owner-transaction';
 
@@ -254,6 +255,42 @@ export interface StageRowStore<TStage extends Stage> {
   renameStage(stageId: string, rename: StageRename): Promise<void>;
 }
 
+/** How much one {@link SceneBatchStore.readScenes} loads. */
+export interface SceneReadLimits {
+  /** A batch ends before the page that would pass this. */
+  batchBytes: number;
+  /** What must be loaded at once may not be larger. */
+  maxBytes: number;
+}
+
+export interface SceneBatch<TScene extends SceneLike> {
+  scenes: { scene: TScene; rev: number }[];
+  /** The other pages asked for that exist, to ask for next. */
+  remaining: string[];
+}
+
+export interface SceneBatchStore<TScene extends SceneLike> {
+  readScenes(
+    stageId: string,
+    sceneIds: readonly string[],
+    limits: SceneReadLimits,
+  ): Promise<SceneBatch<TScene> | null>;
+}
+
+/** What a page read must load at once is over the reader's limit. Nothing was loaded. */
+export class CourseReadTooLargeError extends Error {
+  constructor(
+    readonly stageId: string,
+    readonly maxBytes: number,
+  ) {
+    super(`course ${JSON.stringify(stageId)}: more than ${maxBytes} bytes to load at once`);
+    this.name = 'CourseReadTooLargeError';
+  }
+}
+
+/** Whether PostgreSQL can store the text: no NUL, no unpaired surrogate. */
+export const isStorableText = (text: string): boolean => !UNSTORABLE_TEXT.test(text);
+
 /** A NUL or an unpaired surrogate: PostgreSQL can store no such text, key or not. */
 const UNSTORABLE_TEXT =
   /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -366,6 +403,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     DocumentStore<TScene, TStage>,
     DocumentFolderStore,
     CreateOnlyDocumentStore<TScene, TStage>,
+    SceneBatchStore<TScene>,
     StageRowStore<TStage>
 {
   constructor(
@@ -664,6 +702,71 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     return this.readGated(stageId, () => this.inner.readFreshnessManifest(stageId));
   }
 
+  /**
+   * Some of a course's pages with their revisions, in the order asked for:
+   * sanitized and, for a document of an older DSL version, migrated as
+   * {@link loadDocument} would. Null for a course `loadDocument` answers null
+   * for; an unknown page is left out.
+   *
+   * Pages are taken until `batchBytes` of stored JSON are reached, at least
+   * one; `remaining` names the others. Sizes are asked for before anything is
+   * loaded, and more than `maxBytes` at once is refused with
+   * {@link CourseReadTooLargeError}: a page larger than that, or an older
+   * document, which can only be migrated whole.
+   */
+  async readScenes(
+    stageId: string,
+    sceneIds: readonly string[],
+    { batchBytes, maxBytes }: SceneReadLimits,
+  ): Promise<SceneBatch<TScene> | null> {
+    if (UNSTORABLE_TEXT.test(stageId)) return null;
+    return this.readGated(stageId, () =>
+      // The gate shares the ownership row, which every write of the course
+      // takes: the statements below read one state of it.
+      this.runTransaction(async (queryable) => {
+        const stage = await queryable.query<{ version: string | null }>(
+          'SELECT data ->> $2::text AS version FROM document_stages WHERE id = $1',
+          [stageId, DSL_VERSION_KEY],
+        );
+        const older = needsMigration({ [DSL_VERSION_KEY]: stage.rows[0]?.version ?? undefined });
+        const { rows } = await queryable.query<{ id: string; rev: string; bytes: string }>(
+          `SELECT scenes.id, COALESCE(revisions.rev, 0)::text AS rev,
+                  octet_length(scenes.data::text)::text AS bytes
+             FROM document_scenes AS scenes
+             LEFT JOIN document_scene_revision AS revisions
+               ON revisions.stage_id = scenes.stage_id AND revisions.scene_id = scenes.id
+            WHERE scenes.stage_id = $1 AND ($2::boolean OR scenes.id = ANY($3::text[]))`,
+          [stageId, older, sceneIds.filter(isStorableText)],
+        );
+        const stored = new Map(rows.map((row) => [row.id, row]));
+        const wanted = [...new Set(sceneIds)].filter((id) => stored.has(id));
+        const picked: string[] = [];
+        let bytes = 0;
+        for (const id of wanted) {
+          bytes += Number(stored.get(id)!.bytes);
+          if (picked.length > 0 && bytes > batchBytes) break;
+          picked.push(id);
+        }
+        if (picked.length === 0) return { scenes: [], remaining: [] };
+
+        const loaded = older
+          ? rows.reduce((sum, row) => sum + Number(row.bytes), 0)
+          : Number(stored.get(picked[0]!)!.bytes);
+        if (loaded > maxBytes) throw new CourseReadTooLargeError(stageId, maxBytes);
+        const pinned = this.pinnedToTransaction(queryable);
+        const scenes = older ? (await pinned.loadDocument(stageId))!.scenes : [];
+        const byId = new Map(scenes.map((scene) => [scene.id, scene]));
+        const batch: SceneBatch<TScene>['scenes'] = [];
+        for (const id of picked) {
+          const scene = older ? byId.get(id) : await pinned.getScene(stageId, id);
+          if (!scene) continue;
+          batch.push({ scene: sanitizeSceneContent(scene), rev: Number(stored.get(id)!.rev) });
+        }
+        return { scenes: batch, remaining: wanted.slice(picked.length) };
+      }),
+    );
+  }
+
   private async readGated<T>(stageId: string, body: () => Promise<T>): Promise<T | null> {
     try {
       return await this.tagged({ stageId, mode: 'read' }, body);
@@ -683,7 +786,11 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   }
 
   createFolder(folderId: string, name: string, limit?: number) {
-    return this.tagged({ mode: 'library' }, () => this.inner.createFolder(folderId, name, limit));
+    return this.folderWrite(async (folders, revise) => {
+      const result = await folders.createFolder(folderId, name, limit);
+      if (!result.reused) await revise(folderId);
+      return result;
+    });
   }
 
   listFolders(): Promise<DocumentFolder[]> {
@@ -695,20 +802,38 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   }
 
   renameFolder(id: string, name: string): Promise<DocumentFolder | null> {
-    // The package's rename is one statement outside any transaction hook, so
-    // it is run on the write's own transaction.
-    return this.tagged({ mode: 'library' }, () =>
-      this.runTransaction((queryable) =>
-        this.pinnedToTransaction(queryable).renameFolder(id, name),
-      ),
-    );
+    return this.folderWrite(async (folders, revise) => {
+      const folder = await folders.renameFolder(id, name);
+      if (folder) await revise(id);
+      return folder;
+    });
   }
 
   deleteFolder(
     id: string,
     mode: 'ungroup' | 'remove',
   ): Promise<{ removedStageIds: string[] } | null> {
-    return this.tagged({ mode: 'library' }, () => this.inner.deleteFolder(id, mode));
+    return this.folderWrite(async (folders, revise) => {
+      const deleted = await folders.deleteFolder(id, mode);
+      if (deleted) await revise(id);
+      return deleted;
+    });
+  }
+
+  /** A folder write on one transaction, which raises the folder's sequence number too. */
+  private folderWrite<T>(
+    body: (
+      folders: PgDocumentStore<TScene, TStage>,
+      revise: (folderId: string) => Promise<number>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.tagged({ mode: 'library' }, () =>
+      this.runTransaction((queryable) =>
+        body(this.pinnedToTransaction(queryable), (folderId) =>
+          bumpResourceRevision(queryable, this.ownerId, 'folder', folderId),
+        ),
+      ),
+    );
   }
 
   /**
@@ -740,6 +865,7 @@ export function createOwnerBoundDocumentStore<
 ): DocumentStore<TScene, TStage> &
   DocumentFolderStore &
   CreateOnlyDocumentStore<TScene, TStage> &
+  SceneBatchStore<TScene> &
   StageRowStore<TStage> {
   const operations = new OperationScope();
   if (options.principal && options.principal.ownerId !== options.ownerId) {

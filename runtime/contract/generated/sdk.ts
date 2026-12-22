@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.5.0';
+export const CONTRACT_VERSION = '0.6.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -11,7 +11,7 @@ export const PRINCIPAL_HEADER = 'x-openmaic-principal';
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ... */
+    /** Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ... */
     code: string;
     /** For people; never parse it. */
     message: string;
@@ -21,7 +21,7 @@ export type ErrorBody = {
 /** Which resource: its kind and id. */
 export type ResourceRef = {
   /** The kind of resource a reference or notification names. */
-  type: 'generation';
+  type: 'generation' | 'course' | 'folder';
   id: string;
 };
 
@@ -82,7 +82,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, notifications. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, notifications. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -334,6 +334,112 @@ export type GenerationEvent = {
 
 export type GenerationStreamFrame = GenerationEvent | CaughtUpFrame | ResyncFrame;
 
+export type CourseListItem = {
+  id: string;
+  seq: number;
+  /** May be longer than a command accepts. */
+  name: string;
+  description?: string;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+  sceneCount: number;
+  /** The folder it is filed in. Only on the owner’s own courses. */
+  folderId?: string;
+  interactiveMode?: boolean;
+  taskEngineMode?: boolean;
+  /** False for a course the host adds to the library: it can be read, and every command on it answers 404. */
+  owned: boolean;
+};
+
+export type CourseList = {
+  courses: CourseListItem[];
+  /** Pass it as `cursor` for the next page. Absent on the last one. */
+  nextCursor?: string;
+};
+
+export type CourseSceneEntry = {
+  id: string;
+  order: number;
+  seq: number;
+  title: string;
+  type: string;
+};
+
+export type CourseSnapshot = {
+  id: string;
+  seq: number;
+  /** May be longer than a command accepts. */
+  name: string;
+  description?: string;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+  sceneCount: number;
+  /** The folder it is filed in. Only on the owner’s own courses. */
+  folderId?: string;
+  interactiveMode?: boolean;
+  taskEngineMode?: boolean;
+  /** False for a course the host adds to the library: it can be read, and every command on it answers 404. */
+  owned: boolean;
+  generationComplete: boolean;
+  /** The pages, in order, without content. */
+  scenes: CourseSceneEntry[];
+};
+
+export type CourseScene = {
+  id: string;
+  seq: number;
+  /** The page as the course format (`@openmaic/dsl`) defines a scene. */
+  content: Record<string, unknown>;
+};
+
+export type CourseScenes = {
+  /** In the order asked for. A page the course does not have is left out. */
+  scenes: CourseScene[];
+  /** Pages asked for that did not fit into this answer: ask for them next. */
+  remaining: string[];
+};
+
+export type CreateCourseBody = {
+  /** Surrounding space is dropped. */
+  name: string;
+  description?: string;
+};
+
+export type RenameCourseBody = {
+  /** Surrounding space is dropped. */
+  name: string;
+};
+
+export type MoveCourseBody = {
+  /** null: in no folder. */
+  folderId: string | null;
+};
+
+export type Folder = {
+  id: string;
+  seq: number;
+  name: string;
+  /** Folders are shown in ascending order. */
+  order: number;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+export type FolderList = {
+  folders: Folder[];
+};
+
+export type FolderNameBody = {
+  /** Surrounding space is dropped. At most 40 columns wide, where a full-width character takes two; no other folder of the owner may have the name in any case. */
+  name: string;
+};
+
 /** The resource moved on to `resourceSeq`. */
 export type ResourceChanged = {
   type: 'resource_changed';
@@ -432,6 +538,65 @@ export const OPERATIONS = {
     command: false,
     stream: true,
   },
+  listCourses: {
+    method: 'GET',
+    path: '/v1/courses',
+    query: ['limit', 'cursor'],
+    command: false,
+    stream: false,
+  },
+  createCourse: { method: 'POST', path: '/v1/courses', query: [], command: true, stream: false },
+  getCourseSnapshot: {
+    method: 'GET',
+    path: '/v1/courses/{id}/snapshot',
+    query: [],
+    command: false,
+    stream: false,
+  },
+  getCourseScenes: {
+    method: 'GET',
+    path: '/v1/courses/{id}/scenes',
+    query: ['ids'],
+    command: false,
+    stream: false,
+  },
+  renameCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/rename',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  moveCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/move',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  deleteCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/delete',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  listFolders: { method: 'GET', path: '/v1/folders', query: [], command: false, stream: false },
+  createFolder: { method: 'POST', path: '/v1/folders', query: [], command: true, stream: false },
+  renameFolder: {
+    method: 'POST',
+    path: '/v1/folders/{id}/rename',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  deleteFolder: {
+    method: 'POST',
+    path: '/v1/folders/{id}/delete',
+    query: [],
+    command: true,
+    stream: false,
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
@@ -489,6 +654,70 @@ export type StreamGenerationEventsInput = {
   afterSeq?: number;
 };
 
+export type ListCoursesInput = {
+  /** How many courses a page holds. */
+  limit?: number;
+  /** The `nextCursor` of the page before. Opaque. */
+  cursor?: string;
+};
+
+export type CreateCourseInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: CreateCourseBody;
+};
+
+export type GetCourseSnapshotInput = {
+  id: string;
+};
+
+export type GetCourseScenesInput = {
+  id: string;
+  /** Page ids separated by commas, each percent-encoded where it holds a comma or a percent sign. */
+  ids: string;
+};
+
+export type RenameCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: RenameCourseBody;
+};
+
+export type MoveCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: MoveCourseBody;
+};
+
+export type DeleteCourseInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type ListFoldersInput = Record<string, never>;
+
+export type CreateFolderInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: FolderNameBody;
+};
+
+export type RenameFolderInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: FolderNameBody;
+};
+
+export type DeleteFolderInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
 export type StreamNotificationsInput = {
   /** Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence. */
   afterSeq?: number;
@@ -525,6 +754,31 @@ export interface RuntimeClient {
     input: StreamGenerationEventsInput,
     options?: RequestOptions,
   ): Promise<Response>;
+  /** GET /v1/courses: The courses the owner may read, last changed first, in pages. */
+  listCourses(input?: ListCoursesInput, options?: RequestOptions): Promise<CourseList>;
+  /** POST /v1/courses: Create an empty course. */
+  createCourse(input: CreateCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/courses/{id}/snapshot: The current state of a course and its pages, without their content. */
+  getCourseSnapshot(
+    input: GetCourseSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<CourseSnapshot>;
+  /** GET /v1/courses/{id}/scenes: The content of some pages of a course. */
+  getCourseScenes(input: GetCourseScenesInput, options?: RequestOptions): Promise<CourseScenes>;
+  /** POST /v1/courses/{id}/rename: Rename a course. */
+  renameCourse(input: RenameCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/move: File a course in a folder, or in none. */
+  moveCourse(input: MoveCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/courses/{id}/delete: Delete a course for good. */
+  deleteCourse(input: DeleteCourseInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/folders: The owner's course folders. */
+  listFolders(input?: ListFoldersInput, options?: RequestOptions): Promise<FolderList>;
+  /** POST /v1/folders: Create a course folder. */
+  createFolder(input: CreateFolderInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/folders/{id}/rename: Rename a course folder. */
+  renameFolder(input: RenameFolderInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/folders/{id}/delete: Delete a course folder and keep its courses. */
+  deleteFolder(input: DeleteFolderInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** GET /v1/notifications: Which resources of the owner changed, and their latest sequence numbers. Each frame's data is a NotificationFrame. */
   streamNotifications(
     input?: StreamNotificationsInput,

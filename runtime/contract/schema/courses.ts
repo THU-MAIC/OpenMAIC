@@ -1,0 +1,128 @@
+/**
+ * The `courses` resource: the course library of an owner, and the courses the
+ * host adds to it to read.
+ *
+ * A course has no event stream. Its `seq` is raised by every change of the
+ * course or of one of its pages, and its snapshot lists the pages with a `seq`
+ * each, so a client that kept a course reads only the pages that changed.
+ */
+import { Type, type Static } from 'typebox';
+
+import { Seq } from './common';
+import { FolderId } from './folders';
+
+/**
+ * Not limited in length: the id of an imported course, or of one a browser
+ * created, was never checked, and every course of the owner must be listed.
+ */
+export const CourseId = Type.String({ minLength: 1 });
+
+const CourseName = Type.String({
+  maxLength: 120,
+  pattern: '\\S',
+  description: 'Surrounding space is dropped.',
+});
+
+const courseFields = {
+  id: CourseId,
+  seq: Seq,
+  name: Type.String({ description: 'May be longer than a command accepts.' }),
+  description: Type.Optional(Type.String()),
+  createdAt: Type.Number({ description: 'Milliseconds since 1970.' }),
+  updatedAt: Type.Number({ description: 'Milliseconds since 1970.' }),
+  sceneCount: Type.Integer({ minimum: 0 }),
+  folderId: Type.Optional(
+    Type.String({ description: 'The folder it is filed in. Only on the owner’s own courses.' }),
+  ),
+  interactiveMode: Type.Optional(Type.Boolean()),
+  taskEngineMode: Type.Optional(Type.Boolean()),
+  owned: Type.Boolean({
+    description:
+      'False for a course the host adds to the library: it can be read, and every command on it answers 404.',
+  }),
+};
+
+export const CourseListItem = Type.Object(courseFields);
+export type CourseListItem = Static<typeof CourseListItem>;
+
+export const CourseList = Type.Object({
+  courses: Type.Array(CourseListItem),
+  nextCursor: Type.Optional(
+    Type.String({ description: 'Pass it as `cursor` for the next page. Absent on the last one.' }),
+  ),
+});
+export type CourseList = Static<typeof CourseList>;
+
+export const CourseSceneEntry = Type.Object({
+  id: Type.String(),
+  order: Type.Number(),
+  seq: Seq,
+  title: Type.String(),
+  type: Type.String(),
+});
+export type CourseSceneEntry = Static<typeof CourseSceneEntry>;
+
+export const CourseSnapshot = Type.Object({
+  ...courseFields,
+  generationComplete: Type.Boolean(),
+  scenes: Type.Array(CourseSceneEntry, { description: 'The pages, in order, without content.' }),
+});
+export type CourseSnapshot = Static<typeof CourseSnapshot>;
+
+export const CourseScene = Type.Object({
+  id: Type.String(),
+  seq: Seq,
+  content: Type.Record(Type.String(), Type.Unknown(), {
+    description: 'The page as the course format (`@openmaic/dsl`) defines a scene.',
+  }),
+});
+export type CourseScene = Static<typeof CourseScene>;
+
+export const CourseScenes = Type.Object({
+  scenes: Type.Array(CourseScene, {
+    description: 'In the order asked for. A page the course does not have is left out.',
+  }),
+  remaining: Type.Array(Type.String(), {
+    description: 'Pages asked for that did not fit into this answer: ask for them next.',
+  }),
+});
+export type CourseScenes = Static<typeof CourseScenes>;
+
+export const CreateCourseBody = Type.Object({
+  name: CourseName,
+  description: Type.Optional(Type.String({ maxLength: 4000 })),
+});
+export type CreateCourseBody = Static<typeof CreateCourseBody>;
+
+export const RenameCourseBody = Type.Object({ name: CourseName });
+export type RenameCourseBody = Static<typeof RenameCourseBody>;
+
+export const MoveCourseBody = Type.Object({
+  folderId: Type.Union([FolderId, Type.Null()], { description: 'null: in no folder.' }),
+});
+export type MoveCourseBody = Static<typeof MoveCourseBody>;
+
+export const DEFAULT_COURSE_PAGE = 100;
+
+export const ListCoursesQuery = Type.Object({
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 500,
+      default: DEFAULT_COURSE_PAGE,
+      description: 'How many courses a page holds.',
+    }),
+  ),
+  cursor: Type.Optional(
+    Type.String({ description: 'The `nextCursor` of the page before. Opaque.' }),
+  ),
+});
+
+export const CourseScenesQuery = Type.Object({
+  ids: Type.String({
+    minLength: 1,
+    maxLength: 16384,
+    description:
+      'Page ids separated by commas, each percent-encoded where it holds a comma or a percent sign.',
+  }),
+});

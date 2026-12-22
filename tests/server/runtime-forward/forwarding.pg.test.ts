@@ -196,6 +196,75 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
     });
   });
 
+  describe.each(['embedded', 'external'])('the course library, %s', (mode) => {
+    beforeEach(() => {
+      vi.stubEnv('OPENMAIC_RUNTIME_MODE', mode);
+      if (mode === 'embedded') return;
+      vi.stubEnv('OPENMAIC_RUNTIME_URL', kernel.connection.url);
+      vi.stubEnv('OPENMAIC_RUNTIME_SERVICE_KEY', SERVICE_KEY);
+    });
+
+    const command = (path: string, headers: Headers, body: object = {}) =>
+      v1('POST', path, { 'idempotency-key': `course-${(key += 1)}`, ...headers }, body);
+    async function created(path: string, headers: Headers, name: string): Promise<string> {
+      const response = await command(path, headers, { name });
+      expect(response.status).toBe(202);
+      return ((await response.json()) as { resource: { id: string } }).resource.id;
+    }
+
+    it('is the browser’s own, with its pages, folders and query parameters', async () => {
+      const [who, other] = [browser(), browser()];
+      const [first, second] = [
+        await created('/courses', who, 'One'),
+        await created('/courses', who, 'Two'),
+      ];
+      const folderId = await created('/folders', who, 'Science');
+      expect((await command(`/courses/${first}/move`, who, { folderId })).status).toBe(202);
+      const page = async (query: string) =>
+        (await (await v1('GET', `/courses?${query}`, who)).json()) as {
+          courses: { id: string }[];
+          nextCursor?: string;
+        };
+      const start = await page('limit=1');
+      const rest = await page(`limit=1&cursor=${start.nextCursor}`);
+      expect([...start.courses, ...rest.courses].map(({ id }) => id).sort()).toEqual(
+        [first, second].sort(),
+      );
+      expect((await v1('GET', '/courses?limit=0', who)).status).toBe(400);
+      const scenes = await v1('GET', `/courses/${first}/scenes?ids=a,b`, who);
+      expect(await scenes.json()).toEqual({ scenes: [], remaining: [] });
+      const answers = [
+        await v1('GET', `/courses/${first}/snapshot`, other),
+        await command(`/courses/${first}/delete`, other),
+        await command(`/folders/${folderId}/delete`, other),
+      ];
+      expect(answers.map(({ status }) => status)).toEqual([404, 404, 404]);
+      expect((await command(`/courses/${first}/delete`, who)).status).toBe(202);
+    });
+
+    it('drops the cookie of an identity that was claimed', async () => {
+      const who = browser();
+      const id = await created('/courses', who, 'Mine');
+      const account = `account-${crypto.randomUUID().slice(0, 8)}`;
+      await claimOwner(ownerOf(who), account, { toKind: 'user' });
+      for (const answer of [
+        await command('/courses', who, { name: 'More' }),
+        await command(`/courses/${id}/delete`, who),
+        await command('/folders', who, { name: 'More' }),
+      ]) {
+        expect(answer.status).toBe(403);
+        expect(await answer.json()).toMatchObject({ error: { code: 'OWNER_RETIRED' } });
+        // The renewal every other answer carries would bring it back.
+        const cookies = answer.headers.getSetCookie();
+        expect(cookies.length).toBeGreaterThan(0);
+        for (const cookie of cookies) expect(cookie).toMatch(/^anonymous_id=;.*Max-Age=0/i);
+      }
+      expect((await kernel.as(account).listCourses()).courses.map((course) => course.id)).toEqual([
+        id,
+      ]);
+    });
+  });
+
   it('shows the host’s hook the browser’s headers on both start routes, never the service key', async () => {
     const seen: GenerationStartContext[] = [];
     configureGenerationRunHooks({

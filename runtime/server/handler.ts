@@ -19,6 +19,10 @@ export interface RuntimeRequestContext<Id extends OperationId = OperationId> {
   readonly body: Operation<Id> extends { body: infer Schema extends TSchema }
     ? Static<Schema>
     : undefined;
+  /** The operation's query parameters, converted and checked against its schema. */
+  readonly query: Operation<Id> extends { query: infer Schema extends TSchema }
+    ? Static<Schema>
+    : undefined;
   /** A command's key, checked against its schema. */
   readonly idempotencyKey: Operation<Id> extends { command: true } ? string : undefined;
   /** Where a stream operation starts: the frames after this seq. 0 is the beginning. */

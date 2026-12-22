@@ -11,10 +11,11 @@ import {
   createOwnerBoundDocumentStore,
   type CreateOnlyDocumentStore,
   type DocumentConnection,
+  type SceneBatchStore,
   type StageRowStore,
 } from '@/lib/persistence/owner-bound-document-store';
 import { canonicalizeOwner, isOwnerRetiredError } from '@/lib/persistence/owner-merges';
-import { withOwnerTransaction } from '@/lib/persistence/owner-transaction';
+import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import type { AppScene } from '@/lib/types/stage';
@@ -28,6 +29,7 @@ export type OwnerScopedDocumentStore = DocumentStore<AppScene, AppStage> &
   DocumentFolderStore &
   StageFreshnessManifestStore &
   CreateOnlyDocumentStore<AppScene, AppStage> &
+  SceneBatchStore<AppScene> &
   StageRowStore<AppStage>;
 
 /**
@@ -61,11 +63,11 @@ export async function getOwnerScopedDocumentStore(
  */
 export function withOwnerDocuments<T>(
   principal: OwnerPrincipal,
-  body: (documents: OwnerScopedDocumentStore) => Promise<T>,
+  body: (documents: OwnerScopedDocumentStore, tx: OwnerTransaction) => Promise<T>,
 ): Promise<T> {
   const { ownerId } = principal;
   return withOwnerTransaction({ source: 'request', ownerId, principal }, (tx) =>
-    body(ownerBoundStore({ transaction: tx }, principal)(ownerId)),
+    body(ownerBoundStore({ transaction: tx }, principal)(ownerId), tx),
   );
 }
 

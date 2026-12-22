@@ -22,7 +22,7 @@
  *
  * | order | participant       | rows                                                   |
  * |------:|-------------------|--------------------------------------------------------|
- * |   100 | `document-folders`| `document_folders`, `document_stages.folder_id`        |
+ * |   100 | `document-folders`| `document_folders`, `document_stages.folder_id`, the folders' `resource_revisions` |
  * |   200 | `courses`         | `stage_meta` (and the retired `document_stages.owner_id`) |
  * |   300 | `owner-materials` | `material_folders`, `owner_material` (folder conflicts as course folders') |
  * |   400 | `agent-sessions`  | `agent_sessions`, the owner session-event projection   |
@@ -94,6 +94,7 @@ import { rekeyLegacyImportBindings } from './legacy-import-bindings';
 import { isLockContention, isOwnerBusyError, lockOwnerIdentities } from './owner-merges';
 import { resolveClaimLockWaitMs } from './owner-lock-waits';
 import { ownerMaterialQuotaLockKey, reassignMaterialFolders } from './owner-materials';
+import { bumpResourceRevision, readResourceRevisions } from './resource-revisions';
 import { getServerPersistenceProvider, type ServerPersistenceProvider } from './server-provider';
 import { STAGE_META_OWNERSHIP } from './stage-meta-ownership';
 import { rekeyWorkspaceModelConfig } from './workspace-model-config';
@@ -216,13 +217,17 @@ function coreParticipants(provider: ServerPersistenceProvider): ClaimParticipant
           'SELECT stage_id FROM stage_meta WHERE owner_id = $1 ORDER BY stage_id FOR UPDATE',
           [from],
         );
-        return (
-          await reassignDocumentFolders(tx, {
-            fromOwnerId: from,
-            toOwnerId: to,
-            documentOwnership: STAGE_META_OWNERSHIP,
-          })
-        ).length;
+        const folders = await reassignDocumentFolders(tx, {
+          fromOwnerId: from,
+          toOwnerId: to,
+          documentOwnership: STAGE_META_OWNERSHIP,
+        });
+        // A folder's sequence number goes on from where it was.
+        const seqs = await readResourceRevisions(tx, from, 'folder');
+        for (const { fromFolderId, toFolderId } of folders) {
+          await bumpResourceRevision(tx, to, 'folder', toFolderId, seqs.get(fromFolderId));
+        }
+        return folders.length;
       },
     },
     {

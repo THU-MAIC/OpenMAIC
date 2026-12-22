@@ -3,6 +3,7 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 import { applySchemaMigrations, type SchemaMigrationSet } from '@openmaic/storage/pg-migrations';
 
 import { ensureCourseHostAttributeSchema } from './course-host-attributes';
+import { ensureResourceRevisionSchema } from './resource-revisions';
 import { ensureLegacyImportBindingSchema } from './legacy-import-bindings';
 import { ensureOwnerMergeSchema } from './owner-merges';
 
@@ -146,7 +147,7 @@ export const STAGE_META_MIGRATIONS: SchemaMigrationSet = {
 
 /**
  * Ensure the schema of course ownership, the claim records, the import
- * bindings and the hosts' course attributes.
+ * bindings, the hosts' course attributes and the folders' sequence numbers.
  */
 export async function ensureStageMetaSchema(queryable: Queryable): Promise<void> {
   await applySchemaMigrations(queryable, STAGE_META_MIGRATIONS);
@@ -160,6 +161,8 @@ export async function ensureStageMetaSchema(queryable: Queryable): Promise<void>
   // What a host attached to a course it admitted: written by the transaction
   // that records the course's ownership (see ./course-host-attributes.ts).
   await ensureCourseHostAttributeSchema(queryable);
+  // Every folder write and a claim raise these (see ./resource-revisions.ts).
+  await ensureResourceRevisionSchema(queryable);
 }
 
 export async function readStageMeta(

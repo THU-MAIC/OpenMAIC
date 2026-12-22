@@ -25,7 +25,7 @@ const log = createLogger('RuntimeForward');
 /** The Runtime did not answer, or not to this server. The caller answers 503. */
 export class RuntimeUnavailableError extends Error {
   constructor(cause?: unknown) {
-    super('Course generation is not available right now. Try again in a moment.', { cause });
+    super('The Runtime is not available right now. Try again in a moment.', { cause });
     this.name = 'RuntimeUnavailableError';
   }
 }

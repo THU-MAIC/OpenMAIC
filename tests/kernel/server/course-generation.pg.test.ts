@@ -106,7 +106,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
   });
 
   it('starts, is followed across a disconnect, confirmed and completed', async () => {
-    expect((await client.getCapabilities()).features).toEqual(['generations', 'notifications']);
+    expect((await client.getCapabilities()).features).toEqual([
+      'generations',
+      'courses',
+      'folders',
+      'notifications',
+    ]);
 
     // One notification stream for the whole test, ended by the runtime's exit.
     const notified: NotificationFrame[] = [];
