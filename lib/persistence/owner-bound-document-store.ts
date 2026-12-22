@@ -54,6 +54,7 @@ import {
   tombstoneStageMeta,
 } from './stage-meta';
 import { STAGE_META_OWNERSHIP } from './stage-meta-ownership';
+import { bumpResourceRevision } from './resource-revisions';
 
 export type { PoolClientLike, TransactionSource } from './owner-transaction';
 
@@ -683,7 +684,11 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   }
 
   createFolder(folderId: string, name: string, limit?: number) {
-    return this.tagged({ mode: 'library' }, () => this.inner.createFolder(folderId, name, limit));
+    return this.folderWrite(async (folders, revise) => {
+      const result = await folders.createFolder(folderId, name, limit);
+      if (!result.reused) await revise(folderId);
+      return result;
+    });
   }
 
   listFolders(): Promise<DocumentFolder[]> {
@@ -695,20 +700,38 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
   }
 
   renameFolder(id: string, name: string): Promise<DocumentFolder | null> {
-    // The package's rename is one statement outside any transaction hook, so
-    // it is run on the write's own transaction.
-    return this.tagged({ mode: 'library' }, () =>
-      this.runTransaction((queryable) =>
-        this.pinnedToTransaction(queryable).renameFolder(id, name),
-      ),
-    );
+    return this.folderWrite(async (folders, revise) => {
+      const folder = await folders.renameFolder(id, name);
+      if (folder) await revise(id);
+      return folder;
+    });
   }
 
   deleteFolder(
     id: string,
     mode: 'ungroup' | 'remove',
   ): Promise<{ removedStageIds: string[] } | null> {
-    return this.tagged({ mode: 'library' }, () => this.inner.deleteFolder(id, mode));
+    return this.folderWrite(async (folders, revise) => {
+      const deleted = await folders.deleteFolder(id, mode);
+      if (deleted) await revise(id);
+      return deleted;
+    });
+  }
+
+  /** A folder write on one transaction, which raises the folder's sequence number too. */
+  private folderWrite<T>(
+    body: (
+      folders: PgDocumentStore<TScene, TStage>,
+      revise: (folderId: string) => Promise<number>,
+    ) => Promise<T>,
+  ): Promise<T> {
+    return this.tagged({ mode: 'library' }, () =>
+      this.runTransaction((queryable) =>
+        body(this.pinnedToTransaction(queryable), (folderId) =>
+          bumpResourceRevision(queryable, this.ownerId, 'folder', folderId),
+        ),
+      ),
+    );
   }
 
   /**

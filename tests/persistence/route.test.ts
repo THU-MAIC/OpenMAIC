@@ -58,6 +58,10 @@ describe('embedded persistence route', () => {
       ...(await importOriginal<object>()),
       ensureOwnerAgentSchema: vi.fn().mockResolvedValue(undefined),
     }));
+    vi.doMock('@/lib/persistence/runtime-commands', async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      ensureRuntimeCommandSchema: vi.fn().mockResolvedValue(undefined),
+    }));
   });
 
   it('returns a clear 404 when DATABASE_URL is unset', async () => {

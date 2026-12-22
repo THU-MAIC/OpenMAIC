@@ -7,8 +7,9 @@
  * once the write is durable is registered with `afterCommit`.
  *
  * Locks are taken in one order by every writer: the owner's identity lock, the
- * create lock of a course id, the course's `stage_meta` row, generation run
- * rows, course and scene rows, asset rows.
+ * record of a command's key, the create lock of a course id, the course's
+ * `stage_meta` row, folder rows, generation run rows, course and scene rows,
+ * asset rows.
  */
 import type { Queryable } from '@openmaic/storage/document/pg';
 
