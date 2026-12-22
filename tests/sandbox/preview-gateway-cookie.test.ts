@@ -75,6 +75,7 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
         res.end(
           JSON.stringify({
             transport: 'document',
+            appOrigin: 'https://app.example.test',
             ...(JSON.parse(text).bootstrap === true ? {} : { html: '<h1>Standalone</h1>' }),
             expiresAt,
           }),
@@ -331,6 +332,36 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
     ] as Record<string, string>[])
       expect((await request('/worker.js', { headers })).status).toBe(403);
     expect(activitySignals).toBe(0);
+  });
+  it('records fixed-page input without replacing the cookie renewed by another workbench', async () => {
+    standalone = true;
+    const first = await request('/__openmaic_authorize', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket: 'first-tab-grant' }),
+    });
+    const second = await request('/__openmaic_renew', {
+      method: 'POST',
+      headers: { origin: 'https://app.example.test', 'content-type': 'text/plain' },
+      body: 'second-tab-grant',
+    });
+    expect(second.status).toBe(200);
+    const headers = {
+      cookie: second.headers.getSetCookie().at(-1)!.split(';')[0],
+      'x-openmaic-preview-activity': JSON.parse(first.body).activityKey,
+      'x-openmaic-preview-renew': 'owner',
+    };
+    const signal = () => request('/__openmaic_activity', { method: 'POST', headers });
+    const response = await signal();
+    expect(response.status).toBe(204);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(Number(response.headers.get('x-openmaic-preview-expires-at'))).toBeGreaterThan(
+      Date.now(),
+    );
+    expect(activitySignals).toBe(1);
+    revoked = true;
+    expect((await signal()).status).toBe(403);
+    expect(activitySignals).toBe(1);
   });
   it('preserves an existing shell capability when another tab renews the same preview cookie', async () => {
     const authorize = (ticket: string) =>

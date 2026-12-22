@@ -22,8 +22,14 @@ only from a trusted message with the exact parent window and configured app orig
 It makes the actual application document root inert, preserving its prior inert
 value on resume; ordinary autofocus cannot re-enter a paused or collapsed input.
 Initial nested documents stay hidden until readiness applies that input state.
-Control messages never count as activity. A valid real-input renewal response already in
-flight remains accepted during pause; unsent debounced activity is dropped.
+Control messages never count as activity. Unsent debounced activity is dropped
+on pause. Fixed pages opt into workbench renewal with `openmaic-renew=owner`.
+Their activity still updates the study clock but does not replace the cookie.
+Process pages retain input renewal, including valid input in flight at pause.
+After a workbench exchange, only input started later may extend the displayed
+process deadline. Earlier deadlines can advance the next check without expiring
+a page. Workbenches sharing a preview origin can send each other the same
+scheduling hint over BroadcastChannel. It never grants access or carries a ticket.
 If parsing/autofocus still moves focus into an unready or paused frame, a deferred
 ownership check returns it only to a connected, usable host target (or the owning
 workbench region). It never pulls focus back from another host control or an
