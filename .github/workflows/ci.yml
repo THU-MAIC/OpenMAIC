@@ -167,15 +167,17 @@ jobs:
           tests/api/export-video-render-mixed-pool.test.ts
           tests/agent-runtime/scene-preview-self-contained.test.ts
 
-      # These four do not share state. Sequential they were ~2 minutes; the
-      # slowest (ESLint) is the new bound.
-      - name: Prettier, ESLint, TypeScript, i18n
+      # These do not share state. Sequential they were ~2 minutes; the
+      # slowest (ESLint) is the new bound. `contract` regenerates the Runtime
+      # OpenAPI document and SDK and fails when the committed files differ.
+      - name: Prettier, ESLint, TypeScript, i18n, Runtime contract
         run: |
           scripts/ci-run-parallel.sh \
             'prettier' 'pnpm check' \
             'eslint' 'pnpm lint' \
             'tsc' 'node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit' \
-            'i18n' 'pnpm check:i18n-keys'
+            'i18n' 'pnpm check:i18n-keys' \
+            'contract' 'pnpm check:runtime-contract'
 
   # The root suite was ~10 minutes serial. Each shard is its own runner, so
   # shards never compete for CPU (running root vitest alongside the storage
