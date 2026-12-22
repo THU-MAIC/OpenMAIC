@@ -301,9 +301,7 @@ export function WorkspaceCoursesPage({
 
   /**
    * Commit a course rename through `PATCH /api/stages/:id` — the route owns the
-   * owner gate and the write, so this only maps its refusals onto copy. NOT the
-   * storage boundary's `renameStage`: that reads and rewrites the whole document
-   * client-side, which a name change in a list has no reason to do.
+   * owner gate and the write, so this only maps its refusals onto copy.
    */
   const submitCourseRename = useCallback(
     async (courseId: string, name: string): Promise<string | null> => {

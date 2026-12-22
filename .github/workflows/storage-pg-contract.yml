@@ -119,6 +119,7 @@ jobs:
             tests/agent-runtime/prior-run-record.pg.test.ts \
             tests/legacy-browser-import/import-routes.pg.test.ts \
             tests/server/classroom-persistence.pg.test.ts \
+            tests/server/course-rename.pg.test.ts \
             tests/server/generate-classroom-api.pg.test.ts \
             tests/server/generation-runs.pg.test.ts \
             tests/server/generation-run-hooks.pg.test.ts \

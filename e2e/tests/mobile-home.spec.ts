@@ -180,6 +180,40 @@ test('mobile course rename receives focus and delete confirmation fits the card'
   await expect(page.getByRole('link', { name: 'Python basics', exact: true })).toBeVisible();
 });
 
+test('renaming a course from the home sends its name alone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/api/stages', (route) =>
+    route.fulfill({
+      json: {
+        stages: [
+          {
+            id: 'mobile-home-rename',
+            name: 'Python basics',
+            sceneCount: 3,
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/stages/mobile-home-rename', (route) =>
+    route.fulfill({ json: { success: true, name: 'Python advanced' } }),
+  );
+  await page.goto('/');
+  await page.getByTestId('home-history-open').click();
+  await page.locator('.home-course-more').click();
+  await page.getByRole('menuitem').first().click();
+  const rename = page.locator('.home-course-meta input');
+  await rename.fill('Python advanced');
+  const sent = page.waitForRequest((request) => request.method() === 'PATCH');
+  await rename.press('Enter');
+  const request = await sent;
+  expect(new URL(request.url()).pathname).toBe('/api/stages/mobile-home-rename');
+  expect(request.postDataJSON()).toEqual({ name: 'Python advanced' });
+  await expect(page.getByRole('link', { name: 'Python advanced', exact: true })).toBeVisible();
+});
+
 test('phone dialogs stay inside the visible viewport, including nested folder and settings panels', async ({
   page,
 }) => {
