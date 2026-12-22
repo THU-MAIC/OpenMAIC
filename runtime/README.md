@@ -9,6 +9,7 @@ for the plan.
 runtime/
 ├── main.ts          `pnpm runtime`: the process entry
 ├── start.ts         startRuntime({ identity, admission, models, events }): workers + HTTP + connection file
+├── embedded.ts      Transitional: the same HTTP entry inside the web server's process
 ├── extensions.ts    The extension point types and their open-source defaults
 ├── server/          Transport and authentication
 │   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
@@ -31,11 +32,50 @@ runtime/
 ```
 
 Business logic stays in `lib/server/**` for now; handlers call it directly and
-only convert between it and the contract's shapes. The web routes call the same
-functions.
+only convert between it and the contract's shapes.
 
 The `openmaic` command line lives in [`cli/`](../cli/README.md). It is a client:
 it imports the generated SDK and nothing else from here.
+
+## The web app
+
+The web app is a client too. Its pages use the generated SDK against
+`/api/v1/*`, and the web server forwards those requests to a Runtime over HTTP
+(`lib/server/runtime-forward/`, `app/api/v1/[...path]/route.ts`). There are two
+modes, and the same requests in both:
+
+| `OPENMAIC_RUNTIME_MODE` | The Runtime | Address and key |
+| --- | --- | --- |
+| `embedded` (default) | In the web server's process (`embedded.ts`): the same HTTP entry, on loopback and a free port. The workers are the web server's | Both made up at startup; the service key exists in memory only |
+| `external` | `pnpm runtime`, a process of its own | `OPENMAIC_RUNTIME_URL` and `OPENMAIC_RUNTIME_SERVICE_KEY`; the web server does not start without them |
+
+The embedded mode is **transitional** and will be removed before v1.8.0: delete
+`embedded.ts`, its call in `instrumentation.ts`, and the embedded half of
+`lib/server/runtime-forward/endpoint.ts`. Under `next dev` the listener survives
+hot reloads, with the code it started with: restart the dev server after a
+change to `runtime/`.
+
+What the forwarder does:
+
+- It resolves the owner with the web app's own identity methods, as every other
+  route does, and sends that owner as principal with the service key. A session
+  cookie the resolution mints or renews is on every answer.
+- It passes the contract's operations only, with their own parameters and
+  headers (`accept`, `idempotency-key`, `last-event-id`), and the body up to the
+  operation's limit. A command from another site's page is refused (`403`).
+- For a start it also passes the browser's other headers, which a host's
+  `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
+  `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
+  describes the browser's own connection (`host`, `content-length`,
+  `content-encoding`, `accept-encoding`, `expect`).
+- It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
+  cannot be reached or refuses the key, and works again as soon as it is back.
+- Streams are passed on as they arrive, and closing the page closes the stream
+  at the Runtime.
+
+`/api/generation-runs/*` is **transitional** too: the same routes as before for
+clients written against them, on top of the contract
+(`lib/server/runtime-forward/legacy-runs.ts`, which lists what differs).
 
 ## Running and connecting
 
@@ -68,8 +108,16 @@ secret. A local-token request that also names a principal is refused.
 `Authorization: Bearer <OPENMAIC_RUNTIME_SERVICE_KEY>` and names the owner it
 resolved with its own identity methods in `x-openmaic-principal` (base64url
 JSON of a contract `Principal`). The runtime trusts that header only together
-with the correct key, and refuses a malformed one. The web app does not
-forward requests yet.
+with the correct key, and refuses a malformed one.
+
+**One file, several runtimes.** A web server next to `pnpm runtime`, or several
+web servers on one data directory, use the same connection file. They serve the
+same database, so any of them will do for a client, and the file always names
+one that runs: a runtime that starts leaves the file of one that answers alone;
+one that stops removes only its own; and every running one checks the file every
+5 seconds and writes its own when the file is missing, or when the runtime it
+names neither answers nor touched it for 30 seconds (it was killed). A file that
+cannot be written is logged and tried again; it does not stop the runtime.
 
 **Extension points.** `startRuntime({ identity, admission, models, events })`
 takes a host's implementations; each defaults to the open-source one in
@@ -81,7 +129,9 @@ The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
 `generation-runs`. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
-runtime's own credentials before any handler sees the headers.
+runtime's own credentials before any handler sees the headers. The hooks are
+registered in the process that is the Runtime: the web server by default,
+`pnpm runtime` in external mode.
 
 Handlers only see a transport-independent context (`server/handler.ts`), so
 another transport can be added without touching them. A stream operation
@@ -98,8 +148,8 @@ follows the same pattern:
 | Operation | Shape |
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
-| Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`) |
-| `GET /v1/{resource}` | The owner's active ones |
+| Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
+| `GET /v1/{resource}` | The owner's active ones, and the limits on them |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
 | `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq` |
@@ -126,7 +176,7 @@ owner may hold as many streams as `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER`
 allows per process; one more answers `429 TOO_MANY_STREAMS` with
 `Retry-After`. A comment every 25 seconds keeps an idle stream open. When the
 runtime stops, it ends the open streams at once, and a client goes on from its
-last `seq` when the runtime is back.
+last `seq` when the runtime is back. Other open requests get up to 10 seconds.
 
 **Notifications.** A generation's own `seq`, committed with the change, is the
 record that it changed. The `owner_notifications` table keeps the latest
@@ -175,8 +225,8 @@ The `generations` resource is the existing generation run
 | `POST …/:id/hold-outline` `{ commandId }` | `POST /v1/generations/{id}/hold-outline`, `Idempotency-Key` |
 | `POST …/:id/retry` `{ commandId, media? }` | `POST /v1/generations/{id}/retry`, `Idempotency-Key`, `{ media? }` |
 | `DELETE …/:id` (discard) | `POST /v1/generations/{id}/cancel`, `Idempotency-Key` |
-| `GET /api/generation-runs?active=1` | `GET /v1/generations` (`GenerationList`: the same active generations, without the `limits`) |
+| `GET /api/generation-runs?active=1` | `GET /v1/generations` (`GenerationList`: the same active generations and `limits`) |
 | `GET …/:id` | `GET /v1/generations/{id}/snapshot` (`GenerationSnapshot`, same fields) |
 | `GET …/:id/events?after=N` | `GET /v1/generations/{id}/events?afterSeq=N`; frames keep their names and fields, with `runId` renamed `generationId` |
 | `GET /api/generation-runs/events` (owner run frames) | `GET /v1/notifications` (references and sequence numbers only) |
-| `CommandResult { state, seq, outlineRevision? }` | `CommandReceipt { idempotencyKey, duplicate, resource, seq }`; state and outline revision are read from the snapshot |
+| `CommandResult { state, seq, outlineRevision? }` | `CommandReceipt { idempotencyKey, duplicate, resource, seq, state }`; the outline revision is read from the snapshot |
