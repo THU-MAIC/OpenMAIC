@@ -4,14 +4,17 @@
  * (`tests/server/runtime/import-boundary.test.ts`).
  */
 import { randomUUID } from 'node:crypto';
-import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { parseArgs } from 'node:util';
 
 import type { CommandReceipt, StartGenerationBody } from '../runtime/contract/generated/sdk';
 
+import { usage, type Command, type Context, type Values } from './command';
 import { RuntimeConnection, type ConnectionTimings } from './connection';
 import { CliError, EXIT } from './errors';
 import { follow } from './follow';
+import { LIBRARY_COMMANDS } from './library';
 import { listText, nextStep, Output, outlineText, snapshotText, type Writer } from './output';
+import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
 import { localTarget, type Env } from './target';
 
@@ -36,9 +39,34 @@ const HELP = `Usage: openmaic <command> [options]
       --media <element-id>     Only this failed image or video
   runs cancel <id>             End a generation that has no course yet
 
+  courses list                 All courses of the library, the last changed first
+  courses show <id>            A course and its pages
+  courses create <name>        Create an empty course and print its id
+  courses rename <id> <name>   Give a course another name
+  courses move <id>            File a course in a folder or in none; one of:
+      --folder <id>            Into this folder
+      --no-folder              Out of its folder
+  courses delete <id>          Delete a course for good: it cannot be restored
+      --yes                    Do it. Without it, only show what would be deleted
+
+  folders list                 The folders of the library
+  folders create <name>        Create a folder and print its id
+  folders rename <id> <name>   Give a folder another name
+  folders delete <id>          Delete a folder. Its courses are not deleted:
+                               they stay in the library, in no folder
+
+Whose courses and folders these are:
+  The library of this installation. The web app shows the same one when it runs
+  for a single user (OWNER_SINGLE_USER=true, the default under Docker Compose)
+  or for one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has an
+  anonymous library of its own: its courses are not listed here, nor are the
+  ones here listed there.
+
 Options for every command:
   --json                       Print JSON on stdout, one value per line
   -h, --help                   Show this help
+  --                           Only arguments follow: for an id or a name that
+                               begins with "-"
 
 Exit codes:
   0  done                       4  the runtime refused the request
@@ -56,24 +84,6 @@ export interface Io {
   /** Overrides for tests. */
   readonly timings?: ConnectionTimings;
 }
-
-interface Context {
-  readonly out: Output;
-  readonly env: Env;
-  readonly signal: AbortSignal;
-  readonly connection: RuntimeConnection;
-}
-
-type Values = Record<string, string | boolean | Array<string | boolean> | undefined>;
-
-interface Command {
-  readonly options?: NonNullable<ParseArgsConfig['options']>;
-  /** The name of its one argument, if it takes one. */
-  readonly argument?: string;
-  run(context: Context, argument: string, values: Values): Promise<number>;
-}
-
-const usage = (message: string) => new CliError(EXIT.usage, `${message}\nSee: openmaic --help`);
 
 function wholeNumber(values: Values, name: string): number | undefined {
   const value = values[name];
@@ -109,13 +119,13 @@ function accepted({ out }: Context, receipt: CommandReceipt, text: string): numb
   return EXIT.ok;
 }
 
-const COMMANDS: Record<string, Command> = {
+const GENERATION_COMMANDS: Record<string, Command> = {
   serve: {
     run: ({ out, env, signal }) => serve(out, env, signal),
   },
 
   generate: {
-    argument: '<requirement>',
+    arguments: ['<requirement>'],
     options: {
       follow: { type: 'boolean' },
       'outline-review': { type: 'string' },
@@ -123,7 +133,7 @@ const COMMANDS: Record<string, Command> = {
       'task-engine': { type: 'boolean' },
       agent: { type: 'string', multiple: true },
     },
-    async run(context, requirement, values) {
+    async run(context, [requirement = ''], values) {
       const { connection, out } = context;
       const command = { idempotencyKey: randomUUID(), body: startBody(requirement, values) };
       const receipt = await connection.request((client, options) =>
@@ -149,8 +159,8 @@ const COMMANDS: Record<string, Command> = {
   },
 
   'runs show': {
-    argument: '<id>',
-    async run({ connection, out }, id) {
+    arguments: ['<id>'],
+    async run({ connection, out }, [id = '']) {
       const snapshot = await connection.request((client, options) =>
         client.getGenerationSnapshot({ id }, options),
       );
@@ -162,9 +172,9 @@ const COMMANDS: Record<string, Command> = {
   },
 
   'runs follow': {
-    argument: '<id>',
+    arguments: ['<id>'],
     options: { after: { type: 'string' } },
-    async run(context, id, values) {
+    async run(context, [id = ''], values) {
       const after = wholeNumber(values, 'after') ?? 0;
       if (after > 0) {
         const { seq } = await context.connection.request((client, options) =>
@@ -177,9 +187,9 @@ const COMMANDS: Record<string, Command> = {
   },
 
   'runs confirm': {
-    argument: '<id>',
+    arguments: ['<id>'],
     options: { revision: { type: 'string' } },
-    async run(context, id, values) {
+    async run(context, [id = ''], values) {
       const { connection, out } = context;
       const snapshot = await connection.request((client, options) =>
         client.getGenerationSnapshot({ id }, options),
@@ -198,9 +208,9 @@ const COMMANDS: Record<string, Command> = {
   },
 
   'runs retry': {
-    argument: '<id>',
+    arguments: ['<id>'],
     options: { media: { type: 'string' } },
-    async run(context, id, values) {
+    async run(context, [id = ''], values) {
       const media = typeof values.media === 'string' ? { media: { elementId: values.media } } : {};
       const command = { id, idempotencyKey: randomUUID(), body: media };
       const receipt = await context.connection.request((client, options) =>
@@ -211,8 +221,8 @@ const COMMANDS: Record<string, Command> = {
   },
 
   'runs cancel': {
-    argument: '<id>',
-    async run({ connection, out }, id) {
+    arguments: ['<id>'],
+    async run({ connection, out }, [id = '']) {
       const command = { id, idempotencyKey: randomUUID() };
       const receipt = await connection.request((client, options) =>
         client.cancelGeneration(command, options),
@@ -222,6 +232,11 @@ const COMMANDS: Record<string, Command> = {
     },
   },
 };
+
+const COMMANDS: Record<string, Command> = { ...GENERATION_COMMANDS, ...LIBRARY_COMMANDS };
+
+/** The first words of the commands named by two. */
+const GROUPS = ['runs', 'courses', 'folders'];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },
@@ -241,14 +256,14 @@ function findCommand(argv: readonly string[]) {
     tokens.some((token) => token.kind === 'option' && token.name === name);
   if (has('help')) return { help: true } as const;
   const words = tokens.filter((token) => token.kind === 'positional');
-  const named = words[0]?.value === 'runs' ? words.slice(0, 2) : words.slice(0, 1);
+  const named = GROUPS.includes(words[0]?.value ?? '') ? words.slice(0, 2) : words.slice(0, 1);
   const name = named.map(({ value }) => value).join(' ');
   if (name && !Object.hasOwn(COMMANDS, name)) throw usage(`Unknown command: ${name}`);
   const rest = argv.filter((_, index) => !named.some((word) => word.index === index));
   return { command: name ? COMMANDS[name] : undefined, rest, json: has('json') };
 }
 
-function parse(command: Command, rest: string[]): { argument: string; values: Values } {
+function parse(command: Command, rest: string[]): { args: string[]; values: Values } {
   let parsed;
   try {
     parsed = parseArgs({
@@ -259,20 +274,23 @@ function parse(command: Command, rest: string[]): { argument: string; values: Va
   } catch (error) {
     throw usage((error as Error).message);
   }
-  const { positionals, values } = parsed;
-  if (positionals.length !== (command.argument ? 1 : 0)) {
-    throw usage(
-      command.argument
-        ? `This command takes one argument, ${command.argument}${positionals.length > 1 ? '; put quotes around it' : ''}`
-        : `Unexpected argument: ${positionals[0]}`,
-    );
-  }
-  return { argument: positionals[0] ?? '', values };
+  const { positionals: args, values } = parsed;
+  const names = command.arguments ?? [];
+  if (args.length !== names.length) throw usage(argumentProblem(names, args));
+  return { args, values };
+}
+
+function argumentProblem(names: readonly string[], args: readonly string[]): string {
+  if (!names.length) return `Unexpected argument: ${args[0]}`;
+  const count = names.length === 1 ? 'one argument' : `${names.length} arguments`;
+  const quotes = args.length > names.length ? `; put quotes around ${names.at(-1)}` : '';
+  return `This command takes ${count}, ${names.join(' ')}${quotes}`;
 }
 
 /** Runs one command line and answers its exit code. */
 export async function run(argv: readonly string[], io: Io): Promise<number> {
   const notice = (text: string) => void io.stderr.write(`${text}\n`);
+  let resource: Resource = 'generation';
   try {
     const found = findCommand(argv);
     if (found.help) {
@@ -284,15 +302,22 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
       return EXIT.usage;
     }
     const { command, rest, json } = found;
-    const { argument, values } = parse(command, rest);
+    resource = command.resource ?? resource;
+    const { args, values } = parse(command, rest);
     const out = new Output(io.stdout, io.stderr, json);
-    const connection = new RuntimeConnection(localTarget(io.env), notice, io.signal, io.timings);
+    const connection = new RuntimeConnection(
+      localTarget(io.env),
+      notice,
+      io.signal,
+      io.timings,
+      resource,
+    );
     const context = { out, env: io.env, signal: io.signal, connection };
-    return await command.run(context, argument, values);
+    return await command.run(context, args, values);
   } catch (error) {
     if (io.signal.aborted) {
       notice(
-        'Interrupted. A command that was already sent may still take effect; see: openmaic runs list',
+        `Interrupted. A command that was already sent may still take effect; see: ${LIST_COMMAND[resource]}`,
       );
       return EXIT.interrupted;
     }

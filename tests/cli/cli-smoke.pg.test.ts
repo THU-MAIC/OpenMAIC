@@ -242,14 +242,21 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
       expect(following.stdout() + following.stderr()).not.toContain(token);
   }, 120_000);
 
-  it('starts one course when the answer to a start is lost', async () => {
+  /**
+   * Runs `command` against a proxy of the runtime that passes everything on,
+   * but cuts the connection instead of the first answer from `commandPath`.
+   * Answers the keys that were sent there.
+   */
+  async function losingAnAnswer(
+    commandPath: string,
+    command: (overrides: Record<string, string>) => Promise<void>,
+  ): Promise<unknown[]> {
     const { url } = server.connection;
     const keys: unknown[] = [];
-    // Passes everything on, but cuts the connection instead of the first receipt.
     const proxy: Server = createServer((req, res) => {
-      const start = req.method === 'POST' && req.url === '/v1/generations';
-      if (start) keys.push(req.headers['idempotency-key']);
-      const lost = start && keys.length === 1;
+      const isCommand = req.method === 'POST' && req.url === commandPath;
+      if (isCommand) keys.push(req.headers['idempotency-key']);
+      const lost = isCommand && keys.length === 1;
       const { method, headers } = req;
       const upstream = httpRequest(url + req.url, { method, headers }, (answer) => {
         if (lost) return void answer.resume().on('end', () => res.destroy());
@@ -264,24 +271,97 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
       const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
       const contents = JSON.stringify({ ...server.connection, url: proxyUrl });
       fs.writeFileSync(proxied, contents, { mode: 0o600 });
-      const count = async () =>
-        (await admin.query(`SELECT count(*)::int AS n FROM ${SCHEMA}.generation_runs`)).rows[0].n;
-      const before = await count();
-      const { code, lines } = await finished(['generate', 'Teach photosynthesis'], {
-        OPENMAIC_RUNTIME_CONNECTION_FILE: proxied,
-      });
-      expect(code).toBe(0);
-      expect(lines).toMatchObject([{ duplicate: true }]);
-      expect(keys).toHaveLength(2);
-      expect(keys[1]).toBe(keys[0]);
-      expect(await count()).toBe(before + 1);
-      const { id } = (lines[0]!.resource as Line) ?? {};
-      expect((await finished(['runs', 'cancel', String(id)])).code).toBe(0);
-      expect((await finished(['runs', 'follow', String(id)])).code).toBe(5);
+      await command({ OPENMAIC_RUNTIME_CONNECTION_FILE: proxied });
+      return keys;
     } finally {
       proxy.closeAllConnections();
       proxy.close();
     }
+  }
+
+  it('starts one course when the answer to a start is lost', async () => {
+    const count = async () =>
+      (await admin.query(`SELECT count(*)::int AS n FROM ${SCHEMA}.generation_runs`)).rows[0].n;
+    const before = await count();
+    const keys = await losingAnAnswer('/v1/generations', async (overrides) => {
+      const { code, lines } = await finished(['generate', 'Teach photosynthesis'], overrides);
+      expect(code).toBe(0);
+      expect(lines).toMatchObject([{ duplicate: true }]);
+      expect(await count()).toBe(before + 1);
+      const { id } = (lines[0]!.resource as Line) ?? {};
+      expect((await finished(['runs', 'cancel', String(id)])).code).toBe(0);
+      expect((await finished(['runs', 'follow', String(id)])).code).toBe(5);
+    });
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  }, 60_000);
+
+  it('files, renames and deletes courses', async () => {
+    /** The id a command that was accepted answers with. */
+    const accepted = async (...args: string[]) => {
+      const { code, lines, stderr } = await finished(args);
+      expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+      expect(lines).toMatchObject([{ duplicate: false, resource: { type: expect.any(String) } }]);
+      return (lines[0]!.resource as { id: string }).id;
+    };
+    const courses = async () => {
+      const { lines } = await finished(['courses', 'list']);
+      expect(lines).toHaveLength(1);
+      return lines[0]!.courses as Line[];
+    };
+    const listed = async (id: string) => (await courses()).find((course) => course.id === id);
+    const refused = (code: string) => ({
+      code: 4,
+      lines: [],
+      stderr: expect.stringContaining(code),
+    });
+
+    const folder = await accepted('folders', 'create', '生物');
+    expect(await finished(['folders', 'create', '生物'])).toMatchObject(
+      refused('FOLDER_NAME_DUPLICATE'),
+    );
+    await accepted('folders', 'rename', folder, '生物 🌱');
+    expect((await finished(['folders', 'list'])).lines).toMatchObject([
+      { folders: [{ id: folder, name: '生物 🌱' }] },
+    ]);
+
+    const id = await accepted('courses', 'create', 'Plants');
+    await accepted('courses', 'rename', id, '光合作用');
+    await accepted('courses', 'move', id, '--folder', folder);
+    expect(await finished(['courses', 'move', id, '--folder', 'nope'])).toMatchObject(
+      refused('FOLDER_NOT_FOUND'),
+    );
+    expect(await listed(id)).toMatchObject({ name: '光合作用', folderId: folder, sceneCount: 0 });
+    expect((await finished(['courses', 'show', id])).lines).toMatchObject([
+      { id, name: '光合作用', folderId: folder, scenes: [] },
+    ]);
+    const text = openmaic(['courses', 'list']);
+    expect(await text.exited).toBe(0);
+    expect(text.stdout()).toMatch(/^ID +PAGES +CHANGED +FOLDER +NAME\n/);
+    expect(text.stdout()).toMatch(new RegExp(`^${id} .*  生物 🌱  光合作用$`, 'm'));
+
+    // The folder goes; its course stays.
+    await accepted('folders', 'delete', folder);
+    const unfiled = await listed(id);
+    expect(unfiled).toMatchObject({ name: '光合作用' });
+    expect(unfiled).not.toHaveProperty('folderId');
+
+    // Without --yes nothing is deleted.
+    expect(await finished(['courses', 'delete', id])).toMatchObject({
+      code: 2,
+      lines: [],
+      stderr: expect.stringContaining('光合作用 (0 pages)'),
+    });
+    expect(await listed(id)).toBeDefined();
+    // Sent twice, a deletion is answered with its receipt, not with an unknown course.
+    const keys = await losingAnAnswer(`/v1/courses/${id}/delete`, async (overrides) => {
+      const { code, lines } = await finished(['courses', 'delete', id, '--yes'], overrides);
+      expect({ code, lines }).toMatchObject({ code: 0, lines: [{ duplicate: true }] });
+    });
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(await listed(id)).toBeUndefined();
+    expect(await finished(['courses', 'show', id])).toMatchObject(refused('NOT_FOUND'));
   }, 60_000);
 
   it('explains a wrong token without printing it', async () => {

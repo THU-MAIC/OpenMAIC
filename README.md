@@ -288,7 +288,9 @@ pnpm openmaic runs confirm <id>                         # confirms the outline
 ```
 
 A generation goes on in the runtime when the command is closed;
-`pnpm openmaic runs follow <id>` shows it again. See [`cli/README.md`](cli/README.md).
+`pnpm openmaic runs follow <id>` shows it again. `pnpm openmaic courses` and
+`pnpm openmaic folders` list and organize the course library of the
+installation. See [`cli/README.md`](cli/README.md).
 
 Use a process manager or container to keep the server and any separate worker
 running so generation can continue after the browser leaves the page. See the
