@@ -1134,6 +1134,7 @@
     "folderCreateFailed": "Не удалось создать папку",
     "folderRenameFailed": "Не удалось переименовать папку",
     "folderDeleteFailed": "Не удалось удалить папку",
+    "folderCoursesDeleteFailed": "Удалено курсов: {{deleted}} из {{total}}, затем один курс удалить не удалось. Папка и остальные курсы сохранены.",
     "moveFailed": "Не удалось переместить курс",
     "emptyFolderHint": "Эта папка пуста",
     "emptyLibraryHint": "Курсов пока нет — создайте выше или импортируйте курс.",

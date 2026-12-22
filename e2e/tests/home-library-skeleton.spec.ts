@@ -34,11 +34,11 @@ async function seedCourse(page: Page, name: string): Promise<void> {
   });
 }
 
-/** Hold every `GET /api/stages` until the returned release is called. */
+/** Hold every `GET /api/v1/courses` until the returned release is called. */
 async function holdLibrary(page: Page): Promise<() => Promise<void>> {
   const held: Route[] = [];
   let released = false;
-  await page.route('**/api/stages', async (route) => {
+  await page.route('**/api/v1/courses?*', async (route) => {
     if (route.request().method() !== 'GET' || released) return route.fallback();
     held.push(route);
   });
@@ -110,12 +110,12 @@ test.describe('Home library skeleton', () => {
   });
 
   test('an empty library shows the empty state, not a skeleton', async ({ page }) => {
-    await page.route('**/api/stages', (route) =>
+    await page.route('**/api/v1/courses?*', (route) =>
       route.request().method() === 'GET'
-        ? route.fulfill({ json: { stages: [] } })
+        ? route.fulfill({ json: { courses: [] } })
         : route.fallback(),
     );
-    await page.route('**/api/folders', (route) =>
+    await page.route('**/api/v1/folders', (route) =>
       route.request().method() === 'GET'
         ? route.fulfill({ json: { folders: [] } })
         : route.fallback(),
@@ -126,7 +126,7 @@ test.describe('Home library skeleton', () => {
   });
 
   test('a library that cannot be read shows the error, not a skeleton', async ({ page }) => {
-    await page.route('**/api/stages', (route) =>
+    await page.route('**/api/v1/courses?*', (route) =>
       route.request().method() === 'GET' ? route.fulfill({ status: 500 }) : route.fallback(),
     );
     await page.goto('/');

@@ -1134,6 +1134,7 @@
     "folderCreateFailed": "فشل إنشاء المجلد",
     "folderRenameFailed": "فشلت إعادة تسمية المجلد",
     "folderDeleteFailed": "فشل حذف المجلد",
+    "folderCoursesDeleteFailed": "تم حذف {{deleted}} من أصل {{total}} دورة، ثم تعذّر حذف إحداها. المجلد والدورات المتبقية ما زالت موجودة.",
     "moveFailed": "فشل نقل الدورة",
     "emptyFolderHint": "هذا المجلد فارغ",
     "emptyLibraryHint": "لا توجد دورات بعد — أنشئ واحدة بالأعلى أو استورد دورة.",

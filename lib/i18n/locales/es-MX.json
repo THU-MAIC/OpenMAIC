@@ -1134,6 +1134,7 @@
     "folderCreateFailed": "Error al crear la carpeta",
     "folderRenameFailed": "Error al renombrar la carpeta",
     "folderDeleteFailed": "Error al eliminar la carpeta",
+    "folderCoursesDeleteFailed": "Se eliminaron {{deleted}} de {{total}} cursos y luego uno no se pudo eliminar. La carpeta y los demás cursos siguen ahí.",
     "moveFailed": "Error al mover el curso",
     "emptyFolderHint": "Esta carpeta está vacía",
     "emptyLibraryHint": "Aún no hay cursos — crea uno arriba o importa un curso.",

@@ -9,6 +9,7 @@ import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readFrames, type NotificationFrame } from '@/runtime/contract/generated/sdk';
+import { createCourseLibraryClient } from '@/lib/course-library-client';
 import { claimOwner } from '@/lib/persistence/owner-claims';
 import {
   configureGenerationRunHooks,
@@ -93,6 +94,103 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       ({ id }) => id,
     );
   };
+
+  describe('the course library of a page', () => {
+    /** The page's client, and the paths of what it sent. `lose` drops that many answers. */
+    function page(headers: Headers, { lose = 0 } = {}) {
+      const sent: string[] = [];
+      const library = createCourseLibraryClient(async (url, init) => {
+        sent.push(String(url));
+        const route = await import('@/app/api/v1/[...path]/route');
+        const answer = await route[init!.method as 'GET' | 'POST'](
+          new Request(`http://localhost${String(url)}`, {
+            ...init,
+            headers: { ...(init!.headers as Headers), ...headers },
+          }),
+        );
+        if (lose > 0) {
+          lose -= 1;
+          throw new TypeError('Failed to fetch');
+        }
+        return answer;
+      });
+      return { library, sent };
+    }
+    const newCourse = async (headers: Headers, name: string) => {
+      const created = await v1(
+        'POST',
+        '/courses',
+        { 'idempotency-key': `course-${(key += 1)}`, ...headers },
+        { name },
+      );
+      expect(created.status).toBe(202);
+      return ((await created.json()) as { resource: { id: string } }).resource.id;
+    };
+
+    it('renames, files and deletes courses, and manages folders', async () => {
+      const who = browser();
+      const { library } = page(who);
+      const id = await newCourse(who, 'Before');
+      const folder = await library.createFolder(' Physics ');
+
+      await library.renameCourse(id, 'After');
+      await library.moveCourse(id, folder);
+      expect(await library.listCourses()).toMatchObject([
+        { id, name: 'After', folderId: folder, sceneCount: 0, owned: true },
+      ]);
+      await expect(library.createFolder('PHYSICS')).rejects.toMatchObject({ kind: 'duplicate' });
+      await library.renameFolder(folder, 'Optics');
+      expect(await library.listFolders()).toMatchObject([{ id: folder, name: 'Optics' }]);
+
+      await library.deleteFolder(folder);
+      expect(await library.listFolders()).toEqual([]);
+      const [unfiled] = await library.listCourses();
+      expect(unfiled).toMatchObject({ id });
+      expect(unfiled).not.toHaveProperty('folderId');
+
+      await library.deleteCourse(id);
+      expect(await library.listCourses()).toEqual([]);
+      // Another tab still shows it: deleting it again is no failure.
+      await library.deleteCourse(id);
+      await expect(library.moveCourse(id, null)).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('applies a command once when its answer was lost', async () => {
+      const who = browser();
+      const folder = await page(who, { lose: 1 }).library.createFolder('Once');
+      expect(await page(who).library.listFolders()).toMatchObject([{ id: folder, name: 'Once' }]);
+
+      const id = await newCourse(who, 'Gone');
+      const { library, sent } = page(who, { lose: 1 });
+      await library.deleteCourse(id);
+      // The second answer is the first one's receipt, not that it is gone.
+      expect(sent).toEqual([`/api/v1/courses/${id}/delete`, `/api/v1/courses/${id}/delete`]);
+    });
+
+    it('lists a library of several pages whole, with its folders', async () => {
+      const who = browser();
+      const { library, sent } = page(who);
+      const folder = await library.createFolder('Many');
+      await kernel.pool.query(
+        `INSERT INTO document_stages (id, name, created_at, updated_at, data, folder_id)
+         SELECT 'paged-' || n, 'Course ' || n, 1, n / 7, '{}', CASE WHEN n % 3 = 0 THEN $1 END
+           FROM generate_series(1, 1200) n`,
+        [folder],
+      );
+      await kernel.pool.query(
+        `INSERT INTO stage_meta (stage_id, owner_id)
+         SELECT 'paged-' || n, $1 FROM generate_series(1, 1200) n`,
+        [ownerOf(who)],
+      );
+      sent.length = 0;
+
+      const courses = await library.listCourses();
+
+      expect(sent).toHaveLength(3);
+      expect(new Set(courses.map(({ id }) => id)).size).toBe(1200);
+      expect(courses.filter(({ folderId }) => folderId === folder)).toHaveLength(400);
+    });
+  });
 
   describe('who a browser is', () => {
     it('is its own anonymous owner', async () => {

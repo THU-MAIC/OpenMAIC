@@ -13,10 +13,13 @@ import { readLegacyFolders, readLegacyStageFolders } from '@/lib/legacy-browser-
 import { failureOrStop } from './errors';
 import type { ImportLedger } from './ledger';
 
-/** The owner-scoped folder routes, as the importer uses them. */
+/** What the importer needs of a folder: names are how it finds one. */
+type ServerFolder = Pick<FolderRecord, 'id' | 'name'>;
+
+/** The owner's folders, as the importer uses them. */
 export interface FolderApi {
-  list(): Promise<FolderRecord[]>;
-  create(name: string): Promise<FolderRecord>;
+  list(): Promise<ServerFolder[]>;
+  create(name: string): Promise<ServerFolder>;
   setMembership(stageId: string, folderId: string): Promise<void>;
 }
 
@@ -30,7 +33,7 @@ export async function importFolders(
   checkpoint: () => void,
 ): Promise<{ pending: number; created: number }> {
   const legacy = await readLegacyFolders();
-  let server: FolderRecord[] | undefined;
+  let server: ServerFolder[] | undefined;
   let pending = 0;
   let created = 0;
   for (const folder of legacy) {
@@ -42,7 +45,7 @@ export async function importFolders(
       if (existing) {
         Object.assign(entry, { status: 'done', serverId: existing.id });
       } else {
-        let made: FolderRecord;
+        let made: ServerFolder;
         try {
           made = await api.create(folder.name);
           created += 1;

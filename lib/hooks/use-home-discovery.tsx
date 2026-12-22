@@ -12,7 +12,7 @@
  * matters is "never two mounted copies", not "one module".
  *
  * The workspace's My courses page reads `classrooms` from this same hook rather
- * than firing its own `GET /api/stages`: two fetches of the same list can
+ * than asking for the course list itself: two fetches of the same list can
  * disagree, and the page, the classroom tabs and the `@` picker must not.
  *
  * The reference (live deployment) also renders the Discover/featured feed

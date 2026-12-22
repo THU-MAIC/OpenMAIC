@@ -1127,6 +1127,7 @@
     "folderCreate": "Créer",
     "folderCreateFailed": "Échec de la création du dossier",
     "folderDeleteFailed": "Échec de la suppression du dossier",
+    "folderCoursesDeleteFailed": "{{deleted}} cours sur {{total}} supprimés, puis un cours n’a pas pu l’être. Le dossier et les cours restants sont toujours là.",
     "folderNameEmpty": "Le nom du dossier ne peut pas être vide",
     "folderNameExists": "Un dossier avec ce nom existe déjà.",
     "folderNameHint": "Caractères larges et étroits acceptés ; les espaces comptent.",

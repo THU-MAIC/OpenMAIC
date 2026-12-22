@@ -77,6 +77,14 @@ What the forwarder does:
 clients written against them, on top of the contract
 (`lib/server/runtime-forward/legacy-runs.ts`, which lists what differs).
 
+The course list, and renaming, moving and deleting courses and folders, go
+through one client, `lib/course-library-client.ts`. It reads every page of the
+list before it answers, and sends a command whose answer was lost once more with
+the same `Idempotency-Key`. Opening and saving a course still use
+`/api/persistence/**` and `/api/stages/{id}/**`. The pages no longer call the
+list, rename, move and delete routes under `/api/stages` and `/api/folders`:
+they stay for pages that were open during an upgrade and for other clients.
+
 ## Running and connecting
 
 `pnpm runtime` starts the background workers and the HTTP listener in one

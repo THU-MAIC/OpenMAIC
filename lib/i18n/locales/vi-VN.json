@@ -1134,6 +1134,7 @@
     "folderCreateFailed": "Không tạo được thư mục",
     "folderRenameFailed": "Không đổi được tên thư mục",
     "folderDeleteFailed": "Không xóa được thư mục",
+    "folderCoursesDeleteFailed": "Đã xóa {{deleted}}/{{total}} bài học, sau đó có bài học không xóa được. Thư mục và các bài học còn lại vẫn được giữ nguyên.",
     "moveFailed": "Không chuyển được bài học",
     "emptyFolderHint": "Thư mục này đang trống",
     "emptyLibraryHint": "Chưa có bài học nào — tạo mới ở trên hoặc nhập một bài học vào.",

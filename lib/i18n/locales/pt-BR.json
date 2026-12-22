@@ -1134,6 +1134,7 @@
     "folderCreateFailed": "Falha ao criar a pasta",
     "folderRenameFailed": "Falha ao renomear a pasta",
     "folderDeleteFailed": "Falha ao excluir a pasta",
+    "folderCoursesDeleteFailed": "{{deleted}} de {{total}} cursos excluídos; depois, um não pôde ser excluído. A pasta e os demais cursos continuam lá.",
     "moveFailed": "Falha ao mover o curso",
     "emptyFolderHint": "Esta pasta está vazia",
     "emptyLibraryHint": "Nenhum curso ainda — crie um acima ou importe um curso.",

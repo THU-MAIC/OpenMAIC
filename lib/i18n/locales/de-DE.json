@@ -1134,6 +1134,7 @@
     "folderCreateFailed": "Ordner konnte nicht erstellt werden",
     "folderRenameFailed": "Ordner konnte nicht umbenannt werden",
     "folderDeleteFailed": "Ordner konnte nicht gelöscht werden",
+    "folderCoursesDeleteFailed": "{{deleted}} von {{total}} Kursen gelöscht, dann konnte einer nicht gelöscht werden. Der Ordner und die übrigen Kurse sind noch vorhanden.",
     "moveFailed": "Kurs konnte nicht verschoben werden",
     "emptyFolderHint": "Dieser Ordner ist leer",
     "emptyLibraryHint": "Noch keine Kurse — erstelle oben einen oder importiere einen Kurs.",
