@@ -38,10 +38,18 @@ it.each([
   vi.stubGlobal('window', { parent });
   vi.stubGlobal('document', document);
   vi.stubGlobal('addEventListener', on);
+  const capture = vi.fn();
   runInNewContext(script.slice(start), {
-    mount,
+    mount: capture,
     book: { page: vi.fn(), go: vi.fn(), start: vi.fn() },
   });
+  const [book, steps, options] = capture.mock.calls[0];
+  // A model may put a standalone quiz explanation in the step's reveal.
+  if (file === 'page-template.html') {
+    steps[page].reveal = 'Check the evidence.';
+    steps[page].quiz.yes = 'Correct! Good work.';
+  }
+  mount(book, steps, options);
   const message = on.mock.calls.find(([type]) => type === 'message')![1];
   const show = (solve = false) =>
     message({ source: parent, data: { type: 'SET_WIDGET_STATE', state: { page, solve } } });
@@ -54,7 +62,11 @@ it.each([
 
   const hasPrediction = file === 'sample-water-cycle.html';
   if (hasPrediction) click('#quiz button:first-child');
+  show();
+  if (hasPrediction) expect(feedback()).toContain('You predicted salty rain.');
+  else expect(feedback()).toBe('');
   show(true);
+  if (!hasPrediction) expect(feedback()).toContain('Check the evidence.');
   if (hasPrediction) expect(feedback()).toContain('You predicted salty rain. Salt stays');
   expect(feedback()).not.toMatch(/^Correct/);
   expect(document.querySelector('#quiz .wrong')).toBeNull();

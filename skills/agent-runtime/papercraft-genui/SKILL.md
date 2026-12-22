@@ -163,6 +163,10 @@ const STEPS = [
 ];
 ```
 
+- Ask for a prediction early with `guess: true`. Give it no right answer.
+  Revisit it on a later page with `answer` and `reveal`. Keep that recap
+  separate from any new graded question. For a graded quiz, put the neutral
+  explanation in `quiz.explanation` and learner feedback in `yes` and `no`.
 - `show`: groups standing on this page (`'base'` always stands). The previous
   page's pieces fold down first, then these fold up.
 - One page per station, 4–10 pages; the last page is usually the overview

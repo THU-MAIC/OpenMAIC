@@ -3023,7 +3023,9 @@ export function mount(book, STEPS, { title = document.title, subtitle = '', labe
     $('body').textContent = s.body || '';
     $('keep').textContent = s.keep || '';
     $('hook').textContent = s.hook || '';
-    let reveal = recap(s);
+    // A recap of an earlier prediction can accompany a new question.
+    // A standalone quiz must not display its explanation before an answer.
+    let reveal = !s.quiz || s.answer ? recap(s) : '';
     const q = $('quiz');
     q.innerHTML = '';
     if (s.quiz) {
@@ -3066,7 +3068,7 @@ export function mount(book, STEPS, { title = document.title, subtitle = '', labe
     // A narrated reveal without a learner answer should not imply success.
     const feedback =
       choice === undefined
-        ? (s.quiz.explanation ?? yes.replace(/^Correct\. /, ''))
+        ? (s.quiz.explanation ?? yes.replace(/^Correct[.!]\s*/i, ''))
         : choice === right
           ? yes
           : no;
