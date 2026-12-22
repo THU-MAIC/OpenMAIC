@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -33,17 +33,18 @@
         "operationId": "startGeneration",
         "tags": ["generations"],
         "summary": "Start generating a course",
-        "description": "The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline.",
+        "description": "The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline. 403 when a model or service the generation needs is not authorized. A host may refuse a start with a status and code of its own.",
         "parameters": [
           {
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt.",
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
             "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
           }
         ],
         "requestBody": {
+          "description": "At most 65536 bytes.",
           "required": true,
           "content": {
             "application/json": { "schema": { "$ref": "#/components/schemas/StartGenerationBody" } }
@@ -64,6 +65,12 @@
           },
           "401": {
             "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
             }
@@ -106,11 +113,12 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt.",
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
             "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
           }
         ],
         "requestBody": {
+          "description": "At most 1048576 bytes.",
           "required": true,
           "content": {
             "application/json": { "schema": { "$ref": "#/components/schemas/ConfirmOutlineBody" } }
@@ -131,6 +139,12 @@
           },
           "401": {
             "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
             }
@@ -179,7 +193,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt.",
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
             "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
           }
         ],
@@ -233,11 +247,12 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt.",
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
             "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
           }
         ],
         "requestBody": {
+          "description": "At most 1048576 bytes.",
           "required": true,
           "content": {
             "application/json": { "schema": { "$ref": "#/components/schemas/RetryGenerationBody" } }
@@ -262,6 +277,12 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
             }
           },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
           "404": {
             "description": "Refused",
             "content": {
@@ -269,6 +290,12 @@
             }
           },
           "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
             "description": "Refused",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
@@ -300,7 +327,7 @@
             "name": "Idempotency-Key",
             "in": "header",
             "required": true,
-            "description": "Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt.",
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
             "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
           }
         ],
@@ -380,7 +407,7 @@
         "operationId": "streamGenerationEvents",
         "tags": ["generations"],
         "summary": "A generation's ordered events after `afterSeq`, then live",
-        "description": "Server-sent events. Each frame is named by its `type`, and an event frame has `id: <seq>`. The backlog ends with one caught_up frame. A cursor behind compacted events gets a resync frame first. Closing the stream never affects the generation.",
+        "description": "Server-sent events. Each frame is named by its `type`, and an event frame has `id: <seq>`. The backlog ends with one caught_up frame. A cursor behind compacted events gets a resync frame first. Closing the stream never affects the generation. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
         "parameters": [
           {
             "name": "id",
@@ -403,6 +430,12 @@
               "text/event-stream": {
                 "schema": { "$ref": "#/components/schemas/GenerationStreamFrame" }
               }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
             }
           },
           "401": {
@@ -431,7 +464,7 @@
         "operationId": "streamNotifications",
         "tags": ["notifications"],
         "summary": "Which resources of the owner changed, and their latest sequence numbers",
-        "description": "Server-sent events, one stream per client. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that.",
+        "description": "Server-sent events, one stream per client. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
         "parameters": [
           {
             "name": "afterSeq",
@@ -448,6 +481,12 @@
               "text/event-stream": {
                 "schema": { "$ref": "#/components/schemas/NotificationFrame" }
               }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
             }
           },
           "401": {
@@ -512,7 +551,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
-            "description": "Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt."
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
           },
           "duplicate": {
             "type": "boolean",
@@ -544,7 +583,11 @@
           "type": { "type": "string", "const": "resync" },
           "reason": { "anyOf": [{ "type": "string", "const": "compacted" }] },
           "from": { "type": "integer", "minimum": 0 },
-          "oldestSeq": { "type": "integer", "minimum": 0 }
+          "oldestSeq": { "type": "integer", "minimum": 0 },
+          "snapshot": {
+            "type": "string",
+            "description": "The path of the snapshot to read, on this runtime."
+          }
         },
         "description": "The events right after `from` were compacted away. Read the snapshot; the stream continues with the oldest event it keeps."
       },

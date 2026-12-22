@@ -34,7 +34,7 @@ export type Seq = Static<typeof Seq>;
 export const IdempotencyKey = Type.String({
   pattern: '^[A-Za-z0-9_.:-]{1,128}$',
   description:
-    'Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt.',
+    'Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.',
 });
 export type IdempotencyKey = Static<typeof IdempotencyKey>;
 
@@ -91,6 +91,9 @@ export const ResyncFrame = Type.Object(
     reason: Type.Union([Type.Literal('compacted')]),
     from: Seq,
     oldestSeq: Seq,
+    snapshot: Type.Optional(
+      Type.String({ description: 'The path of the snapshot to read, on this runtime.' }),
+    ),
   },
   {
     description:

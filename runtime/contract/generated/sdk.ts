@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.2.0';
+export const CONTRACT_VERSION = '0.3.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -27,7 +27,7 @@ export type ResourceRef = {
 
 /** The receipt of an accepted command. */
 export type CommandReceipt = {
-  /** Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt. */
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
   duplicate: boolean;
@@ -50,6 +50,8 @@ export type ResyncFrame = {
   reason: 'compacted';
   from: number;
   oldestSeq: number;
+  /** The path of the snapshot to read, on this runtime. */
+  snapshot?: string;
 };
 
 /** The owner a request acts for, as the runtime resolved it. */
@@ -401,34 +403,34 @@ export type OperationId = keyof typeof OPERATIONS;
 export type GetCapabilitiesInput = Record<string, never>;
 
 export type StartGenerationInput = {
-  /** Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt. */
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: StartGenerationBody;
 };
 
 export type ConfirmGenerationOutlineInput = {
   id: string;
-  /** Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt. */
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: ConfirmOutlineBody;
 };
 
 export type HoldGenerationOutlineInput = {
   id: string;
-  /** Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt. */
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
 };
 
 export type RetryGenerationInput = {
   id: string;
-  /** Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt. */
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
   body: RetryGenerationBody;
 };
 
 export type CancelGenerationInput = {
   id: string;
-  /** Chosen by the client, unique per intended action. A command repeated with the same key is accepted only once and answers the original receipt. */
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
   idempotencyKey: string;
 };
 
@@ -532,12 +534,44 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
   return new RuntimeApiError(response.status, code, message);
 }
 
+/**
+ * The frames of an open stream operation, parsed, until the stream ends or
+ * the loop is left (which closes it). To go on after a lost connection, call
+ * the operation again with `afterSeq` set to the last `seq` received.
+ */
+export async function* readFrames<Frame>(response: Response): AsyncGenerator<Frame, void, void> {
+  if (!response.body) return;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      text += decoder.decode(value, { stream: true });
+      const parts = text.split('\n\n');
+      text = parts.pop()!;
+      for (const part of parts) {
+        const data = part
+          .split('\n')
+          .filter((line) => line.startsWith('data: '))
+          .map((line) => line.slice('data: '.length));
+        // A part without data is a heartbeat comment.
+        if (data.length > 0) yield JSON.parse(data.join('\n')) as Frame;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
 type AnyInput = Record<string, unknown> & { idempotencyKey?: string; body?: unknown };
 
 /**
  * A client with one method per operation. JSON operations answer their
  * parsed body and throw {@link RuntimeApiError} for any other status; stream
- * operations answer the open `Response`, whose body is the SSE stream.
+ * operations answer the open `Response`, whose body is the SSE stream
+ * ({@link readFrames}).
  */
 export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClient {
   const doFetch = options.fetch ?? fetch;

@@ -7,8 +7,6 @@
  *     progress again, so the per-owner limit applies (429 `ACTIVE_RUN_LIMIT`). Idempotent by `commandId`: a
  *     repeated command answers what the first one did.
  */
-import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
-import { GENERATION_MODEL_SLOTS } from '@/lib/server/generation/run/start';
 import type { NextRequest } from 'next/server';
 
 import { apiSuccess } from '@/lib/server/api-response';
@@ -17,16 +15,14 @@ import {
   ownerNotFound,
   withOwnerResponseHeaders,
 } from '@/lib/server/agent-runtime/route-response';
+import { confirmRunOutline } from '@/lib/server/generation/run/commands';
 import {
   MAX_COMMAND_BODY_BYTES,
   parseConfirmOutline,
   readJsonBody,
 } from '@/lib/server/generation/run/input';
-import { wakeGenerationRunner } from '@/lib/server/generation/run/runner';
-import { generationRunConfig } from '@/lib/server/generation/run/config';
 import {
   ActiveRunLimitError,
-  confirmGenerationRunOutline,
   isRunId,
   RunCommandConflictError,
 } from '@/lib/server/generation/run/store';
@@ -46,12 +42,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const parsed = parseConfirmOutline(raw);
     if (!parsed.ok) return ownerApiError('INVALID_REQUEST', 400, parsed.message, responseHeaders);
     try {
-      await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
-      const result = await confirmGenerationRunOutline(id, ownerId, parsed.value, {
-        maxActiveRunsPerOwner: generationRunConfig().maxActiveRunsPerOwner,
-      });
+      const result = await confirmRunOutline(id, ownerId, parsed.value);
       if (!result) return ownerNotFound(responseHeaders);
-      wakeGenerationRunner();
       return withOwnerResponseHeaders(apiSuccess({ ...result }), responseHeaders);
     } catch (error) {
       if (error instanceof ActiveRunLimitError) {

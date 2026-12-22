@@ -86,6 +86,8 @@ export interface OperationDefinition {
   params?: TObject;
   query?: TObject;
   body?: TSchema;
+  /** A larger {@link body} answers 413 without being read to its end. */
+  maxBodyBytes?: number;
   /** A command: requires the `Idempotency-Key` header and answers a receipt. */
   command?: true;
   response: OperationResponse;
@@ -105,16 +107,21 @@ const AfterSeqQuery = Type.Object({
   ),
 });
 
+const START_BODY_BYTES = 64 * 1024;
+/** An edited outline travels in a command. */
+const COMMAND_BODY_BYTES = 1024 * 1024;
+
 /**
  * Every command also answers 409 IDEMPOTENCY_KEY_REUSED when its key was
  * accepted for a different command.
  */
-const receipt = (description: string): OperationResponse => ({
-  kind: 'json',
-  status: 202,
-  schema: CommandReceipt,
-  description,
-});
+const receipt = (description: string) =>
+  ({
+    kind: 'json',
+    status: 202,
+    schema: CommandReceipt,
+    description,
+  }) as const satisfies OperationResponse;
 
 export const operations = {
   getCapabilities: {
@@ -131,11 +138,12 @@ export const operations = {
     tag: 'generations',
     summary: 'Start generating a course',
     description:
-      'The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline.',
+      'The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline. 403 when a model or service the generation needs is not authorized. A host may refuse a start with a status and code of its own.',
     body: StartGenerationBody,
+    maxBodyBytes: START_BODY_BYTES,
     command: true,
     response: receipt('Accepted; the receipt names the new generation'),
-    errors: [400, 409, 413, 429],
+    errors: [400, 403, 409, 413, 429],
   },
   confirmGenerationOutline: {
     method: 'POST',
@@ -146,9 +154,10 @@ export const operations = {
       '409 RUN_STATE_CONFLICT when the outline moved past `outlineRevision`. Confirming puts the generation in progress again, so the per-owner limit applies (429 ACTIVE_RUN_LIMIT).',
     params: GenerationParams,
     body: ConfirmOutlineBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409, 413, 429],
+    errors: [400, 403, 404, 409, 413, 429],
   },
   holdGenerationOutline: {
     method: 'POST',
@@ -169,9 +178,10 @@ export const operations = {
     summary: 'Run the failed step of a paused generation again, or one failed image or video',
     params: GenerationParams,
     body: RetryGenerationBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
     response: receipt('Accepted'),
-    errors: [400, 404, 409, 429],
+    errors: [400, 403, 404, 409, 413, 429],
   },
   cancelGeneration: {
     method: 'POST',
@@ -205,11 +215,11 @@ export const operations = {
     tag: 'generations',
     summary: "A generation's ordered events after `afterSeq`, then live",
     description:
-      'Server-sent events. Each frame is named by its `type`, and an event frame has `id: <seq>`. The backlog ends with one caught_up frame. A cursor behind compacted events gets a resync frame first. Closing the stream never affects the generation.',
+      'Server-sent events. Each frame is named by its `type`, and an event frame has `id: <seq>`. The backlog ends with one caught_up frame. A cursor behind compacted events gets a resync frame first. Closing the stream never affects the generation. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     params: GenerationParams,
     query: AfterSeqQuery,
     response: { kind: 'sse', frame: GenerationStreamFrame, description: 'The event stream' },
-    errors: [404, 429],
+    errors: [400, 404, 429],
   },
   streamNotifications: {
     method: 'GET',
@@ -217,10 +227,10 @@ export const operations = {
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that.',
+      'Server-sent events, one stream per client. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: AfterSeqQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
-    errors: [429],
+    errors: [400, 429],
   },
 } as const satisfies Record<string, OperationDefinition>;
 

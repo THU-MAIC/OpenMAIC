@@ -6,8 +6,6 @@
  * A host passes its own extension points here; anything it leaves out uses
  * the open-source default (`./extensions.ts`).
  */
-import type { Server } from 'node:http';
-
 import { CONTRACT_VERSION } from '@/runtime/contract';
 import {
   defaultAdmission,
@@ -19,6 +17,16 @@ import {
   type RuntimeModels,
 } from '@/runtime/extensions';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
+import {
+  cancelGeneration,
+  confirmGenerationOutline,
+  getGenerationSnapshot,
+  holdGenerationOutline,
+  retryGeneration,
+  startGeneration,
+  streamGenerationEvents,
+} from '@/runtime/handlers/generations';
+import { streamNotifications } from '@/runtime/handlers/notifications';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
   connectUrl,
@@ -72,7 +80,17 @@ export interface RuntimeExtensions {
   readonly events: RuntimeEvents;
 }
 
-const handlers: HandlerTable = { getCapabilities };
+const handlers: HandlerTable = {
+  getCapabilities,
+  startGeneration,
+  confirmGenerationOutline,
+  holdGenerationOutline,
+  retryGeneration,
+  cancelGeneration,
+  getGenerationSnapshot,
+  streamGenerationEvents,
+  streamNotifications,
+};
 
 /**
  * The listen settings and the extension points, checked before anything
@@ -106,13 +124,6 @@ export function resolveRuntimeConfiguration(options: StartRuntimeOptions = {}): 
   };
 }
 
-function closeServer(server: Server): Promise<void> {
-  return new Promise((resolve) => {
-    server.close(() => resolve());
-    server.closeAllConnections();
-  });
-}
-
 export async function startRuntime(options: StartRuntimeOptions = {}): Promise<RuntimeHandle> {
   const { listen: config, extensions } = resolveRuntimeConfiguration(options);
 
@@ -127,25 +138,24 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
     localOwner: () => localOwner,
     identity: extensions.identity,
   };
-  const { server, address } = await listen(
-    { authenticator, handlers },
-    config.host,
-    config.port,
-  ).catch((error: NodeJS.ErrnoException) => {
-    // A setting the operator has to change, reported as one: the port is
-    // taken, or the address is not one of this machine's.
-    if (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL') {
-      throw new InvalidBootConfigurationError(
-        `Cannot listen on ${config.host}:${config.port} (${error.code}). ` +
-          `Set ${PORT_ENV} to a free port, or ${HOST_ENV} to an address of this machine.`,
-      );
-    }
-    throw error;
-  });
+  const listener = await listen({ authenticator, handlers }, config.host, config.port).catch(
+    (error: NodeJS.ErrnoException) => {
+      // A setting the operator has to change, reported as one: the port is
+      // taken, or the address is not one of this machine's.
+      if (error.code === 'EADDRINUSE' || error.code === 'EADDRNOTAVAIL') {
+        throw new InvalidBootConfigurationError(
+          `Cannot listen on ${config.host}:${config.port} (${error.code}). ` +
+            `Set ${PORT_ENV} to a free port, or ${HOST_ENV} to an address of this machine.`,
+        );
+      }
+      throw error;
+    },
+  );
+  const { address } = listener;
   // `localhost` or a host name may resolve to more than the name suggests:
   // judge the address actually bound.
   if (!isLoopbackAddress(address.address) && !extensions.identity.authenticatesRemoteCallers) {
-    await closeServer(server);
+    await listener.close();
     throw new InvalidBootConfigurationError(
       `${HOST_ENV}=${config.host} bound ${address.address}, which is not a loopback address, ` +
         `and no credential for remote callers is configured. Set ${SERVICE_KEY_ENV}.`,
@@ -174,12 +184,12 @@ export async function startRuntime(options: StartRuntimeOptions = {}): Promise<R
     (closing ??= (async () => {
       process.off('SIGTERM', onSignal);
       process.off('SIGINT', onSignal);
-      await closeServer(server);
+      await listener.close();
       removeFile();
       process.off('exit', removeFile);
     })());
   // The workers drain on the same signals (instrumentation-node.ts); stop
-  // taking requests at once.
+  // taking requests and end the open streams at once.
   const onSignal = () => void close();
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);

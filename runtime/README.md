@@ -12,6 +12,8 @@ runtime/
 ├── extensions.ts    The extension point types and their open-source defaults
 ├── server/          Transport and authentication
 │   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
+│   ├── request.ts   Reads and checks the body, the Idempotency-Key and the cursor
+│   ├── sse.ts       Writes a handler's frames as server-sent events
 │   ├── router.ts    Method + path → operation, from the contract's table
 │   ├── handler.ts   The transport-independent handler interface
 │   ├── auth.ts      Local token first, then the registered identity
@@ -19,7 +21,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities so far)
+├── handlers/        One module per resource (capabilities, generations, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -28,7 +30,9 @@ runtime/
     └── generated/   openapi.json and sdk.ts; committed, never edited by hand
 ```
 
-Business logic stays in `lib/server/**` for now; handlers call it directly.
+Business logic stays in `lib/server/**` for now; handlers call it directly and
+only convert between it and the contract's shapes. The web routes call the same
+functions.
 
 ## Running and connecting
 
@@ -70,8 +74,16 @@ takes a host's implementations; each defaults to the open-source one in
 local token. `admission`, `models` and `events` are typed placeholders that no
 handler consults yet.
 
+The generation run hooks (`lib/server/generation-run-hooks`) keep working:
+`authorizeStart` is asked for a start through the kernel too, with the origin
+`generation-runs`. Its `request` carries the caller's headers without
+`authorization` and `x-openmaic-principal`: the transport removes the
+runtime's own credentials before any handler sees the headers.
+
 Handlers only see a transport-independent context (`server/handler.ts`), so
-another transport can be added without touching them. Operations the contract
+another transport can be added without touching them. A stream operation
+answers an ordered sequence of frames, and the context carries an abort signal;
+only `server/sse.ts` knows how a frame is written. Operations the contract
 defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 `GET /v1/capabilities` lists only the features that are served.
 
@@ -89,6 +101,43 @@ follows the same pattern:
 | `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq` |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`.
+
+**Keys.** An `Idempotency-Key` names one command among all of the owner's
+generation commands, starts included. Repeated with the same content it answers
+the original receipt, whatever the limits, the host, the models or the materials
+would say by then, and also after the owner was claimed into an account. Used
+for another generation, action or content it answers
+`409 IDEMPOTENCY_KEY_REUSED`. A refused command does not use its key up. The key
+is recorded in the transaction that applies the command
+(`generation_run_commands`).
+
+**Bodies.** At most 64 KiB for a start and 1 MiB for the other commands; the
+limit applies while the body is read (`413`). A body that is not JSON or does
+not match the schema answers `400` and says where, not what it held.
+
+**Streams.** `Last-Event-ID` (a reconnecting `EventSource`) wins over
+`afterSeq`. The SDK's `readFrames(response)` reads the frames of a stream. A
+frame is read from the database only when the client took the ones before. An
+owner may hold as many streams as `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER`
+allows per process; one more answers `429 TOO_MANY_STREAMS` with
+`Retry-After`. A comment every 25 seconds keeps an idle stream open. When the
+runtime stops, it ends the open streams at once, and a client goes on from its
+last `seq` when the runtime is back.
+
+**Notifications.** A generation's own `seq`, committed with the change, is the
+record that it changed. The `owner_notifications` table keeps the latest
+announced `seq` of each generation and the number of that announcement in the
+owner's stream. A stream that reads first numbers the owner's generations that
+moved past their announced `seq`, in one short transaction at a time per owner,
+then sends what is after its cursor. Only committed changes are numbered, so one
+that commits late gets a later number and is never skipped. Transactions that
+change a generation neither write nor wait for anything here, and an outline
+that arrives item by item is announced once per read, not once per item. The
+numbers are stored, so a cursor is good after a restart and on another process.
+A cursor belongs to one owner: after an anonymous owner is claimed into an
+account, the account's stream announces the claimed generations as new ones, and
+a client that now acts as the account starts from 0. A cursor past the owner's
+newest number starts from the beginning.
 
 The schemas are TypeBox. The contract imports nothing but TypeBox, Node
 built-ins and its own files, and nothing under `runtime/` imports zod
