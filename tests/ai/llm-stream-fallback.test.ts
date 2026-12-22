@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
 
-const usageMock = vi.hoisted(() => ({ recordUsage: vi.fn(async () => undefined) }));
+const usageMock = vi.hoisted(() => ({
+  recordUsage: vi.fn(async (_record: { ownerId?: string }) => undefined),
+}));
 vi.mock('@/lib/server/usage-storage', () => usageMock);
 
 import { APICallError, stepCountIs, tool } from 'ai';
 import { z } from 'zod';
+import { withUsageOwner } from '@/lib/server/usage-context';
 import { streamLLM } from '@/lib/ai/llm';
 import { PROVIDERS } from '@/lib/ai/providers';
 import { attachModelFallback } from '@/lib/ai/model-fallbacks';
@@ -52,6 +55,27 @@ async function textOf(model: unknown, enabled?: boolean, extra: Record<string, u
 }
 
 describe('streamLLM slot fallback', () => {
+  it('retains each owner when streams finish outside their starting scope', async () => {
+    await import('@/lib/server/usage-storage');
+    usageMock.recordUsage.mockClear();
+    const streams = ['owner-a', 'owner-b'].map((owner) =>
+      withUsageOwner(owner, () =>
+        streamLLM({ model: textModel(owner, 'ok'), prompt: 'hi' }, 'usage-test'),
+      ),
+    );
+    for (const [index, stream] of streams.entries()) {
+      for await (const _part of stream.fullStream) {
+        /* consume outside the owner scope */
+      }
+      await vi.waitFor(() => expect(usageMock.recordUsage).toHaveBeenCalledTimes(index + 1));
+    }
+    await vi.waitFor(() => expect(usageMock.recordUsage).toHaveBeenCalledTimes(2));
+    expect(usageMock.recordUsage.mock.calls.map(([row]) => row.ownerId).sort()).toEqual([
+      'owner-a',
+      'owner-b',
+    ]);
+  });
+
   let fallback: MockLanguageModelV3;
   beforeEach(() => {
     fallback = textModel('backup', 'from fallback');
