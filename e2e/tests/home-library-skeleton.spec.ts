@@ -161,7 +161,7 @@ test.describe('Home library skeleton', () => {
 
     away = true;
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('openmaic:library-changed')));
-    await expect(page.getByText(/Couldn't refresh your courses/)).toBeVisible();
+    await expect(page.getByText(/Couldn't refresh courses/)).toBeVisible();
     await expect(page.getByText('Kept course')).toBeVisible();
     await expect(page.getByTestId('library-unavailable')).toHaveCount(0);
   });

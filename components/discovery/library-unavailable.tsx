@@ -43,13 +43,12 @@ export function LibraryUnavailable({
   return (
     <div role="status" data-testid="library-unavailable" className={className}>
       <p className={titleClassName}>{t('classroom.libraryUnavailable')}</p>
-      <p className="mt-1 text-balance">{t('classroom.libraryUnavailableHint')}</p>
       <button
         type="button"
         data-testid="library-unavailable-retry"
         onClick={() => void retry()}
         disabled={retrying}
-        className={cn('mt-3.5', buttonClassName)}
+        className={cn('mt-3', buttonClassName)}
       >
         <RefreshCw className={cn('size-3.5', retrying && 'animate-spin')} aria-hidden="true" />
         {t('common.retry')}
