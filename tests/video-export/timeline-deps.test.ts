@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Guards the elementId → mediaRef bridge in the app-side compiler deps.
@@ -395,9 +395,24 @@ describe('createVideoTimelineDeps — legacy URL audio fallback', () => {
 });
 
 describe('createVideoTimelineDeps — media ref bridge', () => {
+  beforeEach(() => {
+    vi.stubGlobal('document', { createElement: () => fakeAudioElement(2) });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:probe');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(new Blob(['video'], { type: 'video/mp4' }))),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('resolves a play_video element id to its media record via mediaRef', async () => {
     seedMedia(videoRecord());
-    const scene = slideScene({ id: ELEMENT_ID, type: 'video', mediaRef: MEDIA_REF });
+    const scene = slideScene({ id: ELEMENT_ID, type: 'video', mediaRef: MEDIA_REF }, [
+      { type: 'play_video', elementId: ELEMENT_ID },
+    ]);
 
     const deps = await createVideoTimelineDeps({ stage: { id: STAGE_ID }, scenes: [scene] });
     const meta = deps.assets.media(ELEMENT_ID, scene);
@@ -406,6 +421,8 @@ describe('createVideoTimelineDeps — media ref bridge', () => {
     expect(meta?.id).toBe(`${STAGE_ID}:${MEDIA_REF}`);
     expect(meta?.present).toBe(true);
     expect(meta?.format).toBe('mp4');
+    // An evicted local blob is probed from its fetched bytes, not held for the cap.
+    expect(meta?.durationMs).toBe(2000);
   });
 
   it('bridges a legacy placeholder `src` (gen_vid_…) when no explicit mediaRef', async () => {

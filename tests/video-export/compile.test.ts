@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_VIDEO_WAIT_MS } from '@/lib/choreography';
+import { estimateSpeechDurationMs, MAX_VIDEO_WAIT_MS } from '@/lib/choreography';
 import { compileVideoTimeline, emitManifest, VideoTimelineCompileError } from '@/lib/video-export';
 import {
   NO_ASSETS,
@@ -206,15 +206,18 @@ describe('compileVideoTimeline — play_video placement & availability', () => {
       },
     );
     const first = ir.scenes[0].videos[0];
-    // The absent-media clip is skipped (0ms), not held for the safety cap — even
-    // though a stored 4000ms duration exists for the shared id `dup`.
-    expect(first.durationMs).toBe(0);
+    // The absent-media clip is skipped, not held for the safety cap — even though
+    // a stored 4000ms duration exists for the shared id `dup`. Alone on its page
+    // it holds the empty-scene beat, so the still page shows.
+    const beat = estimateSpeechDurationMs('');
+    expect(first.durationMs).toBe(beat);
     expect(first.durationSource).toBe('skipped');
     expect(first.present).toBe(false);
-    // Scene 2 (whose video IS available) starts at 0, not 300000, and plays 4000ms.
-    expect(ir.scenes[1].startMs).toBe(0);
+    // Scene 2 (whose video IS available) starts after that beat, not at 300000,
+    // and plays 4000ms.
+    expect(ir.scenes[1].startMs).toBe(beat);
     expect(ir.scenes[1].videos[0].durationMs).toBe(4000);
-    expect(ir.totalDurationMs).toBe(4000);
+    expect(ir.totalDurationMs).toBe(beat + 4000);
   });
 
   it('degrades placement (geometry null, rotate 0) when the target element is missing', () => {

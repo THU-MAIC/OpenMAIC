@@ -172,6 +172,7 @@
     "videoQueued": "Warte in der Rendering-Warteschlange...",
     "videoQueuePosition": "In der Warteschlange, Position {{position}}",
     "videoWarnings": "Exportbericht — fehlende Ressourcen: {{assets}}, Probleme: {{diagnostics}}.",
+    "videoSkippedClips": "Nicht enthaltene Videoclips: {{count}}. Die betroffenen Folien behalten Standbild und Sprechtext.",
     "videoMp4Success": "Video gerendert",
     "videoServiceUnavailable": "Renderdienst nicht konfiguriert — das Projekt-ZIP wurde zum lokalen Rendern heruntergeladen.",
     "videoResolution": "Auflösung",

@@ -172,6 +172,7 @@
     "videoQueued": "Waiting in render queue...",
     "videoQueuePosition": "In queue, position {{position}}",
     "videoWarnings": "{{assets}} asset(s) missing and {{diagnostics}} issue(s) in the export report.",
+    "videoSkippedClips": "{{count}} video clip(s) couldn't be included; those slides keep their still image and narration.",
     "videoMp4Success": "Video rendered",
     "videoServiceUnavailable": "Render service not configured — downloaded the project ZIP for local rendering.",
     "videoResolution": "Resolution",

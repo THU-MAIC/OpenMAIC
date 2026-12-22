@@ -172,6 +172,7 @@
     "videoQueued": "レンダリングキューで待機中...",
     "videoQueuePosition": "キュー待機中、{{position}} 番目",
     "videoWarnings": "{{assets}} 個の素材が不足しており、エクスポートレポートに {{diagnostics}} 件の問題があります。",
+    "videoSkippedClips": "{{count}} 本の動画を含められませんでした。該当スライドは静止画とナレーションのままです。",
     "videoMp4Success": "動画をレンダリングしました",
     "videoServiceUnavailable": "レンダーサービスが未設定です — ローカルレンダリング用にプロジェクト ZIP をダウンロードしました。",
     "videoResolution": "解像度",

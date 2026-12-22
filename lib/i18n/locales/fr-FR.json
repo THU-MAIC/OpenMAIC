@@ -172,6 +172,7 @@
     "videoQueued": "Dans la file d’attente de rendu...",
     "videoQueuePosition": "Dans la file, position {{position}}",
     "videoWarnings": "Rapport d’export : {{assets}} ressources manquantes et {{diagnostics}} problèmes.",
+    "videoSkippedClips": "Clips vidéo non inclus : {{count}}. Les diapositives concernées gardent leur image fixe et leur narration.",
     "videoMp4Success": "Vidéo générée",
     "videoServiceUnavailable": "Service de rendu non configuré. Le ZIP du projet a été téléchargé pour un rendu local.",
     "videoResolution": "Résolution",

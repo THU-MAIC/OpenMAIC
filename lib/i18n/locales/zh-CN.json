@@ -172,6 +172,7 @@
     "videoQueued": "排队等待渲染...",
     "videoQueuePosition": "排队中，第 {{position}} 位",
     "videoWarnings": "有 {{assets}} 个素材缺失，导出报告中有 {{diagnostics}} 个问题。",
+    "videoSkippedClips": "有 {{count}} 段视频没能放进导出的视频，对应页面保留静态画面和讲解。",
     "videoMp4Success": "视频已渲染",
     "videoServiceUnavailable": "未配置渲染服务 —— 已下载项目 ZIP 供本地渲染。",
     "videoResolution": "分辨率",

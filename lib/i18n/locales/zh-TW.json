@@ -172,6 +172,7 @@
     "videoQueued": "排隊等待轉檔...",
     "videoQueuePosition": "排隊中，第 {{position}} 位",
     "videoWarnings": "影片警告：缺少 {{assets}} 個素材，匯出報告有 {{diagnostics}} 個問題。",
+    "videoSkippedClips": "有 {{count}} 段影片無法放入匯出的影片，對應頁面保留靜態畫面和講解。",
     "videoMp4Success": "MP4 影片已就緒",
     "videoServiceUnavailable": "未設定渲染服務 — 已下載專案 ZIP 供本機渲染。",
     "videoResolution": "解析度",
