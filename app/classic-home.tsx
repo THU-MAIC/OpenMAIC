@@ -99,6 +99,7 @@ import {
   renameFolder,
   deleteFolder,
   setStageFolder,
+  FolderCoursesNotDeletedError,
   FolderNameError,
   LIBRARY_CHANGED_EVENT,
   type DeleteFolderMode,
@@ -450,7 +451,11 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       if (currentFolderId === folder.id) setCurrentFolderId(undefined);
     } catch (err) {
       log.error('Failed to delete folder:', err);
-      toast.error(t('classroom.folderDeleteFailed'));
+      toast.error(
+        err instanceof FolderCoursesNotDeletedError
+          ? t('classroom.folderCoursesDeleteFailed', { deleted: err.deleted, total: err.total })
+          : t('classroom.folderDeleteFailed'),
+      );
     } finally {
       // Always refresh authoritative state: in 'remove' mode a partial failure
       // may have durably deleted some courses before throwing, and the UI must

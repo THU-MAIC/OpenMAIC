@@ -1133,6 +1133,7 @@
     "folderCreateFailed": "フォルダの作成に失敗しました",
     "folderRenameFailed": "フォルダの名前変更に失敗しました",
     "folderDeleteFailed": "フォルダの削除に失敗しました",
+    "folderCoursesDeleteFailed": "{{total}} 件中 {{deleted}} 件のコースを削除しましたが、削除できないコースがありました。フォルダと残りのコースはそのまま残っています。",
     "moveFailed": "コースの移動に失敗しました",
     "emptyFolderHint": "このフォルダは空です",
     "emptyLibraryHint": "まだコースがありません。上で作成するか、コースをインポートしてください。",

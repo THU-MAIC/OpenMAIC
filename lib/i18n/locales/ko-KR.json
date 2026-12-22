@@ -1133,6 +1133,7 @@
     "folderCreateFailed": "폴더 만들기에 실패했습니다",
     "folderRenameFailed": "폴더 이름 변경에 실패했습니다",
     "folderDeleteFailed": "폴더 삭제에 실패했습니다",
+    "folderCoursesDeleteFailed": "강의 {{total}}개 중 {{deleted}}개를 삭제한 뒤 삭제하지 못한 강의가 있습니다. 폴더와 나머지 강의는 그대로 있습니다.",
     "moveFailed": "강의 이동에 실패했습니다",
     "emptyFolderHint": "이 폴더가 비어 있습니다",
     "emptyLibraryHint": "아직 강의가 없습니다. 위에서 만들거나 강의를 가져오세요.",

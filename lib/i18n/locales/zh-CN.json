@@ -1133,6 +1133,7 @@
     "folderCreateFailed": "创建文件夹失败",
     "folderRenameFailed": "重命名文件夹失败",
     "folderDeleteFailed": "删除文件夹失败",
+    "folderCoursesDeleteFailed": "已删除 {{deleted}}/{{total}} 门课程，之后有课程未能删除。文件夹和其余课程仍然保留。",
     "moveFailed": "移动课程失败",
     "emptyFolderHint": "这个文件夹还是空的",
     "emptyLibraryHint": "还没有课程——在上方创建，或导入一个课程。",

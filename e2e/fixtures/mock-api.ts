@@ -294,6 +294,8 @@ export class MockGenerationRun {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname.replace('/api/v1', '');
+    // The course library is the server's own, with the courses a spec seeded.
+    if (/^\/(courses|folders)(\/|$)/.test(path)) return route.fallback();
     const method = request.method();
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });

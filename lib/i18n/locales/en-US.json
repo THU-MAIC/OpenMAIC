@@ -1133,6 +1133,7 @@
     "folderCreateFailed": "Failed to create folder",
     "folderRenameFailed": "Failed to rename folder",
     "folderDeleteFailed": "Failed to delete folder",
+    "folderCoursesDeleteFailed": "Deleted {{deleted}} of {{total}} courses, then one could not be deleted. The folder and the remaining courses are still there.",
     "moveFailed": "Failed to move course",
     "emptyFolderHint": "This folder is empty",
     "emptyLibraryHint": "No courses yet — create one above, or import a course.",

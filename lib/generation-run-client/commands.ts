@@ -6,7 +6,8 @@
  * failure), so a repeated click or a resend after a lost answer carries the
  * same id and the server answers what the first one did.
  */
-import { confirmRunOutline, holdRunOutline, newCommandId, retryRun } from './api';
+import { newCommandId } from '@/lib/utils/command-id';
+import { confirmRunOutline, holdRunOutline, retryRun } from './api';
 import type { RunView } from './types';
 import type { SceneOutline } from '@/lib/types/generation';
 
