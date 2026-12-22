@@ -2,8 +2,8 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   INTERACTIVE_ASSET_PATH,
-  INTERACTIVE_LIBRARIES,
   interactiveAssetBaseUrl,
+  isHostedInteractiveLibraryDirectory,
 } from '../../packages/@openmaic/generation/src/interactive-libraries.js';
 import { config } from './config.js';
 
@@ -19,13 +19,6 @@ const CONTENT_TYPES: Record<string, string> = {
   '.ttf': 'font/ttf',
   '.wasm': 'application/wasm',
 };
-
-const LIBRARY_DIRECTORIES = new Set<string>(
-  INTERACTIVE_LIBRARIES.map(({ package: name, version }) => `${name}@${version}`),
-);
-
-// First-party module shipped alongside the pinned third-party libraries.
-LIBRARY_DIRECTORIES.add('popbook@1.0.0');
 
 function libraryBases(assetBase: string): string[] {
   const local = new URL(`${INTERACTIVE_ASSET_PATH}/`, INTERACTIVE_PREVIEW_ORIGIN).href;
@@ -70,7 +63,7 @@ export class HostedInteractiveLibraries {
       if (!match) return;
       const [, library, file] = match;
       if (
-        !LIBRARY_DIRECTORIES.has(library!) ||
+        !isHostedInteractiveLibraryDirectory(library!) ||
         /[\\\0]/.test(file!) ||
         file!.split('/').some((part) => !part || part === '.' || part === '..')
       ) {
