@@ -25,9 +25,9 @@ const LOCAL_SUITES = ['instance', 'migration', 'supervisor'].map(
 );
 
 it('runs the local lifecycle separately with the runner binaries and no shared database', () => {
-  const step = readWorkflow('storage-pg-contract.yml').jobs['storage-pg-contract'].steps.find(
-    (candidate) => candidate.name === 'Local PostgreSQL lifecycle',
-  );
+  const job = readWorkflow('storage-pg-contract.yml').jobs['local-postgres'];
+  expect(job.needs).toBeUndefined();
+  const step = job.steps.find((candidate) => candidate.name === 'Local PostgreSQL lifecycle');
   expect(step?.run).toContain('pnpm exec vitest run ');
   for (const suite of LOCAL_SUITES) expect(step?.run).toContain(suite);
   expect(step?.env?.OPENMAIC_TEST_PG_BIN).toBeTruthy();
