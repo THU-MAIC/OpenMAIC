@@ -43,6 +43,8 @@ import type { SceneOutline } from '@/lib/types/generation';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 import type { Scene } from '@/lib/types/stage';
 
+import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
+
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_run_hooks_test';
 const OWNER_COOKIE = '3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a';
@@ -201,6 +203,7 @@ const MODEL_CONFIG = {
 describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
+  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
   const bytes = new Map<string, Buffer>();
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
@@ -218,6 +221,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
+    runtime = await startTestEmbeddedRuntime();
     setMaterialByteStoreForTests({
       put: async (key, body) => {
         bytes.set(key, Buffer.from(await new Response(body as BodyInit).arrayBuffer()));
@@ -243,6 +247,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    await runtime.close();
     await stopAgentEventNotifyBus();
     setDeploymentConfigForTests();
     setMaterialByteStoreForTests(null);

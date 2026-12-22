@@ -2,9 +2,11 @@
 /** Every model-resolving request and worker uses the deployment authorization boundary. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
+
+import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
 
 const mocks = vi.hoisted(() => ({
   upstream: vi.fn(),
@@ -114,6 +116,11 @@ vi.mock('@/lib/server/generation/run/store', async (original) => ({
     mocks.admitted();
     return { id: 'run', state: 'preparing' };
   },
+  findStartedGenerationRun: async () => null,
+  createGenerationRunOnce: async () => {
+    mocks.admitted();
+    return { runId: 'run-AAAAAAAAAAAAAAAA', seq: 1, duplicate: false };
+  },
   runSnapshot: () => ({ id: 'run' }),
   retryGenerationRun: async () => {
     mocks.admitted();
@@ -123,6 +130,9 @@ vi.mock('@/lib/server/generation/run/store', async (original) => ({
     mocks.admitted();
     return { run: { id: 'run' } };
   },
+}));
+vi.mock('@/lib/server/generation/run/snapshot', () => ({
+  readGenerationRunDetails: async (id: string) => ({ id }),
 }));
 vi.mock('@/lib/server/generate-classroom-job', async (original) => ({
   ...(await original<typeof import('@/lib/server/generate-classroom-job')>()),
@@ -219,6 +229,8 @@ interface RouteCase {
   invoke: (model: string) => Promise<Response>;
   /** Asynchronous routes admit work; synchronous routes reach the provider stub. */
   admission?: boolean;
+  /** The refusal in the Runtime contract's error shape. */
+  contract?: boolean;
 }
 const ROUTES: RouteCase[] = [
   {
@@ -349,6 +361,15 @@ const ROUTES: RouteCase[] = [
       ),
   },
   {
+    path: 'v1/[...path]',
+    admission: true,
+    contract: true,
+    invoke: async () =>
+      (await import('@/app/api/v1/[...path]/route')).POST(
+        request('/api/v1/generations', { requirement: 'Teach' }, { 'idempotency-key': 'start' }),
+      ),
+  },
+  {
     path: 'generate-classroom',
     admission: true,
     invoke: async () =>
@@ -415,15 +436,24 @@ afterEach(() => {
   runtime.setWorkspaceLayerLoaderForTests();
 });
 
+// The generation routes forward to the Runtime of the web server's process.
+let embedded: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
+beforeAll(async () => {
+  embedded = await startTestEmbeddedRuntime();
+});
+afterAll(() => embedded.close());
+
 describe('server model authorization coverage matrix', () => {
   it.each(ROUTES)(
     '$path refuses unknown and unlisted models before provider access, then allows a listed model',
-    async ({ invoke, admission }) => {
+    async ({ invoke, admission, contract }) => {
       for (const model of ['unlisted', 'unknown-model']) {
         mocks.model = model;
         const response = await invoke(model);
         expect(response.status).toBe(403);
-        expect(await response.json()).toEqual(refusal);
+        expect(await response.json()).toEqual(
+          contract ? { error: { code: refusal.errorCode, message: refusal.error } } : refusal,
+        );
         expect(mocks.upstream).not.toHaveBeenCalled();
         expect(mocks.admitted).not.toHaveBeenCalled();
       }
@@ -657,7 +687,7 @@ describe('server model authorization coverage matrix', () => {
   );
   it('requires every API resolver call site to be represented in the matrix', () => {
     const pattern =
-      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|confirmRunOutline|retryRun|requiredModelRefusal|applyModelSettingsChange)\(/;
+      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
