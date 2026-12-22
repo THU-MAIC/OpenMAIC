@@ -70,7 +70,7 @@ describe('runtime HTTP entry', () => {
     expect(body).toMatchObject({
       contractVersion: expect.any(String),
       runtimeVersion: expect.any(String),
-      features: [],
+      features: expect.any(Array),
       principal: {
         ownerId: 'local',
         kind: 'user',

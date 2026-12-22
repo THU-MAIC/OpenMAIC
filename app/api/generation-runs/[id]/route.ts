@@ -14,7 +14,9 @@
  *     Discard a run that has no course yet (its course card is the pending
  *     course): the run ends. A run whose course exists answers 409
  *     `RUN_STATE_CONFLICT`; deleting the course ends it instead. Repeating a
- *     discard answers the same.
+ *     discard answers the same. An optional `Idempotency-Key` header makes it
+ *     a keyed command, as the Runtime contract's cancel: the repeat answers
+ *     what the first one did, and a key used for another command answers 409.
  *
  * Another owner's run answers the same 404 as an unknown one.
  */
@@ -26,14 +28,13 @@ import {
   ownerNotFound,
   withOwnerResponseHeaders,
 } from '@/lib/server/agent-runtime/route-response';
+import { parseCommandId } from '@/lib/server/generation/run/input';
+import { readGenerationRunDetails } from '@/lib/server/generation/run/snapshot';
 import {
   discardGenerationRun,
   isRunId,
-  readGenerationRunWithMedia,
   RunCommandConflictError,
-  runSnapshot,
 } from '@/lib/server/generation/run/store';
-import { runMediaStates } from '@/lib/server/generation/run/media';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 
 export const runtime = 'nodejs';
@@ -42,36 +43,9 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
-    // The run and its media in one read, so the two agree.
-    const read = isRunId(id) ? await readGenerationRunWithMedia(id, ownerId) : null;
-    if (!read) return ownerNotFound(responseHeaders);
-    const { details } = read;
-    const snapshot = runSnapshot(read.run);
-    const media = Object.fromEntries(
-      Object.entries(runMediaStates(read.media)).map(([elementId, state]) => {
-        const failureSeq = details.mediaFailureSeqs[elementId];
-        return [
-          elementId,
-          (state.status === 'failed' || state.status === 'disabled') && failureSeq !== undefined
-            ? { ...state, failureSeq }
-            : state,
-        ];
-      }),
-    );
-    return withOwnerResponseHeaders(
-      apiSuccess({
-        run: {
-          ...snapshot,
-          ...(snapshot.error && details.failureSeq !== null
-            ? { error: { ...snapshot.error, failureSeq: details.failureSeq } }
-            : {}),
-          media,
-          ...(details.materialKinds ? { materialKinds: details.materialKinds } : {}),
-          ...(details.materialTruncated ? { materialTruncated: details.materialTruncated } : {}),
-        },
-      }),
-      responseHeaders,
-    );
+    const run = isRunId(id) ? await readGenerationRunDetails(id, ownerId) : null;
+    if (!run) return ownerNotFound(responseHeaders);
+    return withOwnerResponseHeaders(apiSuccess({ run }), responseHeaders);
   });
 }
 
@@ -79,8 +53,22 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const { id } = await params;
   return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
     if (!isRunId(id)) return ownerNotFound(responseHeaders);
+    const header = req.headers.get('idempotency-key');
+    const key = header === null ? null : parseCommandId(header);
+    if (key && !key.ok) {
+      return ownerApiError(
+        'INVALID_REQUEST',
+        400,
+        'Idempotency-Key must be 1 to 128 characters of letters, digits and ._:-',
+        responseHeaders,
+      );
+    }
     try {
-      const result = await discardGenerationRun(id, ownerId);
+      const result = await discardGenerationRun(
+        id,
+        ownerId,
+        key ? { commandId: key.value, ownerWide: true } : undefined,
+      );
       if (!result) return ownerNotFound(responseHeaders);
       return withOwnerResponseHeaders(apiSuccess({ ...result }), responseHeaders);
     } catch (error) {

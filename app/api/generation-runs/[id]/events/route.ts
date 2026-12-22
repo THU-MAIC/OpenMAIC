@@ -15,28 +15,42 @@
  */
 import type { NextRequest } from 'next/server';
 
-import {
-  isRunId,
-  readGenerationRun,
-  readGenerationRunEvents,
-} from '@/lib/server/generation/run/store';
+import { isRunId, readGenerationRun } from '@/lib/server/generation/run/store';
 import {
   acquireRunStreamSlot,
   polledEventStream,
   sseFrame,
   sseHeaders,
 } from '@/lib/server/generation/run/sse';
+import {
+  readRunFrames,
+  RUN_EVENTS_POLL_INTERVAL_MS,
+  type RunStreamFrame,
+} from '@/lib/server/generation/run/stream';
 import { authenticateRequestOwner } from '@/lib/server/identity/with-owner';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-/** The fallback poll: NOTIFY wakes the stream within ~100 ms; this catches a lost one. */
-export const RUN_EVENTS_POLL_INTERVAL_MS = 5_000;
-const PAGE = 500;
-
 function parseCursor(value: string | null): number {
   return value && /^\d{1,15}$/.test(value) ? Number(value) : 0;
+}
+
+function encode(runId: string, frame: RunStreamFrame): string {
+  switch (frame.type) {
+    case 'event':
+      return sseFrame(frame.event.type, { ...frame.event, phase: frame.phase }, frame.event.seq);
+    case 'caught_up':
+      return sseFrame('caught_up', frame);
+    case 'resync':
+      return sseFrame('resync', {
+        type: 'resync',
+        reason: 'compacted',
+        from: frame.from,
+        snapshot: `/api/generation-runs/${runId}`,
+        oldestSeq: frame.oldestSeq,
+      });
+  }
 }
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -56,53 +70,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   }
 
   const url = new URL(req.url);
-  let cursor = parseCursor(req.headers.get('last-event-id') ?? url.searchParams.get('after'));
-  const from = cursor;
-  let caughtUp = false;
+  const from = parseCursor(req.headers.get('last-event-id') ?? url.searchParams.get('after'));
+  const read = readRunFrames(id, from);
 
   const stream = polledEventStream({
     wakeup: { kind: 'generation-run', runId: id },
     pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
     onClose: release,
     signal: req.signal,
-    read: async (write) => {
-      for (;;) {
-        const page = await readGenerationRunEvents(id, cursor, PAGE);
-        // A gap after the cursor means the events were compacted away (a
-        // finished run keeps its final ones): the client reloads the
-        // snapshot, then follows on from what is kept.
-        if (page.length > 0 && page[0]!.seq > cursor + 1) {
-          if (
-            !write(
-              sseFrame('resync', {
-                type: 'resync',
-                reason: 'compacted',
-                from: cursor,
-                snapshot: `/api/generation-runs/${id}`,
-                oldestSeq: page[0]!.seq,
-              }),
-            )
-          ) {
-            return;
-          }
-          cursor = page[0]!.seq - 1;
-        }
-        for (const event of page) {
-          if (
-            !write(
-              sseFrame(event.type, { ...event, phase: caughtUp ? 'live' : 'backlog' }, event.seq),
-            )
-          ) {
-            return;
-          }
-          cursor = event.seq;
-        }
-        if (page.length < PAGE) break;
-      }
-      if (!caughtUp) {
-        caughtUp = write(sseFrame('caught_up', { type: 'caught_up', from, seq: cursor }));
-      }
-    },
+    read: (write) => read((frame) => write(encode(id, frame))),
   });
   return new Response(stream, { headers: sseHeaders(responseHeaders) });
 }

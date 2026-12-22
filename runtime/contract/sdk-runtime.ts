@@ -65,12 +65,44 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
   return new RuntimeApiError(response.status, code, message);
 }
 
+/**
+ * The frames of an open stream operation, parsed, until the stream ends or
+ * the loop is left (which closes it). To go on after a lost connection, call
+ * the operation again with `afterSeq` set to the last `seq` received.
+ */
+export async function* readFrames<Frame>(response: Response): AsyncGenerator<Frame, void, void> {
+  if (!response.body) return;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      text += decoder.decode(value, { stream: true });
+      const parts = text.split('\n\n');
+      text = parts.pop()!;
+      for (const part of parts) {
+        const data = part
+          .split('\n')
+          .filter((line) => line.startsWith('data: '))
+          .map((line) => line.slice('data: '.length));
+        // A part without data is a heartbeat comment.
+        if (data.length > 0) yield JSON.parse(data.join('\n')) as Frame;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
 type AnyInput = Record<string, unknown> & { idempotencyKey?: string; body?: unknown };
 
 /**
  * A client with one method per operation. JSON operations answer their
  * parsed body and throw {@link RuntimeApiError} for any other status; stream
- * operations answer the open `Response`, whose body is the SSE stream.
+ * operations answer the open `Response`, whose body is the SSE stream
+ * ({@link readFrames}).
  */
 export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClient {
   const doFetch = options.fetch ?? fetch;

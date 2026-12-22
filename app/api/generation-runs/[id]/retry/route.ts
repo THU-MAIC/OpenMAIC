@@ -10,8 +10,6 @@
  *     that has not failed, or failed for a reason Retry cannot change).
  *     Idempotent by `commandId`.
  */
-import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
-import { GENERATION_MODEL_SLOTS } from '@/lib/server/generation/run/start';
 import type { NextRequest } from 'next/server';
 
 import { apiSuccess } from '@/lib/server/api-response';
@@ -20,21 +18,18 @@ import {
   ownerNotFound,
   withOwnerResponseHeaders,
 } from '@/lib/server/agent-runtime/route-response';
+import { retryRun } from '@/lib/server/generation/run/commands';
 import {
   MAX_COMMAND_BODY_BYTES,
   parseRetry,
   readJsonBody,
 } from '@/lib/server/generation/run/input';
-import { generationRunConfig } from '@/lib/server/generation/run/config';
-import { wakeGenerationRunner } from '@/lib/server/generation/run/runner';
 import {
   ActiveRunLimitError,
   isRunId,
-  retryGenerationRun,
   RunCommandConflictError,
 } from '@/lib/server/generation/run/store';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
-import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
 
 export const runtime = 'nodejs';
 
@@ -51,14 +46,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return ownerApiError('INVALID_REQUEST', 400, command.message, responseHeaders);
     }
     try {
-      await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
-      const result = await retryGenerationRun(id, ownerId, command.value, {
-        maxActiveRunsPerOwner: generationRunConfig().maxActiveRunsPerOwner,
-      });
+      const result = await retryRun(id, ownerId, command.value);
       if (!result) return ownerNotFound(responseHeaders);
-      wakeGenerationRunner();
-      // A Retry at the materials restarts their failed extractions.
-      wakeOwnerMaterialExtractor();
       return withOwnerResponseHeaders(apiSuccess({ ...result }), responseHeaders);
     } catch (error) {
       if (error instanceof RunCommandConflictError) {

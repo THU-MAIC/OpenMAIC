@@ -5,14 +5,21 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import type { ErrorBody } from '@/runtime/contract';
+import {
+  operations,
+  PRINCIPAL_HEADER,
+  type ErrorBody,
+  type OperationDefinition,
+} from '@/runtime/contract';
 import type { RuntimeCredentials } from '@/runtime/extensions';
 import { createLogger } from '@/lib/logger';
 
 import { authenticate, type Authenticator } from './auth';
 import { readBearer } from './credentials';
-import type { HandlerTable, OperationHandler, RuntimeRequestContext } from './handler';
+import type { ErrorResult, HandlerTable, OperationHandler, RuntimeRequestContext } from './handler';
+import { readBody, readCursor, readIdempotencyKey } from './request';
 import { matchRoute } from './router';
+import { sendSse } from './sse';
 
 const log = createLogger('Runtime');
 
@@ -25,19 +32,31 @@ function headersOf(req: IncomingMessage): Record<string, string | undefined> {
   return headers;
 }
 
+/** The headers a handler sees: without what authenticated the request. */
+function withoutCredentials(headers: Record<string, string | undefined>) {
+  const {
+    authorization: _authorization,
+    'proxy-authorization': _proxyAuthorization,
+    [PRINCIPAL_HEADER]: _principal,
+    ...rest
+  } = headers;
+  return rest;
+}
+
 function send(
   res: ServerResponse,
   status: number,
   body: unknown,
-  extra: Record<string, string> = {},
+  extra: Readonly<Record<string, string>> = {},
 ) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
+    // First: a host's refusal may add headers, not replace these.
+    ...extra,
     'content-type': 'application/json; charset=utf-8',
     'content-length': Buffer.byteLength(payload),
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    ...extra,
   });
   res.end(payload);
 }
@@ -47,9 +66,13 @@ function sendError(
   status: number,
   code: string,
   message: string,
-  extra?: Record<string, string>,
+  extra?: Readonly<Record<string, string>>,
 ) {
   send(res, status, { error: { code, message } } satisfies ErrorBody, extra);
+}
+
+function sendRefusal(res: ServerResponse, { status, error, headers }: ErrorResult) {
+  sendError(res, status, error.code, error.message, headers);
 }
 
 export interface RuntimeHttpOptions {
@@ -57,10 +80,18 @@ export interface RuntimeHttpOptions {
   readonly handlers: HandlerTable;
 }
 
-export function createRuntimeRequestListener({ authenticator, handlers }: RuntimeHttpOptions) {
+/** `streams` holds the open streams: aborting one ends it. */
+export function createRuntimeRequestListener(
+  { authenticator, handlers }: RuntimeHttpOptions,
+  streams = new Set<AbortController>(),
+) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const abort = new AbortController();
-    res.once('close', () => abort.abort());
+    const { signal } = abort;
+    res.once('close', () => {
+      streams.delete(abort);
+      abort.abort();
+    });
     try {
       const headers = headersOf(req);
       const credentials: RuntimeCredentials = {
@@ -94,16 +125,29 @@ export function createRuntimeRequestListener({ authenticator, handlers }: Runtim
         sendError(res, 501, 'NOT_IMPLEMENTED', 'This runtime does not serve this operation yet');
         return;
       }
-      const context: RuntimeRequestContext = {
+      const operation: OperationDefinition = operations[route.operationId];
+      const key = readIdempotencyKey(headers, operation);
+      if ('refusal' in key) return sendRefusal(res, key.refusal);
+      const cursor = readCursor(headers, url.searchParams, operation);
+      if ('refusal' in cursor) return sendRefusal(res, cursor.refusal);
+      const body = await readBody(req, operation);
+      if ('refusal' in body) return sendRefusal(res, body.refusal);
+      const result = await handler({
         caller: auth.caller,
         params: route.params,
-        query: url.searchParams,
-        headers,
-        signal: abort.signal,
-      };
-      const result = await handler(context);
-      send(res, result.status, result.body);
+        body: body.value,
+        idempotencyKey: key.value,
+        afterSeq: cursor.value,
+        headers: withoutCredentials(headers),
+        signal,
+      } as RuntimeRequestContext<typeof route.operationId>);
+      if (result.kind === 'error') return sendRefusal(res, result);
+      if (result.kind === 'json') return send(res, result.status, result.body);
+      streams.add(abort);
+      await sendSse(res, result.frames, signal);
     } catch (error) {
+      // The caller went away: nobody is left to answer.
+      if (signal.aborted) return void res.destroy();
       log.error(`${req.method} ${req.url} failed:`, error);
       if (res.headersSent) {
         res.destroy();
@@ -114,19 +158,50 @@ export function createRuntimeRequestListener({ authenticator, handlers }: Runtim
   };
 }
 
+/** How long a stopping listener lets open answers finish. */
+const CLOSE_GRACE_MS = 1_000;
+
+/**
+ * Stop listening: the open streams end (their clients see the end of the
+ * stream and reconnect with their cursor), other answers get a moment to
+ * finish, and what is left is cut.
+ */
+function closeListener(server: Server, streams: ReadonlySet<AbortController>): Promise<void> {
+  return new Promise((resolve) => {
+    const cut = setTimeout(() => server.closeAllConnections(), CLOSE_GRACE_MS);
+    server.close(() => {
+      clearTimeout(cut);
+      resolve();
+    });
+    for (const stream of streams) stream.abort();
+    server.closeIdleConnections();
+  });
+}
+
+export interface RuntimeListener {
+  readonly server: Server;
+  readonly address: AddressInfo;
+  close(): Promise<void>;
+}
+
 /** Listen and resolve once bound; rejects when the address cannot be bound. */
 export function listen(
   options: RuntimeHttpOptions,
   host: string,
   port: number,
-): Promise<{ server: Server; address: AddressInfo }> {
-  const listener = createRuntimeRequestListener(options);
+): Promise<RuntimeListener> {
+  const streams = new Set<AbortController>();
+  const listener = createRuntimeRequestListener(options, streams);
   const server = createServer((req, res) => void listener(req, res));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen({ host, port }, () => {
       server.off('error', reject);
-      resolve({ server, address: server.address() as AddressInfo });
+      resolve({
+        server,
+        address: server.address() as AddressInfo,
+        close: () => closeListener(server, streams),
+      });
     });
   });
 }

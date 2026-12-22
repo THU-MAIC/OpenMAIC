@@ -124,6 +124,9 @@ export function buildOpenApi(): JsonSchema {
       ...(operation.body
         ? {
             requestBody: {
+              ...(operation.maxBodyBytes
+                ? { description: `At most ${operation.maxBodyBytes} bytes.` }
+                : {}),
               required: true,
               content: { 'application/json': { schema: withRefs(plain(operation.body)) } },
             },
