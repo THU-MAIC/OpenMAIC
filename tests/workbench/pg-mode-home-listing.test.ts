@@ -6,7 +6,7 @@
  * The generic `GET /api/persistence/documents` listing is refused server-side
  * (`403 FORBIDDEN_DOCUMENTS`) by the capability model: reads are by-id and
  * listings are owner-only. The home/workspace library therefore lists through
- * the owner-scoped workbench surface (`GET /api/stages`, the same
+ * the owner-scoped workbench surface (`GET /api/v1/courses`, the same
  * anonymous-owner cookie the workbench uses) instead of the generic listing —
  * and must surface no persistence warning when that listing succeeds.
  */
@@ -76,7 +76,7 @@ const OWNER_STAGES = [
 ];
 
 function stagesResponse() {
-  return new Response(JSON.stringify({ stages: OWNER_STAGES }), {
+  return new Response(JSON.stringify({ courses: OWNER_STAGES }), {
     status: 200,
     headers: { 'Content-Type': 'application/json' },
   });
@@ -93,8 +93,8 @@ function foldersResponse() {
 function ownerListingsFetch() {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
-    if (url === '/api/stages') return stagesResponse();
-    if (url === '/api/folders') return foldersResponse();
+    if (url === '/api/v1/courses?limit=500') return stagesResponse();
+    if (url === '/api/v1/folders') return foldersResponse();
     throw new Error(`unexpected fetch: ${url}`);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -118,7 +118,7 @@ describe('home listing', () => {
     vi.resetModules();
   });
 
-  it('lists the owner’s stages through /api/stages and never asks for the generic listing', async () => {
+  it('lists the owner’s stages through /api/v1/courses and never asks for the generic listing', async () => {
     const fetchMock = vi.mocked(fetch);
     fetchMock.mockResolvedValue(stagesResponse());
 
@@ -132,7 +132,7 @@ describe('home listing', () => {
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toBe('/api/stages');
+    expect(String(url)).toBe('/api/v1/courses?limit=500');
     expect(init).toMatchObject({ credentials: 'include' });
     expect(String(url)).not.toContain('/api/persistence/documents');
     // The generic document listing is never consulted.
@@ -162,7 +162,10 @@ describe('home listing', () => {
     ]);
     // The owner listing succeeded — no "Persistence is unavailable" toast.
     expect(mocks.toastError).not.toHaveBeenCalled();
-    expect(fetchMock).toHaveBeenCalledWith('/api/stages', expect.objectContaining({}));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/courses?limit=500',
+      expect.objectContaining({}),
+    );
   });
 
   it('propagates a refused owner listing so the caller can surface the warning', async () => {

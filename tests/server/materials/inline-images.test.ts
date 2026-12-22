@@ -81,6 +81,7 @@ describe('inlineRemoteImages', () => {
     expect(transport).toHaveBeenCalledWith(JPEG_URL, expect.anything(), {
       allowLocalNetworks: false,
       requireHttps: true,
+      maxResponseBytes: expect.any(Number),
     });
   });
 

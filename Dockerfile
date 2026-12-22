@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Stage 1: Base ----
-FROM node:22-alpine AS base
+FROM node:24-alpine AS base
 
 ARG ALPINE_MIRROR=""
 ARG NPM_REGISTRY=""
@@ -88,7 +88,7 @@ RUN NODE_OPTIONS=--max-old-space-size=1024 pnpm run build:packages
 RUN pnpm build
 
 # ---- Stage 4: Runner ----
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 
 ARG ALPINE_MIRROR=""
 
@@ -127,11 +127,4 @@ USER nextjs
 
 EXPOSE 3000
 
-# On Node 22, AsyncLocalStorage is built on async hooks by default: every new
-# promise copies every active store, so a server with many stores (Next.js
-# keeps about ten, the app adds its own) spends a large share of CPU on
-# context propagation under load. The async context frame implementation,
-# the default from Node 24, removes that per-promise work. It is set on the
-# command line rather than in NODE_OPTIONS so a deployment's NODE_OPTIONS
-# cannot drop it.
-CMD ["node", "--experimental-async-context-frame", "server.js"]
+CMD ["node", "server.js"]

@@ -230,45 +230,28 @@ export function renderChunkInTerminatedProcess(
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
   return new Promise((resolveResult, rejectResult) => {
-    let settled = false;
-    let aborting = false;
-    const finish = (callback: () => void): void => {
-      if (settled) return;
-      settled = true;
-      signal?.removeEventListener('abort', onAbort);
-      if (child.connected) {
-        try {
-          child.disconnect();
-        } catch {
-          // SIGKILL may close IPC between the connected check and disconnect.
-        }
-      }
-      callback();
-    };
-    const onAbort = (): void => {
-      aborting = true;
+    let result: ChunkResult | undefined;
+    let failure: Error | undefined;
+    const onAbort = (): void => terminateChild(child);
+    child.on('error', (error) => {
+      failure ??= error;
       terminateChild(child);
-    };
-    child.once('error', (error) =>
-      finish(() =>
-        rejectResult(
-          aborting ? new ChunkExecutorError('chunk_execution_failed', 'Render cancelled') : error,
-        ),
-      ),
-    );
-    child.once('exit', (code) => {
-      if (aborting) {
-        finish(() =>
-          rejectResult(new ChunkExecutorError('chunk_execution_failed', 'Render cancelled')),
-        );
-        return;
-      }
-      if (!settled && code !== 0)
-        finish(() => rejectResult(new Error(`Chunk worker exited with code ${code}`)));
     });
-    child.on('message', (message: { ok: boolean; result?: ChunkResult; error?: string }) => {
-      if (message.ok && message.result) finish(() => resolveResult(message.result!));
-      else finish(() => rejectResult(new Error(message.error ?? 'Chunk worker failed')));
+    child.once('message', (message: { ok: boolean; result?: ChunkResult; error?: string }) => {
+      if (message.ok && message.result) result = message.result;
+      else {
+        failure = new Error(message.error ?? 'Chunk worker failed');
+        terminateChild(child);
+      }
+    });
+    // IPC can deliver a result before the worker has stopped writing to the plan.
+    child.once('close', (code) => {
+      signal?.removeEventListener('abort', onAbort);
+      if (signal?.aborted) {
+        rejectResult(new ChunkExecutorError('chunk_execution_failed', 'Render cancelled'));
+      } else if (failure) rejectResult(failure);
+      else if (code === 0 && result) resolveResult(result);
+      else rejectResult(new Error(`Chunk worker exited without a valid result (code ${code})`));
     });
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) return onAbort();
@@ -278,6 +261,11 @@ export function renderChunkInTerminatedProcess(
 
 function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function planPathForProject(projectDir: string): string {
+  const project = resolve(projectDir);
+  return join(dirname(project), `.render-plan-${digest(project).slice(0, 12)}`);
 }
 
 async function readCompositionDimensions(
@@ -588,13 +576,10 @@ export async function createRenderPlan(
   if (request.options.fps !== 24 && request.options.fps !== 30 && request.options.fps !== 60) {
     throw new TypeError('Distributed chunk execution supports fps 24, 30, or 60');
   }
-  const planDir = resolve(
-    request.planDir ??
-      join(
-        dirname(resolve(request.projectDir)),
-        `.render-plan-${digest(resolve(request.projectDir)).slice(0, 12)}`,
-      ),
-  );
+  const planDir =
+    request.planDir === undefined
+      ? planPathForProject(request.projectDir)
+      : resolve(request.planDir);
   assertPlanDirectory(planDir, request.projectDir);
   const projectDir = resolve(request.projectDir);
   const projectHash = hashProjectDir(projectDir);

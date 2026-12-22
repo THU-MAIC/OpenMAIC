@@ -12,28 +12,18 @@
  * Another owner's run answers the same 404 as an unknown one; an owner
  * holding too many run streams gets 429. The stream only reads: closing it
  * never affects the run.
+ *
+ * Transitional: forwards to the Runtime contract, see
+ * `lib/server/runtime-forward/legacy-runs.ts`. The web app uses `/api/v1/*`.
  */
 import type { NextRequest } from 'next/server';
 
-import {
-  isRunId,
-  readGenerationRun,
-  readGenerationRunEvents,
-} from '@/lib/server/generation/run/store';
-import {
-  acquireRunStreamSlot,
-  polledEventStream,
-  sseFrame,
-  sseHeaders,
-} from '@/lib/server/generation/run/sse';
+import { isRunId } from '@/lib/server/generation/run/store';
 import { authenticateRequestOwner } from '@/lib/server/identity/with-owner';
+import { forwardStream, runEventFrames } from '@/lib/server/runtime-forward/legacy-runs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-/** The fallback poll: NOTIFY wakes the stream within ~100 ms; this catches a lost one. */
-export const RUN_EVENTS_POLL_INTERVAL_MS = 5_000;
-const PAGE = 500;
 
 function parseCursor(value: string | null): number {
   return value && /^\d{1,15}$/.test(value) ? Number(value) : 0;
@@ -44,65 +34,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const owner = await authenticateRequestOwner(req);
   if (!owner.ok) return owner.response;
   const { principal, responseHeaders } = owner;
-  const run = isRunId(id) ? await readGenerationRun(id, principal.ownerId) : null;
-  if (!run) return new Response('Not found', { status: 404, headers: responseHeaders });
-  const release = acquireRunStreamSlot(principal.ownerId);
-  if (!release) {
-    responseHeaders.set('Retry-After', '5');
-    return new Response('Too many open generation run streams', {
-      status: 429,
-      headers: responseHeaders,
-    });
-  }
-
+  if (!isRunId(id)) return new Response('Not found', { status: 404, headers: responseHeaders });
   const url = new URL(req.url);
-  let cursor = parseCursor(req.headers.get('last-event-id') ?? url.searchParams.get('after'));
-  const from = cursor;
-  let caughtUp = false;
-
-  const stream = polledEventStream({
-    wakeup: { kind: 'generation-run', runId: id },
-    pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
-    onClose: release,
-    signal: req.signal,
-    read: async (write) => {
-      for (;;) {
-        const page = await readGenerationRunEvents(id, cursor, PAGE);
-        // A gap after the cursor means the events were compacted away (a
-        // finished run keeps its final ones): the client reloads the
-        // snapshot, then follows on from what is kept.
-        if (page.length > 0 && page[0]!.seq > cursor + 1) {
-          if (
-            !write(
-              sseFrame('resync', {
-                type: 'resync',
-                reason: 'compacted',
-                from: cursor,
-                snapshot: `/api/generation-runs/${id}`,
-                oldestSeq: page[0]!.seq,
-              }),
-            )
-          ) {
-            return;
-          }
-          cursor = page[0]!.seq - 1;
-        }
-        for (const event of page) {
-          if (
-            !write(
-              sseFrame(event.type, { ...event, phase: caughtUp ? 'live' : 'backlog' }, event.seq),
-            )
-          ) {
-            return;
-          }
-          cursor = event.seq;
-        }
-        if (page.length < PAGE) break;
-      }
-      if (!caughtUp) {
-        caughtUp = write(sseFrame('caught_up', { type: 'caught_up', from, seq: cursor }));
-      }
+  const afterSeq = parseCursor(req.headers.get('last-event-id') ?? url.searchParams.get('after'));
+  return forwardStream(
+    {
+      operationId: 'streamGenerationEvents',
+      principal,
+      input: { id, afterSeq },
+      signal: req.signal,
     },
-  });
-  return new Response(stream, { headers: sseHeaders(responseHeaders) });
+    responseHeaders,
+    (answer) => runEventFrames(id, answer),
+  );
 }

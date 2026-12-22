@@ -13429,7 +13429,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
   async function expireArchiveGrace(id: string) {
     await pool.query(
       `UPDATE pbl_v3_studies SET checkpoint_failure=checkpoint_failure ||
-       jsonb_build_object('firstIdleFailureAt',to_char(now()-interval '10 minutes','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) WHERE id=$1`,
+       jsonb_build_object('firstIdleFailureAt',
+         to_char((now() - interval '10 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))
+       WHERE id=$1`,
       [id],
     );
   }

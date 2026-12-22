@@ -117,7 +117,7 @@ function hasClientDirective(file: string) {
 
 it('prevents new browser modules on the standalone worker graph', () => {
   const { metafile } = buildSync({
-    entryPoints: ['lib/server/runtime/main.ts'],
+    entryPoints: ['runtime/main.ts'],
     bundle: true,
     platform: 'node',
     packages: 'external',
@@ -140,4 +140,83 @@ it('prevents new browser modules on the standalone worker graph', () => {
     if (dependencies.length) found.push(`${file}: ${dependencies.sort().join(', ')}`);
   }
   expect(found.sort()).toEqual(runtimeExceptions);
+});
+
+// The Runtime contract and kernel (`runtime/`) converge on TypeBox: no file
+// there may import zod. The contract is also self-contained, so its generated
+// SDK and OpenAPI document never depend on application code.
+const zod = /^zod(?:\/|$)/;
+const contractDependency = /^(?:typebox(?:\/|$)|node:|prettier$)/;
+
+function sourceFiles(directory: string) {
+  return readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .filter((file) => /\.[cm]?[jt]sx?$/.test(file))
+    .map((file) => posix.join(directory, file.split(sep).join('/')));
+}
+
+function importsOf(file: string, source = readFileSync(file, 'utf8')) {
+  return ts.preProcessFile(source, true, true).importedFiles.map(({ fileName }) => fileName);
+}
+
+function zodImports(file: string, source?: string) {
+  return importsOf(file, source)
+    .filter((target) => zod.test(target))
+    .map((target) => `${file} -> ${target}`);
+}
+
+it('keeps zod out of runtime/', () => {
+  expect(sourceFiles('runtime').flatMap((file) => zodImports(file))).toEqual([]);
+});
+
+it('finds zod in every import form', () => {
+  expect(
+    zodImports(
+      'runtime/example.ts',
+      `
+    // import { z } from 'zod';
+    import type { ZodType } from 'zod';
+    export * from 'zod/v4';
+    void import('zod/mini');
+    require('zod');
+    import 'zodiac';
+  `,
+    ),
+  ).toEqual([
+    'runtime/example.ts -> zod',
+    'runtime/example.ts -> zod/v4',
+    'runtime/example.ts -> zod/mini',
+    'runtime/example.ts -> zod',
+  ]);
+});
+
+// The `openmaic` command line is a client like any other: the generated SDK,
+// its own files and Node. `tsx` only loads its sources.
+it('keeps the CLI on the SDK and Node built-ins', () => {
+  const outside: string[] = [];
+  for (const file of sourceFiles('cli')) {
+    for (const target of importsOf(file)) {
+      const path = target.startsWith('.') ? posix.join(posix.dirname(file), target) : target;
+      const allowed =
+        path.startsWith('node:') ||
+        path.startsWith('cli/') ||
+        path === 'runtime/contract/generated/sdk';
+      if (!allowed) outside.push(`${file} -> ${target}`);
+    }
+  }
+  expect(outside).toEqual(['cli/openmaic.mjs -> tsx']);
+});
+
+it('keeps the contract self-contained', () => {
+  const outside: string[] = [];
+  for (const file of sourceFiles('runtime/contract')) {
+    for (const target of importsOf(file)) {
+      const local =
+        target.startsWith('.') &&
+        posix.join(posix.dirname(file), target).startsWith('runtime/contract/');
+      if (!local && !contractDependency.test(target)) outside.push(`${file} -> ${target}`);
+    }
+  }
+  expect(outside).toEqual([]);
+  // The generated SDK stands alone: no import at all.
+  expect(importsOf('runtime/contract/generated/sdk.ts')).toEqual([]);
 });

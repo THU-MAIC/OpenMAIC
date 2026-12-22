@@ -20,6 +20,7 @@ import {
   spokenText,
   synthesisText,
   unspokenReceipt,
+  withAdjacentThinking,
   type NarrationProgress,
   type NarrationTarget,
   type NarrationStep,
@@ -862,10 +863,14 @@ function useReading(
     active?.source && entry?.parts[toldPart]?.id === active.source.partId
       ? { replyId: entry.id, partId: active.source.partId, offset: Math.ceil(active.source.offset) }
       : undefined;
-  const cursor =
+  const readingCursor =
     onTold && presenting && !continuation && entry
       ? (startingCursor ?? revealedSource ?? replyDisplayCursor(entry, { part: toldPart, said }))
       : undefined;
+  const cursor =
+    readingPaced && readingCursor && entry && !displaced && !waitingForRetry
+      ? withAdjacentThinking(entry, readingCursor)
+      : readingCursor;
   const told = useRef(onTold);
   useLayoutEffect(() => {
     told.current = onTold;

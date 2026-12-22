@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { createLogger } from '@/lib/logger';
 import { acquireExport, releaseExport } from './export-in-flight';
+import { warnAboutExportGaps } from './export-warnings';
 import {
   NoScenesError,
   sanitizeFilename,
@@ -47,21 +48,16 @@ export function useExportVideo() {
       try {
         toast.loading(t('export.videoRendering'), { id: toastId });
         const { buildExportZip } = await import('./build-export-zip');
-        const { zipBlob, stageName, missingCount, errorCount } = await buildExportZip({
+        const built = await buildExportZip({
           resolution,
           burnInSubtitles,
           locale,
         });
 
         toast.loading(t('export.videoPackaging'), { id: toastId });
-        saveAs(zipBlob, `${sanitizeFilename(stageName)}-video.zip`);
+        saveAs(built.zipBlob, `${sanitizeFilename(built.stageName)}-video.zip`);
         toast.success(t('export.videoSuccess'), { id: toastId });
-
-        if (missingCount > 0 || errorCount > 0) {
-          toast.warning(
-            t('export.videoWarnings', { assets: missingCount, diagnostics: errorCount }),
-          );
-        }
+        warnAboutExportGaps(t, built);
       } catch (error) {
         if (error instanceof NoScenesError) {
           toast.error(t('export.videoNoScenes'), { id: toastId });

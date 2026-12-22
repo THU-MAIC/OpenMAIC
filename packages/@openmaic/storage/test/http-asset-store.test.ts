@@ -627,14 +627,21 @@ describe('asset HTTP handler contract', () => {
     }
   });
 
+  const MALFORMED = '@openmaic/storage: malformed multipart body';
   test.each([
-    ['name smuggled in a quoted filename', 'form-data; filename="x; name=meta; y"'],
-    ['unterminated quote', 'form-data; name="meta'],
-    ['trailing text after a quote', 'form-data; name="meta"junk'],
-    ['continuation parameter', 'form-data; name=meta; name*0=bytes'],
-    ['non-ASCII separator', 'form-data;\u00a0name=meta'],
-    ['bare LF in a quoted filename', 'form-data; name=meta; filename="a\nb"'],
-  ] as const)('platform parser rejects %s', async (_label, metaDisposition) => {
+    ['name smuggled in a quoted filename', 'form-data; filename="x; name=meta; y"', MALFORMED],
+    ['unterminated quote', 'form-data; name="meta', MALFORMED],
+    // Node 24's parser stops at the junk and keeps the name, so the part is
+    // refused for its missing filename instead of by the parser.
+    [
+      'trailing text after a quote',
+      'form-data; name="meta"junk',
+      '@openmaic/storage: the meta part must be sent as a file',
+    ],
+    ['continuation parameter', 'form-data; name=meta; name*0=bytes', MALFORMED],
+    ['non-ASCII separator', 'form-data;\u00a0name=meta', MALFORMED],
+    ['bare LF in a quoted filename', 'form-data; name=meta; filename="a\nb"', MALFORMED],
+  ] as const)('rejects a meta part with %s', async (_label, metaDisposition, message) => {
     const boundary = 'asset-test-boundary';
     const body = Buffer.concat([
       Buffer.from(
@@ -658,7 +665,7 @@ describe('asset HTTP handler contract', () => {
     expect(JSON.parse(response.body.toString())).toEqual({
       error: {
         code: 'VALIDATION_FAILED',
-        message: '@openmaic/storage: malformed multipart body',
+        message,
       },
     });
   });

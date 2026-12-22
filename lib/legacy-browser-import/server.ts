@@ -23,11 +23,10 @@ import {
 } from '@openmaic/storage';
 import { HttpRuntimeStore } from '@openmaic/storage/runtime/http';
 
+import { createCourseLibraryClient } from '@/lib/course-library-client';
 import { getDocumentStore, type AppStage } from '@/lib/document-store';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
-import type { FolderRecord } from '@/lib/types/folder';
 import type { AppScene } from '@/lib/types/stage';
-import { FolderNameError } from '@/lib/utils/folder-name-validation';
 
 import type { OwnedStage } from './course';
 import type { FolderApi } from './folders';
@@ -112,10 +111,11 @@ export const FENCED_ENDPOINTS = [
     path: '/api/persistence/runtime/sessions/:id/status',
     route: 'app/api/persistence/[...path]/route.ts',
   },
-  { method: 'GET', path: '/api/stages', route: 'app/api/stages/route.ts' },
-  { method: 'GET', path: '/api/folders', route: 'app/api/folders/route.ts' },
-  { method: 'POST', path: '/api/folders', route: 'app/api/folders/route.ts' },
-  { method: 'POST', path: '/api/folders/members', route: 'app/api/folders/members/route.ts' },
+  // The course library, through the generated SDK (`lib/course-library-client.ts`).
+  { method: 'GET', path: '/api/v1/courses', route: 'app/api/v1/[...path]/route.ts' },
+  { method: 'POST', path: '/api/v1/courses/:id/move', route: 'app/api/v1/[...path]/route.ts' },
+  { method: 'GET', path: '/api/v1/folders', route: 'app/api/v1/[...path]/route.ts' },
+  { method: 'POST', path: '/api/v1/folders', route: 'app/api/v1/[...path]/route.ts' },
   // The model settings import (./model-settings-import.ts).
   {
     method: 'POST',
@@ -154,21 +154,6 @@ async function httpFailure(response: Response, what: string): Promise<Error> {
     status: response.status,
     ...(code ? { code } : {}),
   });
-}
-
-function folderError(error: Error & { code?: string }): Error {
-  switch (error.code) {
-    case 'FOLDER_NAME_DUPLICATE':
-      return new FolderNameError(error.message, 'duplicate');
-    case 'FOLDER_LIMIT_REACHED':
-      return new FolderNameError(error.message, 'limit');
-    case 'FOLDER_NAME_TOO_LONG':
-      return new FolderNameError(error.message, 'tooLong');
-    case 'FOLDER_NAME_EMPTY':
-      return new FolderNameError(error.message, 'empty');
-    default:
-      return error;
-  }
 }
 
 /** The fenced clients for `browserId`, over `fetchImpl` (the global fetch by default). */
@@ -210,44 +195,12 @@ export function connectImportServer(
     return (await response.json()) as T;
   };
 
+  // The generated SDK sends plain header objects, which `request` adds the fence to.
+  const library = createCourseLibraryClient((url, init) => request(String(url), init));
   const folders: FolderApi = {
-    async list() {
-      const body = await json<{ folders?: FolderRecord[] }>('/api/folders', {}, 'list folders');
-      return (body.folders ?? []).map(({ id, name, order, createdAt, updatedAt }) => ({
-        id,
-        name,
-        order,
-        createdAt,
-        updatedAt,
-      }));
-    },
-    async create(name) {
-      try {
-        const body = await json<{ folder: FolderRecord }>(
-          '/api/folders',
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name }),
-          },
-          'create folder',
-        );
-        return body.folder;
-      } catch (error) {
-        throw folderError(error as Error & { code?: string });
-      }
-    },
-    async setMembership(stageId, folderId) {
-      await json<unknown>(
-        '/api/folders/members',
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ stageId, folderId }),
-        },
-        'file course',
-      );
-    },
+    list: library.listFolders,
+    create: async (name) => ({ id: await library.createFolder(name), name: name.trim() }),
+    setMembership: library.moveCourse,
   };
 
   return {
@@ -280,15 +233,10 @@ export function connectImportServer(
     putAsset: (data, meta) => assets.put(data, meta),
     assetExists: (ref) => assets.exists(ref),
     async listOwnedStages() {
-      const body = await json<{ stages?: { id: string; folderId?: string }[] }>(
-        '/api/stages',
-        {},
-        'list courses',
-      );
-      return (body.stages ?? []).map((stage) => ({
-        id: stage.id,
-        ...(stage.folderId ? { folderId: stage.folderId } : {}),
-      }));
+      // Not the courses the host adds to the library: those are read only.
+      return (await library.listCourses())
+        .filter((course) => course.owned)
+        .map(({ id, folderId }) => ({ id, ...(folderId ? { folderId } : {}) }));
     },
     folders,
   };

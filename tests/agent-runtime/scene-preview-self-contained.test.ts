@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { interactiveLibraryUrl } from '@openmaic/generation/browser';
@@ -485,6 +486,32 @@ describe('render_scene_preview self-contained scenes', () => {
     expect(scene.content.html).toBe(html);
     expect(textOf(result)).toBe('');
   });
+
+  it.each(['page-template.html', 'sample-water-cycle.html'])(
+    'keeps both module imports when preparing the papercraft preview for %s',
+    async (file) => {
+      const html = readFileSync(`skills/agent-runtime/papercraft-genui/references/${file}`, 'utf8');
+      const scene = {
+        id: 'scene-a',
+        stageId: 'stage-a',
+        order: 1,
+        title: 'Pop-up book',
+        type: 'interactive',
+        content: { type: 'interactive', url: '', html },
+        actions: [],
+      };
+      const prepared = await prepareScenePreview(scene as never, {
+        readAsset: async () => ({ status: 'missing' }),
+      });
+      if (!prepared.ok || prepared.scene.type !== 'interactive') throw new Error('Preview failed');
+      expect(prepared.notes).toEqual([]);
+      const preview = prepared.scene.content.html!;
+      expect(preview.includes('"three":"data:text/javascript;base64,')).toBe(true);
+      expect(preview.includes('"popbook":"data:text/javascript;base64,')).toBe(true);
+      expect(previewabilityError(prepared.scene)).toBeUndefined();
+      expect(scene.content.html).toBe(html);
+    },
+  );
 
   it('reports interactive references that are not hosted libraries and never fetches them', async () => {
     const html =

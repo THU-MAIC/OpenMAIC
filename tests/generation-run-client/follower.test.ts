@@ -89,7 +89,7 @@ describe('RunFollower', () => {
   it('rebuilds the view from the snapshot and the events after its seq', async () => {
     const { follower, sources } = setup([generating()]);
     await follower.start();
-    expect(sources[0]!.url).toBe('/api/generation-runs/run-AAAAAAAAAAAAAAAA/events?after=20');
+    expect(sources[0]!.url).toBe('/api/v1/generations/run-AAAAAAAAAAAAAAAA/events?afterSeq=20');
     sources[0]!.frame(21, 'course_created', { stageId: 'stage-1' });
     sources[0]!.frame(22, 'scene_ready', { index: 0, sceneId: 's1', order: 1 });
     sources[0]!.emit('caught_up', { type: 'caught_up', seq: 22 });
@@ -101,7 +101,7 @@ describe('RunFollower', () => {
   it('replays a run that has not reached its outline from its first event', async () => {
     const { follower, sources } = setup([snapshot({ state: 'outlining', seq: 6 })]);
     await follower.start();
-    expect(sources[0]!.url).toMatch(/after=0$/);
+    expect(sources[0]!.url).toMatch(/afterSeq=0$/);
     sources[0]!.frame(5, 'outline_item', { index: 0, outline: outline(1) });
     sources[0]!.frame(6, 'outline_item', { index: 1, outline: outline(2) });
     expect(follower.current.view?.streamingOutlines).toHaveLength(2);
@@ -174,7 +174,7 @@ describe('RunFollower', () => {
     // Confirmed in another tab: the next read finds it generating.
     await vi.advanceTimersByTimeAsync(5_000);
     expect(live()).toHaveLength(1);
-    expect(live()[0]!.url).toMatch(/after=10$/);
+    expect(live()[0]!.url).toMatch(/afterSeq=10$/);
     // Paused: the stream goes, the run is read now and then again.
     live()[0]!.frame(11, 'step_failed', { step: 'scene:0:content', message: 'x' });
     live()[0]!.frame(12, 'state', { state: 'paused', step: 'scene:0:content' });
@@ -193,7 +193,7 @@ describe('RunFollower', () => {
     expect(fetchSnapshot).toHaveBeenCalledTimes(2);
     expect(live()).toHaveLength(1);
     // From what the view holds, not from the start.
-    expect(live()[0]!.url).toMatch(/after=21$/);
+    expect(live()[0]!.url).toMatch(/afterSeq=21$/);
     // Refused again: the next try waits longer.
     live()[0]!.refuse();
     await vi.advanceTimersByTimeAsync(100);
@@ -230,7 +230,7 @@ describe('RunFollower', () => {
     expect(sources).toHaveLength(0);
     await follower.wake();
     expect(live()).toHaveLength(1);
-    expect(live()[0]!.url).toMatch(/after=31$/);
+    expect(live()[0]!.url).toMatch(/afterSeq=31$/);
     live()[0]!.frame(32, 'media', {
       elementId: 'gen_img_1',
       mediaType: 'image',
@@ -301,7 +301,7 @@ describe('RunFollower reads', () => {
     sources[0]!.refuse();
     await vi.advanceTimersByTimeAsync(100);
     // Followed again from seq 4, not from the snapshot's 9.
-    expect(live()[0]!.url).toMatch(/after=4$/);
+    expect(live()[0]!.url).toMatch(/afterSeq=4$/);
     live()[0]!.frame(5, 'outline_reset');
     live()[0]!.frame(6, 'outline_item', { index: 0, outline: outline(1, 'Again') });
     live()[0]!.frame(7, 'outline_item', { index: 1, outline: outline(2) });

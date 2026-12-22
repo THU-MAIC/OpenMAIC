@@ -949,14 +949,15 @@ function isKatexControlWord(word: string): boolean {
  * Whether a JSON `\n`, `\t` or `\r` escape followed by `rest` is a LaTeX
  * command written with one backslash. It is when the escape letter and the
  * letters after it name a KaTeX command of two or more letters (`\nu`,
- * `\times`, `\rho`). Otherwise it is the whitespace the escape decodes to: a
- * line break before a variable, a tab before `=`, CRLF. KaTeX itself reads
- * tab, carriage return and newline as whitespace. One-letter names are not
- * matched, because `\t` and `\r` alone are also KaTeX accents (#2357).
+ * `\times`, `\rho`), or when the escape letter alone names a KaTeX command
+ * and a `{` follows directly, as in the ring accent `\r{a}`. Otherwise it is
+ * the whitespace the escape decodes to: a line break before a variable, a tab
+ * before `=`, CRLF. KaTeX itself reads tab, carriage return and newline as
+ * whitespace.
  */
 function isDecodedLatexCommand(escapeLetter: string, rest: string): boolean {
   const word = escapeLetter + (/^[a-zA-Z]*/.exec(rest)?.[0] ?? '');
-  return word.length > 1 && isKatexControlWord(word);
+  return (word.length > 1 || rest.startsWith('{')) && isKatexControlWord(word);
 }
 
 /**
@@ -1074,7 +1075,7 @@ export function findMalformedLatex(
             break;
           }
           const nextChar = rawContent[nextIndex];
-          if (nextChar === 'u' || nextChar === 'U') {
+          if (nextChar === 'u') {
             const hexDigits = rawContent.slice(nextIndex + 1, nextIndex + 5);
             if (/^[0-9a-fA-F]{4}$/.test(hexDigits)) {
               // Valid \uXXXX JSON Unicode escape; consume the escape sequence
@@ -1093,15 +1094,14 @@ export function findMalformedLatex(
             nextChar === 'f' ||
             nextChar === 'b'
           ) {
-            const following = rawContent.slice(nextIndex + 1);
-            // \b and \f decode to characters that are never whitespace, so a
-            // letter after them always means a command (\beta, \frac). \n, \t
-            // and \r are whitespace unless they start a KaTeX command (\nu,
-            // \times, \rho), so `a +\nb` and `x\t= z` are kept.
+            // \b and \f decode to backspace and form feed, which are never
+            // formula content (\beta, \frac, \b{o}). \n, \t and \r are
+            // whitespace unless they start a KaTeX command (\nu, \times, \rho,
+            // \r{a}), so `a +\nb` and `x\t= z` are kept.
             const startsCommand =
-              nextChar === 'b' || nextChar === 'f'
-                ? /^[a-zA-Z]/.test(following)
-                : isDecodedLatexCommand(nextChar, following);
+              nextChar === 'b' ||
+              nextChar === 'f' ||
+              isDecodedLatexCommand(nextChar, rawContent.slice(nextIndex + 1));
             if (startsCommand) {
               const cmdMatch = rawContent.slice(nextIndex).match(/^[a-zA-Z]+/);
               const cmd = cmdMatch ? cmdMatch[0] : nextChar;
@@ -1136,7 +1136,11 @@ export function findMalformedLatex(
       return `Invalid latex element at latex[${index}]: expected string, received ${typeof latex}`;
     }
 
-    if (!rawResponse && restoreDecodedLatexCommands(latex) !== latex) {
+    // The raw scan above sees only properties spelled `"latex"` and skips
+    // `\uXXXX` escapes, so check the decoded value as well: a renamed key
+    // (`"lat\u0065x"`) or a control character written as `\u000c` is caught
+    // here, by the same rule the edit baseline is restored with.
+    if (restoreDecodedLatexCommands(latex) !== latex) {
       return `Malformed LaTeX at latex[${index}]: contains control characters decoded from unescaped LaTeX backslash`;
     }
   }

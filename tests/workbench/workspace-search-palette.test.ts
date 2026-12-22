@@ -313,6 +313,20 @@ describe('actions, found by name', () => {
     expect(idsIn('workspace-search-group-actions').length).toBeGreaterThan(1);
   });
 
+  it('shows a registered creation action once, including when filtered', async () => {
+    fetchPage.mockResolvedValue({ materials: [] });
+    const handlers = await renderPalette({
+      newSessionView: 'compose',
+      navItems: [{ id: 'compose', label: 'New project', icon: Images, render: () => null }],
+    });
+    const action = () => byTestId('workspace-search-action-new-chat');
+    expect(action()?.textContent).toContain('New project');
+    await type('new');
+    expect(idsIn('workspace-search-group-actions')).toEqual(['workspace-search-action-new-chat']);
+    await act(async () => action()!.click());
+    expect(handlers.onNewSession).toHaveBeenCalledOnce();
+  });
+
   it('include the host’s pages', async () => {
     fetchPage.mockResolvedValue({ materials: [] });
     const handlers = await renderPalette({

@@ -31,6 +31,7 @@ import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/doc
 import { hydratePBLScenesFromRuntime } from '@/lib/pbl/v2/runtime/hydration';
 import { runIdOfCourse } from '@/lib/generation-run-client/run-id';
 import {
+  chatSavingUnavailable,
   onlyUnmanagedChatsChanged,
   savedChatSnapshot,
   type ChatStorageSnapshot,
@@ -49,6 +50,7 @@ import {
 } from '@/lib/utils/deleted-stages';
 
 import { recordKnownScenes, resetKnownScenes } from '@/lib/store/known-scenes';
+import { recordServerCourseName } from '@/lib/utils/server-course-names';
 
 const log = createLogger('StageStore');
 
@@ -394,15 +396,15 @@ export function serverRosterBaseOf(stageId: string): StageRosterValue | undefine
 }
 
 /**
- * Whether a write of the stage document is on the wire now (a flush round
- * that carries the stage, or a whole-document save). Its payload was captured
- * when it started, so a roster applied locally now would not be in it.
+ * Whether a write that includes the stage is on the wire now: a flush round
+ * that carries the stage or writes the whole document, or a whole-document
+ * save. Its payload was captured when it started, so a roster or a name applied
+ * locally now would not be in it.
  */
 export function isStageWriteInFlight(stageId: string): boolean {
-  return (
-    (flushInFlight?.stageId === stageId && flushInFlight.dirtySnapshot.has('stage')) ||
-    wholeDocumentSavesInFlight.has(stageId)
-  );
+  if (wholeDocumentSavesInFlight.has(stageId)) return true;
+  const round = flushInFlight?.stageId === stageId ? flushInFlight : null;
+  return round !== null && (round.dirtySnapshot.has('stage') || roundWritesWholeDocument(round));
 }
 
 /**
@@ -704,7 +706,11 @@ interface StageState {
 
   // Storage
   saveToStorage: () => Promise<boolean>;
-  loadFromStorage: (stageId: string, loadToken?: StageSceneLoadToken) => Promise<void>;
+  loadFromStorage: (
+    stageId: string,
+    loadToken?: StageSceneLoadToken,
+    nativeChat?: boolean,
+  ) => Promise<void>;
   clearStore: () => void;
 }
 
@@ -1086,6 +1092,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   setChats: (chats) => {
     const { chatSnapshot, chats: previous } = get();
     set({ chats });
+    if (chatSnapshot.managedTypes && chatSavingUnavailable(chatSnapshot)) return;
     if (onlyUnmanagedChatsChanged(chatSnapshot, previous, chats)) return;
     markPendingChanges(get().stage?.id, { kind: 'chats' });
   },
@@ -1310,7 +1317,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
     return stageId ? trackWholeDocumentSave(stageId, run()) : run();
   },
 
-  loadFromStorage: async (stageId: string, loadToken?: StageSceneLoadToken) => {
+  loadFromStorage: async (stageId, loadToken, nativeChat = false) => {
     try {
       const token = loadToken ?? claimStageSceneLoadToken();
       // Deletion handling keys on stage IDENTITY alone, deliberately BEFORE
@@ -1409,7 +1416,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
         await settlePendingStageSave();
         if (!isCurrentStageSceneLoadToken(token)) return;
       }
-      const data = await loadStageData(stageId);
+      const data = await loadStageData(stageId, nativeChat);
 
       const outlinesRecord = data?.outline;
       const outlines = outlinesRecord?.outlines || [];
@@ -1498,6 +1505,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
           mode: 'playback',
         });
         resetPendingChanges(stageId);
+        recordServerCourseName(stageId, data.stage.name);
         // A course its generation run is still producing is read-only from
         // the moment it is shown (the classroom's run follower lifts it).
         if (

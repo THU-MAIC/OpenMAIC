@@ -24,6 +24,7 @@ import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
 import { startOwnerMaterialExtractions } from '@/lib/persistence/owner-materials';
+import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
@@ -256,7 +257,7 @@ export interface StepCommit {
  * The owner predicate: the run's owner, or any owner claimed into the reader,
  * however many claims ago (the merge records are followed transitively).
  */
-const OWNED_BY = (ownerParam: string) =>
+export const OWNED_BY = (ownerParam: string) =>
   `owner_id IN (
      WITH RECURSIVE merged(id) AS (
        SELECT ${ownerParam}::text
@@ -273,7 +274,7 @@ const schemaState = globalThis as typeof globalThis & {
   [SCHEMA_STATE_KEY]?: { connectionString: string; ready: Promise<void> };
 };
 
-async function provider() {
+export async function provider() {
   const connectionString = process.env.DATABASE_URL ?? '';
   const persistence = await getServerPersistenceProvider(connectionString);
   // Provisioned lazily, like the agent runtime's tables: the first use of
@@ -302,7 +303,7 @@ async function notifyOwner(tx: Queryable, ownerId: string): Promise<void> {
   // The owner, and every account it was claimed into since, read its runs.
   let current: string | undefined = ownerId;
   for (let hop = 0; current && hop <= MAX_MERGE_HOPS; hop += 1) {
-    await notifyDurableAgentEvent(tx, { kind: 'generation-run-owner', ownerId: current });
+    await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId: current });
     const merged: { rows: Array<{ to_owner_id: string }> } = await tx.query<{
       to_owner_id: string;
     }>('SELECT to_owner_id FROM owner_merges WHERE from_owner_id = $1', [current]);
@@ -533,21 +534,28 @@ export class WaitingRunLimitError extends Error {
 }
 
 /**
- * Serialize the owner's starts and confirmations, then refuse one more run in
- * a limited state when the owner already has `limit` of them. The lock comes
- * first in the transaction, before any run row.
+ * Serialize the owner's starts, confirmations and owner-keyed commands. The
+ * lock comes first in the transaction, before any run row. Answers the owner
+ * the runs belong to now: every owner claimed into it shares its lock.
+ */
+async function lockOwnerRunsIn(tx: Queryable, ownerId: string): Promise<string> {
+  const owner = await canonicalOwnerIn(tx, ownerId);
+  await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+    `openmaic.generation-runs.owner:${owner}`,
+  ]);
+  return owner;
+}
+
+/**
+ * Under {@link lockOwnerRunsIn}, refuse one more run in a limited state when
+ * the owner, with every owner claimed into it, already has `limit` of them.
  */
 async function enforceActiveRunLimitIn(
   tx: Queryable,
   ownerId: string,
   limit: number,
 ): Promise<string> {
-  // Counted for the owner the runs belong to now: every owner claimed into it
-  // shares its limit, and its lock.
-  const owner = await canonicalOwnerIn(tx, ownerId);
-  await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-    `openmaic.generation-runs.owner:${owner}`,
-  ]);
+  const owner = await lockOwnerRunsIn(tx, ownerId);
   const active = await tx.query<{ n: string | number }>(
     `SELECT count(*) AS n FROM generation_runs
       WHERE ${OWNED_BY('$1')} AND state = ANY($2::text[])`,
@@ -572,6 +580,15 @@ async function canonicalOwnerIn(tx: Queryable, ownerId: string): Promise<string>
   throw new Error(`The claims of owner ${ownerId} form a chain longer than ${MAX_MERGE_HOPS}`);
 }
 
+/** What a start answers: the new run, or for a repeated key the one it started. */
+export interface StartResult {
+  runId: string;
+  /** The run's seq right after it was created. */
+  seq: number;
+  /** The key had already started this run: nothing was created. */
+  duplicate: boolean;
+}
+
 /**
  * Create a run in `preparing`, refused with {@link ActiveRunLimitError` when
  * the owner already has the limit's worth of active runs. Decided under a
@@ -582,8 +599,61 @@ export async function createGenerationRun(
   input: GenerationRunInput,
   options: CreateRunOptions,
 ): Promise<StoredRun> {
+  return (await createRun(ownerId, input, options)).run!;
+}
+
+/**
+ * {@link createGenerationRun}, once per `commandId`: the key is recorded in
+ * the transaction that creates the run, and looked up under the owner's lock
+ * before the limits and the host are asked, so a repeat answers the first
+ * start whatever they would say now, and two starts at once create one run.
+ */
+export async function createGenerationRunOnce(
+  ownerId: string,
+  input: GenerationRunInput,
+  commandId: string,
+  options: CreateRunOptions,
+): Promise<StartResult> {
+  return (await createRun(ownerId, input, options, commandId)).started;
+}
+
+/** The run `commandId` already started for this owner, or null for a new key. */
+export async function findStartedGenerationRun(
+  ownerId: string,
+  input: GenerationRunInput,
+  commandId: string,
+): Promise<StartResult | null> {
+  const { pool } = await provider();
+  return startedByKeyIn(pool as unknown as Queryable, ownerId, input, commandId);
+}
+
+async function startedByKeyIn(
+  db: Queryable,
+  ownerId: string,
+  input: GenerationRunInput,
+  commandId: string,
+): Promise<StartResult | null> {
+  const seen = await findOwnerCommandIn(db, ownerId, {
+    commandId,
+    type: 'start',
+    requestHash: requestHashOf('start', input),
+  });
+  return seen && { runId: seen.runId, seq: seen.result.seq, duplicate: true };
+}
+
+async function createRun(
+  ownerId: string,
+  input: GenerationRunInput,
+  options: CreateRunOptions,
+  commandId?: string,
+): Promise<{ started: StartResult; run?: StoredRun }> {
   const { withTransaction } = await provider();
-  const run = await withTransaction(async (tx) => {
+  const created = await withTransaction(async (tx) => {
+    if (commandId !== undefined) {
+      await lockOwnerRunsIn(tx, ownerId);
+      const started = await startedByKeyIn(tx, ownerId, input, commandId);
+      if (started) return { started };
+    }
     const owner = await enforceActiveRunLimitIn(tx, ownerId, options.maxActiveRunsPerOwner);
     const waiting = await tx.query<{ n: string | number }>(
       `SELECT count(*) AS n FROM generation_runs
@@ -605,13 +675,25 @@ export async function createGenerationRun(
         attributes === undefined ? null : encodeJson(attributes, 'run attributes'),
       ],
     );
-    await insertEvents(tx, id, [{ type: 'state', data: { state: 'preparing', step: null } }]);
+    const seq = await insertEvents(tx, id, [
+      { type: 'state', data: { state: 'preparing', step: null } },
+    ]);
+    if (commandId !== undefined) {
+      await recordCommandIn(tx, id, {
+        commandId,
+        type: 'start',
+        requestHash: requestHashOf('start', input),
+        result: { state: 'preparing', seq },
+      });
+    }
     await notifyOwner(tx, ownerId);
     const row = await tx.query<RunRow>(`SELECT ${RUN_COLUMNS} FROM generation_runs WHERE id = $1`, [
       id,
     ]);
-    return storedRun(row.rows[0]!);
+    return { started: { runId: id, seq, duplicate: false }, run: storedRun(row.rows[0]!) };
   });
+  const run = 'run' in created ? created.run : undefined;
+  if (!run) return created;
   reportGenerationRunEvent(
     {
       type: 'started',
@@ -621,7 +703,7 @@ export async function createGenerationRun(
     },
     () => currentOwnerOf(run.ownerId),
   );
-  return run;
+  return created;
 }
 
 /**
@@ -1332,25 +1414,106 @@ export interface CommandResult {
   state: GenerationRunState;
   seq: number;
   outlineRevision?: number;
+  /** Set for an owner-wide key: whether the command had already been accepted. */
+  duplicate?: boolean;
+}
+
+/** A command's key, and how it is compared. */
+export interface CommandKey {
+  commandId: string;
+  /**
+   * The key names one command among all of the owner's: used for another run,
+   * another command or another content it is refused (`command-reused`), and
+   * the result says whether it repeats. Without it (the web routes), a key is
+   * compared within its run, by command type only.
+   */
+  ownerWide?: boolean;
+}
+
+type RunCommandType = 'start' | 'confirm-outline' | 'hold-outline' | 'retry' | 'discard';
+
+/** What a command asks for, as a hash that does not depend on the order of its fields. */
+const requestHashOf = (type: RunCommandType, content: unknown): string =>
+  hashRequest([type, content]);
+
+async function recordCommandIn(
+  tx: Queryable,
+  runId: string,
+  command: { commandId: string; type: RunCommandType; requestHash: string; result: CommandResult },
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO generation_run_commands (run_id, command_id, type, result, request_hash)
+     VALUES ($1, $2, $3, $4::jsonb, $5)`,
+    [
+      runId,
+      command.commandId,
+      command.type,
+      encodeJson(command.result, 'command result'),
+      command.requestHash,
+    ],
+  );
 }
 
 /**
- * Run `apply` once per `commandId`: a command id seen before answers the
- * result recorded the first time (for the same command type), without
- * applying anything again. Only a command that applied is recorded, so a
- * refused one may be sent again once the run allows it.
+ * The accepted command an owner-wide key names: the same command (type, run
+ * and content; a command recorded without its content matches by the rest),
+ * null for a new key, or a `command-reused` refusal. The key is looked up in
+ * the runs the owner has now, so it still answers after a claim.
+ */
+async function findOwnerCommandIn(
+  db: Queryable,
+  ownerId: string,
+  command: { commandId: string; type: RunCommandType; requestHash: string; runId?: string },
+): Promise<{ runId: string; result: CommandResult } | null> {
+  const recorded = await db.query<{
+    run_id: string;
+    type: RunCommandType;
+    request_hash: string | null;
+    result: CommandResult;
+  }>(
+    `SELECT c.run_id, c.type, c.request_hash, c.result
+       FROM generation_run_commands c JOIN generation_runs r ON r.id = c.run_id
+      WHERE c.command_id = $1 AND ${OWNED_BY('$2')}
+      ORDER BY c.created_at`,
+    [command.commandId, ownerId],
+  );
+  if (recorded.rows.length === 0) return null;
+  const same = recorded.rows.find(
+    (row) =>
+      row.type === command.type &&
+      (command.runId === undefined || row.run_id === command.runId) &&
+      (row.request_hash ?? command.requestHash) === command.requestHash,
+  );
+  if (!same) {
+    throw new RunCommandConflictError(
+      'command-reused',
+      'The key was already used for another command',
+    );
+  }
+  return { runId: same.run_id, result: same.result };
+}
+
+/**
+ * Run `apply` once per command key: a key seen before answers the result
+ * recorded the first time, without applying anything again. Only a command
+ * that applied is recorded, so a refused one may be sent again once the run
+ * allows it.
  */
 async function runCommand(
   runId: string,
   ownerId: string,
-  commandId: string,
-  type: 'confirm-outline' | 'hold-outline' | 'retry' | 'discard',
+  key: CommandKey,
+  { type, content }: { type: RunCommandType; content: unknown },
   apply: (tx: Queryable, run: RunRow, refusal: unknown) => Promise<CommandResult>,
   /** Runs first in the transaction, before the run row is locked. */
   before?: (tx: Queryable) => Promise<void>,
 ): Promise<CommandResult | null> {
   const { withTransaction } = await provider();
+  const { commandId, ownerWide = false } = key;
+  const requestHash = requestHashOf(type, content);
   return withTransaction(async (tx) => {
+    // Two commands on different runs may carry the same key.
+    if (ownerWide) await lockOwnerRunsIn(tx, ownerId);
     // A lock taken here comes before the run row's, as in a start.
     let refusal: unknown;
     if (before) {
@@ -1361,35 +1524,50 @@ async function runCommand(
         refusal = error;
       }
     }
-    const locked = await tx.query<RunRow>(
-      `SELECT ${RUN_COLUMNS} FROM generation_runs WHERE id = $1 AND ${OWNED_BY('$2')} FOR UPDATE`,
-      [runId, ownerId],
-    );
-    const run = locked.rows[0];
+    const run = await lockOwnedRunIn(tx, runId, ownerId);
     if (!run) return null;
-    const seen = await tx.query<{ type: string; result: CommandResult }>(
-      'SELECT type, result FROM generation_run_commands WHERE run_id = $1 AND command_id = $2',
-      [runId, commandId],
-    );
-    const previous = seen.rows[0];
-    if (previous) {
-      if (previous.type !== type) {
-        throw new RunCommandConflictError(
-          'command-reused',
-          `The command id was already used for a ${previous.type} command`,
-        );
+    if (ownerWide) {
+      const previous = await findOwnerCommandIn(tx, ownerId, {
+        commandId,
+        type,
+        requestHash,
+        runId,
+      });
+      if (previous) return { ...previous.result, duplicate: true };
+    } else {
+      const seen = await tx.query<{ type: string; result: CommandResult }>(
+        'SELECT type, result FROM generation_run_commands WHERE run_id = $1 AND command_id = $2',
+        [runId, commandId],
+      );
+      const previous = seen.rows[0];
+      if (previous) {
+        if (previous.type !== type) {
+          throw new RunCommandConflictError(
+            'command-reused',
+            `The command id was already used for a ${previous.type} command`,
+          );
+        }
+        return previous.result;
       }
-      return previous.result;
     }
     const result = await apply(tx, run, refusal);
-    await tx.query(
-      `INSERT INTO generation_run_commands (run_id, command_id, type, result)
-       VALUES ($1, $2, $3, $4::jsonb)`,
-      [runId, commandId, type, encodeJson(result, 'command result')],
-    );
+    await recordCommandIn(tx, runId, { commandId, type, requestHash, result });
     await notifyOwner(tx, run.owner_id);
-    return result;
+    return ownerWide ? { ...result, duplicate: false } : result;
   });
+}
+
+/** Lock the run row for its owner; undefined for an unknown run and for another owner's alike. */
+async function lockOwnedRunIn(
+  tx: Queryable,
+  runId: string,
+  ownerId: string,
+): Promise<RunRow | undefined> {
+  const locked = await tx.query<RunRow>(
+    `SELECT ${RUN_COLUMNS} FROM generation_runs WHERE id = $1 AND ${OWNED_BY('$2')} FOR UPDATE`,
+    [runId, ownerId],
+  );
+  return locked.rows[0];
 }
 
 /**
@@ -1400,19 +1578,24 @@ async function runCommand(
 export async function confirmGenerationRunOutline(
   runId: string,
   ownerId: string,
-  command: { commandId: string; outlineRevision: number; outlines?: SceneOutline[] },
-  /** Confirming makes the run active again: it counts toward the limit from then on. */
-  options: { maxActiveRunsPerOwner: number },
+  command: CommandKey & { outlineRevision: number; outlines?: SceneOutline[] },
+  /**
+   * Confirming makes the run active again: it counts toward the limit from
+   * then on. `refusal`, decided before, is thrown unless the command repeats.
+   */
+  options: { maxActiveRunsPerOwner: number; refusal?: unknown },
 ): Promise<CommandResult | null> {
   const limit = async (tx: Queryable) => {
     await enforceActiveRunLimitIn(tx, ownerId, options.maxActiveRunsPerOwner);
   };
+  const { outlineRevision, outlines } = command;
   return runCommand(
     runId,
     ownerId,
-    command.commandId,
-    'confirm-outline',
+    command,
+    { type: 'confirm-outline', content: { outlineRevision, outlines } },
     async (tx, run, refusal) => {
+      if (options.refusal) throw options.refusal;
       if (run.state !== 'awaiting_outline_confirmation' || !run.outline) {
         throw new RunCommandConflictError(
           'state',
@@ -1466,36 +1649,42 @@ export async function confirmGenerationRunOutline(
 export async function holdGenerationRunOutline(
   runId: string,
   ownerId: string,
-  command: { commandId: string },
+  command: CommandKey,
 ): Promise<CommandResult | null> {
-  return runCommand(runId, ownerId, command.commandId, 'hold-outline', async (tx, run) => {
-    const before =
-      run.state === 'awaiting_outline_confirmation' ||
-      (!run.outline && ['preparing', 'outlining', 'paused'].includes(run.state));
-    if (!before) {
-      throw new RunCommandConflictError(
-        'state',
-        `The run is ${run.state.replaceAll('_', ' ')}: its outline was already confirmed`,
-      );
-    }
-    if (run.input.outlineReview === 'auto') {
-      throw new RunCommandConflictError('state', 'The run confirms its own outline');
-    }
-    if (run.input.outlineReview === 'wait') {
-      return { state: run.state, seq: Number(run.seq) };
-    }
-    const updated = await tx.query<RunRow>(
-      `UPDATE generation_runs
+  return runCommand(
+    runId,
+    ownerId,
+    command,
+    { type: 'hold-outline', content: {} },
+    async (tx, run) => {
+      const before =
+        run.state === 'awaiting_outline_confirmation' ||
+        (!run.outline && ['preparing', 'outlining', 'paused'].includes(run.state));
+      if (!before) {
+        throw new RunCommandConflictError(
+          'state',
+          `The run is ${run.state.replaceAll('_', ' ')}: its outline was already confirmed`,
+        );
+      }
+      if (run.input.outlineReview === 'auto') {
+        throw new RunCommandConflictError('state', 'The run confirms its own outline');
+      }
+      if (run.input.outlineReview === 'wait') {
+        return { state: run.state, seq: Number(run.seq) };
+      }
+      const updated = await tx.query<RunRow>(
+        `UPDATE generation_runs
           SET input = jsonb_set(input, '{outlineReview}', '"wait"'),
               outline_auto_confirm_at = NULL, updated_at = now()
         WHERE id = $1 RETURNING ${RUN_COLUMNS}`,
-      [runId],
-    );
-    const seq = await insertEvents(tx, runId, [
-      { type: 'outline_review', data: { outlineReview: 'wait', autoConfirmAt: null } },
-    ]);
-    return { state: updated.rows[0]!.state, seq };
-  });
+        [runId],
+      );
+      const seq = await insertEvents(tx, runId, [
+        { type: 'outline_review', data: { outlineReview: 'wait', autoConfirmAt: null } },
+      ]);
+      return { state: updated.rows[0]!.state, seq };
+    },
+  );
 }
 
 /**
@@ -1546,12 +1735,13 @@ export async function confirmDueGenerationRunOutlines(limit = 10): Promise<numbe
 export async function retryGenerationRun(
   runId: string,
   ownerId: string,
-  command: { commandId: string; media?: { elementId: string } },
+  command: CommandKey & { media?: { elementId: string } },
   /**
    * A step Retry makes a paused run active again: it counts toward the limit
-   * from then on. A media Retry does not change the run's state.
+   * from then on. A media Retry does not change the run's state. `refusal` as
+   * in a confirmation.
    */
-  options: { maxActiveRunsPerOwner: number } = {
+  options: { maxActiveRunsPerOwner: number; refusal?: unknown } = {
     maxActiveRunsPerOwner: generationRunConfig().maxActiveRunsPerOwner,
   },
 ): Promise<CommandResult | null> {
@@ -1563,9 +1753,10 @@ export async function retryGenerationRun(
   return runCommand(
     runId,
     ownerId,
-    command.commandId,
-    'retry',
+    command,
+    { type: 'retry', content: { media: command.media } },
     async (tx, run, refusal) => {
+      if (options.refusal) throw options.refusal;
       if (command.media) return retryMediaIn(tx, run, command.media.elementId);
       if (run.state !== 'paused') {
         throw new RunCommandConflictError(
@@ -1678,21 +1869,16 @@ async function retryMediaIn(tx: Queryable, run: RunRow, elementId: string): Prom
  * the course, and discarding it is deleting that pending course (the run
  * ends, and a worker executing it loses its lease). A run whose course
  * exists ends when the course is deleted instead. Repeating a discard
- * answers the same. Null for a run the owner cannot see.
+ * answers the same; with a `command`, the repeat is told by its key. Null for
+ * a run the owner cannot see.
  */
 export async function discardGenerationRun(
   runId: string,
   ownerId: string,
+  command?: CommandKey,
 ): Promise<CommandResult | null> {
-  const { withTransaction } = await provider();
   let ended: EndedGenerationRun | undefined;
-  const result = await withTransaction(async (tx): Promise<CommandResult | null> => {
-    const locked = await tx.query<RunRow>(
-      `SELECT ${RUN_COLUMNS} FROM generation_runs WHERE id = $1 AND ${OWNED_BY('$2')} FOR UPDATE`,
-      [runId, ownerId],
-    );
-    const run = locked.rows[0];
-    if (!run) return null;
+  const apply = async (tx: Queryable, run: RunRow): Promise<CommandResult> => {
     if (run.stage_id) {
       throw new RunCommandConflictError(
         'course-exists',
@@ -1706,7 +1892,17 @@ export async function discardGenerationRun(
     const { seq, ...end } = await endRunIn(tx, run.id, run.owner_id, { stageId: null });
     ended = end;
     return { state: 'ended', seq };
-  });
+  };
+  let result: CommandResult | null;
+  if (command) {
+    result = await runCommand(runId, ownerId, command, { type: 'discard', content: {} }, apply);
+  } else {
+    const { withTransaction } = await provider();
+    result = await withTransaction(async (tx) => {
+      const run = await lockOwnedRunIn(tx, runId, ownerId);
+      return run ? apply(tx, run) : null;
+    });
+  }
   if (ended) reportEndedGenerationRuns([ended]);
   return result;
 }

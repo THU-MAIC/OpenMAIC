@@ -26,7 +26,9 @@ import { useCourseTimeline } from '@/lib/edit/course-timeline';
 import { keepLocalWhereUnchanged } from '@/lib/edit/scene-echo';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { hydratePBLScenesFromRuntime } from '@/lib/pbl/v2/runtime/hydration';
+import { watchOwnerNotifications } from '@/lib/owner-notifications-client';
 import { forgetKnownScenes } from '@/lib/store/known-scenes';
+import { recordServerCourseName, serverCourseNameOf } from '@/lib/utils/server-course-names';
 import {
   forgetServerRosterBase,
   hasQueuedWholeDocumentChange,
@@ -369,16 +371,17 @@ export function useWorkbenchStream(sessionId: string | null): void {
  *
  * Replaces the old whole-document course sync: instead of "revision changed →
  * re-read the entire document", the canvas now keeps the manifest it rendered
- * with (`{stageRev, per-scene rev}`) and, on a trigger, re-pulls the manifest,
- * diffs it, and re-fetches ONLY the scenes whose rev changed (via
- * `GET /api/stages/:id/scenes?ids=`). One page commit moves one ~14.5kB scene
+ * with (`{stageRev, per-scene rev}`) and, on a trigger, re-pulls the manifest
+ * (the course's snapshot), diffs it, and re-fetches ONLY the scenes whose rev
+ * changed. One page commit moves one ~14.5kB scene
  * instead of the whole ~100kB document.
  *
  * TRIGGERS — every freshness path the spec requires:
- *   - a `stage_freshness` frame from the dedicated SSE stream
- *     (`GET /api/stages/:id/freshness`, itself woken by the 0071 DB triggers);
+ *   - the course named by the owner's notifications, the one stream every
+ *     part of the page shares (`lib/owner-notifications-client.ts`);
  *   - tab focus (`visibilitychange`);
- *   - an EventSource re-open after a drop (frames lost during the gap);
+ *   - that stream catching up, on attach and after a drop (what changed
+ *     during the gap is not announced);
  *   - a low-frequency fallback timer (period + jitter) — the correctness
  *     backstop when the stream is dead or a signal was dropped; and
  *   - a save of the course finishing, when the last pass left scenes alone
@@ -438,7 +441,8 @@ export function useWorkbenchStream(sessionId: string | null): void {
  * manifest or the store's baseline — "could not fetch" must never be recorded
  * as "already up to date".
  */
-const STAGE_SYNC_FALLBACK_MS = 30_000;
+/** With the jitter under 30 s: what a dead or refused stream misses shows up within that. */
+const STAGE_SYNC_FALLBACK_MS = 24_000;
 /** Jitter band around the fallback period, so a fleet of tabs desyncs. */
 const STAGE_SYNC_FALLBACK_JITTER = 0.2;
 const STAGE_SYNC_RETRY_DELAY_MS = 3_000;
@@ -503,9 +507,8 @@ export function useStageFreshnessSync(
   const retries = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sourceRef = useRef<FetchEventSource | null>(null);
   // Read at pass time so an explicit host handoff uses the current bootstrap
-  // policy without restarting the course's freshness stream.
+  // policy without restarting the course's sync.
   const bootstrapDocumentRef = useRef(bootstrapDocument);
   useEffect(() => {
     bootstrapDocumentRef.current = bootstrapDocument;
@@ -600,7 +603,7 @@ export function useStageFreshnessSync(
         console.warn(`[workbench] manifest unavailable for ${requestedStage}; retrying`);
         throw new Error(`stage manifest unavailable for ${requestedStage}`);
       }
-      const manifest = manifestResult.manifest;
+      const { manifest, name } = manifestResult;
 
       if (renderedManifest.current === null) {
         // First pass for this stage — establish the rendered baseline.
@@ -652,6 +655,7 @@ export function useStageFreshnessSync(
           const loadedStage = useStageStore.getState().stage;
           if (loadedStage?.id === requestedStage) {
             recordServerRosterBase(requestedStage, rosterOf(loadedStage));
+            recordServerCourseName(requestedStage, loadedStage.name);
             if (loadedStage.generatedAgentConfigs?.length) {
               void refreshAccountVoicesForRoster(loadedStage.generatedAgentConfigs);
             }
@@ -670,6 +674,13 @@ export function useStageFreshnessSync(
           // The roster the load brought is the server's, as far as this
           // browser knows: the merge base (see `syncRoster`).
           recordServerRosterBase(requestedStage, rosterOf(store.stage!));
+          // Likewise its name, unless the load recorded it already.
+          if (
+            serverCourseNameOf(requestedStage) === undefined &&
+            !hasUnsavedStageEdit(requestedStage)
+          ) {
+            recordServerCourseName(requestedStage, store.stage!.name);
+          }
           // Content revs are unknown (the load does not carry them). Record a
           // ZEROED baseline so the next pass treats every scene as changed and
           // verifies the true revs exactly once — this closes the window where
@@ -704,7 +715,7 @@ export function useStageFreshnessSync(
       if (diff.changed.length === 0 && diff.added.length === 0 && diff.removed.length === 0) {
         // Only the stage rev moved (an outline/stage-name/roster write): scene
         // content is unchanged, the roster may not be.
-        await settleStage(manifest, previousStageRev);
+        await settleStage(manifest, previousStageRev, name, editClock);
         return;
       }
 
@@ -806,6 +817,8 @@ export function useStageFreshnessSync(
           scenes: [...renderedById.values()].sort((a, b) => a.order - b.order),
         },
         previousStageRev,
+        name,
+        editClock,
       );
       // The rest is applied; into the retry budget for what is left, since no new
       // signal may come for it.
@@ -817,17 +830,56 @@ export function useStageFreshnessSync(
     /**
      * Last step of a pass, after the scenes: follow the stage's own fields
      * when its rev moved, then record the baseline. A roster write
-     * (`set_roster`, an edit in another tab) lands only on the stage, and the
-     * classroom on screen must follow it -- names, avatars, voices -- without
-     * a reload. When the roster could not be settled, the stage rev keeps its
-     * previous value (the scenes still advance), so the next pass reads the
-     * roster again instead of taking the moved rev as already seen.
+     * (`set_roster`, an edit in another tab) or a rename lands only on the stage,
+     * and the classroom on screen must follow it -- names, avatars, voices --
+     * without a reload. When either could not be settled, the stage rev keeps
+     * its previous value (the scenes still advance), so the next pass reads
+     * them again instead of taking the moved rev as already seen.
      */
-    const settleStage = async (next: StageManifest, previousStageRev: number) => {
-      const settled = next.rev === previousStageRev || (await syncRoster());
+    const settleStage = async (
+      next: StageManifest,
+      previousStageRev: number,
+      name: string,
+      editClock: number,
+    ) => {
+      let settled = next.rev === previousStageRev;
+      if (!settled) {
+        const nameSettled = syncName(name, editClock);
+        settled = (await syncRoster()) && nameSettled;
+      }
       if (!isCurrent()) return;
       renderedManifest.current = settled ? next : { ...next, rev: previousStageRev };
       recordWriteBaseline(renderedManifest.current);
+    };
+
+    /** A stage write is on the wire; its end starts the pass that looks again. */
+    const heldBackByStageWrite = (): boolean => {
+      if (!isStageWriteInFlight(requestedStage)) return false;
+      heldBackForSave.current = true;
+      return true;
+    };
+
+    /**
+     * Take the course's name from the server, unless this browser renamed the
+     * course itself and has not saved that yet. Other stage edits still pending
+     * do not hold it back: no write is queued here, and theirs then carries the
+     * new name. Answers whether the shown name is reconciled with the server's.
+     */
+    const syncName = (name: string, editClock: number): boolean => {
+      // A stage write on the wire decides the name; look again once it landed.
+      if (heldBackByStageWrite()) return false;
+      const { stage } = useStageStore.getState();
+      if (stage?.id !== requestedStage) return false;
+      if (stage.name !== name) {
+        // Read before an edit that may be saved by now: it could be the older one.
+        if (stageDocumentEditClock() !== editClock) return false;
+        const renamedHere =
+          hasUnsavedStageEdit(requestedStage) && stage.name !== serverCourseNameOf(requestedStage);
+        if (renamedHere) return false;
+        useStageStore.setState({ stage: { ...stage, name } });
+      }
+      recordServerCourseName(requestedStage, name);
+      return true;
     };
 
     /**
@@ -850,7 +902,7 @@ export function useStageFreshnessSync(
     const syncRoster = async (): Promise<boolean> => {
       // A stage write already on the wire carries the roster it captured;
       // applying under it would be overwritten. Try again once it lands.
-      if (isStageWriteInFlight(requestedStage)) return false;
+      if (heldBackByStageWrite()) return false;
       const roster = await fetchStageRoster(requestedStage);
       if (!isCurrent()) return false;
       if (!roster) {
@@ -863,7 +915,7 @@ export function useStageFreshnessSync(
       if (store.stage?.id !== requestedStage) return false;
       // A course that never stored a roster: nothing to take from it.
       if (!roster.generatedAgentConfigs) return true;
-      if (isStageWriteInFlight(requestedStage)) return false;
+      if (heldBackByStageWrite()) return false;
       const shown = rosterOf(store.stage);
       // The server's roster in full: one without agentIds keeps the shown ones.
       const agentIds = roster.agentIds ?? shown.agentIds;
@@ -932,27 +984,18 @@ export function useStageFreshnessSync(
     // ── triggers ───────────────────────────────────────────────────────────
     requestSync('mount');
 
-    const source = new FetchEventSource(
-      `/api/stages/${encodeURIComponent(requestedStage)}/freshness`,
-    );
-    sourceRef.current = source;
-    let streamHadError = false;
-    const onFreshnessFrame = () => {
-      if (isCurrent()) requestSync('freshness');
-    };
-    source.addEventListener('stage_freshness', onFreshnessFrame);
-    source.onopen = () => {
-      if (!isCurrent()) return;
-      // First open and every re-open pull the manifest once: a drop means
-      // frames between the last pull and now were lost (EventSource has no
-      // replay here by design — freshness is volatile).
-      requestSync(streamHadError ? 'reconnect' : 'open');
-      streamHadError = false;
-    };
-    source.onerror = () => {
-      if (!isCurrent()) return;
-      streamHadError = true;
-    };
+    const notifications = watchOwnerNotifications({
+      // On attach and after every reconnection: what changed before is not
+      // announced, so the manifest is read once.
+      onCaughtUp: () => {
+        if (isCurrent()) requestSync('caught-up');
+      },
+      onChange: ({ type, id }, rev) => {
+        if (type !== 'course' || id !== requestedStage || !isCurrent()) return;
+        // Applied already: a pass read it before it was announced.
+        if (renderedManifest.current?.rev !== rev) requestSync('changed');
+      },
+    });
 
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && isCurrent()) requestSync('focus');
@@ -971,11 +1014,7 @@ export function useStageFreshnessSync(
     return () => {
       if (retryTimer.current) clearTimeout(retryTimer.current);
       if (fallbackTimer.current) clearTimeout(fallbackTimer.current);
-      source.removeEventListener('stage_freshness', onFreshnessFrame);
-      source.onopen = null;
-      source.onerror = null;
-      source.close();
-      if (sourceRef.current === source) sourceRef.current = null;
+      notifications.close();
       document.removeEventListener('visibilitychange', onVisibility);
       unsubscribeSaveSettled();
     };

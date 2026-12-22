@@ -20,7 +20,7 @@ OpenMAIC 是一个 Next.js 应用，需要一个常驻的 Node.js 进程和 Post
 
 ## Docker
 
-仓库里有一份适合生产的 `Dockerfile`。镜像内部使用 Node.js 22，构建并运行：
+仓库里有一份适合生产的 `Dockerfile`。镜像内部使用 Node.js 24，构建并运行：
 
 ```bash
 docker build -t openmaic .
@@ -71,7 +71,7 @@ Docker 容器中的 `localhost` 指向容器自身。若 Ollama、Lemonade、Vox
 
 ## 自建虚拟机
 
-主机需要 Node.js `22.19.0` 或更高版本，以及 pnpm `10.28.0`。用 `pnpm` 构建并启动：
+主机需要 Node.js `24` 或更高版本，以及 pnpm `10.28.0`。用 `pnpm` 构建并启动：
 
 ```bash
 pnpm install
@@ -112,7 +112,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | 每个所有者同时进行中的生成数。等待确认大纲、或因步骤失败而暂停的生成不计入。超出时，开始、确认大纲或重试会返回 `429 ACTIVE_RUN_LIMIT`。 |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | 每个所有者同时等待确认大纲的生成数。 |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | 单个进程同时执行的生成数。 |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | 每个所有者在单个进程上可同时打开的生成事件流数。 |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | 每个所有者在单个进程上可同时打开的生成事件流数。 |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | 已结束的生成保留完整事件日志的时长（小时），之后会被压缩。 |
 
 生成任务与 agent 运行时共用租约时间配置（`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`、`_HEARTBEAT_MS`、`_LEASE_TTL_MS`、`_MAX_ATTEMPTS`，见 `.env.example`）。服务停止或重启时（包括滚动更新），其中的生成会由另一个实例或重新启动的同一实例从最后完成的步骤继续，进行中的步骤会重新生成。收到 SIGTERM（滚动更新、`docker compose down`）时，服务会在关闭过程中释放其中的生成，它们可以立即继续。如果服务是意外终止的（崩溃，或在关闭完成前被强制结束），这些生成要等租约过期才能继续：进度会暂停约一个租约有效期（默认 10 秒）。如果一个生成在完成某个步骤之前，所在的服务连续超过 `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` 次（默认 5 次）意外终止，它会在该步骤暂停并提供重试；在关闭时被释放的生成不计入这个次数。

@@ -53,6 +53,11 @@ beforeEach(() => {
   delete (globalThis as Record<symbol, unknown>)[Symbol.for('openmaic.model-config.deployment')];
 });
 
+// The web server's boot starts a Runtime listener of its own (runtime/embedded.ts).
+// Suites that boot it test other things; the ones that need the listener start it
+// themselves (tests/helpers/embedded-runtime.ts).
+vi.mock('@/runtime/embedded', () => ({ startEmbeddedRuntime: vi.fn(async () => undefined) }));
+
 /**
  * Suites fake the product's event streams by stubbing the global `EventSource`.
  * While one is stubbed, a stream the product opens lands on the fake; otherwise

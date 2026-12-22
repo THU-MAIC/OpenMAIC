@@ -303,6 +303,7 @@ import {
   LAST_WORKSPACE_SESSION_STORAGE_KEY,
   readLastWorkspaceSessionId,
 } from '@/lib/workbench/workspace-session-memory';
+import { isSnapshotRead, scenesBody, snapshotBody } from '../helpers/course-notifications';
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -2266,12 +2267,12 @@ describe('the knowledge base page', () => {
           ok: true,
           status: 200,
           json: async () =>
-            url.includes('/manifest')
-              ? {
+            isSnapshotRead(url)
+              ? snapshotBody({
                   rev: 1,
                   scenes: ready.has(stageId) ? [{ id: `first-${stageId}`, order: 0, rev: 1 }] : [],
-                }
-              : { scenes: [{ id: `first-${stageId}`, stageId }] },
+                })
+              : scenesBody([{ id: `first-${stageId}`, stageId }]),
         } as Response;
       });
       await render();
@@ -2382,7 +2383,7 @@ describe('the knowledge base page', () => {
         expect(mocks.routerPush).toHaveBeenCalledTimes(1);
         // No readiness reads: the page receipt is the fact.
         expect(
-          vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/manifest')),
+          vi.mocked(fetch).mock.calls.filter(([url]) => isSnapshotRead(String(url))),
         ).toHaveLength(0);
       });
 
@@ -2470,9 +2471,9 @@ describe('the knowledge base page', () => {
             ok: true,
             status: 200,
             json: async () =>
-              String(input).includes('/manifest')
-                ? { rev: 1, scenes: ready ? [{ id: 'first', order: 0, rev: 1 }] : [] }
-                : { scenes: [{ id: 'first', stageId: 'stage-1' }] },
+              isSnapshotRead(String(input))
+                ? snapshotBody({ rev: 1, scenes: ready ? [{ id: 'first', order: 0, rev: 1 }] : [] })
+                : scenesBody([{ id: 'first', stageId: 'stage-1' }]),
           }) as Response,
       );
       await render();
@@ -2595,9 +2596,9 @@ describe('the knowledge base page', () => {
             ok: true,
             status: 200,
             json: async () =>
-              String(input).includes('/manifest')
-                ? { rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] }
-                : { scenes: [{ id: 'first', stageId: 'stage-1' }] },
+              isSnapshotRead(String(input))
+                ? snapshotBody({ rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] })
+                : scenesBody([{ id: 'first', stageId: 'stage-1' }]),
           }) as Response,
       );
       await render();
@@ -3328,7 +3329,9 @@ describe('the knowledge base page', () => {
               ok: true,
               status: 200,
               json: async () =>
-                String(input).includes('/manifest') ? { rev: 1, scenes: [] } : { scenes: [] },
+                isSnapshotRead(String(input))
+                  ? snapshotBody({ rev: 1, scenes: [] })
+                  : scenesBody([]),
             }) as Response,
         );
         mocks.store.status = 'running';
@@ -3612,7 +3615,7 @@ describe('the knowledge base page', () => {
       expect(window.location.search).toBe('?session=session-1&course=stage-2');
       expect(container?.querySelector('[data-testid="workspace-request-activity"]')).toBeNull();
       expect(
-        vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('/manifest')),
+        vi.mocked(fetch).mock.calls.filter(([url]) => isSnapshotRead(String(url))),
       ).toHaveLength(0);
     });
 
@@ -3623,9 +3626,9 @@ describe('the knowledge base page', () => {
             ok: true,
             status: 200,
             json: async () =>
-              String(input).includes('/manifest')
-                ? { rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] }
-                : { scenes: [{ id: 'first', stageId: 'stage-1' }] },
+              isSnapshotRead(String(input))
+                ? snapshotBody({ rev: 1, scenes: [{ id: 'first', order: 0, rev: 1 }] })
+                : scenesBody([{ id: 'first', stageId: 'stage-1' }]),
           }) as Response,
       );
       await render();

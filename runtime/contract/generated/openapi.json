@@ -1,0 +1,2165 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenMAIC Runtime",
+    "version": "0.7.0",
+    "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
+  },
+  "security": [{ "bearer": [] }],
+  "paths": {
+    "/v1/capabilities": {
+      "get": {
+        "operationId": "getCapabilities",
+        "tags": ["runtime"],
+        "summary": "The runtime version, its enabled features, and who the caller is",
+        "responses": {
+          "200": {
+            "description": "Capabilities",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Capabilities" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generations": {
+      "get": {
+        "operationId": "listGenerations",
+        "tags": ["generations"],
+        "summary": "The owner's active generations",
+        "description": "Every generation that is not `completed` or `ended`: in progress, waiting for its outline, or paused. A finished one is still read by its id. All of them in one answer, without pages.",
+        "responses": {
+          "200": {
+            "description": "The active generations",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/GenerationList" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "startGeneration",
+        "tags": ["generations"],
+        "summary": "Start generating a course",
+        "description": "The receipt names the new generation. 429 ACTIVE_RUN_LIMIT when the owner already has the configured number of generations in progress or waiting for their outline. 403 when a model or service the generation needs is not authorized. A host may refuse a start with a status and code of its own.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/StartGenerationBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new generation",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generations/{id}/confirm-outline": {
+      "post": {
+        "operationId": "confirmGenerationOutline",
+        "tags": ["generations"],
+        "summary": "Confirm the outline the generation waits on, optionally edited",
+        "description": "409 RUN_STATE_CONFLICT when the outline moved past `outlineRevision`. Confirming puts the generation in progress again, so the per-owner limit applies (429 ACTIVE_RUN_LIMIT).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/ConfirmOutlineBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generations/{id}/hold-outline": {
+      "post": {
+        "operationId": "holdGenerationOutline",
+        "tags": ["generations"],
+        "summary": "Hold a countdown outline for review",
+        "description": "The generation then waits for confirm-outline. 409 RUN_STATE_CONFLICT once the outline was confirmed, or for an `auto` generation.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generations/{id}/retry": {
+      "post": {
+        "operationId": "retryGeneration",
+        "tags": ["generations"],
+        "summary": "Run the failed step of a paused generation again, or one failed image or video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RetryGenerationBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generations/{id}/cancel": {
+      "post": {
+        "operationId": "cancelGeneration",
+        "tags": ["generations"],
+        "summary": "End a generation that has no course yet",
+        "description": "409 RUN_STATE_CONFLICT once its course exists (deleting the course ends it) or when it completed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generations/{id}/snapshot": {
+      "get": {
+        "operationId": "getGenerationSnapshot",
+        "tags": ["generations"],
+        "summary": "The current state of a generation and its sequence number",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The snapshot",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GenerationSnapshot" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/generations/{id}/events": {
+      "get": {
+        "operationId": "streamGenerationEvents",
+        "tags": ["generations"],
+        "summary": "A generation's ordered events after `afterSeq`, then live",
+        "description": "Server-sent events. Each frame is named by its `type`, and an event frame has `id: <seq>`. The backlog ends with one caught_up frame. A cursor behind compacted events gets a resync frame first. Closing the stream never affects the generation. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" }
+          },
+          {
+            "name": "afterSeq",
+            "in": "query",
+            "required": false,
+            "description": "Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence.",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The event stream. Each frame's `data` is one of the schemas below, as JSON.",
+            "content": {
+              "text/event-stream": {
+                "schema": { "$ref": "#/components/schemas/GenerationStreamFrame" }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses": {
+      "get": {
+        "operationId": "listCourses",
+        "tags": ["courses"],
+        "summary": "The courses the owner may read, last changed first, in pages",
+        "description": "The owner’s own courses and those the host adds to its library (`owned: false`). Ordered by `updatedAt`, newest first, then by id. A course changed while a client reads the pages moves to the front, where that client does not see it again. A malformed `cursor` answers 400.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many courses a page holds.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 100 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the page before. Opaque.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of courses",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CourseList" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createCourse",
+        "tags": ["courses"],
+        "summary": "Create an empty course",
+        "description": "The receipt names the new course. 403 CREATE_REFUSED when the host refuses it. To generate a course, start a generation instead.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateCourseBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new course",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/snapshot": {
+      "get": {
+        "operationId": "getCourseSnapshot",
+        "tags": ["courses"],
+        "summary": "The current state of a course and its pages, without their content",
+        "description": "Every course command and read answers 404 alike for a course that does not exist, was deleted, or that the owner may not read.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The snapshot",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CourseSnapshot" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/scenes": {
+      "get": {
+        "operationId": "getCourseScenes",
+        "tags": ["courses"],
+        "summary": "The content of some pages of a course",
+        "description": "An answer ends before the page that would take it past 8 MiB and names the pages left out in `remaining`; it always holds at least one of the pages the course has. 413 COURSE_TOO_LARGE for a single page of more than 64 MiB, or for a course of that size stored in an older format, which can only be read whole.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "description": "Page ids separated by commas, each percent-encoded where it holds a comma or a percent sign.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 16384 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CourseScenes" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/rename": {
+      "post": {
+        "operationId": "renameCourse",
+        "tags": ["courses"],
+        "summary": "Rename a course",
+        "description": "409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RenameCourseBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/move": {
+      "post": {
+        "operationId": "moveCourse",
+        "tags": ["courses"],
+        "summary": "File a course in a folder, or in none",
+        "description": "404 FOLDER_NOT_FOUND when the owner has no such folder.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/MoveCourseBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/courses/{id}/delete": {
+      "post": {
+        "operationId": "deleteCourse",
+        "tags": ["courses"],
+        "summary": "Delete a course for good",
+        "description": "A generation still writing the course ends. The id is never used again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/folders": {
+      "get": {
+        "operationId": "listFolders",
+        "tags": ["folders"],
+        "summary": "The owner's course folders",
+        "description": "All of them in one answer, without pages.",
+        "responses": {
+          "200": {
+            "description": "The folders",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/FolderList" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createFolder",
+        "tags": ["folders"],
+        "summary": "Create a course folder",
+        "description": "The receipt names the new folder. 409 FOLDER_NAME_DUPLICATE; 409 FOLDER_LIMIT_REACHED when the owner has 50 folders; 400 FOLDER_NAME_EMPTY or FOLDER_NAME_TOO_LONG.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/FolderNameBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new folder",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/folders/{id}/rename": {
+      "post": {
+        "operationId": "renameFolder",
+        "tags": ["folders"],
+        "summary": "Rename a course folder",
+        "description": "Refuses a name as creating a folder does.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/FolderNameBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/folders/{id}/delete": {
+      "post": {
+        "operationId": "deleteFolder",
+        "tags": ["folders"],
+        "summary": "Delete a course folder and keep its courses",
+        "description": "The courses in it are in no folder afterwards.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notifications": {
+      "get": {
+        "operationId": "streamNotifications",
+        "tags": ["notifications"],
+        "summary": "Which resources of the owner changed, and their latest sequence numbers",
+        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses and folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses and folders the owner had before it first opened this stream are not named until they change. A deleted course or folder is named once more; it is gone from the lists. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "parameters": [
+          {
+            "name": "afterSeq",
+            "in": "query",
+            "required": false,
+            "description": "Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence.",
+            "schema": { "type": "integer", "minimum": 0 }
+          },
+          {
+            "name": "tail",
+            "in": "query",
+            "required": false,
+            "description": "true: skip the backlog and send only what changes from now on. A cursor other than 0 takes precedence, so an EventSource that reconnects with one misses nothing.",
+            "schema": { "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The notification stream. Each frame's `data` is one of the schemas below, as JSON.",
+            "content": {
+              "text/event-stream": {
+                "schema": { "$ref": "#/components/schemas/NotificationFrame" }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The local token from the runtime's connection file, which acts as the owner of this installation; or the service key, together with the `x-openmaic-principal` header naming the owner (base64url JSON of a Principal)."
+      }
+    },
+    "schemas": {
+      "ErrorBody": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ..."
+              },
+              "message": { "type": "string", "description": "For people; never parse it." }
+            }
+          }
+        },
+        "description": "Every non-2xx answer."
+      },
+      "ResourceRef": {
+        "type": "object",
+        "required": ["type", "id"],
+        "properties": {
+          "type": {
+            "anyOf": [
+              { "type": "string", "const": "generation" },
+              { "type": "string", "const": "course" },
+              { "type": "string", "const": "folder" }
+            ],
+            "description": "The kind of resource a reference or notification names."
+          },
+          "id": { "type": "string", "minLength": 1 }
+        },
+        "description": "Which resource: its kind and id."
+      },
+      "CommandReceipt": {
+        "type": "object",
+        "required": ["idempotencyKey", "duplicate", "resource", "seq"],
+        "properties": {
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up."
+          },
+          "duplicate": {
+            "type": "boolean",
+            "description": "True when this key was already accepted: nothing was applied again, and the receipt is the original one."
+          },
+          "resource": { "$ref": "#/components/schemas/ResourceRef" },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here."
+          },
+          "state": {
+            "type": "string",
+            "description": "The resource's state right after the command was applied, as its snapshot names it. It may have moved on since."
+          }
+        },
+        "description": "The receipt of an accepted command."
+      },
+      "CaughtUpFrame": {
+        "type": "object",
+        "required": ["type", "from", "seq"],
+        "properties": {
+          "type": { "type": "string", "const": "caught_up" },
+          "from": { "type": "integer", "minimum": 0 },
+          "seq": { "type": "integer", "minimum": 0 }
+        },
+        "description": "Sent once per connection, after the backlog after `afterSeq`."
+      },
+      "ResyncFrame": {
+        "type": "object",
+        "required": ["type", "reason", "from", "oldestSeq"],
+        "properties": {
+          "type": { "type": "string", "const": "resync" },
+          "reason": { "anyOf": [{ "type": "string", "const": "compacted" }] },
+          "from": { "type": "integer", "minimum": 0 },
+          "oldestSeq": { "type": "integer", "minimum": 0 },
+          "snapshot": {
+            "type": "string",
+            "description": "The path of the snapshot to read, on this runtime."
+          }
+        },
+        "description": "The events right after `from` were compacted away. Read the snapshot; the stream continues with the oldest event it keeps."
+      },
+      "Principal": {
+        "type": "object",
+        "required": ["ownerId", "kind", "roles", "assurance"],
+        "properties": {
+          "ownerId": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7E]{1,256}$",
+            "description": "Opaque and stable: 1-256 printable ASCII characters, no spaces."
+          },
+          "kind": {
+            "anyOf": [
+              { "type": "string", "const": "anonymous" },
+              { "type": "string", "const": "user" },
+              { "type": "string", "const": "device" },
+              { "type": "string", "const": "shared" },
+              { "type": "string", "const": "service" }
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "maxItems": 64
+          },
+          "assurance": {
+            "anyOf": [
+              { "type": "string", "const": "verified" },
+              { "type": "string", "const": "unverified-legacy" },
+              { "type": "string", "const": "minted" }
+            ],
+            "description": "How much the credential behind the principal proves."
+          }
+        },
+        "description": "The owner a request acts for, as the runtime resolved it."
+      },
+      "CallerPrincipal": {
+        "type": "object",
+        "required": ["ownerId", "kind", "roles", "assurance", "channel"],
+        "properties": {
+          "ownerId": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7E]{1,256}$",
+            "description": "Opaque and stable: 1-256 printable ASCII characters, no spaces."
+          },
+          "kind": {
+            "anyOf": [
+              { "type": "string", "const": "anonymous" },
+              { "type": "string", "const": "user" },
+              { "type": "string", "const": "device" },
+              { "type": "string", "const": "shared" },
+              { "type": "string", "const": "service" }
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "maxItems": 64
+          },
+          "assurance": {
+            "anyOf": [
+              { "type": "string", "const": "verified" },
+              { "type": "string", "const": "unverified-legacy" },
+              { "type": "string", "const": "minted" }
+            ],
+            "description": "How much the credential behind the principal proves."
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "local",
+                "description": "The local token from the connection file: the owner of this installation."
+              },
+              {
+                "type": "string",
+                "const": "service",
+                "description": "A trusted service (the web app) with the service key, acting for an owner."
+              },
+              {
+                "type": "string",
+                "const": "host",
+                "description": "An identity a host registered at startup."
+              }
+            ]
+          }
+        },
+        "description": "The principal of the request, and how it was authenticated."
+      },
+      "Capabilities": {
+        "type": "object",
+        "required": ["contractVersion", "runtimeVersion", "features", "principal"],
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "description": "The version of this contract the runtime implements."
+          },
+          "runtimeVersion": {
+            "type": "string",
+            "description": "The OpenMAIC release the runtime runs."
+          },
+          "features": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Enabled features. Known names: generations, courses, folders, notifications. Ignore unknown ones."
+          },
+          "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
+        }
+      },
+      "GenerationState": {
+        "anyOf": [
+          { "type": "string", "const": "preparing" },
+          { "type": "string", "const": "outlining" },
+          { "type": "string", "const": "awaiting_outline_confirmation" },
+          { "type": "string", "const": "generating" },
+          { "type": "string", "const": "paused" },
+          { "type": "string", "const": "completed" },
+          { "type": "string", "const": "ended" }
+        ]
+      },
+      "GenerationAgents": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["mode"],
+            "properties": {
+              "mode": { "type": "string", "const": "auto" },
+              "presetAgentIds": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" },
+                "maxItems": 20,
+                "description": "Who teaches when generating course-specific agents fails."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["mode", "agentIds"],
+            "properties": {
+              "mode": { "type": "string", "const": "preset" },
+              "agentIds": {
+                "type": "array",
+                "items": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" },
+                "maxItems": 20
+              }
+            }
+          }
+        ],
+        "description": "`auto` generates course-specific agents; `preset` teaches with these agents (built-in or the owner’s custom ones)."
+      },
+      "OutlineReview": {
+        "anyOf": [
+          { "type": "string", "const": "wait" },
+          { "type": "string", "const": "countdown" },
+          { "type": "string", "const": "auto" }
+        ],
+        "description": "`wait` holds the job for confirm-outline; `countdown` confirms the outline itself after a short pause unless hold-outline turns it into `wait`; `auto` confirms it at once."
+      },
+      "StartGenerationBody": {
+        "type": "object",
+        "required": ["requirement"],
+        "properties": {
+          "requirement": { "type": "string", "minLength": 1, "maxLength": 20000 },
+          "materialIds": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Uploads in the owner’s material library, in order."
+          },
+          "interactive": { "type": "boolean" },
+          "taskEngine": { "type": "boolean" },
+          "agents": { "$ref": "#/components/schemas/GenerationAgents" },
+          "learnerProfile": {
+            "type": "object",
+            "properties": {
+              "nickname": { "type": "string", "maxLength": 2000 },
+              "bio": { "type": "string", "maxLength": 2000 }
+            }
+          },
+          "outlineReview": { "$ref": "#/components/schemas/OutlineReview" },
+          "voice": {
+            "type": "object",
+            "required": ["providerId", "voiceId"],
+            "properties": {
+              "providerId": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$" },
+              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "speed": { "type": "number", "exclusiveMinimum": 0, "maximum": 4 }
+            }
+          }
+        }
+      },
+      "GenerationInput": {
+        "type": "object",
+        "required": [
+          "requirement",
+          "materialIds",
+          "interactive",
+          "taskEngine",
+          "agents",
+          "outlineReview"
+        ],
+        "properties": {
+          "requirement": { "type": "string" },
+          "materialIds": { "type": "array", "items": { "type": "string" } },
+          "interactive": { "type": "boolean" },
+          "taskEngine": { "type": "boolean" },
+          "agents": { "$ref": "#/components/schemas/GenerationAgents" },
+          "learnerProfile": {
+            "type": "object",
+            "properties": {
+              "nickname": { "type": "string", "maxLength": 2000 },
+              "bio": { "type": "string", "maxLength": 2000 }
+            }
+          },
+          "outlineReview": { "$ref": "#/components/schemas/OutlineReview" },
+          "voice": {
+            "type": "object",
+            "required": ["providerId", "voiceId"],
+            "properties": {
+              "providerId": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$" },
+              "voiceId": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "speed": { "type": "number", "exclusiveMinimum": 0, "maximum": 4 }
+            }
+          },
+          "releaseMaterials": {
+            "type": "boolean",
+            "description": "Accepted from older clients; has no effect."
+          }
+        }
+      },
+      "SceneOutline": {
+        "type": "object",
+        "required": ["id", "type", "title", "description", "keyPoints", "order"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": {
+            "anyOf": [
+              { "type": "string", "const": "slide" },
+              { "type": "string", "const": "quiz" },
+              { "type": "string", "const": "interactive" },
+              { "type": "string", "const": "pbl" }
+            ]
+          },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "keyPoints": { "type": "array", "items": { "type": "string" } },
+          "order": { "type": "integer" }
+        },
+        "additionalProperties": true,
+        "description": "One planned scene. Other fields (design, quiz, interactive and PBL settings, media requests) are kept as the outline step wrote them."
+      },
+      "GenerationOutline": {
+        "type": "object",
+        "required": ["outlines", "languageDirective", "taskEngineMode", "revision"],
+        "properties": {
+          "outlines": { "type": "array", "items": { "$ref": "#/components/schemas/SceneOutline" } },
+          "languageDirective": { "type": "string" },
+          "courseTitle": { "type": "string" },
+          "taskEngineMode": {
+            "type": "boolean",
+            "description": "The task-engine mode the outline was generated in."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Changes with every edit; confirm-outline names the revision the caller saw."
+          }
+        }
+      },
+      "GenerationAgentsResult": {
+        "type": "object",
+        "required": ["agents", "agentIds"],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "role"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "role": { "type": "string" },
+                "persona": { "type": "string" }
+              },
+              "additionalProperties": true
+            }
+          },
+          "agentIds": { "type": "array", "items": { "type": "string" } },
+          "generatedAgentConfigs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "role"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "role": { "type": "string" }
+              },
+              "additionalProperties": true
+            }
+          },
+          "customAgents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "role"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "role": { "type": "string" }
+              },
+              "additionalProperties": true
+            }
+          }
+        }
+      },
+      "GenerationFailure": {
+        "type": "object",
+        "required": ["step", "message"],
+        "properties": {
+          "step": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+          "message": { "type": "string" },
+          "errorCode": {
+            "type": "string",
+            "description": "RATE_LIMITED, UPSTREAM_ERROR, GENERATION_FAILED, MISSING_API_KEY, INTERNAL_ERROR, ..."
+          },
+          "statusCode": { "type": "integer", "description": "The provider's HTTP status." },
+          "messageKey": {
+            "type": "string",
+            "description": "Translation key of a recovery message."
+          },
+          "failureSeq": { "type": "integer", "minimum": 0 },
+          "resumeState": {
+            "anyOf": [
+              { "type": "string", "const": "preparing" },
+              { "type": "string", "const": "outlining" },
+              { "type": "string", "const": "generating" }
+            ]
+          }
+        }
+      },
+      "GenerationMediaState": {
+        "type": "object",
+        "required": ["mediaType", "status"],
+        "properties": {
+          "mediaType": {
+            "anyOf": [
+              { "type": "string", "const": "image" },
+              { "type": "string", "const": "video" }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              { "type": "string", "const": "pending" },
+              { "type": "string", "const": "generating" },
+              { "type": "string", "const": "done" },
+              { "type": "string", "const": "disabled" },
+              { "type": "string", "const": "failed" }
+            ]
+          },
+          "assetId": { "type": "string" },
+          "posterAssetId": { "type": "string" },
+          "message": { "type": "string" },
+          "errorCode": { "type": "string" },
+          "retryable": { "type": "boolean" },
+          "failureSeq": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "GenerationSnapshot": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "step",
+          "seq",
+          "input",
+          "outline",
+          "agents",
+          "stageId",
+          "progress",
+          "error",
+          "media",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" },
+          "state": { "$ref": "#/components/schemas/GenerationState" },
+          "step": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The step running now, the step a paused job stopped at, or null."
+          },
+          "seq": { "type": "integer", "minimum": 0 },
+          "input": { "$ref": "#/components/schemas/GenerationInput" },
+          "outline": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationOutline" }, { "type": "null" }]
+          },
+          "agents": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationAgentsResult" }, { "type": "null" }]
+          },
+          "stageId": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The course, once its document exists."
+          },
+          "progress": {
+            "type": "object",
+            "required": ["scenesTotal", "scenesCompleted"],
+            "properties": {
+              "scenesTotal": { "type": "integer", "minimum": 0 },
+              "scenesCompleted": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "error": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationFailure" }, { "type": "null" }]
+          },
+          "media": {
+            "type": "object",
+            "patternProperties": {
+              "^.*$": { "$ref": "#/components/schemas/GenerationMediaState" }
+            },
+            "description": "Every generated image and video the job reached, by element id."
+          },
+          "materialKinds": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                { "type": "string", "const": "document" },
+                { "type": "string", "const": "media" }
+              ]
+            }
+          },
+          "materialTruncated": {
+            "type": "object",
+            "properties": {
+              "textChars": { "type": "integer", "minimum": 0 },
+              "images": {
+                "type": "object",
+                "required": ["total", "max"],
+                "properties": {
+                  "total": { "type": "integer", "minimum": 0 },
+                  "max": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          },
+          "outlineAutoConfirmAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A countdown job waiting for its outline: when it confirms it itself."
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "GenerationListItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "step",
+          "seq",
+          "input",
+          "outline",
+          "agents",
+          "stageId",
+          "progress",
+          "error",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" },
+          "state": { "$ref": "#/components/schemas/GenerationState" },
+          "step": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The step running now, the step a paused job stopped at, or null."
+          },
+          "seq": { "type": "integer", "minimum": 0 },
+          "input": { "$ref": "#/components/schemas/GenerationInput" },
+          "outline": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationOutline" }, { "type": "null" }]
+          },
+          "agents": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationAgentsResult" }, { "type": "null" }]
+          },
+          "stageId": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "The course, once its document exists."
+          },
+          "progress": {
+            "type": "object",
+            "required": ["scenesTotal", "scenesCompleted"],
+            "properties": {
+              "scenesTotal": { "type": "integer", "minimum": 0 },
+              "scenesCompleted": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "error": {
+            "anyOf": [{ "$ref": "#/components/schemas/GenerationFailure" }, { "type": "null" }]
+          },
+          "outlineAutoConfirmAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A countdown job waiting for its outline: when it confirms it itself."
+          },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "GenerationList": {
+        "type": "object",
+        "required": ["generations", "limits"],
+        "properties": {
+          "generations": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/GenerationListItem" },
+            "description": "Oldest first. The media and material details are in the snapshot."
+          },
+          "limits": {
+            "type": "object",
+            "required": ["maxActive", "maxWaiting"],
+            "properties": {
+              "maxActive": { "type": "integer", "description": "In progress at once." },
+              "maxWaiting": {
+                "type": "integer",
+                "description": "Waiting for their outline at once."
+              }
+            },
+            "description": "How many generations the owner may have; one more answers 429."
+          }
+        }
+      },
+      "ConfirmOutlineBody": {
+        "type": "object",
+        "required": ["outlineRevision"],
+        "properties": {
+          "outlineRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The revision the caller saw; if the outline moved on, the command answers 409 RUN_STATE_CONFLICT."
+          },
+          "outlines": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SceneOutline" },
+            "description": "An edited outline replacing the current one. Scene order follows the list."
+          }
+        }
+      },
+      "RetryGenerationBody": {
+        "type": "object",
+        "properties": {
+          "media": {
+            "type": "object",
+            "required": ["elementId"],
+            "properties": { "elementId": { "type": "string", "minLength": 1, "maxLength": 128 } },
+            "description": "Retry this failed image or video only; nothing else runs again."
+          }
+        }
+      },
+      "GenerationEvent": {
+        "type": "object",
+        "required": ["generationId", "seq", "ts", "type", "data", "phase"],
+        "properties": {
+          "generationId": { "type": "string", "pattern": "^run-[A-Za-z0-9_-]{16}$" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "ts": {
+            "type": "integer",
+            "description": "Commit time, in milliseconds since the epoch."
+          },
+          "type": {
+            "anyOf": [
+              { "type": "string", "const": "state", "description": "`{ state, step }`" },
+              { "type": "string", "const": "step_started", "description": "`{ step }`" },
+              {
+                "type": "string",
+                "const": "step_retry",
+                "description": "`{ step, attempt, maxAttempts, reason }`"
+              },
+              { "type": "string", "const": "step_completed", "description": "`{ step }`" },
+              {
+                "type": "string",
+                "const": "step_failed",
+                "description": "`{ step, message }`; the job pauses."
+              },
+              { "type": "string", "const": "material_kinds", "description": "`{ kinds }`" },
+              {
+                "type": "string",
+                "const": "material_truncated",
+                "description": "`{ textChars?, images?: { total, max } }`"
+              },
+              { "type": "string", "const": "research_sources", "description": "`{ sources }`" },
+              {
+                "type": "string",
+                "const": "outline_reset",
+                "description": "Discard the outline items so far."
+              },
+              {
+                "type": "string",
+                "const": "outline_language_directive",
+                "description": "`{ data }`"
+              },
+              { "type": "string", "const": "outline_course_title", "description": "`{ data }`" },
+              { "type": "string", "const": "outline_item", "description": "`{ index, outline }`" },
+              {
+                "type": "string",
+                "const": "outline_ready",
+                "description": "`{ revision, outline }`"
+              },
+              {
+                "type": "string",
+                "const": "outline_confirmed",
+                "description": "`{ revision, edited, automatic? }`"
+              },
+              {
+                "type": "string",
+                "const": "outline_review",
+                "description": "`{ outlineReview, autoConfirmAt }`"
+              },
+              { "type": "string", "const": "agents", "description": "`{ agents }`" },
+              { "type": "string", "const": "course_created", "description": "`{ stageId }`" },
+              {
+                "type": "string",
+                "const": "scene_ready",
+                "description": "`{ index, sceneId, order }`"
+              },
+              { "type": "string", "const": "completed", "description": "`{ stageId }`" },
+              { "type": "string", "const": "ended", "description": "`{ stageId }`" },
+              {
+                "type": "string",
+                "const": "media",
+                "description": "`{ elementId, mediaType, status, ... }`"
+              }
+            ]
+          },
+          "data": {
+            "type": "object",
+            "patternProperties": { "^.*$": {} },
+            "description": "As documented for each `type`."
+          },
+          "phase": {
+            "anyOf": [
+              { "type": "string", "const": "backlog" },
+              { "type": "string", "const": "live" }
+            ],
+            "description": "`backlog` before the caught_up frame, `live` after it."
+          }
+        }
+      },
+      "GenerationStreamFrame": {
+        "anyOf": [
+          { "$ref": "#/components/schemas/GenerationEvent" },
+          { "$ref": "#/components/schemas/CaughtUpFrame" },
+          { "$ref": "#/components/schemas/ResyncFrame" }
+        ]
+      },
+      "CourseListItem": {
+        "type": "object",
+        "required": ["id", "seq", "name", "createdAt", "updatedAt", "sceneCount", "owned"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "seq": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string", "description": "May be longer than a command accepts." },
+          "description": { "type": "string" },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "updatedAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "sceneCount": { "type": "integer", "minimum": 0 },
+          "folderId": {
+            "type": "string",
+            "description": "The folder it is filed in. Only on the owner’s own courses."
+          },
+          "interactiveMode": { "type": "boolean" },
+          "taskEngineMode": { "type": "boolean" },
+          "owned": {
+            "type": "boolean",
+            "description": "False for a course the host adds to the library: it can be read, and every command on it answers 404."
+          }
+        }
+      },
+      "CourseList": {
+        "type": "object",
+        "required": ["courses"],
+        "properties": {
+          "courses": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CourseListItem" }
+          },
+          "nextCursor": {
+            "type": "string",
+            "description": "Pass it as `cursor` for the next page. Absent on the last one."
+          }
+        }
+      },
+      "CourseSceneEntry": {
+        "type": "object",
+        "required": ["id", "order", "seq", "title", "type"],
+        "properties": {
+          "id": { "type": "string" },
+          "order": { "type": "number" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "title": { "type": "string" },
+          "type": { "type": "string" }
+        }
+      },
+      "CourseSnapshot": {
+        "type": "object",
+        "required": [
+          "id",
+          "seq",
+          "name",
+          "createdAt",
+          "updatedAt",
+          "sceneCount",
+          "owned",
+          "generationComplete",
+          "scenes"
+        ],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "seq": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string", "description": "May be longer than a command accepts." },
+          "description": { "type": "string" },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "updatedAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "sceneCount": { "type": "integer", "minimum": 0 },
+          "folderId": {
+            "type": "string",
+            "description": "The folder it is filed in. Only on the owner’s own courses."
+          },
+          "interactiveMode": { "type": "boolean" },
+          "taskEngineMode": { "type": "boolean" },
+          "owned": {
+            "type": "boolean",
+            "description": "False for a course the host adds to the library: it can be read, and every command on it answers 404."
+          },
+          "generationComplete": { "type": "boolean" },
+          "scenes": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CourseSceneEntry" },
+            "description": "The pages, in order, without content."
+          }
+        }
+      },
+      "CourseScene": {
+        "type": "object",
+        "required": ["id", "seq", "content"],
+        "properties": {
+          "id": { "type": "string" },
+          "seq": { "type": "integer", "minimum": 0 },
+          "content": {
+            "type": "object",
+            "patternProperties": { "^.*$": {} },
+            "description": "The page as the course format (`@openmaic/dsl`) defines a scene."
+          }
+        }
+      },
+      "CourseScenes": {
+        "type": "object",
+        "required": ["scenes", "remaining"],
+        "properties": {
+          "scenes": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CourseScene" },
+            "description": "In the order asked for. A page the course does not have is left out."
+          },
+          "remaining": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Pages asked for that did not fit into this answer: ask for them next."
+          }
+        }
+      },
+      "CreateCourseBody": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "\\S",
+            "description": "Surrounding space is dropped."
+          },
+          "description": { "type": "string", "maxLength": 4000 }
+        }
+      },
+      "RenameCourseBody": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "\\S",
+            "description": "Surrounding space is dropped."
+          }
+        }
+      },
+      "MoveCourseBody": {
+        "type": "object",
+        "required": ["folderId"],
+        "properties": {
+          "folderId": {
+            "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }],
+            "description": "null: in no folder."
+          }
+        }
+      },
+      "Folder": {
+        "type": "object",
+        "required": ["id", "seq", "name", "order", "createdAt", "updatedAt"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "seq": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string" },
+          "order": { "type": "number", "description": "Folders are shown in ascending order." },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "updatedAt": { "type": "number", "description": "Milliseconds since 1970." }
+        }
+      },
+      "FolderList": {
+        "type": "object",
+        "required": ["folders"],
+        "properties": {
+          "folders": { "type": "array", "items": { "$ref": "#/components/schemas/Folder" } }
+        }
+      },
+      "FolderNameBody": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Surrounding space is dropped. At most 40 columns wide, where a full-width character takes two; no other folder of the owner may have the name in any case."
+          }
+        }
+      },
+      "ResourceChanged": {
+        "type": "object",
+        "required": ["type", "seq", "resource", "resourceSeq"],
+        "properties": {
+          "type": { "type": "string", "const": "resource_changed" },
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "This stream's own cursor (the SSE frame id): reconnect with `afterSeq` set to it."
+          },
+          "resource": { "$ref": "#/components/schemas/ResourceRef" },
+          "resourceSeq": { "type": "integer", "minimum": 0 }
+        },
+        "description": "The resource moved on to `resourceSeq`."
+      },
+      "NotificationFrame": {
+        "anyOf": [
+          { "$ref": "#/components/schemas/ResourceChanged" },
+          { "$ref": "#/components/schemas/CaughtUpFrame" },
+          { "$ref": "#/components/schemas/ResyncFrame" }
+        ]
+      },
+      "ConnectionFile": {
+        "type": "object",
+        "required": ["version", "url", "token", "pid", "contractVersion", "startedAt"],
+        "properties": {
+          "version": { "type": "number", "const": 1, "description": "The format of this file." },
+          "url": { "type": "string", "description": "Where to connect, from this machine." },
+          "token": {
+            "type": "string",
+            "description": "The local token: send it as `Authorization: Bearer <token>`. A secret."
+          },
+          "pid": { "type": "integer", "description": "The runtime process." },
+          "contractVersion": { "type": "string" },
+          "startedAt": { "type": "string", "format": "date-time" }
+        },
+        "description": "How a client on this machine reaches the runtime."
+      }
+    }
+  }
+}

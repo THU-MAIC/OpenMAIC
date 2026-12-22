@@ -1,0 +1,79 @@
+/** What the user is told when the runtime refuses a request, and what to do next. */
+import type { RuntimeApiError } from '../runtime/contract/generated/sdk';
+
+import { plain } from './output';
+
+/** What a command works on. */
+export type Resource = 'generation' | 'course' | 'folder';
+
+export const LIST_COMMAND: Record<Resource, string> = {
+  generation: 'openmaic runs list',
+  course: 'openmaic courses list',
+  folder: 'openmaic folders list',
+};
+
+type Explanation = readonly [problem: string, nextStep?: string];
+
+const NOT_FOUND: Record<Resource, Explanation> = {
+  generation: ['There is no such generation'],
+  course: [
+    'There is no such course in this library',
+    `See the ids with: ${LIST_COMMAND.course} (one marked read-only cannot be changed)`,
+  ],
+  folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
+};
+
+const FOLDER_NAME_TOO_LONG: Explanation = [
+  'The folder name is too long',
+  'It may take 40 columns: 40 Latin letters, or 20 Chinese characters.',
+];
+
+const EXPLANATIONS: Record<string, Explanation> = {
+  COURSE_GENERATING: [
+    'The course is still being generated, so it cannot be changed yet',
+    `Try again when its generation is over. See how far it is with: ${LIST_COMMAND.generation}`,
+  ],
+  COURSE_VERSION_UNSUPPORTED: [
+    'The course was written by a newer version of OpenMAIC',
+    'Update OpenMAIC and restart the runtime, then try again.',
+  ],
+  FOLDER_NOT_FOUND: [
+    'There is no such folder, so the course was not moved',
+    `See the ids with: ${LIST_COMMAND.folder}`,
+  ],
+  FOLDER_NAME_DUPLICATE: [
+    'There is already a folder with this name; upper and lower case count as the same',
+    `Choose another name. See the folders with: ${LIST_COMMAND.folder}`,
+  ],
+  FOLDER_NAME_EMPTY: ['The folder name is empty', 'Give it at least one visible character.'],
+  FOLDER_NAME_TOO_LONG,
+  FOLDER_LIMIT_REACHED: [
+    'This library has as many folders as it can hold',
+    'Delete one first: openmaic folders delete <id>. Its courses stay in the library.',
+  ],
+  OWNER_BUSY: [
+    'Another change to this library is in progress, so nothing was changed',
+    'Try again in a few seconds.',
+  ],
+};
+
+/** A name the contract itself does not allow: the runtime says only which field it is. */
+const NAME_NOT_ALLOWED: Partial<Record<Resource, Explanation>> = {
+  course: ['The course name is too long', 'It may have up to 120 characters.'],
+  folder: FOLDER_NAME_TOO_LONG,
+};
+
+function explanation({ code, message }: RuntimeApiError, resource: Resource): Explanation {
+  if (code === 'NOT_FOUND') return NOT_FOUND[resource];
+  const known = Object.hasOwn(EXPLANATIONS, code)
+    ? EXPLANATIONS[code]
+    : code === 'INVALID_REQUEST' && message.endsWith(' at /name')
+      ? NAME_NOT_ALLOWED[resource]
+      : undefined;
+  return known ?? [plain(message)];
+}
+
+export function refusalText(error: RuntimeApiError, resource: Resource): string {
+  const [problem, nextStep] = explanation(error, resource);
+  return `${problem} (${plain(error.code)})${nextStep ? `\n${nextStep}` : ''}`;
+}

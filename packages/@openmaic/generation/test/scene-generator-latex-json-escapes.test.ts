@@ -256,4 +256,83 @@ describe('scene generator LaTeX JSON escape validation and recovery', () => {
     ];
     expect(findMalformedLatex(parsedValid as never)).toBeUndefined();
   });
+
+  describe('rare escapes (#2357)', () => {
+    /** A model response whose formula property is written as `"<key>":"<latexSource>"`, verbatim. */
+    function response(latexSource: string, key = 'latex'): string {
+      return `{"elements":[{"id":"latex_1","type":"latex","left":100,"top":100,"width":300,"height":100,"${key}":"${latexSource}"}],"remark":"Rare escapes"}`;
+    }
+
+    async function generate(rawJson: string) {
+      const failures: SceneContentFailure[] = [];
+      const content = (await generateSceneContent(slideOutline(), async () => rawJson, {
+        onFailure: (failure) => failures.push(failure),
+      })) as GeneratedSlideContent | null;
+      const latexEl = content?.elements[0] as { latex: string; html?: string } | undefined;
+      return { content, failures, latexEl };
+    }
+
+    const rejected: Array<[string, string, string?]> = [
+      // 1. One-letter accents decode to control characters followed by a group.
+      ['a backspace accent \\b{o}', String.raw`\b{o}`],
+      ['a form feed before a non-letter', String.raw`\f(x)`],
+      ['a ring accent \\r{a}', String.raw`\r{a} + 1`],
+      // 2. JSON only allows a lowercase \u escape.
+      ['an uppercase \\U escape', String.raw`\U03C0 r`],
+      // 3. Control characters written as \u escapes decode like \f, \b, \t and \r.
+      ['\\frac written with \\u000c', String.raw`\u000crac{1}{2}`],
+      ['\\beta written with \\u0008', String.raw`\u0008eta`],
+      ['\\times written with \\u0009', String.raw`a \u0009imes b`],
+      ['\\r{a} written with \\u000d', String.raw`\u000d{a}`],
+      // 4. A property name the raw scan cannot match.
+      ['an escaped property name', String.raw`\frac{1}{2}`, String.raw`lat\u0065x`],
+      ['an escaped property name with \\times', String.raw`a \times b`, String.raw`l\u0061tex`],
+    ];
+
+    it.each(rejected)('rejects %s', async (_name, source, key) => {
+      const { content, failures } = await generate(response(source, key));
+      expect(content).toBeNull();
+      expect(failures).toHaveLength(1);
+      expect(failures[0].code).toBe('invalid-model-output');
+      expect(failures[0].message).toContain('Malformed LaTeX');
+    });
+
+    const accepted: Array<[string, string, string, string?]> = [
+      ['a correctly escaped fraction', String.raw`\\frac{1}{2}`, '\\frac{1}{2}'],
+      ['a correctly escaped ring accent', String.raw`\\r{a}`, '\\r{a}'],
+      ['a tab before an equals sign', String.raw`x\t= z`, 'x\t= z'],
+      ['a newline before an operator', String.raw`x\n+ y`, 'x\n+ y'],
+      ['a Windows line break before a group', String.raw`a\r\n{b}`, 'a\r\n{b}'],
+      // KaTeX defines no one-letter \t command, so a tab before a group stays whitespace.
+      ['a tab before a group', String.raw`x\t{y}`, 'x\t{y}'],
+      ['a surrogate pair', String.raw`\uD835\uDC00 + 1`, '\u{1D400} + 1'],
+      ['an accented letter', String.raw`\u00e9 = 1`, 'é = 1'],
+      [
+        'an escaped property name',
+        String.raw`\\frac{1}{2}`,
+        '\\frac{1}{2}',
+        String.raw`lat\u0065x`,
+      ],
+    ];
+
+    it.each(accepted)('accepts %s', async (_name, source, expected, key) => {
+      const { content, failures, latexEl } = await generate(response(source, key));
+      expect(failures).toEqual([]);
+      expect(content).not.toBeNull();
+      expect(latexEl?.latex).toBe(expected);
+      expect(latexEl?.html).toContain('katex');
+      expect(latexEl?.html).not.toContain('katex-error');
+    });
+
+    it('checks parsed formulas for one-letter accents when the raw response is unavailable', () => {
+      const element = { type: 'latex', left: 0, top: 0, width: 100, height: 50 };
+      expect(findMalformedLatex([{ ...element, latex: '\x0d{a}' }] as never)).toContain(
+        'control characters',
+      );
+      expect(findMalformedLatex([{ ...element, latex: '\x08{o}' }] as never)).toContain(
+        'control characters',
+      );
+      expect(findMalformedLatex([{ ...element, latex: 'a\r\n{b}' }] as never)).toBeUndefined();
+    });
+  });
 });

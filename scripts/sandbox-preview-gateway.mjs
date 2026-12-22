@@ -349,19 +349,17 @@ const server = http.createServer(async (req, res) => {
           renewed.expiresAt !== target.expiresAt)
       )
         throw new PreviewResolveError(502);
-      res.writeHead(204, {
-        'cache-control': 'no-store',
-        ...(renewed
-          ? {
-              'set-cookie': previewAuthorizationCookies(
-                cookieName,
-                renewed.ticket,
-                renewed.expiresAt,
-              ),
-              'x-openmaic-preview-expires-at': String(renewed.expiresAt),
-            }
-          : {}),
-      });
+      if (renewed) {
+        // The workbench can own fixed-page renewal. Input still records activity
+        // and reports a possible earlier deadline without replacing a shared cookie.
+        res.setHeader('x-openmaic-preview-expires-at', String(renewed.expiresAt));
+        if (req.headers['x-openmaic-preview-renew'] !== 'owner')
+          res.setHeader(
+            'set-cookie',
+            previewAuthorizationCookies(cookieName, renewed.ticket, renewed.expiresAt),
+          );
+      }
+      res.writeHead(204, { 'cache-control': 'no-store' });
       res.end();
       return;
     }

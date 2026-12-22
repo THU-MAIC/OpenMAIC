@@ -45,8 +45,8 @@ export type AgentEventWakeupRoute =
   | { kind: 'stage'; stageId: string }
   /** A generation run's event log (`lib/server/generation/run/`). */
   | { kind: 'generation-run'; runId: string }
-  /** The generation runs of one owner: one changed state. */
-  | { kind: 'generation-run-owner'; ownerId: string };
+  /** What the notifications of one owner name (`lib/server/notifications/`): some of it changed. */
+  | { kind: 'owner-resources'; ownerId: string };
 
 type Subscriber = () => void;
 
@@ -112,8 +112,8 @@ function routeKey(route: AgentEventWakeupRoute): string {
       return `stage:${route.stageId}`;
     case 'generation-run':
       return `generation-run:${route.runId}`;
-    case 'generation-run-owner':
-      return `generation-run-owner:${route.ownerId}`;
+    case 'owner-resources':
+      return `owner-resources:${route.ownerId}`;
   }
 }
 
@@ -133,12 +133,8 @@ function parseRoute(notification: Notification): AgentEventWakeupRoute | null {
     if (value.kind === 'generation-run' && typeof value.runId === 'string' && value.runId) {
       return { kind: 'generation-run', runId: value.runId };
     }
-    if (
-      value.kind === 'generation-run-owner' &&
-      typeof value.ownerId === 'string' &&
-      value.ownerId
-    ) {
-      return { kind: 'generation-run-owner', ownerId: value.ownerId };
+    if (value.kind === 'owner-resources' && typeof value.ownerId === 'string' && value.ownerId) {
+      return { kind: 'owner-resources', ownerId: value.ownerId };
     }
   } catch {
     // A malformed or foreign payload is unrelated to this process's streams.

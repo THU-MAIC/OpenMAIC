@@ -68,6 +68,20 @@ const SHIPPED: readonly (readonly [
     '604cdd8de13dc8cb8b5f70a97d2e37deba1bc7eb67b687d6d7b3b3d59c631c79',
   ],
   [
+    'course-host-attributes',
+    1,
+    'baseline',
+    false,
+    '56a8a18bd0d49084b45541329680935ba116e0872790e8c809dded7136431930',
+  ],
+  [
+    'resource-revisions',
+    1,
+    'baseline',
+    false,
+    'b738605821626736962df07ab2e30d39f7291858ebbe00283883b45e48fc73ff',
+  ],
+  [
     'owner-material',
     1,
     'baseline',
@@ -157,6 +171,13 @@ const SHIPPED: readonly (readonly [
     'baseline',
     true,
     'c7eaf8e6df8b27b2cb1a4f38ad908e7d790a4f8af8ee865268df19ed543231c8',
+  ],
+  [
+    'runtime-commands',
+    1,
+    'baseline',
+    false,
+    'a4435a15813d1d1f4682e210c7a88035d71fd15efe26dc9a9ac3578d68201d66',
   ],
   [
     'agent-session',
@@ -255,6 +276,20 @@ const SHIPPED: readonly (readonly [
     'host_attributes',
     true,
     '73994d78d22a31a3b7c62f9ecb147a20bd70ffa17ab036f7bd6a75df682d9827',
+  ],
+  [
+    'generation-runs',
+    6,
+    'command_keys',
+    true,
+    'f922ff516da703df9e2a05cfd038203fa6821f3d4d6a3226097790352e3a13df',
+  ],
+  [
+    'generation-runs',
+    7,
+    'owner_notifications',
+    true,
+    'ba27faf0947b7fcf3d2b4ab1e8fa5c0e0b38d9a2ff81aa5a07f22e8c1b6d5db4',
   ],
   [
     'sandbox-environments',

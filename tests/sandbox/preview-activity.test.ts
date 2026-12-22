@@ -79,6 +79,7 @@ it('tracks input before iframe load, follows document replacement and does not d
   expect(fetchMock.mock.calls[0][0].headers.get('x-openmaic-preview-activity')).toBe(
     'test-only-activity-capability',
   );
+  expect(fetchMock.mock.calls[0][0].headers.has('x-openmaic-preview-renew')).toBe(false);
   loaded();
   await vi.advanceTimersByTimeAsync(1000);
   expect(appDocument!.addEventListener).toHaveBeenCalledTimes(3);
@@ -138,7 +139,10 @@ it('keeps new tabs top-level and clears the ticket before redirecting or mountin
   const html = previewShell('test-nonce');
   expect(html).toContain("standaloneDocument===true?'/?__openmaic_document=1':'/'");
   expect(html).toContain('frame.src=documentPath');
-  expect(html).toContain('(frame,activityKey,appOrigin,controlled,900000)');
+  expect(html).toContain("ownerRenews=controlled&&params.get('openmaic-renew')==='owner'");
+  expect(html).toContain(
+    '(frame,activityKey,appOrigin,controlled,900000,ownerRenews&&standaloneDocument===true)',
+  );
   expect(html).toContain('nonce="test-nonce"');
   expect(html).toContain('if(window.top===window){location.replace(documentPath);return;}');
   const clearTicket = html.indexOf("ticket=''");
@@ -152,6 +156,22 @@ it('keeps new tabs top-level and clears the ticket before redirecting or mountin
   );
 });
 
+it('keeps the activity capability on owner-managed input', async () => {
+  installPreviewActivity(
+    { addEventListener: vi.fn(), contentDocument: appDocument },
+    'test-only-activity-capability',
+    'https://app.example.com',
+    false,
+    PREVIEW_GRANT_TTL_MS,
+    true,
+  );
+  listeners.get('keydown')!({ isTrusted: true });
+  await vi.advanceTimersByTimeAsync(0);
+  const headers = fetchMock.mock.calls[0][0].headers;
+  expect(headers.get('x-openmaic-preview-renew')).toBe('owner');
+  expect(headers.get('x-openmaic-preview-activity')).toBe('test-only-activity-capability');
+});
+
 it('notifies only the app origin of a confirmed renewal, without forwarding credentials', async () => {
   const expiresAt = Date.now() + 15 * 60_000;
   fetchMock.mockResolvedValue(
@@ -163,7 +183,7 @@ it('notifies only the app origin of a confirmed renewal, without forwarding cred
   listeners.get('keydown')!({ isTrusted: true });
   await vi.advanceTimersByTimeAsync(0);
   expect(notify).toHaveBeenCalledWith(
-    { type: 'openmaic-preview-activity', expiresAt },
+    { type: 'openmaic-preview-activity', expiresAt, startedAt: Date.now() },
     'https://app.example.com',
   );
   expect(JSON.stringify(notify.mock.calls)).not.toContain('capability');

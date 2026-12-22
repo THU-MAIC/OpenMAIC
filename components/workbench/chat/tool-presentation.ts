@@ -272,7 +272,7 @@ function salientArg(args: Record<string, unknown>): string | undefined {
  * label with the title arriving four minutes later is exactly the "nothing is
  * happening" feeling the traces were added for.
  */
-const teachingToolLabels = {
+export const teachingToolLabels = {
   read_file: 'workbench.tool.label.readFile',
   write_file: 'workbench.tool.label.writeFile',
   list_files: 'workbench.tool.label.listFiles',

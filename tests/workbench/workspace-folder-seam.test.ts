@@ -3,8 +3,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   workspaceFolderAdapter,
   workspaceFoldersAvailable,
-  WorkspaceFolderNameError,
 } from '@/components/workbench/workspace/workspace-folder-seam';
+import type { FolderNameError } from '@/lib/utils/folder-name-validation';
+
+const receipt = () =>
+  Response.json(
+    {
+      idempotencyKey: 'key',
+      duplicate: false,
+      resource: { type: 'folder', id: 'folder/one' },
+      seq: 1,
+    },
+    { status: 202 },
+  );
 
 describe('workspace folder adapter', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -14,34 +25,44 @@ describe('workspace folder adapter', () => {
     expect(workspaceFolderAdapter).toBeTruthy();
   });
 
-  it('creates, renames, and removes folders through the landed routes', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+  it('creates, renames, and removes folders through the Runtime', async () => {
+    const fetchMock = vi.fn(async () => receipt());
     vi.stubGlobal('fetch', fetchMock);
 
     await workspaceFolderAdapter.create('References');
     await workspaceFolderAdapter.rename('folder/one', 'Reading');
     await workspaceFolderAdapter.removeKeepingCourses('folder/one');
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/folders', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'References' }),
-    });
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/folders/folder%2Fone', {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Reading' }),
-    });
-    expect(fetchMock).toHaveBeenNthCalledWith(3, '/api/folders/folder%2Fone?mode=ungroup', {
-      method: 'DELETE',
-    });
+    const command = (body: object) =>
+      expect.objectContaining({
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': expect.stringMatching(/\S/),
+        },
+        body: JSON.stringify(body),
+      });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/v1/folders',
+      command({ name: 'References' }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/v1/folders/folder%2Fone/rename',
+      command({ name: 'Reading' }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      '/api/v1/folders/folder%2Fone/delete',
+      command({}),
+    );
   });
 
   it.each([
     ['FOLDER_NAME_DUPLICATE', 'duplicate'],
     ['FOLDER_NAME_TOO_LONG', 'tooLong'],
     ['FOLDER_NAME_EMPTY', 'empty'],
-    ['FOLDER_NAME_INVALID', 'invalid'],
     ['FOLDER_LIMIT_REACHED', 'limit'],
   ] as const)('maps %s onto the rail error kind %s', async (code, kind) => {
     vi.stubGlobal(
@@ -57,6 +78,6 @@ describe('workspace folder adapter', () => {
     await expect(workspaceFolderAdapter.create('name')).rejects.toMatchObject({
       kind,
       message: 'refused',
-    } satisfies Partial<WorkspaceFolderNameError>);
+    } satisfies Partial<FolderNameError>);
   });
 });

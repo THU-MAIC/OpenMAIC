@@ -7,6 +7,8 @@
  */
 import { AudioProviderError, TTSVoiceUnavailableError } from '@/lib/audio/provider-error';
 import { QwenVoiceCloneError } from '@/lib/audio/qwen-voice-clone';
+import { ProviderActionRequiredError } from '@/lib/server/provider-action';
+import { ProviderQuotaExhaustedError } from '@/lib/server/provider-quota';
 import { createOpenAI } from '@ai-sdk/openai';
 import { NextRequest } from 'next/server';
 import { Pool } from 'pg';
@@ -75,6 +77,8 @@ import {
 } from '@openmaic/storage/server/reference';
 import type { SceneOutline } from '@/lib/types/generation';
 import type { Scene } from '@/lib/types/stage';
+
+import { startTestEmbeddedRuntime } from '../helpers/embedded-runtime';
 
 const contractUrl = process.env.PG_CONTRACT_URL;
 const TEST_SCHEMA = 'openmaic_generation_runs_test';
@@ -318,6 +322,7 @@ function cookie(value: string) {
 describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   let admin: Pool;
   let pool: Pool;
+  let runtime: Awaited<ReturnType<typeof startTestEmbeddedRuntime>>;
   const previousEnv = {
     DATABASE_URL: process.env.DATABASE_URL,
     ASSET_S3_BUCKET: process.env.ASSET_S3_BUCKET,
@@ -334,6 +339,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
     process.env.ASSET_S3_BUCKET = '';
     resetGenerationRunSchemaForTests();
     await getServerPersistenceProvider(databaseUrl, () => pool);
+    runtime = await startTestEmbeddedRuntime();
   });
 
   beforeEach(() => {
@@ -342,6 +348,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    await runtime.close();
     await stopAgentEventNotifyBus();
     for (const [name, value] of Object.entries(previousEnv)) {
       if (value === undefined) delete process.env[name];
@@ -1636,23 +1643,85 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
   it.each([
     [new AudioProviderError('EXAMPLE_RECREATE', 409, 'voice-incompatible'), 1, 'EXAMPLE_RECREATE'],
     [new QwenVoiceCloneError('QWEN_VC_RECLONE_REQUIRED', 409), 1, 'QWEN_VC_RECLONE_REQUIRED'],
-    [new QwenVoiceCloneError('QWEN_VC_TIMEOUT', 504), 3, 'INTERNAL_ERROR'],
-    [new QwenVoiceCloneError('QWEN_VC_HTTP_ERROR', 503), 3, 'INTERNAL_ERROR'],
+    [new ProviderQuotaExhaustedError('Example', 'no credit'), 1, 'PROVIDER_QUOTA_EXHAUSTED'],
+    [
+      new ProviderActionRequiredError('Sign in again', {
+        statusCode: 401,
+        reason: 'reauth-required',
+      }),
+      1,
+      'PROVIDER_ACTION_REQUIRED',
+    ],
+  ] as const)('pauses on actionable narration failure $2', async (error, attempts, errorCode) => {
+    const narrateClip = vi.fn().mockRejectedValue(error);
+    const { services } = fakeServices({ research: async () => null, narrateClip });
+    const run = await start(runInput({ outlineReview: 'auto' }));
+    expect(await drive(run.id, services)).toBe('paused');
+    expect(narrateClip).toHaveBeenCalledTimes(attempts);
+    const stored = (await readGenerationRun(run.id, OWNER))!;
+    expect(stored.error?.errorCode).toBe(errorCode);
+    expect(stored.progress.scenesCompleted).toBe(0);
+  });
+
+  it.each([
+    ['QWEN_VC_TIMEOUT', new QwenVoiceCloneError('QWEN_VC_TIMEOUT', 504)],
+    ['QWEN_VC_HTTP_ERROR', new QwenVoiceCloneError('QWEN_VC_HTTP_ERROR', 503)],
   ] as const)(
-    'preserves narration retry and public failure for $0.code',
-    async (error, attempts, errorCode) => {
+    'retries and degrades ordinary narration failure %s to unvoiced clips',
+    async (_code, error) => {
       const narrateClip = vi.fn().mockRejectedValue(error);
       const { services } = fakeServices({ research: async () => null, narrateClip });
       const run = await start(runInput({ outlineReview: 'auto' }));
-      expect(await drive(run.id, services)).toBe('paused');
-      expect(narrateClip).toHaveBeenCalledTimes(attempts);
+      expect(await drive(run.id, services)).toBe('completed');
+      // First scene retries twice (3 attempts); scenes 2 and 3 retry five times each (6 attempts).
+      expect(narrateClip).toHaveBeenCalledTimes(15);
       const stored = (await readGenerationRun(run.id, OWNER))!;
-      expect(stored.error?.errorCode).toBe(errorCode);
-      expect(stored.progress.scenesCompleted).toBe(0);
+      expect(stored).toMatchObject({
+        state: 'completed',
+        error: null,
+        narrationUnvoiced: 3,
+        progress: { scenesTotal: 3, scenesCompleted: 3 },
+      });
+      const document = (await documentStore(OWNER).loadDocument(stored.stageId!))!;
+      for (const scene of document.scenes) {
+        const speeches = (scene.actions ?? []).filter((action) => action.type === 'speech');
+        expect(speeches.length).toBeGreaterThan(0);
+        for (const speech of speeches) {
+          expect('audioId' in speech ? speech.audioId : undefined).toBeUndefined();
+        }
+      }
     },
   );
 
-  it('releases the clips of a narration attempt that failed', async () => {
+  it('releases the clips of an actionable narration failure that pauses the run', async () => {
+    const base = fakeServices({ research: async () => null });
+    let clips = 0;
+    const { services, calls } = fakeServices({
+      research: async () => null,
+      sceneActions: async (owner, input, ctx) => {
+        const result = await base.services.sceneActions(owner, input, ctx);
+        result.scene.actions = [
+          ...result.scene.actions!,
+          { id: `second-${input.outline.id}`, type: 'speech', text: 'Second line.' },
+        ] as never;
+        return result;
+      },
+      narrateClip: async (owner, input, ctx) => {
+        clips += 1;
+        if (clips === 2) throw new QwenVoiceCloneError('QWEN_VC_RECLONE_REQUIRED', 409);
+        return base.services.narrateClip(owner, input, ctx);
+      },
+    });
+    const run = await start(runInput({ outlineReview: 'auto' }));
+    expect(await drive(run.id, services)).toBe('paused');
+    expect(calls.releasedClips).toHaveLength(1);
+    const entries = await pool.query('SELECT 1 FROM asset_entries WHERE id = ANY($1)', [
+      calls.releasedClips,
+    ]);
+    expect(entries.rows).toEqual([]);
+  });
+
+  it('keeps succeeded clips and degrades an ordinary failing clip without pausing', async () => {
     const base = fakeServices({ research: async () => null });
     let clips = 0;
     const { services, calls } = fakeServices({
@@ -1672,12 +1741,21 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
       },
     });
     const run = await start(runInput({ outlineReview: 'auto' }));
-    expect(await drive(run.id, services)).toBe('paused');
-    expect(calls.releasedClips).toHaveLength(1);
-    const entries = await pool.query('SELECT 1 FROM asset_entries WHERE id = ANY($1)', [
-      calls.releasedClips,
-    ]);
-    expect(entries.rows).toEqual([]);
+    expect(await drive(run.id, services)).toBe('completed');
+    expect(calls.releasedClips).toEqual([]);
+    const stored = (await readGenerationRun(run.id, OWNER))!;
+    expect(stored).toMatchObject({
+      state: 'completed',
+      error: null,
+      narrationUnvoiced: 1,
+      progress: { scenesTotal: 3, scenesCompleted: 3 },
+    });
+    const document = (await documentStore(OWNER).loadDocument(stored.stageId!))!;
+    const firstSpeeches = (document.scenes[0]!.actions ?? []).filter(
+      (action) => action.type === 'speech',
+    );
+    expect('audioId' in firstSpeeches[0]! ? firstSpeeches[0]!.audioId : undefined).toBeTruthy();
+    expect('audioId' in firstSpeeches[1]! ? firstSpeeches[1]!.audioId : undefined).toBeUndefined();
   });
 
   it('caps the run streams one owner holds', async () => {

@@ -38,7 +38,7 @@ export class MockApi {
   }
 
   /**
-   * A scripted server-side generation run behind `/api/generation-runs/**`
+   * A scripted server-side generation run behind `/api/v1/**`
    * (see {@link MockGenerationRun}).
    */
   async mockGenerationRun(options: MockRunOptions = {}): Promise<MockGenerationRun> {
@@ -150,11 +150,11 @@ export type MockRunInput = Record<string, unknown>;
  * A run as the server keeps it, scripted: starting it streams the outline
  * item by item after the page attached and waits for confirmation;
  * confirming (checked against the outline revision, idempotent by
- * `commandId`) writes the first scene's course (produced by the run, so the
+ * its `Idempotency-Key`) writes the first scene's course (produced by the run, so the
  * classroom follows it), then the second scene while the classroom is open,
- * then completes. The event stream answers from its cursor (`after` /
- * `Last-Event-ID`) and the owner list and stream show the run while it is
- * active.
+ * then completes. The event stream answers from its cursor (`afterSeq` /
+ * `Last-Event-ID`) and the owner's list and notifications show the run while
+ * it is active.
  */
 export class MockGenerationRun {
   readonly id = `run-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
@@ -245,7 +245,7 @@ export class MockGenerationRun {
       this.autoConfirmAt = null;
       this.push('outline_review', { outlineReview: 'wait', autoConfirmAt: null });
     }
-    return { status: 200, body: { success: true, state: this.state, seq: this.events.length } };
+    return { status: 202, body: this.receipt() };
   }
 
   /** Move the outline to a new revision, as an edit confirmed in another tab would. */
@@ -287,13 +287,15 @@ export class MockGenerationRun {
 
   /** Serve this run to another page too (a second tab of the same owner). */
   async attach(page: Page) {
-    await page.route('**/api/generation-runs**', (route) => this.handle(route));
+    await page.route('**/api/v1/**', (route) => this.handle(route));
   }
 
   private async handle(route: Route) {
     const request = route.request();
     const url = new URL(request.url());
-    const path = url.pathname;
+    const path = url.pathname.replace('/api/v1', '');
+    // The course library is the server's own, with the courses a spec seeded.
+    if (/^\/(courses|folders)(\/|$)/.test(path)) return route.fallback();
     const method = request.method();
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -305,16 +307,10 @@ export class MockGenerationRun {
       });
     const limits = { maxActive: 2, maxWaiting: 10 };
 
-    if (path === '/api/generation-runs' && method === 'POST') {
+    if (path === '/generations' && method === 'POST') {
       if (this.options.atRunLimit) {
-        return json(
-          {
-            success: false,
-            errorCode: 'ACTIVE_RUN_LIMIT',
-            error: 'At most 2 courses may be generated at once',
-          },
-          429,
-        );
+        const message = 'At most 2 courses may be generated at once';
+        return json({ error: { code: 'ACTIVE_RUN_LIMIT', message } }, 429);
       }
       this.input = {
         outlineReview: 'wait',
@@ -347,30 +343,28 @@ export class MockGenerationRun {
           if (this.input.outlineReview === 'countdown') this.startCountdown();
         },
       ]);
-      return json({ success: true, run: this.snapshot() }, 202);
+      return json(this.receipt(), 202);
     }
-    if (path === '/api/generation-runs' && method === 'GET') {
-      return json({ success: true, runs: this.active() ? [this.snapshot()] : [], limits });
+    if (path === '/generations') {
+      return json({ generations: this.active() ? [this.snapshot()] : [], limits });
     }
-    if (path === '/api/generation-runs/events') {
-      const frame = `event: runs\ndata: ${JSON.stringify({ type: 'runs', runs: this.active() ? [this.snapshot()] : [] })}\n\n`;
-      return sse(`retry: 1000\n${frame}`);
+    if (path === '/notifications') {
+      return sse(
+        `retry: 1000\nevent: caught_up\ndata: ${JSON.stringify({ type: 'caught_up', from: 0, seq: 1 })}\n\n`,
+      );
     }
-    if (
-      path !== `/api/generation-runs/${this.id}` &&
-      !path.startsWith(`/api/generation-runs/${this.id}/`)
-    ) {
-      return route.fulfill({ status: 404, body: 'Not found' });
+    if (!path.startsWith(`/generations/${this.id}/`)) {
+      return json({ error: { code: 'NOT_FOUND', message: 'Not found' } }, 404);
     }
     if (path.endsWith('/events')) {
       const cursor = Number(
-        request.headers()['last-event-id'] ?? url.searchParams.get('after') ?? 0,
+        request.headers()['last-event-id'] ?? url.searchParams.get('afterSeq') ?? 0,
       );
       const frames = this.events
         .filter((event) => event.seq > cursor)
         .map(
           (event) =>
-            `id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify({ runId: this.id, ts: 0, ...event })}\n\n`,
+            `id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify({ generationId: this.id, ts: 0, ...event })}\n\n`,
         )
         .join('');
       const caughtUp = `event: caught_up\ndata: ${JSON.stringify({ type: 'caught_up', seq: this.events.length })}\n\n`;
@@ -378,8 +372,8 @@ export class MockGenerationRun {
     }
     if (method === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>;
-      const commandId = String(body.commandId ?? '');
-      const repeated = this.answered.get(commandId);
+      const key = request.headers()['idempotency-key'] ?? '';
+      const repeated = this.answered.get(key);
       if (repeated) return json(repeated.body, repeated.status);
       const answer = path.endsWith('/confirm-outline')
         ? await this.confirm(body)
@@ -387,18 +381,27 @@ export class MockGenerationRun {
           ? this.hold(body)
           : path.endsWith('/retry')
             ? this.retry(body)
-            : { status: 404, body: 'Not found' };
-      this.answered.set(commandId, answer);
+            : { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Not found' } } };
+      this.answered.set(key, answer);
       return json(answer.body, answer.status);
     }
-    if (method === 'GET') return json({ success: true, run: this.snapshot() });
-    return route.fulfill({ status: 404, body: 'Not found' });
+    return json(this.snapshot());
+  }
+
+  private receipt() {
+    return {
+      idempotencyKey: 'mock',
+      duplicate: false,
+      resource: { type: 'generation', id: this.id },
+      seq: this.events.length,
+      state: this.state,
+    };
   }
 
   private conflict(message: string) {
     return {
       status: 409,
-      body: { success: false, errorCode: 'RUN_STATE_CONFLICT', error: message },
+      body: { error: { code: 'RUN_STATE_CONFLICT', message } },
     };
   }
 
@@ -418,15 +421,7 @@ export class MockGenerationRun {
     this.autoConfirmAt = null;
     this.push('outline_confirmed', { revision: this.revision, edited: !!body.outlines });
     this.generate();
-    return {
-      status: 200,
-      body: {
-        success: true,
-        state: this.state,
-        seq: this.events.length,
-        outlineRevision: this.revision,
-      },
-    };
+    return { status: 202, body: this.receipt() };
   }
 
   /** The confirmed outline goes on to the scenes. */
@@ -466,7 +461,7 @@ export class MockGenerationRun {
       () => this.push('step_started', { step: 'scene:0:content' }),
       ...this.sceneSteps(),
     ]);
-    return { status: 200, body: { success: true, state: this.state, seq: this.events.length } };
+    return { status: 202, body: this.receipt() };
   }
 
   /** The first scene's course, then the second scene while the classroom is open, then completion. */
