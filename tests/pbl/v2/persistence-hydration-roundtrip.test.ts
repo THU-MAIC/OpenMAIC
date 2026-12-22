@@ -257,6 +257,62 @@ describe('PBL persistence boundary roundtrip', () => {
     expect(hydrated[1]).toEqual(untouchedLegacy);
   });
 
+  it.each(['scene', 'stage'] as const)(
+    'preserves sibling learner progress on a %s upgrade',
+    async (kind) => {
+      const stageId = 'stage-upgrade';
+      const stage = makeStage(stageId);
+      const { documentStore, runtimeStore } = await createHarness(kind);
+      const { DocumentVersionError } = await import('@openmaic/storage');
+      const { preparePBLScenesForDocumentPersistence } =
+        await import('@/lib/pbl/v2/runtime/document-persistence');
+      const { hydratePBLScenesFromRuntime } = await import('@/lib/pbl/v2/runtime/hydration');
+      const { saveStageDataIncremental } = await import('@/lib/utils/stage-storage');
+      const { stageDeletionEpoch } = await import('@/lib/utils/deleted-stages');
+      const project = makeProject();
+      const sibling = makePBLScene(stageId, 'sibling', project);
+      const edited = { ...makePBLScene(stageId, 'edited', project), order: 1 };
+      const stored = await preparePBLScenesForDocumentPersistence(stageId, [sibling]);
+      const original = makePBLScene(stageId, edited.id, stripToDesignTemplate(project));
+      await documentStore.saveDocument({ stage, scenes: [...stored, { ...original, order: 1 }] });
+      const [session] = await runtimeStore.listSessions(stageId, LEARNER_KEY);
+      const records = () => runtimeStore.listRecords(session!.id, { sceneId: sibling.id });
+      const before = await records();
+      expect(before.length).toBeGreaterThan(0);
+      const write = vi
+        .spyOn(documentStore, kind === 'scene' ? 'putScene' : 'putStage')
+        .mockRejectedValueOnce(
+          new DocumentVersionError(stageId, 'not-current', '0.2.0', 'upgrade'),
+        );
+      await saveStageDataIncremental(
+        stageId,
+        [kind === 'scene' ? { kind, sceneId: edited.id } : { kind }],
+        {
+          stage,
+          scenes: [
+            { ...sibling, title: 'Stale title' },
+            { ...edited, title: 'Updated' },
+          ],
+          currentSceneId: edited.id,
+          chats: [],
+        },
+        stageDeletionEpoch(stageId),
+      );
+      expect(write).toHaveBeenCalledOnce();
+      write.mockRestore();
+      const saved = (await documentStore.loadDocument(stageId))!;
+      expect(saved.scenes[0]!.title).toBe(sibling.title);
+      const restored = await hydratePBLScenesFromRuntime(stageId, saved.scenes);
+      expect(pblProject(restored[0]!).submissions).toEqual(project.submissions);
+      expect(await records()).toEqual(before);
+      if (kind === 'scene') {
+        expect(saved.scenes[1]!.title).toBe('Updated');
+        expect(pblProject(saved.scenes[1]!)).toEqual(stripToDesignTemplate(project));
+        expect(pblProject(restored[1]!).submissions).toEqual(project.submissions);
+      }
+    },
+  );
+
   it('keeps legacy-only and damaged-hybrid scenes byte-identical end to end', async () => {
     const stageId = 'stage-legacy-hybrid-roundtrip';
     const legacyScene = {

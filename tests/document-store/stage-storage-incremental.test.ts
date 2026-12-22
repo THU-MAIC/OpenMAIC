@@ -177,7 +177,11 @@ describe('saveStageDataIncremental', () => {
     );
     await saveStageDataIncremental('stage-1', [{ kind: 'scene', sceneId: 'scene-1' }], data, 0);
     expect(saveDocument).toHaveBeenCalledOnce();
-    expect(prepareScenes).toHaveBeenLastCalledWith('stage-1', scenes);
+    expect(prepareScenes).toHaveBeenCalledExactlyOnceWith('stage-1', [scenes[0]]);
+    expect(saveDocument.mock.calls[0]![0].scenes).toMatchObject([
+      { id: 'scene-1' },
+      { id: 'scene-2' },
+    ]);
   });
 
   it('uses one aggregate write for a mixed scene-and-stage batch', async () => {

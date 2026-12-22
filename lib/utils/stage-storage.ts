@@ -468,15 +468,7 @@ export async function saveStageDataIncremental(
         }
         await withRuntimeStorageSharedLock(async () => {
           const now = Date.now();
-          const fullSave = async () => {
-            if (isStageWriteStale(stageId, capturedEpoch)) {
-              dropped = true;
-              return;
-            }
-            const persistedScenes = await preparePBLScenesForDocumentPersistence(
-              stageId,
-              data.scenes,
-            );
+          const fullSave = async (persistedScenes: Scene[]) => {
             // Preparation awaited: last re-check immediately before the write.
             if (isStageWriteStale(stageId, capturedEpoch)) {
               dropped = true;
@@ -503,19 +495,25 @@ export async function saveStageDataIncremental(
           // outline already require the aggregate contract, and any batch with
           // more than one document category follows that same atomic path.
           if (!existing || has('structure') || has('outline') || documentCategories.size > 1) {
-            await fullSave();
+            if (isStageWriteStale(stageId, capturedEpoch)) {
+              dropped = true;
+              return;
+            }
+            const prepared = await preparePBLScenesForDocumentPersistence(stageId, data.scenes);
+            await fullSave(prepared);
             return;
           }
 
+          // Only live edits carry learner state. Stored siblings are design
+          // templates and must never be synchronized back to the runtime.
+          const persistedScenes = dirtySceneIds.size
+            ? await preparePBLScenesForDocumentPersistence(
+                stageId,
+                data.scenes.filter((scene) => dirtySceneIds.has(scene.id)),
+              )
+            : [];
           try {
             if (dirtySceneIds.size > 0) {
-              const dirtyScenes = data.scenes.filter((scene) => dirtySceneIds.has(scene.id));
-              // Preparation synchronizes and strips each PBL scene independently;
-              // it has no sibling-scene dependency, so the hot path stays local.
-              const persistedScenes = await preparePBLScenesForDocumentPersistence(
-                stageId,
-                dirtyScenes,
-              );
               for (const scene of persistedScenes) {
                 const index = data.scenes.findIndex((candidate) => candidate.id === scene.id);
                 // Preparation and prior iterations awaited: re-check before
@@ -542,11 +540,7 @@ export async function saveStageDataIncremental(
             if (needsAggregateUpgrade(error, stageId)) {
               // An upgrade is not a structural edit. Do not replace siblings
               // or the roster with an older copy from this tab.
-              const edits = new Map(
-                data.scenes
-                  .filter((scene) => dirtySceneIds.has(scene.id))
-                  .map((scene) => [scene.id, scene]),
-              );
+              const edits = new Map(persistedScenes.map((scene) => [scene.id, scene]));
               const merged = existing.scenes.map((scene) => edits.get(scene.id) ?? scene);
               const storedIds = new Set(existing.scenes.map((scene) => scene.id));
               for (const scene of edits.values()) if (!storedIds.has(scene.id)) merged.push(scene);
@@ -556,7 +550,7 @@ export async function saveStageDataIncremental(
                 scenes: merged,
                 outline: existing.outline as AppDocumentOutline | undefined,
               };
-              await fullSave();
+              await fullSave(merged);
               return;
             }
             throw error;
