@@ -1,6 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { DSL_VERSION_KEY, migrate, type Scene, type Stage } from '@openmaic/dsl';
+import {
+  DSL_VERSION,
+  DSL_VERSION_KEY,
+  dslVersionOf,
+  migrate,
+  needsMigration,
+  type Scene,
+  type Stage,
+} from '@openmaic/dsl';
 import {
   PgDocumentStore,
   type Queryable,
@@ -16,7 +24,11 @@ import type {
   SceneValidator,
   StageValidator,
 } from '@openmaic/storage';
-import { DocumentWriteRefusedError } from '@openmaic/storage';
+import {
+  DocumentNotFoundError,
+  DocumentVersionError,
+  DocumentWriteRefusedError,
+} from '@openmaic/storage';
 
 import { putSceneBringingCurrent } from '@/lib/server/agent-runtime/document-writes';
 import type { EndedGenerationRun } from '@/lib/server/generation/run/store';
@@ -264,17 +276,31 @@ export interface CreateOnlyDocumentStore<TScene extends SceneLike, TStage extend
   ): Promise<boolean>;
 }
 
-/**
- * The stage row alone: a read that needs the course's own fields (its roster,
- * say) and none of its scenes. Same read gate as `loadDocument`; a missing,
- * unclaimed or retired course answers null.
- */
-export interface StageRowStore<TStage extends Stage> {
-  loadStage(stageId: string): Promise<TStage | null>;
+/** What {@link StageRowStore.renameStage} writes. */
+export interface StageRename {
+  name: string;
+  /** Replaces the description; absent leaves it as it is. */
+  description?: string;
 }
 
-/** A NUL or an unpaired surrogate: no stored row can carry such a key. */
-const UNSTORABLE_KEY =
+/** The stage row alone, without the course's scenes. */
+export interface StageRowStore<TStage extends Stage> {
+  /**
+   * A read that needs the course's own fields (its roster, say) and none of its
+   * scenes. Same read gate as `loadDocument`; a missing, unclaimed or retired
+   * course answers null.
+   */
+  loadStage(stageId: string): Promise<TStage | null>;
+  /**
+   * Write the course's name and nothing else of it, so what another writer
+   * commits meanwhile (a page, the roster) is kept. Same write gate as
+   * `saveDocument`, and it moves `updatedAt` and the stage revision as one does.
+   */
+  renameStage(stageId: string, rename: StageRename): Promise<void>;
+}
+
+/** A NUL or an unpaired surrogate: PostgreSQL can store no such text, key or not. */
+const UNSTORABLE_TEXT =
   /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /**
@@ -364,6 +390,57 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     );
   }
 
+  async renameStage(stageId: string, { name, description }: StageRename): Promise<void> {
+    this.assertStorableId(stageId);
+    if (UNSTORABLE_TEXT.test(name) || UNSTORABLE_TEXT.test(description ?? '')) {
+      // Worded as the package's own validation errors, which routes answer 400 to.
+      throw new Error('@openmaic/storage: invalid stage: name or description is not storable text');
+    }
+    await this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        // The gate holds the course's ownership row, which every other write of
+        // the course takes too, so the version read here is the one written to.
+        const { rows } = await queryable.query<{ version: string | null }>(
+          'SELECT data ->> $2::text AS version FROM document_stages WHERE id = $1',
+          [stageId, DSL_VERSION_KEY],
+        );
+        if (!rows[0]) {
+          throw new DocumentNotFoundError(
+            stageId,
+            `cannot rename missing course ${JSON.stringify(stageId)}`,
+          );
+        }
+        // An older document stays at its version (reads migrate it, and no
+        // migration touches these fields); a newer one is refused, as a save is.
+        const version = rows[0].version ?? undefined;
+        const stamp = { [DSL_VERSION_KEY]: version };
+        if (!needsMigration(stamp) && dslVersionOf(stamp) !== DSL_VERSION) {
+          throw new DocumentVersionError(
+            stageId,
+            'future',
+            version,
+            `refusing to rename course ${JSON.stringify(stageId)}: it was written at DSL ` +
+              `version ${JSON.stringify(version)}, newer than this server's ${DSL_VERSION}`,
+          );
+        }
+        const updatedAt = Date.now();
+        await queryable.query(
+          `UPDATE document_stages
+              SET name = $2, description = COALESCE($3, description), updated_at = $4,
+                  data = data || $5::jsonb
+            WHERE id = $1`,
+          [
+            stageId,
+            name,
+            description ?? null,
+            updatedAt,
+            JSON.stringify({ name, description, updatedAt }),
+          ],
+        );
+      }),
+    );
+  }
+
   putScene(stageId: string, scene: TScene, options: MutationOptions = {}): Promise<void> {
     return this.tagged(
       { stageId, mode: 'mutate', inTransaction: options.inTransaction, content: true },
@@ -439,6 +516,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
    * live and still naming them; the rollback is what makes that unreachable.
    */
   async deleteDocument(stageId: string): Promise<void> {
+    this.assertStorableId(stageId);
     // The runs the deletion ended, reported to the host once it committed.
     let ended: EndedGenerationRun[] = [];
     await this.tagged({ stageId, mode: 'delete' }, () =>
@@ -501,6 +579,13 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     }
   }
 
+  /** Refuse an id no course can have as a missing one, before PostgreSQL rejects the text. */
+  private assertStorableId(stageId: string): void {
+    if (UNSTORABLE_TEXT.test(stageId)) {
+      throw new StageAccessError(stageId, this.ownerId, 'unclaimed');
+    }
+  }
+
   async loadDocument(stageId: string): Promise<MaicDocument<TScene, TStage> | null> {
     const doc = await this.readGated(stageId, () => this.inner.loadDocument(stageId));
     return doc && sanitizedDocument(doc);
@@ -516,7 +601,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
    * outline rows. Migrated and sanitized exactly as the full read would be.
    */
   async loadStage(stageId: string): Promise<TStage | null> {
-    if (UNSTORABLE_KEY.test(stageId)) return null;
+    if (UNSTORABLE_TEXT.test(stageId)) return null;
     const stage = await this.readGated(stageId, () =>
       this.runTransaction(async (queryable) => {
         const result = await queryable.query<{ data: unknown }>(

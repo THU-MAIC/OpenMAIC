@@ -117,6 +117,11 @@ function makeKeyedStore(): CourseStore & { docs: Map<string, CourseDocument> } {
     async saveDocument(next: CourseDocument) {
       docs.set(next.stage.id, next);
     },
+    async renameStage(stageId: string, rename: { name: string; description?: string }) {
+      const doc = docs.get(stageId);
+      if (!doc) throw new Error('no document');
+      docs.set(stageId, { ...doc, stage: { ...doc.stage, ...rename } });
+    },
     async putScene(stageId: string, scene: Scene) {
       const doc = docs.get(stageId);
       if (!doc) throw new Error('no document');

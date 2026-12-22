@@ -31,7 +31,10 @@ import type { AgentMessage, AgentTool } from '@earendil-works/pi-agent-core';
 import type { DocumentFolderStore, DocumentStore, MaicDocument } from '@openmaic/storage';
 import type { Stage } from '@openmaic/dsl';
 import type { Queryable } from '@openmaic/storage/document/pg';
-import type { CreateOnlyDocumentStore } from '@/lib/persistence/owner-bound-document-store';
+import type {
+  CreateOnlyDocumentStore,
+  StageRowStore,
+} from '@/lib/persistence/owner-bound-document-store';
 
 import type { Scene } from '@/lib/types/stage';
 import { STAGE_WRITER_TOOL_NAMES } from '@/lib/agent-runtime/stage-writer-tools';
@@ -71,6 +74,7 @@ import type { InteractiveRuntimeClient } from './interactive-runtime';
 export type CourseDocument = MaicDocument<Scene, Stage>;
 export type CourseStore = DocumentStore<Scene, Stage> &
   DocumentFolderStore &
+  Pick<StageRowStore<Stage>, 'renameStage'> &
   Partial<Pick<CreateOnlyDocumentStore<Scene, Stage>, 'mutateScene'>>;
 
 /** Progress metadata emitted on the durable `checkpoint` channel after a write. */

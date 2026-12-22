@@ -11,6 +11,7 @@
  * relies on. Route tests seed `stageRevs` / `sceneRevs` to fix the numbers a
  * manifest response must carry.
  */
+import { DocumentNotFoundError } from '@openmaic/storage';
 import type {
   DocumentFolder,
   DocumentFolderStore,
@@ -31,10 +32,11 @@ export interface FakeDocumentStore {
   /** Per-(stage, scene) revisions, mirroring the `document_scene_revision` rows. */
   sceneRevs: Map<string, Map<string, number>>;
   saveCalls: MaicDocument<AppScene, AppStage>[];
+  renameCalls: { stageId: string; name: string; description?: string }[];
   /** Every `loadDocument` / `loadStage` call, by stage id. */
   loadDocumentCalls: string[];
   loadStageCalls: string[];
-  /** Make the next saveDocument call throw (e.g. a validation failure). */
+  /** Make saveDocument and renameStage throw (e.g. a validation failure). */
   failNextSaveWith(error: unknown): void;
 }
 
@@ -49,6 +51,7 @@ export function createFakeDocumentStore(): FakeDocumentStore {
   const stageRevs = new Map<string, number>();
   const sceneRevs = new Map<string, Map<string, number>>();
   const saveCalls: MaicDocument<AppScene, AppStage>[] = [];
+  const renameCalls: FakeDocumentStore['renameCalls'] = [];
   const loadDocumentCalls: string[] = [];
   const loadStageCalls: string[] = [];
   let saveError: unknown = null;
@@ -98,6 +101,14 @@ export function createFakeDocumentStore(): FakeDocumentStore {
       const doc = docs.get(stageId);
       return doc ? structuredClone(doc.stage) : null;
     },
+    async renameStage(stageId: string, rename: { name: string; description?: string }) {
+      if (saveError) throw saveError;
+      const doc = docs.get(stageId);
+      if (!doc) throw new DocumentNotFoundError(stageId, 'no such course');
+      renameCalls.push({ stageId, ...rename });
+      docs.set(stageId, { ...doc, stage: { ...doc.stage, ...rename, updatedAt: Date.now() } });
+      bumpStage(stageId);
+    },
     async readFreshnessManifest(stageId: string) {
       const doc = docs.get(stageId);
       if (!doc) return null;
@@ -125,6 +136,7 @@ export function createFakeDocumentStore(): FakeDocumentStore {
         .sort((left, right) => left.id.localeCompare(right.id));
     },
     async deleteDocument(stageId: string) {
+      if (!docs.has(stageId)) throw new DocumentNotFoundError(stageId, 'no such course');
       docs.delete(stageId);
       stageRevs.delete(stageId);
       sceneRevs.delete(stageId);
@@ -226,6 +238,7 @@ export function createFakeDocumentStore(): FakeDocumentStore {
     stageRevs,
     sceneRevs,
     saveCalls,
+    renameCalls,
     loadDocumentCalls,
     loadStageCalls,
     failNextSaveWith(error) {
