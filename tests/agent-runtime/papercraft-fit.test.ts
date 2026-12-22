@@ -2,14 +2,8 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
 
-it.each([
-  'examples/interactive/popbook-engine.js',
-  'skills/agent-runtime/papercraft-genui/references/page-template.html',
-  'skills/agent-runtime/papercraft-genui/references/sample-water-cycle.html',
-])('fits the spread after portrait and landscape resizes in %s', (file) => {
-  // Both HTML files ship a self-contained engine. Run each distance calculation
-  // with the same camera settings, without requiring a WebGL context.
-  const source = readFileSync(file, 'utf8');
+it('fits the spread after portrait and landscape resizes', () => {
+  const source = readFileSync('public/vendor/interactive/popbook@1.0.0/popbook.js', 'utf8');
   const distanceCode = source.match(/const D\s*=[\s\S]*?(?=function place\()/)?.[0];
   expect(distanceCode).toBeDefined();
   const camera = { aspect: 1 };

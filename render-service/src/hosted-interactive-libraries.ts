@@ -24,6 +24,9 @@ const LIBRARY_DIRECTORIES = new Set<string>(
   INTERACTIVE_LIBRARIES.map(({ package: name, version }) => `${name}@${version}`),
 );
 
+// First-party module shipped alongside the pinned third-party libraries.
+LIBRARY_DIRECTORIES.add('popbook@1.0.0');
+
 function libraryBases(assetBase: string): string[] {
   const local = new URL(`${INTERACTIVE_ASSET_PATH}/`, INTERACTIVE_PREVIEW_ORIGIN).href;
   try {

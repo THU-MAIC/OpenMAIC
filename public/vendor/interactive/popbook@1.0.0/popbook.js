@@ -1,6 +1,3 @@
-/* Interactive pop-up book engine for OpenMAIC.
-   Needs three (the platform hosts 0.160 — import map in the page). No network, no image or font files.
-   const book = PopBook.create({...}); book.paint(...); book.add(...); book.stop(...); book.start(); */
 import * as THREE from 'three';
 
 const PX = 72,
@@ -2473,7 +2470,12 @@ function create({
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.far = Math.max(900, 2 * D({ dist: 'fit', at: [0, 0] }) + GD);
-    camera.updateProjectionMatrix();
+    // Keep the spread above the bottom card in tall viewports. A camera
+    // offset also keeps raycasting aligned with the visible paper pieces.
+    const offset = h > w ? 0.2 : 0;
+    post.uniforms.focusY.value = 0.46 + offset;
+    if (offset) camera.setViewOffset(w, h, 0, h * offset, w, h);
+    else camera.clearViewOffset();
     rt.setSize(w * pr, h * pr);
     post.uniforms.res.value.set(w * pr, h * pr);
     post.uniforms.maxBlur.value = 9 * pr;
@@ -2570,4 +2572,592 @@ function create({
   }
   return book;
 }
-export const PopBook = { create, ART, pen, tone };
+export { create, ART };
+
+// Controls and styling are shared by every standalone book iframe.
+const styles = `
+:root {
+  --ink: #33241a;
+  --paper: #f4ead2;
+  --paper2: #eadfc2;
+  --red: #b5432d;
+  --ochre: #a8673a;
+  --desk: #b9a88a;
+  --serif: 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', serif;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--desk);
+  color: var(--ink);
+  font-family: var(--serif);
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pp {
+  position: fixed;
+  z-index: 3;
+  background: var(--paper);
+  border-radius: 3px;
+  box-shadow:
+    0 1px 0 #fff8e6 inset,
+    0 2px 0 #c9b98f,
+    0 6px 14px rgba(60, 35, 15, 0.3);
+}
+#title {
+  left: 18px;
+  top: 16px;
+  padding: 9px 14px 10px;
+  transform: rotate(-1.2deg);
+}
+#title b {
+  display: block;
+  font-size: 20px;
+  letter-spacing: 0.08em;
+}
+#title span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #6b5440;
+  letter-spacing: 0.04em;
+}
+#loading {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  letter-spacing: 0.2em;
+  color: #f4ead2;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+#loading.done {
+  opacity: 0;
+}
+#card {
+  left: 18px;
+  bottom: 18px;
+  width: 430px;
+  max-width: calc(100vw - 36px);
+  max-height: calc(100vh - 110px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 14px 18px 14px 20px;
+}
+#card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: var(--red);
+  border-radius: 3px 0 0 3px;
+}
+#where {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #6b5440;
+  letter-spacing: 0.05em;
+}
+#min {
+  margin-left: 10px;
+  padding: 2px 9px 3px;
+  background: var(--paper2);
+  border: 0;
+  border-radius: 3px;
+  font-size: 12.5px;
+  box-shadow: 0 2px 0 #c2b189;
+  white-space: nowrap;
+}
+#card.min {
+  width: 330px;
+}
+#card.min > :not(#where):not(#sum):not(#nav) {
+  display: none;
+}
+#card.min #sum {
+  font-size: 16px;
+  margin: 4px 0 0;
+}
+#sum {
+  margin: 5px 0 7px;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--red);
+  line-height: 1.3;
+}
+#body {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.78;
+}
+#find {
+  margin: 10px 0 0;
+  padding: 8px 11px 9px;
+  border: 1.5px dashed #c9b98f;
+  border-radius: 3px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+#find:empty {
+  display: none;
+}
+#find i {
+  display: inline-block;
+  min-width: 1.2em;
+  margin: 4px 6px 0 0;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #efe3c4;
+  font-style: normal;
+  color: #a08a66;
+}
+#find i.got {
+  background: #dfe8cf;
+  color: #3f5f2c;
+}
+#quiz {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+#quiz:empty {
+  display: none;
+}
+#quiz button {
+  padding: 6px 12px 7px;
+  background: #fffaea;
+  border: 1.5px solid #c9b98f;
+  border-radius: 3px;
+  font-size: 14px;
+}
+#quiz button.right {
+  background: #dfe8cf;
+  border-color: #6f8f5c;
+}
+#quiz button.wrong {
+  background: #f1d9cf;
+  border-color: var(--red);
+}
+#reveal {
+  margin: 9px 0 0;
+  font-size: 14px;
+  line-height: 1.75;
+}
+#reveal:empty {
+  display: none;
+}
+#keep {
+  margin: 10px 0 0;
+  padding: 8px 11px 9px;
+  background: #efe3c4;
+  border-radius: 3px;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+#keep:empty {
+  display: none;
+}
+#keep::before {
+  content: attr(data-label);
+  font-weight: 700;
+  color: var(--red);
+  letter-spacing: 0.08em;
+}
+#hook {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #6b5440;
+}
+#hook:empty {
+  display: none;
+}
+#nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 0;
+}
+#nav button {
+  padding: 8px 14px 9px;
+  border: 0;
+  border-radius: 3px;
+  font-size: 14.5px;
+  letter-spacing: 0.05em;
+  box-shadow:
+    0 2px 0 #c2b189,
+    0 4px 9px rgba(90, 50, 20, 0.2);
+  background: var(--paper2);
+  white-space: nowrap;
+}
+#nav button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#next {
+  margin-left: auto;
+  background: var(--red) !important;
+  color: #fbf3de;
+  box-shadow:
+    0 2px 0 #7e2c1c,
+    0 4px 9px rgba(90, 50, 20, 0.3) !important;
+}
+#dots {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+#dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d8c9a3;
+}
+#dots i.on {
+  background: var(--red);
+}
+#dots i.past {
+  background: var(--ochre);
+}
+#tools {
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+}
+#tools button {
+  min-width: 38px;
+  height: 38px;
+  padding: 0 10px;
+  background: var(--paper2);
+  border: 0;
+  border-radius: 3px;
+  font-size: 15px;
+  box-shadow: 0 2px 0 #c2b189;
+}
+#note {
+  position: fixed;
+  z-index: 4;
+  max-width: 260px;
+  padding: 9px 13px 10px;
+  font-size: 14px;
+  line-height: 1.65;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px) rotate(-1deg);
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
+}
+#note.on {
+  opacity: 1;
+  transform: translateY(0) rotate(-1deg);
+}
+#note b {
+  display: block;
+  color: var(--red);
+  font-size: 15px;
+}
+#hint {
+  right: 18px;
+  top: 16px;
+  padding: 7px 12px 8px;
+  font-size: 13px;
+  color: #6b5440;
+  transform: rotate(1deg);
+}
+#quiz .selected {
+  outline: 2px solid currentColor;
+  font-weight: bold;
+}
+@media (max-width: 780px), (orientation: portrait) {
+  #hint { display: none; }
+  #title { left: 12px; top: 12px; max-width: calc(100vw - 52px); }
+  #tools { right: 12px; bottom: 10px; }
+  #card { left: 12px; bottom: 72px; max-width: calc(100vw - 24px); max-height: min(36vh, calc(100vh - 155px)); }
+  #card.min { max-height: calc(100vh - 155px); }
+  #nav {
+    position: sticky;
+    bottom: -14px;
+    padding: 8px 0 14px;
+    margin-bottom: -14px;
+    background: var(--paper);
+    gap: 5px;
+  }
+  #nav button { padding: 7px 10px; }
+}
+@media (orientation: portrait) {
+  #card { max-height: min(40vh, calc(100vh - 155px)); }
+}
+`;
+const controls = `
+<div id="title" class="pp"><b></b><span></span></div>
+<div id="hint" class="pp"></div>
+<div id="loading"></div>
+<div id="note" class="pp"></div>
+<div id="tools" class="pp">
+  <button id="fold">Close</button><button id="zin">＋</button><button id="zout">－</button
+  ><button id="zreset">Reset</button><button id="snd" aria-label="Sound">♪</button>
+</div>
+<section id="card" class="pp" aria-live="polite">
+  <div id="where">
+    <span id="place"></span><span><span id="count"></span><button id="min">Hide</button></span>
+  </div>
+  <div id="sum"></div>
+  <p id="body"></p>
+  <div id="find"></div>
+  <p id="hook"></p>
+  <div id="quiz"></div>
+  <p id="reveal"></p>
+  <p id="keep"></p>
+  <div id="nav">
+    <button id="prev">Back</button><span id="dots"></span><button id="next">Next</button>
+  </div>
+</section>`;
+
+/** Attach one book to its page. Only fixed markup is parsed as HTML. */
+export function mount(book, STEPS, { title = document.title, subtitle = '', labels = {} } = {}) {
+  const copy = {
+    hint: 'Drag to explore · Tap a piece',
+    loading: 'Cutting paper…',
+    close: 'Close',
+    open: 'Open',
+    reset: 'Reset',
+    sound: 'Sound',
+    hide: 'Hide',
+    show: 'Show',
+    back: 'Back',
+    next: 'Next',
+    restart: 'Restart',
+    saved: 'Saved.',
+    note: 'Note',
+    ...labels,
+  };
+  const sheet = document.createElement('style');
+  sheet.textContent = styles;
+  document.head.appendChild(sheet);
+  document.body.insertAdjacentHTML('beforeend', controls);
+  const $ = (id) => document.getElementById(id);
+  $('title').querySelector('b').textContent = title;
+  $('title').querySelector('span').textContent = subtitle;
+  $('hint').textContent = copy.hint;
+  $('loading').textContent = copy.loading;
+  $('fold').textContent = copy.close;
+  $('zreset').textContent = copy.reset;
+  $('snd').setAttribute('aria-label', copy.sound);
+  $('min').textContent = copy.hide;
+  $('prev').textContent = copy.back;
+  $('keep').dataset.label = copy.note + ' ';
+
+  let at = 0,
+    reached = 0,
+    guess = null,
+    noteT = 0;
+  const solved = new Set(),
+    answers = new Map(),
+    found = new Set();
+  $('dots').innerHTML = STEPS.map(() => '<i></i>').join('');
+  function showNote(info) {
+    const n = $('note');
+    if (!info.note) {
+      n.classList.remove('on');
+      return;
+    }
+    n.innerHTML = '';
+    if (info.label) {
+      const b = document.createElement('b');
+      b.textContent = info.label;
+      n.appendChild(b);
+    }
+    n.appendChild(document.createTextNode(info.note));
+    const x = info.x ?? innerWidth * 0.6,
+      y = info.y ?? innerHeight * 0.4;
+    n.style.left = Math.min(innerWidth - 280, Math.max(12, x + 14)) + 'px';
+    n.style.top = Math.min(innerHeight - 140, Math.max(70, y - 90)) + 'px';
+    n.classList.add('on');
+    clearTimeout(noteT);
+    noteT = setTimeout(() => n.classList.remove('on'), 5200);
+  }
+  function renderFind() {
+    const s = STEPS[at],
+      f = $('find');
+    f.innerHTML = '';
+    if (!s.find) return;
+    const all = s.find.ids.every((id) => found.has(id)) || solved.has(at);
+    f.appendChild(document.createTextNode(all && s.find.done ? s.find.done : s.find.q));
+    const row = document.createElement('div');
+    s.find.ids.forEach((id, i) => {
+      const c = document.createElement('i');
+      const got = found.has(id) || solved.has(at);
+      c.textContent = got ? s.find.names?.[i] || '✓' : '?';
+      if (got) c.className = 'got';
+      row.appendChild(c);
+    });
+    f.appendChild(row);
+  }
+  function recap(s) {
+    const prediction = s.answer && guess !== null ? s.answer[guess] : '';
+    return (prediction || '') + (s.reveal || '');
+  }
+  function render(turned = true) {
+    const s = STEPS[at];
+    reached = Math.max(reached, at);
+    $('place').textContent = s.place || '';
+    $('count').textContent = `${at + 1} / ${STEPS.length}`;
+    $('sum').textContent = s.sum || '';
+    $('body').textContent = s.body || '';
+    $('keep').textContent = s.keep || '';
+    $('hook').textContent = s.hook || '';
+    let reveal = recap(s);
+    const q = $('quiz');
+    q.innerHTML = '';
+    if (s.quiz) {
+      $('hook').textContent =
+        s.quiz.q + (s.quiz.guess && guess !== null && s.hook ? ' ' + s.hook : '');
+      s.quiz.opts.forEach((o, i) => {
+        const b = document.createElement('button');
+        b.textContent = o;
+        b.addEventListener('click', () => pick(i));
+        q.appendChild(b);
+      });
+      if (s.quiz.guess && guess !== null) q.children[guess].classList.add('selected');
+      if (!s.quiz.guess && solved.has(at)) reveal = quizFeedback(s, q);
+    }
+    $('reveal').textContent = reveal;
+    renderFind();
+    [...$('dots').children].forEach((d, i) => {
+      d.className = i === at ? 'on' : i <= reached ? 'past' : '';
+    });
+    $('prev').disabled = at === 0;
+    $('next').textContent = at === STEPS.length - 1 ? copy.restart : copy.next;
+    $('card').scrollTop = 0;
+    book.page(s.show || [], s.route ?? at);
+    book.go(s.stop);
+    $('fold').textContent = copy.close;
+    if (turned)
+      setTimeout(() => {
+        if (STEPS[at] !== s) return;
+        (s.open || []).forEach((id) => book.open(id, true));
+        Object.entries(s.set || {}).forEach(([id, t]) => book.set(id, t));
+      }, 900);
+  }
+  function quizFeedback(s, q) {
+    const choice = answers.get(at);
+    const { right, yes, no } = s.quiz;
+    [...q.children].forEach((button, index) => {
+      button.classList.toggle('right', index === right);
+      button.classList.toggle('wrong', index === choice && index !== right);
+    });
+    // A narrated reveal without a learner answer should not imply success.
+    const feedback =
+      choice === undefined
+        ? (s.quiz.explanation ?? yes.replace(/^Correct\. /, ''))
+        : choice === right
+          ? yes
+          : no;
+    return [feedback + (s.after || ''), recap(s)].filter(Boolean).join(' ');
+  }
+  function pick(i) {
+    const s = STEPS[at],
+      q = $('quiz');
+    if (s.quiz.guess) {
+      guess = i;
+      [...q.children].forEach((b, k) => b.classList.toggle('selected', k === i));
+      $('hook').textContent = s.quiz.q + ' ' + copy.saved + ' ' + (s.hook || '');
+      return;
+    }
+    solved.add(at);
+    answers.set(at, i);
+    $('reveal').textContent = quizFeedback(s, q);
+  }
+  book.onPick = (info) => {
+    const p = book.piece(info.id) || {};
+    showNote({ ...info, label: p.label });
+    const s = STEPS[at];
+    if (s.find && s.find.ids.includes(info.id) && !found.has(info.id)) {
+      found.add(info.id);
+      renderFind();
+    }
+  };
+  const move = (d) => {
+    at = d > 0 && at === STEPS.length - 1 ? 0 : Math.max(0, Math.min(STEPS.length - 1, at + d));
+    $('note').classList.remove('on');
+    render();
+  };
+  $('min').addEventListener('click', () => {
+    const m = $('card').classList.toggle('min');
+    $('min').textContent = m ? copy.show : copy.hide;
+  });
+  $('fold').addEventListener('click', () => {
+    $('fold').textContent = book.toggle() ? copy.open : copy.close;
+  });
+  $('snd').addEventListener('click', () => {
+    const on = $('snd').classList.toggle('off');
+    book.sound(!on);
+    $('snd').style.opacity = on ? 0.45 : 1;
+  });
+  $('zin').addEventListener('click', () => book.zoom(0.78));
+  $('zout').addEventListener('click', () => book.zoom(1.28));
+  $('zreset').addEventListener('click', () => book.reset());
+  $('next').addEventListener('click', () => move(1));
+  $('prev').addEventListener('click', () => move(-1));
+  addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') move(1);
+    else if (e.key === 'ArrowLeft') move(-1);
+  });
+  // narration drives the book: SET_WIDGET_STATE {page: k (from 0), solve: true, open: [flapId], pick: pieceId, set: {sliderId: 0..1}}
+  addEventListener('message', (e) => {
+    if (e.source !== window.parent) return;
+    const d = e.data || {};
+    if (d.type === 'SET_WIDGET_STATE') {
+      const st = d.state || {};
+      let turned = false;
+      if (Number.isInteger(st.page) && st.page !== at) {
+        at = Math.max(0, Math.min(STEPS.length - 1, st.page));
+        turned = true;
+        $('note').classList.remove('on');
+      }
+      if (st.solve) solved.add(at);
+      if ($('card').classList.contains('min')) $('min').click();
+      render(turned);
+      const page = at;
+      setTimeout(
+        () => {
+          if (at !== page) return;
+          (st.open || []).forEach((id) => book.open(id, true));
+          Object.entries(st.set || {}).forEach(([id, t]) => book.set(id, t));
+          if (st.pick) {
+            const p = book.poke(st.pick);
+            if (p) showNote({ id: st.pick, note: p.note, label: p.label });
+          }
+        },
+        turned ? 1000 : 0,
+      );
+    }
+    if (d.type === 'HIGHLIGHT_ELEMENT' && d.target) {
+      const el = document.querySelector(d.target);
+      if (el) {
+        el.style.outline = '3px solid var(--red)';
+        setTimeout(() => (el.style.outline = ''), 2400);
+      }
+    }
+  });
+  book.start();
+  render();
+  $('loading').classList.add('done');
+}

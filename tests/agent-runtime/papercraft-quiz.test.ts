@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { parseHTML } from 'linkedom';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { mount } from '../../public/vendor/interactive/popbook@1.0.0/popbook.js';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it.each([
   ['page-template.html', 1],
@@ -13,18 +19,28 @@ it.each([
     'utf8',
   );
   const { document } = parseHTML(html);
-  // Exercise the bundled steps and controls without starting the WebGL scene.
+  const imports = JSON.parse(
+    document.querySelector('script[type="importmap"]')!.textContent!,
+  ).imports;
+  expect(imports).toEqual({
+    three: '/vendor/interactive/three@0.160.0/build/three.module.js',
+    popbook: '/vendor/interactive/popbook@1.0.0/popbook.js',
+  });
   const script = document.querySelector('script[type="module"]')!.textContent!;
+  expect(script).toMatch(/from ['"]popbook['"]/);
+  expect(Buffer.byteLength(html)).toBeLessThan(30000);
+  // Use the real lesson data, player and controls. Only the 3D scene is stubbed.
   const start = script.indexOf('const STEPS =');
   expect(start).toBeGreaterThan(0);
   const on = vi.fn();
   const parent = {};
+  vi.useFakeTimers();
+  vi.stubGlobal('window', { parent });
+  vi.stubGlobal('document', document);
+  vi.stubGlobal('addEventListener', on);
   runInNewContext(script.slice(start), {
-    document,
-    window: { parent },
+    mount,
     book: { page: vi.fn(), go: vi.fn(), start: vi.fn() },
-    addEventListener: on,
-    setTimeout: vi.fn(),
   });
   const message = on.mock.calls.find(([type]) => type === 'message')![1];
   const show = (solve = false) =>

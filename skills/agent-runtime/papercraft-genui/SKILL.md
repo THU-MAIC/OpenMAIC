@@ -22,35 +22,36 @@ slides that teach the idea → one pop-up book the teacher walks through station
 by station with narration → a discussion → a quiz. A whole lesson made only of
 book pages is too heavy; one book per lesson is the norm, two at most.
 
-## The page has four parts — you write two
+## Start from the hosted player
 
-Start from `papercraft-genui/references/page-template.html` (read it in full).
+Read `papercraft-genui/references/page-template.html`. Keep its import map and
+module import. Author only the spread, pieces, stops, route and `STEPS`, then
+call `mount(book, STEPS, { subtitle: 'Follow a drop' })` once. Use the document
+title as the book title. The platform module supplies the paper engine, CSS,
+controls, quiz feedback and narration listener. Do not embed their source or call
+`book.start()` yourself. See `references/sample-water-cycle.html` for a five-stop
+example with all interactions.
 
-| Part | What it is | Who writes it |
-|---|---|---|
-| 1. engine `PopBook` | rendering, paper texture, the open book and desk, hinge animation, tilt-shift camera, picking, flaps, sliders, sounds | **copy verbatim** from the template |
-| 2. this book | what is printed on the spread, which pieces stand where, camera stops, the route | **you** |
-| 3. the pages `STEPS` | for each page: which groups stand up, where the camera goes, the card text, the question, what to find | **you** |
-| 4. page logic | card, paging, quiz, find, notes, messages from the platform | **copy verbatim** |
+Keep exactly these two import map entries:
 
-`references/sample-water-cycle.html` is a complete example book (The water cycle, five
-pages, every interaction used once) — read it before writing your own.
-The HTML includes the engine. Its readable source is in the repository at
-`examples/interactive/popbook-engine.js`. For a long reference, compare
-`lines` to `totalLines` and continue with `offset` until the needed section is complete.
+```json
+{
+  "imports": {
+    "three": "/vendor/interactive/three@0.160.0/build/three.module.js",
+    "popbook": "/vendor/interactive/popbook@1.0.0/popbook.js"
+  }
+}
+```
 
-## Platform rules (hard)
+Use `import { create, ART, mount } from 'popbook'` in a module script. Draw with
+the art library and the pen. No CDN, external images, fonts or audio. Aim for
+30 KB or less and at most 90 pieces. The runtime renders the fixed controls.
+For non-English lessons, pass translated strings in `labels` alongside `subtitle`
+for `hint`, `loading`, `close`, `open`, `reset`, `sound`, `hide`, `show`, `back`,
+`next`, `restart`, `saved` and `note`. Pass a neutral `quiz.explanation` for
+a teacher reveal without a learner answer.
 
-- three.js comes from the platform: keep the template's import map
-  `"three": "/vendor/interactive/three@0.160.0/build/three.module.js"`
-  exactly — no CDN, no other version. The page loads nothing else: no images,
-  fonts or audio files. Everything is drawn by the art library and the pen.
-- The whole page stays under ~90 KB (the fixed parts are ~53 KB; your book
-  and pages ≤ 30 KB). At most ~90 pieces in one book.
-- The fixed UI (title, card, tools) already fits the viewport; do not add
-  fixed elements outside it.
-
-## Part 2 — write this book
+## Write the book
 
 Coordinates: the spread is `size: [width, depth]` world units (80 × 56 is
 right for 5–10 stations), centred on (0, 0). **x runs left → right, z runs
@@ -58,7 +59,7 @@ far → near** (larger z is lower on screen, closer to the viewer). The book's
 spine runs along x = 0; keep important pieces at least 3 units off it.
 
 ```js
-const book = PopBook.create({ size: [80, 56], paper: '#efe6d0', cover: '#7a3b2e', light: 'day', pieceScale: 1.3 });
+const book = create({ size: [80, 56], paper: '#efe6d0', cover: '#7a3b2e', light: 'day', pieceScale: 1.3 });
 ```
 
 | Option | Meaning |
@@ -145,7 +146,7 @@ ochre `#a8673a`, ink `#33241a`, grass `#7d9a5c`, pine `#3f6e45`, lake
 lighter and a darker tone of its colour (`p.tone`) — flat single-colour
 pieces look cheap.
 
-## Part 3 — the pages
+## Write the pages
 
 ```js
 const STEPS = [
@@ -193,8 +194,8 @@ own except quiet paper sounds after the learner clicks.
 1. In the plan: the stations (3–8 pieces each, what is printed under them),
    which interaction goes where, each page's `sum`, the tour lines, where the
    question sits.
-2. Plan one interactive simulation. Keep the template's engine and controls
-   intact. Write parts 2 and 3 for this lesson and localize the visible labels.
+2. Plan one interactive simulation. Keep both imports, write the book and its
+   stops, then mount the localized pages.
 3. Follow the active page authoring instructions. Pair each `widget_setState`
    with its `speech`, then add the reveal and an optional `discussion`. Verify
    that the saved page contains the complete HTML and matching actions.
@@ -203,11 +204,10 @@ own except quiet paper sounds after the learner clicks.
 
 ## Checks before you finish
 
-- The import map is the platform address; no other URL appears in the page.
-- Parts 1 and 4 match the template except for localized labels.
+- Load only the two hosted modules above. Call `mount` once after defining all stops.
 - Every `show` group exists; every `stop`, `open`, `set`, `find`, `pick` id is defined.
 - No piece sits on the spine (|x| < 3) unless it is meant to; no two pieces
   hide each other's signs; every station fits in its camera stop.
 - Every page in the narration has a `{"page": k}` before it; a page with a real
   question has a `solve` line.
-- Page under ~90 KB, ≤ 90 pieces.
+- Page under ~30 KB, ≤ 90 pieces.
