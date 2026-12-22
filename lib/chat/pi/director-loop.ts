@@ -34,6 +34,8 @@ function formatSceneEvidenceForDelegation(evidence: DirectorSceneEvidencePacket[
 
 export async function runPiDirectorLoop(opts: {
   body: StatelessChatRequest;
+  /** Private confirmed history, kept outside the learner message list. */
+  confirmedSummary?: { text: string; skip: number };
   elementReference?: ResolvedElementReference;
   /** Area state for the current Scene when it travels without a component reference. */
   interactiveStateNote?: string;
@@ -283,7 +285,17 @@ export async function runPiDirectorLoop(opts: {
     ),
     tools,
     allowedToolNames: new Set(tools.map((tool) => tool.name)),
-    history: toHistoryMessages(opts.body.messages, null),
+    history: opts.confirmedSummary
+      ? [
+          {
+            role: 'compactionSummary' as const,
+            summary: opts.confirmedSummary.text,
+            tokensBefore: 0,
+            timestamp: Date.now(),
+          },
+          ...toHistoryMessages(opts.body.messages.slice(opts.confirmedSummary.skip), null),
+        ]
+      : toHistoryMessages(opts.body.messages, null),
     transformContext:
       opts.childRuntimeMode === 'native'
         ? createDirectorTailStateTransform({

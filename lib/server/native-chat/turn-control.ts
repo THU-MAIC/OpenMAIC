@@ -5,6 +5,7 @@ import { abortable } from '@/lib/server/agent-runtime/abortable';
 import type { TurnEvent } from './events';
 import {
   appendLocked,
+  interrupt,
   acceptChatCommand,
   clock,
   lockCommandTurn,
@@ -24,12 +25,6 @@ type Command = { commandId: string; controllerId: string; turnSeq: number; contr
   | { type: 'progress' | 'leave' | 'stop'; position: Position | null }
   | { type: 'replace'; position: Position | null; question: string }
 );
-
-async function interrupt(tx: Queryable, turn: Locked) {
-  turn.state.status = 'interrupted';
-  turn.state.controlSeq = turn.seq + 1;
-  await appendLocked(tx, turn, randomUUID(), { type: 'interrupted' });
-}
 
 // Used on attach and during follow. Neither path grants control or restarts work.
 export function inspectTurn(provider: Provider, scope: Scope) {
@@ -160,6 +155,7 @@ export async function controlTurn(
             state.leaseMs,
             await clock(tx),
           );
+          turn.state.historySeq = state.historySeq;
           start = { executionId, leaseMs: state.leaseMs };
           if (resume) {
             turn.state.turnSeq = state.turnSeq;
