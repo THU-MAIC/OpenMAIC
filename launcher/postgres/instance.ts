@@ -102,10 +102,16 @@ async function prepare(options: Options, mode: Mode) {
 
 // The caller must keep this handle until every consumer has disconnected.
 // Failed shutdown retains the lock, so callers can drain clients and retry.
-export async function openInstance(options: Options, mode: Mode = 'open') {
+export async function openInstance(
+  options: Options,
+  mode: Mode = 'open',
+  beforeStart?: () => Promise<void>,
+) {
   let release: (() => void) | undefined;
   try {
     release = acquire(options);
+    // Check the previous process tree under the same lock, before touching PostgreSQL.
+    await beforeStart?.();
     const server = await prepare(options, mode);
     const unlock = release;
     const { root, app, secret } = server.cluster;

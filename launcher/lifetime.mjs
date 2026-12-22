@@ -1,0 +1,30 @@
+// Loaded before application code, including in the server forked by next dev.
+// A disconnect belongs to this exact parent/child pair, unlike a recorded PID.
+import { subscribe } from 'node:diagnostics_channel';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isMainThread } from 'node:worker_threads';
+
+const { OPENMAIC_PROCESS_DIR: dir, OPENMAIC_ENTRY: entry } = process.env;
+const server =
+  process.env.NEXT_PRIVATE_WORKER &&
+  process.argv[1]?.endsWith('/next/dist/server/lib/start-server.js');
+if (dir && isMainThread && (process.argv[1] === entry || server)) {
+  if (!process.connected) process.exit(1);
+  process.umask(0o077);
+  // Share only the data path with server modules. Unmanaged processes retain
+  // their existing defaults even when they inherit environment variables.
+  globalThis[Symbol.for('openmaic.local.data')] = join(dir, '..', 'instance', 'app-data');
+  const mark = (name) => writeFileSync(join(dir, name), '', { mode: 0o600 });
+  mark(`pid-${process.pid}`);
+  process.once('disconnect', () => {
+    // Ask this process's ordinary shutdown handlers to stop accepting work.
+    process.kill(process.pid, 'SIGTERM');
+  });
+  // Only probe a listener opened by a managed process, never an unrelated
+  // application occupying the requested port.
+  subscribe('tracing:net.server.listen:asyncEnd', ({ server }) => {
+    const address = server.address();
+    if (address?.address === '127.0.0.1') mark(`port-${address.port}-${process.pid}`);
+  });
+}

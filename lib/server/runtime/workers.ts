@@ -25,6 +25,7 @@ export async function startBackgroundWorkers(
   workers: BackgroundWorkers,
   retireOnSchemaRefusal: (error: unknown) => Promise<void>,
   isStopping: () => boolean,
+  required = false,
 ): Promise<void> {
   // The one-time import of classrooms earlier versions stored as files
   // (lib/server/legacy-classroom-import.ts). It reads the disk and the
@@ -51,6 +52,7 @@ export async function startBackgroundWorkers(
     const { startGenerationRunner } = await import('@/lib/server/generation/run/runner');
     workers.generationRunner = startGenerationRunner();
   } catch (error) {
+    if (required) throw error;
     console.error('[instrumentation] Generation runner startup failed', error);
   }
   try {
@@ -63,6 +65,7 @@ export async function startBackgroundWorkers(
       workers.renderQueueRunner = startRenderQueueRunner();
     }
   } catch (error) {
+    if (required) throw error;
     console.error('[instrumentation] Render queue runner startup failed', error);
   }
   try {
@@ -74,6 +77,7 @@ export async function startBackgroundWorkers(
       workers.materialExtractor = startOwnerMaterialExtractor();
     }
   } catch (error) {
+    if (required) throw error;
     console.error('[instrumentation] Material extractor startup failed', error);
   }
   try {
@@ -123,6 +127,7 @@ export async function startBackgroundWorkers(
       }
     }
   } catch (error) {
+    if (required) throw error;
     console.error('[instrumentation] Agent runtime startup failed', error);
   }
 }
