@@ -31,7 +31,7 @@ export function resetCommandIds(): void {
 export function confirmOutline(
   view: Pick<RunView, 'runId' | 'outline'>,
   editedOutlines?: SceneOutline[],
-): Promise<{ state: string; outlineRevision: number }> {
+): Promise<unknown> {
   if (!view.outline) throw new Error('The run has no outline to confirm');
   const revision = view.outline.revision;
   const key = `${view.runId}:confirm:${revision}${editedOutlines ? `:${JSON.stringify(editedOutlines)}` : ''}`;
@@ -55,10 +55,7 @@ export async function retryPausedRun(
   view: Pick<RunView, 'runId' | 'failedSeq' | 'error'>,
 ): Promise<number> {
   const key = `${view.runId}:retry:${view.error?.step ?? ''}:${view.failedSeq}`;
-  const result = (await retryRun(view.runId, { commandId: commandIdFor(key, 'retry') })) as {
-    seq?: unknown;
-  };
-  return typeof result.seq === 'number' ? result.seq : view.failedSeq;
+  return (await retryRun(view.runId, { commandId: commandIdFor(key, 'retry') })).seq;
 }
 
 /** Generate one failed (or disabled) image or video of the run again. */
