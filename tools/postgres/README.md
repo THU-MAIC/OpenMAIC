@@ -45,8 +45,10 @@ The digest check still runs.
 Review the upstream checksum, configure options, installed modules, license headers,
 SBOM versions and dependency allowlist together. Verify both builder manifest digests
 and their CPU architectures before rotating the images. The checked-in notice texts
-come from [Snowball 2.2.0](https://github.com/snowballstem/snowball/blob/v2.2.0/COPYING)
+come from the [Boost Software License](https://www.boost.org/LICENSE_1_0.txt),
+[Snowball 2.2.0](https://github.com/snowballstem/snowball/blob/v2.2.0/COPYING)
 and the [Unicode 15.0 data license](https://github.com/unicode-org/icu/blob/release-72-1/icu4c/LICENSE)
 (first notice only). The other notices come from PostgreSQL's release sources.
-Review the generated notices for each update, including the Bison skeleton exception.
+Review the generated notices for each update, including the Bison skeleton exception,
+the GEQO free distribution terms and the attribution in the BIG5 converter.
 A successful build alone does not authorize distribution.

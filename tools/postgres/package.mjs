@@ -23,6 +23,9 @@ function notice(label, text) {
 }
 notice('PostgreSQL', read('COPYRIGHT'));
 notice('Regular expressions', read('src/backend/regex/COPYRIGHT'));
+notice('Ryu (Boost Software License)', read('src/common/f2s.c').split('#ifndef FRONTEND')[0]);
+const big5 = 'src/backend/utils/mb/conversion_procs/euc_tw_and_big5/big5.c';
+notice(big5, read(big5).split('/* can be used')[0]);
 for (const dir of [
   'common',
   'port',
@@ -64,7 +67,7 @@ for (const dir of [
 for (const map of ['euc-jis-2004-std.txt', 'sjis-0213-2004-std.txt']) {
   notice(map, read('src/backend/utils/mb/Unicode/' + map).split('## Note:')[0]);
 }
-for (const component of ['Snowball', 'Unicode']) {
+for (const component of ['Snowball', 'Unicode', 'Boost']) {
   notice(component, readFileSync(join(import.meta.dirname, component + '.LICENSE'), 'utf8'));
 }
 const tz = read('src/timezone/data/tzdata.zi').split('\n');
@@ -103,6 +106,9 @@ json('sbom.cdx.json', {
       ],
     },
     { type: 'library', name: 'Snowball', version: '2.2.0' },
+    { type: 'library', name: 'Ryu', licenses: [{ license: { id: 'BSL-1.0' } }] },
+    { type: 'library', name: 'BIG5 conversion code derived from lv' },
+    { type: 'library', name: 'GEQO routines derived from Genitor' },
     { type: 'data', name: 'Unicode Character Database', version: '15.0.0' },
     { type: 'data', name: 'IANA tzdata', version: tz[0].split(' ')[2] },
     { type: 'library', name: 'PostgreSQL regex (Henry Spencer)' },
