@@ -33,9 +33,12 @@ export async function readConversationSources(
   }));
 }
 
-// Local empty stops and tool-call-only frames have no learner-visible model content.
+// A public topic can be the only visible part of a reasoning item. Private
+// provider metadata, empty stops and tool calls must not displace that card.
 const visibleContent = (alias: string) => `${alias}.data->'message'->'content' @?
-  '$[*] ? ((@.type == "text" && @.text != "") || (@.type == "thinking" && @.thinking != ""))'`;
+  '$[*] ? ((@.type == "text" && @.text != "") ||
+           (@.type == "thinking" && (@.thinking != "" ||
+             (@.headline.locale.type() == "string" && @.headline.text like_regex "[^[:space:]]"))))'`;
 
 // Compact snapshots before pagination, against a fixed high-water mark. Applying
 // the cursor first would replay older snapshots of the same message on each page.

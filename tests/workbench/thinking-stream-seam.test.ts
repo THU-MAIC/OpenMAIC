@@ -106,6 +106,28 @@ describe('reasoning stream through the workbench seams', () => {
     ).toBe(true);
   });
 
+  it('lets a public topic through the runner even when reasoning is metadata-only', () => {
+    const partial = emptyPartial();
+    const mapper = createPartMapper(partial, () => {}, {
+      keepReasoningMetadata: true,
+      headlineLocale: 'en-US',
+    });
+    const update = { message: partial };
+    mapper.handle({ type: 'reasoning-start' });
+    mapper.handle({
+      type: 'reasoning-end',
+      providerMetadata: { openai: { reasoningEncryptedContent: 'opaque' } },
+    });
+    expect(hasRenderableAssistantUpdate(update)).toBe(false);
+    mapper.handle({ type: 'text-delta', text: '[[topic:List indexes]' });
+    expect(hasRenderableAssistantUpdate(update)).toBe(false);
+    mapper.handle({ type: 'text-delta', text: ']' });
+    expect(hasRenderableAssistantUpdate(update)).toBe(true);
+    expect(partial.content).toMatchObject([
+      { type: 'thinking', thinking: '', headline: { text: 'List indexes', locale: 'en-US' } },
+    ]);
+  });
+
   it('snapshots the shared partial before the driver mutates its next delta', () => {
     const partial = emptyPartial();
     const mapper = createPartMapper(partial, () => {});

@@ -401,8 +401,21 @@ export function hasRenderableAssistantUpdate(data: unknown): boolean {
   if (message?.role !== 'assistant' || !Array.isArray(message.content)) return true;
   return message.content.some((rawBlock) => {
     if (!rawBlock || typeof rawBlock !== 'object' || Array.isArray(rawBlock)) return false;
-    const block = rawBlock as { type?: string; text?: string; thinking?: string };
-    if (block.type === 'thinking') return Boolean(String(block.thinking ?? '').trim());
+    const block = rawBlock as {
+      type?: string;
+      text?: string;
+      thinking?: string;
+      headline?: { text?: string; locale?: string };
+    };
+    if (block.type === 'thinking') {
+      const { headline } = block;
+      return Boolean(
+        String(block.thinking ?? '').trim() ||
+        (typeof headline?.locale === 'string' &&
+          typeof headline.text === 'string' &&
+          headline.text.trim()),
+      );
+    }
     if (block.type === 'text') return Boolean(String(block.text ?? '').trim());
     return true;
   });

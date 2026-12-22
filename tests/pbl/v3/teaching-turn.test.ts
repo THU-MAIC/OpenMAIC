@@ -62,6 +62,7 @@ vi.mock('@/lib/server/sandbox/service', () => ({
 }));
 
 import { requestStateTail } from '@/lib/agent/runtime/request-state-tail';
+import { createPartMapper } from '@/lib/agent/runtime/stream-fn';
 import { SandboxError, sandboxConflict, sandboxInvalid } from '@/lib/sandbox/errors';
 import { installedProject, type InstalledProject } from '@/lib/server/pbl-v3/catalog';
 import {
@@ -123,6 +124,17 @@ const result = (toolName: string, isError = false, toolCallId = toolName): Messa
 });
 
 describe('whether a teaching turn has a reply for its input', () => {
+  it('does not count a silent tool topic ending in an array index as a reply', () => {
+    const reply = assistant([], 'toolUse');
+    const mapper = createPartMapper(reply, () => {}, { headlineLocale: 'zh-CN' });
+    mapper.handle({ type: 'reasoning-delta', text: 'Sample' });
+    mapper.handle({ type: 'text-delta', text: '[[topic:读取 tasks[0]]' });
+    mapper.handle({ type: 'text-delta', text: ']' });
+    mapper.handle({ type: 'tool-call', toolCallId: 'read_file', toolName: 'read_file', input: {} });
+    mapper.finalize();
+    expect(teachingTurn([user('Explain.'), reply, result('read_file')]).spoke).toBe(false);
+  });
+
   it('requires a visible artifact summary after the last successful write, with optional whiteboard actions', () => {
     const saved = [
       user('Start'),

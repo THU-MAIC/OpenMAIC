@@ -228,7 +228,10 @@ export function visibleThroughCursor(
       ...last,
       text: last.text.slice(0, cursor.offset),
       // Keep the same incomplete Markdown formatting at the click boundary.
-      streaming: streaming || (last.kind === 'text' && cursor.offset < last.text.length),
+      streaming:
+        last.kind === 'text'
+          ? streaming || cursor.offset < last.text.length
+          : streaming && !!last.streaming,
     };
   return { ...entry, parts, restingHandoff: undefined };
 }

@@ -1,5 +1,9 @@
 import { llmExecutionContext } from '@/lib/ai/thinking-context';
-import { headlineInstruction, readHeadline, type ThinkingHeadline } from './thinking-headline';
+import {
+  createHeadlineReader,
+  headlineInstruction,
+  type ThinkingHeadline,
+} from './thinking-headline';
 import { MODEL_REQUEST_IDLE_TIMEOUT, modelRequestFailure } from './request-failure';
 /**
  * MAIC Agent — pi StreamFn adapter (promoted from PoC).
@@ -219,7 +223,7 @@ export function createPartMapper(
   // in arrival order instead of merging later text back into an earlier block.
   let active: { kind: 'text' | 'thinking'; index: number; buf: string } | null = null;
 
-  let prefixBuffer: string | undefined = headlineLocale ? '' : undefined;
+  let readHeadline = headlineLocale ? createHeadlineReader(headlineLocale) : undefined;
   let closing: Extract<AssistantMessageEvent, { type: 'thinking_end' }> | undefined;
   let endedAt = 0;
 
@@ -245,7 +249,7 @@ export function createPartMapper(
       if (headlineLocale) {
         closing = end;
         endedAt = Date.now();
-        prefixBuffer = '';
+        readHeadline = createHeadlineReader(headlineLocale);
       } else push(end);
     }
     active = null;
@@ -265,14 +269,10 @@ export function createPartMapper(
     push({ type: 'text_delta', contentIndex: active.index, delta, partial });
   };
   const readText = (delta: string, final = false) => {
-    if (!headlineLocale || prefixBuffer === undefined) return appendText(delta);
-    prefixBuffer += delta;
-    const parsed = readHeadline(prefixBuffer, headlineLocale, final);
-    if (parsed.pending) {
-      prefixBuffer = parsed.buffer;
-      return;
-    }
-    prefixBuffer = undefined;
+    if (!readHeadline) return appendText(delta);
+    const parsed = readHeadline(delta, final);
+    if (!parsed) return;
+    readHeadline = undefined;
     publishEnd(parsed.headline);
     appendText(parsed.rest);
   };
@@ -280,6 +280,18 @@ export function createPartMapper(
     closeActive();
     readText('', true);
     closeActive();
+  };
+  const startThinking = () => {
+    finishBoundary();
+    const index = partial.content.length;
+    partial.content.push({
+      type: 'thinking',
+      thinking: '',
+      ...(headlineLocale && { headlineEndedAt: null }),
+    } satisfies ReasoningBlock);
+    active = { kind: 'thinking', index, buf: '' };
+    push({ type: 'thinking_start', contentIndex: index, partial });
+    return active;
   };
   const handle = (part: Record<string, unknown>): void => {
     const mapped = mapStreamPart(part);
@@ -289,33 +301,32 @@ export function createPartMapper(
     } else if (part.type === 'reasoning-delta' || part.type === 'reasoning') {
       const delta = (part.text ?? part.delta ?? '') as string;
       if (!delta) return;
-      if (active?.kind !== 'thinking') {
-        finishBoundary();
-        const index = partial.content.length;
-        partial.content.push({
-          type: 'thinking',
-          thinking: '',
-          ...(headlineLocale && { headlineEndedAt: null }),
-        } satisfies ReasoningBlock);
-        active = { kind: 'thinking', index, buf: '' };
-        push({ type: 'thinking_start', contentIndex: index, partial });
-      }
-      active.buf += delta;
-      (partial.content[active.index] as ThinkingContent).thinking = active.buf;
-      push({ type: 'thinking_delta', contentIndex: active.index, delta, partial });
+      const thinking = active?.kind === 'thinking' ? active : startThinking();
+      thinking.buf += delta;
+      (partial.content[thinking.index] as ThinkingContent).thinking = thinking.buf;
+      push({ type: 'thinking_delta', contentIndex: thinking.index, delta, partial });
     } else if (part.type === 'reasoning-end') {
       // A stateless Responses call can finish a reasoning item with only its
       // encrypted payload. Keep the metadata even without a text delta.
       const metadata = keepReasoningMetadata ? captureToolCallMetadata(part) : undefined;
-      if (metadata) {
-        const block: ReasoningBlock =
-          active?.kind === 'thinking'
-            ? (partial.content[active.index] as ReasoningBlock)
-            : { type: 'thinking', thinking: '' };
-        block.providerMetadata = metadata;
-        if (active?.kind !== 'thinking') partial.content.push(block);
+      if (metadata && active?.kind !== 'thinking') {
+        if (!headlineLocale) {
+          const block: ReasoningBlock = {
+            type: 'thinking',
+            thinking: '',
+            providerMetadata: metadata,
+          };
+          partial.content.push(block);
+          return;
+        }
+        // A public topic can follow an encrypted-only item. Give that item its
+        // own closing frame without exposing its opaque payload as card text.
+        startThinking();
       }
-      if (active?.kind === 'thinking') closeActive();
+      if (active?.kind === 'thinking') {
+        if (metadata) (partial.content[active.index] as ReasoningBlock).providerMetadata = metadata;
+        closeActive();
+      }
     } else if (mapped?.type === 'tool-call') {
       finishBoundary();
       const idx = partial.content.length;
@@ -553,11 +564,17 @@ async function pump(
     // thinking, give the continuation an explicit format without changing thinking mode.
     const continuesThinking =
       precedingStep?.role === 'assistant' &&
-      precedingStep.content.some((part) => part.type === 'thinking' && part.thinking);
-    const topicFormat = headlineLocale
-      ? headlineInstruction(headlineLocale, directReply && !continuesThinking)
-      : '';
-    const tail = state && [state, topicFormat].filter(Boolean).join('\n');
+      precedingStep.content.some(
+        (part) => part.type === 'thinking' && (part.thinking || (part as ReasoningBlock).headline),
+      );
+    const mode = directReply && !continuesThinking ? 'direct' : 'step';
+    const topicFormat = headlineLocale ? headlineInstruction(headlineLocale, mode) : '';
+    // Scope the reminder to this tool result. The system prefix stays stable.
+    const tailFormat =
+      headlineLocale && resumesTools && mode === 'step'
+        ? headlineInstruction(headlineLocale, 'after-tool')
+        : topicFormat;
+    const tail = state && [state, tailFormat].filter(Boolean).join('\n');
     const result = await streamLLM(
       {
         model: opts.languageModel,

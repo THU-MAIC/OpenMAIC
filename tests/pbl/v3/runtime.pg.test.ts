@@ -6939,6 +6939,46 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     ]);
   });
 
+  it('protects a public topic-only card from later metadata-only frames in live and paged history', async () => {
+    const study = await freshStudy();
+    const { sessionId } = (await study.send('begin')) as { sessionId: string };
+    onTestFinished(async () => {
+      await agents.softDeleteSession(sessionId, principal.ownerId);
+    });
+    const { readConversationHistory, readConversationPage } =
+      await import('@/lib/server/pbl-v3/conversation-history');
+    const { projectConversation } = await import('@/lib/server/pbl-v3/conversation');
+    const append = (type: string, content: unknown[]) =>
+      agents.appendControlEvent(sessionId, {
+        ts: Date.now(),
+        type,
+        data: { message: { role: 'assistant', content } },
+      });
+    const block = {
+      type: 'thinking',
+      thinking: '',
+      providerMetadata: { openai: { reasoningEncryptedContent: 'opaque' } },
+    };
+    const headline = { text: 'List indexes', locale: 'en-US' };
+    const start = await append('message_start', []);
+    await append('message_end', [{ ...block, headline, headlineEndedAt: Date.now() }]);
+    await append('message_start', []);
+    await append('message_end', [block]);
+    const through = await agents.lastEventSeq(sessionId);
+    // The one-event window would drop the public card without latest-snapshot protection.
+    const live = await readConversationHistory(pool, sessionId, through, 1);
+    const page = await readConversationPage(pool, sessionId, through, null);
+    for (const events of [live, page.events]) {
+      const parts = projectConversation(events, 'coder', false).flatMap((entry) =>
+        entry.speaker === 'user' ? [] : entry.parts,
+      );
+      expect(parts).toMatchObject([
+        { id: `thinking-${start}-0`, kind: 'thinking', text: '', headline, streaming: false },
+      ]);
+      expect(JSON.stringify(parts)).not.toContain('opaque');
+    }
+  });
+
   it('keeps a continued reply and its aborted partial text across frozen history pages', async () => {
     const study = await freshStudy();
     const { sessionId } = (await study.send('begin')) as { sessionId: string };
