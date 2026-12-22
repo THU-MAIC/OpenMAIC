@@ -12,6 +12,7 @@ import {
 import {
   mergeConversationHistory,
   markRecoveredTeachingTools,
+  thinkingReceipts,
   type LearningConversationEntry,
 } from '@/lib/pbl/v3/conversation';
 import {
@@ -51,6 +52,36 @@ const message = (text: string) => ({
   },
 });
 describe('student conversation projection', () => {
+  it('links only a single reasoning block to a single later call in the same message', () => {
+    const thought = { type: 'thinking', thinking: 'Check this' };
+    const call = { type: 'toolCall', name: 'read_file', id: 'file' };
+    const end = (id: number, ...content: unknown[]) =>
+      event(id, 'message_end', { message: { role: 'assistant', content } });
+    const parts = projectConversation(
+      [
+        end(1, thought, { type: 'text', text: 'First, read the file.' }, call),
+        event(2, 'tool_execution_end', { toolCallId: call.id, toolName: call.name }),
+        end(3, thought),
+        end(4, call),
+        end(5, thought, call, { ...call, id: 'other' }),
+        end(6, thought, { ...thought }, call),
+        end(7, call, thought),
+      ],
+      'coder',
+      false,
+    ).flatMap((entry) => entry.parts);
+    const cards = parts.filter((part) => part.kind === 'thinking');
+    expect(parts.find((part) => part.kind === 'tool')?.id).toBe('tool-1-file');
+    expect(cards.map((part) => part.actionTool)).toEqual([
+      { id: 'tool-1-file', name: 'read_file' },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it('marks stage-opening replies and their retries separately from questions and repairs', () => {
     const replies = projectConversation(
       [
@@ -2183,6 +2214,24 @@ describe('a reply that is ordinary text', () => {
       }
     },
   );
+  it('does not borrow a previous drawing or a different tool for a new card across pages', () => {
+    const draw = toolCall('box', 'wb_draw_text');
+    const thought = { type: 'thinking', thinking: 'Plan' };
+    const original = [said(2, [thought, draw]), ...ran(3, draw.name, draw.id, {})];
+    const replay = said(5, [thought, draw, text('Next.')]);
+    for (const later of [
+      [replay],
+      [replay, ...ran(6, draw.name, draw.id, {})],
+      [said(5, [thought, toolCall('new', draw.name)]), ...ran(6, 'wb_close', 'new', {})],
+    ]) {
+      for (const view of projectBoardPages(original, later)) {
+        const { parts } = view[0]!;
+        expect(parts.filter((p) => p.kind === 'thinking')).toHaveLength(2);
+        expect([...thinkingReceipts(parts).keys()]).toEqual(['thinking-2-0']);
+      }
+    }
+  });
+
   it.each([true, false])(
     'keeps a replayed drawing at its first position (followed by text: %s)',
     (withText) => {

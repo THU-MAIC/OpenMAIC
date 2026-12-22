@@ -19,6 +19,7 @@ export function ThinkingBlock({
   streaming = false,
   startedAt,
   endedAt,
+  collapsedPreview = thinkingBarPreview(text),
   stackPosition = 'single',
   t = defaultWorkbenchTranslator,
 }: {
@@ -26,6 +27,8 @@ export function ThinkingBlock({
   streaming?: boolean;
   startedAt?: number | undefined;
   endedAt?: number | undefined;
+  /** Pass null for a status-only card. Omit to retain the workbench's live excerpt. */
+  collapsedPreview?: string | null;
   stackPosition?: ToolStackPosition;
   t?: WorkbenchTranslator;
 }) {
@@ -40,7 +43,6 @@ export function ThinkingBlock({
     },
     t,
   );
-  const preview = thinkingBarPreview(text);
 
   return (
     <div
@@ -61,9 +63,9 @@ export function ThinkingBlock({
         </span>
         <span className={styles.thinking.text}>
           <span className={styles.thinking.name}>{summary}</span>
-          {!expanded && preview ? (
-            <span className={styles.thinking.arg} title={preview}>
-              {preview}
+          {!expanded && collapsedPreview ? (
+            <span className={styles.thinking.arg} title={collapsedPreview}>
+              {collapsedPreview}
             </span>
           ) : null}
         </span>

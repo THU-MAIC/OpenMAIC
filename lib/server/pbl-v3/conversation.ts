@@ -528,6 +528,25 @@ export function projectConversation(
           event.type !== 'message_end' && (part.kind !== 'thinking' || part.endedAt === undefined);
       }
       if (event.type === 'message_end') {
+        // A reply may join several model messages. Match the call in this
+        // message only, never the next tool in the displayed transcript.
+        const steps = content.filter(
+          (block) => block?.type === 'thinking' || block?.type === 'toolCall',
+        );
+        const [reasoning, call] = steps;
+        if (
+          steps.length === 2 &&
+          reasoning.type === 'thinking' &&
+          call.type === 'toolCall' &&
+          typeof call.id === 'string' &&
+          call.id &&
+          typeof call.name === 'string' &&
+          call.name
+        ) {
+          const thought = blocks.get(content.indexOf(reasoning));
+          if (thought?.kind === 'thinking')
+            thought.actionTool = { id: `tool-${event.attempt}-${call.id}`, name: call.name };
+        }
         settleThinking(event.ts);
         for (const part of blocks.values()) part.streaming = false;
         blocks.clear();
