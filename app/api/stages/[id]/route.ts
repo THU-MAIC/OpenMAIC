@@ -26,6 +26,7 @@ import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
 import { apiError } from '@/lib/server/api-response';
 import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { ownerApiError, ownerJson, ownerNotFound } from '@/lib/server/agent-runtime/route-response';
+import { deleteCourse, renameCourse } from '@/lib/server/courses/commands';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { STAGE_NAME_MAX_LENGTH } from '@/lib/server/agent-runtime/stage-limits';
@@ -103,11 +104,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
-    // The request principal marks these writes as user requests for the
-    // persistence hooks (and the host create policy), not background writes.
-    const store = await getOwnerScopedDocumentStore(principal);
     try {
-      await store.renameStage(id, { name });
+      await renameCourse(principal, id, name);
     } catch (error) {
       return mapSaveError(error, responseHeaders);
     }
@@ -183,9 +181,8 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
   return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
-    const store = await getOwnerScopedDocumentStore(principal);
     try {
-      await store.deleteDocument(id);
+      await deleteCourse(principal, id);
     } catch (error) {
       const claimed = ownerWriteErrorResponse(error, responseHeaders);
       if (claimed) return claimed;

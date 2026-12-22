@@ -26,6 +26,10 @@ vi.mock('@/lib/server/agent-runtime/owner-scoped-documents', () => ({
     mocks.storeOwner(owner);
     return mocks.fakeStore!.store;
   },
+  withOwnerDocuments: async (owner: unknown, body: (documents: unknown) => unknown) => {
+    mocks.storeOwner(owner);
+    return body(mocks.fakeStore!.store);
+  },
 }));
 
 import { DELETE, GET, PATCH, PUT } from '@/app/api/stages/[id]/route';

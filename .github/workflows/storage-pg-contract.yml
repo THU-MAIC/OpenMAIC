@@ -102,6 +102,7 @@ jobs:
             tests/persistence/schema-bootstrap-concurrency.pg.test.ts \
             tests/persistence/schema-migrations.pg.test.ts \
             tests/persistence/owner-claims.pg.test.ts \
+            tests/persistence/owner-transaction.pg.test.ts \
             tests/persistence/owner-assets-legacy-race.pg.test.ts \
             tests/persistence/owner-materials.pg.test.ts \
             tests/persistence/owner-material-extraction.pg.test.ts \
