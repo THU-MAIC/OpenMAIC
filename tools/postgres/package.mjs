@@ -49,6 +49,8 @@ for (const dir of [
   for (const path of readdirSync(join(source, root), { recursive: true }).sort()) {
     if (!/\.[ch]$/.test(path) || path.startsWith('regex/')) continue;
     const file = `${root}/${path}`;
+    // Generated header links can point inside the Linux builder. Scan their originals.
+    if (lstatSync(join(source, file)).isSymbolicLink()) continue;
     const text = read(file);
     if (text.startsWith('/* A Bison parser')) {
       if (file.endsWith('.h')) continue;
