@@ -335,7 +335,8 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       // Replacing this page would silently revoke editor-owned permissions.
       if (
         existing?.content.type === 'slide' &&
-        existing.content.canvas.elements.some((el) => el.type === 'text' && el.autoHeight === true)
+        Array.isArray(existing.content.canvas.elements) &&
+        existing.content.canvas.elements.some((el) => el?.type === 'text' && el.autoHeight === true)
       ) {
         return result(
           'This page contains editor-managed text heights. Use patch_stage to edit it without replacing its frames.',

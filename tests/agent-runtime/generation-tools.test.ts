@@ -882,28 +882,65 @@ describe('generation and deck tools', () => {
     ]);
   });
 
-  it('cannot revoke an editor grant by replacing the whole page', async () => {
-    const source = slide('source', 1);
-    if (source.content.type !== 'slide') throw Error();
-    const { createDefaultTextElement } = await import('@/lib/edit/slide-edit-elements');
-    source.content.canvas.elements = [
-      { ...createDefaultTextElement('x'), height: 182, autoHeight: true },
-    ];
-    const current = state(document([source]));
-    const aiCall = vi.fn();
-    const generate = find(buildGenerationTools(deps(current.store, { aiCall })), 'generate_scene');
-    expect(
-      await generate.execute('regen', {
+  it.each([{}, { elements: [null, 3] }])(
+    'regenerates a legacy slide with incomplete canvas %j',
+    async (canvas) => {
+      const source = slide('source', 1);
+      if (source.content.type !== 'slide') throw Error();
+      Object.assign(source.content, { canvas });
+      const current = state(document([source]));
+      const aiCall = vi
+        .fn()
+        .mockResolvedValueOnce(
+          JSON.stringify([{ id: 'q1', type: 'short_answer', question: 'Why?' }]),
+        )
+        .mockResolvedValue(JSON.stringify([{ type: 'text', content: 'Narration' }]));
+      const generate = find(
+        buildGenerationTools(deps(current.store, { aiCall })),
+        'generate_scene',
+      );
+      const response = await generate.execute('regen', {
         stageId: 'stage-test',
         order: 1,
-        type: 'slide',
-        title: 'New',
-        brief: 'Replace title',
-      } as never),
-    ).toMatchObject({ isError: true, details: { blocked: 'editor-managed-text' } });
-    expect(aiCall).not.toHaveBeenCalled();
-    expect(current.get()?.scenes).toEqual([source]);
-  });
+        type: 'quiz',
+        title: 'Practice',
+        brief: 'Check understanding',
+      } as never);
+      expect(response).not.toMatchObject({ isError: true });
+      expect(current.get()?.scenes).toMatchObject([
+        { id: 'source', type: 'quiz', title: 'Practice' },
+      ]);
+    },
+  );
+
+  it.each([{ prefix: [] }, { prefix: [null, 3] }])(
+    'blocks page replacement when managed text follows $prefix',
+    async ({ prefix }) => {
+      const source = slide('source', 1);
+      if (source.content.type !== 'slide') throw Error();
+      const { createDefaultTextElement } = await import('@/lib/edit/slide-edit-elements');
+      Object.assign(source.content.canvas, {
+        elements: [...prefix, { ...createDefaultTextElement('x'), height: 182, autoHeight: true }],
+      });
+      const current = state(document([source]));
+      const aiCall = vi.fn();
+      const generate = find(
+        buildGenerationTools(deps(current.store, { aiCall })),
+        'generate_scene',
+      );
+      expect(
+        await generate.execute('regen', {
+          stageId: 'stage-test',
+          order: 1,
+          type: 'slide',
+          title: 'New',
+          brief: 'Replace title',
+        } as never),
+      ).toMatchObject({ isError: true, details: { blocked: 'editor-managed-text' } });
+      expect(aiCall).not.toHaveBeenCalled();
+      expect(current.get()?.scenes).toEqual([source]);
+    },
+  );
   it('makes duplicate_scene idempotent for a replayed call id', async () => {
     const source = slide('source', 1);
     if (source.content.type !== 'slide') throw Error();
