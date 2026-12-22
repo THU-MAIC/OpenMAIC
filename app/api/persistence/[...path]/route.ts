@@ -558,7 +558,7 @@ async function handlePersistenceRequestInner(
       // Stage-only metadata PUTs cannot overwrite a slide.
       if (
         access === 'allow' &&
-        (action.kind === 'create' || (action.kind === 'write' && path.split('/').length === 5)) &&
+        (action.kind === 'create' || (action.kind === 'write' && action.target === 'scene')) &&
         needsSizingUpgrade(request)
       ) {
         return withHeaders(

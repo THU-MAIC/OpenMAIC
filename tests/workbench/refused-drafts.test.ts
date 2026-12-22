@@ -28,6 +28,12 @@ it('offers the last in-memory draft without server access and removes it on iden
     flushSync(() => rememberDraft(session, { ...stage, name: 'Last' }, []));
     host.querySelector('button')!.click();
     expect(download).toHaveBeenCalledOnce();
+    expect(download.mock.contexts[0]).toHaveProperty('download', `Last-${session.id}.json`);
+    for (const name of ['', '  ']) {
+      flushSync(() => rememberDraft(session, { ...stage, name }, []));
+      host.querySelector('button')!.click();
+      expect(download.mock.contexts.at(-1)).toHaveProperty('download', `draft-${session.id}.json`);
+    }
     const file = create.mock.calls[0]![0];
     vi.useRealTimers();
     const reader = new FileReader();

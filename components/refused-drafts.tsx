@@ -28,7 +28,7 @@ export function RefusedDrafts() {
             const link = document.createElement('a');
             const url = URL.createObjectURL(draftFile(draft));
             link.href = url;
-            link.download = draft.stage.name + '-' + id + '.json';
+            link.download = (draft.stage.name.trim() || 'draft') + '-' + id + '.json';
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 60000);
           }}

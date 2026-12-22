@@ -1049,6 +1049,18 @@ describe('embedded persistence route', () => {
     expect(seen[0]?.url).toContain('stage%2Fslash');
     expect(seen[0]?.body).toBe(JSON.stringify({ hello: 'world' }));
     expect(seen[1]?.method).toBe('DELETE');
+
+    // A metadata-only PUT cannot replace slide content and needs no sizing header.
+    const metadata = await handlePersistenceRequest(
+      new Request('http://localhost/api/persistence/documents/stage%2Fslash/stage', {
+        method: 'PUT',
+        headers: { cookie: 'anonymous_id=' + BOUNDARY_COOKIE },
+        body: '{}',
+      }),
+      { poolFactory: () => pool as never },
+    );
+    expect(metadata.status).toBe(201);
+    expect(seen[2]?.url).toContain('stage%2Fslash/stage');
   });
 
   // The adapter claims to be a `ServerResponse` through an `as unknown as`
