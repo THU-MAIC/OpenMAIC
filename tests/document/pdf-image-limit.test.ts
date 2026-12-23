@@ -1,10 +1,10 @@
 import { deflateSync } from 'node:zlib';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { getDocumentProxy as GetDocumentProxy } from 'unpdf';
 
 type PdfDocument = Awaited<ReturnType<typeof GetDocumentProxy>>;
 
-const { opened, warn } = vi.hoisted(() => ({ opened: [] as unknown[], warn: vi.fn() }));
+const { opened } = vi.hoisted(() => ({ opened: [] as unknown[] }));
 
 vi.mock('unpdf', async (importOriginal) => {
   const original = await importOriginal<typeof import('unpdf')>();
@@ -17,10 +17,6 @@ vi.mock('unpdf', async (importOriginal) => {
     },
   };
 });
-
-vi.mock('@/lib/logger', () => ({
-  createLogger: () => ({ info: vi.fn(), warn, error: vi.fn(), debug: vi.fn() }),
-}));
 
 import { MAX_PDF_IMAGE_PIXELS, parsePDF } from '@/lib/pdf/pdf-providers';
 
@@ -85,7 +81,10 @@ const OVERSIZED: TestImage = { width: 9000, height: 9000 };
 describe('PDF image size limit', () => {
   beforeEach(() => {
     opened.length = 0;
-    warn.mockClear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('leaves room for an A3 page scanned at 600 dpi', () => {
@@ -94,6 +93,7 @@ describe('PDF image size limit', () => {
   });
 
   it('skips an image over the limit and keeps the text and the other images', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const parsed = await parsePDF(
       { providerId: 'unpdf' },
       pdfWith([[{ width: 40, height: 30 }, OVERSIZED, { width: 50, height: 20 }], [OVERSIZED]]),
@@ -107,8 +107,10 @@ describe('PDF image size limit', () => {
         ['img_2', 50, 20],
       ],
     );
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toMatch(/^Skipped 1 PDF image/);
+    // pdf.js itself leaves a trace of the skipped images in the server log.
+    expect(consoleWarn).toHaveBeenCalledWith(
+      expect.stringContaining('Image exceeded maximum allowed size'),
+    );
   });
 
   it('returns no image for a page whose only image is over the limit', async () => {
@@ -126,7 +128,6 @@ describe('PDF image size limit', () => {
 
     expect(parsed.text).toContain('Lesson 1');
     expect(parsed.images).toEqual([]);
-    expect(warn).not.toHaveBeenCalled();
   });
 
   it('releases the decoded images of every page, and still reads one used on several pages', async () => {
