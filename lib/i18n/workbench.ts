@@ -88,8 +88,8 @@ export const workbenchEn = {
      * comma in Chinese, "A, B" everywhere else.
      */
     multiAnswerSeparator: ', ',
-    answeredElsewhere: 'This question was already answered elsewhere.',
-    answeredElsewhereKept: 'This question was already answered elsewhere. Your text was not sent.',
+    answeredElsewhere: 'Already answered elsewhere.',
+    answeredElsewhereKept: 'Already answered elsewhere. Your text was not sent.',
   },
   material: {
     remove: 'Remove {{name}}',
@@ -557,8 +557,8 @@ export const workbenchZh = {
     inFormBelow: '在下方表单里回答',
     inPreview: '在右侧预览中回答',
     multiAnswerSeparator: '、',
-    answeredElsewhere: '这个问题已在别处回答。',
-    answeredElsewhereKept: '这个问题已在别处回答，你写的内容没有发送。',
+    answeredElsewhere: '问题已在别处回答。',
+    answeredElsewhereKept: '问题已在别处回答，这条没有发送。',
   },
   material: {
     remove: '移除 {{name}}',
