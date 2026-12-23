@@ -465,7 +465,7 @@ export const operations = {
     tag: 'sessions',
     summary: 'Start a conversation with its first message',
     description:
-      'The receipt names the new conversation, which is queued for the agent. Its first message is always in its log, as the first `user_message` event. 400 UNKNOWN_SKILL; 403 when a model the agent needs is not authorized; 404 COURSE_NOT_FOUND for a course the owner may not read; 404 MATERIAL_NOT_FOUND unless every material is a finished upload of the owner.',
+      'The receipt names the new conversation, which is queued for the agent. Its first message is always in its log, as the first `user_message` event. 400 UNKNOWN_SKILL; 403 when a model the agent needs is not authorized; 404 COURSE_NOT_FOUND for a course the owner may not read; 404 MATERIAL_NOT_FOUND unless every material is a finished upload of the owner. A host may refuse a message with a 4xx status and a code of its own, and `message` is then for the user. 500 TURN_CHECK_FAILED when the host could not be asked. Nothing was sent in either case, and the key can be used again.',
     body: CreateSessionBody,
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
@@ -501,7 +501,7 @@ export const operations = {
     tag: 'sessions',
     summary: 'Send a message',
     description:
-      'It joins the turn the agent is in, or starts the next. The receipt’s `seq` is that of its `user_message` event. A message with text also answers the question the agent waits for, whatever the question is. Refused as starting a conversation is, but for the course and the skill.',
+      'It joins the turn the agent is in, or starts the next. The receipt’s `seq` is that of its `user_message` event. A message with text also answers the question the agent waits for, whatever the question is. Refused as starting a conversation is, by a host too, but for the course and the skill.',
     params: SessionParams,
     body: SendSessionMessageBody,
     maxBodyBytes: COMMAND_BODY_BYTES,
@@ -515,7 +515,7 @@ export const operations = {
     tag: 'sessions',
     summary: 'Answer the question the agent waits for',
     description:
-      'The answer becomes a message, worded by the server from the labels of the options. The receipt’s `seq` is that of its `user_message` event. Of several answers to one question the first is accepted: 409 QUESTION_CLOSED for the others, and once a message answered it. 400 INVALID_ANSWER when it does not fit the question, such as an option the question does not have.',
+      'The answer becomes a message, worded by the server from the labels of the options. The receipt’s `seq` is that of its `user_message` event. Of several answers to one question the first is accepted: 409 QUESTION_CLOSED for the others, and once a message answered it. 400 INVALID_ANSWER when it does not fit the question, such as an option the question does not have. A host may refuse it as any message.',
     params: SessionParams,
     body: AnswerSessionQuestionBody,
     maxBodyBytes: COMMAND_BODY_BYTES,

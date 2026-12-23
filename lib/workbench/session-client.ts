@@ -49,6 +49,16 @@ export interface NewConversation extends OutgoingMessage {
 export const isQuestionClosed = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'QUESTION_CLOSED';
 
+/**
+ * What the user is told of a message that did not go: why it was refused, in
+ * the words of the server or its host, or `fallback` for a fault. It is plain
+ * text; show it as such.
+ */
+export const sendFailureText = (error: unknown, fallback: string): string =>
+  error instanceof Error && !(error instanceof RuntimeApiError && error.status === 500)
+    ? error.message
+    : fallback;
+
 export const isUnknownSkill = (error: unknown): boolean =>
   error instanceof RuntimeApiError && error.code === 'UNKNOWN_SKILL';
 

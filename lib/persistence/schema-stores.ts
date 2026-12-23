@@ -33,6 +33,7 @@ import { PBL_PROJECT_MIGRATIONS } from './pbl-projects';
 import { PBL_MIGRATIONS } from './pbl-studies';
 import { RENDER_JOB_MIGRATIONS } from './render-jobs';
 import { SESSION_MATERIAL_LINK_MIGRATIONS } from './session-material-links';
+import { SESSION_TURN_ATTRIBUTE_MIGRATIONS } from './session-turn-attributes';
 import { STAGE_META_MIGRATIONS } from './stage-meta';
 import { WORKSPACE_MODEL_CONFIG_MIGRATIONS } from './workspace-model-config';
 
@@ -53,6 +54,7 @@ export const APP_SCHEMA_STORES: readonly SchemaMigrationSet[] = [
   AGENT_SESSION_PG_MIGRATIONS,
   AGENT_SESSION_MATERIAL_PG_MIGRATIONS,
   SESSION_MATERIAL_LINK_MIGRATIONS,
+  SESSION_TURN_ATTRIBUTE_MIGRATIONS,
   USER_SKILL_PG_MIGRATIONS,
   GENERATION_RUN_MIGRATIONS,
   SANDBOX_ENVIRONMENT_MIGRATIONS,

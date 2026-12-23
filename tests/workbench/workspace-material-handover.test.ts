@@ -1047,7 +1047,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     await act(async () =>
       messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
-    expect(mocks.toastError).toHaveBeenCalledWith('send S failed');
+    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
     expect(composerText(textarea())).toBe('Typing in B');
   });
 
@@ -1067,7 +1067,7 @@ describe('a request still on its way when the teacher switches conversation', ()
     await act(async () =>
       messageAnswers[0].resolve(runtimeRefusal(500, 'INTERNAL', 'send S failed')),
     );
-    expect(mocks.toastError).toHaveBeenCalledWith('send S failed');
+    expect(mocks.toastError).toHaveBeenCalledWith('workbench.chat.sendFailed');
     expect(composerText(textarea())).toBe('');
 
     // Now the store attaches B: still nothing of S's in its composer.

@@ -43,17 +43,12 @@ import {
   type RunStreamFrame,
 } from '@/lib/server/generation/run/stream';
 
+import { headersOf, requestHeaders } from './hook-headers';
 import { takeStreamSlot } from './stream-slot';
 
 const notFound = () => refuse(404, 'NOT_FOUND', 'Not found');
 
 type Accepted = Pick<CommandReceipt, 'seq' | 'state'> & { id: string; duplicate: boolean };
-
-/** Every `Set-Cookie` of a host's refusal, which an object of strings would reduce to the last. */
-function headersOf(headers: Headers): ErrorResult['headers'] {
-  const cookies = headers.getSetCookie();
-  return { ...Object.fromEntries(headers), ...(cookies.length ? { 'set-cookie': cookies } : {}) };
-}
 
 /** Run a command and answer its receipt, or the refusal its failure stands for. */
 async function command(
@@ -111,17 +106,12 @@ const keyOf = ({
   ownerWide: !(caller.channel === 'service' && headers[KEY_SCOPE_HEADER] === 'resource'),
 });
 
-/**
- * The request the host's `authorizeStart` hook is given: the caller's
- * headers, which the transport stripped of the runtime's own credentials.
- */
-function hookRequest(headers: RuntimeRequestContext['headers']): Request {
-  const forwarded = new Headers();
-  for (const [name, value] of Object.entries(headers)) {
-    if (value !== undefined) forwarded.set(name, value);
-  }
-  return new Request('http://localhost/v1/generations', { method: 'POST', headers: forwarded });
-}
+/** The request the host's `authorizeStart` hook is given. */
+const hookRequest = (headers: RuntimeRequestContext['headers']) =>
+  new Request('http://localhost/v1/generations', {
+    method: 'POST',
+    headers: requestHeaders(headers),
+  });
 
 export const listGenerations: OperationHandler<'listGenerations'> = async ({ caller }) => {
   const runs = await listActiveGenerationRuns(caller.principal.ownerId);

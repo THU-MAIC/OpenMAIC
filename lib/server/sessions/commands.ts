@@ -4,8 +4,9 @@
  * errors into their own responses.
  *
  * A command is in two halves. What needs no transaction, or must not hold one
- * (the check that the owner's models may be used, the lookup of a skill), comes
- * first: {@link authorizeTurn}, {@link prepareSession}. The `…In` half then
+ * (the check that the owner's models may be used, the lookup of a skill, what
+ * the host says), comes first: {@link authorizeTurn}, {@link prepareSession},
+ * {@link withTurnAdmitted}. The `…In` half then
  * makes the whole change in an open owner transaction, so a caller with more to
  * commit, such as the record of a command's key, runs it in its own
  * ({@link withSessionTransaction}). What must follow only a durable change is
@@ -15,7 +16,8 @@
  * and a project-learning one, which shares the tables but is not a workbench
  * conversation; `SessionMaterialBindingError`; {@link UnknownSkillError};
  * {@link InvalidAnswerError}; `AgentSessionQuestionClosedError`;
- * {@link SessionNotActiveError}; `ModelAuthorizationError`; and those of the
+ * {@link SessionNotActiveError}; `ModelAuthorizationError`;
+ * `SessionTurnRefusedError`; and those of the
  * owner's transaction (`ownerWriteErrorResponse`).
  */
 import {
@@ -30,6 +32,10 @@ import { createWorkbenchTranslator } from '@/lib/i18n/workbench';
 import { defaultLocale, type Locale } from '@/lib/i18n/types';
 import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
 import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
+import {
+  deleteSessionTurnAttributes,
+  putSessionTurnAttributes,
+} from '@/lib/persistence/session-turn-attributes';
 import { scheduleConversationTitle } from '@/lib/server/agent-runtime/conversation-title-task';
 import {
   bindOwnerMaterialsIn,
@@ -37,6 +43,14 @@ import {
 } from '@/lib/server/agent-runtime/session-materials';
 import { findSkill, inferSkillIdFromPrompt, listSkills } from '@/lib/server/agent-runtime/skills';
 import { agentSessionStoreIn } from '@/lib/server/agent-runtime/store';
+import type {
+  GenerationRunAttributes,
+  SessionTurnContext,
+} from '@/lib/server/generation-run-hooks';
+import {
+  admitSessionTurn,
+  asksAboutSessionTurns,
+} from '@/lib/server/generation-run-hooks/session-turn';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import type { CourseRef } from '@/lib/workbench/course-refs';
@@ -100,6 +114,87 @@ export async function authorizeTurn({ ownerId }: OwnerPrincipal): Promise<void> 
   ]);
 }
 
+/** A message of the owner to the agent, as a host is asked about it. */
+export type SessionTurn = Pick<SessionTurnContext, 'action' | 'sessionId' | 'courseId' | 'headers'>;
+
+/** The host let the message through. */
+export interface TurnAdmission {
+  /** It was told that the message joins the run in progress. */
+  readonly running: boolean;
+  readonly attributes: GenerationRunAttributes;
+}
+
+/** Admitted as part of a run that ended before the message was posted. */
+class RunEndedMeanwhileError extends Error {
+  constructor() {
+    super('The run the message was to join has ended');
+    this.name = 'RunEndedMeanwhileError';
+  }
+}
+
+/** Make the check now; its answer, or its refusal, comes when the result is called. */
+export async function checked<T>(check: () => Promise<T>): Promise<() => T> {
+  try {
+    const value = await check();
+    return () => value;
+  } catch (error) {
+    return () => {
+      throw error;
+    };
+  }
+}
+
+/** Whether a message sent now joins the run in progress, as far as can be told without a lock. */
+async function isRunning({ ownerId }: OwnerPrincipal, sessionId: string): Promise<boolean> {
+  if (isPBLRoleSession(sessionId)) throw new SessionNotFoundError();
+  const { rows } = await (
+    await getSessionMaterialQueryable()
+  ).query<{ status: AgentSessionMeta['status'] }>(
+    'SELECT status FROM agent_sessions WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL',
+    [sessionId, ownerId],
+  );
+  if (!rows[0]) throw new SessionNotFoundError();
+  return rows[0].status === 'running';
+}
+
+/**
+ * Apply a command that sends the agent a message, once the host let it
+ * through (`authorizeSessionTurn`); without that hook, just apply it. The host
+ * is asked before the transaction, which would otherwise hold the
+ * conversation, and with it the run that writes to it, for as long as the host
+ * takes. `apply` calls the answer it is given inside its transaction, so that
+ * what is refused there (a retired owner, a conversation that is gone) is
+ * refused first, and the repeat of an accepted command not at all.
+ */
+export async function withTurnAdmitted<T>(
+  principal: OwnerPrincipal,
+  turn: SessionTurn,
+  apply: (admission: () => TurnAdmission | undefined) => Promise<T>,
+): Promise<T> {
+  if (!asksAboutSessionTurns()) return apply(() => undefined);
+  const ask = async (running: boolean): Promise<TurnAdmission> => {
+    const { ownerId } = principal;
+    return {
+      running,
+      attributes: await admitSessionTurn({ ...turn, principal, ownerId, running }),
+    };
+  };
+  const { action, sessionId } = turn;
+  try {
+    return await apply(
+      // An answer never joins the run that asked.
+      await checked(async () =>
+        ask(
+          sessionId !== undefined && (await isRunning(principal, sessionId)) && action === 'send',
+        ),
+      ),
+    );
+  } catch (error) {
+    if (!(error instanceof RunEndedMeanwhileError)) throw error;
+    return apply(await checked(() => ask(false)));
+  }
+}
+
 export interface SessionMessage {
   /** Blank only beside materials or references. */
   text: string;
@@ -134,10 +229,20 @@ export type PreparedSession = Omit<NewSession, 'skill'> & { skillId?: string };
 export async function createSession(
   principal: OwnerPrincipal,
   input: NewSession,
+  headers = new Headers(),
 ): Promise<AgentSessionMeta> {
   await authorizeTurn(principal);
   const session = await prepareSession(principal, input);
-  return withSessionTransaction(principal, (tx) => createSessionIn(tx, session));
+  const { stageId: courseId, existingCourse, opening } = session;
+  const create = (admission?: () => TurnAdmission | undefined) =>
+    withSessionTransaction(principal, (tx) => createSessionIn(tx, session, admission?.()));
+  // One that waits for its first message gives the agent nothing to do yet.
+  if (existingCourse && !opening) return create();
+  return withTurnAdmitted(
+    principal,
+    { action: 'create', ...(existingCourse ? { courseId } : {}), headers },
+    create,
+  );
 }
 
 /**
@@ -174,6 +279,7 @@ export async function prepareSession(
 export async function createSessionIn(
   tx: OwnerTransaction,
   { opening, existingCourse = false, ...session }: PreparedSession,
+  admission?: TurnAdmission,
 ): Promise<AgentSessionMeta> {
   const { ownerId } = tx.actor;
   const meta = await agentSessionStoreIn(tx.db).createSession({
@@ -183,8 +289,12 @@ export async function createSessionIn(
     titleState: 'pending',
     ...(existingCourse && !opening ? { status: 'succeeded' as const } : {}),
   });
-  if (opening) await postIn(tx, meta.id, opening);
-  else if (!existingCourse) titleAfterCommit(tx, meta.id);
+  if (opening) {
+    await postIn(tx, meta.id, opening, admission);
+  } else if (!existingCourse) {
+    if (admission) await putSessionTurnAttributes(tx.db, meta.id, 0, admission.attributes);
+    titleAfterCommit(tx, meta.id);
+  }
   return meta;
 }
 
@@ -192,18 +302,23 @@ export async function sendMessage(
   principal: OwnerPrincipal,
   sessionId: string,
   message: SessionMessage,
+  headers = new Headers(),
 ): Promise<PostAgentUserMessageResult> {
   await authorizeTurn(principal);
-  return withSessionTransaction(principal, (tx) => sendMessageIn(tx, sessionId, message));
+  const action = message.questionAnswer ? 'answer' : 'send';
+  return withTurnAdmitted(principal, { action, sessionId, headers }, (admission) =>
+    withSessionTransaction(principal, (tx) => sendMessageIn(tx, sessionId, message, admission)),
+  );
 }
 
 export async function sendMessageIn(
   tx: OwnerTransaction,
   sessionId: string,
   message: SessionMessage,
+  admission: () => TurnAdmission | undefined = () => undefined,
 ): Promise<PostAgentUserMessageResult> {
   await lockSessionIn(tx, sessionId);
-  return postIn(tx, sessionId, message);
+  return postIn(tx, sessionId, message, admission());
 }
 
 export interface QuestionReply {
@@ -226,15 +341,19 @@ export async function answerQuestion(
   principal: OwnerPrincipal,
   sessionId: string,
   reply: QuestionReply,
+  headers = new Headers(),
 ): Promise<PostAgentUserMessageResult> {
   await authorizeTurn(principal);
-  return withSessionTransaction(principal, (tx) => answerQuestionIn(tx, sessionId, reply));
+  return withTurnAdmitted(principal, { action: 'answer', sessionId, headers }, (admission) =>
+    withSessionTransaction(principal, (tx) => answerQuestionIn(tx, sessionId, reply, admission)),
+  );
 }
 
 export async function answerQuestionIn(
   tx: OwnerTransaction,
   sessionId: string,
   reply: QuestionReply,
+  admission: () => TurnAdmission | undefined = () => undefined,
 ): Promise<PostAgentUserMessageResult> {
   const { locale } = await lockSessionIn(tx, sessionId);
   const { questionSeq, source } = reply;
@@ -253,6 +372,7 @@ export async function answerQuestionIn(
       ...(reply.locale ? { locale: reply.locale } : {}),
       questionAnswer: { questionSeq, source, ...(optionIds.length ? { optionIds } : {}) },
     },
+    admission(),
     { answersQuestionSeq: questionSeq },
   );
 }
@@ -335,6 +455,7 @@ export function deleteSession(principal: OwnerPrincipal, sessionId: string): Pro
 export async function deleteSessionIn(tx: OwnerTransaction, sessionId: string): Promise<void> {
   await lockSessionIn(tx, sessionId);
   await agentSessionStoreIn(tx.db).softDeleteSession(sessionId, tx.actor.ownerId);
+  await deleteSessionTurnAttributes(tx.db, sessionId);
 }
 
 /**
@@ -362,6 +483,7 @@ async function postIn(
   tx: OwnerTransaction,
   sessionId: string,
   { text, materialIds = [], elementRefs, courseRefs, locale, questionAnswer }: SessionMessage,
+  admission?: TurnAdmission,
   options: PostAgentUserMessageOptions = {},
 ): Promise<PostAgentUserMessageResult> {
   const materials = materialIds.length
@@ -379,6 +501,11 @@ async function postIn(
     },
     options,
   );
+  if (admission) {
+    // Undone with the transaction, and asked about again as the next run's.
+    if (admission.running && posted.delivery !== 'steer') throw new RunEndedMeanwhileError();
+    await putSessionTurnAttributes(tx.db, sessionId, posted.seq, admission.attributes);
+  }
   if (text) titleAfterCommit(tx, sessionId);
   return posted;
 }

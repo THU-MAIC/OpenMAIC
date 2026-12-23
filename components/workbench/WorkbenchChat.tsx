@@ -76,6 +76,7 @@ import {
   isQuestionClosed,
   workbenchSessions,
   type OutgoingMessage,
+  sendFailureText,
 } from '@/lib/workbench/session-client';
 import { useNewChatHost } from '@/lib/workbench/new-chat-host';
 import { useTourActive } from '@/lib/workbench/onboarding';
@@ -1248,7 +1249,7 @@ export function WorkbenchChat({
         answeredHere.current = null;
         // Still said: the teacher typed that message and should know it did
         // not go. Its text is not put back into the new draft.
-        toast.error(err instanceof Error ? err.message : t('workbench.chat.sendFailed'));
+        toast.error(sendFailureText(err, t('workbench.chat.sendFailed')));
         if (superseded()) {
           return {
             accepted: false,

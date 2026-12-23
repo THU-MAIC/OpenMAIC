@@ -62,6 +62,10 @@ const EXPLANATIONS: Record<string, Explanation> = {
     'There is no such open question: it was answered already, or never asked',
     'See what the agent asks now with: openmaic sessions show <id>',
   ],
+  TURN_CHECK_FAILED: [
+    'The runtime could not check whether this message may be sent, so nothing was sent',
+    'Send it again. If it keeps failing, the log of the runtime says why.',
+  ],
   OWNER_RETIRED: [
     'This anonymous identity was merged into an account, which has its work now',
     'Nothing more can be done as this identity. Continue signed in to that account.',

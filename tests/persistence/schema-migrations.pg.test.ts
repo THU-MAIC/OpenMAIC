@@ -26,6 +26,7 @@ import { ensureRenderJobSchema } from '@/lib/persistence/render-jobs';
 import { startSchemaBootCheck } from '@/lib/persistence/schema-boot-check';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureSessionMaterialLinkSchema } from '@/lib/persistence/session-material-links';
+import { ensureSessionTurnAttributeSchema } from '@/lib/persistence/session-turn-attributes';
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 
@@ -81,6 +82,7 @@ describe.skipIf(!contractUrl)('versioned schema migrations at boot (PostgreSQL)'
       await withSchemaBootstrapLock(locked, ensureAgentSessionSchema);
       await withSchemaBootstrapLock(locked, ensureAgentSessionMaterialSchema);
       await withSchemaBootstrapLock(locked, ensureSessionMaterialLinkSchema);
+      await withSchemaBootstrapLock(locked, ensureSessionTurnAttributeSchema);
       await withSchemaBootstrapLock(locked, ensureUserSkillSchema);
       await withSchemaBootstrapLock(locked, ensureGenerationRunSchema);
       await withSchemaBootstrapLock(locked, ensureSandboxEnvironmentSchema);

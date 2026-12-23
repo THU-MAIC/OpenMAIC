@@ -8,6 +8,7 @@ import { DocumentWriteRefusedError } from '@openmaic/storage';
 import { createLogger } from '@/lib/logger';
 import { insertCourseHostAttributes } from '@/lib/persistence/course-host-attributes';
 import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
+import { withinAdmissionTimeout } from '@/lib/server/host-hook-admission';
 import { validHostAttributes } from '@/lib/server/host-hook-attributes';
 
 import type { CreateDecision, PersistenceHooks } from './types';
@@ -28,13 +29,6 @@ export const CREATE_REFUSED = 'CREATE_REFUSED';
  * transcript through a tool error.
  */
 export const BACKGROUND_CREATE_REFUSED_MESSAGE = 'course creation was refused by this deployment';
-
-/**
- * How long `courses.authorizeCreate` may take. The transaction holds the
- * owner's and the course's locks meanwhile, so a host that never answers fails
- * the creation instead of holding them.
- */
-export const COURSE_ADMISSION_TIMEOUT_MS = 5_000;
 
 function isCreateDecision(value: unknown): value is CreateDecision {
   if (!value || typeof value !== 'object') return false;
@@ -70,26 +64,6 @@ function assertAllowed(
   }
 }
 
-async function withinAdmissionTimeout<T>(answer: () => Promise<T>, hook: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const expired = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new Error(
-            `Persistence hooks ${hook} did not answer within ${COURSE_ADMISSION_TIMEOUT_MS} ms`,
-          ),
-        ),
-      COURSE_ADMISSION_TIMEOUT_MS,
-    );
-  });
-  try {
-    return await Promise.race([answer(), expired]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Ask the host about a course just created by `tx`, and tell it once that committed. */
 export async function runCreateHooks(
   hooks: CreateHooks,
@@ -107,9 +81,11 @@ export async function runCreateHooks(
   let attributes: Readonly<Record<string, string>> = {};
   if (authorizeCreate) {
     const hook = `${hooks.name}: courses.authorizeCreate`;
+    // The transaction holds the owner's and the course's locks meanwhile, so a
+    // host that never answers fails the creation instead of holding them.
     const decision: unknown = await withinAdmissionTimeout(
       async () => authorizeCreate({ actor, courseId }),
-      hook,
+      `Persistence hooks ${hook}`,
     );
     assertAllowed(decision, hook, tx, courseId);
     attributes = validHostAttributes((decision as { attributes?: unknown }).attributes, hook);

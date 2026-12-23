@@ -35,6 +35,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: 'cn-toast',
+          // A message is laid out in its own direction, whatever the page's is.
+          title: '[unicode-bidi:plaintext]',
         },
       }}
       {...props}

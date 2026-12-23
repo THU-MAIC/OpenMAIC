@@ -3,9 +3,8 @@
  * the owner as principal, and nothing the browser could use to be someone else.
  *
  * What travels is built up, not filtered down: the operation's own URL and
- * parameters, the contract's request headers, and only for a start the
- * caller's other headers ({@link callerHeaders}), which the host's
- * `authorizeStart` hook reads.
+ * parameters, the contract's request headers, and only for what a host's hook
+ * may refuse the caller's other headers ({@link callerHeaders}).
  */
 import {
   encodePrincipal,
@@ -37,7 +36,7 @@ export interface RuntimeCall {
   readonly input?: Readonly<Record<string, string | number | boolean | undefined>>;
   /** Request headers of the contract, such as `idempotency-key`. */
   readonly headers?: Readonly<Record<string, string | undefined>>;
-  /** The browser's request headers. Used for a start only. */
+  /** The browser's request headers. Used only for what a host's hook reads them for. */
   readonly caller?: Headers;
   /** JSON. */
   readonly body?: BodyInit;
@@ -103,6 +102,22 @@ const NOT_FROM_THE_RUNTIME = new Set([
   'date',
 ]);
 
+/** The commands `authorizeSessionTurn` is asked about. It is not given the cookies. */
+const SESSION_TURNS: ReadonlySet<OperationId> = new Set<OperationId>([
+  'createSession',
+  'sendSessionMessage',
+  'answerSessionQuestion',
+]);
+
+function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
+  if (!caller) return new Headers();
+  if (operationId === 'startGeneration') return callerHeaders(caller);
+  if (!SESSION_TURNS.has(operationId)) return new Headers();
+  const headers = callerHeaders(caller);
+  headers.delete('cookie');
+  return headers;
+}
+
 /** The Runtime's response headers to pass on. */
 export function answerHeaders(response: Response): Headers {
   return without(response.headers, NOT_FROM_THE_RUNTIME);
@@ -115,10 +130,7 @@ export function answerHeaders(response: Response): Headers {
 export async function callRuntime(call: RuntimeCall): Promise<Response> {
   const endpoint = runtimeEndpoint();
   if (!endpoint) throw new RuntimeUnavailableError();
-  const headers =
-    call.operationId === 'startGeneration' && call.caller
-      ? callerHeaders(call.caller)
-      : new Headers();
+  const headers = hookHeaders(call);
   for (const [name, value] of Object.entries(call.headers ?? {})) {
     if (value === undefined) headers.delete(name);
     else headers.set(name, value);

@@ -5,6 +5,7 @@ import {
   createSessionClient,
   isQuestionClosed,
   isUnknownSkill,
+  sendFailureText,
 } from '@/lib/workbench/session-client';
 
 const receipt = (extra: object = {}) => ({
@@ -206,6 +207,19 @@ describe('messages', () => {
     const reasons = [closed, unknown].map((r) => (r as PromiseRejectedResult).reason);
     expect(reasons.map(isQuestionClosed)).toEqual([true, false]);
     expect(reasons.map(isUnknownSkill)).toEqual([false, true]);
+  });
+
+  it('says why a host refused, in its words, and nothing of a fault', async () => {
+    const { client } = clientAnswering(
+      refused(402, 'NO_CREDIT'),
+      refused(500, 'TURN_CHECK_FAILED'),
+    );
+    const told = () =>
+      client
+        .sendMessage('s1', { text: 'Go on' })
+        .catch((error) => sendFailureText(error, 'Failed'));
+    expect(await told()).toBe('refused: NO_CREDIT');
+    expect(await told()).toBe('Failed');
   });
 
   describe('sent again', () => {

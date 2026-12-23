@@ -14,7 +14,13 @@ import { decodeElementRefs } from '@/lib/workbench/element-refs';
 import { decodeCourseRefs } from '@/lib/workbench/course-refs';
 import { decodeQuestionAnswer } from '@/lib/workbench/question-answer';
 import { SessionMaterialBindingError } from '@/lib/server/agent-runtime/session-materials';
-import { sendMessage, SessionNotFoundError } from '@/lib/server/sessions/commands';
+import {
+  sendMessage,
+  SessionNotFoundError,
+  type SessionMessage,
+} from '@/lib/server/sessions/commands';
+import { SessionTurnRefusedError } from '@/lib/server/generation-run-hooks/session-turn';
+import { turnRefused } from '@/lib/server/agent-runtime/route-response';
 
 export const runtime = 'nodejs';
 
@@ -100,7 +106,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     try {
-      const posted = await sendMessage(principal, id, {
+      const message: SessionMessage = {
         text,
         materialIds,
         elementRefs: decodedElementRefs.refs,
@@ -108,7 +114,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ...(locale ? { locale } : {}),
         // Only a message with text is an answer (the open-question rule).
         ...(text && questionAnswer ? { questionAnswer } : {}),
-      });
+      };
+      const posted = await sendMessage(principal, id, message, req.headers);
       return NextResponse.json(
         {
           id,
@@ -123,6 +130,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (error instanceof SessionNotFoundError || error instanceof SessionMaterialBindingError) {
         return new Response('Not found', { status: 404, headers: responseHeaders });
       }
+      if (error instanceof SessionTurnRefusedError) return turnRefused(error, responseHeaders);
       const claimed = ownerWriteErrorResponse(error, responseHeaders);
       if (claimed) return claimed;
       throw error;

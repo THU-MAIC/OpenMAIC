@@ -49,7 +49,15 @@ export async function authorizeGenerationStart(
     throw new Error(`${hook} answered something other than { allow: boolean }`);
   }
   if (decision.allow) return validHostAttributes(decision.attributes, hook);
-  const { status, code, message, headers } = decision;
+  const { status, code, message, headers } = refusalOf(decision, hook);
+  throw new GenerationStartRefusedError(status, code, message, headers);
+}
+
+/** The refusal `hook` answered; throws when it is not one a caller can be answered with. */
+export function refusalOf(
+  { status, code, message, headers }: Record<string, unknown>,
+  hook: string,
+): { status: number; code: string; message: string; headers: Headers } {
   if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 599) {
     throw new Error(`${hook} refused with a status that is not 400-599`);
   }
@@ -59,12 +67,12 @@ export async function authorizeGenerationStart(
   if (typeof message !== 'string' || !message) {
     throw new Error(`${hook} refused without a message`);
   }
-  throw new GenerationStartRefusedError(
+  return {
     status,
     code,
     message,
-    new Headers((headers as HeadersInit | undefined) ?? undefined),
-  );
+    headers: new Headers((headers as HeadersInit | undefined) ?? undefined),
+  };
 }
 
 /** How {@link runGenerationExecution} ended. */
