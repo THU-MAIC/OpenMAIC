@@ -78,6 +78,10 @@ const nextConfig: NextConfig = {
   ],
   experimental: {
     proxyClientMaxBodySize: '200mb',
+    // Loading every route at the start blocks the process, on a slow disk for
+    // longer than the 10 s a database connection has to open. A route loads
+    // with its first request instead.
+    preloadEntriesOnStart: false,
   },
   async headers() {
     const extraAncestors = process.env.ALLOWED_FRAME_ANCESTORS?.trim();
