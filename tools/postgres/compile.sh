@@ -41,3 +41,5 @@ done
 mkdir "$stage/package"
 cd "$stage/openmaic-pg"
 mv bin lib share "$stage/package/"
+# We do not use this conversion module. The source and the catalogs stay stock.
+rm "$stage"/package/lib/postgresql/euc_tw_and_big5.*

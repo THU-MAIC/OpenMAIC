@@ -18,27 +18,43 @@ try {
     FROM pg_database WHERE datname = current_database()`);
   assert.deepEqual(rows, [{ datcollate: 'C', datctype: process.argv[2], checksums: 'on',
     listens: '', tcp: null, accent: true, russian: true, scram: true }]);
-  // remove-euc-tw-big5.patch: a distinct catalog version, no dangling references,
-  // and the UTF8 conversions for both encodings still work in each direction.
+  // Stock catalogs, so official PostgreSQL 16 servers accept the data directory.
   const { rows: catalog } = await client.query(`
     SELECT catalog_version_no AS version,
-      (SELECT count(*)::int FROM pg_conversion c LEFT JOIN pg_proc p ON p.oid = c.conproc
-        WHERE p.oid IS NULL) AS dangling,
-      (SELECT count(*)::int FROM pg_conversion
-        WHERE ARRAY[conforencoding, contoencoding] <@ ARRAY[pg_char_to_encoding('BIG5'),
-          pg_char_to_encoding('EUC_TW'), pg_char_to_encoding('MULE_INTERNAL')]) AS direct,
       encode(convert_to('中文', 'BIG5'), 'hex') AS big5,
       convert_from('\\xa4a4a4e5', 'BIG5') AS from_big5,
       encode(convert_to('中文', 'EUC_TW'), 'hex') AS euc_tw,
       convert_from('\\xc4e3c5c6', 'EUC_TW') AS from_euc_tw
     FROM pg_control_system()`);
-  assert.deepEqual(catalog, [{ version: 202307079, dangling: 0, direct: 0,
+  assert.deepEqual(catalog, [{ version: 202307071,
     big5: 'a4a4a4e5', from_big5: '中文', euc_tw: 'c4e3c5c6', from_euc_tw: '中文' }]);
   // The validator loads the library and resolves the symbol of every C function.
-  const { rows: [{ validated }] } = await client.query(`
-    SELECT count(fmgr_c_validator(p.oid))::int AS validated
-    FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE l.lanname = 'c'`);
-  assert(validated > 0);
+  // Only the module we leave out may be missing, and only for its six functions.
+  const { rows: functions } = await client.query(`
+    SELECT p.oid, p.proname, p.probin FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+    WHERE l.lanname = 'c' ORDER BY p.proname`);
+  const missing = [];
+  for (const { oid, proname, probin } of functions) {
+    try {
+      await client.query('SELECT fmgr_c_validator($1::oid)', [oid]);
+    } catch (error) {
+      assert.equal(probin, '$libdir/euc_tw_and_big5', `${proname}: ${error.message}`);
+      assert.equal(error.code, '58P01', `${proname}: ${error.message}`);
+      missing.push(proname);
+    }
+  }
+  assert.deepEqual(missing, ['big5_to_euc_tw', 'big5_to_mic', 'euc_tw_to_big5', 'euc_tw_to_mic',
+    'mic_to_big5', 'mic_to_euc_tw']);
+  assert(functions.length > missing.length);
+  // Calling one fails that statement. The transaction can roll back to a savepoint.
+  await client.query('BEGIN');
+  await client.query('CREATE TEMP TABLE kept AS SELECT 1 AS id');
+  await client.query('SAVEPOINT before_conversion');
+  await assert.rejects(client.query(`SELECT convert('\\xa4a4a4e5', 'BIG5', 'EUC_TW')`),
+    { code: '58P01' });
+  await client.query('ROLLBACK TO before_conversion');
+  await client.query('COMMIT');
+  assert.deepEqual((await client.query('SELECT id FROM kept')).rows, [{ id: 1 }]);
 } finally {
   await client.end();
 }

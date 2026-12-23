@@ -89,7 +89,6 @@ json('package.json', pkg);
 write('README.md', readFileSync(join(import.meta.dirname, 'PACKAGE.md')));
 
 const sha = hash(readFileSync(source + '.tar.bz2'));
-const patch = readFileSync(join(import.meta.dirname, 'remove-euc-tw-big5.patch'), 'utf8');
 json('sbom.cdx.json', {
   bomFormat: 'CycloneDX',
   specVersion: '1.6',
@@ -109,10 +108,7 @@ json('sbom.cdx.json', {
         },
       ],
       pedigree: {
-        patches: [
-          { type: 'unofficial', diff: { text: { contentType: 'text/x-diff', content: patch } } },
-        ],
-        notes: `Built from the archive above with one source patch, SHA-256 ${hash(patch)}`,
+        notes: 'Unmodified source. The euc_tw_and_big5 conversion module is not included.',
       },
     },
     { type: 'library', name: 'Snowball', version: '2.2.0' },

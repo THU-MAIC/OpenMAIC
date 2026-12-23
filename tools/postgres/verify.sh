@@ -29,3 +29,5 @@ if [[ $(uname) == Linux ]]; then
     "$(bash "$tools/image.sh")" bash /tools/cluster.sh "/lab/relocated tree/$package" /lab/floor
 fi
 bash "$tools/cluster.sh" "$root" "$lab/host" "$tools/contracts.sh"
+# Users must be able to open their data with an official server.
+bash "$tools/official.sh" "$root" "$build" "$lab/host"

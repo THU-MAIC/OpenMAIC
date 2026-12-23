@@ -5,8 +5,8 @@ Building from source lets us choose the runtime dependencies, audit the inputs a
 test exactly the bytes we would install. The application does not load these builds yet.
 Pull requests and merges only rehearse a release. See [Releasing](#releasing).
 
-One reviewed patch, `remove-euc-tw-big5.patch`, is applied after the archive digest is
-checked and before PostgreSQL generates its catalog headers. See [Source patch](#source-patch).
+The source is unmodified. The package leaves out one module we do not use. See
+[Data directory compatibility](#data-directory-compatibility).
 
 ## Reproduce one native build
 
@@ -43,24 +43,27 @@ The digest check still runs.
 - The cluster uses C ordering and a UTF-8 libc character classification locale. Both
   accented and Cyrillic case matching must work. A missing locale fails the check.
 
-## Source patch
+## Data directory compatibility
 
-We do not need direct conversion between the legacy EUC_TW, BIG5 and MULE_INTERNAL
-encodings, so the patch removes that module (`euc_tw_and_big5`) with its six functions
-and six conversions. This reduces the code and notices we ship. Conversion between UTF8
-and either BIG5 or EUC_TW lives in separate modules and is tested in both directions.
-The upstream archive digest stays pinned in `build.sh`. The SBOM records the patch and
-its SHA-256.
+Users must be able to open their data with an official PostgreSQL 16 server, with or without
+our packages. We therefore keep the stock source, system catalogs and catalog version (202307071).
+Do not patch any of them. `official.sh` builds a complete server from the same archive and checks
+that each server opens, reads and dumps a data directory created by the other.
 
-The catalog contents differ from stock PostgreSQL 16, so the patch also changes
-`CATALOG_VERSION_NO` from 202307071 to 202307079. Neither server then opens a data
-directory created by the other. Without this, our server would start on a stock directory
-whose catalog names a library we do not ship. Move data between the two with a dump and restore.
+`compile.sh` leaves out the `euc_tw_and_big5` module, which converts directly between the legacy
+EUC_TW, BIG5 and MULE_INTERNAL encodings. The catalogs still list its six functions, as in every
+PostgreSQL 16 database. Calling one on our server fails with `could not access file` and ends only
+that statement. A connection that needs one, such as a BIG5 client of an EUC_TW database, is refused.
+We create UTF8 databases, and conversion between UTF8 and either encoding works. The checks
+accept only these six missing functions.
 
-- Keep 202307079 for every 16.x build, or existing directories stop opening after an update.
-  Change it only if our catalog contents change again.
-- Do not use a current date. `pg_upgrade` compares this number with format changes in later
-  major versions (202502212 and 202512091 so far) and would treat our files as already converted.
+- An official server must run on the same platform, use the default 8 kB block size, and have the
+  UTF-8 locale that the cluster uses (`en_US.UTF-8` or `C.UTF-8`).
+- `pg_upgrade` needs the `bin` directory of a complete PostgreSQL 16, because we do not ship
+  `pg_controldata` and `pg_resetwal`.
+- Our server cannot use everything an official server may have written. It does not open databases
+  with the ICU locale provider. ICU collations, LZ4 compressed values and extensions other than
+  PL/pgSQL fail when they are used.
 
 ## Releasing
 
@@ -80,7 +83,7 @@ an approval in the `release-postgres` environment. The workflow header lists the
 
 ## Updating inputs
 
-Review the upstream checksum, source patch, configure options, installed modules, license headers,
+Review the upstream checksum, omitted module, configure options, installed modules, license headers,
 SBOM versions and dependency allowlist together. Verify both builder manifest digests
 and their CPU architectures before rotating the images. The checked-in notice texts
 come from the [Boost Software License](https://www.boost.org/LICENSE_1_0.txt),
