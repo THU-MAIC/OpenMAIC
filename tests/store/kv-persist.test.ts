@@ -171,7 +171,17 @@ const problems = () => [
   ...new Set(health.filter((e) => e.status !== 'recovered').map((e) => e.name)),
 ];
 
+/** Every timer of the running test, so that none reports into the next one. */
+let timers: ReturnType<typeof setTimeout>[] = [];
+
 beforeEach(() => {
+  timers = [];
+  const start = globalThis.setTimeout;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
+    const timer = start(run, ms);
+    timers.push(timer);
+    return timer;
+  }) as typeof setTimeout);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   resetPersistHealth();
@@ -179,6 +189,9 @@ beforeEach(() => {
   subscribeToPersistHealth((event) => health.push(event));
 });
 afterEach(() => {
+  // A key whose storage stays down retries for over a second, and its last
+  // attempt reports `changes-lost`.
+  timers.forEach((timer) => clearTimeout(timer));
   vi.restoreAllMocks();
   resetPersistHealth();
 });
