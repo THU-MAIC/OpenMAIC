@@ -212,7 +212,11 @@ const requestSchema = z.discriminatedUnion('action', [
   requestBase.extend({ action: z.enum(['open', 'restart', 'status', 'stop', 'frontend']) }),
   requestBase.extend({ action: z.literal('renew'), runId: z.string().uuid() }),
 ]);
-type ApplicationRequest = z.infer<typeof requestSchema> & { sourceSequence?: string };
+type ApplicationRequest = z.infer<typeof requestSchema> & {
+  sourceSequence?: string;
+  /** Where the checked request came from: the page the preview answers to. */
+  pageOrigin?: string;
+};
 
 async function assertApplicationBinding(
   store: LearningStore,
@@ -283,7 +287,12 @@ async function observeCurrentApplication(
     // together with the HTTP observation before handing the document to the browser.
     const preview =
       issueDocument && observation.state === 'running'
-        ? await service.preview(environmentId, projectFor(row).application!.port, request.epoch)
+        ? await service.preview(
+            environmentId,
+            projectFor(row).application!.port,
+            request.epoch,
+            request.pageOrigin,
+          )
         : undefined;
     await assertCurrent();
     const currentRun = await lastApplicationRun(store, row);
@@ -303,13 +312,14 @@ export async function applicationRequest(
   principal: OwnerPrincipal,
   input: unknown,
   sourceSequence?: string,
+  pageOrigin?: string,
 ) {
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success)
     throw sandboxInvalid('A current study, environment, revision and request ID are required.');
   if (sourceSequence !== undefined && !/^\d{1,20}$/.test(sourceSequence))
     throw sandboxInvalid('The application source sequence is invalid.');
-  const request = { ...parsed.data, sourceSequence },
+  const request = { ...parsed.data, sourceSequence, pageOrigin },
     store = await LearningStore.open();
   if (request.action === 'frontend') {
     const row = await store.get(request.studyId, principal.ownerId);
@@ -331,7 +341,12 @@ export async function applicationRequest(
       async () => ({
         observedAt: new Date().toISOString(),
         state: 'stopped' as const,
-        preview: await service.preview(request.environmentId, application.port, request.epoch),
+        preview: await service.preview(
+          request.environmentId,
+          application.port,
+          request.epoch,
+          pageOrigin,
+        ),
       }),
     );
   }

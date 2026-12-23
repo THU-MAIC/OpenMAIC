@@ -26,7 +26,7 @@ import {
   verificationWorkspaceId,
   type WorkspaceMutation,
 } from './managed-workspace';
-import { issuePreviewGrant, previewConfig, verifyPreviewGrant } from './preview';
+import { issuePreviewGrant, previewAppOrigin, previewConfig, verifyPreviewGrant } from './preview';
 import { WORKSPACE_ROOT, workspacePath } from './workspace-archive';
 import {
   checkpointPolicy,
@@ -1331,7 +1331,8 @@ export class SandboxService {
     });
   }
 
-  async preview(id: string, port: unknown, epoch?: number) {
+  /** `pageOrigin` is the `Origin` of a request already checked to come from this application. */
+  async preview(id: string, port: unknown, epoch?: number, pageOrigin?: string) {
     await this.mutation(id, 'preview');
     if (
       !Number.isInteger(port) ||
@@ -1349,6 +1350,7 @@ export class SandboxService {
       environmentId: row.id,
       port: port as number,
       epoch: row.preview_epoch,
+      appOrigin: pageOrigin,
     });
   }
 
@@ -1418,7 +1420,7 @@ export class SandboxService {
         transport: 'document',
         expiresAt: binding.grant.expiresAt,
         authorization: undefined,
-        appOrigin: previewConfig().appOrigin,
+        appOrigin: previewAppOrigin(binding.grant.appOrigin),
       };
     const resolved = await this.resolvePreviewProvider(binding);
     const { row, grant, provider, environmentExpiresAt } = resolved;
@@ -1434,6 +1436,7 @@ export class SandboxService {
           environmentId: grant.environmentId,
           port: grant.port,
           epoch: grant.epoch,
+          appOrigin: grant.appOrigin,
         })
       : null;
     const expiresAt = renewal
@@ -1445,7 +1448,7 @@ export class SandboxService {
     const common = {
       expiresAt,
       authorization,
-      appOrigin: previewConfig().appOrigin,
+      appOrigin: previewAppOrigin(grant.appOrigin),
       ...(document && !bootstrap && !resolved.frontend && isLearningWorkspace(row.workspace_id)
         ? { renewableDocument: true }
         : {}),

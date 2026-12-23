@@ -15839,13 +15839,16 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       await releasePreparationFixtures(ids);
     }
   }, 15000);
-  it('renews only authenticated preview activity and preserves revocation and teaching state', async () => {
+  it.each([
+    ['https://app.example.com', undefined],
+    ['http://127.0.0.1:3000', 'http://localhost:3000'],
+  ])('renews only authenticated preview activity: %s, opened from %s', async (configured, page) => {
     const previousApplication = project.application;
     const env = {
       OPENMAIC_SECRET_KEY: 'test-only-secret-'.repeat(3),
       OPENMAIC_PREVIEW_GATEWAY_KEY: 'test-only-gateway-'.repeat(3),
       OPENMAIC_SANDBOX_PREVIEW_ORIGIN: 'https://{id}.preview-example.net',
-      OPENMAIC_APP_ORIGIN: 'https://app.example.com',
+      OPENMAIC_APP_ORIGIN: configured,
     };
     const previous = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
     Object.assign(process.env, env);
@@ -15874,6 +15877,7 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
             environmentId: row.environment_id!,
             port: 8000,
             epoch: await service.workspaceEpoch(row.environment_id!),
+            appOrigin: page,
           }).url,
         );
       } finally {
@@ -15882,11 +15886,18 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       const passive = await SandboxService.previewTarget(old.hash.slice(1), old.host);
       expect(passive.authorization).toBeUndefined();
       const document = await SandboxService.previewTarget(old.hash.slice(1), old.host, false, true);
-      expect(document).toMatchObject({ renewableDocument: true, expiresAt: passive.expiresAt });
+      expect(document).toMatchObject({
+        renewableDocument: true,
+        expiresAt: passive.expiresAt,
+        appOrigin: page ?? configured,
+      });
       expect((await store.get(id, principal.ownerId)).last_used_at).toEqual(row.last_used_at);
       const active = await SandboxService.previewTarget(old.hash.slice(1), old.host, true);
       expect(active.expiresAt).toBeGreaterThan(passive.expiresAt);
       expect(active.authorization?.expiresAt).toBe(active.expiresAt);
+      // The renewed grant still answers to the page that opened the preview.
+      const next = await SandboxService.previewTarget(active.authorization!.ticket, old.host);
+      expect(next.appOrigin).toBe(page ?? configured);
       expect(verifyPreviewGrant(active.authorization!.ticket, old.host)).toMatchObject({
         ownerId: principal.ownerId,
         environmentId: row.environment_id,

@@ -10,6 +10,7 @@ export async function POST(request: Request) {
         principal,
         await sandboxBody(request),
         request.headers.get(APPLICATION_SOURCE_HEADER) ?? undefined,
+        request.headers.get('origin') ?? undefined,
       ),
     ),
   );

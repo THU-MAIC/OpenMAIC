@@ -60,8 +60,9 @@ Learner code runs only in that sandbox, never on this machine.
   port (3201 beside 3000), or on `OPENMAIC_PREVIEW_LISTEN_PORT`. An occupied port
   stops startup. If the gateway exits, everything stops. To run your own gateway,
   set `OPENMAIC_SANDBOX_PREVIEW_ORIGIN` and `OPENMAIC_PREVIEW_GATEWAY_KEY`.
-- Open the printed `127.0.0.1` address. Preview renewal accepts only that origin,
-  or `OPENMAIC_APP_ORIGIN` when set.
+- Open the printed `127.0.0.1` address, or `localhost` with the same port: preview
+  renewal accepts both. When `OPENMAIC_APP_ORIGIN` names another host, it accepts
+  only that origin.
 
 The preload relies on Node 24's server-listen diagnostics and the Next dev
 worker's IPC channel. Recheck both dev and production startup when upgrading
