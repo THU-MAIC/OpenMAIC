@@ -1,16 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  copyFileSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { manifest } from './targets.mjs';
+import { manifest, paths } from './targets.mjs';
 
 const pkg = manifest(`${process.platform}-${process.arch}`);
 const source = 'postgresql-16.16';
@@ -44,7 +37,7 @@ for (const dir of [
   'bin/pg_ctl',
 ]) {
   const root = `src/${dir}`;
-  for (const path of readdirSync(join(source, root), { recursive: true }).sort()) {
+  for (const path of paths(join(source, root))) {
     if (!/\.[ch]$/.test(path) || path.startsWith('regex/')) continue;
     const file = `${root}/${path}`;
     // Generated header links can point inside the Linux builder. Scan their originals.
@@ -122,11 +115,20 @@ json('sbom.cdx.json', {
     { type: 'data', name: 'IANA tzdata', version: tz[0].split(' ')[2] },
     { type: 'library', name: 'PostgreSQL regex (Henry Spencer)' },
     { type: 'library', name: 'Bison parser skeleton', version: '3.8.2' },
+    ...(process.platform === 'win32'
+      ? [
+          {
+            type: 'library',
+            name: 'Microsoft Visual C++ runtime, statically linked',
+            version: readFileSync('msvc-version', 'utf8'),
+          },
+        ]
+      : []),
   ],
 });
 
 const rows = [];
-for (const path of readdirSync('package', { recursive: true }).sort()) {
+for (const path of paths('package')) {
   const file = join('package', path);
   const stat = lstatSync(file);
   if (stat.isDirectory() || path === 'SHA256SUMS') continue;

@@ -2,6 +2,7 @@
 # Exercise exactly the archived files, including names containing spaces.
 set -euo pipefail
 tools=$(cd "$(dirname "$0")" && pwd -P)
+source "$tools/server.sh"
 build=$(cd "$1" && pwd -P)
 lab=$(mktemp -d /tmp/pg-contract.XXXXXXXX)
 cleanup() {
@@ -14,6 +15,7 @@ cleanup() {
 trap cleanup EXIT
 # Install the archive as a user would, so npm's os, cpu and libc checks run too.
 app="$lab/relocated tree"
+if [[ -n $windows ]]; then app="$lab/relocated $cjk"; fi
 mkdir "$app"
 npm install --prefix "$app" --cache "$lab/npm" --offline --ignore-scripts --no-audit --no-fund \
   "$build/postgres.tgz"
@@ -31,3 +33,12 @@ fi
 bash "$tools/cluster.sh" "$root" "$lab/host" "$tools/contracts.sh"
 # Users must be able to open their data with an official server.
 bash "$tools/official.sh" "$root" "$build" "$lab/host"
+
+if [[ -n $windows ]]; then
+  client=$lab/host/official/server/bin
+  PSQL=$client/psql bash "$tools/cluster.sh" "$root" "$lab/crash $cjk" "$tools/crash.sh"
+  # The same as a standard user. This creates an account, so CI has to ask for it.
+  if [[ -n ${PG_TEST_ACCOUNT:-} ]]; then
+    pwsh -NoProfile -File "$(cygpath -w "$tools/account.ps1")" "$(cygpath -w "$root")" "$(cygpath -w "$client")"
+  fi
+fi

@@ -2,24 +2,36 @@
 # Data directories must stay interchangeable with a complete build of the same official source.
 # Usage: bash tools/postgres/official.sh <package> <build directory> <stopped cluster.sh lab>
 set -euo pipefail
+source "$(dirname "$0")/server.sh"
 ours=$1/bin
 build=$2
 lab=$3
 work=$lab/official
 official=$work/server/bin
-mkdir "$work"
-tar -xjf "$build/postgresql-16.16.tar.bz2" -C "$work"
-(
-  cd "$work/postgresql-16.16"
-  # Optional host libraries do not change the format of these directories.
-  ./configure --quiet --prefix="$work/server" --without-icu --without-readline --without-zlib
-  make -s -j4
-  make -s install
-) > "$work/build.log" 2>&1 || { tail -50 "$work/build.log"; exit 1; }
+mkdir "$work" "$work/server"
+if [[ -n $windows ]]; then
+  # The build that postgresql.org offers for Windows.
+  curl --fail --silent --show-error --retry 3 --output "$work/official.zip" \
+    https://get.enterprisedb.com/postgresql/postgresql-16.16-1-windows-x64-binaries.zip
+  echo "5c0d06f3d26a929ecb36dd931409f1e51a4181355794a259b90aae8bffc57a9f  $work/official.zip" | sha256sum -c -
+  # The tar of Windows itself reads zip files.
+  "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$work/official.zip")" \
+    -C "$(cygpath -w "$work")" pgsql/bin pgsql/lib pgsql/share
+  mv "$work"/pgsql/* "$work/server/"
+else
+  tar -xjf "$build/postgresql-16.16.tar.bz2" -C "$work"
+  (
+    cd "$work/postgresql-16.16"
+    # Optional host libraries do not change the format of these directories.
+    ./configure --quiet --prefix="$work/server" --without-icu --without-readline --without-zlib
+    make -s -j4
+    make -s install
+  ) > "$work/build.log" 2>&1 || { tail -50 "$work/build.log"; exit 1; }
+fi
 
-export PGHOST=$lab/socket PGPORT=5467 PGUSER=pgtest PGDATABASE=openmaic
+PGHOST=$(server_host "$lab")
 PGPASSWORD=$(cat "$lab/password")
-export PGPASSWORD
+export PGHOST PGPASSWORD PGPORT=5467 PGUSER=pgtest PGDATABASE=openmaic
 running=
 stop() {
   if [[ -n $running ]]; then "$ours/pg_ctl" -D "$running" -m fast -w stop > /dev/null; fi
@@ -30,21 +42,31 @@ start() {
   stop
   running=$2
   "$1/pg_ctl" -D "$2" -l "$work/log" -w start > /dev/null \
-    -o "-h '' -k $lab/socket -p 5467 -c unix_socket_permissions=0700" || { cat "$work/log"; exit 1; }
+    -o "$(server_options "$lab")" || { cat "$work/log"; exit 1; }
 }
-sql() { "$official/psql" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
+sql() { "$official/psql" -X -q -At -v ON_ERROR_STOP=1 "$@" | tr -d '\r'; }
 # A fixed key keeps dumps of equal databases byte for byte equal.
-dump() { "$official/pg_dump" --restrict-key=compat "$1" > "$work/$2.sql"; }
+dump() { "$official/pg_dump" --restrict-key=compat -f "$work/$2.sql" "$1"; }
 # PostgreSQL drops redundant parentheses from restored CHECK constraints, so ignore those.
 same() { cmp <(tr -d '()' < "$work/ours.sql") <(tr -d '()' < "$work/$1.sql"); }
 
 # Create the application's tables with our server, plus rows with large values and indexes.
 start "$ours" "$lab/data"
 sql -d postgres -c 'CREATE DATABASE openmaic'
-DATABASE_URL="postgresql://pgtest:$PGPASSWORD@localhost:5467/openmaic?host=${lab//\//%2F}%2Fsocket" \
-  node --import tsx --import ./eval/shared/node-conditions.mjs --input-type=module -e "
-    const { default: m } = await import('./launcher/migrate.ts');
-    if (!(await m.migrateLocal(process.env.DATABASE_URL))) throw new Error('Nothing was migrated');"
+# The launcher's own migration entry accepts only its private socket.
+DATABASE_URL=$(server_url "$lab" openmaic) \
+  node --import tsx --import ./eval/shared/node-conditions.mjs --input-type=module - <<'JS'
+import pg from 'pg';
+const load = async (path) => ((m) => m.default ?? m)(await import(path));
+const { APP_SCHEMA_STORES } = await load('./lib/persistence/schema-stores.ts');
+const { applySchemaMigrations } = await load('@openmaic/storage/pg-migrations');
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+await client.connect();
+let count = 0;
+for (const set of APP_SCHEMA_STORES) count += (await applySchemaMigrations(client, set)).length;
+await client.end();
+if (!count) throw new Error('Nothing was migrated');
+JS
 sql <<'SQL'
 CREATE TABLE compat_rows (id int PRIMARY KEY, title text NOT NULL, body text, doc jsonb, at timestamptz);
 INSERT INTO compat_rows SELECT n, 'École 课程 ' || n, repeat(md5(n::text), n % 400),
@@ -74,7 +96,7 @@ dump openmaic returned
 same returned
 ctype=$(sql -c 'SELECT datctype FROM pg_database WHERE datname = current_database()')
 "$official/initdb" -D "$work/data" -U pgtest -E UTF8 --locale=C --lc-ctype="$ctype" --data-checksums \
-  --auth-local=scram-sha-256 --auth-host=reject --pwfile="$lab/password" > /dev/null
+  "${auth[@]}" --pwfile="$lab/password" > /dev/null
 start "$official" "$work/data"
 sql -d postgres -c 'CREATE DATABASE openmaic'
 sql -f "$work/ours.sql" > /dev/null

@@ -29,17 +29,39 @@ Remove your temporary build directory after inspecting `build/postgres.tgz`.
 An optional second build argument supplies a local copy of the same source archive.
 The digest check still runs.
 
+### Windows
+
+CI also builds and tests a `win32-x64` package, in `postgres-windows.yml`. It is not released
+yet, and `publish-postgres.yml` does not include it. To build it, run the same commands in Git
+Bash on Windows 10 version 1903 or later. You need Visual Studio 2022 with the C++ workload,
+Strawberry Perl in its default directory, and Python as `python3`.
+
+- `compile.ps1` uses PostgreSQL's own `src/tools/msvc` scripts, because its Meson build does not
+  accept release archives. PostgreSQL 17 removed those scripts.
+- The package needs no Visual C++ redistributable. The small compiler runtime is linked in, and
+  the C runtime is part of Windows. A security update of the compiler runtime therefore needs a
+  new packaging revision.
+- `utf8.manifest` selects UTF-8 for file names. Without it, PostgreSQL cannot open a directory
+  whose name is outside the system code page. A user's profile can have such a name.
+- Node cannot open Unix sockets on Windows, so the test server listens on 127.0.0.1 only and
+  requires a random SCRAM password.
+- `postgres.exe` refuses to run with administrator rights. `pg_ctl` drops them first.
+- `crash.sh` kills a server while it commits rows and checks that every acknowledged row is there
+  after a restart. CI repeats it as a standard user with a non-ASCII name and profile path.
+- The programs are not signed. Smart App Control in Windows 11 may block unsigned programs that
+  Microsoft does not know. We have not tested that.
+
 ## Contents and checks
 
 - Three programs, the server's modules including PL/pgSQL, and its share tree.
-  The server uses private Unix sockets with SCRAM in these tests. It has no TLS,
-  ICU or XML support. Do not expose this test server or use an existing data directory.
+  The server uses private Unix sockets with SCRAM in these tests, or loopback TCP on
+  Windows. It has no TLS, ICU or XML support. Do not expose this test server or use an existing data directory.
 - The manifest from `targets.mjs`, with no scripts or dependencies. `SHA256SUMS` covers
   all other regular files, including the CycloneDX 1.6 SBOM and license files.
   The workflow summary records the archive digest and compressed size.
 - The Linux images in `image.sh` are native [manylinux_2_28](https://github.com/pypa/manylinux)
   builders. The same image runs the relocation and locale smoke test on glibc 2.28.
-  Both host platforms run the real storage contracts, two-pass migration and PBL suites.
+  All platforms run the real storage contracts, two-pass migration and PBL suites.
 - The cluster uses C ordering and a UTF-8 libc character classification locale. Both
   accented and Cyrillic case matching must work. A missing locale fails the check.
 
@@ -48,9 +70,10 @@ The digest check still runs.
 Users must be able to open their data with an official PostgreSQL 16 server, with or without
 our packages. We therefore keep the stock source, system catalogs and catalog version (202307071).
 Do not patch any of them. `official.sh` builds a complete server from the same archive and checks
-that each server opens, reads and dumps a data directory created by the other.
+that each server opens, reads and dumps a data directory created by the other. On Windows it
+downloads the build that postgresql.org offers instead.
 
-`compile.sh` leaves out the `euc_tw_and_big5` module, which converts directly between the legacy
+`compile.sh` and `compile.ps1` leave out the `euc_tw_and_big5` module, which converts directly between the legacy
 EUC_TW, BIG5 and MULE_INTERNAL encodings. The catalogs still list its six functions, as in every
 PostgreSQL 16 database. Calling one on our server fails with `could not access file` and ends only
 that statement. A connection that needs one, such as a BIG5 client of an EUC_TW database, is refused.

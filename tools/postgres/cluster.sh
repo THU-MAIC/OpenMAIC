@@ -2,9 +2,10 @@
 # Shared by the glibc floor check and host contract tests. Only use a new private directory.
 set -euo pipefail
 umask 077
+source "$(dirname "$0")/server.sh"
 bin=$1/bin
 lab=$2
-mkdir -m 700 "$lab" "$lab/socket"
+mkdir "$lab" "$lab/socket"
 data=$lab/data
 trap 'if [[ -e "$data/postmaster.pid" ]]; then "$bin/pg_ctl" -D "$data" -m fast -w stop; fi' EXIT
 [[ $("$bin/postgres" -V) == 'postgres (PostgreSQL) 16.16' ]]
@@ -21,12 +22,12 @@ if [[ -z $ctype ]]; then
   exit 1
 fi
 echo "Testing LC_COLLATE=C and LC_CTYPE=$ctype"
-# A short, private socket path, never a TCP listener. Keep the test password off command lines.
+# Keep the test password off command lines.
 od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$lab/password"
 "$bin/initdb" -D "$data" -U pgtest -E UTF8 --locale=C --lc-ctype="$ctype" \
-  --data-checksums --auth-local=scram-sha-256 --auth-host=reject --pwfile="$lab/password"
+  --data-checksums "${auth[@]}" --pwfile="$lab/password"
 "$bin/pg_ctl" -D "$data" -l "$lab/log" -w start \
-  -o "-h '' -k $lab/socket -p 5467 -c unix_socket_permissions=0700" || { cat "$lab/log"; exit 1; }
+  -o "$(server_options "$lab")" || { cat "$lab/log"; exit 1; }
 if [[ $# == 2 ]]; then
   # Also exercise wide-character handling on the oldest supported Linux libc.
   "$bin/pg_ctl" -D "$data" -m fast -w stop
@@ -36,4 +37,4 @@ SQL
   grep -F 'search-ok' "$lab/output"
   exit
 fi
-bash "$3" "$lab" "$ctype"
+bash "$3" "$lab" "$ctype" "$bin"
