@@ -66,6 +66,7 @@ import {
 
 import { fenceOwnerWrite, forwardOwnerWrite } from './owner-merges';
 import { MATERIAL_ROOT_KIND, withMaterialRoots } from './material-roots';
+import { bumpResourceRevision, MATERIAL_FOLDER_RESOURCE } from './resource-revisions';
 import { getMaterialByteStore } from '@/lib/server/materials/bytes';
 
 export type LibraryFence = 'request' | 'background';
@@ -223,7 +224,9 @@ export async function createMaterialFolder(
        RETURNING id, name, created_at, updated_at`,
       [ownerId, randomUUID(), name, normalizedFolderName(name), now],
     );
-    return { status: 'ok' as const, folder: folderOf(inserted.rows[0]!), created: true };
+    const folder = folderOf(inserted.rows[0]!);
+    await bumpResourceRevision(tx, ownerId, MATERIAL_FOLDER_RESOURCE, folder.id);
+    return { status: 'ok' as const, folder, created: true };
   });
 }
 
@@ -267,6 +270,7 @@ export async function renameMaterialFolder(
                     ${folderMaterialCountSql()}`,
         [ownerId, input.folderId, name, normalizedFolderName(name), now],
       );
+      await bumpResourceRevision(tx, ownerId, MATERIAL_FOLDER_RESOURCE, input.folderId);
       return { status: 'renamed' as const, folder: folderOf(updated.rows[0]!) };
     });
   } catch (error) {
@@ -310,6 +314,7 @@ export async function deleteMaterialFolder(
       ownerId,
       input.folderId,
     ]);
+    await bumpResourceRevision(tx, ownerId, MATERIAL_FOLDER_RESOURCE, input.folderId);
     return { status: 'deleted' as const };
   });
 }
@@ -473,7 +478,21 @@ export async function deleteMaterial(
   input: { ownerId: string; materialId: string; fence: 'request' },
   now: number = Date.now(),
 ): Promise<DeleteMaterialOutcome> {
-  const outcome = await withMaterialRoots(
+  const outcome = await deleteMaterialRows(persistence, input, now);
+  if (outcome.status === 'deleted') await removeDeletedOriginal(persistence.pool, input.materialId);
+  return outcome;
+}
+
+/**
+ * {@link deleteMaterial} up to its commit. The caller runs
+ * {@link removeDeletedOriginal} once the deletion is committed.
+ */
+export async function deleteMaterialRows(
+  persistence: { withTransaction: WithTransaction },
+  input: { ownerId: string; materialId: string; fence: 'request' },
+  now: number = Date.now(),
+): Promise<DeleteMaterialOutcome> {
+  return withMaterialRoots(
     persistence,
     { ...input, materialIds: [input.materialId] },
     async ({ tx, ownerId, changeRoots }) => {
@@ -522,33 +541,34 @@ export async function deleteMaterial(
       return { status: 'deleted' as const, materialIds };
     },
   );
-  if (outcome.status === 'deleted') {
-    try {
-      // Only a committed tombstone authorizes deleting legacy bytes. Failures
-      // retain the key for the cleanup pass of the next start
-      // (`removeDeletedOriginals`).
-      const committed = await persistence.pool.query<{ oss_key: string }>(
-        `SELECT oss_key FROM owner_material
+}
+
+/** Remove the object a deleted material from before the asset pool names. Never throws. */
+export async function removeDeletedOriginal(pool: Queryable, materialId: string): Promise<void> {
+  try {
+    // Only a committed tombstone authorizes deleting legacy bytes. Failures
+    // retain the key for the cleanup pass of the next start
+    // (`removeDeletedOriginals`).
+    const committed = await pool.query<{ oss_key: string }>(
+      `SELECT oss_key FROM owner_material
           WHERE id = $1 AND deleted_at IS NOT NULL AND oss_key <> ''`,
-        [input.materialId],
-      );
-      const key = committed.rows[0]?.oss_key;
-      if (key) {
-        await deleteMaterialObjects(getMaterialByteStore(), key);
-        await persistence.pool.query(
-          `UPDATE owner_material SET oss_key = ''
+      [materialId],
+    );
+    const key = committed.rows[0]?.oss_key;
+    if (key) {
+      await deleteMaterialObjects(getMaterialByteStore(), key);
+      await pool.query(
+        `UPDATE owner_material SET oss_key = ''
             WHERE id = $1 AND deleted_at IS NOT NULL AND oss_key = $2`,
-          [input.materialId, key],
-        );
-      }
-    } catch (error) {
-      console.warn(
-        `[material-delete] old original for material ${input.materialId} left for the next cleanup pass`,
-        error,
+        [materialId, key],
       );
     }
+  } catch (error) {
+    console.warn(
+      `[material-delete] old original for material ${materialId} left for the next cleanup pass`,
+      error,
+    );
   }
-  return outcome;
 }
 
 /** What the owner uses of the two quotas the library is held to (RFC #1716 §8). */

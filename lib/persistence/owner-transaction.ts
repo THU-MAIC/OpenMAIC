@@ -11,7 +11,9 @@
  * record of a command's key, the create lock of a course id, the course's
  * `stage_meta` row, folder rows, generation run rows, course and scene rows,
  * asset rows. A write to a conversation locks, after the key, the
- * `agent_sessions` row and then the rows of the materials it attaches.
+ * `agent_sessions` row and then the rows of the materials it attaches. A write
+ * to the material library locks, after the key, material folder rows, a source
+ * before what was extracted from it, asset rows.
  */
 import type { Queryable } from '@openmaic/storage/document/pg';
 
