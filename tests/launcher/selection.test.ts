@@ -91,6 +91,7 @@ it('uses the shell first and respects Next development overrides and expansion',
 it('leaves the settings files to Next when a database is configured in them', () => {
   fs.writeFileSync(join(root, '.env.local'), 'DATABASE_URL=postgres://localhost/own\nEXTRA=1');
   // As `pnpm start` does: Next reads them in the process that looked at them first.
+  // Nothing of the bundled database is loaded for it: Windows has no /tmp.
   const child = spawnSync(
     process.execPath,
     [
@@ -98,6 +99,12 @@ it('leaves the settings files to Next when a database is configured in them', ()
       'tsx',
       '-e',
       `
+    const fs=require('node:fs')
+    const {realpathSync}=fs
+    fs.realpathSync=(path,...rest)=>{
+      if(path==='/tmp') throw new Error('no /tmp')
+      return realpathSync(path,...rest)
+    }
     const {configuration}=require('./launcher/local.ts')
     if(configuration(process.env.CHECKOUT,'start',process.env.HOME)) throw new Error('managed')
     require(require.resolve('@next/env',{paths:[require.resolve('next')]})).loadEnvConfig(process.env.CHECKOUT,false)

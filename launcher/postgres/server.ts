@@ -17,7 +17,8 @@ import {
 } from './files';
 
 const port = 5467;
-const socketRoot = join(fs.realpathSync('/tmp'), 'oma-pg-');
+// Looked up on use: Windows, which has no /tmp, loads this file before it reads the settings.
+const socketRoot = () => join(fs.realpathSync('/tmp'), 'oma-pg-');
 const run = promisify(execFile);
 
 export function version(bin: string) {
@@ -86,8 +87,9 @@ function record(home: string) {
   const path = join(home, 'socket');
   privatePath(path);
   const socket = read(path);
+  const root = socketRoot();
   check(
-    socket.startsWith(socketRoot) && /^[a-zA-Z0-9]{6}$/.test(socket.slice(socketRoot.length)),
+    socket.startsWith(root) && /^[a-zA-Z0-9]{6}$/.test(socket.slice(root.length)),
     'Unknown socket path.',
   );
   return socket;
@@ -248,7 +250,7 @@ export async function start(options: Options, cluster: Cluster, create = false) 
   const path = join(home, 'socket');
   const log = join(home, 'server.log');
   if (exists(log)) privatePath(log);
-  const socket = fs.mkdtempSync(socketRoot);
+  const socket = fs.mkdtempSync(socketRoot());
   privatePath(socket, true);
   write(path + '.new', socket);
   fs.renameSync(path + '.new', path);
