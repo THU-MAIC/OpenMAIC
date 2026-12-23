@@ -543,6 +543,9 @@ jobs:
           NEXT_PUBLIC_MAIC_EDITOR_ENABLED: 'true'
           NEXT_PUBLIC_COURSEWARE_REFERENCE_ENABLED: 'true'
 
+      - name: Check the standalone output
+        run: node scripts/check-standalone-output.mjs
+
       # playwright.config.ts maps E2E_SHARD to its files; the shards are
       # grouped by duration, not by test count.
       - name: Run e2e tests
