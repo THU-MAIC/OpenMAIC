@@ -40,6 +40,8 @@ export interface RunEventSource {
   close(): void;
   /** `EventSource.CLOSED` (2) once the browser gave up on the stream. */
   readonly readyState?: number;
+  /** The code of the refusal that closed the stream, where the implementation reads it. */
+  readonly refusalCode?: string | null;
 }
 
 export interface RunFollowerDeps {

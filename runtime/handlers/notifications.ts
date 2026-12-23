@@ -3,12 +3,14 @@
  * latest sequence numbers. `lib/server/notifications/sources.ts` lists them.
  */
 import type { OperationHandler } from '@/runtime/server/handler';
+import { isOwnerKnownRetired } from '@/lib/server/identity/retirement';
 import {
   readOwnerNotifications,
   type OwnerNotificationFrame,
 } from '@/lib/server/notifications/owner-notifications';
 import { followFrames, RUN_EVENTS_POLL_INTERVAL_MS } from '@/lib/server/generation/run/stream';
 
+import { ownerRetired } from './owner-command';
 import { takeStreamSlot } from './stream-slot';
 
 /**
@@ -19,16 +21,29 @@ import { takeStreamSlot } from './stream-slot';
 const READ_GAP_MS = 250;
 
 export const streamNotifications: OperationHandler<'streamNotifications'> = async (context) => {
+  const { ownerId } = context.caller.principal;
+  if (await isOwnerKnownRetired(ownerId)) return ownerRetired();
   const refusal = takeStreamSlot(context);
   if (refusal) return refusal;
-  const { ownerId } = context.caller.principal;
-  const start = { after: context.afterSeq, tail: context.query.tail };
-  const frames = followFrames(readOwnerNotifications(ownerId, start), {
-    wakeup: { kind: 'owner-resources', ownerId },
-    pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
-    minGapMs: READ_GAP_MS,
-    signal: context.signal,
+  const read = readOwnerNotifications(ownerId, {
+    after: context.afterSeq,
+    tail: context.query.tail,
   });
+  // Claimed meanwhile: the stream ends, and the client that opens it again is
+  // answered as whoever it is by then.
+  const retired = new AbortController();
+  const frames = followFrames<OwnerNotificationFrame>(
+    async (write) => {
+      if (await isOwnerKnownRetired(ownerId)) retired.abort();
+      else await read(write);
+    },
+    {
+      wakeup: { kind: 'owner-resources', ownerId },
+      pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
+      minGapMs: READ_GAP_MS,
+      signal: AbortSignal.any([context.signal, retired.signal]),
+    },
+  );
   return { kind: 'stream', frames: contractFrames(frames) };
 };
 

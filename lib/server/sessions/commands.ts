@@ -112,7 +112,7 @@ export interface SessionMessage {
 }
 
 export interface NewSession {
-  /** What the conversation is about, shown until it has a title. */
+  /** The words it is started with, shown until it has a title. Blank when the opening has none. */
   prompt: string;
   /** A course to work on. It must exist already when `existingCourse` is set. */
   stageId?: string;
@@ -125,7 +125,7 @@ export interface NewSession {
    * The first message, when it is more than the prompt. A conversation on an
    * existing course waits for its first message if it is given none.
    */
-  opening?: Omit<SessionMessage, 'elementRefs' | 'questionAnswer'>;
+  opening?: Omit<SessionMessage, 'questionAnswer'>;
 }
 
 /** A {@link NewSession} whose skill was looked up. */

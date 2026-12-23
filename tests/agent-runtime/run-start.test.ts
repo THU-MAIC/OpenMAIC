@@ -49,6 +49,19 @@ const askUserResult = () =>
   }) as unknown as AgentMessage;
 
 describe('planRunStart', () => {
+  it('starts without a word on what the opening message holds', () => {
+    const plan = planRunStart({
+      plan: planResume(null),
+      claimReason: 'queued',
+      pending: [{ text: '', materials: [{ materialId: 'm1', originalName: 'Tides.pdf' }] }],
+      prompt: '',
+    });
+    expect(plan).toMatchObject({
+      kind: 'prompt',
+      text: expect.stringMatching(/^\s*\[The user attached session material: "Tides\.pdf"/),
+    });
+  });
+
   it('uses the original prompt on a first run', () => {
     expect(
       planRunStart({

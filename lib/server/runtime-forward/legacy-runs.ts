@@ -34,7 +34,9 @@ import {
   sseFrame,
   sseHeaders,
 } from '@/lib/server/generation/run/sse';
+import { resolveResponseSetCookies } from '@/lib/server/identity/set-cookie';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { ownerRetiredResponse } from '@/lib/persistence/owner-merges';
 
 import { answerHeaders, callRuntime, RuntimeUnavailableError, type RuntimeCall } from './forward';
 
@@ -146,6 +148,10 @@ export async function forwardStream(
   if (!answer.ok) {
     void answer.body?.cancel().catch(() => {});
     if (answer.status === 404) return ownerNotFound(responseHeaders);
+    if (answer.status === 403) {
+      // The only one a stream answers: `OWNER_RETIRED`.
+      return resolveResponseSetCookies(ownerRetiredResponse(responseHeaders));
+    }
     if (answer.status !== 429) throw new Error(`The Runtime answered ${answer.status}`);
     responseHeaders.set('Retry-After', answer.headers.get('retry-after') ?? '5');
     return new Response('Too many open generation run streams', {

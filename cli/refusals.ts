@@ -62,6 +62,10 @@ const EXPLANATIONS: Record<string, Explanation> = {
     'There is no such open question: it was answered already, or never asked',
     'See what the agent asks now with: openmaic sessions show <id>',
   ],
+  OWNER_RETIRED: [
+    'This anonymous identity was merged into an account, which has its work now',
+    'Nothing more can be done as this identity. Continue signed in to that account.',
+  ],
   OWNER_BUSY: [
     'Another change to this library is in progress, so nothing was changed',
     'Try again in a few seconds.',

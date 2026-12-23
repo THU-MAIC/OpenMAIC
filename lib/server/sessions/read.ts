@@ -35,6 +35,7 @@ export interface SessionSummary {
   readonly status: AgentSessionStatus;
   readonly awaitingAnswer: boolean;
   readonly courseId: string;
+  readonly existingCourse: boolean;
   readonly skill?: string;
   readonly createdAt: number;
   readonly activityAt: number;
@@ -48,6 +49,7 @@ interface SummaryRow extends Record<string, unknown> {
   status: AgentSessionStatus;
   awaiting_answer: boolean;
   stage_id: string;
+  existing_course: boolean;
   skill_id: string | null;
   created: string;
   activity: string;
@@ -55,9 +57,20 @@ interface SummaryRow extends Record<string, unknown> {
 
 const micros = (column: string) => `(extract(epoch FROM ${column}) * 1000000)::bigint`;
 
-/** What a {@link SummaryRow} selects, but its `seq`, with the length of the prompt as `$1`. */
+/** What a conversation started without a word is known by: its files, or the elements it named. */
+const OPENING_NAMES = `
+  SELECT string_agg(COALESCE(part->>'originalName', part->>'label'), ', ' ORDER BY place)
+    FROM (SELECT data FROM agent_session_events
+           WHERE session_id = sessions.id AND type = '${AGENT_SESSION_LIFECYCLE.userMessage}'
+           ORDER BY seq LIMIT 1) opening,
+         jsonb_array_elements(COALESCE(data->'materials', data->'elementRefs', '[]'))
+           WITH ORDINALITY AS parts (part, place)`;
+
+/** What a {@link SummaryRow} selects of `sessions`, but its `seq`, with the length of the prompt as `$1`. */
 const SUMMARY_COLUMNS = `
-  id, NULLIF(title, '') AS title, left(prompt, $1) AS prompt, status, stage_id, skill_id,
+  id, NULLIF(title, '') AS title,
+  left(COALESCE(NULLIF(prompt, ''), (${OPENING_NAMES}), ''), $1) AS prompt,
+  status, stage_id, existing_course, skill_id,
   open_question_seq IS NOT NULL AND status NOT IN ('queued', 'running') AS awaiting_answer,
   ${micros('created_at')} AS created, ${micros('activity_at')} AS activity`;
 
@@ -69,6 +82,7 @@ const summary = (row: SummaryRow): SessionSummary => ({
   status: row.status,
   awaitingAnswer: row.awaiting_answer,
   courseId: row.stage_id,
+  existingCourse: row.existing_course,
   ...(row.skill_id ? { skill: row.skill_id } : {}),
   createdAt: Math.floor(Number(row.created) / 1000),
   activityAt: Math.floor(Number(row.activity) / 1000),
@@ -94,7 +108,7 @@ export async function listSessions(
     await database()
   ).query<SummaryRow>(
     `SELECT ${SUMMARY_COLUMNS}, summary_seq AS seq
-       FROM agent_sessions
+       FROM agent_sessions AS sessions
       WHERE owner_id = $2 AND deleted_at IS NULL AND ${IS_WORKBENCH_SESSION}
         AND ($3::bigint IS NULL OR (${micros('activity_at')}, id COLLATE "C") < ($3::bigint, $4::text))
       ORDER BY activity_at DESC, id COLLATE "C" DESC

@@ -13,6 +13,8 @@ import {
   type Principal,
 } from '@/runtime/contract/generated/sdk';
 import { GET, POST } from '@/app/api/v1/[...path]/route';
+import { configureOwnerAuthentication } from '@/lib/server/identity';
+import { resetOwnerAuthenticationForTests } from '@/lib/server/identity/registry';
 
 const SERVICE_KEY = 'web-server-key-'.padEnd(40, 'k');
 const BROWSER_ID = '4a1f2c3d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
@@ -109,6 +111,56 @@ const HOSTILE = {
   'proxy-connection': 'keep-alive',
   host: 'evil.example',
 };
+
+describe('an identity that was claimed', () => {
+  const guest = 'anon:7b0c2d4e-6f80-4a1b-9c3d-5e7f90a1b2c3';
+  const guestCookie = 'guest=; Path=/; Max-Age=0';
+  beforeEach(() => {
+    respond = (_req, res) =>
+      json(
+        res,
+        403,
+        { error: { code: 'OWNER_RETIRED', message: 'merged' } },
+        { 'set-cookie': ['anonymous_id=; Path=/; Max-Age=0', guestCookie] },
+      );
+  });
+  afterEach(() => resetOwnerAuthenticationForTests());
+
+  it('loses the cookie that names it', async () => {
+    const answer = await browser('/notifications');
+    expect(answer.status).toBe(403);
+    expect(answer.headers.getSetCookie()).toEqual([
+      'anonymous_id=; Path=/; Max-Age=0',
+      guestCookie,
+    ]);
+  });
+
+  it('leaves the anonymous cookie alone when that names another', async () => {
+    resetOwnerAuthenticationForTests();
+    configureOwnerAuthentication({
+      methods: [
+        {
+          name: 'guest',
+          issuesAnonymousOwners: true,
+          clearCredential: () => [guestCookie],
+          describeStoredOwner: () => ({ kind: 'anonymous' }),
+          authenticate: async () => ({
+            status: 'authenticated',
+            principal: {
+              ownerId: guest,
+              kind: 'anonymous',
+              roles: new Set(),
+              assurance: 'verified',
+            },
+          }),
+        },
+      ],
+    });
+    const answer = await browser('/notifications');
+    expect(principalOf(received[0]!).ownerId).toBe(guest);
+    expect(answer.headers.getSetCookie()).toEqual([guestCookie]);
+  });
+});
 
 describe('what a browser can send to the Runtime', () => {
   it.each([

@@ -23,6 +23,12 @@ import {
 import { isStorableText } from '@/lib/persistence/owner-bound-document-store';
 import { CommandKeyReusedError, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
 
+/** The browser drops the identity that was claimed, or it would be refused for as long as it keeps the cookie. */
+export const ownerRetired = () =>
+  refuse(403, OWNER_RETIRED, 'This identity was merged into an account; sign in to continue.', {
+    'set-cookie': [...retiredCredentialCookies()],
+  });
+
 export const notFound = () => refuse(404, 'NOT_FOUND', 'Not found');
 
 /** The refusal of a body whose text PostgreSQL cannot hold, if any of `texts` is such. */
@@ -53,12 +59,7 @@ function commonRefusal(error: unknown): ErrorResult | undefined {
   if (error instanceof CommandKeyReusedError) {
     return refuse(409, 'IDEMPOTENCY_KEY_REUSED', error.message);
   }
-  if (isOwnerRetiredError(error)) {
-    // The browser drops the identity that was claimed, or it would be refused
-    // for as long as it keeps the cookie.
-    const cookies = [...retiredCredentialCookies()];
-    return refuse(403, OWNER_RETIRED, error.message, { 'set-cookie': cookies });
-  }
+  if (isOwnerRetiredError(error)) return ownerRetired();
   if (isOwnerBusyError(error) || isLockContention(error)) {
     return refuse(503, OWNER_BUSY, 'Another change is in progress; try again', {
       'retry-after': '2',

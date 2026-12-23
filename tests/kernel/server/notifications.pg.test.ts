@@ -19,7 +19,10 @@ import {
   getBackgroundDocumentStore,
   getOwnerScopedDocumentStore,
 } from '@/lib/server/agent-runtime/owner-scoped-documents';
-import { hasAgentEventWakeupSubscriber } from '@/lib/server/agent-runtime/event-notify-bus';
+import {
+  hasAgentEventWakeupSubscriber,
+  notifyDurableAgentEvent,
+} from '@/lib/server/agent-runtime/event-notify-bus';
 import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
 import { setDeploymentConfigForTests } from '@/lib/server/model-config/runtime';
 import { configurePersistenceHooks } from '@/lib/server/persistence-hooks';
@@ -284,6 +287,53 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('notifications over the Runtime en
     expect(beyond.from).toBe(0);
     expect(beyond.changes.map((change) => change.resource.id)).toEqual([own, ...claimed]);
   });
+
+  it('ends for an identity that is claimed, and only once that is known', async () => {
+    const anonymous = `anon:${crypto.randomUUID()}`;
+    const account = owner();
+    const client = kernel.as(anonymous);
+    const stream = async () => {
+      const frames: NotificationFrame[] = [];
+      for await (const frame of readFrames<NotificationFrame>(await client.streamNotifications()))
+        frames.push(frame);
+      return frames;
+    };
+    const streams = [stream(), stream()];
+    await vi.waitFor(() => expect(openRunStreamsOf(anonymous)).toBe(2), UNTIL);
+
+    // A record that cannot be read says nothing about the identity: no stream
+    // ends or is refused, and all go on once it can be.
+    let during: Response;
+    await kernel.pool.query('ALTER TABLE owner_merges RENAME TO owner_merges_away');
+    try {
+      await notifyDurableAgentEvent(kernel.pool, { kind: 'owner-resources', ownerId: anonymous });
+      during = await client.streamNotifications();
+      await vi.waitFor(() => expect(openRunStreamsOf(anonymous)).toBe(3), UNTIL);
+    } finally {
+      await kernel.pool.query('ALTER TABLE owner_merges_away RENAME TO owner_merges');
+    }
+    expect(await framesUntil<NotificationFrame>(during, caughtUp)).toHaveLength(1);
+    await vi.waitFor(() => expect(openRunStreamsOf(anonymous)).toBe(2), UNTIL);
+
+    const claimed = performance.now();
+    await claimOwner(anonymous, account, { toKind: 'user' });
+    for (const frames of await Promise.all(streams)) {
+      expect(frames.map(({ type }) => type)).toEqual(['caught_up']);
+    }
+    // Woken by the claim, not found by the poll.
+    expect(performance.now() - claimed).toBeLessThan(3_000);
+    await vi.waitFor(() => expect(openRunStreamsOf(anonymous)).toBe(0), UNTIL);
+
+    const answer = await kernel.fetch(anonymous, '/v1/notifications');
+    expect(answer.status).toBe(403);
+    const text = await answer.text();
+    expect(JSON.parse(text)).toMatchObject({ error: { code: 'OWNER_RETIRED' } });
+    expect(text).not.toContain(account);
+    await expect(client.streamNotifications()).rejects.toMatchObject({
+      status: 403,
+      code: 'OWNER_RETIRED',
+    });
+  }, 20_000);
 
   describe('of courses and folders', () => {
     const page = (stageId: string, id: string, title = 'Page') => ({

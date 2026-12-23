@@ -380,7 +380,13 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the web routes over the Runtime',
       const id = await created('/courses', who, 'Mine');
       const account = `account-${crypto.randomUUID().slice(0, 8)}`;
       await claimOwner(ownerOf(who), account, { toKind: 'user' });
+      const { GET: ownerRunEvents } = await import('@/app/api/generation-runs/events/route');
+      const oldStream = await ownerRunEvents(
+        new NextRequest('http://localhost/api/generation-runs/events', { headers: who }),
+      );
       for (const answer of [
+        await v1('GET', '/notifications?tail=true', who),
+        oldStream,
         await command('/courses', who, { name: 'More' }),
         await command(`/courses/${id}/delete`, who),
         await command('/folders', who, { name: 'More' }),

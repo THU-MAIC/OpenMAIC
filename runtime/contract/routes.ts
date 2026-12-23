@@ -465,7 +465,7 @@ export const operations = {
     tag: 'sessions',
     summary: 'Start a conversation with its first message',
     description:
-      'The receipt names the new conversation, which is queued for the agent. The text is always in its log, as the first `user_message` event. 400 UNKNOWN_SKILL; 403 when a model the agent needs is not authorized; 404 COURSE_NOT_FOUND for a course the owner may not read; 404 MATERIAL_NOT_FOUND unless every material is a finished upload of the owner.',
+      'The receipt names the new conversation, which is queued for the agent. Its first message is always in its log, as the first `user_message` event. 400 UNKNOWN_SKILL; 403 when a model the agent needs is not authorized; 404 COURSE_NOT_FOUND for a course the owner may not read; 404 MATERIAL_NOT_FOUND unless every material is a finished upload of the owner.',
     body: CreateSessionBody,
     maxBodyBytes: COMMAND_BODY_BYTES,
     command: true,
@@ -565,10 +565,10 @@ export const operations = {
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders and conversations; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses, folders and conversations the owner had before it first opened this stream are not named until they change. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders and conversations; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses, folders and conversations the owner had before it first opened this stream are not named until they change. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. The stream of an anonymous owner whose work was claimed into an account ends, and 403 OWNER_RETIRED answers whoever opens it again as that owner: do not retry it as the same one. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: NotificationsQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
-    errors: [400, 429],
+    errors: [400, 403, 429],
   },
 } as const satisfies Record<string, OperationDefinition>;
 

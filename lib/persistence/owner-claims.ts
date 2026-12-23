@@ -494,8 +494,9 @@ async function claimInTransaction(
        VALUES ($1, $2, $3, $4::jsonb)`,
       [fromOwnerId, toOwnerId, options.fromAssurance ?? null, JSON.stringify(moved)],
     );
-    // The account's notifications name what arrived.
+    // The account's notifications name what arrived; those of the claimed identity end.
     await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId: toOwnerId });
+    await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId: fromOwnerId });
     return { status: 'claimed', moved } as const;
   }
 }
