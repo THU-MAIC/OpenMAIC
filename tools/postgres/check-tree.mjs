@@ -73,12 +73,14 @@ for (const path of readdirSync(root, { recursive: true }).sort()) {
   assert.equal(stat.nlink, 1, path);
   const bytes = readFileSync(file);
   for (const prefix of blocked) assert(!bytes.includes(prefix), `${file} includes ${prefix}`);
+  // The SBOM quotes the source patch. Nothing else may mention the removed module.
+  assert(path === 'sbom.cdx.json' || !bytes.includes('euc_tw_and_big5'), `${file}: removed module`);
   if (path.startsWith('bin/') || path.startsWith('lib/')) {
     inspect(file);
     if (path.startsWith('lib/')) modules++;
   }
   rows.push(`${createHash('sha256').update(bytes).digest('hex')}  ${path}\n`);
 }
-assert.equal(modules, 26);
+assert.equal(modules, 25);
 assert.equal(rows.join(''), readFileSync(join(root, 'SHA256SUMS'), 'utf8'));
 console.log('Verified file hashes, architecture, dynamic dependencies and paths.');

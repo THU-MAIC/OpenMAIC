@@ -31,8 +31,8 @@ function notice(label, text) {
 notice('PostgreSQL', read('COPYRIGHT'));
 notice('Regular expressions', read('src/backend/regex/COPYRIGHT'));
 notice('Ryu (Boost Software License)', read('src/common/f2s.c').split('#ifndef FRONTEND')[0]);
-const big5 = 'src/backend/utils/mb/conversion_procs/euc_tw_and_big5/big5.c';
-notice(big5, read(big5).split('/* can be used')[0]);
+// Nine GEQO files carry the Genitor grant. Five more only credit the adaptation.
+const genitor = { grants: 0, credits: 0 };
 for (const dir of [
   'common',
   'port',
@@ -59,8 +59,11 @@ for (const dir of [
       notice(file, header);
       continue;
     }
-    if (text.includes('Darrell L. Whitley')) {
-      notice(file, text.split('#include')[0]);
+    if (text.includes('Whitley')) {
+      const header = text.split('#include')[0];
+      assert(header.includes('Whitley'));
+      genitor[header.includes('for free distribution') ? 'grants' : 'credits']++;
+      notice(file, header);
       continue;
     }
     for (const [comment] of text.matchAll(/\/\*[\s\S]*?\*\//g)) {
@@ -73,6 +76,7 @@ for (const dir of [
     }
   }
 }
+assert.deepEqual(genitor, { grants: 9, credits: 5 });
 for (const map of ['euc-jis-2004-std.txt', 'sjis-0213-2004-std.txt']) {
   notice(map, read('src/backend/utils/mb/Unicode/' + map).split('## Note:')[0]);
 }
@@ -95,6 +99,7 @@ json('package.json', {
 });
 
 const sha = hash(readFileSync(source + '.tar.bz2'));
+const patch = readFileSync(join(import.meta.dirname, 'remove-euc-tw-big5.patch'), 'utf8');
 json('sbom.cdx.json', {
   bomFormat: 'CycloneDX',
   specVersion: '1.6',
@@ -113,11 +118,20 @@ json('sbom.cdx.json', {
           url: `https://ftp.postgresql.org/pub/source/v16.16/${source}.tar.bz2`,
         },
       ],
+      pedigree: {
+        patches: [
+          { type: 'unofficial', diff: { text: { contentType: 'text/x-diff', content: patch } } },
+        ],
+        notes: `Built from the archive above with one source patch, SHA-256 ${hash(patch)}`,
+      },
     },
     { type: 'library', name: 'Snowball', version: '2.2.0' },
     { type: 'library', name: 'Ryu', licenses: [{ license: { id: 'BSL-1.0' } }] },
-    { type: 'library', name: 'BIG5 conversion code derived from lv' },
-    { type: 'library', name: 'GEQO routines derived from Genitor' },
+    {
+      type: 'library',
+      name: 'GEQO routines derived from Genitor',
+      copyright: 'Copyright (c) 1990 Darrell L. Whitley',
+    },
     { type: 'data', name: 'Unicode Character Database', version: '15.0.0' },
     { type: 'data', name: 'IANA tzdata', version: tz[0].split(' ')[2] },
     { type: 'library', name: 'PostgreSQL regex (Henry Spencer)' },
