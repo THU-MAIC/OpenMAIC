@@ -146,5 +146,6 @@ export function isPptxImportEnabled(): boolean {
 
 /** Deployment-level exporter SDK rollout. Read on the server at request time. */
 export function isExporterSdkEnabled(): boolean {
-  return readBoolean(process.env.OPENMAIC_ENABLE_EXPORTER_SDK);
+  const value = process.env.OPENMAIC_ENABLE_EXPORTER_SDK;
+  return value === undefined || readBoolean(value);
 }

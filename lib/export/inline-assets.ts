@@ -911,11 +911,7 @@ export async function inlineHtmlAssets(
 }
 
 /** Keep library and proxy resolution in the host for both export paths. */
-export async function inlineExportHtmlAssets(
-  html: string,
-  options?: InlineOptions,
-  useSdk = false,
-) {
+export async function inlineExportHtmlAssets(html: string, options?: InlineOptions, useSdk = true) {
   if (!useSdk) return inlineHtmlAssets(html, options);
 
   const exporter = await import('@openmaic/exporter/html');
