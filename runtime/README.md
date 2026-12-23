@@ -22,7 +22,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -160,17 +160,17 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 
 ## The contract
 
-Each business area is a resource: `generations`, `courses`, `folders`. They
-follow the same pattern:
+Each business area is a resource: `generations`, `courses`, `folders`,
+`sessions`. They follow the same pattern:
 
 | Operation | Shape |
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
 | Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
-| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses in pages, all folders |
+| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses and the conversations in pages, all folders |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
-| `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses and folders. With `tail=true` instead of a cursor it skips the backlog |
+| `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders and conversations. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`.
 
@@ -183,8 +183,8 @@ into an account. Used for another resource, action or content it answers
 is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
-**Bodies.** At most 1 MiB for a command on a generation and 64 KiB for every
-other one; the limit applies while the body is read (`413`). A body that is not JSON or does
+**Bodies.** At most 1 MiB for a command on a generation and for a message, 64 KiB
+for every other one; the limit applies while the body is read (`413`). A body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
 **Streams.** `Last-Event-ID` (a reconnecting `EventSource`) wins over
@@ -219,7 +219,8 @@ other: the resource is named, and is gone when the client reads it. Courses the
 host adds to a library are not the owner's and are never named.
 
 Every write of an owner (`OwnerTransaction`) and every claim wakes the owner's
-streams when it commits; a poll every 5 seconds covers what wakes none. A stream
+streams when it commits, and so does a run that changes a conversation's summary;
+a poll every 5 seconds covers what wakes none. A stream
 reads at most four times a second, so an agent that writes page after page
 costs no more than that.
 
@@ -227,7 +228,7 @@ costs no more than that.
 (`400`), and a repeated one is refused. One the operation does not have is
 ignored.
 
-**Refusals of an owner.** Every course and folder command answers
+**Refusals of an owner.** Every course, folder and conversation command answers
 `403 OWNER_RETIRED` for an anonymous owner that was claimed into an account, with
 the `Set-Cookie` that drops that identity, and `503 OWNER_BUSY` with
 `Retry-After` while a claim, or another change of the same rows, runs.
@@ -299,6 +300,37 @@ commands.
   one page of that size, or a course in an older format, which is migrated whole.
 - **Ids** have no length limit: an imported or browser-created course may have
   any.
+
+### Conversations in the contract
+
+The `sessions` resource is the workbench's conversations with the agent
+(`lib/server/sessions/**`). It is served, and listed among the features, only
+where `OPENMAIC_AGENT_RUNTIME_ENABLED` is on; elsewhere its operations answer
+`501`. The conversations of project-based learning share the tables but are not
+part of it: they answer `404`, like a missing one, and are never listed or named.
+
+- **The log is the conversation.** Messages, tool calls and questions are events.
+  The list and the snapshot hold only the state. Through this contract the first
+  message is always an event too; a conversation started with text alone in the
+  web app has it in the `prompt` of its `session_start`.
+- **`seq`.** All of them are positions in the log. The snapshot's is its end. A
+  list entry's and a notification's is the last `session_updated` event, written
+  in the transaction that changed the status, the title, the open question, a
+  requested stop or the deletion. So a long reply is announced when it starts and
+  when it ends. A conversation that has not changed since those events are
+  written has 0. The receipt of a message or an answer has the `seq`
+  of its `user_message`; every other receipt has the end of the log.
+- **Events** are those of the stored log, which only the types named in
+  `SessionEvent` promise to keep. `workerId` and `pid` are left out. A backlog
+  holds only some of the `message_update` events, each of which repeats the
+  message so far.
+- **A stream ends** when the owner no longer has the conversation: a deletion
+  ends it after the event that says so, a claim of the owner without one. The
+  client's next request answers `404`.
+- **Checks before the transaction.** The models, the skill and the course are
+  looked up before it, and their refusal is thrown in it, after the key: a
+  repeated key answers its receipt whatever they say by then. Courses follow
+  `lib/server/courses/access.ts`.
 
 ### Generation runs in the contract
 

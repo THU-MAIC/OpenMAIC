@@ -5,7 +5,9 @@
  * To add a resource: raise its `seq` in every transaction that changes it (its
  * own column, or `lib/persistence/resource-revisions.ts`), and list it here.
  */
+import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { OWNED_BY } from '@/lib/server/generation/run/store';
+import { IS_WORKBENCH_SESSION } from '@/lib/server/sessions/read';
 import type { ResourceType } from '@/runtime/contract/schema/common';
 
 export interface NotificationSource {
@@ -24,6 +26,8 @@ export interface NotificationSource {
    * deleted ones are no news.
    */
   readonly startsWith: 'everything' | 'changes';
+  /** Creates the tables `select` reads, where the server does not do so when it starts. */
+  readonly provision?: () => Promise<unknown>;
 }
 
 const generations: NotificationSource = {
@@ -54,8 +58,21 @@ const counted = (type: ResourceType): NotificationSource => ({
   startsWith: 'changes',
 });
 
+/**
+ * A conversation moves on with its summary, not with every event of its log,
+ * so a long reply is announced when it starts and when it ends.
+ */
+const sessions: NotificationSource = {
+  type: 'session',
+  select: `SELECT id, summary_seq::bigint AS seq, activity_at AS updated_at FROM agent_sessions
+            WHERE owner_id = $1 AND summary_seq > 0 AND ${IS_WORKBENCH_SESSION}`,
+  startsWith: 'changes',
+  provision: getAgentSessionStore,
+};
+
 export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   generations,
   courses,
   counted('folder'),
+  sessions,
 ];

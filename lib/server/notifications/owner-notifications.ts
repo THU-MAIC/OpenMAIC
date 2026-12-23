@@ -140,7 +140,10 @@ export function readOwnerNotifications(
   let cursor = 0;
   let caughtUp = false;
   return async (write) => {
-    if (from === undefined) await recordStart(ownerId);
+    if (from === undefined) {
+      for (const { provision } of NOTIFICATION_SOURCES) await provision?.();
+      await recordStart(ownerId);
+    }
     await announceChanges(ownerId);
     const { pool } = await provider();
     if (from === undefined) {

@@ -56,7 +56,13 @@ export type CallerPrincipal = Static<typeof CallerPrincipal>;
  * Features a runtime can serve. A client checks for a name before using the
  * endpoints behind it; names a client does not know are ignored.
  */
-export const RUNTIME_FEATURES = ['generations', 'courses', 'folders', 'notifications'] as const;
+export const RUNTIME_FEATURES = [
+  'generations',
+  'courses',
+  'folders',
+  'sessions',
+  'notifications',
+] as const;
 export type RuntimeFeature = (typeof RUNTIME_FEATURES)[number];
 
 export const Capabilities = Type.Object({

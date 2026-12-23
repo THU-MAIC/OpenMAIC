@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.7.0';
+export const CONTRACT_VERSION = '0.8.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -11,7 +11,7 @@ export const PRINCIPAL_HEADER = 'x-openmaic-principal';
 /** Every non-2xx answer. */
 export type ErrorBody = {
   error: {
-    /** Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ... */
+    /** Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, SESSION_NOT_ACTIVE, QUESTION_CLOSED, ACTIVE_RUN_LIMIT, ... */
     code: string;
     /** For people; never parse it. */
     message: string;
@@ -21,7 +21,7 @@ export type ErrorBody = {
 /** Which resource: its kind and id. */
 export type ResourceRef = {
   /** The kind of resource a reference or notification names. */
-  type: 'generation' | 'course' | 'folder';
+  type: 'generation' | 'course' | 'folder' | 'session';
   id: string;
 };
 
@@ -82,7 +82,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, notifications. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, notifications. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -440,6 +440,171 @@ export type FolderNameBody = {
   name: string;
 };
 
+/** How the latest turn of the agent stands. A message starts another. */
+export type SessionStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+export type SessionListItem = {
+  id: string;
+  /** null until it has one: show the prompt. */
+  title: string | null;
+  /** What the conversation was started with, cut to 300 characters. */
+  prompt: string;
+  /** How the latest turn of the agent stands. A message starts another. */
+  status: SessionStatus;
+  /** The agent asked a question and does nothing until it is answered. */
+  awaitingAnswer: boolean;
+  /** The course it was started with or builds. It may not exist yet, or no longer. */
+  courseId: string;
+  /** The id of the skill it runs with. */
+  skill?: string;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** The last message, or the last time the agent started, stopped or was asked to stop. Milliseconds since 1970. */
+  activityAt: number;
+  /** The event of the latest change to these fields, as a notification names it; 0 when none was recorded yet. The log may be further on. */
+  seq: number;
+};
+
+export type SessionList = {
+  sessions: SessionListItem[];
+  /** Pass it as `cursor` for the next page. Absent on the last one. */
+  nextCursor?: string;
+};
+
+export type SessionQuestion = {
+  /** The `questionSeq` of an answer. */
+  seq: number;
+  /** Markdown. */
+  question: string;
+  /** Markdown to read before answering, such as a proposed plan. */
+  details?: string;
+  /** The choices; a written answer is accepted too. The option `other`, if there is one, only names that written answer and cannot be picked. */
+  options?: Array<{
+    id: string;
+    label: string;
+    recommended?: boolean;
+  }>;
+  /** Several options may be picked. */
+  multiSelect?: boolean;
+};
+
+export type SessionSnapshot = {
+  id: string;
+  /** null until it has one: show the prompt. */
+  title: string | null;
+  /** What the conversation was started with, cut to 300 characters. */
+  prompt: string;
+  /** How the latest turn of the agent stands. A message starts another. */
+  status: SessionStatus;
+  /** The agent asked a question and does nothing until it is answered. */
+  awaitingAnswer: boolean;
+  /** The course it was started with or builds. It may not exist yet, or no longer. */
+  courseId: string;
+  /** The id of the skill it runs with. */
+  skill?: string;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** The last message, or the last time the agent started, stopped or was asked to stop. Milliseconds since 1970. */
+  activityAt: number;
+  /** The newest event of the log: follow the events from here. */
+  seq: number;
+  question?: SessionQuestion;
+  /** Why the latest turn failed. */
+  error?: string;
+  /** It was asked to stop and has not yet. */
+  cancelRequested: boolean;
+  /** It is queued and every worker is busy. This depends on the other conversations of the deployment, so no event tells when it changes. */
+  queueWait: boolean;
+};
+
+export type SessionCourseRef = {
+  kind: 'course';
+  /** The course’s id. */
+  stageId: string;
+  /** Its name, as shown. */
+  title: string;
+};
+
+export type SessionElementRef =
+  | {
+      kind: 'slide-element';
+      stageId: string;
+      sceneId: string;
+      label: string;
+      elementId: string;
+      elementType: string;
+      snapshotText?: string;
+    }
+  | {
+      kind: 'interactive-element';
+      stageId: string;
+      sceneId: string;
+      label: string;
+      selector: string;
+      outerHTML: string;
+      text: string;
+    };
+
+export type CreateSessionBody = {
+  /** Surrounding space is dropped. */
+  text: string;
+  /** The id or name of a skill. Without it, a `/name` in the text selects one. */
+  skill?: string;
+  /** Work on this course, one the owner may read, instead of starting a new one. */
+  courseId?: string;
+  /** Files of the owner’s material library to attach. */
+  materialIds?: string[];
+  /** At most 5 courses. One named twice counts once. */
+  courseRefs?: SessionCourseRef[];
+  /** The language of the interface, such as `en-US`. One OpenMAIC lacks is ignored. */
+  locale?: string;
+};
+
+export type SendSessionMessageBody = {
+  /** Surrounding space is dropped. May be blank only beside `materialIds`. */
+  text: string;
+  /** Files of the owner’s material library to attach. */
+  materialIds?: string[];
+  /** At most 5 courses. One named twice counts once. */
+  courseRefs?: SessionCourseRef[];
+  /** At most 10 elements. One named twice counts once. */
+  elementRefs?: SessionElementRef[];
+  /** The language of the interface, such as `en-US`. One OpenMAIC lacks is ignored. */
+  locale?: string;
+};
+
+export type AnswerSessionQuestionBody = {
+  /** The seq of the `user_question` event. */
+  questionSeq: number;
+  source: 'option' | 'free_text' | 'auto_confirm';
+  /** The options picked: one, unless the question is `multiSelect`. */
+  optionIds?: string[];
+  /** The written answer, or the written part of one. With `free_text` only. */
+  text?: string;
+};
+
+export type RenameSessionBody = {
+  /** null: no title of its own; clients show the prompt. Surrounding space is dropped. */
+  title: string | null;
+};
+
+export type SessionEvent = {
+  /** Rises from event to event. Not every number is sent. */
+  seq: number;
+  /** Milliseconds since 1970. */
+  ts: number;
+  /** The attempt at the turn that wrote it. */
+  attempt: number;
+  /** Ignore a type you do not know. These keep the fields named here: `user_message` `{ text, delivery, materials?, courseRefs?, elementRefs?, locale?, questionAnswer? }`, `delivery` being `steer` into the running turn or `queued` for the next; `user_question` `{ question, details?, options?, multiSelect? }`; `message_update` and `message_end` `{ message: { role, content } }`, an update holding the message so far, not a piece of it; `tool_execution_start` `{ toolCallId, toolName, args }` and `tool_execution_end` `{ toolCallId, toolName, result, isError }`; `session_updated` `{ status, title, awaitingAnswer, courseId, cancelRequested, deleted }`, all of them each time; `session_end` `{ status, error? }`; `stage_link` `{ stageId, title, url }`, a course the agent made or handed back; `library_changed` `{ change }`, a course or folder was created, moved or renamed; `media_ready` `{ ref, stageId, status, src?, errorCode? }`. Every other type is what the agent’s own log holds and may change with any release. */
+  type: string;
+  /** As documented for each `type`. More fields than those may be there. */
+  data: Record<string, unknown>;
+  /** `backlog` before the caught_up frame, `live` after it. */
+  phase: 'backlog' | 'live';
+};
+
+export type SessionStreamFrame = CaughtUpFrame | SessionEvent;
+
 /** The resource moved on to `resourceSeq`. */
 export type ResourceChanged = {
   type: 'resource_changed';
@@ -597,6 +762,63 @@ export const OPERATIONS = {
     command: true,
     stream: false,
   },
+  listSessions: {
+    method: 'GET',
+    path: '/v1/sessions',
+    query: ['limit', 'cursor'],
+    command: false,
+    stream: false,
+  },
+  createSession: { method: 'POST', path: '/v1/sessions', query: [], command: true, stream: false },
+  getSessionSnapshot: {
+    method: 'GET',
+    path: '/v1/sessions/{id}/snapshot',
+    query: [],
+    command: false,
+    stream: false,
+  },
+  streamSessionEvents: {
+    method: 'GET',
+    path: '/v1/sessions/{id}/events',
+    query: ['afterSeq'],
+    command: false,
+    stream: true,
+  },
+  sendSessionMessage: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/send',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  answerSessionQuestion: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/answer',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  cancelSession: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/cancel',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  renameSession: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/rename',
+    query: [],
+    command: true,
+    stream: false,
+  },
+  deleteSession: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/delete',
+    query: [],
+    command: true,
+    stream: false,
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
@@ -718,6 +940,62 @@ export type DeleteFolderInput = {
   idempotencyKey: string;
 };
 
+export type ListSessionsInput = {
+  /** How many conversations a page holds. */
+  limit?: number;
+  /** The `nextCursor` of the page before. Opaque. */
+  cursor?: string;
+};
+
+export type CreateSessionInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: CreateSessionBody;
+};
+
+export type GetSessionSnapshotInput = {
+  id: string;
+};
+
+export type StreamSessionEventsInput = {
+  id: string;
+  /** Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence. */
+  afterSeq?: number;
+};
+
+export type SendSessionMessageInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: SendSessionMessageBody;
+};
+
+export type AnswerSessionQuestionInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: AnswerSessionQuestionBody;
+};
+
+export type CancelSessionInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type RenameSessionInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: RenameSessionBody;
+};
+
+export type DeleteSessionInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
 export type StreamNotificationsInput = {
   /** Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence. */
   afterSeq?: number;
@@ -781,6 +1059,33 @@ export interface RuntimeClient {
   renameFolder(input: RenameFolderInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/folders/{id}/delete: Delete a course folder and keep its courses. */
   deleteFolder(input: DeleteFolderInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/sessions: The owner's conversations, last active first, in pages. */
+  listSessions(input?: ListSessionsInput, options?: RequestOptions): Promise<SessionList>;
+  /** POST /v1/sessions: Start a conversation with its first message. */
+  createSession(input: CreateSessionInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/sessions/{id}/snapshot: The current state of a conversation, without its messages. */
+  getSessionSnapshot(
+    input: GetSessionSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<SessionSnapshot>;
+  /** GET /v1/sessions/{id}/events: A conversation's ordered events after `afterSeq`, then live. Each frame's data is a SessionStreamFrame. */
+  streamSessionEvents(input: StreamSessionEventsInput, options?: RequestOptions): Promise<Response>;
+  /** POST /v1/sessions/{id}/send: Send a message. */
+  sendSessionMessage(
+    input: SendSessionMessageInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** POST /v1/sessions/{id}/answer: Answer the question the agent waits for. */
+  answerSessionQuestion(
+    input: AnswerSessionQuestionInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** POST /v1/sessions/{id}/cancel: Stop the agent. */
+  cancelSession(input: CancelSessionInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/sessions/{id}/rename: Give a conversation a title, or none. */
+  renameSession(input: RenameSessionInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/sessions/{id}/delete: Remove a conversation. */
+  deleteSession(input: DeleteSessionInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** GET /v1/notifications: Which resources of the owner changed, and their latest sequence numbers. Each frame's data is a NotificationFrame. */
   streamNotifications(
     input?: StreamNotificationsInput,

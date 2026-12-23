@@ -135,6 +135,7 @@ jobs:
             tests/kernel/server/courses.pg.test.ts \
             tests/kernel/server/generations.pg.test.ts \
             tests/kernel/server/notifications.pg.test.ts \
+            tests/kernel/server/sessions.pg.test.ts \
             tests/server/render-queue.pg.test.ts \
             tests/server/material-extraction.pg.test.ts \
             tests/server/legacy-classroom-import.pg.test.ts \

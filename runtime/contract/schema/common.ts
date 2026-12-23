@@ -6,7 +6,12 @@ import { Type, type Static } from 'typebox';
 
 /** The resource kinds the contract names. */
 export const ResourceType = Type.Union(
-  [Type.Literal('generation'), Type.Literal('course'), Type.Literal('folder')],
+  [
+    Type.Literal('generation'),
+    Type.Literal('course'),
+    Type.Literal('folder'),
+    Type.Literal('session'),
+  ],
   { description: 'The kind of resource a reference or notification names.' },
 );
 export type ResourceType = Static<typeof ResourceType>;
@@ -73,7 +78,7 @@ export const ErrorBody = Type.Object(
     error: Type.Object({
       code: Type.String({
         description:
-          'Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ...',
+          'Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, SESSION_NOT_ACTIVE, QUESTION_CLOSED, ACTIVE_RUN_LIMIT, ...',
       }),
       message: Type.String({ description: 'For people; never parse it.' }),
     }),

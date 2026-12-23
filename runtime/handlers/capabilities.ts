@@ -4,13 +4,16 @@
 import { CONTRACT_VERSION, type RuntimeFeature } from '@/runtime/contract';
 import { callerPrincipal } from '@/runtime/server/auth';
 import { json, type OperationHandler } from '@/runtime/server/handler';
+import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
 import packageJson from '@/package.json';
 
 /** The features this runtime serves. A feature is listed once its handlers land. */
-export const ENABLED_FEATURES: readonly RuntimeFeature[] = [
+export const enabledFeatures = (): RuntimeFeature[] => [
   'generations',
   'courses',
   'folders',
+  // Only where the agent is enabled: nobody would answer otherwise.
+  ...(isAgentRuntimeConfigured() ? (['sessions'] as const) : []),
   'notifications',
 ];
 
@@ -18,6 +21,6 @@ export const getCapabilities: OperationHandler<'getCapabilities'> = async ({ cal
   json(200, {
     contractVersion: CONTRACT_VERSION,
     runtimeVersion: packageJson.version,
-    features: [...ENABLED_FEATURES],
+    features: enabledFeatures(),
     principal: callerPrincipal(caller),
   });
