@@ -949,3 +949,18 @@ describe('whiteboard RuntimeStore fold', () => {
     }
   });
 });
+
+it('keeps slide sizing extensions out of V1 writes and replays', async () => {
+  expect(validateWhiteboardRuntimePayload(elementPayload('id')).valid).toBe(true);
+  for (const extension of [
+    { autoHeight: true },
+    { textOverflow: { key: 'v1:' + '0'.repeat(64), left: 0, top: 0, right: 0, bottom: 0 } },
+  ]) {
+    const event = elementPayload('id', Object.assign(textElement(), extension));
+    expect(validateWhiteboardRuntimePayload(event, 'stored').valid).toBe(false);
+    await expect(
+      foldWhiteboardRuntimeRecords('session-1', [record(0), record(1, event)]),
+    ).rejects.toThrow();
+    expect(validateWhiteboardRuntimePayload(event).valid).toBe(false);
+  }
+});

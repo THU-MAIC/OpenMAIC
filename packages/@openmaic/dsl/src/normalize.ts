@@ -715,3 +715,12 @@ export function normalizeStage(stage: Stage): Stage {
   if (!stage.whiteboard) return { ...stage };
   return { ...stage, whiteboard: stage.whiteboard.map(normalizeSlide) };
 }
+
+/** A foreign document may describe a frame, never grant ongoing editor authority. */
+export function stripImportedSizing(element: PPTElement): PPTElement {
+  if (!('autoHeight' in element || 'textOverflow' in element)) return element;
+  const copy = { ...element };
+  if ('autoHeight' in copy) delete copy.autoHeight;
+  if ('textOverflow' in copy) delete copy.textOverflow;
+  return copy;
+}

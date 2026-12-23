@@ -1,3 +1,4 @@
+import { withoutImportedSizing } from '@/lib/edit/imported-slide';
 import { createHash } from 'node:crypto';
 import { Type } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
@@ -534,7 +535,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
         sceneId: existing?.id ?? sceneIdFor(doc.scenes, params.order),
       });
       if (!built) return result('Page assembly failed; nothing was written.', {}, true);
-      const scene = built as Scene;
+      const scene = withoutImportedSizing(built as Scene);
       const runtimeFeedback = await interactiveRuntimeFeedback(
         deps.checkInteractiveRuntime,
         scene,
@@ -702,7 +703,7 @@ export function buildGenerationTools(deps: GenerationToolDeps): AgentTool<never,
       );
       const now = Date.now();
       const created = {
-        ...structuredClone(template),
+        ...withoutImportedSizing(structuredClone(template)),
         id,
         outlineId: id,
         stageId: params.stageId,

@@ -1,3 +1,4 @@
+import { withoutImportedSizing } from '@/lib/edit/imported-slide';
 /**
  * What this browser still holds from before persistence moved to the server,
  * read through the read-only legacy module. Nothing here writes.
@@ -185,7 +186,11 @@ export async function readLegacyCourse(
     let document: AppDocument | null = null;
     try {
       document = await sources.documents.loadDocument(stageId);
-      if (document) assertImportable(document, stageId);
+      if (document) {
+        if (Array.isArray(document.scenes))
+          document = { ...document, scenes: document.scenes.map(withoutImportedSizing) };
+        assertImportable(document, stageId);
+      }
     } catch (error) {
       if (!isUnusableRecordError(error)) {
         if (!settle) throw new LegacyReadError(stageId, error);

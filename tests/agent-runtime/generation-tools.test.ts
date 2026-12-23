@@ -941,13 +941,29 @@ describe('generation and deck tools', () => {
   });
 
   it('makes duplicate_scene idempotent for a replayed call id', async () => {
-    const current = state(document([slide('source', 1)]));
+    const source = slide('source', 1);
+    if (source.content.type !== 'slide') throw Error();
+    const { createDefaultTextElement } = await import('@/lib/edit/slide-edit-elements');
+    const frame = { ...createDefaultTextElement('x'), height: 182 };
+    source.content.canvas.elements = [
+      {
+        ...frame,
+        autoHeight: true,
+        textOverflow: { key: 'v1:' + 'a'.repeat(64), left: 0, right: 0, top: 0, bottom: 0 },
+      },
+    ];
+    const current = state(document([source]));
     const duplicate = find(buildGenerationTools(deps(current.store)), 'duplicate_scene');
     const params = { stageId: 'stage-test', templateSceneId: 'source', targetOrder: 2 };
     await duplicate.execute('same-call', params as never);
     const replay = await duplicate.execute('same-call', params as never);
     expect(current.get()?.scenes).toHaveLength(2);
     expect(replay.details).toMatchObject({ replay: true });
+    expect(current.get()?.scenes[1]?.content).toMatchObject({ canvas: { elements: [frame] } });
+    const copy = current.get()?.scenes[1]?.content;
+    if (copy?.type !== 'slide') throw Error();
+    expect(copy.canvas.elements).toEqual([frame]);
+    expect(current.get()?.scenes[0]?.content).toEqual(source.content);
   });
 
   it('renumbers scenes and outline entries together for reorder and delete', async () => {

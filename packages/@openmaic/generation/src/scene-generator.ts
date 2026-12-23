@@ -17,7 +17,12 @@ import type {
   SlideBackground,
   WidgetType,
 } from '@openmaic/dsl';
-import { isWidgetType, normalizeElement, safeKatexOptions } from '@openmaic/dsl';
+import {
+  isWidgetType,
+  normalizeElement,
+  safeKatexOptions,
+  stripImportedSizing,
+} from '@openmaic/dsl';
 import { MAX_VISION_IMAGES } from './constants.js';
 import {
   formatImageDescription,
@@ -521,7 +526,7 @@ function fixElementDefaults(
       //    slide; keeping it can take down the whole scene.
       let normalized: PPTElement;
       try {
-        normalized = normalizeElement(stripNulls(el));
+        normalized = stripImportedSizing(normalizeElement(stripNulls(el)));
       } catch (err) {
         log.warn(
           `Malformed generated element: ${err instanceof Error ? err.message : String(err)}`,
