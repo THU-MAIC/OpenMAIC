@@ -18,6 +18,27 @@ try {
     FROM pg_database WHERE datname = current_database()`);
   assert.deepEqual(rows, [{ datcollate: 'C', datctype: process.argv[2], checksums: 'on',
     listens: '', tcp: null, accent: true, russian: true, scram: true }]);
+  // remove-euc-tw-big5.patch: a distinct catalog version, no dangling references,
+  // and the UTF8 conversions for both encodings still work in each direction.
+  const { rows: catalog } = await client.query(`
+    SELECT catalog_version_no AS version,
+      (SELECT count(*)::int FROM pg_conversion c LEFT JOIN pg_proc p ON p.oid = c.conproc
+        WHERE p.oid IS NULL) AS dangling,
+      (SELECT count(*)::int FROM pg_conversion
+        WHERE ARRAY[conforencoding, contoencoding] <@ ARRAY[pg_char_to_encoding('BIG5'),
+          pg_char_to_encoding('EUC_TW'), pg_char_to_encoding('MULE_INTERNAL')]) AS direct,
+      encode(convert_to('中文', 'BIG5'), 'hex') AS big5,
+      convert_from('\\xa4a4a4e5', 'BIG5') AS from_big5,
+      encode(convert_to('中文', 'EUC_TW'), 'hex') AS euc_tw,
+      convert_from('\\xc4e3c5c6', 'EUC_TW') AS from_euc_tw
+    FROM pg_control_system()`);
+  assert.deepEqual(catalog, [{ version: 202307079, dangling: 0, direct: 0,
+    big5: 'a4a4a4e5', from_big5: '中文', euc_tw: 'c4e3c5c6', from_euc_tw: '中文' }]);
+  // The validator loads the library and resolves the symbol of every C function.
+  const { rows: [{ validated }] } = await client.query(`
+    SELECT count(fmgr_c_validator(p.oid))::int AS validated
+    FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE l.lanname = 'c'`);
+  assert(validated > 0);
 } finally {
   await client.end();
 }

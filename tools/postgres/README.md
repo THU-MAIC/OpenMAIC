@@ -5,6 +5,9 @@ Building from source lets us choose the runtime dependencies, audit the inputs a
 test exactly the bytes we would install. The application does not load these builds.
 There is no registry or release step.
 
+One reviewed patch, `remove-euc-tw-big5.patch`, is applied after the archive digest is
+checked and before PostgreSQL generates its catalog headers. See [Source patch](#source-patch).
+
 ## Reproduce one native build
 
 Use an unprivileged account with Node 24, pnpm 10.28.0, Python 3 and JDK 17.
@@ -40,15 +43,34 @@ The digest check still runs.
 - The cluster uses C ordering and a UTF-8 libc character classification locale. Both
   accented and Cyrillic case matching must work. A missing locale fails the check.
 
+## Source patch
+
+We do not need direct conversion between the legacy EUC_TW, BIG5 and MULE_INTERNAL
+encodings, so the patch removes that module (`euc_tw_and_big5`) with its six functions
+and six conversions. This reduces the code and notices we ship. Conversion between UTF8
+and either BIG5 or EUC_TW lives in separate modules and is tested in both directions.
+The upstream archive digest stays pinned in `build.sh`. The SBOM records the patch and
+its SHA-256.
+
+The catalog contents differ from stock PostgreSQL 16, so the patch also changes
+`CATALOG_VERSION_NO` from 202307071 to 202307079. Neither server then opens a data
+directory created by the other. Without this, our server would start on a stock directory
+whose catalog names a library we do not ship. Move data between the two with a dump and restore.
+
+- Keep 202307079 for every 16.x build, or existing directories stop opening after an update.
+  Change it only if our catalog contents change again.
+- Do not use a current date. `pg_upgrade` compares this number with format changes in later
+  major versions (202502212 and 202512091 so far) and would treat our files as already converted.
+
 ## Updating inputs
 
-Review the upstream checksum, configure options, installed modules, license headers,
+Review the upstream checksum, source patch, configure options, installed modules, license headers,
 SBOM versions and dependency allowlist together. Verify both builder manifest digests
 and their CPU architectures before rotating the images. The checked-in notice texts
 come from the [Boost Software License](https://www.boost.org/LICENSE_1_0.txt),
 [Snowball 2.2.0](https://github.com/snowballstem/snowball/blob/v2.2.0/COPYING)
 and the [Unicode 15.0 data license](https://github.com/unicode-org/icu/blob/release-72-1/icu4c/LICENSE)
 (first notice only). The other notices come from PostgreSQL's release sources.
-Review the generated notices for each update, including the Bison skeleton exception,
-the GEQO free distribution terms and the attribution in the BIG5 converter.
+Review the generated notices for each update, including the Bison skeleton exception
+and the GEQO free distribution terms.
 A successful build alone does not authorize distribution.
