@@ -47,6 +47,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
 
   async function start(entry: string) {
     const file = env.OPENMAIC_RUNTIME_CONNECTION_FILE;
+    // On Windows `kill` leaves the file of the runtime before this one behind.
+    fs.rmSync(file, { force: true });
     output = '';
     child = spawn(process.execPath, ['--enable-source-maps', entry], {
       cwd: process.cwd(),
