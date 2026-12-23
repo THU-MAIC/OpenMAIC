@@ -3,6 +3,7 @@ vi.mock('server-only', () => ({}));
 import { createHmac } from 'node:crypto';
 import {
   issuePreviewGrant,
+  previewAppOrigin,
   previewConfig,
   verifyGatewayRequest,
   verifyPreviewGrant,
@@ -78,5 +79,69 @@ describe('preview grants', () => {
     expect(verifyGatewayRequest('{"other":1}', at + '.' + sig)).toBe(false);
     vi.advanceTimersByTime(31000);
     expect(verifyGatewayRequest(body, at + '.' + sig)).toBe(false);
+  });
+  describe('the page a preview answers to', () => {
+    const local = 'http://127.0.0.1:3000';
+    beforeEach(() => {
+      vi.stubEnv('OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'http://{id}.localhost:3201');
+      vi.stubEnv('OPENMAIC_APP_ORIGIN', local);
+    });
+    const open = (page?: string) => {
+      const url = new URL(issuePreviewGrant({ ...input, appOrigin: page }).url);
+      return {
+        url,
+        ticket: url.hash.slice(1),
+        grant: verifyPreviewGrant(url.hash.slice(1), url.host),
+      };
+    };
+
+    it.each([
+      [local, 'http://localhost:3000'],
+      ['http://localhost:3000', local],
+    ])('is the other name of this computer: configured %s, opened %s', (configured, page) => {
+      vi.stubEnv('OPENMAIC_APP_ORIGIN', configured);
+      const first = open(page);
+      expect(previewAppOrigin(first.grant.appOrigin)).toBe(page);
+      // A renewal keeps both the page and the preview's own origin.
+      const renewed = open(first.grant.appOrigin);
+      expect(previewAppOrigin(renewed.grant.appOrigin)).toBe(page);
+      expect(renewed.url.origin).toBe(first.url.origin);
+      expect(open().url.origin).toBe(first.url.origin);
+    });
+
+    it.each([
+      undefined,
+      local,
+      '',
+      'null',
+      'http://localhost:3001',
+      'http://localhost',
+      'https://localhost:3000',
+      'http://app.localhost:3000',
+      'http://localhost.example.net:3000',
+      'http://192.168.1.5:3000',
+      'https://openmaic.example.com',
+    ])('stays the configured one for %s', (page) => {
+      const { grant } = open(page);
+      expect(grant).not.toHaveProperty('appOrigin');
+      expect(previewAppOrigin(grant.appOrigin)).toBe(local);
+    });
+
+    it('never changes for a deployment with a domain of its own', () => {
+      const { grant } = open('http://localhost:3000');
+      vi.stubEnv('OPENMAIC_APP_ORIGIN', 'https://openmaic.example.com');
+      // Not even for a grant issued before the domain was configured.
+      expect(previewAppOrigin(grant.appOrigin)).toBe('https://openmaic.example.com');
+      for (const page of ['https://localhost', 'http://localhost:3000', 'http://127.0.0.1:3000'])
+        expect(open(page).grant).not.toHaveProperty('appOrigin');
+    });
+
+    it('cannot be changed in an issued grant', () => {
+      const { url, ticket, grant } = open();
+      const [, signature] = ticket.split('.');
+      const payload = JSON.stringify({ ...grant, appOrigin: 'http://localhost:3000' });
+      const changed = Buffer.from(payload).toString('base64url') + '.' + signature;
+      expect(() => verifyPreviewGrant(changed, url.host)).toThrow('refused');
+    });
   });
 });
