@@ -55,15 +55,7 @@ slots:
 
 ## 執行
 
-課程儲存在 PostgreSQL 中，未設定 `DATABASE_URL` 時服務會拒絕啟動。先啟動本機開發資料庫（Docker 中一個獨立的 PostgreSQL，位於 `127.0.0.1:5432`，本機所有檢出共用；可用 `OPENMAIC_DB_PORT` 換連接埠），並在 `.env.local` 中設定 `DATABASE_URL`：
-
-```bash
-pnpm db:up
-```
-
-```bash title=".env.local"
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-```
+在 macOS 和 Linux（glibc）上不需要先安裝資料庫：首次啟動會為這份檢出建立一個，並顯示它的位置。在 Windows 和 Alpine Linux 上，或想用自己的資料庫時，請先在 `.env.local` 中設定 `DATABASE_URL`；`pnpm db:up` 可以用 Docker 啟動一個開發資料庫。備份方法見 [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data)（英文）。
 
 啟動開發伺服器：
 
@@ -71,7 +63,7 @@ DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
 pnpm dev
 ```
 
-開啟 [http://localhost:3000](http://localhost:3000)，應該會看到 OpenMAIC 的課堂生成器。輸入主題或上傳學習材料，點選「生成」，AI 教師就會建立一場完整的多場景課堂。支援的材料格式取決於所選解析器，通常包括 PDF、Office 文件、Markdown／純文字、圖片及部分音訊／影片；實際範圍以解析器支援情況為準。
+開啟 [http://127.0.0.1:3000](http://127.0.0.1:3000)，應該會看到 OpenMAIC 的課堂生成器。輸入主題或上傳學習材料，點選「生成」，AI 教師就會建立一場完整的多場景課堂。支援的材料格式取決於所選解析器，通常包括 PDF、Office 文件、Markdown／純文字、圖片及部分音訊／影片；實際範圍以解析器支援情況為準。
 
 ## 匯出課堂
 
@@ -90,7 +82,7 @@ pnpm dev
 
 ```bash
 pnpm build
-DATABASE_URL=postgres://... pnpm start
+pnpm start
 ```
 
 也可以用 Docker 部署，或部署到你自己的伺服器上——請見[部署指南](./deployment.mdx)。

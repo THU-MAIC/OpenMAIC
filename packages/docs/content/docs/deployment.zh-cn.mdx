@@ -87,7 +87,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 
 | 配置 | Docker Compose | Docker 镜像或 `pnpm start` |
 | --- | --- | --- |
-| `DATABASE_URL` | 已指向自带的 PostgreSQL | 必填；没有它服务会在启动时退出 |
+| `DATABASE_URL` | 已指向自带的 PostgreSQL | 镜像必填；没有它时 `pnpm start` 使用自带的数据库 |
 | 身份模式 | 单用户（`docker-compose.defaults.env` 中的 `OWNER_SINGLE_USER=true`） | 不设置时，每个浏览器是一个匿名所有者 |
 | `OPENMAIC_SECRET_KEY` | 可选：生成的密钥保存在 `openmaic-data` 卷中 | 多个实例，或没有持久化 `data/` 目录时必填 |
 | 数据目录 | 挂载在 `/app/data` 的 `openmaic-data` 卷 | 工作目录下持久化的 `data/` 目录，所有实例共用 |
@@ -119,7 +119,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 
 ## 服务端持久化（PostgreSQL）
 
-OpenMAIC 把课程、对话历史、学习进度和生成的媒体保存在 PostgreSQL 中，**必须提供 `DATABASE_URL`**：没有它服务会输出 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` 及修复方法，并以退出码 `1` 退出。持久化 HTTP API 内嵌在 OpenMAIC 中，不需要额外的 persistence 服务。
+OpenMAIC 把课程、对话历史、学习进度和生成的媒体保存在 PostgreSQL 中，**部署时必须提供 `DATABASE_URL`**：没有它服务会输出 `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` 及修复方法，并以退出码 `1` 退出。在你自己的电脑上，`pnpm dev`、`pnpm start` 和 `openmaic serve` 会改用[自带的数据库](https://github.com/THU-MAIC/OpenMAIC/blob/main/README-zh.md#你的数据)。持久化 HTTP API 内嵌在 OpenMAIC 中，不需要额外的 persistence 服务。
 
 `docker compose up` 会在应用旁启动 PostgreSQL 并为其设置 `DATABASE_URL`。本地开发时，`pnpm db:up` 以同一服务定义启动一个独立的开发数据库（单独的 Compose 项目和数据卷 `openmaic-dev-db`，本机所有检出共用，不会影响该栈的数据库），并发布到 `127.0.0.1`（端口 `OPENMAIC_DB_PORT`，默认 `5432`）；`pnpm db:down` 可将其停止。然后在 `.env.local` 中设置连接：
 
