@@ -32,7 +32,8 @@ async function until(find, ms, what) {
 }
 
 async function request(url, init) {
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(120000) });
+  // The first request of a page compiles it, which took 105 s on an Intel Mac runner.
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(300000) });
   assert(response.ok, `${url} answered ${response.status}`);
   return response;
 }
