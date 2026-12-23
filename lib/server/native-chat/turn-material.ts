@@ -16,6 +16,7 @@ import { readOwnerAgents } from '@/lib/server/agents/store';
 import { customAgentConfig } from '@/lib/server/agents/registry';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { Unavailable, type Provider } from './turn-log';
+import type { PreparedTurn } from './execute-turn';
 
 // Stage validation does not check the embedded roster. Validate only the
 // selected entry. A newly authored agent can have an empty persona.
@@ -37,6 +38,8 @@ const selectionSchema = z
       )
       .min(1),
     language: z.string().min(1).optional(),
+    // Opens a discussion authored on this scene instead of answering a question.
+    discussionActionId: z.string().min(1).optional(),
   })
   .strict();
 export type Selection = z.infer<typeof selectionSchema>;
@@ -62,6 +65,32 @@ async function revision(db: Queryable, stageId: string, lock = false) {
 
 function roleActions(role: string) {
   return Object.hasOwn(ROLE_ACTIONS, role) ? getActionsForRole(role) : WHITEBOARD_ACTIONS;
+}
+
+// Topic, prompt and initiator come from the current course, never the client.
+function sessionOf(
+  scene: AppScene,
+  agentIds: string[],
+  actionId?: string,
+): PreparedTurn['session'] {
+  if (actionId === undefined) return { sessionType: 'qa' };
+  const matches = (scene.actions ?? []).filter((a) => a?.id === actionId);
+  const action = matches[0];
+  if (
+    matches.length !== 1 ||
+    action.type !== 'discussion' ||
+    typeof action.topic !== 'string' ||
+    !action.topic.trim() ||
+    (action.prompt !== undefined && typeof action.prompt !== 'string') ||
+    (action.agentId !== undefined && !agentIds.includes(action.agentId))
+  )
+    throw new Unavailable();
+  return {
+    sessionType: 'discussion',
+    discussionTopic: action.topic,
+    ...(action.prompt ? { discussionPrompt: action.prompt } : {}),
+    ...(action.agentId ? { triggerAgentId: action.agentId } : {}),
+  };
 }
 
 export async function prepareMaterial(
@@ -110,8 +139,13 @@ export async function prepareMaterial(
       allowedActions: agent.allowedActions.filter((action) => actions.includes(action)),
     };
   });
+  const session = sessionOf(
+    scene,
+    agents.map((a) => a.id),
+    selection.discussionActionId,
+  );
   return {
-    material: { selection, document, scene, agents },
+    material: { selection, document, scene, agents, session },
     async verify(tx: Queryable) {
       if ((await revision(tx, stageId, true)) !== rev) throw new Unavailable();
       if (!ids.length) return;

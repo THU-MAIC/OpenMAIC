@@ -9,6 +9,7 @@ import { resolveModel } from '@/lib/server/resolve-model';
 import { resolveWebFetchCapability } from '@/lib/server/web-fetch-config';
 import { resolveClassroomWebSearchConfig } from '@/lib/server/web-search-config';
 import { controlClassroomTurn, startClassroomTurn } from './admission';
+import { classroomState } from './classroom-context';
 import { executeNativeTurn, type PreparedTurn } from './execute-turn';
 import { superviseTurn } from './turn-control';
 import type { Provider } from './turn-log';
@@ -109,14 +110,8 @@ export async function admitClassroomCommand(
             ...config,
             ...history,
             agents: agents(material),
-            session: { sessionType: 'qa' },
-            storeState: {
-              stage: material.document.stage,
-              scenes: material.document.scenes,
-              currentSceneId: material.scene.id,
-              mode: 'playback',
-              whiteboardOpen: false,
-            },
+            session: material.session,
+            storeState: classroomState(material),
           },
           {
             acceptedSeq: writer.acceptedSeq,

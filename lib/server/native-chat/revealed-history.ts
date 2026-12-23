@@ -44,7 +44,12 @@ type Checkpoint = {
   recent: (Source & { text?: string })[];
 };
 type Entry = { version: 1; state: State } & (
-  | { type: 'accepted'; question: string; instanceId: string }
+  | {
+      type: 'accepted';
+      question: string;
+      instanceId: string;
+      selection?: { discussionActionId?: string };
+    }
   | { type: 'replace'; command: { question: string; position: Position | null; turnSeq: number } }
   | { type: 'output'; executionId: string; events: TurnEvent[] }
   | { type: 'checkpoint'; history: Checkpoint }
@@ -118,11 +123,18 @@ async function restore(
   throw new Unavailable();
 }
 
+// A discussion opening has no learner message. Its turn begins with agents.
+const opensDiscussion = (entry: Entry) =>
+  entry.type === 'accepted' &&
+  entry.question === '' &&
+  typeof entry.selection?.discussionActionId === 'string';
+
 type Speech = Extract<TurnEvent, { type: 'agent_start' | 'text' }>;
 function project(start: Entry, groups: { seq: number; events: Speech[] }[]): Message[] {
   const { turnSeq, executionId } = start.state;
   const messages: Message[] = [];
-  if (start.type === 'accepted' || start.type === 'replace') {
+  if (opensDiscussion(start)) valid(start.state.turnSeq === 0);
+  else if (start.type === 'accepted' || start.type === 'replace') {
     const text = start.type === 'accepted' ? start.question : start.command.question;
     valid(typeof text === 'string' && text);
     messages.push({ role: 'user', turnSeq, text });
@@ -393,7 +405,11 @@ export async function readHistory(
   const fresh = await tail(provider.pool, scope, id, from, acceptedSeq, executionId, signal);
   // A continue has a new acceptance seq but still belongs to the original
   // question. Replay that open turn intact, outside the sealed prefix.
-  const boundary = fresh.findIndex((m) => m.role === 'user' && m.turnSeq === state.turnSeq);
+  // The first turn may be a discussion without a learner message.
+  const boundary =
+    state.turnSeq === 0
+      ? 0
+      : fresh.findIndex((m) => m.role === 'user' && m.turnSeq === state.turnSeq);
   valid(boundary >= 0);
   const current = fresh.splice(boundary);
   const result = await compact(messages.concat(fresh), current, prior, model, signal);

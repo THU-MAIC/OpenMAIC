@@ -137,7 +137,10 @@ export async function controlClassroomTurn(
   const scope = { stageId, learnerKey, instanceId };
   if (command.type === 'replace') {
     const { selection, ...intent } = command;
-    return admit(provider, principal, stageId, selectionOf(selection), preflight, (a) =>
+    const selected = selectionOf(selection);
+    // A replacement asks a learner question. Only a first turn opens a discussion.
+    if (selected.discussionActionId !== undefined) throw new Unavailable();
+    return admit(provider, principal, stageId, selected, preflight, (a) =>
       controlTurn(provider, scope, intent, a),
     );
   }
