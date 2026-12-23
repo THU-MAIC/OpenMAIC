@@ -282,6 +282,20 @@ describe('GET per-session events', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('follows a backlog with a comment, long before the next heartbeat', async () => {
+    mocks.readEventsAfterForReplay
+      .mockResolvedValueOnce({ events: [terminalEvent], scanned: 1 })
+      .mockResolvedValue({ events: [], scanned: 0 });
+    const reader = (await call()).body!.getReader();
+    await readChunk(reader);
+    expect(await readChunk(reader)).toContain('id: 4\nevent: session_end');
+    expect(await readChunk(reader)).toContain('event: caught_up');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await readChunk(reader)).toBe(': ping\n\n');
+    await reader.cancel();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('attaching to a terminal backlog immediately schedules the longer fallback interval', async () => {
     // Terminal backoff has an absolute ceiling too: a steer on a terminal
     // session must still converge in bounded time, so pin the constant rather
