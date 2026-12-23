@@ -244,15 +244,18 @@ function chartShowsSeriesValues(
 
 function extractChartText(element: Whiteboard['elements'][number]): string {
   if (element.type !== 'chart') return '';
+  if (element.chartType === 'scatter') return '';
+
   const data = element.data && typeof element.data === 'object' ? element.data : null;
   if (!data) return '';
 
   const labels = Array.isArray(data.labels) ? data.labels.map(chartText) : [];
   const legends = Array.isArray(data.legends) ? data.legends.map(chartText) : [];
   const series = Array.isArray(data.series) ? data.series : [];
+  const showsLegends = element.chartType !== 'pie' && element.chartType !== 'ring';
   const texts = [
     ...labels.filter((label) => label.length > 0),
-    ...legends.filter((legend) => legend.length > 0),
+    ...(showsLegends ? legends.filter((legend) => legend.length > 0) : []),
   ];
 
   for (let seriesIndex = 0; seriesIndex < series.length; seriesIndex++) {

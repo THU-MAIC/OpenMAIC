@@ -927,6 +927,63 @@ describe('extractWhiteboardText', () => {
     ).toBe('');
   });
 
+  it('skips non-rendered scatter chart metadata and pie/ring legend arrays', () => {
+    const scatterChart: PPTChartElement = {
+      id: 'chart-scatter',
+      type: 'chart',
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 200,
+      rotate: 0,
+      chartType: 'scatter',
+      themeColors: ['#5b9bd5'],
+      data: {
+        labels: ['Hidden X1', 'Hidden X2'],
+        legends: ['Hidden Series'],
+        series: [
+          [1, 2],
+          [3, 4],
+        ],
+      },
+    };
+
+    const pieWithUnusedLegends: PPTChartElement = {
+      id: 'chart-pie-legends',
+      type: 'chart',
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 200,
+      rotate: 0,
+      chartType: 'pie',
+      themeColors: ['#5b9bd5'],
+      data: {
+        labels: ['Slice A', 'Slice B'],
+        legends: ['Unused Series Legend'],
+        series: [[60, 40]],
+      },
+    };
+
+    expect(
+      extractWhiteboardText({
+        id: 'wb-scatter-only',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        elements: [scatterChart],
+      }),
+    ).toBe('');
+
+    expect(
+      extractWhiteboardText({
+        id: 'wb-pie-unused-legends',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        elements: [pieWithUnusedLegends],
+      }),
+    ).toBe('Slice A\nSlice B');
+  });
+
   it('extracts stored formula source for formula-only boards', () => {
     const whiteboard: Whiteboard = {
       id: 'wb-formula-only',
