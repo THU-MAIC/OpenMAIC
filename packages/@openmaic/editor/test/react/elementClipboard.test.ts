@@ -40,3 +40,12 @@ describe('element clipboard payload compatibility', () => {
     ).toBeNull();
   });
 });
+
+it('treats a branded clipboard envelope as untrusted even before paste', () => {
+  const value = JSON.stringify({
+    kind: 'openmaic/editor-elements',
+    version: 1,
+    elements: [{ ...element, autoHeight: true, textOverflow: { key: 'forged' } }],
+  });
+  expect(parseElementClipboardPayload(value)).toEqual([element]);
+});

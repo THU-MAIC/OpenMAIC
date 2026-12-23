@@ -20,6 +20,20 @@ const CLI_SMOKE_SUITES = [
   'tests/server/runtime-forward/forwarding.pg.test.ts',
 ];
 
+const LOCAL_SUITES = ['instance', 'migration', 'supervisor', 'selection', 'checkpoints'].map(
+  (name) => 'tests/launcher/' + name + '.pg.test.ts',
+);
+
+it('runs the local lifecycle separately with the runner binaries and no shared database', () => {
+  const job = readWorkflow('storage-pg-contract.yml').jobs['local-postgres'];
+  expect(job.needs).toBeUndefined();
+  const step = job.steps.find((candidate) => candidate.name === 'Local PostgreSQL lifecycle');
+  expect(step?.run).toContain('pnpm exec vitest run ');
+  for (const suite of LOCAL_SUITES) expect(step?.run).toContain(suite);
+  expect(step?.env?.OPENMAIC_TEST_PG_BIN).toBeTruthy();
+  expect(step?.env?.PG_CONTRACT_URL).toBe('');
+});
+
 const readWorkflow = (file: string) =>
   load(readFileSync(resolve(process.cwd(), '.github/workflows', file), 'utf8')) as Workflow;
 
@@ -51,7 +65,7 @@ it('runs every other tracked app PostgreSQL suite with bounded file parallelism 
     encoding: 'utf8',
   })
     .split('\0')
-    .filter((suite) => suite && !CLI_SMOKE_SUITES.includes(suite))
+    .filter((suite) => suite && !LOCAL_SUITES.includes(suite) && !CLI_SMOKE_SUITES.includes(suite))
     .sort();
   expect(suites.length).toBeGreaterThan(0);
   // Only the timeout options may accompany the suite paths; any other option

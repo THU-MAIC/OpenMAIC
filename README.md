@@ -48,6 +48,7 @@
 
 ## 🗞️ News
 
+- **2026-12-22** — [v1.7.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.1): **Provider transport fix** — the shared provider transport now limits the decompressed size of provider responses. A patch release on top of 1.7.0 with no configuration, database or API changes; every deployment should upgrade.
 - **2026-12-18** — [v1.7.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.7.0): **A redesigned four-stage PBL classroom & runnable programming projects you can generate yourself** — each project milestone now runs in four learner-paced stages (discuss and decide, review the plan, write and test the code, recap with a quiz) with a mentor, a planner and a coder, whiteboard explanations, code highlighting, an avatar-sized assistant and replies you can pause, resume or interrupt; in the Workbench the agent builds runnable programming projects, checks them in an offline sandbox and publishes them once they pass. Also adds local PPTX extraction, ElevenLabs voice cloning, MiniMax-M4 and Xiaomi MiMo Token Plan presets, and per-model image and video checks (read **Breaking Changes** before upgrading).
 - **2026-12-04** — [v1.6.1](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.1): **Workbench attachments, context-limit recovery, per-model video validation & stability fixes** — adds a workbench attachment strip with thumbnails and any-file paste/drop, "Start a new chat" recovery when a conversation hits the context limit, and GLM-5.4 / MiniMax Flash effort controls; removes retired image models and validates Seedance and Kling video options per model (read **Behavior Changes** before upgrading), alongside classroom failure toasts, Pi director loop protection, graceful agent-runtime shutdown, multi-replica PBL sandbox maintenance, and malformed-table rendering fixes.
 - **2026-12-02** — [v1.6.0](https://github.com/THU-MAIC/OpenMAIC/releases/tag/v1.6.0): **PBL tutor companion & explanation boards, durable video export queue, and package-only slide rendering** — adds a guided PBL tutor companion with project explanation boards, opt-in PostgreSQL video export queuing (`RENDER_DURABLE_QUEUE`), Token Plan quota visibility, workbench voice dictation, and MiniMax voice management; removes the legacy in-app slide renderers and retires legacy provider environment variables and headers (read **Breaking Changes** before upgrading).
@@ -103,7 +104,7 @@ https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 
 ### Prerequisites
 
-- **Node.js** >= 22.19
+- **Node.js** >= 24
 - **pnpm** >= 10
 - **PostgreSQL** 16 — courses are stored on the server. For local development
   `pnpm db:up` starts one in Docker for you.
@@ -288,7 +289,9 @@ pnpm openmaic runs confirm <id>                         # confirms the outline
 ```
 
 A generation goes on in the runtime when the command is closed;
-`pnpm openmaic runs follow <id>` shows it again. See [`cli/README.md`](cli/README.md).
+`pnpm openmaic runs follow <id>` shows it again. `pnpm openmaic courses` and
+`pnpm openmaic folders` list and organize the course library of the
+installation. See [`cli/README.md`](cli/README.md).
 
 Use a process manager or container to keep the server and any separate worker
 running so generation can continue after the browser leaves the page. See the
@@ -352,7 +355,7 @@ docker build \
 ```
 
 These arguments do not accelerate Docker Hub pulls, including the Dockerfile
-frontend and the `node:22-alpine` base image. Configure a Docker daemon registry
+frontend and the `node:24-alpine` base image. Configure a Docker daemon registry
 mirror separately if those pulls are slow. The pnpm store cache is reused by the
 same BuildKit builder across builds, subject to normal cache garbage collection;
 the cache only improves performance and is not required for a correct build.
@@ -505,7 +508,7 @@ If the executables are unavailable, the local extractor is skipped. A configured
 
 ### Optional: MP4 Video Export (Render Service)
 
-The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 22, so it runs in an isolated `render-service` container rather than the app.
+The "Export Video" menu builds a self-contained [Hyperframes](https://www.npmjs.com/package/@hyperframes/producer) project entirely in the browser. Turning that into an MP4 needs Chromium + FFmpeg on Node 24, so it runs in an isolated `render-service` container rather than the app.
 
 It's opt-in. Start it with the `video-export` compose profile:
 

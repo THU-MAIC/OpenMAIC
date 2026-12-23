@@ -12,7 +12,7 @@ OpenMAIC 是一個 Next.js 應用程式，需要一個常駐的 Node.js 行程�
 
 ## Docker
 
-儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 22，建置及執行方式如下：
+儲存庫中提供適合正式環境的 `Dockerfile`。映像內部使用 Node.js 24，建置及執行方式如下：
 
 ```bash
 docker build -t openmaic .
@@ -63,7 +63,7 @@ Docker 容器中的 `localhost` 指向容器本身。若 Ollama、Lemonade、Vox
 
 ## 自建 VM
 
-主機需要 Node.js `22.19.0` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
+主機需要 Node.js `24` 或更新版本，以及 pnpm `10.28.0`。使用 `pnpm` 建置並啟動：
 
 ```bash
 pnpm install
@@ -104,7 +104,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # �
 | `OPENMAIC_MAX_ACTIVE_RUNS_PER_OWNER` | `2` | 每個擁有者同時進行中的產生數。等待確認大綱、或因步驟失敗而暫停的產生不計入。超出時，開始、確認大綱或重試會回傳 `429 ACTIVE_RUN_LIMIT`。 |
 | `OPENMAIC_MAX_WAITING_RUNS_PER_OWNER` | `10` | 每個擁有者同時等待確認大綱的產生數。 |
 | `OPENMAIC_GENERATION_RUN_MAX_CONCURRENT` | `4` | 單一行程同時執行的產生數。 |
-| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `16` | 每個擁有者在單一行程上可同時開啟的產生事件串流數。 |
+| `OPENMAIC_GENERATION_RUN_STREAMS_PER_OWNER` | `32` | 每個擁有者在單一行程上可同時開啟的產生事件串流數。 |
 | `OPENMAIC_GENERATION_RUN_RETENTION_HOURS` | `24` | 已結束的產生保留完整事件紀錄的時長（小時），之後會被壓縮。 |
 
 產生任務與 agent 執行階段共用租約時間設定（`OPENMAIC_AGENT_RUNTIME_SCAN_INTERVAL_MS`、`_HEARTBEAT_MS`、`_LEASE_TTL_MS`、`_MAX_ATTEMPTS`，見 `.env.example`）。服務停止或重新啟動時（包括滾動更新），其中的產生會由另一個實例或重新啟動的同一實例從最後完成的步驟繼續，進行中的步驟會重新產生。收到 SIGTERM（滾動更新、`docker compose down`）時，服務會在關閉過程中釋放其中的產生，它們可以立即繼續。如果服務是意外終止的（崩潰，或在關閉完成前被強制結束），這些產生要等租約過期才能繼續：進度會暫停約一個租約有效期（預設 10 秒）。如果一個產生在完成某個步驟之前，所在的服務連續超過 `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` 次（預設 5 次）意外終止，它會在該步驟暫停並提供重試；在關閉時被釋放的產生不計入這個次數。

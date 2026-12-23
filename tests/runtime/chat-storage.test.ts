@@ -185,6 +185,11 @@ async function runtimeChatRecords(store: RuntimeStore): Promise<RuntimeRecord[]>
 }
 
 beforeEach(() => {
+  // These cases cover the save path without cross-tab locks, and some hold two
+  // saves at a barrier that a real lock would never let the second one reach.
+  // Node 24 has its own `navigator.locks`, so it is removed here; cases about
+  // the locked path stub their own lock manager.
+  vi.stubGlobal('navigator', {});
   vi.clearAllMocks();
 });
 

@@ -39,6 +39,48 @@ openmaic runs confirm <id>                         # the outline waits for you
   outline, or paused. Any other is still shown by its id: `runs show <id>`.
 - The requirement is text. Local files are never sent.
 
+### Courses and folders
+
+```bash
+openmaic courses list                          # every course, the last changed first
+openmaic courses show <id>                     # one course and its pages
+openmaic courses create "Photosynthesis"       # an empty course; prints its id
+openmaic courses rename <id> "Plants and light"
+openmaic courses move <id> --folder <folder-id> # or --no-folder
+openmaic courses delete <id> --yes
+openmaic folders list
+openmaic folders create "Biology"              # prints its id
+openmaic folders rename <id> "Life sciences"
+openmaic folders delete <id>
+```
+
+- A deleted course cannot be restored. Without `--yes`, `courses delete` prints
+  the name and the number of pages of the course, deletes nothing and exits
+  with 2. It never asks a question, so a script does not hang on it.
+- `folders delete` never deletes a course: the courses of the folder stay in
+  the library, in no folder. It needs no `--yes`.
+- A course marked `(read-only)` was added to the library by the deployment. It
+  can be shown, not changed.
+- A course that is still being generated cannot be changed until its generation
+  is over.
+- Put `--` before an id or a name that begins with `-`:
+  `openmaic courses show -- -V1StGXR8`.
+- Each command is sent with one idempotency key. When the connection is lost
+  before the answer arrives, it is sent again with the same key, so it takes
+  effect once.
+
+### Whose library it is
+
+The CLI acts as the owner of this installation. Which library the web app shows
+depends on how it runs:
+
+| Web app | Library |
+| --- | --- |
+| `OWNER_SINGLE_USER=true`, the default under Docker Compose | The same as the CLI |
+| `PERSISTENCE_SHARED_OWNER_ID` is set | The same as the CLI |
+| Neither, the default elsewhere | Each browser has an anonymous library of its own. The CLI does not list its courses, and it does not show those of the CLI |
+| Accounts of a host application | The library of the account, not that of the CLI |
+
 ## Output
 
 Results go to stdout; hints, connection messages, the runtime's log and errors
@@ -50,9 +92,14 @@ else:
 | `serve` | `{ status, url, pid, connectionFile }`, `status` being `started` or `already_running` |
 | `generate`, `runs confirm`, `runs retry`, `runs cancel` | The `CommandReceipt` |
 | `runs list`, `runs show` | The `GenerationList`, the `GenerationSnapshot` |
+| `courses list` | One `CourseList` with all courses, without `nextCursor` |
+| `courses show`, `folders list` | The `CourseSnapshot`, the `FolderList` |
+| The other `courses` and `folders` commands | The `CommandReceipt` |
 | `runs follow`, and `generate --follow` after its receipt | Each `GenerationEvent`, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in. When old events are no longer kept, the `resync` frame and the snapshot of that moment come first |
 
-The types are those of `runtime/contract/generated/sdk.ts`.
+The types are those of `runtime/contract/generated/sdk.ts`. Text for people
+leaves out control characters and cuts long names in lists; JSON has every value
+as the runtime answered it.
 
 ## Exit codes
 
@@ -60,9 +107,9 @@ The types are those of `runtime/contract/generated/sdk.ts`.
 | --- | --- |
 | 0 | Done. Following: the course was completed |
 | 1 | Unexpected error, or `serve` could not start the runtime |
-| 2 | Wrong usage |
+| 2 | Wrong usage, or `courses delete` without `--yes` |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
-| 4 | The runtime refused the request, for example an unknown id or an outline that changed |
+| 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
 | 5 | The generation followed paused on a failure, or ended without finishing its course |
 | 130 | Interrupted with Ctrl-C |
 

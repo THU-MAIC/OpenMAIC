@@ -13,7 +13,7 @@ runtime/
 ├── extensions.ts    The extension point types and their open-source defaults
 ├── server/          Transport and authentication
 │   ├── http.ts      Node HTTP listener: authenticate, route, call the handler
-│   ├── request.ts   Reads and checks the body, the Idempotency-Key and the cursor
+│   ├── request.ts   Reads and checks the body, the query, the Idempotency-Key and the cursor
 │   ├── sse.ts       Writes a handler's frames as server-sent events
 │   ├── router.ts    Method + path → operation, from the contract's table
 │   ├── handler.ts   The transport-independent handler interface
@@ -22,7 +22,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -76,6 +76,24 @@ What the forwarder does:
 `/api/generation-runs/*` is **transitional** too: the same routes as before for
 clients written against them, on top of the contract
 (`lib/server/runtime-forward/legacy-runs.ts`, which lists what differs).
+
+The course list, and renaming, moving and deleting courses and folders, go
+through one client, `lib/course-library-client.ts`. It reads every page of the
+list before it answers, and sends a command whose answer was lost once more with
+the same `Idempotency-Key`. Opening and saving a course still use
+`/api/persistence/**` and `/api/stages/{id}/**`. The pages no longer call the
+list, rename, move and delete routes under `/api/stages` and `/api/folders`:
+they stay for pages that were open during an upgrade and for other clients.
+
+A page holds one notification stream (`lib/owner-notifications-client.ts`), and
+the course lists, the open course and the generation that produces it share it.
+An open course that is named reads its snapshot and then only the scenes whose
+`seq` moved; its generation, when named, reads its events up to `caught_up` and
+closes them again. Only the generation preview holds the event stream of its
+generation instead. Whatever the stream says, each of them also reads at least
+every 30 seconds, which is all that is left while the stream is refused or the
+Runtime is away. The pages no longer call `/api/stages/{id}/manifest`,
+`/freshness` and `/scenes`, which stay for the same reason as above.
 
 ## Running and connecting
 
@@ -142,31 +160,31 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 
 ## The contract
 
-Each business area is a resource (`generations` first). Every resource
-follows the same pattern:
+Each business area is a resource: `generations`, `courses`, `folders`. They
+follow the same pattern:
 
 | Operation | Shape |
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
 | Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
-| `GET /v1/{resource}` | The owner's active ones, and the limits on them |
-| `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number |
-| `GET /v1/{resource}/{id}/events?afterSeq=N` | Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq` |
+| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses in pages, all folders |
+| `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
+| `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses and folders. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`.
 
 **Keys.** An `Idempotency-Key` names one command among all of the owner's
-generation commands, starts included. Repeated with the same content it answers
-the original receipt, whatever the limits, the host, the models or the materials
-would say by then, and also after the owner was claimed into an account. Used
-for another generation, action or content it answers
+commands on one kind of resource, creates and starts included. Repeated with the
+same content it answers the original receipt, whatever the limits, the host, the
+models or the materials would say by then, and also after the owner was claimed
+into an account. Used for another resource, action or content it answers
 `409 IDEMPOTENCY_KEY_REUSED`. A refused command does not use its key up. The key
-is recorded in the transaction that applies the command
-(`generation_run_commands`).
+is recorded in the transaction that applies the command: in `runtime_commands`,
+which every resource shares, or for generations in `generation_run_commands`.
 
-**Bodies.** At most 64 KiB for a start and 1 MiB for the other commands; the
-limit applies while the body is read (`413`). A body that is not JSON or does
+**Bodies.** At most 1 MiB for a command on a generation and 64 KiB for every
+other one; the limit applies while the body is read (`413`). A body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
 **Streams.** `Last-Event-ID` (a reconnecting `EventSource`) wins over
@@ -178,20 +196,41 @@ allows per process; one more answers `429 TOO_MANY_STREAMS` with
 runtime stops, it ends the open streams at once, and a client goes on from its
 last `seq` when the runtime is back. Other open requests get up to 10 seconds.
 
-**Notifications.** A generation's own `seq`, committed with the change, is the
+**Notifications.** A resource's own `seq`, committed with the change, is the
 record that it changed. The `owner_notifications` table keeps the latest
-announced `seq` of each generation and the number of that announcement in the
-owner's stream. A stream that reads first numbers the owner's generations that
+announced `seq` of each resource and the number of that announcement in the
+owner's stream. A stream that reads first numbers the owner's resources that
 moved past their announced `seq`, in one short transaction at a time per owner,
 then sends what is after its cursor. Only committed changes are numbered, so one
 that commits late gets a later number and is never skipped. Transactions that
-change a generation neither write nor wait for anything here, and an outline
+change a resource write nothing here and wait for nothing here, and an outline
 that arrives item by item is announced once per read, not once per item. The
 numbers are stored, so a cursor is good after a restart and on another process.
 A cursor belongs to one owner: after an anonymous owner is claimed into an
-account, the account's stream announces the claimed generations as new ones, and
-a client that now acts as the account starts from 0. A cursor past the owner's
-newest number starts from the beginning.
+account, the account's stream announces what was claimed as new, and a client
+that now acts as the account starts from 0. A cursor past the owner's newest
+number starts from the beginning.
+
+What an owner had before its first stream is recorded then and not announced,
+except its generations: the courses of years are no news, deleted ones least of
+all. So a client reads its lists after `caught_up`, and again after every later
+`caught_up` unless it connected with a cursor. A deletion is a change like any
+other: the resource is named, and is gone when the client reads it. Courses the
+host adds to a library are not the owner's and are never named.
+
+Every write of an owner (`OwnerTransaction`) and every claim wakes the owner's
+streams when it commits; a poll every 5 seconds covers what wakes none. A stream
+reads at most four times a second, so an agent that writes page after page
+costs no more than that.
+
+**Query parameters** are checked against the operation's schema like a body
+(`400`), and a repeated one is refused. One the operation does not have is
+ignored.
+
+**Refusals of an owner.** Every course and folder command answers
+`403 OWNER_RETIRED` for an anonymous owner that was claimed into an account, with
+the `Set-Cookie` that drops that identity, and `503 OWNER_BUSY` with
+`Retry-After` while a claim, or another change of the same rows, runs.
 
 The schemas are TypeBox. The contract imports nothing but TypeBox, Node
 built-ins and its own files, and nothing under `runtime/` imports zod
@@ -206,12 +245,60 @@ dependencies, so a client can use it without TypeBox.
    `pnpm check:runtime-contract` and fails if the committed files differ.
 3. Raise `CONTRACT_VERSION` in `contract/version.ts`.
 
+### Adding a resource's commands
+
+1. Contract: the schemas, the operations (`command: true`, a `202` receipt) and
+   the kind in `ResourceType`, as above; its name in `RUNTIME_FEATURES`.
+2. The command, in `lib/server/<area>`: open one transaction of the owner
+   (`withOwnerTransaction`), and in it call `acceptCommandIn(tx, { type, action,
+   target, key, request }, apply)`
+   (`lib/persistence/runtime-commands.ts`). `apply` checks that the resource is
+   the owner's, makes the change on `tx.db` and answers `{ id, seq }`. It must
+   throw to refuse: that rolls the change and the key back. `request` is what the
+   command does after normalizing its input. No table, and nothing for claims:
+   a key follows its owner.
+3. A `seq`: the resource's own revision column if every write raises it, else
+   `bumpResourceRevision` (`lib/persistence/resource-revisions.ts`) in every
+   transaction that writes the resource, and in the claim participant that moves
+   it.
+4. The handler: `ownerCommand(type, key, apply, refusalOf)`
+   (`handlers/owner-command.ts`) answers the receipt and the refusals every owner
+   write has; `refusalOf` maps the resource's own errors.
+5. Register the handler in `start.ts` and the feature in
+   `handlers/capabilities.ts`.
+6. Its notifications: an entry in `lib/server/notifications/sources.ts` that
+   selects the owner's resources with their `seq`, deleted ones included. One
+   counted in `resource_revisions` needs only `counted('<type>')`.
+
 The contract lives here rather than in `packages/@openmaic/` because it
 changes with every step of v1.8.0 and nothing outside this repository
 consumes it yet. Every directory under `packages/@openmaic/` is published to
 npm. Whether to publish the SDK will be decided once the contract settles; the
 generated SDK already has no dependencies, so it can move into a package
 unchanged.
+
+### Courses and folders in the contract
+
+`lib/server/courses/access.ts` is the one rule: an owner lists, reads and changes
+its own courses, and lists and reads those the host's `library.list` adds
+(`owned: false`). Any other course, deleted ones included, answers `404
+NOT_FOUND` without saying why. The web routes (`/api/stages/**`,
+`/api/folders/**`) keep their own rules for now and write through the same
+commands.
+
+- **`seq`.** A course's is its document revision, raised by every write of the
+  course or a page of it, whoever writes. The snapshot has one per page as well,
+  so a client reads again only the pages that changed. A folder from before
+  folders were counted starts at 0.
+- **Pages of the list** are ordered by `updatedAt`, newest first, then `id`; a
+  host's own order is not kept.
+- **`GET /v1/courses/{id}/scenes?ids=`** answers scenes sanitized and in the
+  current format, as every document read does. One answer holds about 8 MiB:
+  `remaining` names the pages to ask for next, and a single larger page comes
+  alone. Loading more than 64 MiB at once is refused (`413 COURSE_TOO_LARGE`):
+  one page of that size, or a course in an older format, which is migrated whole.
+- **Ids** have no length limit: an imported or browser-created course may have
+  any.
 
 ### Generation runs in the contract
 

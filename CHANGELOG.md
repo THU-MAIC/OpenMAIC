@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Running from source now needs Node.js 24 or later (it was 22.19). Install Node 24, then run `pnpm install` and rebuild. The Docker images already contain it. Remove `--experimental-async-context-frame` from any custom start command or `NODE_OPTIONS`: it is the default in Node 24, which refuses to start with the flag. Node 24 also refuses TLS connections to servers whose certificate uses an RSA key shorter than 2048 bits, which can affect a self-hosted model endpoint, database or object store with an old certificate; reissue the certificate with a longer key.
+
 ### Behavior Changes
 
 - Video: OpenRouter checks the selected model’s limits before submission, including `360p` and `2:1` where supported. Omitted options now use the model’s defaults instead of `480p`, 4 s and `16:9`, which can affect cost. If the catalog is temporarily unavailable, only explicit options are sent. Unlisted models and gateways without a catalog keep the old fallback. OpenMAIC reads the duration and dimensions from the downloaded clip when possible. If neither the clip nor the request gives a usable duration, OpenMAIC logs a warning and skips the usage entry. Across providers, course planning skips only the affected video when the outline picks an unsupported aspect ratio, such as `4:3` for Veo 3.1. [#2565](https://github.com/THU-MAIC/OpenMAIC/pull/2565) (by @YizukiAme)
@@ -13,6 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Features
 
 - Editor: a course's problems are listed in one place, an issues list in the editor header grouped by page. The page name is itself a "Go to" button, issues appear as text lines beneath it, and one course-level "Fix with AI" in the list header opens an empty conversation beside the course with a short request pre-filled — the agent reads the course's current issues with its `list_course_issues` tool rather than receiving them in the message. The list is derived on the server from the saved course, by the same derivation as the agent's tool, so an entry disappears once its cause is fixed and saved. Narration whose audio may be cached on the owner's device is listed as possibly playing where the editor's list checks that device first. In-progress video generation is marked `generating` so the agent knows not to submit a duplicate. Per-page thumbnail issue markers are removed in favour of the course-level list. [#2329](https://github.com/THU-MAIC/OpenMAIC/issues/2329)
+
+## [1.7.1] - 2026-12-22
+
+1.7.1 is a patch release on top of 1.7.0 with one fix to the shared provider transport. Every deployment should upgrade. There are no configuration, database or API changes. It was cut from `release/v1.7.1`, so none of the changes listed under **[Unreleased]** are included.
+
+### Security
+
+- Providers: the shared provider transport now limits how large a provider response may grow after it is decompressed. A response past its limit is cancelled while it streams and the request fails with an error, instead of being read into memory in full. The limits are 8 MiB for model lists, 32 MiB for non-streaming LLM answers, 64 MiB for image and video API answers, 200 MiB for media downloads and TTS audio, and 256 MiB for streamed LLM answers and every other provider response. An oversized model list returns HTTP 502 without a retry. [GHSA-3qc9-r3w9-wqhp](https://github.com/THU-MAIC/OpenMAIC/security/advisories/GHSA-3qc9-r3w9-wqhp). Thanks to @hgrgr for reporting and retesting the fix.
 
 ## [1.7.0] - 2026-12-18
 

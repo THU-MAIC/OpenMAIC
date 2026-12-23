@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   if (!owner.ok) return owner.response;
   const { principal, responseHeaders } = owner;
   return forwardStream(
-    { operationId: 'streamNotifications', principal, signal: req.signal },
+    { operationId: 'streamNotifications', principal, input: { tail: true }, signal: req.signal },
     responseHeaders,
     ownerRunFrames(principal),
   );

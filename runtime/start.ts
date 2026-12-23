@@ -18,6 +18,16 @@ import {
 } from '@/runtime/extensions';
 import { getCapabilities } from '@/runtime/handlers/capabilities';
 import {
+  createCourse,
+  deleteCourse,
+  getCourseScenes,
+  getCourseSnapshot,
+  listCourses,
+  moveCourse,
+  renameCourse,
+} from '@/runtime/handlers/courses';
+import { createFolder, deleteFolder, listFolders, renameFolder } from '@/runtime/handlers/folders';
+import {
   cancelGeneration,
   confirmGenerationOutline,
   getGenerationSnapshot,
@@ -91,6 +101,17 @@ const handlers: HandlerTable = {
   cancelGeneration,
   getGenerationSnapshot,
   streamGenerationEvents,
+  listCourses,
+  createCourse,
+  getCourseSnapshot,
+  getCourseScenes,
+  renameCourse,
+  moveCourse,
+  deleteCourse,
+  listFolders,
+  createFolder,
+  renameFolder,
+  deleteFolder,
   streamNotifications,
 };
 

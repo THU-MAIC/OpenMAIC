@@ -1,0 +1,85 @@
+--- a/src/backend/utils/mb/conversion_procs/Makefile
++++ b/src/backend/utils/mb/conversion_procs/Makefile
+@@ -15,7 +15,7 @@
+ 
+ SUBDIRS = \
+ 	cyrillic_and_mic euc_cn_and_mic euc_jp_and_sjis \
+-	euc_kr_and_mic euc_tw_and_big5 latin2_and_win1250 latin_and_mic \
++	euc_kr_and_mic latin2_and_win1250 latin_and_mic \
+ 	utf8_and_big5 utf8_and_cyrillic utf8_and_euc_cn \
+ 	utf8_and_euc_jp utf8_and_euc_kr utf8_and_euc_tw utf8_and_gb18030 \
+ 	utf8_and_gbk utf8_and_iso8859 utf8_and_iso8859_1 utf8_and_johab \
+--- a/src/include/catalog/catversion.h
++++ b/src/include/catalog/catversion.h
+@@ -57,6 +57,6 @@
+  */
+ 
+ /*							yyyymmddN */
+-#define CATALOG_VERSION_NO	202307071
++#define CATALOG_VERSION_NO	202307079
+ 
+ #endif
+--- a/src/include/catalog/pg_conversion.dat
++++ b/src/include/catalog/pg_conversion.dat
+@@ -105,24 +105,6 @@
+ { oid => '4431', descr => 'conversion for MULE_INTERNAL to EUC_KR',
+   conname => 'mic_to_euc_kr', conforencoding => 'PG_MULE_INTERNAL',
+   contoencoding => 'PG_EUC_KR', conproc => 'mic_to_euc_kr' },
+-{ oid => '4432', descr => 'conversion for EUC_TW to BIG5',
+-  conname => 'euc_tw_to_big5', conforencoding => 'PG_EUC_TW',
+-  contoencoding => 'PG_BIG5', conproc => 'euc_tw_to_big5' },
+-{ oid => '4433', descr => 'conversion for BIG5 to EUC_TW',
+-  conname => 'big5_to_euc_tw', conforencoding => 'PG_BIG5',
+-  contoencoding => 'PG_EUC_TW', conproc => 'big5_to_euc_tw' },
+-{ oid => '4434', descr => 'conversion for EUC_TW to MULE_INTERNAL',
+-  conname => 'euc_tw_to_mic', conforencoding => 'PG_EUC_TW',
+-  contoencoding => 'PG_MULE_INTERNAL', conproc => 'euc_tw_to_mic' },
+-{ oid => '4435', descr => 'conversion for BIG5 to MULE_INTERNAL',
+-  conname => 'big5_to_mic', conforencoding => 'PG_BIG5',
+-  contoencoding => 'PG_MULE_INTERNAL', conproc => 'big5_to_mic' },
+-{ oid => '4436', descr => 'conversion for MULE_INTERNAL to EUC_TW',
+-  conname => 'mic_to_euc_tw', conforencoding => 'PG_MULE_INTERNAL',
+-  contoencoding => 'PG_EUC_TW', conproc => 'mic_to_euc_tw' },
+-{ oid => '4437', descr => 'conversion for MULE_INTERNAL to BIG5',
+-  conname => 'mic_to_big5', conforencoding => 'PG_MULE_INTERNAL',
+-  contoencoding => 'PG_BIG5', conproc => 'mic_to_big5' },
+ { oid => '4438', descr => 'conversion for LATIN2 to MULE_INTERNAL',
+   conname => 'iso_8859_2_to_mic', conforencoding => 'PG_LATIN2',
+   contoencoding => 'PG_MULE_INTERNAL', conproc => 'latin2_to_mic' },
+--- a/src/include/catalog/pg_proc.dat
++++ b/src/include/catalog/pg_proc.dat
+@@ -11502,34 +11502,6 @@
+   proname => 'mic_to_euc_kr', prolang => 'c', prorettype => 'int4',
+   proargtypes => 'int4 int4 cstring internal int4 bool',
+   prosrc => 'mic_to_euc_kr', probin => '$libdir/euc_kr_and_mic' },
+-{ oid => '4332', descr => 'internal conversion function for EUC_TW to BIG5',
+-  proname => 'euc_tw_to_big5', prolang => 'c', prorettype => 'int4',
+-  proargtypes => 'int4 int4 cstring internal int4 bool',
+-  prosrc => 'euc_tw_to_big5', probin => '$libdir/euc_tw_and_big5' },
+-{ oid => '4333', descr => 'internal conversion function for BIG5 to EUC_TW',
+-  proname => 'big5_to_euc_tw', prolang => 'c', prorettype => 'int4',
+-  proargtypes => 'int4 int4 cstring internal int4 bool',
+-  prosrc => 'big5_to_euc_tw', probin => '$libdir/euc_tw_and_big5' },
+-{ oid => '4334',
+-  descr => 'internal conversion function for EUC_TW to MULE_INTERNAL',
+-  proname => 'euc_tw_to_mic', prolang => 'c', prorettype => 'int4',
+-  proargtypes => 'int4 int4 cstring internal int4 bool',
+-  prosrc => 'euc_tw_to_mic', probin => '$libdir/euc_tw_and_big5' },
+-{ oid => '4335',
+-  descr => 'internal conversion function for BIG5 to MULE_INTERNAL',
+-  proname => 'big5_to_mic', prolang => 'c', prorettype => 'int4',
+-  proargtypes => 'int4 int4 cstring internal int4 bool',
+-  prosrc => 'big5_to_mic', probin => '$libdir/euc_tw_and_big5' },
+-{ oid => '4336',
+-  descr => 'internal conversion function for MULE_INTERNAL to EUC_TW',
+-  proname => 'mic_to_euc_tw', prolang => 'c', prorettype => 'int4',
+-  proargtypes => 'int4 int4 cstring internal int4 bool',
+-  prosrc => 'mic_to_euc_tw', probin => '$libdir/euc_tw_and_big5' },
+-{ oid => '4337',
+-  descr => 'internal conversion function for MULE_INTERNAL to BIG5',
+-  proname => 'mic_to_big5', prolang => 'c', prorettype => 'int4',
+-  proargtypes => 'int4 int4 cstring internal int4 bool',
+-  prosrc => 'mic_to_big5', probin => '$libdir/euc_tw_and_big5' },
+ { oid => '4338',
+   descr => 'internal conversion function for LATIN2 to MULE_INTERNAL',
+   proname => 'latin2_to_mic', prolang => 'c', prorettype => 'int4',

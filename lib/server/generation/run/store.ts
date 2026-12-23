@@ -15,7 +15,7 @@
  * moving the rows). Every other owner gets the same answer as for an unknown
  * run.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 
 import { DocumentWriteRefusedError } from '@openmaic/storage';
 import type { Queryable } from '@openmaic/storage/document/pg';
@@ -24,6 +24,7 @@ import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 
 import { ensureGenerationRunSchema } from '@/lib/persistence/generation-runs';
 import { startOwnerMaterialExtractions } from '@/lib/persistence/owner-materials';
+import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
@@ -302,7 +303,7 @@ async function notifyOwner(tx: Queryable, ownerId: string): Promise<void> {
   // The owner, and every account it was claimed into since, read its runs.
   let current: string | undefined = ownerId;
   for (let hop = 0; current && hop <= MAX_MERGE_HOPS; hop += 1) {
-    await notifyDurableAgentEvent(tx, { kind: 'generation-run-owner', ownerId: current });
+    await notifyDurableAgentEvent(tx, { kind: 'owner-resources', ownerId: current });
     const merged: { rows: Array<{ to_owner_id: string }> } = await tx.query<{
       to_owner_id: string;
     }>('SELECT to_owner_id FROM owner_merges WHERE from_owner_id = $1', [current]);
@@ -1432,15 +1433,8 @@ export interface CommandKey {
 type RunCommandType = 'start' | 'confirm-outline' | 'hold-outline' | 'retry' | 'discard';
 
 /** What a command asks for, as a hash that does not depend on the order of its fields. */
-function requestHashOf(type: RunCommandType, content: unknown): string {
-  const sorted = (_key: string, value: unknown): unknown =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : value;
-  return createHash('sha256')
-    .update(JSON.stringify([type, content], sorted))
-    .digest('hex');
-}
+const requestHashOf = (type: RunCommandType, content: unknown): string =>
+  hashRequest([type, content]);
 
 async function recordCommandIn(
   tx: Queryable,

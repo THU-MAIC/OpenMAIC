@@ -14,6 +14,8 @@ export interface CheckpointPolicy {
   roots: CheckpointRoot[];
   maxBytes: number;
   maxFiles: number;
+  /** Where a saved object's bytes are. Absent for every deployment-configured backend. */
+  storage?: 'local';
 }
 function invalid(): never {
   throw new SandboxError(

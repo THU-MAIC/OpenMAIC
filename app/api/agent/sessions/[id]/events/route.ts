@@ -32,7 +32,7 @@ import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
  * reader and nothing else: the runner keeps running, and its events keep
  * landing in the log.
  */
-import type { PersistedAgentSessionEvent } from '@openmaic/storage';
+import { AGENT_SESSION_LIFECYCLE, type PersistedAgentSessionEvent } from '@openmaic/storage';
 import type { NextRequest } from 'next/server';
 
 import { HOST_AGENT_LIFECYCLE as LIFECYCLE } from '@/lib/agent-runtime/lifecycle';
@@ -180,9 +180,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
               data?.status === 'cancelled');
           // A terminal session_end is normally the last frame. Any later
           // durable frame proves activity resumed (usually user_message then
-          // session_start/session_resumed), so polling switches both ways.
+          // session_start/session_resumed), so polling switches both ways. A
+          // summary is not activity: the settling run writes one after its
+          // session_end.
           if (isTerminalEnd) terminal = true;
-          else if (terminal) terminal = false;
+          else if (event.type !== AGENT_SESSION_LIFECYCLE.sessionUpdated) terminal = false;
         }
         return true;
       };

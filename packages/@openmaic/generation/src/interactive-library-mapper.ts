@@ -67,14 +67,14 @@ export function mapInteractiveLibraryUrl(
     return undefined;
   // Query parameters can change CDN output (e.g. ?module, ?plugins=). Never guess.
   if (url.search || url.hash) return undefined;
+  // Newer URL parsers (Node 24) percent-encode the `^` of a caret range (`katex@^0.16.9`).
+  const pathname = url.pathname.replace(/%5e/gi, '^');
   let name: string;
   let version: string;
   let file: string;
   if (url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'unpkg.com') {
     const path =
-      url.hostname === 'cdn.jsdelivr.net'
-        ? /^\/npm\/(.+)$/.exec(url.pathname)?.[1]
-        : url.pathname.slice(1);
+      url.hostname === 'cdn.jsdelivr.net' ? /^\/npm\/(.+)$/.exec(pathname)?.[1] : pathname.slice(1);
     if (!path) return undefined;
     if (path.includes('%')) return undefined;
     const match = /^(@[^/]+\/[^/@]+|[^/@]+)(?:@([^/]+))?(?:\/(.*))?$/.exec(path);
@@ -83,7 +83,7 @@ export function mapInteractiveLibraryUrl(
     version = match[2] ?? '';
     file = match[3] ?? '';
   } else if (url.hostname === 'cdnjs.cloudflare.com') {
-    const match = /^\/ajax\/libs\/([^/]+)\/([^/]+)\/(.+)$/.exec(url.pathname);
+    const match = /^\/ajax\/libs\/([^/]+)\/([^/]+)\/(.+)$/.exec(pathname);
     if (!match) return undefined;
     const library = INTERACTIVE_LIBRARIES.find((entry) => entry.cdnjs === match[1]);
     if (!library) return undefined;

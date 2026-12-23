@@ -1,4 +1,5 @@
 'use client';
+import { withoutImportedSizing } from '@/lib/edit/imported-slide';
 
 /**
  * The guide course: a short OpenMAIC course about OpenMAIC, put into every
@@ -81,7 +82,7 @@ export function toGuideCourseDocument(raw: unknown, id: string, now: number): Ap
   return {
     stage: { ...(stage as Stage), id, createdAt: now, updatedAt: now },
     scenes: (scenes as Scene[]).map((scene) => ({
-      ...scene,
+      ...withoutImportedSizing(scene),
       // Scene ids carry the course's, so two owners' copies never share one.
       id: `${id}-${scene.id}`,
       stageId: id,

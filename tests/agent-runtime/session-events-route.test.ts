@@ -305,6 +305,20 @@ describe('GET per-session events', () => {
     await reader.cancel();
   });
 
+  it('keeps the longer interval when a summary follows the terminal event', async () => {
+    const summary = { ...terminalEvent, id: 5, type: 'session_updated' };
+    mocks.readEventsAfterForReplay
+      .mockResolvedValueOnce({ events: [terminalEvent, summary], scanned: 2 })
+      .mockResolvedValue({ events: [], scanned: 0 });
+
+    const response = await call();
+    await vi.advanceTimersByTimeAsync(TERMINAL_POLL_INTERVAL_MS - 1);
+    expect(mocks.readEventsAfterForReplay).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.readEventsAfterForReplay).toHaveBeenCalledTimes(2);
+    await response.body!.cancel();
+  });
+
   it('delivers in order from Last-Event-ID and resumes 5s fallback polling after new activity', async () => {
     mocks.readEventsAfterForReplay
       .mockResolvedValueOnce({ events: [terminalEvent], scanned: 1 })

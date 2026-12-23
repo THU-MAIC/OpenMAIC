@@ -46,8 +46,11 @@ export interface RunFollowerDeps {
   fetchSnapshot: (runId: string, signal?: AbortSignal) => Promise<RunSnapshot | null>;
   /** How long one snapshot read may take before it counts as failed (default 15 s). */
   readTimeoutMs?: number;
-  /** Null when the browser has no `EventSource`: the snapshot is polled instead. */
-  openEvents: ((url: string) => RunEventSource) | null;
+  /**
+   * The run's events after `after`, which `url` names. Null when the browser
+   * has no `EventSource`: the snapshot is polled instead.
+   */
+  openEvents: ((url: string, after: number) => RunEventSource) | null;
   onChange: (state: RunFollowerState) => void;
   onWarn?: (message: string, error: unknown) => void;
   /** How often a run without a stream is read (default 3 s while it can change, else 15 s). */
@@ -57,12 +60,13 @@ export interface RunFollowerDeps {
   isVisible?: () => boolean;
   /** A [0, 1) source for the backoff's jitter (tests fix it). */
   random?: () => number;
-  /** The first delay before a failed read or stream is tried again (doubles to 30 s). */
+  /** The first delay before a failed read or stream is tried again (doubles to 24 s). */
   retryBaseMs?: number;
 }
 
 const EVENT_SOURCE_CLOSED = 2;
-const MAX_RETRY_MS = 30_000;
+/** With the jitter at most 30 s. */
+const MAX_RETRY_MS = 24_000;
 
 /** Whether the run can change without a command: what the stream is held for. */
 export function runIsMoving(view: RunView): boolean {
@@ -266,7 +270,7 @@ export class RunFollower {
     if (this.closed || this.source || !this.deps.openEvents) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    const source = this.deps.openEvents(runEventsUrl(this.runId, after));
+    const source = this.deps.openEvents(runEventsUrl(this.runId, after), after);
     this.source = source;
     // Until the stream replays what the run logged since `after`.
     if (this.state.caughtUp) this.publish({ caughtUp: false });

@@ -106,7 +106,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
   });
 
   it('starts, is followed across a disconnect, confirmed and completed', async () => {
-    expect((await client.getCapabilities()).features).toEqual(['generations', 'notifications']);
+    expect((await client.getCapabilities()).features).toEqual([
+      'generations',
+      'courses',
+      'folders',
+      'notifications',
+    ]);
 
     // One notification stream for the whole test, ended by the runtime's exit.
     const notified: NotificationFrame[] = [];
@@ -176,8 +181,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
 
     // The notifications led to the same place.
     const changes = () => notified.filter((frame) => frame.type === 'resource_changed');
-    await expect.poll(() => changes().at(-1)?.resourceSeq, { timeout: 10_000 }).toBe(completed.seq);
-    expect(new Set(changes().map((change) => change.resource.id))).toEqual(new Set([id]));
+    const latest = (type: string) => changes().findLast((change) => change.resource.type === type);
+    const settled = { resource: { type: 'generation', id }, resourceSeq: completed.seq };
+    await expect.poll(() => latest('generation'), { timeout: 10_000 }).toMatchObject(settled);
+    // And to the course, on the same stream.
+    const course = await client.getCourseSnapshot({ id: completed.stageId! });
+    await expect
+      .poll(() => latest('course'), { timeout: 10_000 })
+      .toMatchObject({ resource: { type: 'course', id: course.id }, resourceSeq: course.seq });
     expect(changes().map((change) => change.seq)).toEqual(changes().map((_, index) => index + 1));
 
     // Stopping ends the open stream cleanly, and does not wait for it.

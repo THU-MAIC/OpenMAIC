@@ -537,7 +537,9 @@ large dataset can exceed the 120-second operation deadline; this is not a promis
 - Reuse the configured external asset **byte adapter**, through its optional
   `withPrefix(prefix)` method. Built-in S3 supports it. A host OSS/local-filesystem adapter
   must implement real namespace isolation before it enables checkpoint saving. The PG
-  course-asset fallback does **not** enable new checkpoint saves.
+  course-asset fallback does **not** enable new checkpoint saves. Only a process
+  supervised by the [local launcher](../../../launcher/README.md#coding-projects), with no
+  backend configured, saves to its instance's `checkpoints/` directory instead.
 - Optionally set `OPENMAIC_SANDBOX_CHECKPOINT_S3_BUCKET` to a dedicated bucket, using the
   same built-in S3 adapter and standard AWS SDK credentials/endpoint configuration. This
   does not change the course asset backend. Otherwise the existing external asset backend

@@ -63,7 +63,26 @@ export const AGENT_SESSION_LIFECYCLE = {
   materialExtraction: 'material_extraction',
   userQuestion: 'user_question',
   libraryChanged: 'library_changed',
+  sessionUpdated: 'session_updated',
 } as const;
+
+/**
+ * Data of a `session_updated` event: the session's summary after a change,
+ * complete, so a reader keeps only the newest one. Written in the transaction
+ * that made the change, for the sessions
+ * {@link AgentSessionHooks.recordsSessionSummary} selects. A failure is not
+ * described here; readers get it from the session.
+ */
+export interface AgentSessionSummary {
+  status: AgentSessionStatus;
+  title: string | null;
+  /** See {@link AgentSessionMeta.awaitingAnswer}. */
+  awaitingAnswer: boolean;
+  /** The session's stage. */
+  courseId: string;
+  cancelRequested: boolean;
+  deleted: boolean;
+}
 
 export type AgentSessionLifecycleEventType =
   (typeof AGENT_SESSION_LIFECYCLE)[keyof typeof AGENT_SESSION_LIFECYCLE];
@@ -193,6 +212,13 @@ export interface PostAgentUserMessageResult {
 export interface PostAgentUserMessageOptions {
   /** Revalidates an owner snapshot after the transaction has acquired its locks. */
   expectedOwnerId?: string;
+  /**
+   * Accept the message only as the answer to this `user_question` event.
+   * Checked under the session row lock, so of several concurrent answers one
+   * is stored and the others get {@link AgentSessionQuestionClosedError}. The
+   * text must not be blank: a blank message leaves a question open.
+   */
+  answersQuestionSeq?: number;
 }
 
 /** How a user message answering an `ask_user` question was produced. */
@@ -231,6 +257,21 @@ export class AgentSessionAccessError extends Error {
   constructor(readonly sessionId: string) {
     super(
       `@openmaic/storage: session ${JSON.stringify(sessionId)} is not accessible by this owner`,
+    );
+  }
+}
+
+/** The question was answered, or superseded by a later one, before this answer arrived. */
+export class AgentSessionQuestionClosedError extends Error {
+  override readonly name = 'AgentSessionQuestionClosedError';
+
+  constructor(
+    readonly sessionId: string,
+    readonly questionSeq: number,
+  ) {
+    super(
+      `@openmaic/storage: question ${questionSeq} of session ${JSON.stringify(sessionId)} ` +
+        'is not open',
     );
   }
 }
@@ -453,7 +494,19 @@ export interface AgentSessionSkillStore {
 
 /** One-shot automatic-title state transitions, separate from lifecycle authority. */
 export interface AgentSessionAutomaticTitleStore {
-  claimAutomaticSessionTitle(sessionId: string, ownerId: string): Promise<string | null>;
+  /**
+   * Reserve the session's automatic title and return the user text to
+   * summarize, or null when there is nothing to title. A reservation is taken
+   * once. With `resume`, one that was taken but never written is handed out
+   * again, for a process that stopped in between; the caller decides when the
+   * first attempt can no longer be running, and two attempts are harmless
+   * because only the first `setAutomaticSessionTitle` is accepted.
+   */
+  claimAutomaticSessionTitle(
+    sessionId: string,
+    ownerId: string,
+    options?: { resume?: boolean },
+  ): Promise<string | null>;
   setAutomaticSessionTitle(
     sessionId: string,
     ownerId: string,
@@ -619,6 +672,13 @@ export interface AgentSessionTransaction {
  * otherwise a create can commit under an identity immediately after merge.
  */
 export interface AgentSessionHooks {
+  /**
+   * Which sessions record their summary changes as `session_updated` events in
+   * their own log, with the newest one's seq in `summary_seq`. None when
+   * omitted. Unlike the owner projection, the append is part of the business
+   * write: if it fails, the write fails.
+   */
+  recordsSessionSummary?: (sessionId: string) => boolean;
   resolveFinalOwner?: (transaction: AgentSessionTransaction, ownerId: string) => Promise<string>;
   /** Runs after insertion, before the creation transaction can commit. */
   onSessionCreated?: (

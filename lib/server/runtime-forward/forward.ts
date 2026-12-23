@@ -25,7 +25,7 @@ const log = createLogger('RuntimeForward');
 /** The Runtime did not answer, or not to this server. The caller answers 503. */
 export class RuntimeUnavailableError extends Error {
   constructor(cause?: unknown) {
-    super('Course generation is not available right now. Try again in a moment.', { cause });
+    super('The Runtime is not available right now. Try again in a moment.', { cause });
     this.name = 'RuntimeUnavailableError';
   }
 }
@@ -34,7 +34,7 @@ export interface RuntimeCall {
   readonly operationId: OperationId;
   readonly principal: OwnerPrincipal;
   /** Path and query parameters. */
-  readonly input?: Readonly<Record<string, string | number | undefined>>;
+  readonly input?: Readonly<Record<string, string | number | boolean | undefined>>;
   /** Request headers of the contract, such as `idempotency-key`. */
   readonly headers?: Readonly<Record<string, string | undefined>>;
   /** The browser's request headers. Used for a start only. */

@@ -4,24 +4,27 @@
  */
 import { Type, type Static } from 'typebox';
 
-/** The resource kinds the contract names. Each has its own snapshot and event stream. */
-export const ResourceType = Type.Union([Type.Literal('generation')], {
-  description: 'The kind of resource a reference or notification names.',
-});
+/** The resource kinds the contract names. */
+export const ResourceType = Type.Union(
+  [Type.Literal('generation'), Type.Literal('course'), Type.Literal('folder')],
+  { description: 'The kind of resource a reference or notification names.' },
+);
 export type ResourceType = Static<typeof ResourceType>;
 
 export const ResourceRef = Type.Object(
   {
     type: ResourceType,
-    id: Type.String({ minLength: 1, maxLength: 128 }),
+    // As long as the longest id of any resource (see `CourseId`).
+    id: Type.String({ minLength: 1 }),
   },
   { description: 'Which resource: its kind and id.' },
 );
 export type ResourceRef = Static<typeof ResourceRef>;
 
 /**
- * A position in one resource's ordered event log. Each accepted change
- * increases it; 0 is before the first event.
+ * A version of one resource: each accepted change increases it. For a resource
+ * with an event stream it is a position in that ordered log; 0 is before the
+ * first event.
  */
 export const Seq = Type.Integer({ minimum: 0 });
 export type Seq = Static<typeof Seq>;
@@ -70,7 +73,7 @@ export const ErrorBody = Type.Object(
     error: Type.Object({
       code: Type.String({
         description:
-          'Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ...',
+          'Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ...',
       }),
       message: Type.String({ description: 'For people; never parse it.' }),
     }),

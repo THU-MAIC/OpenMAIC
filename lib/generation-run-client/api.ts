@@ -4,6 +4,7 @@
  * from (`POST /api/materials`). Every call is owner-scoped by the request's
  * identity; a failure throws a {@link RunApiError} carrying the error code.
  */
+import { newCommandId } from '@/lib/utils/command-id';
 import { resolveWorkbenchMaterialMime } from '@/lib/workbench/material-upload-policy';
 import {
   createRuntimeClient,
@@ -98,9 +99,12 @@ export function runEventsUrl(runId: string, afterSeq: number): string {
   return operationUrl(RUNTIME_BASE_URL, 'streamGenerationEvents', { id: runId, afterSeq });
 }
 
-/** Which of the owner's runs change, for an `EventSource`. */
+/**
+ * Which of the owner's resources change from now on, for an `EventSource` (the
+ * page's one is `lib/owner-notifications-client.ts`).
+ */
 export function ownerNotificationsUrl(): string {
-  return operationUrl(RUNTIME_BASE_URL, 'streamNotifications');
+  return operationUrl(RUNTIME_BASE_URL, 'streamNotifications', { tail: true });
 }
 
 async function postJson<T>(url: string, body: unknown, fallbackKey: string): Promise<T> {
@@ -389,13 +393,4 @@ export async function deleteMaterial(
   if (!response.ok && response.status !== 404) {
     throw await failure(response, 'upload.materialUploadFailed', { name: materialId });
   }
-}
-
-/** A fresh command id: the idempotency key of one command, reused when it is sent again. */
-export function newCommandId(kind: string): string {
-  const random =
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  return `${kind}-${random}`;
 }

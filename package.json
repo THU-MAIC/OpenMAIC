@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=24"
   },
   "scripts": {
     "postinstall": "pnpm run build:packages",
@@ -14,7 +14,7 @@
     "gen:video-export-katex": "node scripts/generate-video-export-katex.mjs",
     "gen:video-export-noto-cjk": "node scripts/generate-video-export-noto-cjk.mjs",
     "gen:video-export-noto-script-fonts": "node scripts/generate-video-export-noto-script-fonts.mjs",
-    "dev": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && next dev",
+    "dev": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && node launcher/dev.mjs",
     "build": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && next build",
     "start": "next start",
     "runtime": "node --env-file-if-exists=.env.local --import tsx --import ./eval/shared/node-conditions.mjs runtime/main.ts",
@@ -207,7 +207,7 @@
     "@types/file-saver": "^2.0.7",
     "@types/katex": "^0.16.8",
     "@types/lodash": "^4.17.23",
-    "@types/node": "^20",
+    "@types/node": "^24",
     "@types/pg": "^8.15.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",

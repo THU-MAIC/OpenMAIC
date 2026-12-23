@@ -171,6 +171,7 @@ import { isMacPlatform, isNewChatShortcut, isSearchShortcut } from '@/lib/workbe
 import type { LibraryMaterial } from '@/lib/workbench/material-library-client';
 import {
   hostPageItems,
+  shellDestination,
   useClassroomHref,
   useWorkbenchShellExtensions,
 } from '@/lib/workbench/shell-extensions';
@@ -241,6 +242,10 @@ function useMountedRef() {
 function WorkspaceShellController({ initialPanes }: { readonly initialPanes: WorkspacePanes }) {
   const { t } = useI18n();
   const navigation = useWorkspacePaneNavigation(initialPanes);
+  const shellExtensions = useWorkbenchShellExtensions();
+  const newSessionView = shellDestination(shellExtensions, 'newSessionView')?.id;
+  // Without a valid creation page the default composer must remain reachable.
+  const homeView = newSessionView && shellDestination(shellExtensions, 'homeView')?.id;
 
   // Discover-only: course management lives in the navigation tree.
   const courses = useHomeDiscovery({ mode: 'discover-only' });
@@ -474,12 +479,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const render = useMemo(
     () =>
       resolveWorkspaceRender({
-        panes,
+        panes:
+          homeView && !panes.view && !panes.sessionId && !panes.courseId
+            ? withView(panes, homeView)
+            : panes,
         collapse: collapse.value,
         playback: playbackOn,
         draftConversation: draftCourseId !== null,
       }),
-    [panes, collapse.value, draftCourseId, playbackOn],
+    [homeView, panes, collapse.value, draftCourseId, playbackOn],
   );
 
   /**
@@ -935,7 +943,6 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * a host page since removed -- is dropped rather than leaving an empty main
    * area.
    */
-  const shellExtensions = useWorkbenchShellExtensions();
   const hostPages = useMemo(() => hostPageItems(shellExtensions), [shellExtensions]);
   /*
    * The guide course: seeded into the owner's library the first time it loads
@@ -1116,7 +1123,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   const accessGateOpen = useAccessCodeGateOpen();
   const [tourRunning, setTourRunning] = useState(false);
   const showTour =
-    accessGateOpen && tourPending && (tourRunning || (render.home && tourFits && guideSettled));
+    !newSessionView &&
+    accessGateOpen &&
+    tourPending &&
+    (tourRunning || (render.home && tourFits && guideSettled));
   const currentTourSteps = useMemo(
     () => TOUR_STEPS.filter((step) => !step.needsGuide || !!guideCourseId),
     [guideCourseId],
@@ -1315,10 +1325,13 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   });
   const [startChatOutOfBlockedStable] = useState(() => () => startChatOutOfBlockedRef.current());
 
+  // Explicit creation is independent of editing the current classroom.
+  const openNewSession = newSessionView ? () => openView(newSessionView) : startNewConversation;
+
   // ⌘J / Ctrl+J: a new chat from anywhere, exactly as the rail's button.
-  const startNewConversationRef = useRef(startNewConversation);
+  const startNewConversationRef = useRef(openNewSession);
   useEffect(() => {
-    startNewConversationRef.current = startNewConversation;
+    startNewConversationRef.current = openNewSession;
   });
   useEffect(() => {
     const mac = isMacPlatform();
@@ -1344,7 +1357,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     const target: MaterialSeedTarget = panes.courseId
       ? { kind: 'chat', ownerKey: `draft:${panes.courseId}` }
       : { kind: 'home' };
-    startNewConversation();
+    if (target.kind === 'home') openNewSession();
+    else startNewConversation();
     materialSeedKeys.current += 1;
     setMaterialSeed({ key: materialSeedKeys.current, material, target });
   };
@@ -1930,6 +1944,16 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
   ) {
     setLoadedCourseNames((names) => new Map(names).set(loadedStageId, loadedStageName));
   }
+  // The open course took a name it was given elsewhere: the list, which names the
+  // tabs, still has the old one.
+  const shownCourseRef = useRef({ id: loadedStageId, name: loadedStageName });
+  useEffect(() => {
+    const before = shownCourseRef.current;
+    shownCourseRef.current = { id: loadedStageId, name: loadedStageName };
+    if (loadedStageId && before.id === loadedStageId && before.name !== loadedStageName) {
+      void reloadCourses();
+    }
+  }, [loadedStageId, loadedStageName, reloadCourses]);
 
   /* ── What a course is CALLED ───────────────────────────────────────────
      Tabs and in-chat links both need a name and a page count for an id, and
@@ -2187,7 +2211,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             isHome={render.home}
             onOpenMenu={() => setMobileNavOpen(true)}
             onGoHome={goHome}
-            onNewSession={startNewConversation}
+            onNewSession={openNewSession}
           />
           <WorkspaceMobileDrawer open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <WorkspaceRail
@@ -2211,7 +2235,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               }}
               onNewSession={() => {
                 setMobileNavOpen(false);
-                startNewConversation();
+                openNewSession();
               }}
               onGoHome={() => {
                 setMobileNavOpen(false);
@@ -2227,11 +2251,15 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
                 setMobileNavOpen(false);
                 setSettingsOpen(true);
               }}
-              onOpenGuide={() => {
-                setMobileNavOpen(false);
-                resetOnboarding('home');
-                goHome();
-              }}
+              onOpenGuide={
+                newSessionView
+                  ? undefined
+                  : () => {
+                      setMobileNavOpen(false);
+                      resetOnboarding('home');
+                      goHome();
+                    }
+              }
               activeView={render.view}
               onOpenView={(view) => {
                 setMobileNavOpen(false);
@@ -2258,7 +2286,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             onOpenSession={openSession}
             onOpenCourse={browseCourse}
             onOpenMaterial={openMaterial}
-            onNewSession={startNewConversation}
+            onNewSession={openNewSession}
             onOpenView={openView}
             onOpenSettings={() => setSettingsOpen(true)}
             coursesView={WORKSPACE_COURSES_VIEW}
@@ -2278,16 +2306,20 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             onToggleCollapsed={toggleRail}
             fadeIn={!railUnfoldedByDrag}
             onOpenSession={openSession}
-            onNewSession={startNewConversation}
+            onNewSession={openNewSession}
             onGoHome={goHome}
             onSessionDeleted={handleSessionDeleted}
             onRenameSession={renameSession}
             onOpenSearch={() => setSearchOpen(true)}
             onOpenSettings={() => setSettingsOpen(true)}
-            onOpenGuide={() => {
-              resetOnboarding('home');
-              goHome();
-            }}
+            onOpenGuide={
+              newSessionView
+                ? undefined
+                : () => {
+                    resetOnboarding('home');
+                    goHome();
+                  }
+            }
             activeView={render.view}
             onOpenView={openView}
             resizeHandle={
@@ -2463,7 +2495,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             pendingRuns={pendingRuns}
             onOpenCourse={browseCourse}
             onDeleteCourse={handleCourseDeleted}
-            onMakeCourse={goHome}
+            onMakeCourse={newSessionView ? openNewSession : goHome}
             onDiscardRun={discardPendingRun}
           />
         ) : render.view ? (
@@ -2471,7 +2503,12 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             data-testid={`workspace-host-view-${render.view}`}
             className="ws-canvas relative flex min-w-0 flex-1 flex-col overflow-y-auto"
           >
-            {hostPages.get(render.view)?.render?.()}
+            {hostPages.get(render.view)?.render?.({
+              openView,
+              ...(render.view === newSessionView && materialSeed?.target.kind === 'home'
+                ? { materialSeed, onMaterialSeedConsumed: consumeMaterialSeed }
+                : {}),
+            })}
           </main>
         ) : null}
 

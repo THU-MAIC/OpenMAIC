@@ -68,6 +68,20 @@ const SHIPPED: readonly (readonly [
     '604cdd8de13dc8cb8b5f70a97d2e37deba1bc7eb67b687d6d7b3b3d59c631c79',
   ],
   [
+    'course-host-attributes',
+    1,
+    'baseline',
+    false,
+    '56a8a18bd0d49084b45541329680935ba116e0872790e8c809dded7136431930',
+  ],
+  [
+    'resource-revisions',
+    1,
+    'baseline',
+    false,
+    'b738605821626736962df07ab2e30d39f7291858ebbe00283883b45e48fc73ff',
+  ],
+  [
     'owner-material',
     1,
     'baseline',
@@ -159,6 +173,13 @@ const SHIPPED: readonly (readonly [
     'c7eaf8e6df8b27b2cb1a4f38ad908e7d790a4f8af8ee865268df19ed543231c8',
   ],
   [
+    'runtime-commands',
+    1,
+    'baseline',
+    false,
+    'a4435a15813d1d1f4682e210c7a88035d71fd15efe26dc9a9ac3578d68201d66',
+  ],
+  [
     'agent-session',
     1,
     'baseline',
@@ -192,6 +213,13 @@ const SHIPPED: readonly (readonly [
     'runner_workers',
     true,
     '2efe27feb3a47abe8f50f1808bf2f70cc5b4c8f7019b4cc4e7fac6f53edb6099',
+  ],
+  [
+    'agent-session',
+    6,
+    'summary_seq_and_activity_at',
+    true,
+    'f181f5b1da7e5803b8880e7ba3e549ad3416e3597a3c6fc6f02dc8c79716098a',
   ],
   [
     'agent-session-material',

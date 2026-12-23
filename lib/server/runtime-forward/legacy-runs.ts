@@ -221,7 +221,8 @@ export function ownerRunFrames(principal: OwnerPrincipal) {
         yield sseFrame('runs', { type: 'runs', runs });
         sent = new Map(runs.map((run) => [run.id, run.seq]));
       } else if (sent && frame.type === 'resource_changed') {
-        const { id } = frame.resource;
+        const { type, id } = frame.resource;
+        if (type !== 'generation') continue;
         if ((sent.get(id) ?? -1) >= frame.resourceSeq) continue;
         const snapshot = await read<GenerationSnapshot>({
           operationId: 'getGenerationSnapshot',

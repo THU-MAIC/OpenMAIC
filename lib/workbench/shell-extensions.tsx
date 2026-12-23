@@ -32,7 +32,21 @@
  */
 
 import { createContext, useContext, useMemo, type ComponentType, type ReactNode } from 'react';
+import type { MaterialSeed } from '@/components/workbench/compose-extras';
 import { classroomHref } from './course-read-only';
+import {
+  isWorkspaceViewId,
+  WORKSPACE_COURSES_VIEW,
+  WORKSPACE_LIBRARY_VIEW,
+} from './workspace-panes';
+
+export interface WorkbenchShellPageContext {
+  /** Switch pages without leaving the mounted workspace. */
+  readonly openView: (view: string) => void;
+  /** The library can hand a source to the page replacing the launch composer. */
+  readonly materialSeed?: MaterialSeed | null;
+  readonly onMaterialSeedConsumed?: (key: number) => void;
+}
 
 /** An icon component, such as one from `lucide-react`. */
 export type WorkbenchShellIcon = ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
@@ -50,7 +64,7 @@ export interface WorkbenchShellNavItem {
   readonly id: string;
   readonly label: string;
   readonly icon: WorkbenchShellIcon;
-  readonly render?: () => ReactNode;
+  readonly render?: (page: WorkbenchShellPageContext) => ReactNode;
   readonly href?: string;
   readonly external?: boolean;
   readonly onSelect?: () => void;
@@ -114,6 +128,18 @@ export interface WorkbenchShellExtensions {
    * Build it from known destinations, never from a raw return URL.
    */
   readonly classroomExitHref?: string;
+  /**
+   * Registered landing page for a blank workspace and the home link. Requires
+   * a valid newSessionView so replacing home never removes the only composer.
+   */
+  readonly homeView?: string;
+  /**
+   * Use this rendered nav item for global creation (including search and the
+   * keyboard shortcut). Receives library handovers via the page context.
+   * This replaces the default creation button and its first-run walkthrough.
+   * In-course editing stays contextual.
+   */
+  readonly newSessionView?: string;
   readonly navItems?: readonly WorkbenchShellNavItem[];
   readonly accountMenuItems?: readonly WorkbenchShellMenuItem[];
   /** A line in the account block and the account menu header (a balance, a plan). */
@@ -151,6 +177,8 @@ export function mergeWorkbenchShellExtensions(
     preservePathname: inner.preservePathname ?? outer.preservePathname,
     classroomHref: inner.classroomHref ?? outer.classroomHref,
     classroomExitHref: inner.classroomExitHref ?? outer.classroomExitHref,
+    homeView: inner.homeView ?? outer.homeView,
+    newSessionView: inner.newSessionView ?? outer.newSessionView,
     navItems: [...(outer.navItems ?? []), ...(inner.navItems ?? [])],
     accountMenuItems: [...(outer.accountMenuItems ?? []), ...(inner.accountMenuItems ?? [])],
     accountSummary: inner.accountSummary ?? outer.accountSummary,
@@ -202,6 +230,23 @@ export function useClassroomHref(): (courseId: string) => string {
 
 export function useClassroomExitHref(): string | undefined {
   return localRoute(useWorkbenchShellExtensions().classroomExitHref);
+}
+
+// Only rendered host pages can replace shell actions. Never run a link or
+// arbitrary callback as a side effect of landing on a blank workspace.
+export function shellDestination(
+  extensions: WorkbenchShellExtensions,
+  role: 'homeView' | 'newSessionView',
+) {
+  const id = extensions[role];
+  if (
+    !id ||
+    !isWorkspaceViewId(id) ||
+    id === WORKSPACE_LIBRARY_VIEW ||
+    id === WORKSPACE_COURSES_VIEW
+  )
+    return undefined;
+  return extensions.navItems?.find((item) => item.id === id && item.render);
 }
 
 /** The host nav items that open a page, keyed by their view id. */

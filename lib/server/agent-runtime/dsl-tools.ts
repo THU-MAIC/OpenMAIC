@@ -33,6 +33,38 @@ import { reconcileSettledSlideVideoPlaceholders } from './generate-video';
 import { interactiveRuntimeFeedback } from './interactive-runtime';
 import { getPendingMediaTask } from './pending-media';
 
+function invalidateStaleOverflow(
+  previousCanvas: SlideContent['canvas'],
+  reconciledCanvas: SlideContent['canvas'],
+) {
+  // Only the host may discard stale results, after checking the entire
+  // model batch. Keep the original immutable even for shared elements.
+
+  const layout = ({
+    left: _left,
+    top: _top,
+    defaultColor: _color,
+    fill: _fill,
+    ...rest
+  }: Record<string, unknown>) => rest;
+  const originals = new Map(previousCanvas.elements.map((el) => [el.id, el]));
+  return reconciledCanvas.elements.map((el) => {
+    if (!('textOverflow' in el) || !el.textOverflow) return el;
+    const original = originals.get(el.id);
+    if (
+      original &&
+      isDeepStrictEqual(previousCanvas.theme, reconciledCanvas.theme) &&
+      previousCanvas.viewportSize === reconciledCanvas.viewportSize &&
+      previousCanvas.viewportRatio === reconciledCanvas.viewportRatio &&
+      isDeepStrictEqual(layout({ ...original }), layout({ ...el }))
+    )
+      return el;
+    const copy = { ...el };
+    delete copy.textOverflow;
+    return copy;
+  });
+}
+
 const READ_PAGE_CHARS = 12_000;
 const SEARCH_CONTEXT_CHARS = 200;
 const MAX_SEARCH_SNIPPET_CHARS = SEARCH_CONTEXT_CHARS * 2;
@@ -1209,10 +1241,14 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           loaded.stageId,
           next.content.canvas,
         );
-        if (reconciledCanvas !== next.content.canvas) {
-          next = { ...next, content: { ...next.content, canvas: reconciledCanvas } } as Scene;
-        }
-        const finalElements = reconciledCanvas.elements;
+        const finalElements = invalidateStaleOverflow(
+          resolved.scene.content.canvas,
+          reconciledCanvas,
+        );
+        next = {
+          ...next,
+          content: { ...next.content, canvas: { ...reconciledCanvas, elements: finalElements } },
+        } as Scene;
         for (const detail of opDetails) {
           if (!detail.assignedElementId || detail.elementType === undefined) continue;
           const finalIndex = finalElements.findIndex(

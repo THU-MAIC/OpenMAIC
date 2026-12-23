@@ -33,6 +33,10 @@ export function providerFailureText(failure: {
   if (failure.errorCode === 'PROVIDER_QUOTA_EXHAUSTED') return { key: 'generation.quotaExhausted' };
 }
 
+export function isNarrationFailureStep(step: string | null | undefined): boolean {
+  return typeof step === 'string' && /^scene:\d+:narration$/.test(step);
+}
+
 /**
  * The guidance for the classroom's pending scene card, which shows the first
  * scene not yet produced. Only the scene the paused run stopped at gets it: a
@@ -42,6 +46,7 @@ export function providerFailureText(failure: {
 export function pendingSceneFailureText(
   failure:
     | (Pick<GenerationRunFailure, 'errorCode' | 'messageKey'> & {
+        readonly step?: string | null;
         readonly message?: string;
         readonly outlineId: string | null;
       })
@@ -50,7 +55,13 @@ export function pendingSceneFailureText(
   pendingOutlineId: string | undefined,
 ): FailureText | undefined {
   if (!failure?.outlineId || failure.outlineId !== pendingOutlineId) return undefined;
-  return providerFailureText(failure);
+  if (failure.errorCode === 'QWEN_VC_RECLONE_REQUIRED') {
+    return { key: 'generation.qwenCloneNewGenerationHint' };
+  }
+  const provider = providerFailureText(failure);
+  if (provider) return provider;
+  if (isNarrationFailureStep(failure.step)) return { key: 'generation.speechFailed' };
+  return undefined;
 }
 
 /** The classic mapping of a scene step's failure (content, actions) to a sentence. */
@@ -97,7 +108,7 @@ export function runFailureText(
       ? { text: failure.message }
       : { key: 'generation.outlineGenerateFailed' };
   }
-  if (/^scene:\d+:narration$/.test(step)) return { key: 'generation.speechFailed' };
+  if (isNarrationFailureStep(step)) return { key: 'generation.speechFailed' };
   if (/^scene:\d+:(content|actions)$/.test(step)) return sceneFailureText(failure);
   return failure.message ? { text: failure.message } : { key: 'generation.sceneGenerateFailed' };
 }

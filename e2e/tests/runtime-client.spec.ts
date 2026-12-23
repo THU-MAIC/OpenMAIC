@@ -19,7 +19,9 @@ import { Pool } from 'pg';
 
 import { closeLoopbackServers } from '../../tests/helpers/loopback-servers';
 import { startFakeModel } from '../../tests/kernel/server/_model';
+import { uniqueStageId } from '../fixtures/server-seed';
 import { createSettingsStorage } from '../fixtures/test-data/settings';
+import { defaultTheme } from '../fixtures/test-data/slide-theme';
 import { GenerationPreviewPage } from '../pages/generation-preview.page';
 import { HomePage } from '../pages/home.page';
 
@@ -259,6 +261,86 @@ for (const mode of ['embedded', 'external'] as const) {
         timeout: 30_000,
       });
       expect(await openmaic('runs', 'cancel', id).exited).toBe(0);
+    });
+
+    test('keeps an open editor current with what happens to its course elsewhere', async ({
+      page,
+    }) => {
+      const watched = watch(page);
+      await page.addInitScript(
+        (settings) => {
+          localStorage.setItem('maic:account:settings-storage', settings);
+          localStorage.setItem('locale', 'en-US');
+        },
+        createSettingsStorage({ sidebarCollapsed: false }),
+      );
+      await page.goto(origin);
+      const id = uniqueStageId('course-sync');
+      const now = Date.now();
+      const slide = (order: number, title: string) => ({
+        id: `scene-${order}`,
+        stageId: id,
+        type: 'slide',
+        title,
+        order,
+        content: {
+          type: 'slide',
+          canvas: {
+            id: `slide-${order}`,
+            viewportSize: 1000,
+            viewportRatio: 0.5625,
+            background: { type: 'solid', color: '#ffffff' },
+            theme: defaultTheme,
+            elements: [],
+          },
+        },
+        createdAt: now,
+        updatedAt: now,
+      });
+      const at = `${origin}/api/persistence/documents/${id}`;
+      const { DSL_VERSION } = await import('@openmaic/dsl');
+      const seeded = await page.request.put(at, {
+        data: {
+          dslVersion: DSL_VERSION,
+          stage: { id, name: 'Old name', createdAt: now, updatedAt: now },
+          scenes: [slide(1, 'One'), slide(2, 'Two')],
+          outline: { outlines: [], generationComplete: true, createdAt: now, updatedAt: now },
+        },
+      });
+      expect(seeded.status()).toBe(204);
+      const stored = async () =>
+        (await (await page.request.get(at)).json()) as {
+          stage: { name: string };
+          scenes: unknown[];
+        };
+
+      await page.goto(`${origin}/classroom/${id}`);
+      await page
+        .getByRole('switch', { name: /edit course/i })
+        .first()
+        .click();
+      await expect(page.getByTestId('edit-add-page').first()).toBeVisible({ timeout: 30_000 });
+      await expect
+        .poll(() => watched.open.size, { message: 'the page holds its one stream' })
+        .toBe(1);
+
+      expect(await openmaic('courses', 'rename', id, 'New name').exited).toBe(0);
+      const other = await page.request.put(`${at}/scenes/scene-2`, {
+        data: slide(2, 'Two, rewritten'),
+      });
+      expect(other.ok()).toBe(true);
+      await expect(page.getByText('Two, rewritten').first()).toBeVisible();
+
+      // Adding a page saves the whole document, its name included.
+      await page.getByTestId('edit-add-page').first().click();
+      const chooser = page.getByTestId('scene-type-chooser').getByRole('button').first();
+      await chooser.click({ timeout: 2_000 }).catch(() => {});
+      await expect.poll(async () => (await stored()).scenes.length).toBe(3);
+      expect((await stored()).stage.name).toBe('New name');
+      expect(watched.most()).toBe(1);
+      expect([...watched.called].filter((name) => /\/(manifest|freshness)$/.test(name))).toEqual(
+        [],
+      );
     });
 
     if (mode === 'external') {

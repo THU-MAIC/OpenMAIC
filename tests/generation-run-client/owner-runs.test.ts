@@ -107,6 +107,42 @@ describe('the owner run list', () => {
     watcher.close();
   });
 
+  it('reads the list within 30 seconds although the stream says nothing', async () => {
+    const running = snapshot({ id: 'run-g', state: 'generating', seq: 3 });
+    const { watcher, streams, listActive, live } = setup([
+      [running],
+      [running],
+      [{ ...running, seq: 8 }],
+    ]);
+    await watcher.poll();
+    streams[0]!.emit('caught_up', { type: 'caught_up', from: 0, seq: 3 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(watcher.current.runs[0]!.seq).toBe(3);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(watcher.current.runs[0]!.seq).toBe(8);
+    // Again when that read failed, on the same stream.
+    listActive.mockRejectedValueOnce(new Error('unavailable'));
+    await vi.advanceTimersByTimeAsync(30_000);
+    const reads = listActive.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(listActive.mock.calls.length).toBe(reads + 1);
+    expect(streams).toHaveLength(1);
+    expect(live()).toHaveLength(1);
+    watcher.close();
+  });
+
+  it('never waits more than 30 seconds between two tries of a refused stream', async () => {
+    const running = snapshot({ id: 'run-g', state: 'generating' });
+    const { watcher, streams } = setup([[running]]);
+    await watcher.poll();
+    for (let attempt = 1; attempt <= 12; attempt += 1) {
+      expect(streams).toHaveLength(attempt);
+      streams.at(-1)!.refuse();
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    watcher.close();
+  });
+
   it('backs off over consecutive refusals; a list read does not reset it, a stream frame does', async () => {
     const generating = snapshot({ id: 'run-g', state: 'generating' });
     const { watcher, listActive, live } = setup([[generating]]);
@@ -181,6 +217,31 @@ describe('the owner run list', () => {
     expect(watcher.current.runs.map((run) => run.id)).toEqual(['run-b']);
     expect(fetchRun).not.toHaveBeenCalled();
     // One connection all along.
+    expect(live()).toEqual([stream]);
+    watcher.close();
+  });
+
+  it('ignores every other resource, known to it or not', async () => {
+    const own = snapshot({ id: 'run-a', state: 'generating', seq: 4 });
+    const { watcher, listActive, fetchRun, live } = setup([[own]]);
+    await watcher.poll();
+    const stream = live()[0]!;
+    stream.emit('caught_up', { type: 'caught_up', from: 0, seq: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    const before = watcher.current.runs;
+    for (const type of ['course', 'folder', 'profile']) {
+      // The id of a run it knows: only the type tells them apart.
+      stream.emit('resource_changed', {
+        type: 'resource_changed',
+        seq: 2,
+        resource: { type, id: 'run-a' },
+        resourceSeq: 99,
+      });
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetchRun).not.toHaveBeenCalled();
+    expect(listActive).toHaveBeenCalledTimes(2);
+    expect(watcher.current.runs).toBe(before);
     expect(live()).toEqual([stream]);
     watcher.close();
   });

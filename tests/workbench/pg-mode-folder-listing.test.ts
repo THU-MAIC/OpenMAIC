@@ -3,13 +3,13 @@
 /**
  * Folder data flow — the create/list seam the workspace rail depends on.
  *
- * The workspace rail creates folders through `POST /api/folders` (and
- * renames/deletes through the `/api/folders/:id` family), so the list the
+ * The workspace rail creates folders through `POST /api/v1/folders`
+ * (and renames/deletes through the `/api/v1/folders/:id` family), so the list the
  * sidebar renders must read the same owner-scoped server store. This suite
  * pins that contract at the storage boundary: a successful create is visible
  * to the very next `listFolders`, a duplicate refusal surfaces as
  * `FolderNameError` with the list unchanged, and course membership goes
- * through `POST /api/folders/members`. The final test mounts
+ * through `POST /api/v1/courses/:id/move`. The final test mounts
  * `useHomeDiscovery` the way `WorkspaceShell` does and drives the rail's own
  * create-then-reload sequence.
  */
@@ -77,14 +77,14 @@ type FetchHandler = (input: RequestInfo | URL, init?: RequestInit) => Response |
 /** One stub per URL/method; anything else fails the test loudly. */
 function stubFolderRoutes(
   handlers: ReadonlyArray<{
-    readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    readonly method: 'GET' | 'POST';
     readonly url: string;
     readonly respond: FetchHandler;
   }>,
 ) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    const method = (init?.method ?? 'GET') as 'GET' | 'POST' | 'PATCH' | 'DELETE';
+    const method = (init?.method ?? 'GET') as 'GET' | 'POST';
     const match = handlers.find((handler) => handler.method === method && handler.url === url);
     if (!match) throw new Error(`unexpected fetch: ${method} ${url}`);
     return match.respond(input, init);
@@ -97,6 +97,16 @@ function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** The answer to a command. */
+function receipt(type: string, id: string): Response {
+  return jsonResponse(202, {
+    idempotencyKey: 'key',
+    duplicate: false,
+    resource: { type, id },
+    seq: 1,
   });
 }
 
@@ -142,11 +152,11 @@ describe('folder listing and creation', () => {
     vi.resetModules();
   });
 
-  it('lists the owner folders through /api/folders', async () => {
+  it('lists the owner folders through /api/v1/folders', async () => {
     const fetchMock = stubFolderRoutes([
       {
         method: 'GET',
-        url: '/api/folders',
+        url: '/api/v1/folders',
         respond: () => jsonResponse(200, { folders: OWNER_FOLDERS }),
       },
     ]);
@@ -157,19 +167,19 @@ describe('folder listing and creation', () => {
     expect(folders).toEqual([
       { id: 'folder-1', name: 'Math', order: 0, createdAt: 1, updatedAt: 2 },
     ]);
-    expect(fetchMock).toHaveBeenCalledWith('/api/folders', expect.objectContaining({}));
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/folders', expect.objectContaining({}));
   });
 
   it('makes a created folder visible to the very next listFolders', async () => {
     stubFolderRoutes([
       {
         method: 'POST',
-        url: '/api/folders',
-        respond: () => jsonResponse(200, { folder: NEW_FOLDER }),
+        url: '/api/v1/folders',
+        respond: () => receipt('folder', NEW_FOLDER.id),
       },
       {
         method: 'GET',
-        url: '/api/folders',
+        url: '/api/v1/folders',
         respond: () => jsonResponse(200, { folders: [...OWNER_FOLDERS, NEW_FOLDER] }),
       },
     ]);
@@ -194,7 +204,7 @@ describe('folder listing and creation', () => {
     stubFolderRoutes([
       {
         method: 'POST',
-        url: '/api/folders',
+        url: '/api/v1/folders',
         respond: () =>
           jsonResponse(409, {
             error: { code: 'FOLDER_NAME_DUPLICATE', message: 'already exists' },
@@ -202,7 +212,7 @@ describe('folder listing and creation', () => {
       },
       {
         method: 'GET',
-        url: '/api/folders',
+        url: '/api/v1/folders',
         respond: () => jsonResponse(200, { folders: OWNER_FOLDERS }),
       },
     ]);
@@ -220,14 +230,14 @@ describe('folder listing and creation', () => {
   it('renames and deletes through the owner-scoped route family', async () => {
     const fetchMock = stubFolderRoutes([
       {
-        method: 'PATCH',
-        url: '/api/folders/folder%2Fone',
-        respond: () => jsonResponse(200, { folder: { ...OWNER_FOLDERS[0], name: 'Reading' } }),
+        method: 'POST',
+        url: '/api/v1/folders/folder%2Fone/rename',
+        respond: () => receipt('folder', 'folder/one'),
       },
       {
-        method: 'DELETE',
-        url: '/api/folders/folder%2Fone?mode=ungroup',
-        respond: () => jsonResponse(200, { ok: true }),
+        method: 'POST',
+        url: '/api/v1/folders/folder%2Fone/delete',
+        respond: () => receipt('folder', 'folder/one'),
       },
     ]);
 
@@ -237,25 +247,25 @@ describe('folder listing and creation', () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      '/api/folders/folder%2Fone',
-      expect.objectContaining({ method: 'PATCH' }),
+      '/api/v1/folders/folder%2Fone/rename',
+      expect.objectContaining({ method: 'POST' }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      '/api/folders/folder%2Fone?mode=ungroup',
-      expect.objectContaining({ method: 'DELETE' }),
+      '/api/v1/folders/folder%2Fone/delete',
+      expect.objectContaining({ method: 'POST' }),
     );
   });
 
-  it('files and unfiles a course through /api/folders/members', async () => {
+  it('files and unfiles a course through /api/v1/courses/:id/move', async () => {
     const bodies: unknown[] = [];
     stubFolderRoutes([
       {
         method: 'POST',
-        url: '/api/folders/members',
+        url: '/api/v1/courses/stage-1/move',
         respond: (_input, init) => {
-          bodies.push(JSON.parse(String(init?.body)));
-          return jsonResponse(200, { ok: true });
+          bodies.push({ stageId: 'stage-1', ...JSON.parse(String(init?.body)) });
+          return receipt('course', 'stage-1');
         },
       },
     ]);
@@ -274,7 +284,7 @@ describe('folder listing and creation', () => {
     stubFolderRoutes([
       {
         method: 'POST',
-        url: '/api/folders/members',
+        url: '/api/v1/courses/stage-1/move',
         respond: () =>
           jsonResponse(404, { error: { code: 'FOLDER_NOT_FOUND', message: 'folder not found' } }),
       },
@@ -288,10 +298,10 @@ describe('folder listing and creation', () => {
     stubFolderRoutes([
       {
         method: 'GET',
-        url: '/api/stages',
+        url: '/api/v1/courses?limit=500',
         respond: () =>
           jsonResponse(200, {
-            stages: [
+            courses: [
               { ...OWNER_STAGES[0], folderId: 'folder-1' },
               { id: 'stage-2', name: 'Unfiled', sceneCount: 1, createdAt: 1, updatedAt: 3 },
             ],
@@ -315,21 +325,21 @@ describe('folder listing and creation', () => {
     stubFolderRoutes([
       {
         method: 'GET',
-        url: '/api/stages',
-        respond: () => jsonResponse(200, { stages: OWNER_STAGES }),
+        url: '/api/v1/courses?limit=500',
+        respond: () => jsonResponse(200, { courses: OWNER_STAGES }),
       },
       {
         method: 'GET',
-        url: '/api/folders',
+        url: '/api/v1/folders',
         respond: () =>
           jsonResponse(200, { folders: created ? [...OWNER_FOLDERS, NEW_FOLDER] : OWNER_FOLDERS }),
       },
       {
         method: 'POST',
-        url: '/api/folders',
+        url: '/api/v1/folders',
         respond: () => {
           created = true;
-          return jsonResponse(200, { folder: NEW_FOLDER });
+          return receipt('folder', NEW_FOLDER.id);
         },
       },
     ]);
@@ -351,7 +361,7 @@ describe('folder listing and creation', () => {
     // initial list arrives from the server.
     expect(discovery?.folders.map((folder) => folder.id)).toEqual(['folder-1']);
 
-    // The workspace rail's create handler: POST /api/folders, then reload the
+    // The workspace rail's create handler: POST /api/v1/folders, then reload the
     // authoritative list. The list state the sidebar renders must now hold the
     // new folder — the exact acceptance flow.
     const { workspaceFolderAdapter } =

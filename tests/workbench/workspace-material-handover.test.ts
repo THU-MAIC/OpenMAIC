@@ -282,6 +282,11 @@ vi.mock('@/components/workbench/workspace/MaterialLibraryPage', () => ({
 }));
 vi.mock('@/components/workbench/workspace/ResizeHandle', () => ({ ResizeHandle: () => null }));
 
+import { Images, Plus } from 'lucide-react';
+import {
+  WorkbenchShellExtensionsProvider,
+  type WorkbenchShellExtensions,
+} from '@/lib/workbench/shell-extensions';
 import { WorkspaceShell } from '@/components/workbench/workspace/WorkspaceShell';
 import { COURSE_TABS_STORAGE_KEY } from '@/lib/workbench/workspace-course-tabs';
 
@@ -448,6 +453,82 @@ const chatWith = async (id: string) => {
     }),
   );
 };
+
+describe('registered home and launch pages', () => {
+  const host: WorkbenchShellExtensions = {
+    homeView: 'gallery',
+    newSessionView: 'compose',
+    navItems: [
+      {
+        id: 'gallery',
+        label: 'Gallery',
+        icon: Images,
+        render: ({ openView }) =>
+          createElement('button', { onClick: () => openView('compose') }, 'Browse'),
+      },
+      {
+        id: 'compose',
+        label: 'Compose',
+        icon: Plus,
+        render: ({ materialSeed }) =>
+          createElement('main', null, materialSeed?.material.name ?? 'Start here'),
+      },
+    ],
+  };
+
+  const mount = () =>
+    render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: host },
+        createElement(WorkspaceShell),
+      ),
+    );
+  it('routes home, launch, shortcuts and source handovers without mounting a second composer', async () => {
+    serve();
+    mocks.searchParams = new URLSearchParams();
+    await mount();
+    expect(mocks.homeProps).toBeNull();
+    expect(mocks.railProps!.onOpenGuide).toBeUndefined();
+    const page = (id: string) =>
+      container!.querySelector('[data-testid="workspace-host-view-' + id + '"]');
+    expect(page('gallery')?.textContent).toBe('Browse');
+    await act(async () => page('gallery')!.querySelector('button')!.click());
+    expect(page('compose')?.textContent).toBe('Start here');
+    await act(async () => (mocks.railProps!.onGoHome as () => void)());
+    expect(page('gallery')).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true }));
+    });
+    expect(page('compose')).not.toBeNull();
+    await chatWith('A');
+    expect(page('compose')?.textContent).toBe('A.pdf');
+    expect(mocks.homeProps).toBeNull();
+  });
+
+  it('keeps the standard composer accessible if the configured creation page is absent', async () => {
+    serve();
+    mocks.searchParams = new URLSearchParams();
+    await render(
+      createElement(
+        WorkbenchShellExtensionsProvider,
+        { value: { ...host, newSessionView: 'missing' } },
+        createElement(WorkspaceShell),
+      ),
+    );
+    expect(mocks.homeProps).not.toBeNull();
+    expect(mocks.railProps!.onOpenGuide).toBeTypeOf('function');
+  });
+
+  it('keeps classroom edits and their attachments in the conversation beside the open course', async () => {
+    serve();
+    await mount();
+    await chatWith('B');
+    expect(container!.textContent).toContain('B.pdf');
+    expect(container!.textContent).not.toContain('Start here');
+    expect(mocks.classroomMounts).toBe(1);
+  });
+});
 
 describe('chat with this material, twice beside a classroom', () => {
   it('starts the second conversation clean: only its own source, no earlier text', async () => {

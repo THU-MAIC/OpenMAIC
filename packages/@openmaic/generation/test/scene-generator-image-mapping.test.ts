@@ -151,3 +151,26 @@ describe('generateSceneContent — image aspect-ratio reconciliation (contain-fi
     });
   });
 });
+
+test('generated text cannot grant itself ongoing sizing or supply trusted measurements', async () => {
+  const text = {
+    id: 'x',
+    type: 'text',
+    left: 1,
+    top: 2,
+    width: 200,
+    height: 180,
+    rotate: 0,
+    content: 'hello',
+    autoHeight: true,
+    textOverflow: { key: 'v1:' + 'a'.repeat(64), left: 0, top: 0, right: 0, bottom: 0 },
+  };
+  const content = (await generateSceneContent(
+    slideOutline(),
+    async () => JSON.stringify({ elements: [text], remark: '' }),
+    {},
+  )) as GeneratedSlideContent;
+  expect(content.elements[0]).toMatchObject({ type: 'text', height: 180 });
+  expect(content.elements[0]).not.toHaveProperty('autoHeight');
+  expect(content.elements[0]).not.toHaveProperty('textOverflow');
+});

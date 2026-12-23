@@ -72,6 +72,7 @@ import { useNearViewport } from '@/lib/hooks/use-near-viewport';
 import { LiveInteractiveCover } from '@/components/discovery/live-interactive-cover';
 import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
 import { ThumbnailSkeleton } from '@/components/discovery/thumbnail-skeleton';
+import { LibraryUnavailable } from '@/components/discovery/library-unavailable';
 import {
   CourseRunStatusIcon,
   courseRunStatusText,
@@ -109,11 +110,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import {
-  workspaceFolderAdapter,
-  workspaceFoldersAvailable,
-  WorkspaceFolderNameError,
-} from './workspace-folder-seam';
+import { workspaceFolderAdapter, workspaceFoldersAvailable } from './workspace-folder-seam';
 import { WorkspaceRowMenu } from './workspace-row-controls';
 import { InlineName, newFolderName, type CommitCause } from './inline-name';
 import { RenameNameDialog } from './RenameNameDialog';
@@ -240,13 +237,10 @@ export function WorkspaceCoursesPage({
     [courses.folders, t],
   );
 
-  /** A refusal from the folder routes, as copy. */
+  /** A refused folder name, as copy. */
   const folderErrorMessage = useCallback(
     (caught: unknown, name: string, fallback: string): string => {
-      const kind =
-        caught instanceof WorkspaceFolderNameError || caught instanceof FolderNameError
-          ? caught.kind
-          : null;
+      const kind = caught instanceof FolderNameError ? caught.kind : null;
       if (kind === 'duplicate') return t('classroom.folderNameExists');
       if (kind === 'tooLong') {
         return t('classroom.folderWidth', {
@@ -256,7 +250,6 @@ export function WorkspaceCoursesPage({
       }
       if (kind === 'empty') return t('classroom.folderNameEmpty');
       if (kind === 'limit') return t('classroom.folderCountLimit');
-      if (kind) return t('classroom.folderNameHint');
       return fallback;
     },
     [t],
@@ -300,8 +293,8 @@ export function WorkspaceCoursesPage({
   );
 
   /**
-   * Commit a course rename through `PATCH /api/stages/:id` — the route owns the
-   * owner gate and the write, so this only maps its refusals onto copy.
+   * Commit a course rename through the Runtime, which owns the owner gate and the
+   * write, so this only maps its refusals onto copy.
    */
   const submitCourseRename = useCallback(
     async (courseId: string, name: string): Promise<string | null> => {
@@ -331,9 +324,8 @@ export function WorkspaceCoursesPage({
   );
 
   /**
-   * Delete a folder, keeping its courses (`mode=ungroup`, the endpoint's
-   * default): they return to the library's top level. The destructive mode that
-   * also deletes the courses is deliberately NOT offered here — a container's ⋯
+   * Delete a folder, keeping its courses: they return to the library's top level.
+   * Deleting the courses with it is deliberately NOT offered here — a container's ⋯
    * must not be able to destroy work.
    */
   const deleteFolderKeepingCourses = useCallback(
@@ -724,6 +716,7 @@ export function WorkspaceCoursesPage({
                 type="button"
                 data-testid="workspace-courses-new-folder"
                 onClick={() => startNewFolder()}
+                disabled={courses.state === 'error'}
                 className="ws-page-btn"
               >
                 <FolderPlus className="size-4" aria-hidden="true" />
@@ -792,6 +785,8 @@ export function WorkspaceCoursesPage({
               </div>
             ))}
           </div>
+        ) : courses.state === 'error' ? (
+          <LibraryUnavailable onRetry={courses.reload} className="pt-[16.5vh]" />
         ) : empty && !searching && !folder && onMakeCourse ? (
           // The whole library is empty: say how a course gets here, and offer
           // the way there rather than only stating the absence.

@@ -131,7 +131,9 @@ vi.mock('@/lib/store/stage', () => ({
 }));
 
 import {
+  deleteFolder,
   deleteStageData,
+  FolderCoursesNotDeletedError,
   saveStageData,
   saveStageDataIncremental,
   type PendingChange,
@@ -936,5 +938,91 @@ describe('deleteStageData wiring', () => {
 
     expect(restorePendingStageChanges).not.toHaveBeenCalled();
     expect(isStageDeleted(stageId)).toBe(true);
+  });
+});
+
+describe('deleting a folder with its courses', () => {
+  /** What reached the server, in order. */
+  let steps: string[];
+  let folderDeletion: () => Response;
+
+  const course = (id: string, folderId?: string) => ({
+    id,
+    seq: 1,
+    name: id,
+    createdAt: 1,
+    updatedAt: 1,
+    sceneCount: 0,
+    owned: true,
+    ...(folderId ? { folderId } : {}),
+  });
+
+  beforeEach(() => {
+    steps = [];
+    folderDeletion = () =>
+      Response.json(
+        { idempotencyKey: 'k', duplicate: false, resource: { type: 'folder', id: 'f' }, seq: 1 },
+        { status: 202 },
+      );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/v1/courses?limit=500') {
+          return Response.json({
+            courses: [
+              course('in-1', 'f'),
+              course('unfiled'),
+              course('in-2', 'f'),
+              course('elsewhere', 'other'),
+              course('in-3', 'f'),
+            ],
+          });
+        }
+        if (url === '/api/v1/folders/f/delete') {
+          steps.push('folder');
+          return folderDeletion();
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      }),
+    );
+    fakeStore.deleteDocument.mockImplementation(async (id: string) => void steps.push(id));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    fakeStore.deleteDocument.mockReset().mockResolvedValue(undefined);
+    for (const id of ['in-1', 'in-2', 'in-3']) unmarkStageDeleted(id);
+  });
+
+  it('deletes the courses filed in it one by one, and then the folder', async () => {
+    await deleteFolder('f', 'remove');
+    expect(steps).toEqual(['in-1', 'in-2', 'in-3', 'folder']);
+  });
+
+  it('keeps the folder and the courses that are left when one cannot be deleted', async () => {
+    const refused = new Error('HTTP 503');
+    fakeStore.deleteDocument.mockImplementation(async (id: string) => {
+      if (id === 'in-2') throw refused;
+      steps.push(id);
+    });
+
+    const error = await deleteFolder('f', 'remove').catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(FolderCoursesNotDeletedError);
+    expect(error).toMatchObject({ deleted: 1, total: 3, cause: refused });
+    expect(steps).toEqual(['in-1']);
+    expect(isStageDeleted('in-2')).toBe(false);
+  });
+
+  it('reports the folder itself when only that could not be deleted', async () => {
+    folderDeletion = () =>
+      Response.json({ error: { code: 'OWNER_BUSY', message: 'busy' } }, { status: 503 });
+    await expect(deleteFolder('f', 'remove')).rejects.toMatchObject({ code: 'OWNER_BUSY' });
+    expect(steps).toEqual(['in-1', 'in-2', 'in-3', 'folder']);
+  });
+
+  it('touches no course when the folder alone is deleted', async () => {
+    await deleteFolder('f');
+    expect(steps).toEqual(['folder']);
   });
 });

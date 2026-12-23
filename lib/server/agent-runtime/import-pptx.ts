@@ -16,7 +16,7 @@ import { Worker } from 'node:worker_threads';
 
 import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import type { Slide } from '@openmaic/dsl';
+import { stripImportedSizing, type Slide } from '@openmaic/dsl';
 import type { AgentSessionMaterial } from '@openmaic/storage';
 import type { OssUpload } from '@openmaic/importer';
 
@@ -179,6 +179,7 @@ export function slidesToScenes(
     const title = titleFromSlide(slide, index);
     const canvas: Slide = {
       ...slide,
+      elements: slide.elements.map(stripImportedSizing),
       id: slide.id || `slide-${outlineId}`,
     };
     const content: SlideContent = { type: 'slide', canvas };

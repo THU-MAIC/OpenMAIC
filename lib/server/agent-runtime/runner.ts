@@ -71,6 +71,7 @@ import { assembleCapabilityRuntime, resolveRunnerCapabilities } from './capabili
 import { assembleRunnerTools, buildRunnerCoursePrompt } from './runner-contract';
 import { buildMaterialTools } from './material-tools';
 import { defaultLocale, supportedLocaleOf, type Locale } from '@/lib/i18n/types';
+import { recoverConversationTitle } from './conversation-title-task';
 import { startExtractionWatcher, type ExtractionWatcher } from './extraction-watcher';
 import { buildMaterialLibraryTools, type MaterialLibraryChange } from './material-library-tools';
 import { buildRosterTools, ROSTER_TOOLS_PROMPT } from './roster-tools';
@@ -3064,6 +3065,7 @@ export function startAgentRunner(
           // Process-local fence in addition to the store's lease exclusion.
           if (ctx.running.has(meta.id)) return true;
           log.info(`claiming ${meta.id} (attempt ${meta.attempt})`);
+          if (!meta.title) recoverConversationTitle(meta.id, meta.ownerId);
           void runSession(ctx, meta).catch((error) => {
             log.error(`runSession ${meta.id} crashed`, error);
             ctx.running.delete(meta.id);

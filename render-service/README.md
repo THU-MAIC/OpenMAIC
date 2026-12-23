@@ -6,7 +6,7 @@ The main app compiles a classroom to a self-contained Hyperframes project ZIP
 (`index.html` + `assets/` + vendored GSAP) entirely in the browser. This service
 takes that ZIP and renders it to an MP4 with [`@hyperframes/producer`], which
 drives headless Chromium (frame capture) + FFmpeg (encode). It runs in its own
-Node 22 container because the producer needs Node ≥ 22, Chromium, and FFmpeg —
+Node 24 container because the producer needs Node ≥ 22, Chromium, and FFmpeg —
 none of which belong in the Next.js runtime.
 
 It is an **opt-in capability**: when the app has no `RENDER_SERVICE_URL`
@@ -317,7 +317,7 @@ with the same package/version layout.
 
 ### Standalone (development)
 
-Requires Node 22, Chromium's old headless shell, and FFmpeg on `PATH`. The
+Requires Node 24, Chromium's old headless shell, and FFmpeg on `PATH`. The
 standard profile checks for 8 GiB of available host/cgroup memory before
 listening:
 

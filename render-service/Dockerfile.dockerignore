@@ -16,3 +16,4 @@
 !packages/@openmaic/generation/src/interactive-post-processor.ts
 !scripts/
 !scripts/sync-interactive-assets.mjs
+!public/vendor/interactive/popbook@1.0.0/popbook.js

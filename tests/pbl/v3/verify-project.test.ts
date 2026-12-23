@@ -4,6 +4,7 @@ import { SandboxError } from '@/lib/sandbox/errors';
 import { afterEach, expect, it, vi } from 'vitest';
 import { compileSource } from '@/lib/server/pbl-v3/generation/source';
 import {
+  missingProjectSetup,
   ProjectVerificationUnavailable,
   runnableProjectsAvailable,
   verifyProject,
@@ -39,7 +40,13 @@ afterEach(() => {
 
 it('needs sandbox, preview and checkpoint support but allocates nothing to check availability', async () => {
   vi.stubEnv('DATABASE_URL', 'postgres://example.invalid/test');
-  const configured = { configured: true, previewConfigured: true, checkpointConfigured: true };
+  const configured = {
+    configured: true,
+    previewConfigured: true,
+    checkpointConfigured: true,
+    fields: { enabled: true, template: 'code' },
+    keySet: true,
+  };
   settings.mockResolvedValue(configured);
   const available = () => runnableProjectsAvailable('author');
   vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'false');
@@ -50,13 +57,33 @@ it('needs sandbox, preview and checkpoint support but allocates nothing to check
   expect(await available()).toBe(false);
   expect(await available()).toBe(true);
   expect(resolveDriver).toHaveBeenLastCalledWith('workspace');
-  for (const key of Object.keys(configured)) {
+  for (const key of ['configured', 'previewConfigured', 'checkpointConfigured']) {
     settings.mockResolvedValue({ ...configured, [key]: false });
     expect(await available()).toBe(false);
   }
   settings.mockRejectedValue(new Error('Unavailable'));
   expect(await available()).toBe(false);
   expect(service.create).not.toHaveBeenCalled();
+});
+
+it('names each missing part of the setup', async () => {
+  vi.stubEnv('DATABASE_URL', 'postgres://example.invalid/test');
+  expect(await missingProjectSetup('author')).toEqual(['the agent runtime']);
+  vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+  resolveDriver.mockRejectedValue(new Error('Agent disabled'));
+  const view = { configured: false, previewConfigured: true, checkpointConfigured: true };
+  settings.mockResolvedValue({ ...view, fields: { enabled: false, template: '' }, keySet: false });
+  expect(await missingProjectSetup('author')).toEqual([
+    'an agent model that supports tool calling',
+    'an enabled sandbox',
+    'a sandbox API key',
+    'a sandbox code template',
+  ]);
+  settings.mockResolvedValue({ ...view, fields: { enabled: true, template: '' }, keySet: true });
+  resolveDriver.mockResolvedValue({});
+  expect(await missingProjectSetup('author')).toEqual(['a sandbox code template']);
+  settings.mockResolvedValue({ ...view, fields: { enabled: true, template: 'x' }, keySet: true });
+  expect(await missingProjectSetup('author')).toEqual(['valid sandbox connection settings']);
 });
 
 function setup(fault = '') {
