@@ -17,6 +17,7 @@ import type { AgentSessionAutomaticTitleStore, AgentSessionTitleStore } from '..
 import { runAgentSessionConcurrencyContract } from './agent-session-concurrency-contract.js';
 import { runAgentSessionAutomaticTitleContract } from './agent-session-automatic-title-contract.js';
 import { makeAgentSessionInput, runAgentSessionStoreContract } from './agent-session-contract.js';
+import { runAgentSessionSummaryContract } from './agent-session-summary-contract.js';
 import { runAgentSessionUrlContract } from './agent-session-url-contract.js';
 
 function optionsFor(db: PGlite): PgAgentSessionStoreOptions {
@@ -52,6 +53,11 @@ describe('PgAgentSessionStore with PGlite', () => {
       ),
   });
   runAgentSessionUrlContract('Postgres (PGlite)', () => store);
+  runAgentSessionSummaryContract(
+    'Postgres (PGlite)',
+    (options) => new PgAgentSessionStore(db, { ...optionsFor(db), ...options }),
+    () => db,
+  );
 
   test('detaches a Skill under the active lease and commits its notice exactly once', async () => {
     await store.createSession(makeAgentSessionInput({ skillId: 'usk_deleted' }));

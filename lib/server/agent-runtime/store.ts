@@ -7,6 +7,7 @@ import {
 import { extractObservedUrls } from '@openmaic/storage';
 import type { Pool } from 'pg';
 
+import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { notifyDurableAgentEvent } from './event-notify-bus';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
@@ -62,6 +63,9 @@ function sessionStore(queryable: Queryable, withTransaction: WithTransaction): P
   // store is constructed, so the closure reference is always assigned.
   const store: PgAgentSessionStore = new PgAgentSessionStore(queryable, {
     withTransaction,
+    // Project-learning sessions share these tables but not the sessions the
+    // Runtime serves, and their own readers of the log expect no such events.
+    recordsSessionSummary: (sessionId) => !isPBLRoleSession(sessionId),
     // The owner a session write is for, under that owner's identity lock (the
     // transaction's first statement, as the package requires): a retired
     // anonymous owner resolves to the account it was claimed into. This is

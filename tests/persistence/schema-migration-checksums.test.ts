@@ -215,6 +215,13 @@ const SHIPPED: readonly (readonly [
     '2efe27feb3a47abe8f50f1808bf2f70cc5b4c8f7019b4cc4e7fac6f53edb6099',
   ],
   [
+    'agent-session',
+    6,
+    'summary_seq_and_activity_at',
+    true,
+    'f181f5b1da7e5803b8880e7ba3e549ad3416e3597a3c6fc6f02dc8c79716098a',
+  ],
+  [
     'agent-session-material',
     1,
     'baseline',
