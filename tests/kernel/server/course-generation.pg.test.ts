@@ -121,6 +121,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
       'generations',
       'courses',
       'folders',
+      'materials',
       'notifications',
     ]);
 

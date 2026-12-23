@@ -138,7 +138,8 @@ temporary and will be removed a few releases later.
 ### Course library and agent runtime
 
 The server course library and its folders (`/api/v1/courses/**`,
-`/api/v1/folders/**`, `/api/stages/**`, `/api/folders/**`) serve whether or not the
+`/api/v1/folders/**`, `/api/stages/**`, `/api/folders/**`) and the materials
+(`/api/v1/materials/**`, `/api/v1/material-folders/**`) serve whether or not the
 [agent runtime](#agent-workbench-and-runtime) (`OPENMAIC_AGENT_RUNTIME_ENABLED`)
 is on. The conversations with the agent (`/api/v1/sessions/**`) need it: without it
 they answer `501`, and `GET /api/v1/capabilities` does not list `sessions`.

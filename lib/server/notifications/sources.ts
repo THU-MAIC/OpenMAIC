@@ -70,9 +70,19 @@ const sessions: NotificationSource = {
   provision: getAgentSessionStore,
 };
 
+/** The sources of the library, being uploaded or complete; the images found in one move with it. */
+const materials: NotificationSource = {
+  type: 'material',
+  select: `SELECT id, rev AS seq, NULL::timestamptz AS updated_at FROM owner_material
+            WHERE owner_id = $1 AND kind = 'source'`,
+  startsWith: 'changes',
+};
+
 export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   generations,
   courses,
   counted('folder'),
   sessions,
+  materials,
+  counted('material-folder'),
 ];

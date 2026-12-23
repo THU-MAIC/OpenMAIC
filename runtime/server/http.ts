@@ -146,6 +146,10 @@ export function createRuntimeRequestListener(
       } as RuntimeRequestContext<typeof route.operationId>);
       if (result.kind === 'error') return sendRefusal(res, result);
       if (result.kind === 'json') return send(res, result.status, result.body);
+      if (result.kind === 'bytes') {
+        res.setHeaders(result.headers).end(result.bytes);
+        return;
+      }
       streams.add(abort);
       await sendSse(res, result.frames, signal);
     } catch (error) {

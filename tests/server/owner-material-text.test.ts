@@ -137,6 +137,7 @@ it.each(['read_material', 'search_material'])(
       displayName: null,
       extractionError: null,
       lineage: null,
+      rev: 1,
       extractionResult: {
         ...result,
         extractor: { id: 'test', version: '1', options: {} },

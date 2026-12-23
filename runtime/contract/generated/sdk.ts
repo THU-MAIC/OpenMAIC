@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.10.0';
+export const CONTRACT_VERSION = '0.11.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -21,7 +21,7 @@ export type ErrorBody = {
 /** Which resource: its kind and id. */
 export type ResourceRef = {
   /** The kind of resource a reference or notification names. */
-  type: 'generation' | 'course' | 'folder' | 'session';
+  type: 'generation' | 'course' | 'folder' | 'session' | 'material' | 'material-folder';
   id: string;
 };
 
@@ -82,7 +82,7 @@ export type Capabilities = {
   contractVersion: string;
   /** The OpenMAIC release the runtime runs. */
   runtimeVersion: string;
-  /** Enabled features. Known names: generations, courses, folders, sessions, notifications. Ignore unknown ones. */
+  /** Enabled features. Known names: generations, courses, folders, sessions, materials, notifications. Ignore unknown ones. */
   features: string[];
   /** The principal of the request, and how it was authenticated. */
   principal: CallerPrincipal;
@@ -611,6 +611,146 @@ export type SessionEvent = {
 
 export type SessionStreamFrame = CaughtUpFrame | SessionEvent;
 
+/** Whether its text and images were read. `idle`: nobody asked for it. */
+export type MaterialProcessing = 'idle' | 'pending' | 'running' | 'done' | 'failed';
+
+export type MaterialFailure = {
+  /** Stable, such as `password_protected`. Absent when unknown. */
+  reasonCode?: string;
+  /** Counts that explain the reason, such as `pages` and `maxPages`. */
+  reasonValues?: Record<string, number>;
+  /** For people; never parse it. */
+  message: string;
+};
+
+export type MaterialListItem = {
+  id: string;
+  seq: number;
+  /** The name it was given, or the file’s until then. */
+  name: string;
+  /** The name of the uploaded file. */
+  originalName: string | null;
+  mimeType: string;
+  bytes: number;
+  /** null: in no material folder. */
+  folderId: string | null;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Whether its text and images were read. `idle`: nobody asked for it. */
+  processing: MaterialProcessing;
+  failure?: MaterialFailure;
+};
+
+/** What an upload is held to, and how much of it the owner uses. */
+export type MaterialLimits = {
+  /** The largest document or image. */
+  documentMaxBytes: number;
+  /** The largest audio or video file. */
+  mediaMaxBytes: number;
+  /** The most materials an owner may have. */
+  maxCount: number;
+  /** The most bytes they may have together. */
+  maxTotalBytes: number;
+  usedCount: number;
+  usedBytes: number;
+  /** What all of the owner’s stored files may take; null for no limit. */
+  assetQuotaBytes: number | null;
+  assetUsedBytes: number;
+};
+
+export type MaterialList = {
+  materials: MaterialListItem[];
+  /** What an upload is held to, and how much of it the owner uses. */
+  limits: MaterialLimits;
+  /** Pass it as `cursor` for the next page. Absent on the last one. */
+  nextCursor?: string;
+};
+
+export type MaterialPart = {
+  number: number;
+  bytes: number;
+  /** Of the part, in lower-case hexadecimal. */
+  sha256: string;
+};
+
+export type MaterialImage = {
+  /** Read the image as the content of this id. */
+  id: string;
+  mimeType: string;
+  bytes: number;
+  /** The page it is on, from 1. */
+  pageNumber?: number;
+  /** Where in the video it was taken. */
+  timeMs?: number;
+};
+
+export type MaterialSnapshot = {
+  id: string;
+  seq: number;
+  /** The name it was given, or the file’s until then. */
+  name: string;
+  /** The name of the uploaded file. */
+  originalName: string | null;
+  mimeType: string;
+  bytes: number;
+  /** null: in no material folder. */
+  folderId: string | null;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Whether its text and images were read. `idle`: nobody asked for it. */
+  processing: MaterialProcessing;
+  failure?: MaterialFailure;
+  /** The images found in it. */
+  images: MaterialImage[];
+  /** Only until the upload is complete. */
+  upload?: {
+    /** The size of every part but the last, which holds the rest. */
+    partBytes: number;
+    /** When the upload is given up, in milliseconds since 1970. */
+    expiresAt: number;
+    /** The parts received, in order. */
+    parts: MaterialPart[];
+  };
+};
+
+export type RegisterMaterialBody = {
+  /** The file’s name. */
+  name: string;
+  /** The size of the whole file. */
+  bytes: number;
+  /** Left out, the file’s name decides. */
+  mimeType?: string;
+  /** null: in no material folder. */
+  folderId?: string | null;
+  /** Of the whole file: checked when the upload completes. */
+  sha256?: string;
+};
+
+export type RenameMaterialBody = {
+  /** Surrounding space is dropped. */
+  name: string;
+};
+
+export type MoveMaterialBody = {
+  /** null: in no material folder. */
+  folderId: string | null;
+};
+
+export type MaterialFolder = {
+  id: string;
+  seq: number;
+  name: string;
+  materialCount: number;
+  /** Milliseconds since 1970. */
+  createdAt: number;
+  /** Milliseconds since 1970. */
+  updatedAt: number;
+};
+
+export type MaterialFolderList = {
+  folders: MaterialFolder[];
+};
+
 /** The resource moved on to `resourceSeq`. */
 export type ResourceChanged = {
   type: 'resource_changed';
@@ -638,11 +778,11 @@ export type ConnectionFile = {
 };
 
 export interface OperationInfo {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   path: string;
   query: readonly string[];
   command: boolean;
-  stream: boolean;
+  answer: 'json' | 'sse' | 'bytes';
 }
 
 export const OPERATIONS = {
@@ -651,186 +791,291 @@ export const OPERATIONS = {
     path: '/v1/capabilities',
     query: [],
     command: false,
-    stream: false,
+    answer: 'json',
   },
   listGenerations: {
     method: 'GET',
     path: '/v1/generations',
     query: [],
     command: false,
-    stream: false,
+    answer: 'json',
   },
   startGeneration: {
     method: 'POST',
     path: '/v1/generations',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   confirmGenerationOutline: {
     method: 'POST',
     path: '/v1/generations/{id}/confirm-outline',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   holdGenerationOutline: {
     method: 'POST',
     path: '/v1/generations/{id}/hold-outline',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   retryGeneration: {
     method: 'POST',
     path: '/v1/generations/{id}/retry',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   cancelGeneration: {
     method: 'POST',
     path: '/v1/generations/{id}/cancel',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   getGenerationSnapshot: {
     method: 'GET',
     path: '/v1/generations/{id}/snapshot',
     query: [],
     command: false,
-    stream: false,
+    answer: 'json',
   },
   streamGenerationEvents: {
     method: 'GET',
     path: '/v1/generations/{id}/events',
     query: ['afterSeq'],
     command: false,
-    stream: true,
+    answer: 'sse',
   },
   listCourses: {
     method: 'GET',
     path: '/v1/courses',
     query: ['limit', 'cursor'],
     command: false,
-    stream: false,
+    answer: 'json',
   },
-  createCourse: { method: 'POST', path: '/v1/courses', query: [], command: true, stream: false },
+  createCourse: { method: 'POST', path: '/v1/courses', query: [], command: true, answer: 'json' },
   getCourseSnapshot: {
     method: 'GET',
     path: '/v1/courses/{id}/snapshot',
     query: [],
     command: false,
-    stream: false,
+    answer: 'json',
   },
   getCourseScenes: {
     method: 'GET',
     path: '/v1/courses/{id}/scenes',
     query: ['ids'],
     command: false,
-    stream: false,
+    answer: 'json',
   },
   renameCourse: {
     method: 'POST',
     path: '/v1/courses/{id}/rename',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   moveCourse: {
     method: 'POST',
     path: '/v1/courses/{id}/move',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   deleteCourse: {
     method: 'POST',
     path: '/v1/courses/{id}/delete',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
-  listFolders: { method: 'GET', path: '/v1/folders', query: [], command: false, stream: false },
-  createFolder: { method: 'POST', path: '/v1/folders', query: [], command: true, stream: false },
+  listFolders: { method: 'GET', path: '/v1/folders', query: [], command: false, answer: 'json' },
+  createFolder: { method: 'POST', path: '/v1/folders', query: [], command: true, answer: 'json' },
   renameFolder: {
     method: 'POST',
     path: '/v1/folders/{id}/rename',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   deleteFolder: {
     method: 'POST',
     path: '/v1/folders/{id}/delete',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   listSessions: {
     method: 'GET',
     path: '/v1/sessions',
     query: ['limit', 'cursor'],
     command: false,
-    stream: false,
+    answer: 'json',
   },
-  createSession: { method: 'POST', path: '/v1/sessions', query: [], command: true, stream: false },
+  createSession: { method: 'POST', path: '/v1/sessions', query: [], command: true, answer: 'json' },
   getSessionSnapshot: {
     method: 'GET',
     path: '/v1/sessions/{id}/snapshot',
     query: [],
     command: false,
-    stream: false,
+    answer: 'json',
   },
   streamSessionEvents: {
     method: 'GET',
     path: '/v1/sessions/{id}/events',
     query: ['afterSeq'],
     command: false,
-    stream: true,
+    answer: 'sse',
   },
   sendSessionMessage: {
     method: 'POST',
     path: '/v1/sessions/{id}/send',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   answerSessionQuestion: {
     method: 'POST',
     path: '/v1/sessions/{id}/answer',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   cancelSession: {
     method: 'POST',
     path: '/v1/sessions/{id}/cancel',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   renameSession: {
     method: 'POST',
     path: '/v1/sessions/{id}/rename',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
   },
   deleteSession: {
     method: 'POST',
     path: '/v1/sessions/{id}/delete',
     query: [],
     command: true,
-    stream: false,
+    answer: 'json',
+  },
+  listMaterials: {
+    method: 'GET',
+    path: '/v1/materials',
+    query: ['limit', 'cursor', 'folderId', 'query'],
+    command: false,
+    answer: 'json',
+  },
+  registerMaterial: {
+    method: 'POST',
+    path: '/v1/materials',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  putMaterialPart: {
+    method: 'PUT',
+    path: '/v1/materials/{id}/parts/{number}',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  completeMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/complete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getMaterialSnapshot: {
+    method: 'GET',
+    path: '/v1/materials/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  getMaterialContent: {
+    method: 'GET',
+    path: '/v1/materials/{id}/content',
+    query: [],
+    command: false,
+    answer: 'bytes',
+  },
+  renameMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/rename',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  moveMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/move',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  processMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/process',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  stopMaterialProcessing: {
+    method: 'POST',
+    path: '/v1/materials/{id}/stop-processing',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  deleteMaterial: {
+    method: 'POST',
+    path: '/v1/materials/{id}/delete',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  listMaterialFolders: {
+    method: 'GET',
+    path: '/v1/material-folders',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  createMaterialFolder: {
+    method: 'POST',
+    path: '/v1/material-folders',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  renameMaterialFolder: {
+    method: 'POST',
+    path: '/v1/material-folders/{id}/rename',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  deleteMaterialFolder: {
+    method: 'POST',
+    path: '/v1/material-folders/{id}/delete',
+    query: [],
+    command: true,
+    answer: 'json',
   },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
     query: ['afterSeq', 'tail'],
     command: false,
-    stream: true,
+    answer: 'sse',
   },
 } as const satisfies Record<string, OperationInfo>;
 
@@ -1002,6 +1247,96 @@ export type DeleteSessionInput = {
   idempotencyKey: string;
 };
 
+export type ListMaterialsInput = {
+  /** How many materials a page holds. */
+  limit?: number;
+  /** The `nextCursor` of the page before. Opaque. */
+  cursor?: string;
+  /** Only what is in this folder; `unfiled`: in no folder. */
+  folderId?: string;
+  /** Only what has this text in its name, its file’s name or its type. */
+  query?: string;
+};
+
+export type RegisterMaterialInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: RegisterMaterialBody;
+};
+
+export type PutMaterialPartInput = {
+  id: string;
+  number: string;
+  body: BodyInit;
+};
+
+export type CompleteMaterialInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type GetMaterialSnapshotInput = {
+  id: string;
+};
+
+export type GetMaterialContentInput = {
+  id: string;
+};
+
+export type RenameMaterialInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: RenameMaterialBody;
+};
+
+export type MoveMaterialInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: MoveMaterialBody;
+};
+
+export type ProcessMaterialInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type StopMaterialProcessingInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type DeleteMaterialInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type ListMaterialFoldersInput = Record<string, never>;
+
+export type CreateMaterialFolderInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: FolderNameBody;
+};
+
+export type RenameMaterialFolderInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: FolderNameBody;
+};
+
+export type DeleteMaterialFolderInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
 export type StreamNotificationsInput = {
   /** Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence. */
   afterSeq?: number;
@@ -1092,6 +1427,54 @@ export interface RuntimeClient {
   renameSession(input: RenameSessionInput, options?: RequestOptions): Promise<CommandReceipt>;
   /** POST /v1/sessions/{id}/delete: Remove a conversation. */
   deleteSession(input: DeleteSessionInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/materials: The files of the owner’s library, newest first, in pages. */
+  listMaterials(input?: ListMaterialsInput, options?: RequestOptions): Promise<MaterialList>;
+  /** POST /v1/materials: Register a file to upload. */
+  registerMaterial(input: RegisterMaterialInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** PUT /v1/materials/{id}/parts/{number}: Send one part of a file. */
+  putMaterialPart(input: PutMaterialPartInput, options?: RequestOptions): Promise<MaterialPart>;
+  /** POST /v1/materials/{id}/complete: Complete an upload, and process the file. */
+  completeMaterial(input: CompleteMaterialInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/materials/{id}/snapshot: The current state of a material or of its upload. */
+  getMaterialSnapshot(
+    input: GetMaterialSnapshotInput,
+    options?: RequestOptions,
+  ): Promise<MaterialSnapshot>;
+  /** GET /v1/materials/{id}/content: The uploaded file, or an image found in one. */
+  getMaterialContent(input: GetMaterialContentInput, options?: RequestOptions): Promise<Response>;
+  /** POST /v1/materials/{id}/rename: Rename a material. */
+  renameMaterial(input: RenameMaterialInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/materials/{id}/move: File a material in a folder, or in none. */
+  moveMaterial(input: MoveMaterialInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/materials/{id}/process: Process a material that was not, or whose processing failed or was stopped. */
+  processMaterial(input: ProcessMaterialInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/materials/{id}/stop-processing: Stop processing a material. */
+  stopMaterialProcessing(
+    input: StopMaterialProcessingInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** POST /v1/materials/{id}/delete: Delete a material, or give up its upload. */
+  deleteMaterial(input: DeleteMaterialInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/material-folders: The folders of the owner’s materials, by name. */
+  listMaterialFolders(
+    input?: ListMaterialFoldersInput,
+    options?: RequestOptions,
+  ): Promise<MaterialFolderList>;
+  /** POST /v1/material-folders: Create a material folder. */
+  createMaterialFolder(
+    input: CreateMaterialFolderInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** POST /v1/material-folders/{id}/rename: Rename a material folder. */
+  renameMaterialFolder(
+    input: RenameMaterialFolderInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
+  /** POST /v1/material-folders/{id}/delete: Delete a material folder and keep its materials. */
+  deleteMaterialFolder(
+    input: DeleteMaterialFolderInput,
+    options?: RequestOptions,
+  ): Promise<CommandReceipt>;
   /** GET /v1/notifications: Which resources of the owner changed, and their latest sequence numbers. Each frame's data is a NotificationFrame. */
   streamNotifications(
     input?: StreamNotificationsInput,
@@ -1209,8 +1592,8 @@ export function operationUrl(
 
 /**
  * A client with one method per operation. JSON operations answer their
- * parsed body and throw {@link RuntimeApiError} for any other status; stream
- * operations answer the open `Response`, whose body is the SSE stream
+ * parsed body and throw {@link RuntimeApiError} for any other status; the
+ * others answer the open `Response`, whose body is the file or the SSE stream
  * ({@link readFrames}).
  */
 export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClient {
@@ -1221,11 +1604,14 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
     if (options.token !== undefined) headers.authorization = `Bearer ${options.token}`;
     if (options.principal) headers[PRINCIPAL_HEADER] = encodePrincipal(options.principal);
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
-    if (operation.stream) headers.accept = 'text/event-stream';
-    let body: string | undefined;
+    if (operation.answer === 'sse') headers.accept = 'text/event-stream';
+    let body: BodyInit | undefined;
     if (operation.method === 'POST') {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
+    } else if (operation.method === 'PUT') {
+      headers['content-type'] = 'application/octet-stream';
+      body = input.body as BodyInit;
     }
     const response = await doFetch(operationUrl(options.baseUrl, operationId, input), {
       method: operation.method,
@@ -1234,7 +1620,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       signal: request.signal,
     });
     if (!response.ok) throw await errorOf(response);
-    return operation.stream ? response : ((await response.json()) as unknown);
+    return operation.answer === 'json' ? ((await response.json()) as unknown) : response;
   };
   const client: Record<string, unknown> = {};
   for (const operationId of Object.keys(OPERATIONS) as OperationId[]) {
