@@ -5,7 +5,7 @@ import { getDocumentExtractorManifestEntry } from './manifest';
 export const pptxDocumentExtractorProvider: DocumentExtractorProvider = {
   ...getDocumentExtractorManifestEntry('local-pptx')!,
   async extract({ buffer, fileName, fileSize, mimeType, config }) {
-    const { pageCount, blocks } = await parsePptxLocally(buffer, config.signal);
+    const { pageCount, blocks } = await parsePptxLocally(buffer, config);
     return {
       metadata: {
         providerId: 'local-pptx',

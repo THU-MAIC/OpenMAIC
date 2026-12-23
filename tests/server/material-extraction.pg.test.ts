@@ -142,7 +142,11 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
   };
   let analyzed: string[];
 
-  type Analyze = (fileName: string, signal: AbortSignal) => Promise<ParsedPdfContent>;
+  type Analyze = (
+    fileName: string,
+    signal: AbortSignal,
+    onWaiting: (waiting: boolean) => void,
+  ) => Promise<ParsedPdfContent>;
   const deps = (
     analyze: Analyze = async (name) => parsed(name),
     services: ExtractionServices = SERVICES,
@@ -155,7 +159,7 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
     services: async () => services,
     analyze: async (input, ctx) => {
       analyzed.push(input.source.fileName);
-      return analyze(input.source.fileName, ctx.signal!);
+      return analyze(input.source.fileName, ctx.signal!, ctx.onWaiting!);
     },
     leaseTtlMs: 10_000,
     heartbeatIntervalMs: 50,
@@ -650,6 +654,67 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
         errorCode: 'EXTRACTION_RESULT_TOO_LARGE',
       });
       expect(published(huge)).toEqual([]);
+    });
+  });
+
+  describe('a file that waits for its turn on the parser', () => {
+    const DEADLINE_MS = 1_000;
+
+    it('has its whole budget once the turn comes, for the extraction and for a run', async () => {
+      const material = await upload('small.pdf');
+      const waiting = gate();
+      const turn = gate();
+      const finish = gate();
+      const job = runNextOwnerMaterialExtraction('worker-a', {
+        ...deps(async (name, signal, onWaiting) => {
+          onWaiting(true);
+          waiting.release();
+          await turn.promise;
+          onWaiting(false);
+          await finish.promise;
+          signal.throwIfAborted();
+          return parsed(name);
+        }),
+        deadlineMs: DEADLINE_MS,
+      });
+      await waiting.promise;
+      // Claimed so long ago that a run would give up on it, but for the wait.
+      const claimedAt = Date.now() - 60 * 60 * 1000;
+      await pool.query(
+        "UPDATE owner_material SET extraction = extraction || jsonb_build_object('claimedAt', $2::double precision) WHERE id = $1",
+        [material.id, claimedAt],
+      );
+      await expect
+        .poll(async () => (await read(material.id)).extraction!.claimedAt, UNTIL)
+        .toBeGreaterThan(claimedAt);
+      const run = awaitOwnerMaterialExtractions([await read(material.id)], undefined, {
+        pollMs: 10,
+        deadlineMs: DEADLINE_MS,
+      });
+      await new Promise((resolve) => setTimeout(resolve, DEADLINE_MS + 200));
+      turn.release();
+      await new Promise((resolve) => setTimeout(resolve, DEADLINE_MS / 4));
+      finish.release();
+      await job;
+      expect((await run)[0]!.extraction?.status).toBe('ready');
+    });
+
+    it('still times out when it takes too long after its turn came', async () => {
+      const material = await upload('slow.pdf');
+      await runNextOwnerMaterialExtraction('worker-a', {
+        ...deps(async (_name, signal, onWaiting) => {
+          onWaiting(true);
+          onWaiting(false);
+          return new Promise((_, reject) =>
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+          );
+        }),
+        deadlineMs: 50,
+      });
+      expect((await read(material.id)).extraction).toMatchObject({
+        status: 'failed',
+        errorCode: 'EXTRACTION_TIMEOUT',
+      });
     });
   });
 

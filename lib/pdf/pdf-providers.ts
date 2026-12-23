@@ -339,6 +339,7 @@ export async function parsePDF(
         textOnly: config.textOnly === true,
         derivedImages: config.derivedImages === true,
         signal: config.signal,
+        onWaiting: config.onWaiting,
       });
       break;
 

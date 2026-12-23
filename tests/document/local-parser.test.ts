@@ -223,9 +223,16 @@ describe('the parser process', { timeout: 60_000, retry: 2 }, () => {
 
   it('parses one file at a time, and a cancelled one gives up its place', async () => {
     const cancel = new AbortController();
-    const first = parsePdfLocally(textPdf(200, 200));
-    const waiting = parsePdfLocally(textPdf(1, 1), { signal: cancel.signal });
-    const last = parsePdfLocally(textPdf(1, 1));
+    const told: string[] = [];
+    const onWaiting = (name: string) => (waiting: boolean) => {
+      told.push(`${name} ${waiting ? 'waits' : 'starts'}`);
+    };
+    const first = parsePdfLocally(textPdf(200, 200), { onWaiting: onWaiting('first') });
+    const waiting = parsePdfLocally(textPdf(1, 1), {
+      signal: cancel.signal,
+      onWaiting: onWaiting('cancelled'),
+    });
+    const last = parsePdfLocally(textPdf(1, 1), { onWaiting: onWaiting('last') });
     await vi.waitFor(() => expect(children).toHaveLength(1));
     cancel.abort(new Error('deleted'));
 
@@ -234,6 +241,7 @@ describe('the parser process', { timeout: 60_000, retry: 2 }, () => {
     expect(children).toHaveLength(1);
     await last;
     expect(children).toHaveLength(2);
+    expect(told).toEqual(['cancelled waits', 'last waits', 'last starts']);
   });
 
   it('ends itself when the server is gone', async () => {

@@ -36,6 +36,7 @@ function createPdfBackedDocumentExtractor(id: PDFProviderId): DocumentExtractorP
         derivedImages: input.config.derivedImages,
         managed: input.config.managed,
         signal: input.config.signal,
+        onWaiting: input.config.onWaiting,
       };
       let parsed;
       if (id === 'alidocmind' || id === 'deepseek-ocr') {
