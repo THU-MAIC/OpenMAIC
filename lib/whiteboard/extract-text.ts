@@ -1,7 +1,9 @@
 import type { Whiteboard } from '@openmaic/dsl';
 import { decodeHTML } from 'entities';
-import { type AST, type ElementAST, toAST } from '@/lib/export/html-parser';
+import { type AST, toAST } from '@/lib/export/html-parser';
 import { inlineMathSource } from '@/lib/export/pptx-rich-text';
+
+type ElementAST = Extract<AST, { type: 'element' }>;
 
 const HTML_MARKUP_PATTERN = /<\/?[a-z][^>]*>|<!--/i;
 
