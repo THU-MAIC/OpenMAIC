@@ -9,6 +9,13 @@ import type { StreamItem } from './handler';
 /** A comment often enough that no intermediary takes the stream for idle. */
 export const SSE_HEARTBEAT_INTERVAL_MS = 25_000;
 
+/**
+ * When to send a comment after a backlog as well. WebKit gives a page the last
+ * tens of kilobytes of a burst only once more bytes arrive, so without one the
+ * end of a long backlog, `caught_up` with it, waits for the next heartbeat.
+ */
+const AFTER_BACKLOG_MS = 100;
+
 function encodeSse({ frame, cursor }: StreamItem<{ type: string }>): string {
   const id = cursor === undefined ? '' : `id: ${cursor}\n`;
   return `${id}event: ${frame.type}\ndata: ${JSON.stringify(frame)}\n\n`;
@@ -49,16 +56,20 @@ export async function sendSse(
   });
   // The client learns the stream is open before its first frame.
   res.flushHeaders();
-  const heartbeat = setInterval(() => {
+  const ping = () => {
     if (!res.writableNeedDrain) res.write(': ping\n\n');
-  }, heartbeatIntervalMs);
+  };
+  const heartbeat = setInterval(ping, heartbeatIntervalMs);
+  let afterBacklog: ReturnType<typeof setTimeout> | undefined;
   try {
     for await (const item of frames) {
       if (signal.aborted) break;
       if (!res.write(encodeSse(item))) await drained(res, signal);
+      if (item.frame.type === 'caught_up') afterBacklog = setTimeout(ping, AFTER_BACKLOG_MS);
     }
     res.end();
   } finally {
     clearInterval(heartbeat);
+    clearTimeout(afterBacklog);
   }
 }
