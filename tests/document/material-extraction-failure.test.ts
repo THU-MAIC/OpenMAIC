@@ -138,6 +138,8 @@ it('marks an exhausted course upload budget as non-retryable without changing tr
     Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' }),
     new Error('HTTP 503'),
     new Error('network timeout'),
+    // What the PostgreSQL driver says when the server goes away under a query.
+    new Error('Connection terminated unexpectedly'),
   ]) {
     expect(failedExtraction(error)).toMatchObject({
       status: 'failed',
