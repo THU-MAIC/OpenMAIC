@@ -86,7 +86,7 @@ export interface ParamReader {
  * A param is present only if it is a non-empty string. `?session=` with no
  * value is the same as no param at all — a truncated link must land on the
  * home surface rather than attaching to a session whose id is the empty
- * string (which would fetch `/api/agent/sessions/` and hang the pane on a
+ * string (which would read `/api/v1/sessions//snapshot` and hang the pane on a
  * loading state forever).
  */
 function readParam(search: ParamReader, name: string): string | null {

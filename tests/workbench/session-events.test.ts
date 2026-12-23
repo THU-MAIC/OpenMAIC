@@ -55,7 +55,8 @@ describe('followSessionEvents', () => {
         },
         onCaughtUp: () => heard.push('caught up'),
         onOpen: () => heard.push('open'),
-        onLost: (final) => heard.push(final ? 'over' : 'lost'),
+        onDropped: () => heard.push('dropped'),
+        onRefused: (code, final) => heard.push(`${final ? 'over' : 'refused'} ${code}`),
       },
       {
         open: (url) => {
@@ -106,7 +107,7 @@ describe('followSessionEvents', () => {
     expect(sources).toHaveLength(1);
     sources[0].event(1, 'backlog');
     sources[0].caughtUp(1);
-    expect(heard).toEqual(['lost', 'backlog message_update 1', 'caught up']);
+    expect(heard).toEqual(['dropped', 'backlog message_update 1', 'caught up']);
   });
 
   it.each(['TOO_MANY_STREAMS', 'RUNTIME_UNAVAILABLE', null])(
@@ -144,7 +145,7 @@ describe('followSessionEvents', () => {
     sources[0].refuse(code);
     vi.advanceTimersByTime(60_000);
     expect(sources).toHaveLength(1);
-    expect(heard).toEqual(['over']);
+    expect(heard).toEqual([`over ${code}`]);
   });
 
   it('is silent once it was stopped, also while it waits to try again', () => {
@@ -159,6 +160,6 @@ describe('followSessionEvents', () => {
     stop();
     vi.advanceTimersByTime(60_000);
     expect(sources).toHaveLength(2);
-    expect(heard).toEqual(['lost']);
+    expect(heard).toEqual(['refused null']);
   });
 });

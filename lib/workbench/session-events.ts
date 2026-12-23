@@ -39,8 +39,10 @@ export interface SessionEventHandlers {
   readonly onCaughtUp: () => void;
   /** A connection is open; nothing need have come yet. */
   readonly onOpen?: () => void;
-  /** The connection is lost or was refused. It is tried again unless `final`. */
-  readonly onLost: (final: boolean) => void;
+  /** The connection dropped. It is being opened again. */
+  readonly onDropped: () => void;
+  /** The server refused the stream, with this code. It is tried again unless `final`. */
+  readonly onRefused: (code: string | null, final: boolean) => void;
 }
 
 export interface SessionEventsDeps {
@@ -105,20 +107,21 @@ export function followSessionEvents(
     current.addEventListener('error', () => {
       if (closed || source !== current) return;
       if (current.readyState !== CLOSED) {
-        handlers.onLost(false);
+        handlers.onDropped();
         return;
       }
       source = null;
-      if (FINAL_REFUSALS.has(current.refusalCode ?? '')) {
+      const code = current.refusalCode ?? null;
+      if (FINAL_REFUSALS.has(code ?? '')) {
         closed = true;
-        handlers.onLost(true);
+        handlers.onRefused(code, true);
         return;
       }
       failures += 1;
       const delay = Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
       // Jitter, so tabs refused together do not come back together.
       timer = setTimeout(connect, delay * (0.75 + random() * 0.25));
-      handlers.onLost(false);
+      handlers.onRefused(code, false);
     });
   };
   connect();

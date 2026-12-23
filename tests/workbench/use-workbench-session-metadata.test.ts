@@ -28,7 +28,7 @@ function deferred<T>() {
 }
 
 function jsonResponse(value: unknown): Response {
-  return { ok: true, json: async () => value } as Response;
+  return Response.json(value);
 }
 
 function Harness({
@@ -77,7 +77,7 @@ describe('session detail bootstrap attachment lifetime', () => {
           prompt: 'B prompt',
           title: 'B title',
           status: 'running',
-          stageId: 'stage-b',
+          courseId: 'stage-b',
         }),
       )
       .mockResolvedValueOnce(
@@ -85,7 +85,7 @@ describe('session detail bootstrap attachment lifetime', () => {
           prompt: 'Current A prompt',
           title: 'Current A title',
           status: 'succeeded',
-          stageId: 'stage-a-current',
+          courseId: 'stage-a-current',
         }),
       );
     vi.stubGlobal('fetch', fetchMock);
@@ -108,7 +108,7 @@ describe('session detail bootstrap attachment lifetime', () => {
           prompt: 'Stale A prompt',
           title: 'Stale A title',
           status: 'failed',
-          stageId: 'stage-a-stale',
+          courseId: 'stage-a-stale',
         }),
       );
       await firstA.promise;
@@ -137,7 +137,7 @@ describe('session detail bootstrap attachment lifetime', () => {
           prompt: 'Current prompt',
           title: 'Stale title',
           status: 'running',
-          stageId: 'stage-a',
+          courseId: 'stage-a',
         }),
       );
       await detail.promise;
@@ -178,7 +178,7 @@ describe('session detail bootstrap attachment lifetime', () => {
             prompt: 'Current prompt',
             title: 'Old title',
             status: 'running',
-            stageId: 'stage-a',
+            courseId: 'stage-a',
           }),
         );
         await detail.promise;

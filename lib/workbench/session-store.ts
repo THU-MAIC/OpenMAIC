@@ -2,7 +2,7 @@
 
 /**
  * Workbench session store — the browser's fold over a PR1 agent-runtime job's
- * durable event log (`/api/agent/sessions/:id/events`).
+ * durable event log (`/api/v1/sessions/:id/events`).
  *
  * Ported from the spike's `lib/workbench/session-store.ts` and adapted to the
  * PR1 control plane: the event shapes are the runner's (`PersistedEvent` in
@@ -564,7 +564,6 @@ export interface WorkbenchState extends WorkbenchSessionState {
   setReplaying: (replaying: boolean) => void;
   /** Atomically closes replay and records its stage-link navigation baseline. */
   finishReplay: () => void;
-  setError: (error: string | null) => void;
   setSessionPrompt: (prompt: string | null) => void;
   /**
    * The rename's optimistic write, and its rollback: the caller sets the new
@@ -2163,7 +2162,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
       replaying: false,
       replayedStageLinkCount: state.stageLinkStageIds.length,
     })),
-  setError: (error) => set({ error }),
   setSessionPrompt: (sessionPrompt) => set({ sessionPrompt }),
   setSessionTitle: (sessionTitle) =>
     set((state) => ({

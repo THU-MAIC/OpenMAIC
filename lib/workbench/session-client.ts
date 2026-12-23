@@ -15,6 +15,7 @@ import {
   type CommandReceipt,
   type CreateSessionBody,
   type SessionListItem,
+  type SessionSnapshot,
   type SessionStatus,
 } from '@/runtime/contract/generated/sdk';
 import { supportedLocaleOf } from '@/lib/i18n/types';
@@ -181,6 +182,11 @@ export function createSessionClient(fetchImpl: typeof fetch) {
         if (status === 'queued' || status === 'running') throw error;
         return status;
       }
+    },
+
+    /** The conversation as it is now: what it is called, its course, how it stands. */
+    getSnapshot(id: string): Promise<SessionSnapshot> {
+      return runtime.getSessionSnapshot({ id });
     },
 
     /** Whether its message waits because every worker of the deployment is busy. */

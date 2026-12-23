@@ -13,8 +13,8 @@
  * Anything else would put the slide DSL in the event log and give the browser
  * two disagreeing copies of the course.
  *
- * Ported from the spike's `use-workbench-session.ts`, pointed at the PR1
- * control plane (`/api/agent/sessions/:id/events`, same-origin).
+ * The log comes from the Runtime contract, forwarded by the web server
+ * (`session-events.ts`).
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 // The upstream host names this export `HOST_AGENT_LIFECYCLE`; the reference
@@ -62,7 +62,6 @@ import {
   type StageManifest,
   withLocalSceneOrder,
 } from '@/lib/workbench/stage-freshness';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
 import {
   refreshAccountVoicesForRoster,
   refreshActiveAccountVoices,
@@ -71,6 +70,8 @@ import {
   applyGenerateTtsResultToScenes,
   didRegisterVoiceToolSucceed,
 } from '@/lib/workbench/tts-stage-sync';
+import { workbenchSessions } from '@/lib/workbench/session-client';
+import { followSessionEvents } from '@/lib/workbench/session-events';
 import { useQuestionAutoConfirm } from '@/lib/workbench/question-auto-confirm';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 
@@ -96,7 +97,7 @@ const PI_EVENT_TYPES = [
 /**
  * Every named SSE frame the browser subscribes to.
  *
- * A native `EventSource` routes `event: user_question` ONLY to a listener
+ * An event source routes `event: user_question` ONLY to a listener
  * registered for that exact name — an unlisted type is dropped before any of
  * our code runs, with no error, in every environment. That is not a
  * hypothetical: the first `ask_user` question card shipped completely invisible
@@ -139,15 +140,23 @@ const REPLAY_BACKSTOP_MS = 120_000;
  * Resumes at the store's `lastEventId`, so:
  *  - first attach (0) replays the whole log and rebuilds the UI from scratch;
  *  - re-attach after the chat tree was unmounted asks only for the gap;
- *  - a native EventSource reconnect carries `Last-Event-ID` and hits the same
- *    server path.
+ *  - a stream that dropped or was refused goes on from its last event
+ *    (`session-events.ts`).
+ *
+ * `onGone` is told once the conversation is deleted, or no longer this owner's.
  */
-export function useWorkbenchStream(sessionId: string | null): void {
+export function useWorkbenchStream(
+  sessionId: string | null,
+  onGone?: (sessionId: string) => void,
+): void {
   const applyEvent = useWorkbenchStore((s) => s.applyEvent);
   const applyEvents = useWorkbenchStore((s) => s.applyEvents);
   const setAttached = useWorkbenchStore((s) => s.setAttached);
   const finishReplayState = useWorkbenchStore((s) => s.finishReplay);
-  const setError = useWorkbenchStore((s) => s.setError);
+  const leave = useRef(onGone);
+  useEffect(() => {
+    leave.current = onGone;
+  }, [onGone]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -159,45 +168,29 @@ export function useWorkbenchStream(sessionId: string | null): void {
     const expectedTitleRevision = useWorkbenchStore.getState().sessionTitleRevision;
     // The header title wants the prompt before the runner emits session_start
     // (a queued session can sit there a while), and a `?session=` deep link
-    // arrives without the session's own stage — one meta fetch covers both.
-    fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((meta) => {
+    // arrives without the session's own stage: the snapshot covers both. Read
+    // beside the log, not before it: what the log says wins over it.
+    workbenchSessions
+      .getSnapshot(sessionId)
+      .then(({ prompt, title, status, courseId, existingCourse }) => {
         // A switch away invalidates this attachment even if the user later
         // returns to the same id before its old request settles.
         if (!isCurrent()) return;
-        if (meta && typeof meta.prompt === 'string') {
-          const status =
-            meta.status === 'queued' ||
-            meta.status === 'running' ||
-            meta.status === 'succeeded' ||
-            meta.status === 'failed' ||
-            meta.status === 'cancelled'
-              ? meta.status
-              : undefined;
-          const detailTitle = typeof meta.title === 'string' && meta.title ? meta.title : null;
-          useWorkbenchStore.getState().setSessionBootstrap({
-            prompt: meta.prompt,
-            // Detail is only the cold-start title source. Once the owner list,
-            // or a local decision has seeded this attachment,
-            // a GET that overtook an uncommitted PATCH must not replace it.
-            ...(expectedTitleRevision === 0 ? { title: detailTitle, expectedTitleRevision } : {}),
-            ...(status ? { status } : {}),
-            ...(typeof meta.stageId === 'string' && meta.stageId ? { stageId: meta.stageId } : {}),
-            ...(typeof meta.existingCourse === 'boolean'
-              ? { existingCourse: meta.existingCourse }
-              : {}),
-          });
-        }
+        useWorkbenchStore.getState().setSessionBootstrap({
+          prompt,
+          // The snapshot is only the cold-start title source. Once the owner
+          // list, or a local decision has seeded this attachment, a read that
+          // overtook an uncommitted rename must not replace it.
+          ...(expectedTitleRevision === 0 ? { title, expectedTitleRevision } : {}),
+          status,
+          stageId: courseId,
+          existingCourse,
+        });
       })
       .catch(() => {});
     // Read the resume point imperatively: subscribing to `lastEventId` would
     // re-run this effect on every event and reconnect in a loop.
     const from = useWorkbenchStore.getState().lastEventId;
-    const source = new FetchEventSource(
-      `/api/agent/sessions/${encodeURIComponent(sessionId)}/events?lastEventId=${from}`,
-    );
-
     let connected = false;
     let caughtUp = false;
     const backlog: WorkbenchEvent[] = [];
@@ -205,16 +198,9 @@ export function useWorkbenchStream(sessionId: string | null): void {
       if (connected || !isCurrent()) return;
       connected = true;
       setAttached(true);
-      setError(null);
     };
-    const onAny = (e: MessageEvent) => {
+    const onEvent = (parsed: WorkbenchEvent, phase: 'backlog' | 'live') => {
       if (!isCurrent()) return;
-      let parsed: WorkbenchEvent;
-      try {
-        parsed = JSON.parse(e.data) as WorkbenchEvent;
-      } catch {
-        return;
-      }
       if (!caughtUp) {
         appendCompactedReplayEvent(backlog, parsed);
         armReplayWatchdog();
@@ -222,13 +208,12 @@ export function useWorkbenchStream(sessionId: string | null): void {
       }
       // A question that arrives live may auto-confirm its recommended option
       // (`question-auto-confirm.ts`). Live is the SERVER's word for this frame
-      // (`phase`, see the events route), never inferred from `caughtUp`: after
-      // a dropped connection the reconnect replays missed frames as backlog
-      // before its own `caught_up`, and those are history the user never saw
-      // arrive. A frame without the marker is not trusted as live either.
+      // (`phase`), never inferred from `caughtUp`: after a dropped connection
+      // the reconnect replays missed frames as backlog before its own
+      // `caught_up`, and those are history the user never saw arrive.
       if (parsed.type === LIFECYCLE.userQuestion) {
         const questionKey = sessionScopedKey(sessionId, `e${parsed.id}`);
-        if ((parsed as WorkbenchEvent & { phase?: unknown }).phase === 'live') {
+        if (phase === 'live') {
           useQuestionAutoConfirm.getState().markLive(questionKey);
         } else {
           useQuestionAutoConfirm.getState().unmarkLive(questionKey);
@@ -318,7 +303,6 @@ export function useWorkbenchStream(sessionId: string | null): void {
       finishReplay();
       markAttached();
     };
-    source.addEventListener('caught_up', onCaughtUp);
     // A low-priority request can wait in the browser's queue for as long as other
     // requests hold it there, so the wait for `caught_up` runs only while a
     // connection is open and counts from its last sign of progress. Finishing early
@@ -329,23 +313,38 @@ export function useWorkbenchStream(sessionId: string | null): void {
       window.clearTimeout(replayWatchdog);
       if (!caughtUp) replayWatchdog = window.setTimeout(finishReplay, REPLAY_WATCHDOG_MS);
     };
-    source.addEventListener('open', armReplayWatchdog);
     const replayBackstop = window.setTimeout(finishReplay, REPLAY_BACKSTOP_MS);
 
-    for (const type of WORKBENCH_EVENT_TYPES) source.addEventListener(type, onAny as EventListener);
-    source.onerror = () => {
-      if (!isCurrent()) return;
+    // During a reconnection the server's list is more current than this frozen
+    // fold. The next received frame marks it attached again.
+    const onLost = () => {
       window.clearTimeout(replayWatchdog);
-      // During native auto-reconnect the server snapshot is more current than
-      // this frozen fold. The next received frame marks it attached again.
       connected = false;
       setAttached(false);
-      // EventSource retries on its own; only surface a hard failure.
-      if (source.readyState === FetchEventSource.CLOSED) {
-        finishReplay();
-        setError('event stream closed');
-      }
     };
+    const stop = followSessionEvents(sessionId, from, WORKBENCH_EVENT_TYPES, {
+      onOpen: () => {
+        if (!isCurrent()) return;
+        armReplayWatchdog();
+      },
+      onEvent,
+      onCaughtUp,
+      onDropped: () => {
+        if (isCurrent()) onLost();
+      },
+      onRefused: (_code, final) => {
+        if (!isCurrent()) return;
+        onLost();
+        if (final) {
+          leave.current?.(sessionId);
+          return;
+        }
+        // Not a stream that never gets through: the server answered, and a
+        // later try replays the log. Ending the wait here would let that in as
+        // live frames.
+        window.clearTimeout(replayBackstop);
+      },
+    });
 
     return () => {
       active = false;
@@ -355,15 +354,11 @@ export function useWorkbenchStream(sessionId: string | null): void {
       backlog.length = 0;
       window.clearTimeout(replayWatchdog);
       window.clearTimeout(replayBackstop);
-      source.removeEventListener('open', armReplayWatchdog);
-      for (const type of WORKBENCH_EVENT_TYPES)
-        source.removeEventListener(type, onAny as EventListener);
-      source.removeEventListener('caught_up', onCaughtUp);
-      source.close();
+      stop();
       useCourseTimeline.getState().endAgentRun(Date.now());
       if (useWorkbenchStore.getState().sessionId === sessionId) setAttached(false);
     };
-  }, [sessionId, applyEvent, applyEvents, setAttached, finishReplayState, setError]);
+  }, [sessionId, applyEvent, applyEvents, setAttached, finishReplayState]);
 }
 
 /**
