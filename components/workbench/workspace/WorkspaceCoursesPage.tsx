@@ -786,12 +786,7 @@ export function WorkspaceCoursesPage({
             ))}
           </div>
         ) : courses.state === 'error' ? (
-          <LibraryUnavailable
-            onRetry={courses.reload}
-            className="ws-page-empty flex flex-col items-center"
-            titleClassName="text-[14px] font-medium text-[var(--ws-ink-soft)]"
-            buttonClassName="ws-page-btn"
-          />
+          <LibraryUnavailable onRetry={courses.reload} className="pt-[16.5vh]" />
         ) : empty && !searching && !folder && onMakeCourse ? (
           // The whole library is empty: say how a course gets here, and offer
           // the way there rather than only stating the absence.

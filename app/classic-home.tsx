@@ -50,7 +50,7 @@ import { useLibraryRecovery } from '@/lib/hooks/use-library-recovery';
 import { useAccessCodeGateOpen } from '@/components/access-code-guard';
 import { LanguageSwitcher } from '@/components/language-switcher';
 import { createLogger } from '@/lib/logger';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { InputGroup, InputGroupInput, InputGroupButton } from '@/components/ui/input-group';
 import { Textarea as UITextarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
@@ -1331,13 +1331,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
               ) : libraryUnavailable ? (
                 <LibraryUnavailable
                   onRetry={loadLibrary}
-                  className="flex flex-col items-center pt-8 pb-2 text-center text-[13px] text-muted-foreground"
-                  titleClassName="text-[15px] font-medium text-foreground"
-                  buttonClassName={cn(
-                    buttonVariants({ variant: 'outline', size: 'sm' }),
-                    'text-foreground',
-                    mobile && 'min-h-11 px-5',
-                  )}
+                  className={mobile ? 'pt-[12vh]' : 'pt-4 pb-1.5'}
                 />
               ) : folders.length === 0 && classrooms.length === 0 && pendingRuns.length === 0 ? (
                 <div className="pt-8 pb-2 text-center text-[13px] text-muted-foreground/60">
@@ -1650,7 +1644,12 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       )}
 
       {/* Footer — flows with content, at the very end */}
-      <div className="home-footer mt-auto pt-12 pb-4 text-center text-xs text-muted-foreground/40">
+      <div
+        className={cn(
+          'home-footer mt-auto pb-4 text-center text-xs text-muted-foreground/40',
+          libraryUnavailable ? 'pt-5' : 'pt-12',
+        )}
+      >
         OpenMAIC Open Source Project
       </div>
     </div>
