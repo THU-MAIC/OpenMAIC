@@ -453,7 +453,19 @@ export interface AgentSessionSkillStore {
 
 /** One-shot automatic-title state transitions, separate from lifecycle authority. */
 export interface AgentSessionAutomaticTitleStore {
-  claimAutomaticSessionTitle(sessionId: string, ownerId: string): Promise<string | null>;
+  /**
+   * Reserve the session's automatic title and return the user text to
+   * summarize, or null when there is nothing to title. A reservation is taken
+   * once. With `resume`, one that was taken but never written is handed out
+   * again, for a process that stopped in between; the caller decides when the
+   * first attempt can no longer be running, and two attempts are harmless
+   * because only the first `setAutomaticSessionTitle` is accepted.
+   */
+  claimAutomaticSessionTitle(
+    sessionId: string,
+    ownerId: string,
+    options?: { resume?: boolean },
+  ): Promise<string | null>;
   setAutomaticSessionTitle(
     sessionId: string,
     ownerId: string,

@@ -106,6 +106,50 @@ export function runAgentSessionAutomaticTitleContract(
       await expect(store.claimAutomaticSessionTitle('session-1', 'owner-a')).resolves.toBeNull();
     });
 
+    test('resumes a reserved title that was never written, and only that', async () => {
+      const store = makeStore();
+      await store.createSession(
+        makeAgentSessionInput({ prompt: 'stage-1', existingCourse: true, titleState: 'pending' }),
+      );
+      const resume = (ownerId = 'owner-a') =>
+        store.claimAutomaticSessionTitle('session-1', ownerId, { resume: true });
+      await expect(resume()).resolves.toBeNull();
+      await store.postUserMessage('session-1', { text: 'Explain the lesson' });
+      await store.postUserMessage('session-1', { text: 'Later question' });
+      await store.claimAutomaticSessionTitle('session-1', 'owner-a');
+
+      await expect(store.claimAutomaticSessionTitle('session-1', 'owner-a')).resolves.toBeNull();
+      await expect(resume('owner-b')).resolves.toBeNull();
+      await expect(resume()).resolves.toBe('Explain the lesson');
+      await expect(resume()).resolves.toBe('Explain the lesson');
+      await store.setAutomaticSessionTitle('session-1', 'owner-a', 'Generated title');
+      await expect(resume()).resolves.toBeNull();
+    });
+
+    test('takes a still-pending reservation when asked to resume', async () => {
+      const store = makeStore();
+      await store.createSession(makeAgentSessionInput({ titleState: 'pending' }));
+
+      await expect(
+        store.claimAutomaticSessionTitle('session-1', 'owner-a', { resume: true }),
+      ).resolves.toBe('Build a short course');
+      await expect(store.claimAutomaticSessionTitle('session-1', 'owner-a')).resolves.toBeNull();
+    });
+
+    test.each([
+      ['rename', 'Manual title'],
+      ['clear', null],
+    ] as const)('does not resume after a manual %s', async (_case, title) => {
+      const store = makeStore();
+      await store.createSession(makeAgentSessionInput({ titleState: 'pending' }));
+      await store.claimAutomaticSessionTitle('session-1', 'owner-a');
+      await store.setManualSessionTitle('session-1', 'owner-a', title);
+
+      await expect(
+        store.claimAutomaticSessionTitle('session-1', 'owner-a', { resume: true }),
+      ).resolves.toBeNull();
+    });
+
     test('fences automatic claims by owner and deletion', async () => {
       const store = makeStore();
       await store.createSession(makeAgentSessionInput({ titleState: 'pending' }));
