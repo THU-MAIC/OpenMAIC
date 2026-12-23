@@ -17,6 +17,7 @@ import {
   AgentSessionAccessError,
   AgentSessionEntryTreeError,
   AgentSessionLeaseLostError,
+  AgentSessionQuestionClosedError,
   normalizeObservedUrl,
   type AgentSessionEntry,
   type AgentSessionEntryTree,
@@ -30,6 +31,7 @@ import {
   type AgentSessionTitleStore,
   type AgentSessionTransaction,
   type AgentClusterCapacity,
+  type AgentSessionSummary,
   type AgentSessionUrlSource,
   type AgentSessionUrlStore,
   type AgentSessionQuestionAnswer,
@@ -361,6 +363,31 @@ CREATE INDEX IF NOT EXISTS agent_runner_workers_live_idx
 `;
 
 /**
+ * Version 6: what a list of sessions is ordered by and followed with.
+ *
+ * `activity_at` is when the conversation last moved: a user message, or a run
+ * queued, started, stopped or settled. Unlike `updated_at` it ignores lease
+ * heartbeats, so it can be paged by. Existing rows take `updated_at`, the
+ * closest record they have; the default covers inserts by older releases.
+ *
+ * `summary_seq` is the seq of the session's newest `session_updated` event. It
+ * stays 0 until the first summary change recorded after this migration.
+ */
+const AGENT_SESSION_PG_SUMMARY_V6 = `
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS summary_seq INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE agent_sessions
+  ADD COLUMN IF NOT EXISTS activity_at TIMESTAMPTZ;
+
+UPDATE agent_sessions SET activity_at = updated_at WHERE activity_at IS NULL;
+
+ALTER TABLE agent_sessions
+  ALTER COLUMN activity_at SET DEFAULT now(),
+  ALTER COLUMN activity_at SET NOT NULL;
+`;
+
+/**
  * The agent-session backend's migrations, for the default table names
  * (recorded under the store `agent-session`). Both run outside a transaction:
  * each constraint install must release its ACCESS EXCLUSIVE lock before the
@@ -393,6 +420,12 @@ export const AGENT_SESSION_PG_MIGRATIONS: SchemaMigrationSet = {
       version: 5,
       name: 'runner_workers',
       up: AGENT_SESSION_PG_RUNNER_WORKERS_V5,
+      transaction: true,
+    },
+    {
+      version: 6,
+      name: 'summary_seq_and_activity_at',
+      up: AGENT_SESSION_PG_SUMMARY_V6,
       transaction: true,
     },
   ],
@@ -643,6 +676,7 @@ export class PgAgentSessionStore
   private readonly sessionEventHook?: AgentSessionHooks['onSessionEventAppended'];
   private readonly ownerEventHook?: AgentSessionHooks['onOwnerEventAppended'];
   private readonly cancelHook?: AgentSessionHooks['onCancelRequested'];
+  private readonly recordsSummary: NonNullable<AgentSessionHooks['recordsSessionSummary']>;
 
   constructor(queryable: Queryable, options: PgAgentSessionStoreOptions) {
     if (typeof options?.withTransaction !== 'function') {
@@ -667,6 +701,7 @@ export class PgAgentSessionStore
     this.sessionEventHook = options.onSessionEventAppended;
     this.ownerEventHook = options.onOwnerEventAppended;
     this.cancelHook = options.onCancelRequested;
+    this.recordsSummary = options.recordsSessionSummary ?? (() => false);
   }
 
   private table(name: keyof AgentSessionTableNames): string {
@@ -731,6 +766,7 @@ export class PgAgentSessionStore
         },
         tx,
       );
+      await this.recordSummary(tx, id);
       return meta;
     });
   }
@@ -769,6 +805,7 @@ export class PgAgentSessionStore
         { type: 'session_title', sessionId, title: meta.title ?? null, ts: meta.updatedAt },
         tx,
       );
+      await this.recordSummary(tx, sessionId);
       return meta;
     });
   }
@@ -844,6 +881,7 @@ export class PgAgentSessionStore
         { type: 'session_title', sessionId, title: meta.title ?? null, ts: meta.updatedAt },
         tx,
       );
+      await this.recordSummary(tx, sessionId);
       return meta;
     });
   }
@@ -858,6 +896,7 @@ export class PgAgentSessionStore
       );
       if (!result.rows[0]) return false;
       await this.appendProjection({ type: 'session_deleted', sessionId, ts: this.clock() }, tx);
+      await this.recordSummary(tx, sessionId);
       return true;
     });
   }
@@ -948,7 +987,8 @@ export class PgAgentSessionStore
                  ELSE 0
                END,
                lease_worker_id = $2,
-               lease_worker_pid = $3, lease_heartbeat_at = $4, error = NULL, updated_at = now()
+               lease_worker_pid = $3, lease_heartbeat_at = $4, error = NULL, updated_at = now(),
+               activity_at = clock_timestamp()
            WHERE id = $1 AND deleted_at IS NULL RETURNING ${SESSION_COLUMNS}`,
           [candidate.id, workerId, workerPid, now],
         );
@@ -964,6 +1004,7 @@ export class PgAgentSessionStore
           },
           tx,
         );
+        await this.recordSummary(tx, candidate.id);
         const seq = await tx.query<{ max: number | string | null }>(
           `SELECT max(seq) AS max FROM ${this.table('events')} WHERE session_id = $1`,
           [candidate.id],
@@ -1059,7 +1100,7 @@ export class PgAgentSessionStore
       `UPDATE ${this.table('sessions')}
        SET status = 'cancelled', attempt = 0, error = NULL,
            lease_worker_id = NULL, lease_worker_pid = NULL, lease_heartbeat_at = NULL,
-           cancel_requested_at = NULL, updated_at = now()
+           cancel_requested_at = NULL, updated_at = now(), activity_at = clock_timestamp()
        WHERE id = $1 AND deleted_at IS NULL AND cancel_requested_at IS NOT NULL
        RETURNING ${SESSION_COLUMNS}`,
       [sessionId],
@@ -1076,6 +1117,7 @@ export class PgAgentSessionStore
       type: AGENT_SESSION_LIFECYCLE.sessionEnd,
       data: { status: 'cancelled' },
     });
+    await this.recordSummary(tx, sessionId);
   }
 
   async heartbeat(sessionId: string, workerId: string): Promise<boolean> {
@@ -1139,7 +1181,7 @@ export class PgAgentSessionStore
                WHEN $8::bigint IS NOT NULL AND cancel_requested_at = $8 THEN NULL
                ELSE cancel_requested_at
              END,
-             updated_at = now()
+             updated_at = now(), activity_at = clock_timestamp()
          WHERE id = $1 AND lease_worker_id = $2 AND deleted_at IS NULL
            AND ($8::bigint IS NULL OR cancel_requested_at = $8)
            AND ($9::integer IS NULL OR attempt = $9)
@@ -1168,6 +1210,7 @@ export class PgAgentSessionStore
         },
         tx,
       );
+      await this.recordSummary(tx, sessionId);
       return true;
     });
   }
@@ -1258,6 +1301,73 @@ export class PgAgentSessionStore
     );
   }
 
+  /**
+   * Append `session_updated` when the session's summary differs from the last
+   * one recorded. Call it last in a transaction that may have changed the
+   * summary and holds the session row lock. Comparing with the log rather than
+   * with the row before the write also records what an older release, which
+   * writes no such events, changed in between.
+   */
+  private async recordSummary(tx: Queryable, sessionId: string): Promise<void> {
+    if (!this.recordsSummary(sessionId)) return;
+    const result = await tx.query<{
+      status: AgentSessionMeta['status'];
+      attempt: number;
+      title: string | null;
+      stage_id: string;
+      open_question_seq: number | null;
+      cancel_requested: boolean;
+      deleted: boolean;
+      recorded: unknown;
+    }>(
+      `SELECT s.status, s.attempt, s.title, s.stage_id, s.open_question_seq,
+              s.cancel_requested_at IS NOT NULL AS cancel_requested,
+              s.deleted_at IS NOT NULL AS deleted, e.data AS recorded
+       FROM ${this.table('sessions')} s
+       LEFT JOIN ${this.table('events')} e ON e.session_id = s.id AND e.seq = s.summary_seq
+       WHERE s.id = $1`,
+      [sessionId],
+    );
+    const row = result.rows[0];
+    if (!row) return;
+    const summary: AgentSessionSummary = {
+      status: row.status,
+      title: row.title || null,
+      awaitingAnswer: awaitsAnswer(row.status, row.open_question_seq),
+      courseId: row.stage_id,
+      cancelRequested: row.cancel_requested,
+      deleted: row.deleted,
+    };
+    const recorded = decodedObject(row.recorded);
+    if (Object.entries(summary).every(([key, value]) => recorded[key] === value)) return;
+    const seq = await this.insertEvent(tx, sessionId, {
+      ts: this.clock(),
+      attempt: Number(row.attempt),
+      type: AGENT_SESSION_LIFECYCLE.sessionUpdated,
+      data: summary,
+    });
+    await tx.query(`UPDATE ${this.table('sessions')} SET summary_seq = $2 WHERE id = $1`, [
+      sessionId,
+      seq,
+    ]);
+  }
+
+  /** Append a caller's event, and the summary change it makes if it opens or closes a question. */
+  private async insertEventAndSummary(
+    tx: Queryable,
+    sessionId: string,
+    event: NewAgentSessionEvent,
+  ): Promise<number> {
+    const seq = await this.insertEvent(tx, sessionId, event);
+    if (
+      event.type === AGENT_SESSION_LIFECYCLE.userQuestion ||
+      event.type === AGENT_SESSION_LIFECYCLE.userMessage
+    ) {
+      await this.recordSummary(tx, sessionId);
+    }
+    return seq;
+  }
+
   async appendRunEvent(
     sessionId: string,
     workerId: string,
@@ -1266,7 +1376,7 @@ export class PgAgentSessionStore
     return this.transaction(async (tx) => {
       const parent = await this.lockForAppend(tx, sessionId, workerId);
       if (!parent || Number(parent.attempt) !== event.attempt) return null;
-      return this.insertEvent(tx, sessionId, event);
+      return this.insertEventAndSummary(tx, sessionId, event);
     });
   }
 
@@ -1334,7 +1444,7 @@ export class PgAgentSessionStore
       if (!parent) return null;
       // The stored attempt is the current generation under the row lock
       // (reference material-event semantics), never a host-chosen value.
-      return this.insertEvent(tx, sessionId, {
+      return this.insertEventAndSummary(tx, sessionId, {
         ...event,
         attempt: Number(parent.attempt),
       });
@@ -1356,7 +1466,7 @@ export class PgAgentSessionStore
         throw new Error(`@openmaic/storage: unknown session ${JSON.stringify(sessionId)}`);
       const { questionAnswer, ...rest } = input;
       const answer = questionAnswerOf(questionAnswer);
-      return this.insertEvent(tx, sessionId, {
+      return this.insertEventAndSummary(tx, sessionId, {
         ts: this.clock(),
         attempt: 0,
         type: AGENT_SESSION_LIFECYCLE.userMessage,
@@ -1372,6 +1482,10 @@ export class PgAgentSessionStore
   ): Promise<PostAgentUserMessageResult> {
     const clientRequestId = this.createId();
     const questionAnswer = questionAnswerOf(input.questionAnswer);
+    const { answersQuestionSeq } = options;
+    if (answersQuestionSeq !== undefined && !input.text.trim()) {
+      throw new Error('@openmaic/storage: the answer to a question must have text');
+    }
     return this.transaction(async (tx) => {
       if (options.expectedOwnerId) {
         const finalOwner = await this.resolveOwnerHook(tx, options.expectedOwnerId);
@@ -1383,25 +1497,27 @@ export class PgAgentSessionStore
       if (options.expectedOwnerId && parent.owner_id !== options.expectedOwnerId) {
         throw new AgentSessionAccessError(sessionId);
       }
-      const pendingAsk = await tx.query<{ pending: boolean }>(
-        `SELECT EXISTS (
-           SELECT 1 FROM ${this.table('events')} question
-           WHERE question.session_id = $1
-             AND question.type = $2
-             AND NOT EXISTS (
-               SELECT 1 FROM ${this.table('events')} answer
-               WHERE answer.session_id = question.session_id
-                 AND answer.seq > question.seq
-                 AND answer.type = $3
-                 AND length(btrim(COALESCE(answer.data->>'text', ''))) > 0
-             )
-         ) AS pending`,
+      const pendingAsk = await tx.query<{ seq: number | null }>(
+        `SELECT max(question.seq) AS seq FROM ${this.table('events')} question
+         WHERE question.session_id = $1
+           AND question.type = $2
+           AND NOT EXISTS (
+             SELECT 1 FROM ${this.table('events')} answer
+             WHERE answer.session_id = question.session_id
+               AND answer.seq > question.seq
+               AND answer.type = $3
+               AND length(btrim(COALESCE(answer.data->>'text', ''))) > 0
+           )`,
         [sessionId, AGENT_SESSION_LIFECYCLE.userQuestion, AGENT_SESSION_LIFECYCLE.userMessage],
       );
+      const openQuestionSeq = pendingAsk.rows[0]?.seq ?? null;
+      if (answersQuestionSeq !== undefined && Number(openQuestionSeq) !== answersQuestionSeq) {
+        throw new AgentSessionQuestionClosedError(sessionId, answersQuestionSeq);
+      }
       // Once ask_user is durable, even a textual answer belongs to the next
       // turn. Label it queued so the UI and wake drain do not promise a steer
       // into the run whose terminal question it is answering.
-      const live = parent.status === 'running' && pendingAsk.rows[0]?.pending !== true;
+      const live = parent.status === 'running' && openQuestionSeq === null;
       const delivery = live ? 'steer' : 'queued';
       const seq = await this.insertEvent(tx, sessionId, {
         ts: this.clock(),
@@ -1444,6 +1560,11 @@ export class PgAgentSessionStore
       } else if (!live) {
         requeued = await this.requeueIn(tx, sessionId, true);
       }
+      await tx.query(
+        `UPDATE ${this.table('sessions')} SET activity_at = clock_timestamp() WHERE id = $1`,
+        [sessionId],
+      );
+      await this.recordSummary(tx, sessionId);
       return { seq, delivery, requeued };
     });
   }
@@ -1592,7 +1713,7 @@ export class PgAgentSessionStore
     const result = await tx.query<{ attempt: number }>(
       `UPDATE ${this.table('sessions')}
        SET status = 'queued', attempt = CASE WHEN $2::boolean THEN 0 ELSE attempt END,
-           error = NULL, cancel_requested_at = NULL, updated_at = now()
+           error = NULL, cancel_requested_at = NULL, updated_at = now(), activity_at = clock_timestamp()
        WHERE id = $1 AND deleted_at IS NULL
          AND status IN ('succeeded', 'failed', 'cancelled') RETURNING attempt`,
       [sessionId, reset],
@@ -1612,12 +1733,20 @@ export class PgAgentSessionStore
     return true;
   }
 
+  private requeue(sessionId: string, reset: boolean): Promise<boolean> {
+    return this.transaction(async (tx) => {
+      const requeued = await this.requeueIn(tx, sessionId, reset);
+      if (requeued) await this.recordSummary(tx, sessionId);
+      return requeued;
+    });
+  }
+
   async requeueSession(sessionId: string): Promise<boolean> {
-    return this.transaction((tx) => this.requeueIn(tx, sessionId, true));
+    return this.requeue(sessionId, true);
   }
 
   async requeueForRetry(sessionId: string): Promise<boolean> {
-    return this.transaction((tx) => this.requeueIn(tx, sessionId, false));
+    return this.requeue(sessionId, false);
   }
 
   async requestCancel(sessionId: string, options?: { settle?: boolean }): Promise<void> {
@@ -1625,7 +1754,7 @@ export class PgAgentSessionStore
       const ts = this.clock();
       const result = await tx.query<{ id: string }>(
         `UPDATE ${this.table('sessions')}
-         SET cancel_requested_at = $2, updated_at = now()
+         SET cancel_requested_at = $2, updated_at = now(), activity_at = clock_timestamp()
          WHERE id = $1 AND deleted_at IS NULL AND cancel_requested_at IS NULL
            AND (NOT $3::boolean OR status IN ('queued','running')) RETURNING id`,
         [sessionId, ts, options?.settle === true],
@@ -1647,6 +1776,7 @@ export class PgAgentSessionStore
         if (pending.rows[0])
           await this.settleCancelledAtClaim(tx, sessionId, ts, Number(pending.rows[0].attempt));
       }
+      if (result.rows[0]) await this.recordSummary(tx, sessionId);
     });
   }
 
@@ -1670,14 +1800,18 @@ export class PgAgentSessionStore
     attempt: number,
     expectedRequestedAt: number,
   ): Promise<boolean> {
-    const result = await this.queryable.query<{ id: string }>(
-      `UPDATE ${this.table('sessions')}
-       SET cancel_requested_at = NULL, updated_at = now()
-       WHERE id = $1 AND lease_worker_id = $2 AND attempt = $3
-         AND cancel_requested_at = $4 AND deleted_at IS NULL RETURNING id`,
-      [sessionId, workerId, attempt, expectedRequestedAt],
-    );
-    return result.rows.length > 0;
+    return this.transaction(async (tx) => {
+      const result = await tx.query<{ id: string }>(
+        `UPDATE ${this.table('sessions')}
+         SET cancel_requested_at = NULL, updated_at = now()
+         WHERE id = $1 AND lease_worker_id = $2 AND attempt = $3
+           AND cancel_requested_at = $4 AND deleted_at IS NULL RETURNING id`,
+        [sessionId, workerId, attempt, expectedRequestedAt],
+      );
+      if (!result.rows[0]) return false;
+      await this.recordSummary(tx, sessionId);
+      return true;
+    });
   }
 
   async registerSessionUrls(
