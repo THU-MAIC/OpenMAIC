@@ -563,9 +563,9 @@ jobs:
     timeout-minutes: 45
     # The main Dockerfile was never built in CI, so an install step that no
     # longer fits in a small Docker VM (#1526) or fails on the host's mounts
-    # (#1506) only surfaced on users' machines. Build the deps and builder
-    # stages whenever an input to them changes; the runner stage only copies
-    # their outputs.
+    # (#1506) only surfaced on users' machines. Build it whenever an input to
+    # the deps and builder stages changes; the runner stage only copies their
+    # outputs.
     steps:
       - uses: actions/checkout@v5
         with:
@@ -584,6 +584,7 @@ jobs:
       #     scripts from scripts/.
       #   - next.config.*, tsconfig*.json: the standalone output and the
       #     production tsconfig the builder's `next build` uses.
+      #   - lib/document/local-parser/: the process the last step runs in the image.
       #   - .github/workflows/ci.yml: this job itself.
       # Other app sources go through the same `pnpm build` in the e2e job on
       # every pull request. What that does not catch is an app source that
@@ -612,6 +613,7 @@ jobs:
               -e '^(Dockerfile|\.dockerignore|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
               -e '^(next\.config\.[^/]+|tsconfig[^/]*\.json)$' \
               -e '^(packages|scripts)/' \
+              -e '^lib/document/local-parser/' \
               -e '^\.github/workflows/ci\.yml$' \
               -e '(^|/)package\.json$' || true)"
             if [ -n "$inputs" ]; then
@@ -635,18 +637,26 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         uses: docker/setup-buildx-action@v3
 
-      # target=builder builds deps as well (COPY --from=deps), which is where
-      # the install and the package builds run.
+      # The whole image: deps, where the install and the package builds run, the
+      # builder, and the runner stage, which the check below starts.
       #
       # No layer cache. `COPY . .` invalidates builder on every commit, and
       # `COPY packages/` invalidates deps on many of them. A type=gha cache took
       # 2-10 minutes to export, longer than the install it could save, and pushed
       # the repository past its Actions cache limit.
-      - name: Build deps + builder stages
+      - name: Build the image
         if: steps.changes.outputs.changed == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: builder
           push: false
-          load: false
+          load: true
+          tags: openmaic:ci
+
+      # PDF and PPTX files are parsed in a process the server starts; nothing
+      # imports it, so only a run shows that the image has all it needs.
+      - name: Parse a PDF and a PPTX in the image
+        if: steps.changes.outputs.changed == 'true'
+        run: >-
+          docker run --rm --volume "$PWD/scripts:/smoke:ro" openmaic:ci
+          node /smoke/smoke-test-local-parser.mjs

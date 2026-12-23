@@ -2441,6 +2441,10 @@
           "description": "Este PDF tiene {{pages}} páginas y supera el límite de análisis de {{maxPages}} páginas. Divídelo antes de subirlo o sube solo los capítulos que necesites.",
           "descriptionWithoutCount": "Este PDF supera el límite de análisis de {{maxPages}} páginas. Divídelo antes de subirlo o sube solo los capítulos que necesites.",
           "descriptionWithoutLimit": "Este PDF tiene más páginas de las que acepta el servicio de análisis. Divídelo antes de subirlo o sube solo los capítulos que necesites."
+        },
+        "too_complex": {
+          "label": "Archivo demasiado complejo",
+          "description": "Analizar este archivo requiere más memoria o tiempo de lo que permite el servidor. Divídelo en archivos más pequeños o pide a tu administrador que configure un servicio de análisis."
         }
       },
       "status": {

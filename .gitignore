@@ -35,6 +35,7 @@ CLAUDE.local.md
 /dist
 
 /public/vendor/standalone-player
+/lib/document/local-parser/dist
 
 # misc
 .DS_Store

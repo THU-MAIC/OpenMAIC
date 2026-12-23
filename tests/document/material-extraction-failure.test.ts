@@ -146,3 +146,26 @@ it('marks an exhausted course upload budget as non-retryable without changing tr
     });
   }
 });
+
+describe('a file the local parser stops', () => {
+  const stopped = new MaterialExtractionError('needs more than 1536 MB', false, {
+    reasonCode: 'too_complex',
+  });
+
+  it('fails with its own reason, for good', () => {
+    expect(failedExtraction(stopped)).toMatchObject({
+      status: 'failed',
+      retryable: false,
+      reasonCode: 'too_complex',
+    });
+    expect(
+      documentExtractionFailure(['unpdf', 'mineru'], [stopped, new Error('no base URL')]),
+    ).toMatchObject({ reasonCode: 'too_complex', retryable: false });
+  });
+
+  it('is tried again when the configured service failed for a moment', () => {
+    expect(
+      documentExtractionFailure(['mineru', 'unpdf'], [new Error('HTTP 503'), stopped]),
+    ).toMatchObject({ reasonCode: undefined, retryable: true });
+  });
+});

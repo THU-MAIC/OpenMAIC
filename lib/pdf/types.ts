@@ -65,6 +65,8 @@ export interface PDFParserConfig {
   allowEnvFallback?: boolean;
   /** Skip image extraction when the caller needs text only. */
   textOnly?: boolean;
+  /** The built-in parser answers images as the WebP files a material keeps (see `DocumentExtractorConfig`). */
+  derivedImages?: boolean;
   /**
    * The base URL is server configuration, not caller input: it may reach a
    * local network without ALLOW_LOCAL_NETWORKS (cloud metadata stays refused).

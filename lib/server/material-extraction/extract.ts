@@ -341,6 +341,8 @@ export function extractWithDocumentProvider(
     ...plan.input,
     config: {
       ...extractorConfigFor(provider.id, plan.services),
+      // Every caller keeps derived images or none.
+      derivedImages: true,
       ...(signal ? { signal } : {}),
     },
   });
@@ -375,6 +377,9 @@ export function documentExtractionFailure(
     (failure): failure is MaterialExtractionError =>
       failure instanceof MaterialExtractionError && failure.reasonCode === 'pages_failed',
   );
+  const tooComplex = failures.some(
+    (failure) => failure instanceof MaterialExtractionError && failure.reasonCode === 'too_complex',
+  );
   const retryable = failures.some(isTransientExtractionError);
   const firstFailure = failures[0];
   const localNoText =
@@ -388,9 +393,11 @@ export function documentExtractionFailure(
       ? { reasonCode: failedPages.reasonCode, reasonValues: failedPages.reasonValues }
       : localNoText
         ? { reasonCode: 'pptx_no_text' }
-        : noServiceConfigured
-          ? { reasonCode: 'service_unavailable' }
-          : undefined,
+        : tooComplex && !retryable
+          ? { reasonCode: 'too_complex' }
+          : noServiceConfigured
+            ? { reasonCode: 'service_unavailable' }
+            : undefined,
   );
 }
 

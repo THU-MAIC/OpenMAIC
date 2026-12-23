@@ -11,6 +11,7 @@ export const MATERIAL_EXTRACTION_REASON_CODES = [
   'processing_interrupted',
   'too_many_pages',
   'pages_failed',
+  'too_complex',
 ] as const;
 
 export type MaterialExtractionReasonCode = (typeof MATERIAL_EXTRACTION_REASON_CODES)[number];

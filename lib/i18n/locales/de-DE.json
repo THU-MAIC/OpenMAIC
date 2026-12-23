@@ -2441,6 +2441,10 @@
           "description": "Dieses PDF hat {{pages}} Seiten und überschreitet das Analyselimit von {{maxPages}} Seiten. Teilen Sie es auf und laden Sie die Teile hoch, oder laden Sie nur die benötigten Kapitel hoch.",
           "descriptionWithoutCount": "Dieses PDF überschreitet das Analyselimit von {{maxPages}} Seiten. Teilen Sie es auf und laden Sie die Teile hoch, oder laden Sie nur die benötigten Kapitel hoch.",
           "descriptionWithoutLimit": "Dieses PDF hat mehr Seiten, als der Analysedienst verarbeitet. Teilen Sie es auf und laden Sie die Teile hoch, oder laden Sie nur die benötigten Kapitel hoch."
+        },
+        "too_complex": {
+          "label": "Datei zu komplex",
+          "description": "Das Auswerten dieser Datei benötigt mehr Speicher oder Zeit, als der Server zulässt. Teilen Sie sie in kleinere Dateien auf oder bitten Sie Ihren Administrator, einen Auswertungsdienst einzurichten."
         }
       },
       "status": {

@@ -2441,6 +2441,10 @@
           "description": "这份 PDF 有 {{pages}} 页，超过 {{maxPages}} 页的解析上限。请拆分后上传，或只上传需要的章节。",
           "descriptionWithoutCount": "这份 PDF 超过 {{maxPages}} 页的解析上限。请拆分后上传，或只上传需要的章节。",
           "descriptionWithoutLimit": "这份 PDF 的页数超过了解析服务的上限。请拆分后上传，或只上传需要的章节。"
+        },
+        "too_complex": {
+          "label": "文件过于复杂",
+          "description": "解析这份文件需要的内存或时间超过了服务器的上限。请拆成几份较小的文件，或请管理员配置解析服务。"
         }
       },
       "status": {

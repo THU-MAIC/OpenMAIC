@@ -57,6 +57,7 @@ import {
 } from '@/lib/server/generation-run-hooks/runtime';
 import { STEP_DEADLINES_MS } from '@/lib/server/generation/run/deadline';
 import { StepRefusal } from '@/lib/server/generation/steps/context';
+import { jsonChunks } from '@/lib/server/json-chunks';
 import { analyzeMaterial } from '@/lib/server/generation/steps/material-analysis';
 import {
   isTransientExtractionError,
@@ -477,7 +478,9 @@ export async function extractOwnerMaterial(
   if (imagesSkipped > 0) {
     log.warn(`material ${material.id}: ${imagesSkipped} image(s) could not be stored; left out`);
   }
-  const resultBytes = await store(Buffer.from(JSON.stringify(result), 'utf8'));
+  const serialized: Buffer[] = [];
+  for await (const chunk of jsonChunks(result)) serialized.push(chunk);
+  const resultBytes = await store(Buffer.concat(serialized));
   const alone = buildDocumentBundle([
     {
       source: {
@@ -546,7 +549,8 @@ export function failedExtraction(error: unknown): OwnerMaterialExtraction {
     ...(error instanceof MaterialExtractionError &&
     (error.reasonCode === 'pages_failed' ||
       error.reasonCode === 'too_many_pages' ||
-      error.reasonCode === 'pptx_no_text')
+      error.reasonCode === 'pptx_no_text' ||
+      error.reasonCode === 'too_complex')
       ? { reasonCode: error.reasonCode, reasonValues: error.reasonValues }
       : {}),
   };

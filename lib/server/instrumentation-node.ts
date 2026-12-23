@@ -56,6 +56,10 @@ export async function registerNode(
   const { validateServerConfig } = await import('@/lib/server/config-validation');
   validateServerConfig();
 
+  // Files a killed server was parsing, deleted in the background.
+  const { removeLeftoverParseDirectories } = await import('@/lib/document/local-parser/run');
+  void removeLeftoverParseDirectories();
+
   // Every store's recorded schema versions, read in the background: a database
   // this release must not run against (upgraded by a newer release) stops the
   // process here rather than failing every request that touches the store

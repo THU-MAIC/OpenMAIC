@@ -56,6 +56,8 @@ export interface ParsedPdfContent {
      * without matching provider ids.
      */
     textFormat?: 'text' | 'markdown';
+    /** The images are the WebP files a material keeps, prepared by the parser. */
+    derivedImages?: boolean;
     processingTime?: number;
     taskId?: string; // MinerU task ID
     /** Image ID to base64 URL mapping (used in generation pipeline) */
