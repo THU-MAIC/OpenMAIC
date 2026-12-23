@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
   Archive,
+  ChevronDown,
   Copy,
   Download,
   FileCode,
@@ -168,6 +169,9 @@ export function HeaderControls({
   const [copying, setCopying] = useState(false);
 
   const stage = useStageStore((s) => s.stage);
+  const showCopyAction = Boolean(
+    canCopyCourse && stage?.id && showCourseActions && mode !== 'edit',
+  );
 
   const handleCopyCourse = async () => {
     if (copying || !stage?.id) return;
@@ -597,8 +601,111 @@ export function HeaderControls({
         </div>
       ) : null}
 
-      {/* Copy to my courses — for non-owners when server copy is supported */}
-      {canCopyCourse && stage?.id && showCourseActions && mode !== 'edit' && (
+      {/* Viewer course creation / copy actions:
+          - Both `makeOwnCourseHref` and `showCopyAction`: single "Make your own course"
+            dropdown offering "Copy to my courses" and "Create a new course".
+          - Only `makeOwnCourseHref` (e.g., PBL or local-only without server persistence):
+            direct Link with no dropdown.
+          - Only `showCopyAction` (server persistence without workbench): standalone Copy button. */}
+      {makeOwnCourseHref && showCopyAction ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-testid="classroom-make-own-course"
+              disabled={copying}
+              title={copying ? t('classroom.copying') : t('stage.makeOwnCourseHint')}
+              aria-label={copying ? t('classroom.copying') : t('stage.makeOwnCourse')}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 rounded-lg border text-[13px] font-medium transition-colors',
+                'border-violet-300/70 dark:border-violet-500/40 text-violet-600 dark:text-violet-300',
+                copying
+                  ? 'opacity-60 cursor-not-allowed'
+                  : 'hover:bg-violet-50 dark:hover:bg-violet-500/10 hover:border-violet-400 dark:hover:border-violet-400/70',
+                compact ? 'h-8 px-2 sm:px-2.5' : 'h-9 px-2 sm:px-3',
+              )}
+            >
+              {copying ? (
+                <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline whitespace-nowrap">
+                {copying ? t('classroom.copying') : t('stage.makeOwnCourse')}
+              </span>
+              <ChevronDown className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="w-72 p-1.5 rounded-xl border border-gray-200/80 dark:border-gray-700/80 bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl shadow-lg"
+          >
+            <DropdownMenuItem
+              data-testid="classroom-copy-course"
+              disabled={copying}
+              onSelect={() => {
+                void handleCopyCourse();
+              }}
+              className="cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2"
+            >
+              {copying ? (
+                <Loader2
+                  className="mt-0.5 size-4 shrink-0 animate-spin text-violet-500"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Copy
+                  className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-400"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-medium leading-snug text-gray-900 dark:text-gray-100">
+                  {copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
+                </div>
+                <div className="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+                  {t('classroom.copyToMyCoursesDesc')}
+                </div>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              asChild
+              className="cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2"
+            >
+              <Link href={makeOwnCourseHref} data-testid="classroom-create-new-course">
+                <Sparkles
+                  className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-400"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium leading-snug text-gray-900 dark:text-gray-100">
+                    {t('stage.createNewCourse')}
+                  </div>
+                  <div className="mt-0.5 text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+                    {t('stage.createNewCourseDesc')}
+                  </div>
+                </div>
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : makeOwnCourseHref ? (
+        <Link
+          href={makeOwnCourseHref}
+          data-testid="classroom-make-own-course"
+          title={t('stage.makeOwnCourseHint')}
+          aria-label={t('stage.makeOwnCourse')}
+          className={cn(
+            'inline-flex shrink-0 items-center gap-1.5 rounded-lg border text-[13px] font-medium transition-colors',
+            'border-violet-300/70 dark:border-violet-500/40 text-violet-600 dark:text-violet-300',
+            'hover:bg-violet-50 dark:hover:bg-violet-500/10 hover:border-violet-400 dark:hover:border-violet-400/70',
+            compact ? 'h-8 px-2 sm:px-2.5' : 'h-9 px-2 sm:px-3',
+          )}
+        >
+          <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline whitespace-nowrap">{t('stage.makeOwnCourse')}</span>
+        </Link>
+      ) : showCopyAction ? (
         <button
           type="button"
           data-testid="classroom-copy-course"
@@ -624,32 +731,6 @@ export function HeaderControls({
             {copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
           </span>
         </button>
-      )}
-
-      {/* Edit Switch — toggle property: on/off both clickable, not a
-          one-way "Done" button. Disabled only when the current scene
-          can't be entered (pending/generating/etc.). Fades in with its
-          host bar on the mode swap (no cross-bar layoutId morph: the
-          playback Header and edit CommandBar have different left-side
-          widths, so morphing made the pill visibly drift). Where the
-          workbench is part of the build, the control is its Learn | Edit
-          switch instead, followed by the way into the workspace. */}
-      {makeOwnCourseHref ? (
-        <Link
-          href={makeOwnCourseHref}
-          data-testid="classroom-make-own-course"
-          title={t('stage.makeOwnCourseHint')}
-          aria-label={t('stage.makeOwnCourse')}
-          className={cn(
-            'inline-flex shrink-0 items-center gap-1.5 rounded-lg border text-[13px] font-medium transition-colors',
-            'border-violet-300/70 dark:border-violet-500/40 text-violet-600 dark:text-violet-300',
-            'hover:bg-violet-50 dark:hover:bg-violet-500/10 hover:border-violet-400 dark:hover:border-violet-400/70',
-            compact ? 'h-8 px-2 sm:px-2.5' : 'h-9 px-2 sm:px-3',
-          )}
-        >
-          <Sparkles className="size-4 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline whitespace-nowrap">{t('stage.makeOwnCourse')}</span>
-        </Link>
       ) : null}
       {workbenchControls ? exportMenu : null}
       {workbenchCluster}
