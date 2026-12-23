@@ -108,4 +108,52 @@ describe('document slot migration', () => {
     });
     expect(services.document?.apiKey).toBeUndefined();
   });
+
+  describe('media extraction', () => {
+    async function mediaService() {
+      const { mediaExtractorConfig } = await import('@/lib/server/material-extraction/services');
+      const { getMediaExtractorProviders } = await import('@/lib/document');
+      const config = mediaExtractorConfig(await documentServices());
+      const provider = getMediaExtractorProviders().find(({ id }) => id === 'alidocmind')!;
+      const input = { buffer: Buffer.alloc(0), mimeType: 'video/mp4', config };
+      return { config, availability: await provider.availability!(input) };
+    }
+
+    const configure = (...provider: string[]) =>
+      fs.writeFileSync(
+        path.join(dir, 'openmaic.yml'),
+        ['providers:', '  reader:', ...provider, 'slots:', '  document: reader', ''].join('\n'),
+      );
+
+    beforeEach(() => {
+      vi.stubEnv('ALIDOCMIND_ACCESS_KEY_ID', 'legacy-id');
+      vi.stubEnv('ALIDOCMIND_ACCESS_KEY_SECRET', 'legacy-secret');
+    });
+
+    it('does not read the old credentials while no slot is assigned', async () => {
+      const { config, availability } = await mediaService();
+      expect(availability.available).toBe(false);
+      expect(config.allowEnvFallback).toBe(false);
+      expect(JSON.stringify(config)).not.toContain('legacy-');
+    });
+
+    it('does not fall back to them when the slot names another service', async () => {
+      configure('    preset: minicpm-ocr', '    baseUrl: http://ocr.internal/api');
+      const { config, availability } = await mediaService();
+      expect(availability.available).toBe(false);
+      expect(JSON.stringify(config)).not.toContain('legacy-');
+    });
+
+    it("uses the slot's own credentials", async () => {
+      configure(
+        '    preset: alidocmind',
+        '    credentials:',
+        '      accessKeyId: slot-id',
+        '      accessKeySecret: slot-secret',
+      );
+      const { config, availability } = await mediaService();
+      expect(availability.available).toBe(true);
+      expect(config).toMatchObject({ accessKeyId: 'slot-id', accessKeySecret: 'slot-secret' });
+    });
+  });
 });

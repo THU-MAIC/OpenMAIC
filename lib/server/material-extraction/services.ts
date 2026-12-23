@@ -25,10 +25,6 @@ import {
   SlotUnassignedError,
 } from '@/lib/server/model-config/runtime';
 
-import {
-  isServerConfiguredProvider,
-  resolveManagedAliDocMindCredentials,
-} from '@/lib/server/provider-config';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 
 const log = createLogger('ExtractionServices');
@@ -191,24 +187,9 @@ export function extractorConfigFor(
   };
 }
 
-/**
- * The media extractor config: the document service's key pair if it is
- * AliDocMind, or the one of the legacy provider variables while no slot
- * decides, even when another service reads the documents.
- */
+/** The media extractor config: the document service's key pair if it is AliDocMind. */
 export function mediaExtractorConfig(services: ExtractionServices): DocumentExtractorConfig {
   const alidocmind = services.document?.providerId === 'alidocmind' ? services.document : undefined;
-  if (
-    !alidocmind &&
-    !documentSlotGoverns(services) &&
-    isServerConfiguredProvider('pdf', 'alidocmind')
-  ) {
-    return {
-      ...extractorConfigFor('', services),
-      ...resolveManagedAliDocMindCredentials(),
-      providerId: '' as DocumentExtractorConfig['providerId'],
-    };
-  }
   return {
     ...extractorConfigFor(alidocmind ? 'alidocmind' : '', services),
     providerId: '' as DocumentExtractorConfig['providerId'],
