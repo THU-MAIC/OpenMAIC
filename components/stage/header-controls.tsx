@@ -605,20 +605,20 @@ export function HeaderControls({
           onClick={handleCopyCourse}
           disabled={copying}
           className={cn(
-            'shrink-0 inline-flex items-center gap-1.5 sm:gap-2 rounded-full border shadow-sm transition-all',
+            'inline-flex shrink-0 items-center gap-1.5 rounded-lg border text-[13px] font-medium transition-colors',
             'bg-white/60 dark:bg-gray-800/60 backdrop-blur-md',
-            compact ? 'h-8 px-2 sm:px-3 text-xs' : 'h-9 px-2.5 sm:px-3.5 text-xs font-medium',
+            compact ? 'h-8 px-2 sm:px-2.5' : 'h-9 px-2 sm:px-3',
             copying
               ? 'opacity-60 cursor-not-allowed border-gray-200 dark:border-gray-700 text-gray-400'
-              : 'border-gray-100/50 dark:border-gray-700/50 text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-700 hover:border-violet-300 dark:hover:border-violet-600',
+              : 'border-gray-200/80 dark:border-gray-700/80 text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-700 hover:border-gray-300 dark:hover:border-gray-600',
           )}
           title={copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
           aria-label={copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
         >
           {copying ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-500 shrink-0" />
+            <Loader2 className="size-4 animate-spin text-violet-500 shrink-0" aria-hidden="true" />
           ) : (
-            <Copy className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400 shrink-0" />
+            <Copy className="size-4 text-gray-500 dark:text-gray-400 shrink-0" aria-hidden="true" />
           )}
           <span className="hidden sm:inline whitespace-nowrap">
             {copying ? t('classroom.copying') : t('classroom.copyToMyCourses')}
