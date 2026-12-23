@@ -654,8 +654,8 @@ jobs:
       #     scripts from scripts/.
       #   - next.config.*, tsconfig*.json: the standalone output and the
       #     production tsconfig the builder's `next build` uses.
-      #   - lib/document/local-parser/, runtime/: the processes the last steps run
-      #     in the image.
+      #   - lib/document/local-parser/, runtime/, docker-compose.yml and its
+      #     defaults: what the last steps run in the image.
       #   - .github/workflows/ci.yml: this job itself.
       # Other app sources go through the same `pnpm build` in the e2e job on
       # every pull request. What that does not catch is an app source that
@@ -681,7 +681,7 @@ jobs:
           changed="$(git diff --name-only "$base" "$GITHUB_SHA")"
           if [ "$scope" = inputs ]; then
             inputs="$(printf '%s\n' "$changed" | grep -E \
-              -e '^(Dockerfile|\.dockerignore|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
+              -e '^(Dockerfile|\.dockerignore|docker-compose(\.defaults\.env|\.yml)|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
               -e '^(next\.config\.[^/]+|tsconfig[^/]*\.json)$' \
               -e '^(packages|scripts)/' \
               -e '^(lib/document/local-parser|runtime)/' \
@@ -738,3 +738,15 @@ jobs:
         run: >-
           docker run --rm --volume "$PWD/scripts:/smoke:ro" openmaic:ci
           node /smoke/smoke-test-runtime.mjs
+
+      - uses: actions/setup-node@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: 24
+          # No pnpm in this job.
+          package-manager-cache: false
+
+      - name: Generate a course with the web server and the Runtime in two containers
+        if: steps.changes.outputs.changed == 'true'
+        timeout-minutes: 8
+        run: node scripts/smoke-test-runtime-compose.mjs openmaic:ci
