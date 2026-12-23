@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils/cn';
 import { composerFilesFromClipboard } from '@/lib/workbench/composer-file-transfer';
 import { visibleAttachments } from '@/lib/workbench/composer-attachments';
 import type { WorkbenchMaterial } from '@/lib/workbench/session-store';
-import { workbenchSessions } from '@/lib/workbench/session-client';
+import { sendFailureText, workbenchSessions } from '@/lib/workbench/session-client';
 import {
   COMPOSER_SEND_ARIA_KEYSHORTCUTS,
   composerKeyEventOf,
@@ -486,7 +486,7 @@ export function ProLaunchPanel({
     } catch (error) {
       if (requestGeneration.current !== generation || left.current) return;
       sending.current = false;
-      toast.error(error instanceof Error ? error.message : t('workbench.launch.createFailed'));
+      toast.error(sendFailureText(error, t('workbench.launch.createFailed')));
       setSubmitting(false);
     }
   }

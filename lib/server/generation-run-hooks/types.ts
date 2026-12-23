@@ -1,13 +1,16 @@
 /**
- * Host hooks for server-side generation work: course generation runs and the
- * background extraction of uploaded materials.
+ * Host hooks for server-side generation work: course generation runs, the
+ * background extraction of uploaded materials, and the messages that put the
+ * agent of the workbench to work.
  *
- * Four points where a host adds behavior around generation without forking
+ * Five points where a host adds behavior around generation without forking
  * the run engine, for example to meter usage, enforce a quota or keep an
  * audit trail:
  *
  * - {@link GenerationRunHooks.authorizeStart}: admit or refuse a run before it
  *   exists, and attach attributes to it.
+ * - {@link GenerationRunHooks.authorizeSessionTurn}: admit or refuse a message
+ *   to the agent before it is posted, and attach attributes to it.
  * - {@link GenerationRunHooks.wrapExecution}: run every claimed execution inside
  *   the host's own context (an `AsyncLocalStorage` scope, a tracing span).
  * - {@link GenerationRunHooks.classifyFailure}: say what a host error thrown
@@ -75,6 +78,53 @@ export type GenerationStartDecision =
       /** The `errorCode` of the error body: upper-case letters, digits and `_`. */
       readonly code: string;
       /** The `error` of the error body, shown to the client. */
+      readonly message: string;
+      /** Added to the refusal (a `Retry-After`, say). */
+      readonly headers?: HeadersInit;
+    };
+
+/**
+ * What {@link GenerationRunHooks.authorizeSessionTurn} is given. It holds
+ * nothing the owner wrote.
+ */
+export interface SessionTurnContext {
+  /** `create`: a new conversation with its first message; `answer`: to a question of the agent. */
+  readonly action: 'create' | 'send' | 'answer';
+  /** The principal the request resolved to. */
+  readonly principal: OwnerPrincipal;
+  /** The owner of the conversation (`principal.ownerId`). */
+  readonly ownerId: string;
+  /** The conversation; none yet for a `create`. */
+  readonly sessionId?: string;
+  /** For a `create`: the existing course it is about, if any. */
+  readonly courseId?: string;
+  /**
+   * The agent is working, and the message joins that run instead of starting
+   * the next one. If the run ends before the message is posted, the host is
+   * asked again with `false`.
+   */
+  readonly running: boolean;
+  /** The request's headers, without `authorization`, `cookie` and the Runtime's credentials. */
+  readonly headers: Headers;
+}
+
+/** The answer of {@link GenerationRunHooks.authorizeSessionTurn}. */
+export type SessionTurnDecision =
+  | {
+      readonly allow: true;
+      /** Kept with the message (at most 8 KiB as JSON), and never sent to a client. */
+      readonly attributes?: GenerationRunAttributes;
+    }
+  | {
+      readonly allow: false;
+      /** The HTTP status of the refusal: 400-499, but not 401. */
+      readonly status: number;
+      /** The code of the error body, one of the host's own: upper-case letters, digits and `_`. */
+      readonly code: string;
+      /**
+       * Shown to the owner as plain text, on one line. More than 300
+       * characters are cut.
+       */
       readonly message: string;
       /** Added to the refusal (a `Retry-After`, say). */
       readonly headers?: HeadersInit;
@@ -184,6 +234,22 @@ export interface GenerationRunHooks {
    * `500`.
    */
   readonly authorizeStart?: (context: GenerationStartContext) => Promise<GenerationStartDecision>;
+  /**
+   * May the owner send this message to the agent? Called for every message:
+   * one that starts a conversation, one sent to it, and an answer to a
+   * question. Stopping, renaming and deleting are not asked about.
+   *
+   * It is asked before the transaction that posts the message, so it may use
+   * the network, and the message can still be refused after an `allow`. Do not
+   * charge or reserve here: a message is asked about again when the run it was
+   * to join ended meanwhile, and two requests at once with one
+   * `Idempotency-Key` both ask. One repeated after it was accepted does not.
+   *
+   * After a refusal nothing was posted, a question is still open and the
+   * `Idempotency-Key` is free. A throw, a malformed answer or none within 5
+   * seconds is a `500` with the same effect.
+   */
+  readonly authorizeSessionTurn?: (context: SessionTurnContext) => Promise<SessionTurnDecision>;
   /**
    * Runs one claimed execution: of a run (every claim: the first, a
    * takeover after a lease went stale, the claim after a Retry or an outline

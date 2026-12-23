@@ -31,6 +31,7 @@ import { getAgentSessionStore } from './store';
 import type { ExtractedWebPage } from './fetch-url';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 import type { Queryable } from '@openmaic/storage/document/pg';
+import { ensureSessionTurnAttributeSchema } from '@/lib/persistence/session-turn-attributes';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 
 interface AgentSessionMaterialStoreState {
@@ -58,6 +59,8 @@ async function createMaterialStore(connectionString: string): Promise<PgAgentSes
     await ensureAgentSessionMaterialSchema(locked);
     // Links reference agent_sessions too, and are read beside the copies.
     await ensureSessionMaterialLinkSchema(locked);
+    // Written with a message, as links are.
+    await ensureSessionTurnAttributeSchema(locked);
   });
   return new PgAgentSessionMaterialStore(pool);
 }

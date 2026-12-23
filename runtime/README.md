@@ -69,7 +69,8 @@ What the forwarder does:
   `authorizeStart` hook reads, except `authorization`, `proxy-authorization`,
   `x-openmaic-principal`, `x-openmaic-key-scope`, hop-by-hop headers and what
   describes the browser's own connection (`host`, `content-length`,
-  `content-encoding`, `accept-encoding`, `expect`).
+  `content-encoding`, `accept-encoding`, `expect`). For a message to the agent
+  it passes the same without `cookie`, for `authorizeSessionTurn`.
 - It answers `503 RUNTIME_UNAVAILABLE` with `Retry-After` while the Runtime
   cannot be reached or refuses the key, and works again as soon as it is back.
 - Streams are passed on as they arrive, and closing the page closes the stream
@@ -176,7 +177,8 @@ The generation run hooks (`lib/server/generation-run-hooks`) keep working:
 `authorizeStart` is asked for a start through the kernel too, with the origin
 `generation-runs`. Its `request` carries the caller's headers without
 `authorization` and `x-openmaic-principal`: the transport removes the
-runtime's own credentials before any handler sees the headers. The hooks are
+runtime's own credentials before any handler sees the headers.
+`authorizeSessionTurn` is asked before each message to the agent. The hooks are
 registered in the process that is the Runtime: the web server by default,
 `pnpm runtime` in external mode.
 
@@ -359,7 +361,8 @@ part of it: they answer `404`, like a missing one, and are never listed or named
 - **Checks before the transaction.** The models, the skill and the course are
   looked up before it, and their refusal is thrown in it, after the key: a
   repeated key answers its receipt whatever they say by then. Courses follow
-  `lib/server/courses/access.ts`.
+  `lib/server/courses/access.ts`. The host is asked last
+  (`authorizeSessionTurn`), and not at all for a key that was accepted.
 
 ### Generation runs in the contract
 

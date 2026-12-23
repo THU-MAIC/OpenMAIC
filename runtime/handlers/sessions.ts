@@ -14,6 +14,7 @@ import { supportedLocaleOf } from '@/lib/i18n/types';
 import { isStorableText } from '@/lib/persistence/owner-bound-document-store';
 import { SessionMaterialBindingError } from '@/lib/server/agent-runtime/session-materials';
 import { followFrames, RUN_EVENTS_POLL_INTERVAL_MS } from '@/lib/server/generation/run/stream';
+import { SessionTurnRefusedError } from '@/lib/server/generation-run-hooks/session-turn';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import {
   InvalidAnswerError,
@@ -39,6 +40,7 @@ import {
 import { decodeCourseRefs } from '@/lib/workbench/course-refs';
 import { decodeElementRefs } from '@/lib/workbench/element-refs';
 
+import { headersOf, requestHeaders } from './hook-headers';
 import { notFound, ownerCommand, unstorable } from './owner-command';
 import { takeStreamSlot } from './stream-slot';
 
@@ -55,6 +57,9 @@ const served =
 /** The refusals only a command on a conversation has. */
 function refusalOf(error: unknown): ErrorResult | undefined {
   if (error instanceof SessionNotFoundError) return notFound();
+  if (error instanceof SessionTurnRefusedError) {
+    return refuse(error.status, error.code, error.message, headersOf(error.headers));
+  }
   if (error instanceof SessionNotActiveError) {
     return refuse(409, 'SESSION_NOT_ACTIVE', error.message);
   }
@@ -180,7 +185,8 @@ function messageParts(body: {
   };
 }
 
-export const createSession = served<'createSession'>(async ({ caller, idempotencyKey, body }) => {
+export const createSession = served<'createSession'>(async (context) => {
+  const { caller, idempotencyKey, body } = context;
   const parts = messageParts(body);
   if (parts.refused) return parts.refused;
   const skill = body.skill?.trim();
@@ -192,41 +198,53 @@ export const createSession = served<'createSession'>(async ({ caller, idempotenc
   return (
     unstorable(skill, courseId) ??
     command(idempotencyKey, () =>
-      createSessionOnce(caller.principal, idempotencyKey, {
-        ...message,
-        // Named only when there are any: a key stands for the command as it was
-        // recorded, and before contract 0.9.0 one had no such field.
-        ...(elementRefs.length > 0 ? { elementRefs } : {}),
-        ...(skill ? { skill } : {}),
-        ...(courseId ? { courseId } : {}),
-      }),
+      createSessionOnce(
+        caller.principal,
+        idempotencyKey,
+        {
+          ...message,
+          // Named only when there are any: a key stands for the command as it was
+          // recorded, and before contract 0.9.0 one had no such field.
+          ...(elementRefs.length > 0 ? { elementRefs } : {}),
+          ...(skill ? { skill } : {}),
+          ...(courseId ? { courseId } : {}),
+        },
+        requestHeaders(context.headers),
+      ),
     )
   );
 });
 
 export const sendSessionMessage = served<'sendSessionMessage'>(
-  async ({ caller, idempotencyKey, params, body }) => {
+  async ({ caller, idempotencyKey, params, body, headers }) => {
     const parts = messageParts(body);
     if (parts.refused) return parts.refused;
     return command(idempotencyKey, () =>
-      sendMessageOnce(caller.principal, idempotencyKey, params.id!, parts.message),
+      sendMessageOnce(
+        caller.principal,
+        idempotencyKey,
+        params.id!,
+        parts.message,
+        requestHeaders(headers),
+      ),
     );
   },
 );
 
 export const answerSessionQuestion = served<'answerSessionQuestion'>(
-  async ({ caller, idempotencyKey, params, body }) => {
+  async ({ caller, idempotencyKey, params, body, headers }) => {
     const { questionSeq, source, optionIds = [] } = body;
     const text = body.text?.trim() ?? '';
     return (
       unstorable(text, ...optionIds) ??
       command(idempotencyKey, () =>
-        answerQuestionOnce(caller.principal, idempotencyKey, params.id!, {
-          questionSeq,
-          source,
-          optionIds,
-          text,
-        }),
+        answerQuestionOnce(
+          caller.principal,
+          idempotencyKey,
+          params.id!,
+          { questionSeq, source, optionIds, text },
+          requestHeaders(headers),
+        ),
       )
     );
   },

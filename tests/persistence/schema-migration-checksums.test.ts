@@ -243,6 +243,13 @@ const SHIPPED: readonly (readonly [
     'e87e9c486b8e04219b72670649dcb77deb8aa3b1f356b2c43737edf186836227',
   ],
   [
+    'session-turn-attributes',
+    1,
+    'baseline',
+    true,
+    '25f55e7036c5a7ef7a6c21d19d1bf9ddb54a9584d51a42adf2dbf0e90266ae06',
+  ],
+  [
     'user-skill',
     1,
     'baseline',

@@ -14,23 +14,31 @@
 import type { Queryable } from '@openmaic/storage/document/pg';
 
 import type { OwnerTransaction } from '@/lib/persistence/owner-transaction';
-import { acceptCommandIn, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
+import {
+  acceptCommandIn,
+  findAcceptedCommand,
+  type AcceptedCommand,
+} from '@/lib/persistence/runtime-commands';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
+import { asksAboutSessionTurns } from '@/lib/server/generation-run-hooks/session-turn';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 
 import {
   answerQuestionIn,
   authorizeTurn,
   cancelSessionIn,
+  checked,
   createSessionIn,
   deleteSessionIn,
   prepareSession,
   renameSessionIn,
   sendMessageIn,
   withSessionTransaction,
+  withTurnAdmitted,
   type QuestionReply,
   type SessionMessage,
+  type TurnAdmission,
 } from './commands';
 
 /** The first message of a conversation, and what the conversation is started with. */
@@ -49,16 +57,38 @@ function once(
   );
 }
 
-/** Make the check now; its answer, or its refusal, comes when the result is called. */
-async function checked<T>(check: () => Promise<T>): Promise<() => T> {
-  try {
-    const value = await check();
-    return () => value;
-  } catch (error) {
-    return () => {
-      throw error;
-    };
+/**
+ * {@link once} for a command that sends the agent a message, with what the
+ * host says to it. `ready` tells whether anything else refuses it, which spares
+ * asking; so does having been accepted before.
+ */
+async function turnOnce(
+  principal: OwnerPrincipal,
+  command: { action: 'create' | 'send' | 'answer'; target?: string; key: string; request: unknown },
+  { headers, courseId, ready }: { headers: Headers; courseId?: string; ready: () => unknown },
+  apply: (
+    tx: OwnerTransaction,
+    admission: () => TurnAdmission | undefined,
+  ) => Promise<{ id: string; seq: number }>,
+): Promise<AcceptedCommand> {
+  if (asksAboutSessionTurns()) {
+    const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+    const earlier = await findAcceptedCommand(pool as unknown as Queryable, principal.ownerId, {
+      type: 'session',
+      ...command,
+    });
+    if (earlier) return earlier;
+    try {
+      ready();
+    } catch {
+      // Refused in the transaction, where the repeat of a command accepted meanwhile is not.
+      return once(principal, command, (tx) => apply(tx, () => undefined));
+    }
   }
+  const { action, target: sessionId } = command;
+  return withTurnAdmitted(principal, { action, sessionId, courseId, headers }, (admission) =>
+    once(principal, command, (tx) => apply(tx, admission)),
+  );
 }
 
 /** The conversation, and the end of its log after this transaction's writes. */
@@ -74,6 +104,7 @@ export async function createSessionOnce(
   principal: OwnerPrincipal,
   key: string,
   start: SessionStart,
+  headers: Headers,
 ): Promise<AcceptedCommand> {
   const { skill, courseId, ...opening } = start;
   const prepared = await checked(async () => {
@@ -91,8 +122,11 @@ export async function createSessionOnce(
       opening,
     });
   });
-  return once(principal, { action: 'create', key, request: start }, async (tx) =>
-    receiptOf(tx, (await createSessionIn(tx, prepared())).id),
+  return turnOnce(
+    principal,
+    { action: 'create', key, request: start },
+    { headers, courseId, ready: prepared },
+    async (tx, admission) => receiptOf(tx, (await createSessionIn(tx, prepared(), admission())).id),
   );
 }
 
@@ -101,12 +135,18 @@ export async function sendMessageOnce(
   key: string,
   id: string,
   message: SessionMessage,
+  headers: Headers,
 ): Promise<AcceptedCommand> {
   const authorized = await checked(() => authorizeTurn(principal));
-  return once(principal, { action: 'send', target: id, key, request: message }, async (tx) => {
-    authorized();
-    return { id, seq: (await sendMessageIn(tx, id, message)).seq };
-  });
+  return turnOnce(
+    principal,
+    { action: 'send', target: id, key, request: message },
+    { headers, ready: authorized },
+    async (tx, admission) => {
+      authorized();
+      return { id, seq: (await sendMessageIn(tx, id, message, admission)).seq };
+    },
+  );
 }
 
 export async function answerQuestionOnce(
@@ -114,12 +154,18 @@ export async function answerQuestionOnce(
   key: string,
   id: string,
   reply: QuestionReply,
+  headers: Headers,
 ): Promise<AcceptedCommand> {
   const authorized = await checked(() => authorizeTurn(principal));
-  return once(principal, { action: 'answer', target: id, key, request: reply }, async (tx) => {
-    authorized();
-    return { id, seq: (await answerQuestionIn(tx, id, reply)).seq };
-  });
+  return turnOnce(
+    principal,
+    { action: 'answer', target: id, key, request: reply },
+    { headers, ready: authorized },
+    async (tx, admission) => {
+      authorized();
+      return { id, seq: (await answerQuestionIn(tx, id, reply, admission)).seq };
+    },
+  );
 }
 
 export function cancelSessionOnce(

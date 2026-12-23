@@ -506,6 +506,17 @@ describe('commands', () => {
       ...(['POST', '', 404, 'COURSE_NOT_FOUND', /no such course[^]*courses list/] as const),
     ],
     [['new', 'a', '--skill', 'x'], 'POST', '', 400, 'UNKNOWN_SKILL', /Said by the runtime/],
+    [['send', 'x', 'a'], 'POST', '/x/send', 402, 'A_CODE_OF_THE_HOST', /Said by the runtime/],
+    [
+      ['send', 'x', 'a'],
+      ...([
+        'POST',
+        '/x/send',
+        500,
+        'TURN_CHECK_FAILED',
+        /nothing was sent[^]*Send it again/,
+      ] as const),
+    ],
   ])('%j explains a refusal: %s %s %i %s', async (argv, method, suffix, status, code, text) => {
     await runtime({ [`${method} /v1/sessions${suffix}`]: refusal(status, code) });
     const result = await openmaic('sessions', ...argv);

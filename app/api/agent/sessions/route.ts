@@ -19,7 +19,9 @@ import { SessionMaterialBindingError } from '@/lib/server/agent-runtime/session-
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
 import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { buildRequestOrigin, isValidClassroomId } from '@/lib/server/classroom-storage';
-import { createSession, UnknownSkillError } from '@/lib/server/sessions/commands';
+import { createSession, UnknownSkillError, type NewSession } from '@/lib/server/sessions/commands';
+import { SessionTurnRefusedError } from '@/lib/server/generation-run-hooks/session-turn';
+import { turnRefused } from '@/lib/server/agent-runtime/route-response';
 import { decodeCourseRefs } from '@/lib/workbench/course-refs';
 
 export const runtime = 'nodejs';
@@ -104,7 +106,7 @@ export async function POST(req: NextRequest) {
     // the upstream document store has no owner partition yet.
     let meta: Awaited<ReturnType<typeof createSession>>;
     try {
-      meta = await createSession(principal, {
+      const input: NewSession = {
         prompt,
         ...(stageId ? { stageId } : {}),
         existingCourse,
@@ -122,8 +124,10 @@ export async function POST(req: NextRequest) {
               },
             }
           : {}),
-      });
+      };
+      meta = await createSession(principal, input, req.headers);
     } catch (error) {
+      if (error instanceof SessionTurnRefusedError) return turnRefused(error, responseHeaders);
       if (error instanceof UnknownSkillError) {
         return new NextResponse(
           JSON.stringify({
