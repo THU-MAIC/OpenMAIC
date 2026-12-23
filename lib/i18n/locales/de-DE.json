@@ -807,7 +807,8 @@
         "emptyDiscussion": "Diskussionsrunde ohne Thema"
       },
       "fixWithAgent": "Mit KI beheben",
-      "fixPrefill": "Bitte behebe die Probleme in diesem Kurs."
+      "fixPrefill": "Bitte behebe die Probleme in diesem Kurs.",
+      "loadFailed": "Die Probleme in diesem Kurs konnten nicht geprüft werden."
     }
   },
   "whiteboard": {

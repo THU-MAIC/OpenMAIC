@@ -5,8 +5,8 @@ import type { Page } from '@playwright/test';
 
 /**
  * The course issues list (issue #2329): one place in the editor for every
- * problem in a course, derived from the course itself, so an entry goes away
- * once its cause is fixed.
+ * problem in a course, derived from the saved course on the server, so an
+ * entry goes away once its cause is fixed.
  */
 
 function course(stageId: string, { fixed }: { fixed: boolean }) {
@@ -76,11 +76,11 @@ function course(stageId: string, { fixed }: { fixed: boolean }) {
   };
 }
 
-async function editCourse(page: Page, stageId: string) {
-  await page.goto(`/classroom/${stageId}`);
-  // The standalone classroom's Learn | Edit control: a button group since the
-  // phone layout work (#2313); the earlier single switch is still accepted so
-  // this helper does not depend on which chrome the route renders.
+async function editCourse(page: Page, path: string) {
+  await page.goto(path);
+  // The editor's Learn | Edit control: a button group since the phone layout
+  // work (#2313); the earlier single switch is still accepted so this helper
+  // does not depend on which chrome the route renders.
   const edit = page.getByTestId('workbench-mode-editing');
   const legacyEdit = page.getByRole('switch', { name: /edit course/i }).first();
   await expect(edit.or(legacyEdit)).toBeVisible();
@@ -103,7 +103,7 @@ test('the owner sees every issue in one list, goes to its page, and the list cle
   await page.addInitScript(() => localStorage.setItem('locale', 'en-US'));
   const stageId = uniqueStageId('course-issues-list');
   await seedServerDocument(page, course(stageId, { fixed: false }));
-  await editCourse(page, stageId);
+  await editCourse(page, `/classroom/${stageId}`);
 
   const count = page.getByTestId('edit-course-issues-count');
   await expect(count).toHaveText('2');
@@ -124,8 +124,57 @@ test('the owner sees every issue in one list, goes to its page, and the list cle
   // Fixing the causes clears their issues: the list is derived, not recorded.
   await page.goto('about:blank');
   await seedServerDocument(page, course(stageId, { fixed: true }));
-  await editCourse(page, stageId);
+  await editCourse(page, `/classroom/${stageId}`);
   await expect(count).toHaveCount(0);
   await page.getByTestId('edit-course-issues').click();
   await expect(page.getByTestId('course-issues-popover')).toContainText(/no issues/i);
 });
+
+/** Where the editor shows the list: the course's own page, and the workspace pane. */
+const EDITORS = [
+  { name: 'the standalone classroom', url: (stageId: string) => `/classroom/${stageId}` },
+  {
+    name: 'the workspace',
+    url: (stageId: string) => `/workspace?course=${stageId}`,
+    workspace: true,
+  },
+];
+
+for (const editor of EDITORS) {
+  test(`the list follows a fix written elsewhere without a reload (${editor.name})`, async ({
+    page,
+  }) => {
+    // The workspace is served only with both workbench runtime flags enabled.
+    test.skip(
+      editor.workspace && process.env.MOBILE_WORKSPACE_E2E !== 'true',
+      'Requires workspace server',
+    );
+    test.setTimeout(120_000);
+    await page.addInitScript(() => localStorage.setItem('locale', 'en-US'));
+    if (editor.workspace) {
+      // The workspace's first-run tours would cover the editor.
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          'openmaic:workspace:onboarding',
+          JSON.stringify({ home: 1, pane: 1, edit: 1 }),
+        ),
+      );
+    }
+    const stageId = uniqueStageId('course-issues-elsewhere');
+    await seedServerDocument(page, course(stageId, { fixed: false }));
+    await editCourse(page, editor.url(stageId));
+
+    const count = page.getByTestId('edit-course-issues-count');
+    // The workspace takes longer to open, and a loaded database answers slowly.
+    await expect(count).toHaveText('2', { timeout: 30_000 });
+
+    // Another writer fixes the course on the server, as the agent's tools do.
+    // The freshness sync takes the change into the open editor, and the list is
+    // read again: no reload, no edit made here.
+    await seedServerDocument(page, course(stageId, { fixed: true }));
+    // Long enough for the sync's fallback clock, should its stream not answer.
+    await expect(count).toHaveCount(0, { timeout: 45_000 });
+    await page.getByTestId('edit-course-issues').click();
+    await expect(page.getByTestId('course-issues-popover')).toContainText(/no issues/i);
+  });
+}

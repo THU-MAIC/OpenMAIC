@@ -778,7 +778,8 @@
         "emptyDiscussion": "A discussão não tem tópico"
       },
       "fixWithAgent": "Corrigir com IA",
-      "fixPrefill": "Por favor corrija os problemas deste curso."
+      "fixPrefill": "Por favor corrija os problemas deste curso.",
+      "loadFailed": "Não foi possível verificar os problemas deste curso."
     }
   },
   "stage": {

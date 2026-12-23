@@ -7,12 +7,13 @@
  * itself a "Go to" button and each issue is a non-interactive text row. The
  * one "Fix with AI" entry point is course-level, in the popover header.
  *
- * It shows what the current document says, so an entry disappears the moment
- * its cause is fixed — the same derivation, never bookkeeping. Narration
- * issues whose device-local audio evidence has not been checked yet stay
- * hidden, so the list never guesses. An interactive page's runtime errors are
- * not listed here: they are reported to the agent by the tool that wrote the
- * page.
+ * It shows what the saved document says, as the server derives it (the same
+ * derivation as the agent's `list_course_issues`): an entry disappears once
+ * its fix is saved, never by bookkeeping. Narration issues whose
+ * device-local audio evidence has not been checked yet stay hidden, so the
+ * list never guesses; nor is a list that could not be read passed off as "no
+ * issues". An interactive page's runtime errors are not listed here: they are
+ * reported to the agent by the tool that wrote the page.
  */
 import { useMemo, useState } from 'react';
 import { CheckCircle, TriangleAlert } from 'lucide-react';
@@ -44,7 +45,7 @@ export function CourseIssuesButton() {
   const courseId = useStageStore((s) => s.stage?.id);
   const setCurrentSceneId = useStageStore((s) => s.setCurrentSceneId);
   const { handOff } = useAgentFix();
-  const collected = useCourseIssues();
+  const { issues: collected, unavailable } = useCourseIssues();
   const issues = useMemo(
     () => collected.filter((issue) => issue.evidence !== 'local-audio-unchecked'),
     [collected],
@@ -135,9 +136,17 @@ export function CourseIssuesButton() {
         </div>
         <div className="max-h-80 overflow-y-auto p-1.5">
           {groups.length === 0 ? (
-            <div className="flex flex-col items-center gap-1 px-2 py-4 text-xs text-gray-400 dark:text-gray-500">
-              <CheckCircle className="size-4" aria-hidden />
-              <p>{t('edit.issues.empty')}</p>
+            // A list that could not be read is not a course without issues.
+            <div
+              className="flex flex-col items-center gap-1 px-2 py-4 text-xs text-gray-400 dark:text-gray-500"
+              data-testid={unavailable ? 'course-issues-unavailable' : undefined}
+            >
+              {unavailable ? (
+                <TriangleAlert className="size-4" aria-hidden />
+              ) : (
+                <CheckCircle className="size-4" aria-hidden />
+              )}
+              <p>{t(unavailable ? 'edit.issues.loadFailed' : 'edit.issues.empty')}</p>
             </div>
           ) : (
             groups.map((group) => (

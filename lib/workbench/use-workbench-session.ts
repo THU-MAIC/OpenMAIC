@@ -639,6 +639,7 @@ export function useStageFreshnessSync(
           useStageStore.setState((state) => ({
             stage: (doc.stage as unknown as Stage) ?? state.stage,
             scenes,
+            stageSyncApplied: state.stageSyncApplied + 1,
             outlines,
             // Select the newest page the first time anything exists, then
             // leave the user's selection alone.
@@ -777,6 +778,7 @@ export function useStageFreshnessSync(
               : (nextScenes[nextScenes.length - 1]?.id ?? null);
           return {
             scenes: nextScenes,
+            stageSyncApplied: state.stageSyncApplied + 1,
             ...(currentSceneId !== current ? { currentSceneId } : {}),
           };
         });

@@ -807,7 +807,8 @@
         "emptyDiscussion": "Discussion has no topic"
       },
       "fixWithAgent": "Fix with AI",
-      "fixPrefill": "Please fix the issues in this course."
+      "fixPrefill": "Please fix the issues in this course.",
+      "loadFailed": "Couldn't check this course for issues."
     }
   },
   "whiteboard": {

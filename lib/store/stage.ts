@@ -618,6 +618,13 @@ interface StageState {
   // for that save can read them again without waiting for its next signal.
   serverManifestByStage: Record<string, StageManifest>;
   stageSyncRequest: number;
+  /**
+   * Moves whenever the sync takes scenes the server holds into the store: a
+   * change written elsewhere (the agent, another tab), or the read a sync
+   * starts with. Whatever is derived from the saved document can be read
+   * again.
+   */
+  stageSyncApplied: number;
 
   // Actions
   setStage: (stage: Stage) => void;
@@ -806,6 +813,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   failedOutlines: [],
   serverManifestByStage: {},
   stageSyncRequest: 0,
+  stageSyncApplied: 0,
 
   // Actions
   setStage: (stage) => {

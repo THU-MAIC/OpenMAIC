@@ -807,7 +807,8 @@
         "emptyDiscussion": "La discussion n’a pas de sujet"
       },
       "fixWithAgent": "Corriger avec l'IA",
-      "fixPrefill": "Veuillez corriger les problèmes de ce cours."
+      "fixPrefill": "Veuillez corriger les problèmes de ce cours.",
+      "loadFailed": "Impossible de vérifier les problèmes de ce cours."
     }
   },
   "whiteboard": {

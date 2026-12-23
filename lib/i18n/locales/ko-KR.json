@@ -807,7 +807,8 @@
         "emptyDiscussion": "토론 주제가 없습니다"
       },
       "fixWithAgent": "AI로 수정",
-      "fixPrefill": "이 코스의 문제를 수정해 주세요."
+      "fixPrefill": "이 코스의 문제를 수정해 주세요.",
+      "loadFailed": "이 코스의 문제를 확인하지 못했습니다."
     }
   },
   "whiteboard": {

@@ -807,7 +807,8 @@
         "emptyDiscussion": "Thảo luận chưa có chủ đề"
       },
       "fixWithAgent": "Sửa bằng AI",
-      "fixPrefill": "Hãy sửa các vấn đề trong khóa học này."
+      "fixPrefill": "Hãy sửa các vấn đề trong khóa học này.",
+      "loadFailed": "Không kiểm tra được vấn đề của bài học này."
     }
   },
   "whiteboard": {

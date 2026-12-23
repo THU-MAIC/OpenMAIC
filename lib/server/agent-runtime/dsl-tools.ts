@@ -2,10 +2,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { nanoid } from 'nanoid';
 import { Type, type Static } from 'typebox';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
-import { collectCourseIssues } from '@openmaic/dsl';
 import type { Action } from '@/lib/types/action';
 import type { Scene, SlideContent } from '@/lib/types/stage';
 import { validateAppScene } from '@/lib/document-store/validators';
+import { collectServerCourseIssues } from './course-issues';
 import type { CourseDocument, CourseToolDeps } from './course-tools';
 import { putSceneBringingCurrent } from './document-writes';
 import { runStageMutation } from './mutation-fence';
@@ -1457,9 +1457,9 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
   };
 
   /**
-   * The course's current problems, derived by the same `collectCourseIssues`
-   * the editor's issues list uses (RFC #1899), so a fixed cause is gone from
-   * both. Read-only.
+   * The course's current problems, derived by `collectServerCourseIssues`,
+   * which the editor's issues list reads too (RFC #1899), so a fixed cause is
+   * gone from both. Read-only.
    *
    * What the server cannot see is said, not guessed: narration a browser may
    * still hold on the owner's device is listed and marked "possibly local
@@ -1484,11 +1484,7 @@ export function buildDslCourseTools(deps: CourseToolDeps): AgentTool<never, neve
           : scenes.filter((scene) => scene.id === params.sceneId);
       if (target.length === 0 && params.sceneId !== undefined)
         return toolResult(`Scene ${JSON.stringify(params.sceneId)} was not found.`, {}, true);
-      const issues = collectCourseIssues(
-        { scenes: target },
-        // A run that cannot synthesize narration does not report its absence.
-        deps.capabilities ? { narrationEnabled: deps.capabilities.isAvailable('tts') } : {},
-      );
+      const issues = collectServerCourseIssues(target, deps.capabilities);
       const byId = new Map(target.map((scene) => [scene.id, scene]));
       const listed = issues.slice(0, MAX_LISTED_ISSUES).map((issue, _i, _arr) => {
         const scene = byId.get(issue.sceneId)!;

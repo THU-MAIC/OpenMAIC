@@ -807,7 +807,8 @@
         "emptyDiscussion": "ディスカッションの主題がありません"
       },
       "fixWithAgent": "AIで修正",
-      "fixPrefill": "このコースの問題を修正してください。"
+      "fixPrefill": "このコースの問題を修正してください。",
+      "loadFailed": "このコースの問題を確認できませんでした。"
     }
   },
   "whiteboard": {

@@ -14,9 +14,29 @@ import {
   type AgentFixRequest,
 } from '@/lib/workbench/agent-fix-handoff';
 import type { Scene } from '@/lib/types/stage';
-import { setModelSettingsViewForTests } from '../helpers/model-settings-view';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// The server's side of the list: `GET /api/stages/[id]/issues` derived over the
+// document a test says is saved, or refusing to answer on demand.
+const server = vi.hoisted(() => ({
+  saved: [] as unknown[],
+  reads: 0,
+  failNext: false,
+}));
+vi.mock('@/lib/edit/fetch-course-issues', async () => {
+  const { courseIssuesAsTheServerListsThem } = await import('../helpers/course-issues-server');
+  return {
+    fetchCourseIssues: async () => {
+      server.reads += 1;
+      if (server.failNext) {
+        server.failNext = false;
+        throw new Error('Course issues could not be read: 503');
+      }
+      return courseIssuesAsTheServerListsThem(server.saved as never);
+    },
+  };
+});
 
 // Counts how often the list asks the device cache, passing every call through.
 const cacheQueries = vi.hoisted(() => ({ count: 0 }));
@@ -124,11 +144,17 @@ async function render(element: ReactElement) {
   });
 }
 
-function Probe() {
-  const issues = useCourseIssues();
+function Probe({
+  onRender,
+}: {
+  onRender?: (view: { rows: string[]; unavailable: boolean }) => void;
+}) {
+  const { issues, unavailable } = useCourseIssues();
+  const shown = issues.map((issue) => `${issue.sceneId}:${issue.kind}`);
+  onRender?.({ rows: shown, unavailable });
   return createElement(
     'ul',
-    null,
+    { 'data-unavailable': String(unavailable) },
     issues.map((issue) =>
       createElement(
         'li',
@@ -140,6 +166,25 @@ function Probe() {
 }
 
 const rows = () => [...(container?.querySelectorAll('li') ?? [])].map((li) => li.textContent);
+const unavailable = () => container?.querySelector('ul')?.dataset.unavailable;
+
+/** An edit in the editor that is not saved yet: the server does not have it. */
+const edit = (scenes: Scene[]) =>
+  act(async () => {
+    useStageStore.setState({ scenes });
+  });
+/** Let an edit's save settle: the server holds it now, and the list reads again. */
+const save = async (scenes: Scene[]) => {
+  server.saved = scenes;
+  await act(async () => {
+    useStageStore.setState((state) => ({
+      scenes,
+      stageSyncRequest: state.stageSyncRequest + 1,
+    }));
+    // Let the read the settled save triggers answer.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+};
 const testId = (id: string) => container?.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const listedKinds = () =>
   [...(container?.querySelectorAll<HTMLElement>('[data-testid="course-issue-item"]') ?? [])].map(
@@ -177,7 +222,9 @@ async function settle(done: () => boolean) {
 }
 
 beforeEach(() => {
-  setModelSettingsViewForTests({ tts: { registryId: 'openai-tts' } });
+  server.saved = [unvoiced, cue, clean];
+  server.reads = 0;
+  server.failNext = false;
   useStageStore.setState({
     stage: { id: 'course-1', name: 'Course', createdAt: 1, updatedAt: 1 },
     scenes: [unvoiced, cue, clean],
@@ -191,23 +238,24 @@ afterEach(async () => {
   root = null;
   container = null;
   await db.audioFiles.clear();
-  setModelSettingsViewForTests(null);
   useStageStore.setState(useStageStore.getInitialState());
 });
 
 describe('useCourseIssues', () => {
-  it('derives the whole course and follows the live document and device cache', async () => {
+  it('lists what the server lists for the saved course, and follows saves and the device cache', async () => {
     await render(createElement(Probe));
     expect(rows()).toEqual(['scene-a:speech-without-audio', 'scene-b:dangling-cue']);
 
-    // Fixing a cause clears its issue: the cue was removed, and the narration
-    // was found in this device's cache.
-    await act(async () => {
-      useStageStore.setState({
-        scenes: [unvoiced, { ...cue, actions: cue.actions!.slice(0, 1) }, clean],
-      });
-    });
+    // The cue was removed in the editor. The server does not have it yet, so
+    // the list does not either: it shows the saved document.
+    await edit([unvoiced, { ...cue, actions: cue.actions!.slice(0, 1) }, clean]);
+    expect(rows()).toEqual(['scene-a:speech-without-audio', 'scene-b:dangling-cue']);
+
+    // Once the save settles, the fix is the server's, and so the list's.
+    await save([unvoiced, { ...cue, actions: cue.actions!.slice(0, 1) }, clean]);
     expect(rows()).toEqual(['scene-a:speech-without-audio']);
+
+    // Narration found in this device's cache is not an issue here.
     await act(async () => {
       await db.audioFiles.put({
         id: 'tts_s1_speech-a',
@@ -227,28 +275,92 @@ describe('useCourseIssues', () => {
     const queries = cacheQueries.count;
 
     // A page title or a cue is not narration: the cache is not asked again.
-    await act(async () => {
-      useStageStore.setState({
-        scenes: [
-          { ...unvoiced, title: 'Renamed' },
-          { ...cue, actions: cue.actions!.slice(0, 1) },
-          clean,
-        ],
-      });
-    });
+    await edit([unvoiced, { ...cue, actions: cue.actions!.slice(0, 1) }, clean]);
     expect(cacheQueries.count).toBe(queries);
 
     // Rewording a narration line is: its audio may no longer match.
+    await edit([
+      { ...unvoiced, actions: [{ id: 'speech-a', type: 'speech', text: 'Hello again' }] },
+      cue,
+      clean,
+    ]);
+    expect(cacheQueries.count).toBe(queries + 1);
+  });
+
+  it('reads again when a save settles, and when a change written elsewhere is synced', async () => {
+    await render(createElement(Probe));
+    expect(server.reads).toBe(1);
+
+    // An edit alone reads nothing: the server has not changed.
+    await edit([{ ...unvoiced, title: 'Renamed' }, cue, clean]);
+    expect(server.reads).toBe(1);
+
+    await save([{ ...unvoiced, title: 'Renamed' }, cue, clean]);
+    expect(server.reads).toBe(2);
+
+    // The agent, or another tab, wrote the course, and the freshness sync took
+    // its scenes into the store: the saved document is no longer what the list
+    // was read from.
+    const synced = () =>
+      act(async () => {
+        useStageStore.setState((state) => ({ stageSyncApplied: state.stageSyncApplied + 1 }));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    await synced();
+    expect(server.reads).toBe(3);
+
+    // What the sync records about the server is not a scene it took: a sync
+    // that verified the same document does not read it again.
     await act(async () => {
       useStageStore.setState({
-        scenes: [
-          { ...unvoiced, actions: [{ id: 'speech-a', type: 'speech', text: 'Hello again' }] },
-          cue,
-          clean,
-        ] as Scene[],
+        serverManifestByStage: {
+          'course-1': { rev: 2, scenes: [{ id: 'scene-a', order: 1, rev: 5 }] },
+        },
       });
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    expect(cacheQueries.count).toBe(queries + 1);
+    expect(server.reads).toBe(3);
+  });
+
+  it("drops the previous course's list when the course changes", async () => {
+    const views: { rows: string[]; unavailable: boolean }[] = [];
+    await render(createElement(Probe, { onRender: (view) => views.push(view) }));
+    expect(views.at(-1)?.rows).toHaveLength(2);
+
+    server.saved = [unvoiced];
+    const before = views.length;
+    await act(async () => {
+      useStageStore.setState({
+        stage: { id: 'course-2', name: 'Other', createdAt: 1, updatedAt: 1 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    // Nothing of course-1 was carried over, in any render along the way.
+    expect(views.slice(before).every((view) => !view.rows.includes('scene-b:dangling-cue'))).toBe(
+      true,
+    );
+    expect(views.slice(before)[0]?.rows).toEqual([]);
+    expect(views.at(-1)?.rows).toEqual(['scene-a:speech-without-audio']);
+  });
+
+  it('says the list is unavailable when it could not be read, until a read succeeds', async () => {
+    server.failNext = true;
+    await render(createElement(Probe));
+    expect(unavailable()).toBe('true');
+    expect(rows()).toEqual([]);
+
+    await save([unvoiced, cue, clean]);
+    expect(unavailable()).toBe('false');
+    expect(rows()).toEqual(['scene-a:speech-without-audio', 'scene-b:dangling-cue']);
+  });
+
+  it('keeps the last list when a later read fails', async () => {
+    await render(createElement(Probe));
+    server.failNext = true;
+    await save([unvoiced, cue, clean]);
+    expect(server.reads).toBe(2);
+    expect(unavailable()).toBe('false');
+    expect(rows()).toEqual(['scene-a:speech-without-audio', 'scene-b:dangling-cue']);
   });
 });
 
@@ -288,8 +400,8 @@ describe('CourseIssuesButton', () => {
     });
   });
 
-  // Every kind `collectCourseIssues` reports from the document reaches the
-  // list with its own label, and leaves it once its cause is fixed.
+  // Every kind the server reports from the document reaches the list with its
+  // own label, and leaves it once its cause is fixed and saved.
   const voiced = { id: 'speech-ok', type: 'speech', text: 'Hi', audioId: 'asset-ok' };
   const image = (src: string) => [
     { id: 'el-present', type: 'text' },
@@ -388,6 +500,7 @@ describe('CourseIssuesButton', () => {
       'Sentinel',
     );
     const settled = 'sentinel:speech-without-audio';
+    server.saved = [entry.broken, sentinel];
     useStageStore.setState({ scenes: [entry.broken, sentinel] });
     await render(owner(vi.fn()));
     await act(async () => testId('edit-course-issues')?.click());
@@ -396,9 +509,7 @@ describe('CourseIssuesButton', () => {
     expect(itemOn('k')?.textContent).toContain(entry.label);
     expect(testId('edit-course-issues-count')?.textContent).toBe('2');
 
-    await act(async () => {
-      useStageStore.setState({ scenes: [entry.fixed, sentinel] });
-    });
+    await save([entry.fixed, sentinel]);
     await settle(() => listed().includes(settled));
     expect(listed()).toEqual([settled]);
     expect(testId('edit-course-issues-count')?.textContent).toBe('1');
@@ -413,11 +524,24 @@ describe('CourseIssuesButton', () => {
   });
 
   it('says so when the course has no issues', async () => {
+    server.saved = [clean];
     useStageStore.setState({ scenes: [clean] });
     await render(owner(vi.fn()));
     expect(testId('edit-course-issues-count')).toBeNull();
     await act(async () => testId('edit-course-issues')?.click());
     expect(testId('course-issues-popover')?.textContent).toContain('edit.issues.empty');
+    expect(testId('course-issues-fix-all')).toBeNull();
+  });
+
+  it('says so, instead of "no issues", when the list could not be read', async () => {
+    server.failNext = true;
+    await render(owner(vi.fn()));
+    await act(async () => testId('edit-course-issues')?.click());
+    const popover = testId('course-issues-popover');
+    expect(popover?.textContent).toContain('edit.issues.loadFailed');
+    expect(popover?.textContent).not.toContain('edit.issues.empty');
+    expect(container?.querySelectorAll('[data-testid="course-issue-item"]')).toHaveLength(0);
+    expect(testId('edit-course-issues-count')).toBeNull();
     expect(testId('course-issues-fix-all')).toBeNull();
   });
 });
