@@ -19,6 +19,7 @@ const SERVICE_KEY = 'k'.repeat(48);
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'openmaic-runtime-smoke-'));
 const children = new Set<ChildProcess>();
+const itOnPosix = it.skipIf(process.platform === 'win32');
 
 interface Started {
   child: ChildProcess;
@@ -124,11 +125,17 @@ describe('the runtime process on loopback', () => {
     }
   });
 
-  it('stops on SIGTERM and removes its connection file', async () => {
-    started.child.kill('SIGTERM');
-    await started.exited;
-    expect(fs.existsSync(path.join(directory, 'loopback', 'connection.json'))).toBe(false);
-  }, 60_000);
+  // Windows has no SIGTERM: `kill` ends the process at once. scripts/smoke-test-windows-serve.ps1
+  // checks the shutdown there.
+  itOnPosix(
+    'stops on SIGTERM and removes its connection file',
+    async () => {
+      started.child.kill('SIGTERM');
+      await started.exited;
+      expect(fs.existsSync(path.join(directory, 'loopback', 'connection.json'))).toBe(false);
+    },
+    60_000,
+  );
 });
 
 describe('the runtime process on every interface', () => {

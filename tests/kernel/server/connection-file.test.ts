@@ -61,7 +61,8 @@ async function runtime(token: string) {
 describe('the connection file of several runtimes', () => {
   it('stays with the one that runs, whoever starts or stops next to it', async () => {
     const first = await runtime('first');
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX permission bits: a file there always reports 0o666.
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     const second = await runtime('second');
     expect(holder()).toBe('first');
     second.release();

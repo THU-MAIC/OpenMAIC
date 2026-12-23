@@ -31,3 +31,12 @@ Guidance for coding agents working in this repository, including the automated C
 - Prompt and schema first: fix generation or model behavior at the prompt or schema boundary instead of heuristic output patching or rigid code gates; validate deterministic prerequisites upfront rather than building complex mid-run recovery.
 - Runtime and prompt hygiene: delimit authoritative runtime state from learner input, keep feature-specific rules out of global prompts, and keep docs or UI copy aligned when scope changes.
 - Server-side requests to user-supplied URLs go through the existing URL guard.
+
+## Windows
+
+New features must work on Windows as well as on macOS and Linux. For a change that touches processes, signals, paths or file permissions, say in the PR description how you checked it on Windows. What usually differs:
+
+- `child.kill()` ends a process at once, without its shutdown. Ctrl-C reaches every process of the console by itself.
+- Paths contain `\` and drive letters, and often spaces or non-ASCII characters.
+
+CI checks a pull request on Windows with one job: install, types, and the CLI and the Runtime as real processes. Add a test there when it does not reach your change. The unit tests run on Windows in the merge queue and after a push to `main`. Ask a maintainer for the `windows` label when your change touches one of the areas above or adds unit tests for them: it runs the unit tests on the pull request at once, and again with every push.

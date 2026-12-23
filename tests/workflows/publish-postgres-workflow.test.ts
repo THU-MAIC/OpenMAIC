@@ -115,7 +115,8 @@ jq -r "$4" "${bin}/$file"
   });
 });
 
-describe('release archives', () => {
+// The archives are packed and checked on Linux and macOS runners.
+describe.skipIf(process.platform === 'win32')('release archives', () => {
   const platform = 'linux-x64';
   let directory: string;
   let root: string;

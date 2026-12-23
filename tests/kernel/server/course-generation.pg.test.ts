@@ -191,6 +191,9 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('a course through the runtime proc
       .toMatchObject({ resource: { type: 'course', id: course.id }, resourceSeq: course.seq });
     expect(changes().map((change) => change.seq)).toEqual(changes().map((_, index) => index + 1));
 
+    // Windows has no SIGTERM: `kill` ends the process at once.
+    if (process.platform === 'win32') return;
+
     // Stopping ends the open stream cleanly, and does not wait for it.
     const stopped = performance.now();
     child.kill('SIGTERM');

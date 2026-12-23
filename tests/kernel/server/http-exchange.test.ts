@@ -30,6 +30,7 @@ const TOKEN = 'local-token-for-tests';
 const SERVICE_KEY = 's'.repeat(40);
 const RUN = '/v1/generations/run-AAAAAAAAAAAAAAAA';
 const UNTIL = { timeout: 5_000, interval: 10 };
+const itOnPosix = it.skipIf(process.platform === 'win32');
 
 type Item = StreamItem<OperationFrame<'streamGenerationEvents'>>;
 
@@ -179,7 +180,9 @@ describe('a command request', () => {
     expect(status).toBe(413);
   });
 
-  it('stops reading a body without a length once it passes the limit', async () => {
+  // Windows drops an answer that arrives before the reset of a connection with
+  // unread data, so the client there sees ECONNRESET and no 413.
+  itOnPosix('stops reading a body without a length once it passes the limit', async () => {
     const base = await serve({ startGeneration: start });
     let written = 0;
     const answer = await new Promise<{ status: number; code: string }>((resolve, reject) => {
