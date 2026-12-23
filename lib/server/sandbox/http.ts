@@ -68,6 +68,9 @@ export function sandboxPrincipalResponse(
       }
       const response = await handle(principal);
       headers.forEach((value, key) => response.headers.set(key, value));
+      // Without `no-transform`, Next.js compresses the stream.
+      if (response.headers.get('content-type')?.startsWith('text/event-stream'))
+        response.headers.set('cache-control', 'no-store, no-transform');
       response.headers.set('x-content-type-options', 'nosniff');
       return response;
     } catch (error) {
