@@ -153,6 +153,29 @@ function npmPublish({ archive }, ...extra) {
   });
 }
 
+/** Publish what the registry still needs, or stop at the dry run. */
+export async function release(packages, publish, registry) {
+  const { missing, problems } = plan(packages, await Promise.all(packages.map(registry.lookUp)));
+  if (publish) assert.equal(problems.length, 0, problems.join('\n'));
+  // npm refuses even a dry run of a version that exists, so ask only about the missing ones.
+  for (const pkg of missing) {
+    // npm must send these bytes, not a repacked copy.
+    const report = JSON.parse(registry.npmPublish(pkg, '--dry-run', '--json'));
+    assert.equal(report.integrity, pkg.integrity, `${pkg.name}: npm changed the archive`);
+  }
+  if (!publish) {
+    for (const problem of problems) console.log(`::notice::A release would stop here: ${problem}`);
+    console.log('Rehearsal complete. Nothing was published.');
+    return;
+  }
+  for (const pkg of missing) {
+    registry.npmPublish(pkg, '--provenance');
+    console.log(`Published ${pkg.name}@${pkg.version}`);
+  }
+  for (const pkg of packages) await registry.confirm(pkg);
+  console.log('All four packages are published and match this run.');
+}
+
 async function main(directory, mode) {
   assert(mode === undefined || mode === '--publish', `Unknown option ${mode}`);
   // Only a job that was granted an OIDC identity gets past this line.
@@ -162,12 +185,6 @@ async function main(directory, mode) {
   const packages = PLATFORMS.map((platform) =>
     inspect(join(directory, `pg16-${platform}`, 'postgres.tgz'), platform, digests[platform]),
   );
-  for (const pkg of packages) {
-    // npm must send these bytes, not a repacked copy.
-    const report = JSON.parse(npmPublish(pkg, '--dry-run', '--json'));
-    assert.equal(report.integrity, pkg.integrity, `${pkg.name}: npm changed the archive`);
-  }
-
   const commit = process.env.GITHUB_SHA;
   const record = { commit, packages: packages.map(({ archive: _, ...pkg }) => pkg) };
   writeFileSync('release.json', JSON.stringify(record, null, 2) + '\n');
@@ -181,19 +198,11 @@ async function main(directory, mode) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`);
   }
 
-  const { missing, problems } = plan(packages, await Promise.all(packages.map(lookUp)));
-  if (!mode) {
-    for (const problem of problems) console.log(`::notice::A release would stop here: ${problem}`);
-    console.log('Rehearsal complete. Nothing was published.');
-    return;
-  }
-  assert.equal(problems.length, 0, problems.join('\n'));
-  for (const pkg of missing) {
-    npmPublish(pkg, '--provenance');
-    console.log(`Published ${pkg.name}@${pkg.version}`);
-  }
-  for (const pkg of packages) await confirm(pkg, commit);
-  console.log('All four packages are published and match this run.');
+  await release(packages, Boolean(mode), {
+    lookUp,
+    npmPublish,
+    confirm: (pkg) => confirm(pkg, commit),
+  });
 }
 
 if (import.meta.main) await main(...process.argv.slice(2));

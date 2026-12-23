@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { load } from 'js-yaml';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkPublished, inspect, plan } from '../../tools/postgres/release.mjs';
+import { checkPublished, inspect, plan, release } from '../../tools/postgres/release.mjs';
 import { manifest } from '../../tools/postgres/targets.mjs';
 
 interface Job {
@@ -166,7 +166,8 @@ describe('release archives', () => {
 
   it('rejects links, repeated paths, extra files, changed files and lifecycle scripts', () => {
     record();
-    expect(() => inspect(...pack('package/LICENSE'))).toThrow('duplicate paths');
+    // GNU tar stores the repeated file as a link to the first copy.
+    expect(() => inspect(...pack('package/LICENSE'))).toThrow(/duplicate paths|not a regular file/);
     writeFileSync(join(root, 'bin/postgres'), 'changed');
     expect(() => inspect(...pack())).toThrow('file digests');
     writeFileSync(
@@ -192,6 +193,45 @@ describe('release plan', () => {
       missing: [packages[1]],
       problems: [],
     });
+  });
+
+  // Like npm 11, refuses a version that exists even for a dry run.
+  function fakeRegistry(existing: Record<string, string>, failOn?: string) {
+    const calls: string[] = [];
+    type Pkg = (typeof packages)[number];
+    return {
+      calls,
+      lookUp: async ({ name }: Pkg) =>
+        name in existing ? published(existing[name]) : { versions: {} },
+      npmPublish({ name, integrity }: Pkg, option: string) {
+        if (name in existing)
+          throw new Error('cannot publish over the previously published versions');
+        calls.push(`${option} ${name}`);
+        if (option === '--dry-run') return JSON.stringify({ integrity });
+        if (name === failOn) throw new Error('network');
+        existing[name] = integrity;
+        return '';
+      },
+      confirm: async ({ name }: Pkg) => void calls.push(`confirm ${name}`),
+    };
+  }
+
+  it('finishes a release that stopped partway', async () => {
+    const existing = {};
+    await expect(release(packages, true, fakeRegistry(existing, 'b'))).rejects.toThrow('network');
+    expect(existing).toEqual({ a: 'sri-a' });
+    const retry = fakeRegistry(existing);
+    await release(packages, true, retry);
+    expect(retry.calls).toEqual(['--dry-run b', '--provenance b', 'confirm a', 'confirm b']);
+  });
+
+  it('sends nothing in a rehearsal or when any version has other bytes', async () => {
+    const rehearsal = fakeRegistry({ a: 'other' });
+    await release(packages, false, rehearsal);
+    expect(rehearsal.calls).toEqual(['--dry-run b']);
+    const conflict = fakeRegistry({ b: 'other' });
+    await expect(release(packages, true, conflict)).rejects.toThrow('other bytes');
+    expect(conflict.calls).toEqual([]);
   });
 
   it('reports a missing package and a version with other bytes', () => {
