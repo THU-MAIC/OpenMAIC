@@ -305,6 +305,35 @@ describe.skipIf(!url)('Native classroom context', () => {
     expect(sent(true)).not.toContain('ZTOPIC');
   });
 
+  it('finishes a slide turn despite malformed questions and options on another page', async () => {
+    const doc = courseDocument(stageId);
+    const quiz = quizScene(stageId, 'other', 1);
+    const [choice, open] = quiz.content.questions;
+    // Stored quizzes only require an array at the questions boundary.
+    Object.assign(quiz.content, {
+      questions: [
+        null,
+        { ...open, options: {} },
+        {
+          ...choice,
+          options: [null, { value: 'X', label: { analysis: 'ZANALYSIS' } }, ...choice.options!],
+        },
+      ],
+    });
+    await storeFor(db, author).saveDocument({ ...doc, scenes: [...doc.scenes, quiz] });
+    script(quiz.id);
+    const { receipt, run } = await launch('Explain this slide.', selection);
+    await run!();
+    expect((await inspectTurn(provider, scope(receipt.id))).status).toBe('generated');
+    for (const prompt of [sent(true), sent(false)]) {
+      expect(prompt).toContain('Open other?');
+      expect(prompt).toContain('Stem other?');
+      expect(prompt).toContain('A. one | B. two');
+      expect(prompt).toContain('whether the student has submitted is unknown');
+      for (const marker of [...SECRETS, ANSWERED, 'X. ']) expect(prompt).not.toContain(marker);
+    }
+  });
+
   it('gives quiz stems and options only, without claiming a submission state', async () => {
     selection = { ...selection, sceneId: stageId + '-here' };
     const a = await start('Help with the quiz?');

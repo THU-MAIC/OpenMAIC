@@ -12,15 +12,28 @@ export function classroomState(material: Material) {
           ...scene,
           content: {
             type: 'quiz' as const,
-            questions: scene.content.questions.map((q) => ({
-              id: q.id,
-              type: q.type,
-              question: q.question,
-              ...(q.options
-                ? { options: q.options.map(({ value, label }) => ({ value, label })) }
-                : {}),
-              ...(q.points !== undefined ? { points: q.points } : {}),
-            })),
+            // Stored courses only guarantee the outer array. A malformed quiz
+            // must not prevent a turn on another page from starting.
+            questions: scene.content.questions
+              .filter(
+                (q) =>
+                  typeof q?.id === 'string' &&
+                  typeof q.question === 'string' &&
+                  (q.type === 'single' || q.type === 'multiple' || q.type === 'short_answer'),
+              )
+              .map((q) => ({
+                id: q.id,
+                type: q.type,
+                question: q.question,
+                ...(Array.isArray(q.options)
+                  ? {
+                      options: q.options
+                        .filter((o) => typeof o?.value === 'string' && typeof o.label === 'string')
+                        .map(({ value, label }) => ({ value, label })),
+                    }
+                  : {}),
+                ...(Number.isFinite(q.points) ? { points: q.points } : {}),
+              })),
           },
         },
   );
