@@ -90,6 +90,24 @@ The canvas auto-fits its parent container. The parent must have a defined `width
 
 ## API
 
+### Read-only classroom text measurement
+
+Call `await measureClassroomText(slide, new Set(ids), signal)` in the browser with
+a sanitized slide and an optional `AbortSignal`. Load the same styles, fonts and
+KaTeX assets used for playback. The function renders a temporary 1× copy and
+does not edit the slide or decide which dimensions may change.
+
+The returned map contains stable results for horizontal text and shape labels.
+`naturalHeight` rounds up to whole logical pixels and includes the classroom
+padding for text boxes. For shapes it measures the label alone. `left`, `top`,
+`right` and `bottom` are nonnegative distances beyond the original frame in
+local coordinates before outer rotation. A missing entry means unknown. This
+includes unsupported elements, missing browser APIs, font load failure,
+cancellation and the 500 ms timeout. An element with outside list markers
+also returns no entry because the browser does not expose the marker bounds.
+Other elements in the batch can still be measured. A fallback font can produce a valid
+measurement for the current environment.
+
 ### `<SlideCanvas slide effects? renderImage? renderVideo? onElementClick? scale? background? />`
 
 The main read-only entry. Reads slide data and rendering options from props.
