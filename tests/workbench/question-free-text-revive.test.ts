@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/hooks/use-i18n', () => ({
   useI18n: () => ({ locale: 'en-US', t: (key: string) => key }),
 }));
-vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 vi.mock('@/lib/workbench/agent-skills', () => ({
   useAgentSkills: () => ({ skills: [], loading: false, error: null, reload: async () => {} }),
   invalidateAgentSkills: async () => {},
@@ -32,12 +32,17 @@ import {
   WorkbenchDraftConversationProvider,
 } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore, type ChatNode } from '@/lib/workbench/session-store';
-import { useQuestionDrafts } from '@/lib/workbench/question-host';
+import { useQuestionDrafts, useQuestionHost } from '@/lib/workbench/question-host';
+import { toast } from 'sonner';
+import { appendComposerText, COMPOSER_INPUT, composerText } from './_composer-driver';
+import { runtimeRefusal, sessionReceipt } from '../helpers/session-command-answers';
 
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 
 let posts: string[] = [];
-let sent: string[] = [];
+let sent: Record<string, unknown>[] = [];
+/** What the next commands are answered; accepted once these run out. */
+let answers: Response[] = [];
 let dispose: (() => Promise<void>) | undefined;
 
 beforeEach(() => {
@@ -52,6 +57,8 @@ beforeEach(() => {
   );
   posts = [];
   sent = [];
+  answers = [];
+  vi.mocked(toast.info).mockClear();
   useQuestionDrafts.setState({ drafts: {} });
   vi.stubGlobal(
     'fetch',
@@ -59,11 +66,9 @@ beforeEach(() => {
       const url = String(input);
       if (init?.method === 'POST') {
         posts.push(url);
-        if (url.endsWith('/messages')) {
-          const body = JSON.parse(String(init.body)) as { text?: string; content?: string };
-          sent.push(String(body.text ?? body.content ?? ''));
-        }
-        return Response.json({});
+        const { idempotencyKey: _key, ...body } = JSON.parse(String(init.body));
+        sent.push(body);
+        return answers.shift() ?? sessionReceipt('ses-q');
       }
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
       if (url.startsWith('/api/materials/library')) return Response.json({ materials: [] });
@@ -80,7 +85,7 @@ afterEach(async () => {
 });
 
 const question: ChatNode = {
-  key: 'q1',
+  key: 'e1',
   kind: 'question',
   text: 'Who is the course for?',
   questionOptions: [
@@ -150,7 +155,8 @@ describe("the transcript card's free-text option", () => {
     const container = await mount();
     await click(container.querySelector('[data-testid="workbench-question-form-dismiss"]'));
     await click(container.querySelector('[data-testid="workbench-question-option-students"]'));
-    expect(posts.some((url) => url.endsWith('/messages'))).toBe(true);
+    expect(posts).toEqual(['/api/v1/sessions/ses-q/answer']);
+    expect(sent).toEqual([{ questionSeq: 1, source: 'option', optionIds: ['students'] }]);
   });
 
   it('keeps a half-written answer when the form steps aside and comes back', async () => {
@@ -178,7 +184,7 @@ describe("the transcript card's free-text option", () => {
 });
 
 const multi: ChatNode = {
-  key: 'q2',
+  key: 'e2',
   kind: 'question',
   text: 'Which topics?',
   questionMultiSelect: true,
@@ -188,9 +194,6 @@ const multi: ChatNode = {
     { id: 'other', label: 'Something else' },
   ],
 };
-
-// The mocked translator returns keys, so the list separator is its key.
-const SEP = 'workbench.question.multiAnswerSeparator';
 
 const write = (container: HTMLElement, text: string) =>
   act(async () => {
@@ -214,7 +217,9 @@ describe('one answer in progress per question, across its surfaces', () => {
     );
     await write(container, 'Lenses');
     await click(q(container, 'workbench-question-form-submit'));
-    expect(sent).toEqual([`Light${SEP}Lenses`]);
+    expect(sent).toEqual([
+      { questionSeq: 2, source: 'free_text', optionIds: ['light'], text: 'Lenses' },
+    ]);
   });
 
   it('sends the written answer with picks made on the card afterwards', async () => {
@@ -224,7 +229,9 @@ describe('one answer in progress per question, across its surfaces', () => {
     await click(q(container, 'workbench-question-form-dismiss'));
     await click(q(container, 'workbench-question-option-sound'));
     await click(q(container, 'workbench-question-confirm'));
-    expect(sent).toEqual([`Sound${SEP}Lenses`]);
+    expect(sent).toEqual([
+      { questionSeq: 2, source: 'free_text', optionIds: ['sound'], text: 'Lenses' },
+    ]);
   });
 
   it('keeps picks made in the form when it is dismissed and revived', async () => {
@@ -300,4 +307,114 @@ describe('one answer in progress per question, across its surfaces', () => {
     });
     expect(q(container, 'workbench-question-form')).not.toBeNull();
   });
+});
+
+describe('a question that was answered elsewhere first', () => {
+  const closed = () => runtimeRefusal(409, 'QUESTION_CLOSED');
+  const composer = (container: HTMLElement) => container.querySelector<HTMLElement>(COMPOSER_INPUT);
+  const said = () => vi.mocked(toast.info).mock.calls.flat();
+  const KEPT = 'workbench.question.answeredElsewhereKept';
+  const PLAIN = 'workbench.question.answeredElsewhere';
+
+  it('puts a refused written answer in the message box, for the user to send or not', async () => {
+    const container = await mount();
+    await click(q(container, 'workbench-question-form-other'));
+    await write(container, 'Parents');
+    answers = [closed()];
+    await click(q(container, 'workbench-question-form-submit'));
+
+    expect(said()).toEqual([KEPT]);
+    // Closed, though its answer has not come through the event stream yet.
+    expect(q(container, 'workbench-question-form')).toBeNull();
+    expect(composerText(composer(container)!)).toBe('Parents');
+    expect(posts).toEqual(['/api/v1/sessions/ses-q/answer']);
+
+    // The stream says so now: nothing is written a second time.
+    await act(async () =>
+      useWorkbenchStore.setState({ chat: [{ ...question, questionAnswered: true }] }),
+    );
+    expect(composerText(composer(container)!)).toBe('Parents');
+
+    await click(q(container, 'workbench-send'));
+    expect(posts.at(-1)).toBe('/api/v1/sessions/ses-q/send');
+    expect(sent.at(-1)).toMatchObject({ text: 'Parents' });
+  });
+
+  it('keeps what was typed in the message box, and sends it as a message only when asked', async () => {
+    const container = await mount();
+    await click(q(container, 'workbench-question-form-dismiss'));
+    await act(async () => appendComposerText(composer(container)!, 'For parents'));
+    answers = [closed()];
+    await click(q(container, 'workbench-send'));
+    expect(sent).toEqual([{ questionSeq: 1, source: 'free_text', text: 'For parents' }]);
+    expect(said()).toEqual([KEPT]);
+    expect(composerText(composer(container)!)).toBe('For parents');
+    expect(posts).toHaveLength(1);
+    expect(q(container, 'workbench-stop')).toBeNull();
+
+    await click(q(container, 'workbench-send'));
+    expect(posts.at(-1)).toBe('/api/v1/sessions/ses-q/send');
+  });
+
+  it('only says so for a pick, and says nothing for the countdown’s own answer', async () => {
+    const container = await mount();
+    answers = [closed()];
+    await click(q(container, 'workbench-question-form-option-students'));
+    await click(q(container, 'workbench-question-form-submit'));
+    expect(said()).toEqual([PLAIN]);
+    expect(composerText(composer(container)!)).toBe('');
+
+    vi.mocked(toast.info).mockClear();
+    answers = [closed()];
+    let accepted: boolean | undefined;
+    await act(async () => {
+      accepted = await useQuestionHost.getState().answer!('Students', {
+        questionSeq: 1,
+        source: 'auto_confirm',
+        optionIds: ['students'],
+      });
+    });
+    expect(accepted).toBe(false);
+    expect(said()).toEqual([]);
+  });
+
+  it('keeps an answer still being written when the question goes', async () => {
+    const container = await mount();
+    await click(q(container, 'workbench-question-form-other'));
+    await write(container, 'Parents');
+    await act(async () =>
+      useWorkbenchStore.setState({ chat: [{ ...question, questionAnswered: true }] }),
+    );
+    expect(composerText(composer(container)!)).toBe('Parents');
+    expect(said()).toEqual([KEPT]);
+    expect(posts).toEqual([]);
+  });
+
+  it('leaves the message box empty when the answer was this one', async () => {
+    const container = await mount();
+    await click(q(container, 'workbench-question-form-other'));
+    await write(container, 'Parents');
+    await click(q(container, 'workbench-question-form-submit'));
+    await act(async () =>
+      useWorkbenchStore.setState({ chat: [{ ...question, questionAnswered: true }] }),
+    );
+    expect(composerText(composer(container)!)).toBe('');
+    expect(said()).toEqual([]);
+  });
+});
+
+it('gives the send button back when the message had been delivered by an earlier try', async () => {
+  const container = await mount({ ...question, questionAnswered: true });
+  await act(async () => useWorkbenchStore.setState({ lastEventId: 9 }));
+  const box = container.querySelector<HTMLElement>(COMPOSER_INPUT)!;
+  await act(async () => appendComposerText(box, 'Go on'));
+  answers = [sessionReceipt('ses-q', { duplicate: true, seq: 7 })];
+  await click(q(container, 'workbench-send'));
+  expect(q(container, 'workbench-stop')).toBeNull();
+
+  // One whose run has not shown yet keeps STOP.
+  await act(async () => appendComposerText(box, 'And on'));
+  answers = [sessionReceipt('ses-q', { seq: 10 })];
+  await click(q(container, 'workbench-send'));
+  expect(q(container, 'workbench-stop')).not.toBeNull();
 });

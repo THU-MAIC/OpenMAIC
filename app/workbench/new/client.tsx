@@ -10,11 +10,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  createWorkbenchSession,
-  WorkbenchApiError,
-  type WorkbenchMaterial,
-} from '@/lib/workbench/session-store';
+import { isUnknownSkill, workbenchSessions } from '@/lib/workbench/session-client';
+import type { WorkbenchMaterial } from '@/lib/workbench/session-store';
 import type { CourseRef } from '@/lib/workbench/course-refs';
 import { workspaceHref } from '@/lib/workbench/workspace-panes';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -74,30 +71,23 @@ export function WorkbenchLaunchBridge() {
       router.replace('/workspace');
       return;
     }
-    createWorkbenchSession({
-      prompt: intent.prompt.trim(),
-      ...(skill ? { skill } : {}),
-      ...(intent.materials?.length ? { materials: intent.materials } : {}),
-      ...(intent.courseRefs?.length ? { courseRefs: intent.courseRefs } : {}),
-    })
-      .then((session) => {
-        if (session.courseRefsAccepted === false) {
-          toast.warning(t('workspace.courseMention.notAccepted'));
-        }
+    workbenchSessions
+      .createSession({
+        text: intent.prompt.trim(),
+        skill,
+        materials: intent.materials,
+        courseRefs: intent.courseRefs,
+      })
+      .then((sessionId) => {
         try {
           window.sessionStorage.removeItem(LEGACY_LAUNCH_HANDOFF_KEY);
         } catch {
           // The session exists; a denied cleanup does not invalidate it.
         }
-        router.replace(workspaceHref({ sessionId: session.id, courseId: null }));
+        router.replace(workspaceHref({ sessionId, courseId: null }));
       })
       .catch((cause: unknown) => {
-        if (
-          skill &&
-          cause instanceof WorkbenchApiError &&
-          cause.status === 400 &&
-          /unknown skill/i.test(cause.message)
-        ) {
+        if (skill && isUnknownSkill(cause)) {
           toast.error(t('workbench.launch.unknownSkill'));
           setSkillOverride(null);
           setAttempt((current) => current + 1);

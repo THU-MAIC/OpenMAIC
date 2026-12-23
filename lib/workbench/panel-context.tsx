@@ -153,12 +153,11 @@ export interface WorkbenchDraftConversation {
      * Absent, the first message starts an ordinary new conversation.
      */
     readonly boundCourseId?: string;
-    /** Called once the session exists, before its first message is delivered. */
+    /** Called once the session exists, before `start` resolves. */
     readonly onCreated?: (sessionId: string) => void;
   }) => Promise<{
     readonly accepted: boolean;
     readonly elementRefsAccepted: boolean;
-    readonly courseRefsAccepted: boolean;
   }>;
   /**
    * The course this empty conversation was opened for: the composer starts

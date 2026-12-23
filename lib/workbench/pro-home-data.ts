@@ -23,6 +23,7 @@ export interface ProHomeSessionItem {
    */
   readonly awaitingAnswer?: boolean;
   readonly createdAt: number;
+  /** The last activity: a message, or the agent starting, stopping or being asked to stop. */
   readonly updatedAt: number;
 }
 
@@ -43,13 +44,13 @@ function withStatus(
 }
 
 /**
- * Overlay the attached conversation's live fold onto the owner-event list.
+ * Overlay the attached conversation's live fold onto the owner's list.
  *
- * The owner stream and the attached session stream are independent wires. A
+ * The list and the attached session stream are independent wires. A
  * lifecycle frame can therefore reach the attached fold before the matching
- * owner summary reaches the rail (or vice versa). Only the attached session is
+ * list reaches the rail (or vice versa). Only the attached session is
  * safe to reconcile here: every other row may belong to another tab or worker
- * and remains owned by the owner stream plus periodic full reconciliation.
+ * and stays as the list has it.
  *
  * Neither `connecting` nor `idle` is a durable session status: the first is a
  * client-only bootstrap state, the second is "the store holds no session at all".
@@ -59,7 +60,7 @@ function withStatus(
  *
  * `awaitingAnswer` rides the same overlay: the fold's open question card is the
  * same fact the server derives, seen earlier, so answering in the attached chat
- * clears the row's mark at once instead of after the owner event. Leave it
+ * clears the row's mark at once instead of after the next list. Leave it
  * undefined (e.g. while the backlog is still replaying) to keep the row's own
  * value. A live status never awaits an answer.
  */
@@ -107,134 +108,6 @@ export function reconcileAttachedSessionStatus(
   );
 }
 
-interface OwnerSessionEventBase {
-  readonly id: string;
-  readonly sessionId: string;
-  readonly ts: number;
-  readonly phase: 'backlog' | 'live';
-}
-
-export type OwnerSessionEvent =
-  | (OwnerSessionEventBase & {
-      readonly type: 'session_created' | 'session_status';
-      readonly status: ProHomeSessionStatus;
-      readonly attempt: number;
-      /** The server's verdict for the recorded status; absent means no. */
-      readonly awaitingAnswer?: boolean;
-    })
-  | (OwnerSessionEventBase & {
-      readonly type: 'session_deleted' | 'session_cancel_requested';
-    })
-  | (OwnerSessionEventBase & {
-      readonly type: 'session_active_stage';
-      readonly activeStageId: string;
-    })
-  | (OwnerSessionEventBase & {
-      readonly type: 'session_title';
-      readonly title: string | null;
-    });
-
-export interface OwnerSessionReduceResult {
-  readonly sessions: readonly ProHomeSessionItem[];
-  readonly needsFullFetch: boolean;
-}
-
-/**
- * Fold one sparse owner event into materialised rail rows.
- *
- * Sparse events can update an existing row but cannot create one: prompt,
- * stageId and creation timestamps intentionally never enter the owner event
- * log. Any event for an unknown id therefore asks the IO layer for a complete
- * snapshot. Owner-visible transitions, including title changes, use their
- * event timestamp as rail activity. Heartbeat-only updates affect order when
- * the next full snapshot reconciles the row's generic updatedAt.
- */
-export function reduceOwnerSessionEvent(
-  sessions: readonly ProHomeSessionItem[],
-  event: OwnerSessionEvent,
-): OwnerSessionReduceResult {
-  const index = sessions.findIndex((session) => session.id === event.sessionId);
-  if (index < 0) return { sessions, needsFullFetch: true };
-
-  if (event.type === 'session_deleted') {
-    return {
-      sessions: sessions.filter((_, current) => current !== index),
-      needsFullFetch: false,
-    };
-  }
-
-  const current = sessions[index]!;
-  // PostgreSQL timestamps lose sub-millisecond ordering when projected to JS.
-  // An equal timestamp is ambiguous, so the client reconciles it with a read.
-  if (event.type === 'session_title' && event.ts <= current.updatedAt) {
-    return { sessions, needsFullFetch: false };
-  }
-  const changed: ProHomeSessionItem =
-    event.type === 'session_status' || event.type === 'session_created'
-      ? {
-          ...withStatus(
-            current,
-            event.status,
-            !isLiveStatus(event.status) && event.awaitingAnswer === true,
-          ),
-          updatedAt: event.ts,
-        }
-      : event.type === 'session_active_stage'
-        ? { ...current, stageId: event.activeStageId, updatedAt: event.ts }
-        : event.type === 'session_title'
-          ? { ...current, title: event.title, updatedAt: event.ts }
-          : { ...current, updatedAt: event.ts };
-  const next = sessions.map((session, currentIndex) =>
-    currentIndex === index ? changed : session,
-  );
-  return { sessions: newestFirst(next), needsFullFetch: false };
-}
-
-export interface OwnerStreamState {
-  readonly initialized: boolean;
-  readonly degraded: boolean;
-}
-
-export type OwnerStreamSignal =
-  | { readonly type: 'caught_up'; readonly degraded?: boolean }
-  | { readonly type: 'owner_moved' };
-
-export interface OwnerStreamTransition {
-  readonly state: OwnerStreamState;
-  readonly needsFullFetch: boolean;
-  readonly reconnect: boolean;
-  readonly initializedNow: boolean;
-}
-
-/** Pure control-plane fold used by the EventSource owner. */
-export function reduceOwnerStreamSignal(
-  state: OwnerStreamState,
-  signal: OwnerStreamSignal,
-): OwnerStreamTransition {
-  if (signal.type === 'owner_moved') {
-    return {
-      state: { initialized: state.initialized, degraded: false },
-      needsFullFetch: true,
-      reconnect: true,
-      initializedNow: false,
-    };
-  }
-  if (signal.degraded) {
-    return {
-      state: { ...state, degraded: true },
-      needsFullFetch: true,
-      reconnect: false,
-      initializedNow: false,
-    };
-  }
-  return {
-    state: { initialized: true, degraded: false },
-    needsFullFetch: false,
-    reconnect: false,
-    initializedNow: !state.initialized,
-  };
-}
-
 export type SessionRowMarkKind = 'running' | 'queued' | 'awaiting' | 'failed';
 
 /**
@@ -279,7 +152,7 @@ function activityAt(item: { readonly updatedAt?: number; readonly createdAt?: nu
   return Number.isFinite(created) ? created : 0;
 }
 
-/** API lists are oldest-first; the workspace always projects a copied newest-first list. */
+/** The workspace always projects a copied newest-first list. */
 export function newestFirst<T extends { readonly updatedAt?: number; readonly createdAt?: number }>(
   items: readonly T[],
 ): T[] {

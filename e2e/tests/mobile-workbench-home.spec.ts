@@ -159,16 +159,24 @@ test.describe('Workspace navigation on a phone', () => {
   });
 
   test('exposes chat actions in the phone drawer without a hover', async ({ page }) => {
-    await page.route('**/api/agent/sessions', (route) =>
+    await page.route('**/api/v1/sessions?*', (route) =>
       route.fulfill({
-        json: [
-          {
-            id: 'mobile-chat',
-            title: 'Mobile chat',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        ],
+        json: {
+          sessions: [
+            {
+              id: 'mobile-chat',
+              title: 'Mobile chat',
+              prompt: 'Mobile chat',
+              status: 'completed',
+              awaitingAnswer: false,
+              courseId: 'mobile-course',
+              existingCourse: false,
+              createdAt: Date.now(),
+              activityAt: Date.now(),
+              seq: 1,
+            },
+          ],
+        },
       }),
     );
     await page.goto('/workspace');

@@ -145,7 +145,7 @@ describe('handing a material to the home composer', () => {
     await act(async () =>
       view.container.querySelector<HTMLButtonElement>('[data-testid="pro-launch-start"]')!.click(),
     );
-    expect(posts.find((post) => post.url === '/api/agent/sessions')?.body.materialIds).toEqual([
+    expect(posts.find((post) => post.url === '/api/v1/sessions')?.body.materialIds).toEqual([
       'src-lesson',
     ]);
   });

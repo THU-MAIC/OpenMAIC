@@ -196,7 +196,7 @@ export function useQuestionAnswer(
       const optionIds = options.filter((o) => picked.includes(o.id)).map((o) => o.id);
       send(
         [labels, written].filter(Boolean).join(multiAnswerSeparator(t)),
-        questionAnswerFor(node.key, written ? 'free_text' : 'option', optionIds),
+        questionAnswerFor(node.key, written ? 'free_text' : 'option', optionIds, written),
       );
     },
   };

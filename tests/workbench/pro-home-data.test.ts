@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   newestFirst,
   reconcileAttachedSessionStatus,
-  reduceOwnerSessionEvent,
-  reduceOwnerStreamSignal,
   relativeBucket,
   runningSessionStageIds,
   sessionRowMark,
-  type OwnerSessionEvent,
   type ProHomeSessionItem,
 } from '@/lib/workbench/pro-home-data';
 
@@ -146,205 +143,6 @@ describe('Pro workspace home data projection', () => {
   });
 });
 
-describe('owner session event projection', () => {
-  const event = <T extends OwnerSessionEvent>(value: T): T => value;
-
-  it('requires a full fetch for every sparse event that references an unknown row', () => {
-    const unknownEvents: OwnerSessionEvent[] = [
-      event({
-        id: '90071992547409931',
-        sessionId: 'missing',
-        ts: 300,
-        phase: 'live',
-        type: 'session_created',
-        status: 'queued',
-        attempt: 0,
-      }),
-      event({
-        id: '90071992547409932',
-        sessionId: 'missing',
-        ts: 301,
-        phase: 'live',
-        type: 'session_status',
-        status: 'running',
-        attempt: 1,
-      }),
-      event({
-        id: '90071992547409933',
-        sessionId: 'missing',
-        ts: 302,
-        phase: 'live',
-        type: 'session_deleted',
-      }),
-      event({
-        id: '90071992547409934',
-        sessionId: 'missing',
-        ts: 303,
-        phase: 'live',
-        type: 'session_active_stage',
-        activeStageId: 'course-new',
-      }),
-      event({
-        id: '90071992547409935',
-        sessionId: 'missing',
-        ts: 304,
-        phase: 'live',
-        type: 'session_cancel_requested',
-      }),
-      event({
-        id: '90071992547409936',
-        sessionId: 'missing',
-        ts: 305,
-        phase: 'live',
-        type: 'session_title',
-        title: 'Generated title',
-      }),
-    ];
-
-    expect(
-      unknownEvents.map((ownerEvent) => reduceOwnerSessionEvent([], ownerEvent).needsFullFetch),
-    ).toEqual([true, true, true, true, true, true]);
-  });
-
-  it('removes a deleted row without disturbing its neighbours', () => {
-    const source = [session('newer', { updatedAt: 400 }), session('deleted'), session('older')];
-    const result = reduceOwnerSessionEvent(
-      source,
-      event({
-        id: '41',
-        sessionId: 'deleted',
-        ts: 500,
-        phase: 'live',
-        type: 'session_deleted',
-      }),
-    );
-
-    expect(result.needsFullFetch).toBe(false);
-    expect(result.sessions.map((item) => item.id)).toEqual(['newer', 'older']);
-    expect(source).toHaveLength(3);
-  });
-
-  it('updates active stage in place and orders real transitions by event time', () => {
-    const source = [session('other', { updatedAt: 450 }), session('active', { updatedAt: 200 })];
-    const result = reduceOwnerSessionEvent(
-      source,
-      event({
-        id: '42',
-        sessionId: 'active',
-        ts: 500,
-        phase: 'live',
-        type: 'session_active_stage',
-        activeStageId: 'course-reassigned',
-      }),
-    );
-
-    expect(result.needsFullFetch).toBe(false);
-    expect(result.sessions.map((item) => item.id)).toEqual(['active', 'other']);
-    expect(result.sessions[0]).toEqual({
-      ...source[1],
-      stageId: 'course-reassigned',
-      updatedAt: 500,
-    });
-  });
-
-  it('sets and clears a title through the owner projection', () => {
-    const source = [session('active', { title: 'Old title', updatedAt: 200 })];
-    const renamed = reduceOwnerSessionEvent(
-      source,
-      event({
-        id: '43',
-        sessionId: 'active',
-        ts: 300,
-        phase: 'live',
-        type: 'session_title',
-        title: 'New title',
-      }),
-    );
-    const cleared = reduceOwnerSessionEvent(
-      renamed.sessions,
-      event({
-        id: '44',
-        sessionId: 'active',
-        ts: 400,
-        phase: 'backlog',
-        type: 'session_title',
-        title: null,
-      }),
-    );
-
-    expect(renamed.sessions[0]).toEqual({ ...source[0], title: 'New title', updatedAt: 300 });
-    expect(cleared.sessions[0]).toEqual({ ...source[0], title: null, updatedAt: 400 });
-  });
-
-  it('treats a title change as recent rail activity', () => {
-    const source = [
-      session('newer', { updatedAt: 250 }),
-      session('renamed', { title: 'Old title', updatedAt: 200 }),
-    ];
-    const result = reduceOwnerSessionEvent(
-      source,
-      event({
-        id: '45',
-        sessionId: 'renamed',
-        ts: 300,
-        phase: 'live',
-        type: 'session_title',
-        title: 'New title',
-      }),
-    );
-
-    expect(result.needsFullFetch).toBe(false);
-    expect(result.sessions.map((item) => item.id)).toEqual(['renamed', 'newer']);
-    expect(result.sessions[0]).toEqual({ ...source[1], title: 'New title', updatedAt: 300 });
-  });
-
-  it.each([
-    { relation: 'older than', eventTimestamp: 499 },
-    { relation: 'from the same millisecond as', eventTimestamp: 500 },
-  ])('ignores a title projection $relation the matching owner snapshot', ({ eventTimestamp }) => {
-    const source = [session('active', { title: 'Newest title', updatedAt: 500 })];
-    const result = reduceOwnerSessionEvent(
-      source,
-      event({
-        id: '45',
-        sessionId: 'active',
-        ts: eventTimestamp,
-        phase: 'backlog',
-        type: 'session_title',
-        title: 'Stale title',
-      }),
-    );
-
-    expect(result).toEqual({ sessions: source, needsFullFetch: false });
-    expect(result.sessions).toBe(source);
-  });
-
-  it('treats degraded catch-up as non-authoritative and initializes only once after recovery', () => {
-    const initial = { initialized: false, degraded: false };
-    const degraded = reduceOwnerStreamSignal(initial, { type: 'caught_up', degraded: true });
-    const recovered = reduceOwnerStreamSignal(degraded.state, { type: 'caught_up' });
-    const duplicate = reduceOwnerStreamSignal(recovered.state, { type: 'caught_up' });
-
-    expect(degraded).toMatchObject({
-      state: { initialized: false, degraded: true },
-      needsFullFetch: true,
-      initializedNow: false,
-    });
-    expect(recovered).toMatchObject({
-      state: { initialized: true, degraded: false },
-      needsFullFetch: false,
-      initializedNow: true,
-    });
-    expect(duplicate.initializedNow).toBe(false);
-  });
-
-  it('requires both a fresh stream and a full fetch after owner movement', () => {
-    expect(
-      reduceOwnerStreamSignal({ initialized: true, degraded: false }, { type: 'owner_moved' }),
-    ).toMatchObject({ reconnect: true, needsFullFetch: true, initializedNow: false });
-  });
-});
-
 describe('sidebar relative timestamps', () => {
   const now = Date.UTC(2026, 0, 10, 12, 0, 0);
   const minute = 60_000;
@@ -375,52 +173,11 @@ describe('sidebar relative timestamps', () => {
 });
 
 describe('awaiting an answer', () => {
-  const statusEvent = (
-    sessionId: string,
-    status: ProHomeSessionItem['status'],
-    awaitingAnswer?: boolean,
-  ): OwnerSessionEvent => ({
-    id: '77',
-    sessionId,
-    ts: 900,
-    phase: 'live',
-    type: 'session_status',
-    status,
-    attempt: 0,
-    ...(awaitingAnswer === undefined ? {} : { awaitingAnswer }),
-  });
-
-  it('takes the flag from a status summary and drops it on any later status without it', () => {
-    const asked = reduceOwnerSessionEvent(
-      [session('a', { status: 'running' })],
-      statusEvent('a', 'succeeded', true),
-    );
-    expect(asked.sessions[0]).toMatchObject({ status: 'succeeded', awaitingAnswer: true });
-
-    const answered = reduceOwnerSessionEvent(asked.sessions, statusEvent('a', 'queued'));
-    expect(answered.sessions[0]?.status).toBe('queued');
-    expect(answered.sessions[0]).not.toHaveProperty('awaitingAnswer');
-
-    const settledWithoutAsking = reduceOwnerSessionEvent(
-      answered.sessions,
-      statusEvent('a', 'succeeded'),
-    );
-    expect(settledWithoutAsking.sessions[0]).not.toHaveProperty('awaitingAnswer');
-  });
-
-  it('never lets a live status carry the flag, even if a summary claims it', () => {
-    const result = reduceOwnerSessionEvent(
-      [session('a', { status: 'succeeded', awaitingAnswer: true })],
-      statusEvent('a', 'running', true),
-    );
-    expect(result.sessions[0]).not.toHaveProperty('awaitingAnswer');
-  });
-
   it('overlays the attached fold: a fresh question marks the row, an answer clears it at once', () => {
     const rows = [session('a', { status: 'running' }), session('b', { status: 'succeeded' })];
     const attached = { paneId: 'a', attachedId: 'a' } as const;
 
-    // The question card and session_end reach the fold before the owner summary.
+    // The question card and session_end reach the fold before the list.
     const asked = reconcileAttachedSessionStatus(rows, {
       ...attached,
       status: 'succeeded',

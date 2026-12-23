@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '../fixtures/base';
+import { test, expect, type Page, type Route } from '../fixtures/base';
 
 /**
  * #2283: the asking scene after `ask_user` must follow the `user_question`
@@ -78,7 +78,7 @@ class ScriptedSession {
   private gates: Array<() => void> = [];
   private created = false;
   private attached = false;
-  readonly answers: Array<{ text: string; at: number }> = [];
+  readonly answers: Array<{ body: unknown; at: number }> = [];
 
   release(...events: Frame[]) {
     this.log.push(...events);
@@ -94,40 +94,49 @@ class ScriptedSession {
   async install(page: Page) {
     const json = (body: unknown) => ({ json: body });
     await page.route('**/api/agent/skills', (route) => route.fulfill(json([])));
-    await page.route('**/api/agent/sessions', (route) => {
+    const receipt = (route: Route) =>
+      route.fulfill({
+        status: 202,
+        json: {
+          idempotencyKey: route.request().headers()['idempotency-key'],
+          duplicate: false,
+          resource: { type: 'session', id: SESSION_ID },
+          seq: 1,
+        },
+      });
+    await page.route(/\/api\/v1\/sessions(\?|$)/, (route) => {
       if (route.request().method() === 'POST') {
         this.created = true;
-        return route.fulfill(
-          json({ id: SESSION_ID, stageId: STAGE_ID, status: 'queued', prompt: PROMPT }),
-        );
+        return receipt(route);
       }
-      return route.fulfill(
-        json(
-          this.created
-            ? [
-                {
-                  id: SESSION_ID,
-                  stageId: STAGE_ID,
-                  prompt: PROMPT,
-                  status: 'queued',
-                  existingCourse: false,
-                  createdAt: Date.now(),
-                  updatedAt: Date.now(),
-                },
-              ]
-            : [],
-        ),
-      );
+      const session = {
+        id: SESSION_ID,
+        title: null,
+        prompt: PROMPT,
+        status: 'queued',
+        awaitingAnswer: false,
+        courseId: STAGE_ID,
+        existingCourse: false,
+        createdAt: Date.now(),
+        activityAt: Date.now(),
+        seq: 1,
+      };
+      return route.fulfill(json({ sessions: this.created ? [session] : [] }));
     });
     await page.route(`**/api/agent/sessions/${SESSION_ID}`, (route) =>
       route.fulfill(
-        json({ prompt: PROMPT, status: 'queued', stageId: STAGE_ID, existingCourse: false }),
+        json({
+          prompt: PROMPT,
+          status: 'queued',
+          stageId: STAGE_ID,
+          existingCourse: false,
+          queueWait: true,
+        }),
       ),
     );
-    await page.route(`**/api/agent/sessions/${SESSION_ID}/messages`, (route) => {
-      const text = String(route.request().postDataJSON()?.text ?? '');
-      this.answers.push({ text, at: Date.now() });
-      return route.fulfill(json({ elementRefsAccepted: true, courseRefsAccepted: true }));
+    await page.route(`**/api/v1/sessions/${SESSION_ID}/answer`, (route) => {
+      this.answers.push({ body: route.request().postDataJSON(), at: Date.now() });
+      return receipt(route);
     });
     await page.route(`**/api/agent/sessions/${SESSION_ID}/events**`, async (route) => {
       const url = new URL(route.request().url());
@@ -209,6 +218,10 @@ async function surfaces(page: Page) {
 }
 
 async function startQueuedRequest(page: Page) {
+  // The first-run tour would cover the composer.
+  await page.addInitScript(() =>
+    localStorage.setItem('openmaic:workspace:onboarding', JSON.stringify({ home: 1, pane: 1 })),
+  );
   await page.goto(`${BASE}/workspace`, { waitUntil: 'domcontentloaded' });
   const composer = page.locator('[data-testid="pro-launch-panel"] [data-composer-input]');
   // The first visit compiles the route in dev.
@@ -274,7 +287,11 @@ test.describe('the asking scene follows the question frame (#2283)', () => {
     const answeredAt = stream.answers[0]!.at - t0;
     expect(answeredAt).toBeGreaterThanOrEqual(6_000);
     expect(answeredAt).toBeLessThanOrEqual(15_000);
-    expect(stream.answers[0]!.text).toBe('Go ahead');
+    expect(stream.answers[0]!.body).toEqual({
+      questionSeq: 4,
+      source: 'auto_confirm',
+      optionIds: ['go'],
+    });
   });
 
   test('the same under CPU pressure (the dev-amplified shape of the lag)', async ({ page }) => {

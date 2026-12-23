@@ -357,7 +357,8 @@ export function useQuestionForm(
   /** The provenance of sending these picks. */
   const provenance = (next: QuestionFormPicks): QuestionAnswer | undefined => {
     const { source, optionIds } = formAnswerSource({ mode, options, picks: next, otherText });
-    return questionAnswerFor(node.key, source, optionIds);
+    const written = mode === 'open' ? openText : next.otherPicked ? otherText : '';
+    return questionAnswerFor(node.key, source, optionIds, written.trim());
   };
 
   const send = (text: string, answer: QuestionAnswer | undefined): Promise<boolean> => {

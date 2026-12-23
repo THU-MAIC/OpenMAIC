@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  createWorkbenchSession,
-  postWorkbenchMessage,
   uploadWorkbenchMaterial,
   WorkbenchMaterialUploadError,
 } from '@/lib/workbench/session-store';
@@ -474,32 +472,5 @@ describe('workbench material client', () => {
   it.each([400, 500])('preserves status %s messages unchanged', (status) => {
     const error = new WorkbenchMaterialUploadError('slow down', status);
     expect(error.userMessage(createWorkbenchTranslator('zh-CN'), 'zh-CN')).toBe('slow down');
-  });
-
-  it('sends only materialIds when creating a session', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Response.json({ id: 's1', stageId: 'stage-1', status: 'queued', prompt: 'p' }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    await createWorkbenchSession({ prompt: 'p', materials: [material] });
-    const request = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(JSON.parse(String(request.body))).toMatchObject({
-      prompt: 'p',
-      materialIds: [material.materialId],
-    });
-    expect(String(request.body)).not.toContain('uploadId');
-  });
-
-  it('sends only materialIds on a follow-up message', async () => {
-    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      Response.json({ id: 's1' }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    await postWorkbenchMessage('s1', '继续', [material]);
-    const request = fetchMock.mock.calls[0][1] as RequestInit;
-    expect(JSON.parse(String(request.body))).toEqual({
-      text: '继续',
-      materialIds: [material.materialId],
-    });
   });
 });

@@ -40,6 +40,8 @@
     "inFormBelow": "Responda no formulário abaixo",
     "inPreview": "Responda na pré-visualização",
     "multiAnswerSeparator": ", ",
+    "answeredElsewhere": "Esta pergunta já foi respondida em outro lugar.",
+    "answeredElsewhereKept": "Esta pergunta já foi respondida em outro lugar. Seu texto não foi enviado.",
     "recommended": "Recomendada",
     "autoConfirm": "Confirmação automática",
     "autoConfirmed": "Opção recomendada escolhida automaticamente — você pode mudar quando quiser",

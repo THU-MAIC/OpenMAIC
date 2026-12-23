@@ -179,7 +179,7 @@ export function useWorkbenchStream(sessionId: string | null): void {
           useWorkbenchStore.getState().setSessionBootstrap({
             prompt: meta.prompt,
             // Detail is only the cold-start title source. Once the owner list,
-            // an owner event, or a local decision has seeded this attachment,
+            // or a local decision has seeded this attachment,
             // a GET that overtook an uncommitted PATCH must not replace it.
             ...(expectedTitleRevision === 0 ? { title: detailTitle, expectedTitleRevision } : {}),
             ...(status ? { status } : {}),

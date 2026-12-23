@@ -2561,7 +2561,6 @@
       "alreadyNamed": "Already referenced",
       "remove": "Remove {{name}}",
       "pillHint": "This message references {{name}}",
-      "notAccepted": "The server is temporarily unavailable. Please try again shortly.",
       "reference": "Reference {{name}}",
       "capped": "Showing the first {{count}} — keep typing to narrow it down",
       "classrooms": "Classrooms",

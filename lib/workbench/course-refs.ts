@@ -51,13 +51,6 @@ export function makeCourseRef(stageId: string, title: string): CourseRef | null 
   return { kind: 'course', stageId: id, title: label.slice(0, COURSE_REF_TITLE_MAX) };
 }
 
-export function sameCourseRef(
-  a: Pick<CourseRef, 'stageId'>,
-  b: Pick<CourseRef, 'stageId'>,
-): boolean {
-  return a.stageId === b.stageId;
-}
-
 export function hasCourseRef(refs: readonly CourseRef[], stageId: string): boolean {
   return refs.some((ref) => ref.stageId === stageId);
 }
