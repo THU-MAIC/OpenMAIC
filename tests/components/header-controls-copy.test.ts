@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-import { act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Stage } from '@/lib/types/stage';
@@ -34,6 +34,8 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
     t: (key: string) => {
       const translations: Record<string, string> = {
         'classroom.copyToMyCourses': 'Copy to my courses',
+        'classroom.copyToMyCoursesDesc':
+          'Duplicate this course into your library to edit it directly',
         'classroom.copying': 'Copying...',
         'classroom.copySuccess': 'Course copied to your courses',
         'classroom.copyFailed': 'Failed to copy course',
@@ -41,6 +43,10 @@ vi.mock('@/lib/hooks/use-i18n', () => ({
         'classroom.copyPblV3Unsupported': 'Courses containing PBL projects cannot be copied',
         'classroom.copyRateLimited': 'Too many copy requests. Please wait a moment and try again.',
         'classroom.copyGenerating': "This course is still generating. Try again when it's ready.",
+        'stage.makeOwnCourse': 'Make your own course',
+        'stage.makeOwnCourseHint': 'Start your own course in the workbench',
+        'stage.createNewCourse': 'Create a new course',
+        'stage.createNewCourseDesc': 'Open the workbench to build a new course from scratch',
       };
       return translations[key] ?? key;
     },
@@ -95,6 +101,47 @@ vi.mock('@/components/settings', () => ({
   SettingsDialog: () => null,
 }));
 
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: ({ children }: { children?: ReactNode }) =>
+    createElement('div', { 'data-mock-dropdown': 'root' }, children),
+  DropdownMenuTrigger: ({ children }: { children?: ReactNode }) =>
+    createElement('div', { 'data-mock-dropdown': 'trigger' }, children),
+  DropdownMenuContent: ({ children }: { children?: ReactNode }) =>
+    createElement('div', { 'data-mock-dropdown': 'content' }, children),
+  DropdownMenuItem: ({
+    children,
+    onSelect,
+    disabled,
+    asChild,
+    'data-testid': testId,
+  }: {
+    children?: ReactNode;
+    onSelect?: () => void;
+    disabled?: boolean;
+    asChild?: boolean;
+    'data-testid'?: string;
+  }) =>
+    asChild
+      ? createElement('div', { 'data-mock-dropdown': 'item' }, children)
+      : createElement(
+          'button',
+          {
+            type: 'button',
+            disabled,
+            'data-testid': testId,
+            onClick: () => {
+              if (!disabled) onSelect?.();
+            },
+          },
+          children,
+        ),
+  DropdownMenuSub: ({ children }: { children?: ReactNode }) => createElement('div', null, children),
+  DropdownMenuSubTrigger: ({ children }: { children?: ReactNode }) =>
+    createElement('div', null, children),
+  DropdownMenuSubContent: ({ children }: { children?: ReactNode }) =>
+    createElement('div', null, children),
+}));
+
 import { HeaderControls } from '@/components/stage/header-controls';
 
 describe('HeaderControls Copy to my courses UI', () => {
@@ -118,7 +165,7 @@ describe('HeaderControls Copy to my courses UI', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders Copy to my courses button for non-owners when course actions are shown', () => {
+  it('folds Copy to my courses into the Make your own course dropdown when both are active', () => {
     mocks.stageState.isOwner = false;
 
     act(() => {
@@ -131,12 +178,31 @@ describe('HeaderControls Copy to my courses UI', () => {
       );
     });
 
-    const button = container.querySelector('button[title="Copy to my courses"]');
-    expect(button).not.toBeNull();
-    expect(button?.textContent).toContain('Copy to my courses');
+    const trigger = container.querySelector('button[data-testid="classroom-make-own-course"]');
+    expect(trigger).not.toBeNull();
+    expect(trigger?.textContent).toContain('Make your own course');
+
+    const copyItem = container.querySelector(
+      '[data-mock-dropdown="content"] [data-testid="classroom-copy-course"]',
+    );
+    expect(copyItem).not.toBeNull();
+    expect(copyItem?.textContent).toContain('Copy to my courses');
+    expect(copyItem?.textContent).toContain(
+      'Duplicate this course into your library to edit it directly',
+    );
+
+    const createLink = container.querySelector(
+      '[data-mock-dropdown="content"] a[data-testid="classroom-create-new-course"]',
+    );
+    expect(createLink).not.toBeNull();
+    expect(createLink?.getAttribute('href')).toBe('/');
+    expect(createLink?.textContent).toContain('Create a new course');
+    expect(createLink?.textContent).toContain(
+      'Open the workbench to build a new course from scratch',
+    );
   });
 
-  it('hides Copy to my courses button when canCopyCourse is false even if makeOwnCourseHref is set', () => {
+  it('keeps Make your own course as a plain direct Link when canCopyCourse is false', () => {
     mocks.stageState.isOwner = false;
 
     act(() => {
@@ -149,8 +215,47 @@ describe('HeaderControls Copy to my courses UI', () => {
       );
     });
 
-    expect(container.querySelector('button[title="Copy to my courses"]')).toBeNull();
-    expect(container.querySelector('[data-testid="classroom-make-own-course"]')).not.toBeNull();
+    const directLink = container.querySelector('a[data-testid="classroom-make-own-course"]');
+    expect(directLink).not.toBeNull();
+    expect(directLink?.getAttribute('href')).toBe('/');
+    expect(container.querySelector('[data-testid="classroom-copy-course"]')).toBeNull();
+    expect(container.querySelector('[data-testid="classroom-create-new-course"]')).toBeNull();
+  });
+
+  it('keeps standalone Copy to my courses button when only canCopyCourse is true', async () => {
+    mocks.stageState.isOwner = false;
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 'stage-standalone-copy' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    act(() => {
+      root.render(
+        createElement(HeaderControls, {
+          showCourseActions: true,
+          canCopyCourse: true,
+        }),
+      );
+    });
+
+    expect(container.querySelector('[data-testid="classroom-make-own-course"]')).toBeNull();
+    const button = container.querySelector(
+      'button[data-testid="classroom-copy-course"]',
+    ) as HTMLButtonElement;
+    expect(button).not.toBeNull();
+    expect(button.textContent).toContain('Copy to my courses');
+
+    await act(async () => {
+      button.click();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/stages/stage-123/copy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    expect(mocks.routerPush).toHaveBeenCalledWith('/classroom/stage-standalone-copy');
   });
 
   it('does NOT render Copy to my courses button for owners', () => {
@@ -160,8 +265,7 @@ describe('HeaderControls Copy to my courses UI', () => {
       root.render(createElement(HeaderControls, { showCourseActions: true }));
     });
 
-    const button = container.querySelector('button[title="Copy to my courses"]');
-    expect(button).toBeNull();
+    expect(container.querySelector('[data-testid="classroom-copy-course"]')).toBeNull();
   });
 
   it('does NOT render Copy to my courses button in edit mode', () => {
@@ -171,8 +275,7 @@ describe('HeaderControls Copy to my courses UI', () => {
       root.render(createElement(HeaderControls, { showCourseActions: true, mode: 'edit' }));
     });
 
-    const button = container.querySelector('button[title="Copy to my courses"]');
-    expect(button).toBeNull();
+    expect(container.querySelector('[data-testid="classroom-copy-course"]')).toBeNull();
   });
 
   it('does NOT render Copy to my courses button when showCourseActions is false', () => {
@@ -182,11 +285,10 @@ describe('HeaderControls Copy to my courses UI', () => {
       root.render(createElement(HeaderControls, { showCourseActions: false }));
     });
 
-    const button = container.querySelector('button[title="Copy to my courses"]');
-    expect(button).toBeNull();
+    expect(container.querySelector('[data-testid="classroom-copy-course"]')).toBeNull();
   });
 
-  it('handles successful copy and navigates to the new course', async () => {
+  it('handles successful copy from the dropdown and navigates to the new course', async () => {
     mocks.stageState.isOwner = false;
 
     const fetchMock = vi.fn().mockResolvedValue({
@@ -206,7 +308,7 @@ describe('HeaderControls Copy to my courses UI', () => {
     });
 
     const button = container.querySelector(
-      'button[title="Copy to my courses"]',
+      '[data-testid="classroom-copy-course"]',
     ) as HTMLButtonElement;
     expect(button).not.toBeNull();
 
@@ -247,7 +349,7 @@ describe('HeaderControls Copy to my courses UI', () => {
     });
 
     const button = container.querySelector(
-      'button[title="Copy to my courses"]',
+      '[data-testid="classroom-copy-course"]',
     ) as HTMLButtonElement;
     await act(async () => {
       button.click();
@@ -279,7 +381,7 @@ describe('HeaderControls Copy to my courses UI', () => {
     });
 
     const button = container.querySelector(
-      'button[title="Copy to my courses"]',
+      '[data-testid="classroom-copy-course"]',
     ) as HTMLButtonElement;
     await act(async () => {
       button.click();
@@ -312,7 +414,7 @@ describe('HeaderControls Copy to my courses UI', () => {
     });
 
     const button = container.querySelector(
-      'button[title="Copy to my courses"]',
+      '[data-testid="classroom-copy-course"]',
     ) as HTMLButtonElement;
     await act(async () => {
       button.click();
@@ -344,7 +446,7 @@ describe('HeaderControls Copy to my courses UI', () => {
     });
 
     const button = container.querySelector(
-      'button[title="Copy to my courses"]',
+      '[data-testid="classroom-copy-course"]',
     ) as HTMLButtonElement;
     await act(async () => {
       button.click();
