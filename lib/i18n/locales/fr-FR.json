@@ -810,7 +810,11 @@
     "mobileEmpty": "Pas encore de notes au tableau",
     "mobileEmptyHint": "Les démonstrations, formules et schémas ajoutés par l’enseignant apparaîtront ici",
     "zoomIn": "Zoom avant",
-    "zoomOut": "Zoom arrière"
+    "zoomOut": "Zoom arrière",
+    "copyAllText": "Copier tout le texte",
+    "copySuccess": "Tout le texte copié dans le presse-papiers",
+    "copyError": "Échec de la copie du texte",
+    "copyEmpty": "Aucun texte à copier"
   },
   "quiz": {
     "title": "Quiz",

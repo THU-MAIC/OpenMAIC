@@ -810,7 +810,11 @@
     "mobileEmpty": "Aún no hay notas en el pizarrón",
     "mobileEmptyHint": "Las deducciones, fórmulas y diagramas que agregue el docente aparecerán aquí",
     "zoomIn": "Acercar",
-    "zoomOut": "Alejar"
+    "zoomOut": "Alejar",
+    "copyAllText": "Copiar todo el texto",
+    "copySuccess": "Todo el texto copiado al portapapeles",
+    "copyError": "Error al copiar el texto",
+    "copyEmpty": "No hay texto para copiar"
   },
   "quiz": {
     "title": "Cuestionario",

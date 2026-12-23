@@ -810,7 +810,11 @@
     "mobileEmpty": "まだ板書はありません",
     "mobileEmptyHint": "先生が追加した導出・数式・図がここに表示されます",
     "zoomIn": "拡大",
-    "zoomOut": "縮小"
+    "zoomOut": "縮小",
+    "copyAllText": "すべてのテキストをコピー",
+    "copySuccess": "すべてのテキストをクリップボードにコピーしました",
+    "copyError": "テキストのコピーに失敗しました",
+    "copyEmpty": "コピーするテキストがありません"
   },
   "quiz": {
     "title": "クイズ",
