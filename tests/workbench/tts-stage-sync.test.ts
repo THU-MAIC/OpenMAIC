@@ -124,6 +124,34 @@ describe('generate_tts live stage synchronization', () => {
     expect(apply(original, foreign, 'stage-1')).toBe(original);
   });
 
+  it('does not replace live scene actions with a replayed backlog TTS snapshot', () => {
+    const original = [
+      scene('scene-1', [
+        { id: 'speech-edited', type: 'speech', text: 'later patch_stage rewrite' },
+      ]),
+    ];
+    const backlog = { ...toolEnd(), phase: 'backlog' } as WorkbenchEvent;
+
+    expect(apply(original, backlog)).toBe(original);
+  });
+
+  it('still folds a live generate_tts completion after reconnect tagging', () => {
+    const original = [
+      scene('scene-1', [{ id: 'speech-1', type: 'speech', text: 'stale narration' }]),
+    ];
+    const live = { ...toolEnd(), phase: 'live' } as WorkbenchEvent;
+
+    const next = apply(original, live);
+
+    expect(next).not.toBe(original);
+    expect(next[0]?.actions).toEqual([
+      expect.objectContaining({
+        id: 'speech-1_tts_1',
+        audioId: 'tts_s1_speech-1_tts_1',
+      }),
+    ]);
+  });
+
   it('keeps pending local action edits on a dirty scene instead of replacing them', () => {
     const original = [
       scene('scene-1', [

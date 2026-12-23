@@ -21,6 +21,13 @@ interface GenerateTtsDetails {
  * courses reuse scene ids such as `scene-p1`. A scene with an unsaved local
  * edit keeps its action list; matching narration audio is stamped on instead
  * of replacing the pending edits a queued save is about to capture.
+ *
+ * Replayed `phase: 'backlog'` frames after SSE reconnect are skipped. The
+ * client keeps `caughtUp` true across a dropped connection, so missed
+ * completions are delivered to this fold tagged as backlog. Stage freshness
+ * may already have loaded a later `patch_stage` edit of the same scene; applying
+ * this historical `sceneActions` snapshot would roll playback back, and
+ * freshness would not refetch because that revision is already applied.
  */
 export function applyGenerateTtsResultToScenes(
   scenes: readonly Scene[],
@@ -29,6 +36,7 @@ export function applyGenerateTtsResultToScenes(
   sceneHasUnsavedEdit?: (sceneId: string) => boolean,
 ): readonly Scene[] {
   if (event.type !== 'tool_execution_end') return scenes;
+  if ((event as WorkbenchEvent & { phase?: unknown }).phase === 'backlog') return scenes;
 
   const data = (event.data ?? {}) as Record<string, unknown>;
   if (data.toolName !== 'generate_tts' || data.isError === true) return scenes;
