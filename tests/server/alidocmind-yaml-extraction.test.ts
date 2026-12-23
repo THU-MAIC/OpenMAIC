@@ -6,7 +6,7 @@ import type { DocumentExtractorInput, DocumentExtractorProvider } from '@/lib/do
 const yaml = vi.hoisted(() => ({ content: null as string | null }));
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('fs')>();
-  const isYaml = (p: unknown) => typeof p === 'string' && p.endsWith('/openmaic.yml');
+  const isYaml = (p: unknown) => typeof p === 'string' && /[\\/]openmaic\.yml$/.test(p);
   const existsSync = (p: string) => (isYaml(p) ? yaml.content !== null : actual.existsSync(p));
   const readFileSync = (p: string, ...args: unknown[]) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

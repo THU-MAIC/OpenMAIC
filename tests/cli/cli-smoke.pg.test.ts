@@ -20,6 +20,9 @@ import { startFakeModel, type AgentTurn } from '../kernel/server/_model';
 
 const SCHEMA = 'openmaic_cli_smoke_test';
 const BOOT_TIMEOUT_MS = 90_000;
+/** `kill` ends a process at once there, whatever the signal: `serve` and its runtime are killed. */
+const onWindows = process.platform === 'win32';
+const itOnPosix = it.skipIf(onWindows);
 
 type Line = Record<string, unknown>;
 
@@ -244,8 +247,11 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     const id = await printed(following, 'outline_item');
     const before = server.connection;
     server.child.kill('SIGTERM');
-    expect(await server.exited).toBe(143);
-    expect(fs.existsSync(file)).toBe(false);
+    const code = await server.exited;
+    if (!onWindows) {
+      expect(code).toBe(143);
+      expect(fs.existsSync(file)).toBe(false);
+    }
     // As a runtime that was killed leaves it: `serve` must not take it for a running one.
     fs.writeFileSync(file, JSON.stringify(before), { mode: 0o600 });
     server = await serve();
@@ -438,16 +444,22 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(stderr).not.toContain(token);
   });
 
-  it('stops following on Ctrl-C, not the generation', async () => {
-    const following = openmaic(['generate', 'Teach photosynthesis', '--follow', '--json']);
-    const id = await printed(following, 'outline_item');
-    // Twice, as it arrives under `pnpm openmaic`.
-    following.child.kill('SIGINT');
-    following.child.kill('SIGINT');
-    expect(await following.exited).toBe(130);
-    expect(following.stderr()).toMatch(new RegExp(`openmaic runs follow ${id} --after \\d+`));
-    await expect
-      .poll(async () => (await finished(['runs', 'show', id])).lines[0]?.state, { timeout: 30_000 })
-      .toBe('awaiting_outline_confirmation');
-  }, 60_000);
+  itOnPosix(
+    'stops following on Ctrl-C, not the generation',
+    async () => {
+      const following = openmaic(['generate', 'Teach photosynthesis', '--follow', '--json']);
+      const id = await printed(following, 'outline_item');
+      // Twice, as it arrives under `pnpm openmaic`.
+      following.child.kill('SIGINT');
+      following.child.kill('SIGINT');
+      expect(await following.exited).toBe(130);
+      expect(following.stderr()).toMatch(new RegExp(`openmaic runs follow ${id} --after \\d+`));
+      await expect
+        .poll(async () => (await finished(['runs', 'show', id])).lines[0]?.state, {
+          timeout: 30_000,
+        })
+        .toBe('awaiting_outline_confirmation');
+    },
+    60_000,
+  );
 });

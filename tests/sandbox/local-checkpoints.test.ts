@@ -3,11 +3,15 @@ import fs from 'node:fs';
 import * as promises from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it as vitestIt, vi } from 'vitest';
 import { checkpointFailure } from '@/lib/server/sandbox/checkpoint-errors';
 import { openLocalCheckpoints } from '@/lib/server/sandbox/local-checkpoints';
 
 vi.mock('server-only', () => ({}));
+
+// The store checks owners and mode bits, which Windows does not have.
+const it = vitestIt.skipIf(process.platform === 'win32');
+
 vi.mock('node:fs/promises', async (original) => ({
   ...(await original<typeof import('node:fs/promises')>()),
 }));

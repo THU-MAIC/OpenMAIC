@@ -2,10 +2,13 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { access, readFile, rm } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it as vitestIt, onTestFinished, vi } from 'vitest';
 import { COMMAND_RUNNER } from '@/lib/server/sandbox/command-runner';
 
 vi.mock('server-only', () => ({}));
+
+// The supervisor runs in the Linux sandbox.
+const it = vitestIt.skipIf(process.platform === 'win32');
 
 it('settles only an unclaimed test and leaves a claimed supervisor in control of its result', async () => {
   const run = (spec: Record<string, unknown>) =>

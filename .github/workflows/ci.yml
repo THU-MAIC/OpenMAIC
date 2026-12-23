@@ -312,13 +312,85 @@ jobs:
           tests/cli/cli-smoke.pg.test.ts
           tests/server/runtime-forward/forwarding.pg.test.ts
 
+  # What the Linux jobs above cannot show for a checkout on Windows: paths,
+  # file access, processes and their shutdown.
+  windows-unit:
+    name: Windows Unit Tests (${{ matrix.shard }}/4)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-workspace
+
+      # The first two run in other jobs only, as on Linux. The launcher does
+      # not support Windows yet: its tests go back in with that support.
+      # A test has 15 s: these runners start processes and read files slowly.
+      - name: Unit Tests
+        shell: bash
+        run: >-
+          pnpm exec vitest run --shard=${{ matrix.shard }}/4 --testTimeout=15000
+          --exclude tests/api/export-video-render-mixed-pool.test.ts
+          --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
+          --exclude 'tests/launcher/**'
+
+  windows-runtime:
+    name: Windows (install, types, CLI, Runtime)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+
+      # A plain `pnpm install`: the package builds it runs have failed on
+      # Windows before.
+      - uses: ./.github/actions/setup-workspace
+        with:
+          build-cache: 'false'
+
+      # Service containers need Linux. The runner image carries a stopped
+      # PostgreSQL whose administrator is postgres/root.
+      - name: Start PostgreSQL
+        shell: pwsh
+        run: |
+          $service = Get-Service postgresql-x64-* | Select-Object -Last 1
+          Set-Service $service.Name -StartupType Manual
+          Start-Service $service.Name
+          $env:PGPASSWORD = 'root'
+          & "$env:PGBIN\psql.exe" -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -c 'CREATE DATABASE openmaic' -c 'CREATE DATABASE contract'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: TypeScript
+        run: pnpm exec tsc --noEmit
+
+      - name: Runtime and CLI processes
+        shell: bash
+        env:
+          PG_CONTRACT_URL: postgresql://postgres:root@127.0.0.1:5432/contract
+        run: >-
+          pnpm exec vitest run --reporter=verbose --maxWorkers=2
+          tests/cli/cli-smoke.pg.test.ts
+          tests/kernel/server/course-generation.pg.test.ts
+          tests/kernel/server/runtime-process.test.ts
+          tests/document/local-parser.test.ts
+
+      - name: Stop openmaic serve with Ctrl-C
+        shell: pwsh
+        env:
+          DATABASE_URL: postgresql://postgres:root@127.0.0.1:5432/openmaic
+        run: ./scripts/smoke-test-windows-serve.ps1
+
   # The required check. A job skipped because something it needs failed
   # counts as passing for a required check, so this must not be skipped:
   # `always()` makes it run and fail whenever any job above failed or was
   # cancelled.
   check:
     name: Lint, Typecheck & Unit Tests
-    needs: [lint, unit, package-tests, storage-tests, cli-smoke]
+    needs:
+      [lint, unit, package-tests, storage-tests, cli-smoke, windows-unit, windows-runtime]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
