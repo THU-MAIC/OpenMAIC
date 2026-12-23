@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -2576,6 +2576,547 @@
         }
       }
     },
+    "/v1/classroom-chats": {
+      "post": {
+        "operationId": "startClassroomChat",
+        "tags": ["classroom-chats"],
+        "summary": "Open a classroom chat with a learner question or a course discussion",
+        "description": "The opening page takes control. A discussion starts from the selected course action without a learner message. Receipt, snapshot and event sequences are already one-based. The opening record has seq = turnSeq = controlSeq = 1.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StartClassroomChatBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/classroom-chats/{id}/ask": {
+      "post": {
+        "operationId": "askClassroomChat",
+        "tags": ["classroom-chats"],
+        "summary": "Commit the displayed position and ask the next question atomically",
+        "description": "The controlling page can replace a running turn. Another page must first take control unless the turn is interrupted or stopped. Use the saved position for a stopped turn or a replacement by another page. Acceptance opens a new turn under this page with seq = turnSeq = controlSeq.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AskClassroomChatBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/classroom-chats/{id}/progress": {
+      "post": {
+        "operationId": "progressClassroomChat",
+        "tags": ["classroom-chats"],
+        "summary": "Confirm playback on the controlling page",
+        "description": "Requires the current turnSeq and controlSeq and a nondecreasing displayed position. Advances seq only. A stopped turn cannot advance.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ProgressClassroomChatBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/classroom-chats/{id}/stop": {
+      "post": {
+        "operationId": "stopClassroomChat",
+        "tags": ["classroom-chats"],
+        "summary": "Stop at the displayed position",
+        "description": "Only the controlling page can stop. Commit the cutoff and advance controlSeq without changing turnSeq.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StopClassroomChatBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/classroom-chats/{id}/resume": {
+      "post": {
+        "operationId": "resumeClassroomChat",
+        "tags": ["classroom-chats"],
+        "summary": "Explicitly take control of the current turn",
+        "description": "Advance controlSeq and preserve turnSeq. Running and generated turns retain buffered text. Only an interrupted turn resumes generation from the saved cutoff using the original selection and current course content. A stopped turn cannot resume.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ResumeClassroomChatBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/classroom-chats/{id}/snapshot": {
+      "get": {
+        "operationId": "getClassroomChatSnapshot",
+        "tags": ["classroom-chats"],
+        "summary": "Read the current turn at one sequence number",
+        "description": "Reading requires chat ownership and current course read access. It never grants control.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current turn and its playback position",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ClassroomChatSnapshot" }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/classroom-chats/{id}/events": {
+      "get": {
+        "operationId": "streamClassroomChatEvents",
+        "tags": ["classroom-chats"],
+        "summary": "Follow changes strictly after afterSeq without taking control",
+        "description": "Requires chat ownership and current course read access. Start at zero or the last applied sequence. Private records may leave gaps. Apply each frame atomically. On turn_started, trim the preceding turn to previousPosition before opening the new turn. On stopped or a transition from interrupted to running, discard text beyond position. A control change alone preserves buffered text. A null cutoff retains no answer text. On resync read a fresh snapshot. Disconnecting does not stop generation.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "afterSeq",
+            "in": "query",
+            "required": false,
+            "description": "Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence.",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ordered changes, caught_up and resync frames. Each frame's `data` is one of the schemas below, as JSON.",
+            "content": {
+              "text/event-stream": {
+                "schema": { "$ref": "#/components/schemas/ClassroomChatStreamFrame" }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/courses": {
       "get": {
         "operationId": "listCourses",
@@ -4912,6 +5453,536 @@
       }
     },
     "schemas": {
+      "ClassroomChatPosition": {
+        "type": "object",
+        "required": ["seq", "event", "offset"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+          },
+          "event": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based event index in the original record at seq. Filtering private events leaves gaps."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "UTF-16 units displayed within the source fragment, ending on a code point boundary."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClassroomChatControllerToken": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{32,128}$",
+        "writeOnly": true,
+        "description": "Generate a random secret per page (at least 128 bits of entropy). Keep it in memory. Never log or echo it. Page identification requires separate owner and course access checks. For classroom chats the body compared under Idempotency-Key excludes only controllerToken. Changing only this token returns the original receipt without transferring control."
+      },
+      "ClassroomChatSelection": {
+        "type": "object",
+        "required": ["sceneId", "agents"],
+        "properties": {
+          "sceneId": { "type": "string", "minLength": 1 },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["source", "id"],
+              "properties": {
+                "source": {
+                  "anyOf": [
+                    { "type": "string", "const": "course" },
+                    { "type": "string", "const": "builtin" },
+                    { "type": "string", "const": "own" }
+                  ]
+                },
+                "id": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "The server checks that IDs are unique across sources. The own source refers to the caller’s agents."
+          },
+          "language": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      },
+      "StartClassroomChatBody": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["courseId", "controllerToken", "kind", "question", "selection"],
+            "properties": {
+              "courseId": { "type": "string", "minLength": 1 },
+              "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
+              "kind": { "type": "string", "const": "question" },
+              "question": { "type": "string", "pattern": "\\S" },
+              "selection": { "$ref": "#/components/schemas/ClassroomChatSelection" }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["courseId", "controllerToken", "kind", "selection"],
+            "properties": {
+              "courseId": { "type": "string", "minLength": 1 },
+              "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
+              "kind": { "type": "string", "const": "discussion" },
+              "selection": {
+                "type": "object",
+                "required": ["sceneId", "agents", "discussionActionId"],
+                "properties": {
+                  "sceneId": { "type": "string", "minLength": 1 },
+                  "agents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["source", "id"],
+                      "properties": {
+                        "source": {
+                          "anyOf": [
+                            { "type": "string", "const": "course" },
+                            { "type": "string", "const": "builtin" },
+                            { "type": "string", "const": "own" }
+                          ]
+                        },
+                        "id": { "type": "string", "minLength": 1 }
+                      },
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "description": "The server checks that IDs are unique across sources. The own source refers to the caller’s agents."
+                  },
+                  "language": { "type": "string", "minLength": 1 },
+                  "discussionActionId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A unique discussion action on this scene. The course supplies its topic, prompt and initiator. If the action specifies an initiator, the server rejects the request unless the selected agents include that agent."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "AskClassroomChatBody": {
+        "type": "object",
+        "required": [
+          "turnSeq",
+          "controlSeq",
+          "controllerToken",
+          "position",
+          "question",
+          "selection"
+        ],
+        "properties": {
+          "turnSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence that opened this turn. Resuming preserves it."
+          },
+          "controlSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+          },
+          "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
+          "position": {
+            "anyOf": [{ "$ref": "#/components/schemas/ClassroomChatPosition" }, { "type": "null" }],
+            "description": "Last displayed position, or null before display starts. Receiving events does not advance it."
+          },
+          "question": { "type": "string", "pattern": "\\S" },
+          "selection": { "$ref": "#/components/schemas/ClassroomChatSelection" }
+        },
+        "additionalProperties": false
+      },
+      "ProgressClassroomChatBody": {
+        "type": "object",
+        "required": ["turnSeq", "controlSeq", "controllerToken", "position"],
+        "properties": {
+          "turnSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence that opened this turn. Resuming preserves it."
+          },
+          "controlSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+          },
+          "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
+          "position": {
+            "anyOf": [{ "$ref": "#/components/schemas/ClassroomChatPosition" }, { "type": "null" }],
+            "description": "Last displayed position, or null before display starts. Receiving events does not advance it."
+          }
+        },
+        "additionalProperties": false,
+        "description": "A playback checkpoint without a control change."
+      },
+      "StopClassroomChatBody": {
+        "type": "object",
+        "required": ["turnSeq", "controlSeq", "controllerToken", "position"],
+        "properties": {
+          "turnSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence that opened this turn. Resuming preserves it."
+          },
+          "controlSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+          },
+          "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" },
+          "position": {
+            "anyOf": [{ "$ref": "#/components/schemas/ClassroomChatPosition" }, { "type": "null" }],
+            "description": "Last displayed position, or null before display starts. Receiving events does not advance it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ResumeClassroomChatBody": {
+        "type": "object",
+        "required": ["turnSeq", "controlSeq", "controllerToken"],
+        "properties": {
+          "turnSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence that opened this turn. Resuming preserves it."
+          },
+          "controlSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+          },
+          "controllerToken": { "$ref": "#/components/schemas/ClassroomChatControllerToken" }
+        },
+        "additionalProperties": false
+      },
+      "ClassroomChatFragment": {
+        "type": "object",
+        "required": ["seq", "event", "messageId", "agentId", "text"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+          },
+          "event": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Zero-based event index in the original record at seq. Filtering private events leaves gaps."
+          },
+          "messageId": { "type": "string", "minLength": 1 },
+          "agentId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The agent speaking this fragment."
+          },
+          "text": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "ClassroomChatSnapshot": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "seq",
+              "turnSeq",
+              "controlSeq",
+              "status",
+              "position",
+              "courseId",
+              "fragments",
+              "kind",
+              "question"
+            ],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "turnSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence that opened this turn. Resuming preserves it."
+              },
+              "controlSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+              },
+              "status": {
+                "anyOf": [
+                  { "type": "string", "const": "running" },
+                  { "type": "string", "const": "stopped" },
+                  { "type": "string", "const": "interrupted" },
+                  { "type": "string", "const": "generated" }
+                ]
+              },
+              "position": {
+                "anyOf": [
+                  { "$ref": "#/components/schemas/ClassroomChatPosition" },
+                  { "type": "null" }
+                ],
+                "description": "Last displayed position, or null before display starts. Receiving events does not advance it."
+              },
+              "courseId": { "type": "string", "minLength": 1 },
+              "fragments": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/ClassroomChatFragment" },
+                "description": "Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text."
+              },
+              "kind": { "type": "string", "const": "question" },
+              "question": { "type": "string", "pattern": "\\S" }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "seq",
+              "turnSeq",
+              "controlSeq",
+              "status",
+              "position",
+              "courseId",
+              "fragments",
+              "kind",
+              "sceneId",
+              "discussionActionId"
+            ],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "turnSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence that opened this turn. Resuming preserves it."
+              },
+              "controlSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+              },
+              "status": {
+                "anyOf": [
+                  { "type": "string", "const": "running" },
+                  { "type": "string", "const": "stopped" },
+                  { "type": "string", "const": "interrupted" },
+                  { "type": "string", "const": "generated" }
+                ]
+              },
+              "position": {
+                "anyOf": [
+                  { "$ref": "#/components/schemas/ClassroomChatPosition" },
+                  { "type": "null" }
+                ],
+                "description": "Last displayed position, or null before display starts. Receiving events does not advance it."
+              },
+              "courseId": { "type": "string", "minLength": 1 },
+              "fragments": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/ClassroomChatFragment" },
+                "description": "Current turn through seq. A stopped turn contains only text through position, with the final fragment clipped at offset. Null on a stopped turn means no answer text."
+              },
+              "kind": { "type": "string", "const": "discussion" },
+              "sceneId": { "type": "string", "minLength": 1 },
+              "discussionActionId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A unique discussion action on this scene. The course supplies its topic, prompt and initiator. If the action specifies an initiator, the server rejects the request unless the selected agents include that agent."
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ClassroomChatEvent": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "phase",
+              "id",
+              "seq",
+              "turnSeq",
+              "controlSeq",
+              "kind",
+              "question",
+              "previousPosition"
+            ],
+            "properties": {
+              "type": { "type": "string", "const": "turn_started" },
+              "phase": {
+                "anyOf": [
+                  { "type": "string", "const": "backlog" },
+                  { "type": "string", "const": "live" }
+                ]
+              },
+              "id": { "type": "string", "minLength": 1 },
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "turnSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence that opened this turn. Resuming preserves it."
+              },
+              "controlSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+              },
+              "kind": { "type": "string", "const": "question" },
+              "question": { "type": "string", "pattern": "\\S" },
+              "previousPosition": {
+                "anyOf": [
+                  { "$ref": "#/components/schemas/ClassroomChatPosition" },
+                  { "type": "null" }
+                ],
+                "description": "Final display cutoff of the preceding turn. Null on the first question or when no prior answer text was displayed."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "phase",
+              "id",
+              "seq",
+              "turnSeq",
+              "controlSeq",
+              "kind",
+              "sceneId",
+              "discussionActionId",
+              "previousPosition"
+            ],
+            "properties": {
+              "type": { "type": "string", "const": "turn_started" },
+              "phase": {
+                "anyOf": [
+                  { "type": "string", "const": "backlog" },
+                  { "type": "string", "const": "live" }
+                ]
+              },
+              "id": { "type": "string", "minLength": 1 },
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "turnSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence that opened this turn. Resuming preserves it."
+              },
+              "controlSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+              },
+              "kind": { "type": "string", "const": "discussion" },
+              "sceneId": { "type": "string", "minLength": 1 },
+              "discussionActionId": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A unique discussion action on this scene. The course supplies its topic, prompt and initiator. If the action specifies an initiator, the server rejects the request unless the selected agents include that agent."
+              },
+              "previousPosition": { "type": "null" }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "seq",
+              "turnSeq",
+              "controlSeq",
+              "status",
+              "position",
+              "type",
+              "phase",
+              "fragments"
+            ],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "One-based conversation sequence. Zero is reserved for the initial read cursor."
+              },
+              "turnSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence that opened this turn. Resuming preserves it."
+              },
+              "controlSeq": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Sequence of the latest control change. Output, heartbeats and progress do not advance it."
+              },
+              "status": {
+                "anyOf": [
+                  { "type": "string", "const": "running" },
+                  { "type": "string", "const": "stopped" },
+                  { "type": "string", "const": "interrupted" },
+                  { "type": "string", "const": "generated" }
+                ]
+              },
+              "position": {
+                "anyOf": [
+                  { "$ref": "#/components/schemas/ClassroomChatPosition" },
+                  { "type": "null" }
+                ],
+                "description": "Last displayed position, or null before display starts. Receiving events does not advance it."
+              },
+              "type": { "type": "string", "const": "turn" },
+              "phase": {
+                "anyOf": [
+                  { "type": "string", "const": "backlog" },
+                  { "type": "string", "const": "live" }
+                ]
+              },
+              "fragments": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/ClassroomChatFragment" },
+                "description": "All new text in this change, in playback order. Empty for state-only changes."
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ClassroomChatStreamFrame": {
+        "anyOf": [
+          { "$ref": "#/components/schemas/ClassroomChatEvent" },
+          { "$ref": "#/components/schemas/CaughtUpFrame" },
+          { "$ref": "#/components/schemas/ResyncFrame" }
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "required": ["error"],
@@ -4949,7 +6020,8 @@
               { "type": "string", "const": "session" },
               { "type": "string", "const": "material" },
               { "type": "string", "const": "material-folder" },
-              { "type": "string", "const": "pbl_study" }
+              { "type": "string", "const": "pbl_study" },
+              { "type": "string", "const": "classroom_chat" }
             ],
             "description": "The kind of resource a reference or notification names."
           },
@@ -5110,7 +6182,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, notifications. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, materials, notifications, classroom-chats. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
