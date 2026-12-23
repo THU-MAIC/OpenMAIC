@@ -1706,7 +1706,7 @@ export const DEFAULT_TTS_VOICES: Record<BuiltInTTSProviderId, string> = {
   'qwen-tts': 'Cherry',
   'voxcpm-tts': VOXCPM_AUTO_VOICE_ID,
   'doubao-tts': 'zh_female_vv_uranus_bigtts',
-  'elevenlabs-tts': 'EXAVITQu4vr4xnSDxMaL',
+  'elevenlabs-tts': 'OZ0L6eISlOejga3XjDFt',
   'minimax-tts': 'female-yujie',
   'xiaomi-tts': 'mimo_default',
   'deepseek-tts': 'stella',
