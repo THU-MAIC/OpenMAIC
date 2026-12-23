@@ -313,33 +313,19 @@ jobs:
           tests/server/runtime-forward/forwarding.pg.test.ts
 
   # What the Linux jobs above cannot show for a checkout on Windows: paths,
-  # file access, processes and their shutdown.
+  # file access, processes and their shutdown. Windows is split in two to keep
+  # the runners free. A pull request runs the second job, where most of the
+  # differences are, and the unit tests only with the `windows` label. The merge
+  # queue runs both. A push runs the unit tests, for what was merged without the
+  # queue.
   windows-unit:
-    name: Windows Unit Tests (${{ matrix.shard }}/4)
-    runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: ./.github/actions/setup-workspace
-
-      # The first two run in other jobs only, as on Linux. The launcher does
-      # not support Windows yet: its tests go back in with that support.
-      # A test has 15 s: these runners start processes and read files slowly.
-      - name: Unit Tests
-        shell: bash
-        run: >-
-          pnpm exec vitest run --shard=${{ matrix.shard }}/4 --testTimeout=15000
-          --exclude tests/api/export-video-render-mixed-pool.test.ts
-          --exclude tests/agent-runtime/scene-preview-self-contained.test.ts
-          --exclude 'tests/launcher/**'
+    name: Windows Unit Tests
+    if: &windows-unit-runs ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'windows') }}
+    uses: ./.github/workflows/windows-unit-tests.yml
 
   windows-runtime:
     name: Windows (install, types, CLI, Runtime)
+    if: &windows-runtime-runs ${{ github.event_name != 'push' }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -386,7 +372,8 @@ jobs:
   # The required check. A job skipped because something it needs failed
   # counts as passing for a required check, so this must not be skipped:
   # `always()` makes it run and fail whenever any job above failed or was
-  # cancelled.
+  # cancelled. The Windows jobs do not run for every event: such a job must be
+  # skipped where its own rule says so, and succeed everywhere else.
   check:
     name: Lint, Typecheck & Unit Tests
     needs:
@@ -398,11 +385,19 @@ jobs:
       - name: Require every job to have passed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          WINDOWS_UNIT_RUNS: *windows-unit-runs
+          WINDOWS_RUNTIME_RUNS: *windows-runtime-runs
         run: |
           set -euo pipefail
-          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          if printf '%s' "$NEEDS" | jq -e 'to_entries | any(.value.result != "success")' >/dev/null; then
-            echo "::error::A job behind this check did not succeed."
+          results="$(printf '%s' "$NEEDS" | jq -r '
+            { "windows-unit": env.WINDOWS_UNIT_RUNS, "windows-runtime": env.WINDOWS_RUNTIME_RUNS } as $runs
+            | to_entries[]
+            | (if $runs[.key] == "false" then "skipped" else "success" end) as $expected
+            | "\(.key): \(.value.result)"
+              + (if .value.result == $expected then "" else " (expected \($expected))" end)')"
+          printf '%s\n' "$results"
+          if [[ "$results" == *"(expected "* ]]; then
+            echo "::error::A job behind this check did not end as expected."
             exit 1
           fi
 
