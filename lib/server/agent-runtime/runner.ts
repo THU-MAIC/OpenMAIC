@@ -114,7 +114,7 @@ import {
 } from './tool-call-integrity';
 import { getAgentSessionStore, withAgentSessionClaim } from './store';
 import { findDeletedUserSkill } from './user-skills';
-import { listAgentUserMessages, readAgentMessageLog } from './user-messages';
+import { AgentMessageLogReader, listAgentUserMessages } from './user-messages';
 import { subscribeAgentEventWakeup } from './event-notify-bus';
 import { getBackgroundDocumentStore } from './owner-scoped-documents';
 import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
@@ -1655,12 +1655,15 @@ async function executeSession(
     if (deletedSkill)
       installedSkills = installedSkills.filter((skill) => skill.id !== deletedSkill.id);
 
+    // Kept for the whole run: every drain continues from where this read ended
+    // instead of reading the log from its first event again.
+    const messageLog = new AgentMessageLogReader(store, id);
     const {
       messages: loggedMessages,
       detachedSkills,
       openingMessageSeq,
       lastInterruptedReason,
-    } = await readAgentMessageLog(store, id);
+    } = await messageLog.refresh();
     let deliveredThrough = meta.deliveredUserMessageSeq ?? 0;
     // Each durable message's interface language (#1880), filled as the run
     // reads messages; `localeThrough` decides which one is in effect.
@@ -2524,7 +2527,7 @@ async function executeSession(
       // These reads deliberately avoid a shared transaction: a message added
       // between them is left for the next serialized drain, while the lease
       // snapshot prevents steering after ownership has already changed.
-      const all = await listAgentUserMessages(store, id);
+      const { messages: all } = await messageLog.refresh();
       const current = await store.getSession(id);
       if (awaitingLearner()) return 0;
       if (!leaseMatches(current, WORKER_ID, attempt)) {
