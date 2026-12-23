@@ -1,9 +1,9 @@
-# PostgreSQL native CI artifacts
+# PostgreSQL native packages
 
-This experiment builds PostgreSQL 16.16 from the [upstream tarball and checksum](https://www.postgresql.org/ftp/source/v16.16/).
+These scripts build PostgreSQL 16.16 from the [upstream tarball and checksum](https://www.postgresql.org/ftp/source/v16.16/).
 Building from source lets us choose the runtime dependencies, audit the inputs and
-test exactly the bytes we would install. The application does not load these builds.
-There is no registry or release step.
+test exactly the bytes we would install. The application does not load these builds yet.
+Pull requests and merges only rehearse a release. See [Releasing](#releasing).
 
 One reviewed patch, `remove-euc-tw-big5.patch`, is applied after the archive digest is
 checked and before PostgreSQL generates its catalog headers. See [Source patch](#source-patch).
@@ -34,7 +34,7 @@ The digest check still runs.
 - Three programs, the server's modules including PL/pgSQL, and its share tree.
   The server uses private Unix sockets with SCRAM in these tests. It has no TLS,
   ICU or XML support. Do not expose this test server or use an existing data directory.
-- An unpublished, private npm-style manifest with no scripts. `SHA256SUMS` covers
+- The manifest from `targets.mjs`, with no scripts or dependencies. `SHA256SUMS` covers
   all other regular files, including the CycloneDX 1.6 SBOM and license files.
   The workflow summary records the archive digest and compressed size.
 - The Linux images in `image.sh` are native [manylinux_2_28](https://github.com/pypa/manylinux)
@@ -62,6 +62,22 @@ whose catalog names a library we do not ship. Move data between the two with a d
 - Do not use a current date. `pg_upgrade` compares this number with format changes in later
   major versions (202502212 and 202512091 so far) and would treat our files as already converted.
 
+## Releasing
+
+`publish-postgres.yml` builds and tests all four packages, checks them as one set and
+runs npm's dry run. Publishing takes a manual run on `main` with `dry_run` unchecked and
+an approval in the `release-postgres` environment. The workflow header lists the setup it needs.
+
+1. Bump `VERSION` in `targets.mjs` in a reviewed pull request. Published versions cannot
+   be replaced, so any change to the package needs a new packaging revision.
+2. After CI passes on `main`, start the workflow, compare the digests in the rehearsal
+   summary, and approve the publish job.
+3. The job publishes under the `candidate` tag, then compares each registry copy and its
+   provenance with the archive. It fails unless all four match.
+4. If it stops partway, use "Re-run failed jobs" on the same run. A new run has different
+   bytes and is refused for a version that is already on npm. Do not move `latest` or
+   update the application until all four packages are confirmed.
+
 ## Updating inputs
 
 Review the upstream checksum, source patch, configure options, installed modules, license headers,
@@ -73,4 +89,4 @@ and the [Unicode 15.0 data license](https://github.com/unicode-org/icu/blob/rele
 (first notice only). The other notices come from PostgreSQL's release sources.
 Review the generated notices for each update, including the Bison skeleton exception
 and the GEQO free distribution terms.
-A successful build alone does not authorize distribution.
+A successful build alone does not authorize distribution. The approver decides.

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { manifest } from './targets.mjs';
 
 const [root, build] = process.argv.slice(2);
 const linux = process.platform === 'linux';
@@ -10,11 +11,7 @@ const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: 'utf8' });
 const arch = process.arch === 'arm64' ? (linux ? 'aarch64' : 'arm64') : 'x86_64';
 assert.equal(run('uname', '-m').trim(), arch);
 const pkg = JSON.parse(readFileSync(join(root, 'package.json')));
-assert.deepEqual(pkg.os, [process.platform]);
-assert.deepEqual(pkg.cpu, [process.arch]);
-assert.deepEqual(pkg.libc, linux ? ['glibc'] : undefined);
-assert.equal(pkg.scripts, undefined);
-assert.equal(pkg.private, true);
+assert.deepEqual(pkg, manifest(`${process.platform}-${process.arch}`));
 
 const linuxLibraries = new Set([
   'libc.so.6',
