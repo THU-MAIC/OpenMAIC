@@ -1,15 +1,17 @@
 /**
  * One write transaction of one owner.
  *
- * Every write an owner makes to its courses and folders runs in one of these:
- * the owner's identity lock is its first lock (`./owner-merges.ts`), so the
- * write is ordered against a claim of the owner, and what must happen only
- * once the write is durable is registered with `afterCommit`.
+ * Every write an owner makes to its courses, folders and conversations runs in
+ * one of these: the owner's identity lock is its first lock
+ * (`./owner-merges.ts`), so the write is ordered against a claim of the owner,
+ * and what must happen only once the write is durable is registered with
+ * `afterCommit`.
  *
  * Locks are taken in one order by every writer: the owner's identity lock, the
  * record of a command's key, the create lock of a course id, the course's
  * `stage_meta` row, folder rows, generation run rows, course and scene rows,
- * asset rows.
+ * asset rows. A write to a conversation locks, after the key, the
+ * `agent_sessions` row and then the rows of the materials it attaches.
  */
 import type { Queryable } from '@openmaic/storage/document/pg';
 

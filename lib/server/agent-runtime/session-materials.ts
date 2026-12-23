@@ -243,22 +243,20 @@ export async function createSourceMaterial(
  *
  * Returns the id the conversation knows each material by (the source's own id
  * for a link, the copy's id for a copy) with the metadata the message records.
+ *
+ * Runs in the open `transaction`, which must hold the session's row lock and
+ * have waited for {@link getSessionMaterialQueryable}.
  */
-export async function bindOwnerMaterialsToSession(
+export async function bindOwnerMaterialsIn(
+  transaction: Queryable,
   sessionId: string,
   ownerId: string,
   materialIds: readonly string[],
 ): Promise<Array<{ materialId: string; originalName?: string; mime?: string; bytes: number }>> {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error('Agent runtime requires DATABASE_URL');
-  // The links table is provisioned with the session-material schema.
-  await getAgentSessionMaterialStore();
-  const provider = await getServerPersistenceProvider(connectionString);
-  const outcome = await attachOwnerMaterialsToSession(provider, {
-    sessionId,
-    ownerId,
-    materialIds,
-  });
+  const outcome = await attachOwnerMaterialsToSession(
+    { withTransaction: (body) => body(transaction) },
+    { sessionId, ownerId, materialIds },
+  );
   if (outcome.status !== 'attached') {
     throw new SessionMaterialBindingError('one or more materials are unavailable');
   }

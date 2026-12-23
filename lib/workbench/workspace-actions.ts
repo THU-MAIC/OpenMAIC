@@ -1,8 +1,8 @@
 'use server';
 
 import { requireContextOwner } from '@/lib/server/identity/resolve';
-import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
-import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
+import { isOwnerRetiredError } from '@/lib/persistence/owner-merges';
+import { deleteSession, SessionNotFoundError } from '@/lib/server/sessions/commands';
 
 /**
  * Server Action mutation used by the workspace row menu.
@@ -17,8 +17,15 @@ import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
 export async function deleteWorkspaceSession(id: string): Promise<{ deleted: boolean }> {
   const sessionId = id.trim();
   if (!sessionId) return { deleted: false };
-  const { ownerId } = await requireContextOwner();
-  if (isPBLRoleSession(sessionId)) return { deleted: false };
-  const store = await getAgentSessionStore();
-  return { deleted: await store.softDeleteSession(sessionId, ownerId) };
+  const principal = await requireContextOwner();
+  try {
+    await deleteSession(principal, sessionId);
+    return { deleted: true };
+  } catch (error) {
+    // The sessions of a retired identity moved with the claim: it has none.
+    if (error instanceof SessionNotFoundError || isOwnerRetiredError(error)) {
+      return { deleted: false };
+    }
+    throw error;
+  }
 }

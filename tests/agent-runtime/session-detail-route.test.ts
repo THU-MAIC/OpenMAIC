@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 const mocks = vi.hoisted(() => ({
   runtimeEnabled: true,
   getSession: vi.fn(),
+  locked: vi.fn((): unknown[] => [{ status: 'running', locale: null }]),
   setManualSessionTitle: vi.fn(),
   clusterCapacity: vi.fn(),
 }));
@@ -23,10 +24,16 @@ vi.mock('@/lib/server/identity/resolve', async () =>
 vi.mock('@/lib/server/agent-runtime/store', () => ({
   getAgentSessionStore: async () => ({
     getSession: mocks.getSession,
-    setManualSessionTitle: mocks.setManualSessionTitle,
     clusterCapacity: mocks.clusterCapacity,
   }),
+  agentSessionStoreIn: () => ({ setManualSessionTitle: mocks.setManualSessionTitle }),
 }));
+vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
+  getSessionMaterialQueryable: async () => ({}),
+}));
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(mocks.locked),
+);
 
 import { GET, PATCH } from '@/app/api/agent/sessions/[id]/route';
 
@@ -148,13 +155,14 @@ describe('PATCH agent session title', () => {
     expect(await response.text()).toBe('Not found');
   });
 
-  it('hides any session rejected by the owner-scoped store as not found', async () => {
-    mocks.setManualSessionTitle.mockResolvedValue(null);
+  it('hides a session the owner does not have as not found', async () => {
+    mocks.locked.mockReturnValueOnce([]);
 
     const response = await patch(JSON.stringify({ title: 'Hidden' }));
     expect(response.status).toBe(404);
     expect(await response.text()).toBe('Not found');
     expect(response.headers.get('set-cookie')).toContain('anonymous_id=test');
+    expect(mocks.setManualSessionTitle).not.toHaveBeenCalled();
   });
 });
 

@@ -71,9 +71,9 @@ function sessionStore(queryable: Queryable, withTransaction: WithTransaction): P
     // anonymous owner resolves to the account it was claimed into. This is
     // what makes `readRetirement` tell a stale owner-events stream to
     // reconnect, and `postUserMessage` refuse a request that still presents
-    // the retired identity. `POST /api/agent/sessions` refuses one before it
-    // gets here; a create racing the claim is written for the account, as if
-    // it had committed just before the claim.
+    // the retired identity. The owner's own commands refuse a retired
+    // owner under the same lock before they get here
+    // (`lib/server/sessions/commands.ts`).
     resolveFinalOwner: (transaction, ownerId) => forwardOwnerWrite(transaction, ownerId),
     onSessionCreated: async (transaction, meta): Promise<void> => {
       await store.registerSessionUrls(
@@ -110,6 +110,15 @@ async function createAgentSessionStore(connectionString: string): Promise<PgAgen
   const { pool } = await getServerPersistenceProvider(connectionString);
   await withSchemaBootstrapLock(pool as unknown as ConnectableQueryable, ensureAgentSessionSchema);
   return sessionStore(pool, nodePostgresTransaction(pool));
+}
+
+/**
+ * The session store on the connection of a transaction that is already open:
+ * its writes commit or roll back with that transaction. The schema must exist
+ * (`getAgentSessionStore`).
+ */
+export function agentSessionStoreIn(transaction: Queryable): PgAgentSessionStore {
+  return sessionStore(transaction, (body) => body(transaction));
 }
 
 /**
