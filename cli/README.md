@@ -39,6 +39,40 @@ openmaic runs confirm <id>                         # the outline waits for you
   outline, or paused. Any other is still shown by its id: `runs show <id>`.
 - The requirement is text. Local files are never sent.
 
+### Conversations
+
+A conversation with the agent of the workbench. The runtime offers them with
+`OPENMAIC_AGENT_RUNTIME_ENABLED=true`.
+
+```bash
+openmaic sessions new "Teach photosynthesis" --follow  # prints its id first
+openmaic sessions answer <id> --option=<option-id> --follow
+openmaic sessions send <id> "Make it shorter" --follow
+openmaic sessions list                                 # the last active first
+openmaic sessions show <id>                            # its state and open question
+openmaic sessions follow <id>                          # all of it, then what comes
+openmaic sessions stop <id>
+openmaic sessions rename <id> "Plants and light"
+openmaic sessions delete <id> --yes
+```
+
+- The agent works in the runtime. Without `--follow`, `new`, `send` and
+  `answer` return as soon as the runtime has the message. Closing the terminal,
+  Ctrl-C or a lost connection never stops the agent; `sessions stop` does, and
+  a message starts it again.
+- Following shows the messages, a line for each tool the agent starts, and the
+  courses it makes. It connects again by itself, as `runs follow` does, and
+  ends when the agent is done, fails, is stopped or asks a question.
+- A question is never answered for you. Following prints it with the ids of its
+  options and the command to answer with, and exits with 6. `--question <n>` in
+  that command makes sure that the answer goes to this question. Several
+  options, or options with `--text`, are accepted where several may be picked.
+- `new --course <id>` works on that course instead of starting a new one.
+  `send --course <id>` says that the message is about that course.
+- A deleted conversation cannot be opened again. Its courses stay. Without
+  `--yes`, `sessions delete` prints its title and exits with 2.
+- A message is text. Local files are never sent.
+
 ### Courses and folders
 
 ```bash
@@ -71,8 +105,8 @@ openmaic folders delete <id>
 
 ### Whose library it is
 
-The CLI acts as the owner of this installation. Which library the web app shows
-depends on how it runs:
+The CLI acts as the owner of this installation. Which library and conversations
+the web app shows depends on how it runs:
 
 | Web app | Library |
 | --- | --- |
@@ -92,6 +126,10 @@ else:
 | `serve` | `{ status, url, pid, connectionFile }`, `status` being `started` or `already_running` |
 | `generate`, `runs confirm`, `runs retry`, `runs cancel` | The `CommandReceipt` |
 | `runs list`, `runs show` | The `GenerationList`, the `GenerationSnapshot` |
+| `sessions new`, `send`, `answer`, `stop`, `rename`, `delete` | The `CommandReceipt` |
+| `sessions list` | One `SessionList` with all conversations, without `nextCursor` |
+| `sessions show` | The `SessionSnapshot` |
+| `sessions follow`, and `--follow` after the receipt | Each `SessionEvent` but `message_update`, whose text `message_end` has, then `{ "type": "snapshot", "snapshot": … }` with the state it ended in |
 | `courses list` | One `CourseList` with all courses, without `nextCursor` |
 | `courses show`, `folders list` | The `CourseSnapshot`, the `FolderList` |
 | The other `courses` and `folders` commands | The `CommandReceipt` |
@@ -105,12 +143,13 @@ as the runtime answered it.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Done. Following: the course was completed |
+| 0 | Done. Following: the course was completed, or the agent is done |
 | 1 | Unexpected error, or `serve` could not start the runtime |
-| 2 | Wrong usage, or `courses delete` without `--yes` |
+| 2 | Wrong usage, or `courses delete` or `sessions delete` without `--yes` |
 | 3 | No usable runtime: none is running, it did not come back, it refused the token, the connection file is unsafe or unreadable, or its contract does not fit this CLI |
 | 4 | The runtime refused the request, for example an unknown id, an outline that changed or a folder name that is taken |
-| 5 | The generation followed paused on a failure, or ended without finishing its course |
+| 5 | The generation followed paused on a failure, or ended without finishing its course. The agent followed failed or was stopped, or the conversation was deleted |
+| 6 | The agent followed waits for an answer |
 | 130 | Interrupted with Ctrl-C |
 
 A stopped `serve` exits as its runtime does: 130 after Ctrl-C, 143 after SIGTERM.

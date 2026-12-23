@@ -337,7 +337,7 @@ describe('following', () => {
     });
     connect(origin);
     const { code, stderr } = await openmaic('runs', 'follow', ID);
-    expect(code).toBe(EXIT.generationFailed);
+    expect(code).toBe(EXIT.unfinished);
     expect(stderr.match(/openmaic runs confirm/g)).toHaveLength(1);
     expect(stderr).toContain(`openmaic runs confirm ${ID} --revision 4`);
   });
@@ -371,7 +371,7 @@ describe('following', () => {
     });
     connect(origin);
     const { code, stdout, stderr } = await openmaic('runs', 'follow', ID);
-    expect(code).toBe(EXIT.generationFailed);
+    expect(code).toBe(EXIT.unfinished);
     expect(stdout.trim().split('\n')).toHaveLength(4);
     expect(stderr).toContain('No credit');
     expect(stderr).toContain(`openmaic runs retry ${ID}`);

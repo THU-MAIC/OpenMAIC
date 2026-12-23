@@ -2,7 +2,7 @@
  * Follows one generation until it is over or needs a retry, across
  * disconnects and restarts of the runtime. Leaving never affects it.
  */
-import type { GenerationSnapshot } from '../runtime/contract/generated/sdk';
+import type { GenerationSnapshot, GenerationStreamFrame } from '../runtime/contract/generated/sdk';
 
 import type { RuntimeConnection } from './connection';
 import { CliError, EXIT } from './errors';
@@ -42,7 +42,10 @@ export async function follow(
     connection.request((client, options) => client.getGenerationSnapshot({ id }, options));
 
   try {
-    for await (const frame of connection.generationFrames(id, afterSeq)) {
+    for await (const frame of connection.frames<GenerationStreamFrame>(
+      (client, seq, options) => client.streamGenerationEvents({ id, afterSeq: seq }, options),
+      afterSeq,
+    )) {
       let settle = false;
       if (frame.type === 'caught_up') {
         live = true;
@@ -99,5 +102,5 @@ function finish(out: Output, snapshot: GenerationSnapshot): number {
     return EXIT.ok;
   }
   out.notice(nextStep(snapshot) ?? 'The generation ended without finishing its course.');
-  return EXIT.generationFailed;
+  return EXIT.unfinished;
 }

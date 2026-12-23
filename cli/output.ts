@@ -17,6 +17,11 @@ export interface Writer {
 }
 
 export class Output {
+  /** Whether stdout stands in the middle of a line. */
+  private inLine = false;
+  /** Whether a notice has moved the terminal off that line since. */
+  private interrupted = false;
+
   constructor(
     private readonly stdout: Writer,
     private readonly stderr: Writer,
@@ -24,11 +29,28 @@ export class Output {
   ) {}
 
   result(value: unknown, text: string): void {
+    this.endLine();
     this.stdout.write(`${this.json ? JSON.stringify(value) : text}\n`);
   }
 
   notice(text: string): void {
-    this.stderr.write(`${text}\n`);
+    // Not on stdout: the line goes on there, and may be read by a program.
+    const newLine = this.inLine && !this.interrupted ? '\n' : '';
+    this.interrupted = true;
+    this.stderr.write(`${newLine}${text}\n`);
+  }
+
+  /** Text for people that comes in pieces: the next one goes on where this one stops. */
+  piece(text: string): void {
+    if (this.json || !text) return;
+    this.stdout.write(text);
+    this.inLine = !text.endsWith('\n');
+    this.interrupted = false;
+  }
+
+  endLine(): void {
+    if (this.inLine) this.stdout.write('\n');
+    this.inLine = false;
   }
 }
 
@@ -39,7 +61,21 @@ export function plain(text: unknown): string {
     .trim();
 }
 
-/** The same, cut to `max` columns of the terminal. */
+/** The same with its lines and tabs kept. */
+export const prose = (text: string): string =>
+  text.replace(/[^\P{Cc}\n\t]|[\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, '');
+
+export const counted = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
+
+/** In the time zone of this machine, as `2026-01-31 09:05`. */
+export function dateText(milliseconds: number): string {
+  const date = new Date(milliseconds);
+  const two = (value: number) => String(value).padStart(2, '0');
+  const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join('-');
+  return `${day} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** {@link plain}, cut to `max` columns of the terminal. */
 export const shortened = (text: string, max: number): string => fitted(plain(text), max);
 
 const STATES: Record<GenerationState, string> = {

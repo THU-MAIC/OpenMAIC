@@ -16,12 +16,29 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ConnectionFile } from '@/runtime/contract/generated/sdk';
 
 import { closeLoopbackServers } from '../helpers/loopback-servers';
-import { startFakeModel } from '../kernel/server/_model';
+import { startFakeModel, type AgentTurn } from '../kernel/server/_model';
 
 const SCHEMA = 'openmaic_cli_smoke_test';
 const BOOT_TIMEOUT_MS = 90_000;
 
 type Line = Record<string, unknown>;
+
+const LESSON = Array.from({ length: 60 }, (_, index) => `Leaf ${index} is green.`).join(' ');
+
+/** Asks for the age first; once that is answered, explains. */
+const agentTurn: AgentTurn = (messages) =>
+  JSON.stringify(messages).includes('Middle school')
+    ? { text: LESSON }
+    : {
+        text: 'One question first.',
+        ask: {
+          question: 'For which age?',
+          options: [
+            { id: 'primary', label: 'Primary school' },
+            { id: 'middle', label: 'Middle school' },
+          ],
+        },
+      };
 
 interface Running {
   child: ChildProcess;
@@ -136,7 +153,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     await admin.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await admin.query(`CREATE SCHEMA ${SCHEMA}`);
     // Slow enough to act while the outline is being written.
-    const model = await startFakeModel(200);
+    const model = await startFakeModel(200, agentTurn);
     const config = path.join(directory, 'openmaic.yml');
     fs.writeFileSync(
       config,
@@ -162,6 +179,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
       OPENMAIC_CONFIG: config,
       OPENMAIC_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
       OPENMAIC_RUNTIME_CONNECTION_FILE: file,
+      OPENMAIC_AGENT_RUNTIME_ENABLED: 'true',
       ALLOW_LOCAL_NETWORKS: 'true',
     };
     server = await serve();
@@ -365,6 +383,48 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(await listed(id)).toBeUndefined();
     expect(await finished(['courses', 'show', id])).toMatchObject(refused('NOT_FOUND'));
   }, 60_000);
+
+  it('holds a conversation across a restart of the runtime', async () => {
+    const asked = await finished(['sessions', 'new', 'Explain leaves', '--follow']);
+    expect(asked.code).toBe(6);
+    const { id } = asked.lines[0]!.resource as { id: string };
+    const { question } = asked.lines.at(-1)!.snapshot as { question: { seq: number } };
+    expect(question).toMatchObject({ question: 'For which age?' });
+    expect(asked.stderr).toContain(
+      `openmaic sessions answer ${id} --question ${question.seq} --option=primary --follow`,
+    );
+
+    const answer = ['sessions', 'answer', id, '--question', String(question.seq)];
+    const following = openmaic([...answer, '--option=middle', '--follow']);
+    await expect.poll(() => following.stdout(), { timeout: 30_000 }).toContain('Leaf 5 ');
+    server.child.kill('SIGTERM');
+    await server.exited;
+    server = await serve();
+    expect(await following.exited).toBe(0);
+    expect(following.stderr()).toBe('\nLost the runtime; connecting again...\nConnected again.\n');
+    // The agent began its message again; what was printed of it is not repeated.
+    expect(following.stdout()).toBe(`> Middle school\n\n${LESSON}\n`);
+    expect(await finished([...answer, '--option=primary'])).toMatchObject({
+      code: 4,
+      stderr: expect.stringContaining('QUESTION_CLOSED'),
+    });
+
+    const sent = await finished(['sessions', 'send', id, 'Again']);
+    const { seq } = sent.lines[0] as { seq: number };
+    expect((await finished(['sessions', 'stop', id])).code).toBe(0);
+    const stopped = await finished(['sessions', 'follow', id, '--after', String(seq - 1)]);
+    expect(stopped.code).toBe(5);
+    expect(stopped.lines[0]).toMatchObject({ seq, type: 'user_message', data: { text: 'Again' } });
+
+    expect((await finished(['sessions', 'rename', id, '树叶'])).code).toBe(0);
+    expect((await finished(['sessions', 'list'])).lines).toMatchObject([
+      { sessions: [{ id, title: '树叶', status: 'cancelled', awaitingAnswer: false }] },
+    ]);
+    expect((await finished(['sessions', 'delete', id])).code).toBe(2);
+    expect((await finished(['sessions', 'delete', id, '--yes'])).code).toBe(0);
+    expect((await finished(['sessions', 'show', id])).stderr).toContain('NOT_FOUND');
+    expect((await finished(['sessions', 'list'])).lines).toEqual([{ sessions: [] }]);
+  }, 120_000);
 
   it('explains a wrong token without printing it', async () => {
     const wrong = path.join(directory, 'wrong.json');

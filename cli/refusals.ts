@@ -4,12 +4,13 @@ import type { RuntimeApiError } from '../runtime/contract/generated/sdk';
 import { plain } from './output';
 
 /** What a command works on. */
-export type Resource = 'generation' | 'course' | 'folder';
+export type Resource = 'generation' | 'course' | 'folder' | 'session';
 
 export const LIST_COMMAND: Record<Resource, string> = {
   generation: 'openmaic runs list',
   course: 'openmaic courses list',
   folder: 'openmaic folders list',
+  session: 'openmaic sessions list',
 };
 
 type Explanation = readonly [problem: string, nextStep?: string];
@@ -21,6 +22,7 @@ const NOT_FOUND: Record<Resource, Explanation> = {
     `See the ids with: ${LIST_COMMAND.course} (one marked read-only cannot be changed)`,
   ],
   folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
+  session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [
@@ -51,6 +53,15 @@ const EXPLANATIONS: Record<string, Explanation> = {
     'This library has as many folders as it can hold',
     'Delete one first: openmaic folders delete <id>. Its courses stay in the library.',
   ],
+  COURSE_NOT_FOUND: [
+    'There is no such course in this library',
+    `See the ids with: ${LIST_COMMAND.course}`,
+  ],
+  SESSION_NOT_ACTIVE: ['The agent is not working on this conversation: there is nothing to stop'],
+  QUESTION_CLOSED: [
+    'There is no such open question: it was answered already, or never asked',
+    'See what the agent asks now with: openmaic sessions show <id>',
+  ],
   OWNER_BUSY: [
     'Another change to this library is in progress, so nothing was changed',
     'Try again in a few seconds.',
@@ -61,13 +72,14 @@ const EXPLANATIONS: Record<string, Explanation> = {
 const NAME_NOT_ALLOWED: Partial<Record<Resource, Explanation>> = {
   course: ['The course name is too long', 'It may have up to 120 characters.'],
   folder: FOLDER_NAME_TOO_LONG,
+  session: ['The title is too long', 'It may have up to 120 characters.'],
 };
 
 function explanation({ code, message }: RuntimeApiError, resource: Resource): Explanation {
   if (code === 'NOT_FOUND') return NOT_FOUND[resource];
   const known = Object.hasOwn(EXPLANATIONS, code)
     ? EXPLANATIONS[code]
-    : code === 'INVALID_REQUEST' && message.endsWith(' at /name')
+    : code === 'INVALID_REQUEST' && / at \/(name|title)$/.test(message)
       ? NAME_NOT_ALLOWED[resource]
       : undefined;
   return known ?? [plain(message)];

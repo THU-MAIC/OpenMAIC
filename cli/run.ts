@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 
 import type { CommandReceipt, StartGenerationBody } from '../runtime/contract/generated/sdk';
 
-import { usage, type Command, type Context, type Values } from './command';
+import { usage, wholeNumber, type Command, type Context, type Values } from './command';
 import { RuntimeConnection, type ConnectionTimings } from './connection';
 import { CliError, EXIT } from './errors';
 import { follow } from './follow';
@@ -16,6 +16,7 @@ import { LIBRARY_COMMANDS } from './library';
 import { listText, nextStep, Output, outlineText, snapshotText, type Writer } from './output';
 import { LIST_COMMAND, type Resource } from './refusals';
 import { serve } from './serve';
+import { SESSION_COMMANDS } from './sessions';
 import { localTarget, type Env } from './target';
 
 const HELP = `Usage: openmaic <command> [options]
@@ -39,6 +40,28 @@ const HELP = `Usage: openmaic <command> [options]
       --media <element-id>     Only this failed image or video
   runs cancel <id>             End a generation that has no course yet
 
+  sessions new <message>       Start a conversation with the agent and print its id
+      --course <id>            Work on this course instead of starting a new one
+      --skill <id>             Let the agent use this skill
+      --follow                 Show it until the agent is done or asks a question
+  sessions list                All conversations, the last active first
+  sessions show <id>           Its state and the question the agent asks
+  sessions follow <id>         Show it so far, then as it goes on, until the agent
+                               is done or asks a question
+      --after <n>              Only what comes after event n
+  sessions send <id> <message> Send the agent another message
+      --course <id>            Say that it is about this course
+      --follow                 As for "sessions new"
+  sessions answer <id>         Answer the agent's question; at least one of:
+      --option <id>            Pick this option (repeatable if several may be picked)
+      --text <answer>          Answer in your own words
+      --question <n>           Only if this is still the question
+      --follow                 As for "sessions new"
+  sessions stop <id>           Stop the agent. A message starts it again
+  sessions rename <id> <title> Give a conversation another title
+  sessions delete <id>         Stop the agent and delete the conversation
+      --yes                    Do it. Without it, only show what would be deleted
+
   courses list                 All courses of the library, the last changed first
   courses show <id>            A course and its pages
   courses create <name>        Create an empty course and print its id
@@ -55,12 +78,11 @@ const HELP = `Usage: openmaic <command> [options]
   folders delete <id>          Delete a folder. Its courses are not deleted:
                                they stay in the library, in no folder
 
-Whose courses and folders these are:
-  The library of this installation. The web app shows the same one when it runs
-  for a single user (OWNER_SINGLE_USER=true, the default under Docker Compose)
-  or for one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has an
-  anonymous library of its own: its courses are not listed here, nor are the
-  ones here listed there.
+Whose courses, folders and conversations these are:
+  Those of this installation. The web app shows the same ones when it runs for a
+  single user (OWNER_SINGLE_USER=true, the default under Docker Compose) or for
+  one team (PERSISTENCE_SHARED_OWNER_ID). Otherwise each browser has its own:
+  they are not listed here, nor are the ones here listed there.
 
 Options for every command:
   --json                       Print JSON on stdout, one value per line
@@ -70,8 +92,8 @@ Options for every command:
 
 Exit codes:
   0  done                       4  the runtime refused the request
-  1  unexpected error           5  the followed generation paused or ended
-  2  wrong usage                   without finishing its course
+  1  unexpected error           5  what was followed failed or was stopped
+  2  wrong usage                6  the followed conversation waits for an answer
   3  no usable runtime          130  interrupted
 `;
 
@@ -83,15 +105,6 @@ export interface Io {
   readonly signal: AbortSignal;
   /** Overrides for tests. */
   readonly timings?: ConnectionTimings;
-}
-
-function wholeNumber(values: Values, name: string): number | undefined {
-  const value = values[name];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || !/^\d{1,15}$/.test(value)) {
-    throw usage(`--${name} takes a whole number`);
-  }
-  return Number(value);
 }
 
 const OUTLINE_REVIEWS = ['wait', 'countdown', 'auto'] as const;
@@ -234,10 +247,14 @@ const GENERATION_COMMANDS: Record<string, Command> = {
   },
 };
 
-const COMMANDS: Record<string, Command> = { ...GENERATION_COMMANDS, ...LIBRARY_COMMANDS };
+const COMMANDS: Record<string, Command> = {
+  ...GENERATION_COMMANDS,
+  ...SESSION_COMMANDS,
+  ...LIBRARY_COMMANDS,
+};
 
 /** The first words of the commands named by two. */
-const GROUPS = ['runs', 'courses', 'folders'];
+const GROUPS = ['runs', 'sessions', 'courses', 'folders'];
 
 const GLOBAL_OPTIONS = {
   json: { type: 'boolean' },
@@ -308,7 +325,7 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
     const out = new Output(io.stdout, io.stderr, json);
     const connection = new RuntimeConnection(
       localTarget(io.env),
-      notice,
+      (text) => out.notice(text),
       io.signal,
       io.timings,
       resource,
