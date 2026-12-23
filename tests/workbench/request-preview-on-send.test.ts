@@ -52,7 +52,7 @@ beforeEach(() => {
   );
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+    vi.fn(async () => Response.json({}, { status: 404 })),
   );
   Element.prototype.scrollIntoView = () => {};
   container = document.createElement('div');
@@ -152,9 +152,9 @@ describe('a new conversation shows its preview as soon as the request is sent', 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/agent/sessions/session-new')
-          ? { ok: true, status: 200, json: async () => ({ queueWait: true }) }
-          : { ok: false, status: 404, json: async () => ({}) },
+        String(input).includes('/api/v1/sessions/session-new/snapshot')
+          ? Response.json({ queueWait: true })
+          : Response.json({}, { status: 404 }),
       ),
     );
     useRunningSessions.getState().setFromSessions([]);
@@ -170,9 +170,9 @@ describe('a new conversation shows its preview as soon as the request is sent', 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/agent/sessions/session-new')
-          ? { ok: true, status: 200, json: async () => ({ queueWait: false }) }
-          : { ok: false, status: 404, json: async () => ({}) },
+        String(input).includes('/api/v1/sessions/session-new/snapshot')
+          ? Response.json({ queueWait: false })
+          : Response.json({}, { status: 404 }),
       ),
     );
     const reports = await show({ status: 'queued', sessionPrompt: 'Make a course' });
@@ -194,9 +194,9 @@ describe('a new conversation shows its preview as soon as the request is sent', 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        String(input).includes('/api/agent/sessions/session-new')
-          ? { ok: true, status: 200, json: async () => ({ queueWait }) }
-          : { ok: false, status: 404, json: async () => ({}) },
+        String(input).includes('/api/v1/sessions/session-new/snapshot')
+          ? Response.json({ queueWait })
+          : Response.json({}, { status: 404 }),
       ),
     );
     await show({ status: 'queued', sessionPrompt: 'Make a course' });

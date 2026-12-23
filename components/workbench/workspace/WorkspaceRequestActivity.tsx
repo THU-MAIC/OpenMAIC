@@ -48,6 +48,7 @@ import { QuestionSurface } from '../chat/question-surface';
 import { cn } from '@/lib/utils/cn';
 import { closedPreviewRequest } from '@/lib/workbench/preview-tab';
 import { useRunningSessions } from '@/lib/workbench/running-sessions';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { WorkspaceCourseTabs } from './WorkspaceCourseTabs';
 import { PaneFoldButton } from './PaneFoldButton';
@@ -62,13 +63,11 @@ const QUEUE_PROBE_INTERVAL_MS = 2_000;
  * sits queued: `true` means every claimable runner slot of the deployment is
  * busy, so the request waits behind work — work of other owners on a shared
  * runner included, which the owner-scoped rail list cannot see (#2557). The
- * word rides on the session resource itself (`queueWait` on the session's
- * JSON; the creation response carries it too), so a probe is an ordinary read
- * of the session the preview is already keyed by, and the capacity behind it
- * is cluster-wide: each live runner replica's heartbeat speaks for its own
- * slots. Anything but a plain `true` (request failed, offline, runtime off)
- * reads as "no signal", so a probe that learns nothing never conjures a
- * queued scene.
+ * word rides on the session resource itself (`queueWait` of its snapshot), so
+ * a probe is an ordinary read of the session the preview is already keyed by,
+ * and the capacity behind it is cluster-wide: each live runner replica's
+ * heartbeat speaks for its own slots. A failed read (offline, runtime off) is
+ * "no signal", so a probe that learns nothing never conjures a queued scene.
  */
 function useRunnerSaturated(sessionId: string | null, active: boolean): boolean {
   const [saturated, setSaturated] = useState(false);
@@ -85,12 +84,8 @@ function useRunnerSaturated(sessionId: string | null, active: boolean): boolean 
     let cancelled = false;
     const probe = async () => {
       try {
-        const response = await fetch(`/api/agent/sessions/${sessionId}`, {
-          credentials: 'include',
-        });
-        if (!response.ok) return;
-        const body = (await response.json()) as { queueWait?: unknown };
-        if (!cancelled && body.queueWait === true) setSaturated(true);
+        const waiting = await workbenchSessions.isWaitingForWorker(sessionId);
+        if (!cancelled && waiting) setSaturated(true);
       } catch {
         // No signal: the fallback poll of the streams covers the next try.
       }

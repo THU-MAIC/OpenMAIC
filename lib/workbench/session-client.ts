@@ -183,6 +183,11 @@ export function createSessionClient(fetchImpl: typeof fetch) {
       }
     },
 
+    /** Whether its message waits because every worker of the deployment is busy. */
+    async isWaitingForWorker(id: string): Promise<boolean> {
+      return (await runtime.getSessionSnapshot({ id })).queueWait;
+    },
+
     /** Give a conversation a title, or none with `null`: it is then named by its prompt. */
     async renameSession(id: string, title: string | null): Promise<void> {
       await sendCommand('rename-session', (idempotencyKey) =>

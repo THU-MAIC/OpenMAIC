@@ -92,7 +92,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   useWorkbenchStore.setState(createInitialSessionState() as never);
-  useQuestionAutoConfirm.setState({ live: [], stopped: [], autoConfirmed: [] });
+  useQuestionAutoConfirm.setState({ live: [], stopped: [] });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();

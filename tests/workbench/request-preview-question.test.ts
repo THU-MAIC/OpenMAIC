@@ -85,7 +85,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   useQuestionHost.getState().setAnswer(null);
-  useQuestionAutoConfirm.setState({ live: [], stopped: [], autoConfirmed: [] });
+  useQuestionAutoConfirm.setState({ live: [], stopped: [] });
   useWorkbenchStore.setState(createInitialSessionState() as never);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -98,7 +98,6 @@ async function show(frames: Frame[], live = false) {
   useQuestionAutoConfirm.setState({
     live: live ? [sessionScopedKey('s1', questionKey)] : [],
     stopped: [],
-    autoConfirmed: [],
   });
   await act(async () => {
     useWorkbenchStore.setState({

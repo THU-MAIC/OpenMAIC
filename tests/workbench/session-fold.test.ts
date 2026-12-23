@@ -1578,6 +1578,26 @@ describe('user_question (the ask_user card)', () => {
     expect(cancelled.chat.find((n) => n.kind === 'question')?.questionAnswered).toBeUndefined();
   });
 
+  it('marks the question the countdown answered, from the record of the answer', () => {
+    const asked = question({ question: 'Build it?', options: [{ id: 'go', label: 'Go' }] });
+    const answered = (questionAnswer?: unknown) =>
+      foldAll([asked, ev('user_message', { text: 'Go', questionAnswer })]).chat.find(
+        (n) => n.kind === 'question',
+      );
+    const auto = { questionSeq: asked.id, source: 'auto_confirm', optionIds: ['go'] };
+    expect(answered(auto)).toMatchObject({ questionAnswered: true, questionAutoConfirmed: true });
+    for (const other of [
+      { ...auto, source: 'option' },
+      { ...auto, questionSeq: asked.id + 100 },
+      undefined,
+      'auto_confirm',
+    ]) {
+      const card = answered(other);
+      expect(card?.questionAnswered).toBe(true);
+      expect(card).not.toHaveProperty('questionAutoConfirmed');
+    }
+  });
+
   it('a re-emitted identical question keeps ONE live card', () => {
     // A crash-retried run can emit `user_question` twice and the event carries
     // no call id, so identity is its content. Two identical live cards would

@@ -46,7 +46,7 @@ let stream: ReadableStreamDefaultController<Uint8Array>;
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
-  useQuestionAutoConfirm.setState({ live: [], stopped: [], autoConfirmed: [] });
+  useQuestionAutoConfirm.setState({ live: [], stopped: [] });
   const container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);

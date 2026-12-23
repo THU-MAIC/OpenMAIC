@@ -225,8 +225,6 @@ describe('the answer form', () => {
     useQuestionAutoConfirm.setState({
       live: live ? [key] : [],
       stopped: [],
-      autoConfirmed: [],
-      loaded: true,
     });
     await act(async () =>
       root.render(createElement(QuestionForm, { node, onAnswer, onDismiss: () => {} })),
@@ -275,7 +273,6 @@ describe('the answer form', () => {
     expect(autoSwitch()?.getAttribute('aria-checked')).toBe('true');
     await advance(DURATION);
     expect(answers).toEqual(['Go ahead']);
-    expect(useQuestionAutoConfirm.getState().autoConfirmed).toContain(key);
     // The record says the interface chose it, not the user.
     expect(provenances).toEqual([{ questionSeq: 7, source: 'auto_confirm', optionIds: ['go'] }]);
   });
@@ -418,7 +415,7 @@ describe('the answer form', () => {
   it('sends once when two forms count down for the same question', async () => {
     const node = question();
     useWorkbenchStore.setState({ sessionId: SESSION, chat: [node] } as never);
-    useQuestionAutoConfirm.setState({ live: [key], stopped: [], autoConfirmed: [], loaded: true });
+    useQuestionAutoConfirm.setState({ live: [key], stopped: [] });
     await act(async () =>
       root.render(
         createElement(
@@ -650,13 +647,11 @@ describe('the answer form', () => {
 
   it('labels the answered card as auto-selected', async () => {
     const node = question({ questionAnswered: true });
-    useWorkbenchStore.setState({ sessionId: SESSION, chat: [node] } as never);
-    useQuestionAutoConfirm.setState({ autoConfirmed: [key], loaded: true });
-    await act(async () => root.render(createElement(QuestionCard, { node })));
+    const auto = { ...node, questionAutoConfirmed: true as const };
+    await act(async () => root.render(createElement(QuestionCard, { node: auto })));
     expect(
       container.querySelector('[data-testid="workbench-question-auto-confirmed"]'),
     ).not.toBeNull();
-    useQuestionAutoConfirm.setState({ autoConfirmed: [] });
     await act(async () => root.render(createElement(QuestionCard, { node })));
     expect(container.querySelector('[data-testid="workbench-question-auto-confirmed"]')).toBeNull();
   });
