@@ -2425,11 +2425,11 @@
         },
         "no_text_extracted": {
           "label": "テキストを抽出できませんでした",
-          "description": "今回の解析では利用可能なテキストを抽出できませんでした。内容を確認するか、別のファイルをお試しください。"
+          "description": "使用できるテキストがありません。別のファイルをお試しください"
         },
         "pptx_no_text": {
           "label": "PPTX にテキストが見つかりません",
-          "description": "このプレゼンテーションには編集可能なテキストや発表者ノートがありません。画像のみのスライドには、PPTX の OCR に対応した文書解析サービスを設定してください。"
+          "description": "抽出できるテキストがありません。画像のみのスライドには OCR 対応の解析サービスが必要です"
         },
         "processing_interrupted": {
           "label": "解析が完了しませんでした",
@@ -2448,7 +2448,19 @@
         },
         "too_complex": {
           "label": "ファイルが複雑すぎます",
-          "description": "このファイルの解析には、サーバーの上限を超えるメモリまたは時間が必要です。小さなファイルに分割するか、解析サービスの設定を管理者に依頼してください。"
+          "description": "ファイルが複雑すぎます。分割してアップロードしてください"
+        },
+        "service_unreachable": {
+          "label": "解析サービスに接続できません",
+          "description": "解析サービスに接続できません。後でもう一度お試しください"
+        },
+        "service_credentials": {
+          "label": "解析サービスのキーまたは利用枠の問題",
+          "description": "解析サービスのキーまたは利用枠に問題があります。管理者にご連絡ください"
+        },
+        "file_unreadable": {
+          "label": "ファイルが破損または保護されています",
+          "description": "ファイルが破損または保護されています。別のファイルをアップロードしてください"
         }
       },
       "status": {
@@ -2539,7 +2551,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "この種類のファイルに対応する解析サービスが設定されていません。管理者に設定を依頼してください。"
-      }
+      },
+      "parsedLocally": "ローカルで解析しました。スキャンページや数式が欠けている可能性があります"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2572,7 +2585,7 @@
       "materialAttached": "この会話にすでにあります",
       "materialStaged": "このメッセージにすでにあります",
       "materialsCapped": "最初の {{count}} 件の素材を表示中 — 入力を続けて絞り込めます",
-      "materialUnavailableGuidance": "{{name}} を添付できません。{{guidance}} ナレッジベースのページで対応できます。"
+      "materialUnavailableGuidance": "{{name}} を添付できません。ナレッジベースのページで対応できます。{{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

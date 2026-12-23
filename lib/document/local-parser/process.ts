@@ -44,6 +44,9 @@ setInterval(() => {
 parentPort.postMessage('watching');
 `;
 
+/** What the PDF parser throws for a damaged or password-protected file. */
+const UNREADABLE = new Set(['InvalidPDFException', 'PasswordException', 'FormatError']);
+
 const directory = process.argv[2]!;
 const file = (name: keyof typeof LOCAL_PARSE_FILES) => join(directory, LOCAL_PARSE_FILES[name]);
 
@@ -134,14 +137,19 @@ try {
   const job = JSON.parse(readFileSync(file('job'), 'utf8')) as LocalParseJob;
   report = { ok: true, result: await parse(job, readFileSync(file('input'))) };
 } catch (error) {
+  const name = error instanceof Error ? error.name : 'Error';
+  const reasonCode =
+    error instanceof MaterialExtractionError
+      ? error.reasonCode
+      : UNREADABLE.has(name)
+        ? 'file_unreadable'
+        : undefined;
   report = {
     ok: false,
     error: {
-      name: error instanceof Error ? error.name : 'Error',
+      name,
       message: error instanceof Error ? error.message : String(error),
-      ...(error instanceof MaterialExtractionError && error.reasonCode
-        ? { reasonCode: error.reasonCode }
-        : {}),
+      ...(reasonCode ? { reasonCode } : {}),
     },
   };
 }

@@ -2425,11 +2425,11 @@
         },
         "no_text_extracted": {
           "label": "未擷取到文字",
-          "description": "這次解析未取得可用文字，請檢查資料內容，或嘗試其他檔案。"
+          "description": "沒有可用文字，請換一份檔案"
         },
         "pptx_no_text": {
           "label": "PPTX 中沒有可擷取的文字",
-          "description": "此簡報沒有可編輯的文字或講者備忘稿。如果投影片只有圖片，請設定支援 PPTX 文字辨識（OCR）的文件解析服務。"
+          "description": "沒有可擷取的文字，純圖片頁需要支援 OCR 的解析服務"
         },
         "processing_interrupted": {
           "label": "解析未完成",
@@ -2448,7 +2448,19 @@
         },
         "too_complex": {
           "label": "檔案過於複雜",
-          "description": "解析這份檔案所需的記憶體或時間超過了伺服器的上限。請拆成幾份較小的檔案，或請管理員設定解析服務。"
+          "description": "檔案過於複雜，請拆小後上傳"
+        },
+        "service_unreachable": {
+          "label": "連不上解析服務",
+          "description": "連不上解析服務，請稍後重試"
+        },
+        "service_credentials": {
+          "label": "解析服務金鑰或額度有問題",
+          "description": "解析服務金鑰或額度有問題，請聯絡管理員"
+        },
+        "file_unreadable": {
+          "label": "檔案損毀或已加密",
+          "description": "檔案損毀或已加密，請換一份上傳"
         }
       },
       "status": {
@@ -2539,7 +2551,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "尚未設定可處理此類檔案的解析服務，請聯絡管理員完成設定。"
-      }
+      },
+      "parsedLocally": "已改用本機解析，掃描頁和公式可能缺漏"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2572,7 +2585,7 @@
       "materialAttached": "本會話已有",
       "materialStaged": "已在這則訊息裡",
       "materialsCapped": "只顯示前 {{count}} 份材料，繼續輸入可縮小範圍",
-      "materialUnavailableGuidance": "{{name}} 無法附加。{{guidance}}可在知識庫頁面處理。"
+      "materialUnavailableGuidance": "{{name}} 無法附加。可在知識庫頁面處理。{{guidance}}"
     },
     "heroTitle": "今天想創造點什麼？",
     "heroSubtitle": "說出你的想法，把它變成一段可以親歷的學習旅程",

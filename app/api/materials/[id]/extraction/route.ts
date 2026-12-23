@@ -1,20 +1,21 @@
-import { usesClassicExtraction } from '@/lib/persistence/material-extraction-format';
-import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
-import {
-  getOwnerMaterial,
-  publicMaterial,
-  startOwnerMaterialExtractions,
-} from '@/lib/persistence/owner-materials';
-/** Start one owner's source extraction; the existing worker scanner claims it. */
-import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
+/**
+ * POST /api/materials/[id]/extraction — start one source's extraction: the
+ * first time (an upload that deferred it) or again after a failure (Retry).
+ *
+ * Answers the source with the queue's own `status` and `queued`, whether this
+ * request queued it. A course upload whose extraction is under way or
+ * finished answers 409, as it always has; a library source answers 200 with
+ * `queued: false`.
+ */
 import type { NextRequest } from 'next/server';
-import {
-  isServerPersistenceConfigured,
-  isAgentRuntimeConfigured,
-} from '@/lib/config/feature-flags';
+
+import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
+import { usesClassicExtraction } from '@/lib/persistence/material-extraction-format';
 import { ensureOwnerMaterialExtraction } from '@/lib/persistence/owner-material-extraction';
-import { ownerJson, ownerApiError } from '@/lib/server/agent-runtime/route-response';
+import { getOwnerMaterial, publicMaterial } from '@/lib/persistence/owner-materials';
+import { ownerApiError, ownerJson } from '@/lib/server/agent-runtime/route-response';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { wakeOwnerMaterialExtractor } from '@/lib/server/materials/extractor-wake';
 import {
   libraryNotFound,
   libraryPersistence,
@@ -28,43 +29,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   return withRequestOwner(req, async ({ ownerId }, headers) => {
     try {
-      const persistence = await libraryPersistence();
-      const record = await persistence.withTransaction(async (tx) => {
-        await fenceOwnerWrite(tx, ownerId);
-        return getOwnerMaterial(tx, ownerId, id);
+      const { pool, withTransaction } = await libraryPersistence();
+      const outcome = await ensureOwnerMaterialExtraction(withTransaction, ownerId, id, {
+        fence: 'request',
       });
-      if (!record || record.kind !== 'source' || record.derivedFrom)
-        return libraryNotFound(headers);
-      if (usesClassicExtraction(record)) {
-        const started = await startOwnerMaterialExtractions(
-          persistence.pool,
-          ownerId,
-          [id],
-          ['idle', 'failed'],
-        );
-        if (!started.length)
-          return ownerApiError(
-            'INVALID_REQUEST',
-            409,
-            `The material's extraction is ${record.extraction?.status ?? 'idle'}`,
-            headers,
-          );
+      const material = outcome && (await getOwnerMaterial(pool, ownerId, id));
+      if (!outcome || !material) return libraryNotFound(headers);
+      if (outcome.queued) {
         wakeOwnerMaterialExtractor();
-        const current = await getOwnerMaterial(persistence.pool, ownerId, id);
-        return current
-          ? ownerJson({ material: publicMaterial(current) }, 200, headers)
-          : libraryNotFound(headers);
+      } else if (usesClassicExtraction(material) || material.extraction?.origin === 'home') {
+        const { extraction } = publicMaterial(material);
+        return ownerApiError(
+          'INVALID_REQUEST',
+          409,
+          `The material's extraction is ${extraction?.status ?? 'idle'}`,
+          headers,
+        );
       }
-      if (!isAgentRuntimeConfigured()) return new Response('Not found', { status: 404, headers });
-      const outcome = await ensureOwnerMaterialExtraction(
-        persistence.withTransaction,
-        ownerId,
-        id,
-        { fence: 'request' },
-      );
-      // As with extract_material, queueing is enough: instrumentation starts the scanner.
-      if (!outcome) return libraryNotFound(headers);
-      return ownerJson(outcome, 200, headers);
+      return ownerJson({ ...outcome, material: publicMaterial(material) }, 200, headers);
     } catch (error) {
       return libraryWriteError(error, headers);
     }

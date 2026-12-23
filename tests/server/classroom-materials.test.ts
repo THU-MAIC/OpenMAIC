@@ -50,13 +50,23 @@ beforeEach(() => {
 });
 
 describe('resolveClassroomMaterials', () => {
-  it('does not hand durable library results to the classic result reader', async () => {
+  it('accepts a source of the knowledge base, and none of the images found in one', async () => {
+    const source = { ...record('mat_a', 'a.pdf'), assetId: 'pool-original' };
+    mocks.getReadyOwnerMaterials.mockResolvedValue([source]);
+    await expect(resolveClassroomMaterials('owner-1', ['mat_a'])).resolves.toEqual([source]);
     mocks.getReadyOwnerMaterials.mockResolvedValue([
-      { ...record('mat_a', 'a.pdf'), assetId: 'pool-original' },
+      { ...source, kind: 'image', derivedFrom: 'mat_b', extraction: null },
     ]);
     await expect(resolveClassroomMaterials('owner-1', ['mat_a'])).rejects.toBeInstanceOf(
       ClassroomMaterialsUnavailableError,
     );
+  });
+  it('keeps using a material that was extracted when its service is gone', async () => {
+    const video = record('mat_a', 'clip.mp4', 'video/mp4');
+    for (const status of ['done', 'ready']) {
+      mocks.getReadyOwnerMaterials.mockResolvedValue([{ ...video, extraction: { status } }]);
+      await expect(resolveClassroomMaterials('owner-1', ['mat_a'])).resolves.toHaveLength(1);
+    }
   });
   it('resolves the owner materials in the requested order', async () => {
     const records = await resolveClassroomMaterials('owner-1', ['mat_a', 'mat_b']);

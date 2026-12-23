@@ -3139,7 +3139,7 @@ describe.skipIf(!contractUrl)('generation runs on PostgreSQL', () => {
         expect(await execution).toBe('paused');
         expect((await readGenerationRun(run.id, OWNER))!.error).toMatchObject({
           step: 'material-analysis',
-          message: 'document extraction failed (unpdf: no text)',
+          message: 'The file could not be processed',
         });
 
         // Retry extracts the failed material again; the run reads its result.

@@ -39,13 +39,20 @@ import {
   type ConnectableQueryable,
 } from '@openmaic/storage/server/reference';
 
+import { buildDocumentBundle, bundleTruncation } from '@/lib/document/bundle';
+import type { MaterialExtractionFallback } from '@/lib/types/material-extraction-failure';
 import type { BinaryBlob } from '@openmaic/dsl';
 import type { WithTransaction } from '@openmaic/storage/document/pg';
 import type { AssetStore } from '@openmaic/storage';
 
 import { MATERIAL_ROOT_KIND, withMaterialRoots } from './material-roots';
-import { CLASSIC_EXTRACTION_SQL, usesClassicExtraction } from './material-extraction-format';
-import { statusJson } from './owner-material-extraction';
+import { libraryExtractionStatus, publicExtractionFailure } from './material-extraction-format';
+import {
+  startExtractionSql,
+  statusJson,
+  type OwnerExtractionResult,
+  type OwnerMaterialOrigin,
+} from './owner-material-extraction';
 import { assetPrincipalForOwner } from './owner-assets';
 import { ensureOwnerMergeSchema, fenceOwnerWrite, forwardOwnerWrite } from './owner-merges';
 
@@ -112,6 +119,10 @@ export interface OwnerMaterialExtraction {
   truncated?: OwnerMaterialTruncation;
   /** The extractor that produced the result. */
   extractor?: string;
+  /** Set when `extractor` only stood in for the configured service, which failed. */
+  fallback?: MaterialExtractionFallback;
+  /** `home` when it was uploaded for a course (internal); absent otherwise. */
+  origin?: OwnerMaterialOrigin;
   /**
    * What picked and ran the extractor (internal): the material's type and the
    * owner's extraction services. A ready extraction of the same bytes is
@@ -161,7 +172,7 @@ export interface OwnerMaterialView {
   mediaKind: 'document' | 'media';
   extraction?: Omit<
     OwnerMaterialExtraction,
-    'identityKey' | 'resultKey' | 'claimedAt' | 'imagesRetryable'
+    'identityKey' | 'resultKey' | 'claimedAt' | 'imagesRetryable' | 'origin'
   >;
   createdAt: string;
 }
@@ -439,15 +450,82 @@ export function materialMediaKind(mime: string | null | undefined): 'document' |
   return value.startsWith('audio/') || value.startsWith('video/') ? 'media' : 'document';
 }
 
+/** What a finished extraction in the asset pool says of itself, as the materials API states it. */
+function publicResult(
+  record: OwnerMaterialRecord,
+  result: OwnerExtractionResult,
+): Partial<OwnerMaterialExtraction> {
+  const pages = result.stats.pages;
+  const pageCount = typeof pages === 'number' && pages > 0 ? pages : undefined;
+  // A course gets what a recording's keyframes show as text, not the images.
+  const images = materialMediaKind(record.mime) === 'media' ? [] : result.derivatives;
+  const alone = buildDocumentBundle([
+    {
+      source: {
+        id: record.id,
+        name: record.originalName ?? record.id,
+        size: record.bytes,
+        ...(record.mime ? { mimeType: record.mime } : {}),
+        order: 0,
+      },
+      // Only the lengths count here.
+      text: '',
+      rawTextLength: result.text.chars,
+      ...(pageCount ? { pageCount } : {}),
+      images: images.map(({ id, pageNumber = 1 }) => ({ id, src: '', pageNumber })),
+    },
+  ]);
+  const truncated = bundleTruncation(alone);
+  return {
+    textChars: result.text.chars,
+    ...(pageCount ? { pageCount } : {}),
+    imageCount: images.length,
+    ...(Object.keys(truncated).length > 0 ? { truncated } : {}),
+    extractor: result.extractor.id,
+    ...(result.fallback ? { fallback: result.fallback } : {}),
+    updatedAt: result.completedAt,
+  };
+}
+
+/** The status the materials API states, one set of names for both formats. */
+function publicStatus(status: OwnerMaterialExtractionStatus): OwnerMaterialExtractionStatus {
+  const library = libraryExtractionStatus(status);
+  return library === 'done'
+    ? 'ready'
+    : library === 'pending' || library === 'running'
+      ? 'extracting'
+      : library;
+}
+
+function publicExtraction(record: OwnerMaterialRecord): OwnerMaterialView['extraction'] {
+  if (!record.extraction) return undefined;
+  const {
+    identityKey: _identityKey,
+    resultKey: _resultKey,
+    claimedAt: _claimedAt,
+    imagesRetryable: _imagesRetryable,
+    origin: _origin,
+    error: _error,
+    errorCode: _errorCode,
+    reasonCode: _reasonCode,
+    reasonValues: _reasonValues,
+    ...extraction
+  } = record.extraction;
+  const status = publicStatus(extraction.status);
+  if (status === 'failed') {
+    return { ...extraction, status, ...publicExtractionFailure(record.extraction) };
+  }
+  return {
+    ...extraction,
+    status,
+    ...(status === 'ready' && record.extractionResult
+      ? publicResult(record, record.extractionResult)
+      : {}),
+  };
+}
+
 export function publicMaterial(record: OwnerMaterialRecord): OwnerMaterialView {
-  const extraction = record.extraction ? { ...record.extraction } : undefined;
-  delete extraction?.identityKey;
-  delete extraction?.resultKey;
-  delete extraction?.claimedAt;
-  delete extraction?.imagesRetryable;
-  // Preserve the classic composer error contract; library views and tools
-  // independently strip diagnostics from every source format.
-  if (!usesClassicExtraction(record)) delete extraction?.error;
+  const extraction = publicExtraction(record);
   return {
     materialId: record.id,
     kind: record.kind,
@@ -653,7 +731,7 @@ export async function registerOwnerMaterial(
 /**
  * Finalize a reservation whose bytes were stored in the material byte store:
  * the row shape uploads had before the asset pool (`oss_key`, no pointer, no
- * root). The default upload route keeps this classic storage/result contract.
+ * root). No upload writes this format any more; rows it made stay readable.
  * Reserved bytes may only shrink.
  */
 export async function finalizeOwnerMaterial(
@@ -708,8 +786,8 @@ export async function allocateOwnerMaterialBytes(
 
 /**
  * Publish an upload: its pool pointer, its `('material', id)` root, `'ready'`
- * and its extraction queued (`pending`, for the owner extraction scanner), in
- * one transaction (see `./material-roots.ts` for the fence and lock order).
+ * and its extraction queued (`pending`, for the owner extraction scanner; left
+ * `idle` with `extract: false`), in one transaction (see `./material-roots.ts` for the fence and lock order).
  * Refused, writing nothing, unless the row is still this owner's live
  * reservation with room for the bytes and no pointer yet -- a publication
  * never replaces a pointer. Reserved bytes may only shrink.
@@ -721,7 +799,12 @@ export async function publishOwnerMaterialUpload(
   ownerId: string,
   materialId: string,
   input: { assetId: string; bytes: number; sha256: string },
+  { extract = true, origin = 'library' }: { extract?: boolean; origin?: OwnerMaterialOrigin } = {},
 ): Promise<OwnerMaterialRecord | 'refused'> {
+  const extraction: OwnerMaterialExtraction = {
+    status: extract ? 'pending' : 'idle',
+    ...(origin === 'home' ? { origin } : {}),
+  };
   return withMaterialRoots(
     persistence,
     { ownerId, fence: 'request', materialIds: [materialId] },
@@ -756,7 +839,7 @@ export async function publishOwnerMaterialUpload(
                 extraction = $5::jsonb
           WHERE id = $1
           RETURNING ${OWNER_MATERIAL_COLUMNS}`,
-        [materialId, input.bytes, input.sha256, input.assetId, statusJson('pending')],
+        [materialId, input.bytes, input.sha256, input.assetId, JSON.stringify(extraction)],
       );
       return ownerMaterialRowToRecord(published.rows[0]!);
     },
@@ -831,15 +914,8 @@ export async function abandonOwnerMaterial(
   persistence: Pick<OwnerMaterialPersistence, 'withTransaction'>,
   ownerId: string,
   materialId: string,
-  deleteBytes?: (key: string) => Promise<void>,
 ): Promise<void> {
-  await deleteUploadingRow(
-    persistence,
-    ownerId,
-    materialId,
-    false,
-    deleteBytes ? { deleteBytes } : undefined,
-  );
+  await deleteUploadingRow(persistence, ownerId, materialId);
 }
 
 /** List the owner's ready library materials, newest first. */
@@ -1054,7 +1130,8 @@ export async function touchOwnerMaterial(
 /**
  * Start the extraction of the given ready materials of `ownerId` whose
  * extraction is in one of the `from` states: `idle` (a run starts what was
- * never started), `failed` (a Retry). Answers the ids it started.
+ * never started), `failed` (a Retry). Each is queued in the format it has.
+ * Answers the ids it started.
  */
 export async function startOwnerMaterialExtractions(
   queryable: Queryable,
@@ -1065,16 +1142,15 @@ export async function startOwnerMaterialExtractions(
   if (materialIds.length === 0 || from.length === 0) return [];
   const result = await queryable.query<{ id: string }>(
     `UPDATE owner_material
-        SET extraction = jsonb_build_object('status', 'extracting', 'updatedAt', $3::double precision),
-            extraction_worker = NULL,
-            extraction_heartbeat_at = NULL
+        SET ${startExtractionSql('$5', '$3')}
       WHERE id = ANY($1::text[])
+        AND kind = 'source'
         AND status = 'ready'
         AND deleted_at IS NULL
         AND COALESCE(extraction->>'status', 'idle') = ANY($2::text[])
-        AND owner_id = $4 AND ${CLASSIC_EXTRACTION_SQL}
+        AND owner_id = $4
       RETURNING id`,
-    [[...materialIds], [...from], Date.now(), ownerId],
+    [[...materialIds], [...from], Date.now(), ownerId, statusJson('pending')],
   );
   return result.rows.map((row) => row.id);
 }

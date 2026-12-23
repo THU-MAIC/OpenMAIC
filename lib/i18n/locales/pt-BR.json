@@ -2425,11 +2425,11 @@
         },
         "no_text_extracted": {
           "label": "Nenhum texto extraído",
-          "description": "Nenhum texto utilizável foi extraído desta vez. Confira o conteúdo ou tente outro arquivo."
+          "description": "Nenhum texto utilizável. Tente outro arquivo"
         },
         "pptx_no_text": {
           "label": "Nenhum texto encontrado no PPTX",
-          "description": "Esta apresentação não contém texto editável nem notas do apresentador. Para slides que contêm apenas imagens, configure um serviço de documentos com suporte a OCR para PPTX."
+          "description": "Nenhum texto para extrair. Slides só com imagens exigem um serviço com OCR"
         },
         "processing_interrupted": {
           "label": "Análise não concluída",
@@ -2448,7 +2448,19 @@
         },
         "too_complex": {
           "label": "Arquivo complexo demais",
-          "description": "A análise deste arquivo exige mais memória ou tempo do que o servidor permite. Divida-o em arquivos menores ou peça ao administrador para configurar um serviço de análise."
+          "description": "Arquivo complexo demais. Divida-o e envie as partes"
+        },
+        "service_unreachable": {
+          "label": "Serviço de análise inacessível",
+          "description": "Serviço de análise inacessível. Tente novamente mais tarde"
+        },
+        "service_credentials": {
+          "label": "Problema de chave ou cota do serviço de análise",
+          "description": "Problema de chave ou cota do serviço de análise. Fale com o administrador"
+        },
+        "file_unreadable": {
+          "label": "Arquivo danificado ou protegido",
+          "description": "Arquivo danificado ou protegido. Envie outra cópia"
         }
       },
       "status": {
@@ -2539,7 +2551,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Não há um serviço de análise configurado para este tipo de arquivo. Peça a um administrador para configurá-lo."
-      }
+      },
+      "parsedLocally": "Analisado localmente; páginas digitalizadas e fórmulas podem faltar"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2572,7 +2585,7 @@
       "materialAttached": "Já está nesta conversa",
       "materialStaged": "Já está nesta mensagem",
       "materialsCapped": "Mostrando os primeiros {{count}} materiais — continue digitando para filtrar",
-      "materialUnavailableGuidance": "Não é possível anexar {{name}}. {{guidance}} Você pode gerenciá-lo na página da base de conhecimento."
+      "materialUnavailableGuidance": "Não é possível anexar {{name}}. Você pode gerenciá-lo na página da base de conhecimento. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

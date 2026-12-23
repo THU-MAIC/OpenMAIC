@@ -2425,11 +2425,11 @@
         },
         "no_text_extracted": {
           "label": "Không trích xuất được văn bản",
-          "description": "Lần phân tích này không thu được văn bản có thể sử dụng. Hãy kiểm tra nội dung hoặc thử tệp khác."
+          "description": "Không có văn bản dùng được. Hãy thử tệp khác"
         },
         "pptx_no_text": {
           "label": "Không tìm thấy văn bản trong tệp PPTX",
-          "description": "Bản trình bày này không có văn bản có thể chỉnh sửa hoặc ghi chú của người thuyết trình. Với trang chiếu chỉ có hình ảnh, hãy cấu hình dịch vụ xử lý tài liệu hỗ trợ OCR cho PPTX."
+          "description": "Không có văn bản để trích xuất. Trang chiếu chỉ có hình ảnh cần dịch vụ hỗ trợ OCR"
         },
         "processing_interrupted": {
           "label": "Phân tích chưa hoàn tất",
@@ -2448,7 +2448,19 @@
         },
         "too_complex": {
           "label": "Tệp quá phức tạp",
-          "description": "Việc phân tích tệp này cần nhiều bộ nhớ hoặc thời gian hơn mức máy chủ cho phép. Hãy chia thành các tệp nhỏ hơn hoặc nhờ quản trị viên cấu hình dịch vụ phân tích."
+          "description": "Tệp quá phức tạp. Hãy chia nhỏ rồi tải lên"
+        },
+        "service_unreachable": {
+          "label": "Không kết nối được dịch vụ phân tích",
+          "description": "Không kết nối được dịch vụ phân tích. Hãy thử lại sau"
+        },
+        "service_credentials": {
+          "label": "Lỗi khóa hoặc hạn mức của dịch vụ phân tích",
+          "description": "Lỗi khóa hoặc hạn mức của dịch vụ phân tích. Hãy liên hệ quản trị viên"
+        },
+        "file_unreadable": {
+          "label": "Tệp bị hỏng hoặc được bảo vệ",
+          "description": "Tệp bị hỏng hoặc được bảo vệ. Hãy tải lên bản khác"
         }
       },
       "status": {
@@ -2539,7 +2551,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Chưa cấu hình dịch vụ phân tích cho loại tệp này. Hãy nhờ quản trị viên cấu hình."
-      }
+      },
+      "parsedLocally": "Đã phân tích cục bộ; trang quét và công thức có thể bị thiếu"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2572,7 +2585,7 @@
       "materialAttached": "Đã có trong cuộc trò chuyện này",
       "materialStaged": "Đã có trong tin nhắn này",
       "materialsCapped": "Đang hiện {{count}} tài liệu đầu tiên — gõ tiếp để thu hẹp",
-      "materialUnavailableGuidance": "Không thể đính kèm {{name}}. {{guidance}} Bạn có thể xử lý tài liệu trên trang cơ sở tri thức."
+      "materialUnavailableGuidance": "Không thể đính kèm {{name}}. Bạn có thể xử lý tài liệu trên trang cơ sở tri thức. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

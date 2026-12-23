@@ -1,7 +1,9 @@
 /**
- * Extraction at upload: an owner material's text and images are extracted in
- * the background as soon as it is uploaded (`POST /api/materials`), so a run
- * that uses it later reads the stored result instead of extracting it then.
+ * Extraction of the course uploads made before every upload shared the asset
+ * pool's format (`lib/server/material-extraction/owner-extraction.ts`): what
+ * was still waiting, or is started again, is extracted here, and a run reads
+ * the stored results of both (`./course-materials.ts`). New uploads never
+ * enter this format.
  *
  * - The state is the material row's `extraction` (`idle → extracting →
  *   ready | failed`, see `lib/persistence/owner-materials.ts`). A worker holds
@@ -26,10 +28,13 @@
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { randomUUID } from 'node:crypto';
 
-import { buildDocumentBundle, type ParsedDocumentImage } from '@/lib/document/bundle';
+import {
+  buildDocumentBundle,
+  bundleTruncation,
+  type ParsedDocumentImage,
+} from '@/lib/document/bundle';
 import { MAX_REMOTE_IMAGE_BATCH_BYTES } from '@/lib/server/bounded-download';
 import { normalizeDocumentMimeType } from '@/lib/document/mime';
-import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import { createLogger } from '@/lib/logger';
 import {
   claimOwnerMaterialExtraction,
@@ -46,8 +51,11 @@ import {
   type OwnerMaterialExtraction,
   type OwnerMaterialExtractionClaim,
   type OwnerMaterialRecord,
-  type OwnerMaterialTruncation,
 } from '@/lib/persistence/owner-materials';
+import {
+  extractionFinished,
+  publicExtractionFailure,
+} from '@/lib/persistence/material-extraction-format';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { ClassroomMaterialsUnavailableError } from '@/lib/server/classroom-materials';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
@@ -60,6 +68,7 @@ import { StepRefusal } from '@/lib/server/generation/steps/context';
 import { jsonChunks } from '@/lib/server/json-chunks';
 import { analyzeMaterial } from '@/lib/server/generation/steps/material-analysis';
 import {
+  extractionLogText,
   isTransientExtractionError,
   MaterialExtractionError,
 } from '@/lib/server/material-extraction/errors';
@@ -78,8 +87,8 @@ import {
   type MaterialByteStore,
 } from './bytes';
 import {
-  registerOwnerMaterialExtractor,
-  unregisterOwnerMaterialExtractor,
+  registerMaterialExtractorWake,
+  unregisterMaterialExtractorWake,
   wakeOwnerMaterialExtractor,
   type OwnerMaterialExtractorHandle,
 } from './extractor-wake';
@@ -117,28 +126,6 @@ function resultOf(parsed: ParsedPdfContent): MaterialExtractionResult {
           src,
           pageNumber: 1,
         })),
-  };
-}
-
-/**
- * What a bundle of these parts leaves out: the text over the outline's budget
- * and the images past the vision limit. The run warns about the bundle it
- * generates from; one material's own truncation is this over that material
- * alone.
- */
-export function bundleTruncation(
-  bundle: Pick<
-    ReturnType<typeof buildDocumentBundle>,
-    'totalRawTextLength' | 'textContentBudget' | 'totalImageCount'
-  >,
-): OwnerMaterialTruncation {
-  return {
-    ...(bundle.totalRawTextLength > bundle.textContentBudget
-      ? { textChars: bundle.textContentBudget }
-      : {}),
-    ...(bundle.totalImageCount > MAX_VISION_IMAGES
-      ? { images: { total: bundle.totalImageCount, max: MAX_VISION_IMAGES } }
-      : {}),
   };
 }
 
@@ -565,11 +552,7 @@ export function failedExtraction(error: unknown): OwnerMaterialExtraction {
             ? 'MATERIAL_QUOTA_EXCEEDED'
             : 'EXTRACTION_FAILED',
     retryable: isTransientExtractionError(error),
-    ...(error instanceof MaterialExtractionError &&
-    (error.reasonCode === 'pages_failed' ||
-      error.reasonCode === 'too_many_pages' ||
-      error.reasonCode === 'pptx_no_text' ||
-      error.reasonCode === 'too_complex')
+    ...(error instanceof MaterialExtractionError && error.reasonCode
       ? { reasonCode: error.reasonCode, reasonValues: error.reasonValues }
       : {}),
   };
@@ -620,6 +603,8 @@ export async function runClaimedOwnerMaterialExtraction(
       {
         kind: 'material-extraction',
         materialId: material.id,
+        // Only course uploads were extracted in this format.
+        origin: 'home',
         ownerId: material.ownerId,
         currentOwnerId: material.ownerId,
       },
@@ -648,7 +633,7 @@ export async function runClaimedOwnerMaterialExtraction(
       await releaseOwnerMaterialExtraction(pool, material.id, lease);
       return;
     }
-    log.warn(`material ${material.id}: extraction failed`, error);
+    log.warn(`material ${material.id}: extraction failed: ${extractionLogText(error)}`);
     await settleOwnerMaterialExtraction(pool, material.id, lease, failedExtraction(error));
     return;
   } finally {
@@ -818,7 +803,7 @@ export function startOwnerMaterialExtractor(
     wake: () => void scan(),
     async stop(stopOptions) {
       stopping.abort();
-      unregisterOwnerMaterialExtractor(handle);
+      unregisterMaterialExtractorWake(handle.wake);
       clearInterval(timer);
       if (sweepTimer) clearInterval(sweepTimer);
       const deadline = Date.now() + (stopOptions?.timeoutMs ?? 15_000);
@@ -827,7 +812,7 @@ export function startOwnerMaterialExtractor(
       }
     },
   };
-  registerOwnerMaterialExtractor(handle);
+  registerMaterialExtractorWake(handle.wake);
   return handle;
 }
 
@@ -894,21 +879,23 @@ export class MaterialExtractionFailedError extends StepRefusal<string> {
     readonly materialId: string,
     extraction: OwnerMaterialExtraction,
   ) {
-    super(extraction.errorCode ?? 'EXTRACTION_FAILED', extraction.error ?? 'Extraction failed');
+    const failure = publicExtractionFailure(extraction);
+    super(failure.errorCode, failure.error);
     this.name = 'MaterialExtractionFailedError';
   }
 }
 
 /**
  * Wait until every one of `records` (ready uploads of the run's owner) has a
- * ready extraction, and answer them as they are then. Materials never
+ * finished extraction, in either format, and answer them as they are then. Materials never
  * extracted (`idle`) are started first; one that failed fails the wait with
- * its error. Polls the rows (`pollMs`) and honours `signal` (the run's lease
+ * its reason. Polls the rows (`pollMs`) and honours `signal` (the run's lease
  * and shutdown). There is no deadline while a material waits in the queue
  * (other owners' extractions may be ahead of it) or, claimed, for its turn on
  * the built-in parser; from then on its extraction gets the material-analysis
  * budget (`deadlineMs`, plus a lease's grace for a worker that died), after
- * which the wait fails as a timeout.
+ * which the wait fails as a timeout. An extraction in the asset pool is
+ * settled by its own worker, which limits how long each extractor may take.
  */
 export async function awaitOwnerMaterialExtractions(
   records: readonly OwnerMaterialRecord[],
@@ -937,7 +924,7 @@ export async function awaitOwnerMaterialExtractions(
   for (;;) {
     const failed = current.find((record) => record.extraction?.status === 'failed');
     if (failed) throw new MaterialExtractionFailedError(failed.id, failed.extraction!);
-    if (current.every((record) => record.extraction?.status === 'ready')) return [...current];
+    if (current.every(extractionFinished)) return [...current];
     const overdue = current.find(
       (record) =>
         record.extraction?.status === 'extracting' &&

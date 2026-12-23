@@ -21,6 +21,10 @@ import {
 } from '@/lib/document/course-materials';
 import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import type { SelectedCourseMaterial } from '@/lib/types/generation';
+import {
+  extractionFailureDescription,
+  extractionReasonCodeOf,
+} from '@/lib/types/material-extraction-failure';
 
 import {
   fetchMaterialPolicy,
@@ -84,6 +88,18 @@ function uploadFailure(error: unknown): CourseMaterialMessage {
   return { text: error instanceof Error ? error.message : String(error) };
 }
 
+/** Why an extraction failed, in the reader's language; a host's own refusal in its words. */
+function extractionFailure(extraction: MaterialExtractionView | undefined): CourseMaterialMessage {
+  const reasonCode = extractionReasonCodeOf(extraction?.reasonCode);
+  if (reasonCode) {
+    const { key, values } = extractionFailureDescription(reasonCode, extraction?.reasonValues);
+    return { key: `workspace.knowledgeBase.failure.${reasonCode}.${key}`, values };
+  }
+  return extraction?.error && extraction.errorCode !== 'EXTRACTION_FAILED'
+    ? { text: extraction.error }
+    : { key: 'toolbar.materialFailed' };
+}
+
 /** The entry as the server reports its material. */
 function fromServer(entry: CourseMaterialEntry, view: OwnerMaterialView): CourseMaterialEntry {
   const extraction = view.extraction;
@@ -105,12 +121,7 @@ function fromServer(entry: CourseMaterialEntry, view: OwnerMaterialView): Course
       status === 'failed'
         ? {
             stage: 'extraction',
-            ...(extraction?.reasonCode === 'pptx_no_text' ||
-            extraction?.reasonCode === 'too_complex'
-              ? { key: `workspace.knowledgeBase.failure.${extraction.reasonCode}.description` }
-              : extraction?.error
-                ? { text: extraction.error }
-                : { key: 'toolbar.materialFailed' }),
+            ...extractionFailure(extraction),
           }
         : undefined,
   };

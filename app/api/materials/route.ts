@@ -1,19 +1,20 @@
 /**
- * Shared owner-material upload endpoint. The default keeps the classic
- * attachment: bytes stay in the material byte store and extraction uses the
- * existing classic worker (`extract=false` leaves it idle).
+ * Shared owner-material upload endpoint. Every upload is a durable source of
+ * the owner's library, published into the owner's asset pool with a material
+ * root and its extraction queued in one transaction; only unfinished
+ * reservations may expire.
  *
- * The workbench explicitly sends `scope=library`. Its durable upload is
- * published into the owner asset pool with a material root and pending
- * extraction in one transaction. Both upload paths produce durable library
- * sources; only unfinished reservations may expire.
+ * The workbench sends `scope=library`; anything else is an upload for a
+ * course (the home page, the API), which may defer its extraction
+ * (`extract=false`) and is answered with the status names that contract has
+ * always had (`idle`, `extracting`, `ready`, `failed`). The library's
+ * uploads answer the queue's own.
  *
- * Both paths reserve quota before consuming the body and enforce the same
- * per-type byte limits (413 includes maxBytes), MIME policy, owner fence,
- * request-id header and flat 201 response. A stale reservation retains its
- * recorded object key until byte cleanup succeeds.
+ * Both reserve quota before consuming the body and enforce the same per-type
+ * byte limits (413 includes maxBytes), MIME policy, owner fence, request-id
+ * header and flat 201 response.
  *
- * Classic uploads/listing need persistence only. Durable library uploads and
+ * Uploads and listing need persistence only. The workbench's uploads and
  * session-scoped reads additionally need the agent runtime.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -42,7 +43,6 @@ import {
   abandonOwnerMaterial,
   allocateOwnerMaterialBytes,
   listOwnerMaterials,
-  finalizeOwnerMaterial,
   MaterialQuotaExceededError,
   publicMaterial,
   publishOwnerMaterialUpload,
@@ -69,10 +69,6 @@ const MEDIA_MIME_SET = new Set<string>(MEDIA_MIME_TYPES);
 
 /** The store's keyset-paging ceiling (default 50, capped at 200). */
 export const MAX_MATERIAL_LIST_LIMIT = 200;
-
-export function ownerMaterialObjectKey(ownerId: string, materialId: string): string {
-  return `materials/${ownerId.replace(/[^A-Za-z0-9._-]/g, '_')}/${materialId}`;
-}
 
 class MaterialPayloadTooLarge extends Error {}
 
@@ -116,7 +112,8 @@ function parseLimit(raw: string | null): { limit?: number } | { invalid: true } 
 }
 
 // GET /api/materials — the caller's own library uploads, newest first, each
-// with its extraction (served with server persistence).
+// with its extraction (served with server persistence). The images extracted
+// from an upload are not uploads: its extraction counts them.
 // GET /api/materials?sessionId=&limit=&before= — list one owned session's
 // materials: its own rows newest first, then the library materials its links
 // reach, on one cursor (the agent-tools list surface).
@@ -131,7 +128,8 @@ export async function GET(req: NextRequest) {
     return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
       const provider = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
       const records = await listOwnerMaterials(provider.pool, ownerId);
-      return ownerJson({ materials: records.map(publicMaterial) }, 200, responseHeaders);
+      const uploads = records.filter((record) => !record.derivedFrom);
+      return ownerJson({ materials: uploads.map(publicMaterial) }, 200, responseHeaders);
     });
   }
   if (!isAgentRuntimeConfigured()) return new Response('Not found', { status: 404 });
@@ -200,11 +198,11 @@ export async function POST(req: NextRequest) {
   return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
     try {
       phase = 'validate_request';
-      // Library uploads always enqueue; classic callers may defer extraction.
       const library = new URL(req.url).searchParams.get('scope') === 'library';
       if (library && !isAgentRuntimeConfigured())
         return new Response('Not found', { status: 404, headers: responseHeaders });
-      const extract = new URL(req.url).searchParams.get('extract') !== 'false';
+      // Library uploads always enqueue; a course upload may defer extraction.
+      const extract = library || new URL(req.url).searchParams.get('extract') !== 'false';
       const rawMime = (req.headers.get('content-type') ?? '').split(';', 1)[0];
       declaredMime = rawMime;
       const originalName = materialFilename(req);
@@ -249,11 +247,8 @@ export async function POST(req: NextRequest) {
       }
       const createdMaterialId = createMaterialId();
       materialId = createdMaterialId;
-      const ossKey = library ? '' : ownerMaterialObjectKey(ownerId, createdMaterialId);
 
       const provider = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
-      // Classic attachments and legacy library originals use the byte store.
-      const byteStore = getMaterialByteStore();
       const abandon = () =>
         abandonOwnerMaterial(provider, ownerId, createdMaterialId).catch(() => undefined);
 
@@ -272,7 +267,7 @@ export async function POST(req: NextRequest) {
       phase = 'reclaim_stale_uploads';
       await reclaimStaleOwnerMaterialUploads(provider, ownerId, async (objectKey) => {
         try {
-          await deleteMaterialObjects(byteStore, objectKey);
+          await deleteMaterialObjects(getMaterialByteStore(), objectKey);
         } catch (error) {
           console.warn(
             'material stale byte deletion failed; keeping its reservation for the next pass',
@@ -300,8 +295,8 @@ export async function POST(req: NextRequest) {
             mime,
             bytes: reservedBytes,
             originalName,
-            // Library bytes go to the pool; classic bytes keep their reserved key.
-            ossKey,
+            // The bytes go to the pool.
+            ossKey: '',
             extraction: { status: 'idle' },
           },
           {
@@ -363,36 +358,19 @@ export async function POST(req: NextRequest) {
       const hash = createHash('sha256').update(bytes).digest('hex');
       let row: Awaited<ReturnType<typeof publishOwnerMaterialUpload>>;
       try {
-        if (!library) {
-          await byteStore.put(ossKey, bytes, mime);
-          row = await finalizeOwnerMaterial(
-            provider.pool,
-            createdMaterialId,
-            bytes.byteLength,
-            hash,
-            { extract },
-          );
-          if (extract) wakeOwnerMaterialExtractor();
-        } else {
-          phase = 'allocate_bytes';
-          const assetId = await allocateOwnerMaterialBytes(provider, ownerId, bytes, mime);
-          phase = 'publish_material';
-          row = await publishOwnerMaterialUpload(provider, ownerId, createdMaterialId, {
-            assetId,
-            bytes: bytes.byteLength,
-            sha256: hash,
-          });
-        }
+        phase = 'allocate_bytes';
+        const assetId = await allocateOwnerMaterialBytes(provider, ownerId, bytes, mime);
+        phase = 'publish_material';
+        row = await publishOwnerMaterialUpload(
+          provider,
+          ownerId,
+          createdMaterialId,
+          { assetId, bytes: bytes.byteLength, sha256: hash },
+          { extract, origin: library ? 'library' : 'home' },
+        );
+        if (extract) wakeOwnerMaterialExtractor();
       } catch (error) {
-        if (library) {
-          await abandon();
-        } else {
-          // A lost finalize response may already have committed. Recheck under
-          // the reservation lock before deleting any original bytes.
-          await abandonOwnerMaterial(provider, ownerId, createdMaterialId, (key) =>
-            byteStore.delete(key),
-          );
-        }
+        await abandon();
         if (error instanceof AssetQuotaExceededError) {
           return reject(
             apiError('ASSET_QUOTA_EXCEEDED', 507, 'asset storage quota exceeded'),
@@ -425,7 +403,7 @@ export async function POST(req: NextRequest) {
           bytes: view.bytes,
           mime: view.mime,
           mediaKind: view.mediaKind,
-          extraction: view.extraction,
+          extraction: library ? { status: 'pending' } : view.extraction,
         },
         { status: 201 },
       );

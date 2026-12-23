@@ -45,6 +45,8 @@ export interface LibraryMaterialView {
     reasonCode?: MaterialExtractionReasonCode;
     /** Counts the reason's explanation states (`too_many_pages`), never provider text. */
     reasonValues?: MaterialExtractionReasonValues;
+    /** The configured service failed, and the parser built into the server read it. */
+    parsedLocally?: true;
   };
   createdAt: string;
 }
@@ -77,6 +79,9 @@ export function libraryMaterialView(
             status,
             ...(reasonCode ? { reasonCode } : {}),
             ...(reasonValues ? { reasonValues } : {}),
+            ...(status === 'done' && entry.extractionResult?.fallback
+              ? { parsedLocally: true as const }
+              : {}),
           },
         }
       : {}),

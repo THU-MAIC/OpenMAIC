@@ -14,6 +14,9 @@ import {
   failedImageDownloadScenario,
   cancelledImageDownloadScenario,
   documentFallbackScenario,
+  serviceFallbackScenario,
+  hostExecutionScenario,
+  courseMaterialScenario,
   documentServiceUnavailableScenario,
   tooManyPagesScenario,
   failedPagesScenario,
@@ -143,6 +146,18 @@ describe('owner-level material extraction (PGlite)', () => {
 
   it('keeps document fallback, and a PDF’s own failure, free of that reason', async () => {
     await documentFallbackScenario(await boot());
+  });
+
+  it('says when the built-in parser stood in for a failed service, and fails a scan', async () => {
+    await serviceFallbackScenario(await boot());
+  });
+
+  it("runs each extraction once in the host's context, and a reused result in none", async () => {
+    await hostExecutionScenario(await boot());
+  });
+
+  it('gives a course the text and images of any source of the library', async () => {
+    await courseMaterialScenario(await boot());
   });
 
   it('ends a PDF refused for too many pages at the refusal, with its counts', async () => {

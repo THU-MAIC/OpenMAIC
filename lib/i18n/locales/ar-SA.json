@@ -2425,11 +2425,11 @@
         },
         "no_text_extracted": {
           "label": "لم يُستخرج نص",
-          "description": "لم يُستخرج نص قابل للاستخدام هذه المرة. تحقّق من المحتوى أو جرّب ملفًا آخر."
+          "description": "لا يوجد نص صالح للاستخدام. جرّب ملفًا آخر"
         },
         "pptx_no_text": {
           "label": "لم يُعثر على نص في ملف PPTX",
-          "description": "لا يتضمن هذا العرض نصًا قابلاً للتحرير أو ملاحظات للمقدم. للشرائح التي تحتوي على صور فقط، اضبط خدمة مستندات تدعم التعرّف الضوئي على الحروف (OCR) في ملفات PPTX."
+          "description": "لا يوجد نص لاستخراجه. الشرائح المصوّرة تحتاج إلى خدمة تدعم OCR"
         },
         "processing_interrupted": {
           "label": "لم يكتمل التحليل",
@@ -2448,7 +2448,19 @@
         },
         "too_complex": {
           "label": "الملف معقد جدًا",
-          "description": "يحتاج تحليل هذا الملف إلى ذاكرة أو وقت أكثر مما يسمح به الخادم. قسّمه إلى ملفات أصغر، أو اطلب من المسؤول إعداد خدمة تحليل."
+          "description": "الملف معقد جدًا. قسّمه ثم ارفعه"
+        },
+        "service_unreachable": {
+          "label": "تعذّر الوصول إلى خدمة التحليل",
+          "description": "تعذّر الوصول إلى خدمة التحليل. حاول لاحقًا"
+        },
+        "service_credentials": {
+          "label": "مشكلة في مفتاح خدمة التحليل أو حصتها",
+          "description": "مشكلة في مفتاح خدمة التحليل أو حصتها. تواصل مع المسؤول"
+        },
+        "file_unreadable": {
+          "label": "الملف تالف أو محمي",
+          "description": "الملف تالف أو محمي. ارفع نسخة أخرى"
         }
       },
       "status": {
@@ -2539,7 +2551,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "لم تُهيأ خدمة تحليل لهذا النوع من الملفات. اطلب من المسؤول تهيئتها."
-      }
+      },
+      "parsedLocally": "حُلّل محليًا؛ قد تنقص الصفحات الممسوحة ضوئيًا والصيغ"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2572,7 +2585,7 @@
       "materialAttached": "موجودة بالفعل في هذه المحادثة",
       "materialStaged": "موجودة بالفعل في هذه الرسالة",
       "materialsCapped": "تُعرض أول {{count}} مواد — تابع الكتابة لتضييق النتائج",
-      "materialUnavailableGuidance": "لا يمكن إرفاق {{name}}. {{guidance}} يمكنك إدارة المادة من صفحة قاعدة المعرفة."
+      "materialUnavailableGuidance": "لا يمكن إرفاق {{name}}. يمكنك إدارة المادة من صفحة قاعدة المعرفة. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

@@ -14,6 +14,7 @@ import type { MediaGenerationRequest } from '@/lib/media/types';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
+import { extractionFinished } from '@/lib/persistence/material-extraction-format';
 import { getReadyOwnerMaterials } from '@/lib/persistence/owner-materials';
 import {
   DownloadByteBudget,
@@ -29,7 +30,11 @@ import type { PdfImage } from '@/lib/types/generation';
 
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import type { BuiltInTTSProviderId, TTSProviderId } from '@/lib/audio/types';
-import { buildDocumentBundle, type ParsedDocumentPart } from '@/lib/document/bundle';
+import {
+  buildDocumentBundle,
+  bundleTruncation,
+  type ParsedDocumentPart,
+} from '@/lib/document/bundle';
 import { normalizeDocumentMimeType } from '@/lib/document/mime';
 import { resolveAgentsForOwner } from '@/lib/server/agents/registry';
 import { resolveClassroomMaterials } from '@/lib/server/classroom-materials';
@@ -63,13 +68,9 @@ import {
   type SceneContentInput,
   type SceneContentResult,
 } from '@/lib/server/generation/steps/scene-content';
-import { getMaterialByteStore } from '@/lib/server/materials/bytes';
+import { readCourseMaterial } from '@/lib/server/materials/course-materials';
 import { imagesAreInline, inlineRemoteImages } from '@/lib/server/materials/inline-images';
-import {
-  awaitOwnerMaterialExtractions,
-  bundleTruncation,
-  readMaterialExtractionResult,
-} from '@/lib/server/materials/extraction';
+import { awaitOwnerMaterialExtractions } from '@/lib/server/materials/extraction';
 import {
   resolveMediaSlot,
   WorkspaceEndpointError,
@@ -361,21 +362,17 @@ export const defaultRunStepServices: RunStepServices = {
   async materialsReady(ownerId, materialIds) {
     const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
     const records = await getReadyOwnerMaterials(pool, ownerId, materialIds);
-    return (
-      records.length === materialIds.length &&
-      records.every((record) => record.extraction?.status === 'ready')
-    );
+    return records.length === materialIds.length && records.every(extractionFinished);
   },
 
   async analyzeMaterials(ownerId, materialIds, ctx) {
-    // Extracted in the background since their upload (lib/server/materials/
-    // extraction.ts): the step waits for what is still extracting, and reads
+    // Extracted in the background since their upload
+    // (lib/server/material-extraction/owner-extraction.ts): the step waits for what is still extracting, and reads
     // the stored results.
     const records = await awaitOwnerMaterialExtractions(
       await resolveClassroomMaterials(ownerId, materialIds),
       ctx.signal,
     );
-    const byteStore = getMaterialByteStore();
     const parts: ParsedDocumentPart[] = [];
     // The run gives this step no deadline of its own: the downloads of
     // linked images below (all materials together) get the extraction's
@@ -389,7 +386,10 @@ export const defaultRunStepServices: RunStepServices = {
     try {
       for (const [order, record] of records.entries()) {
         const fileName = record.originalName ?? record.id;
-        const result = await readMaterialExtractionResult(record, byteStore);
+        const result = await readCourseMaterial(record, {
+          signal: ctx.signal,
+          warn: (message) => ctx.log.warn(message),
+        });
         // A result stored before extraction downloaded an extractor's image
         // URLs: its images are downloaded now (or left out), never decoded.
         if (!imagesAreInline(result.images)) {

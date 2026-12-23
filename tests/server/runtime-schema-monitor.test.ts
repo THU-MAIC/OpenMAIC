@@ -52,6 +52,9 @@ vi.mock('@/lib/persistence/asset-pending-ttl', () => ({ resolveAssetPendingTtlMs
 vi.mock('@/lib/server/config-validation', () => ({ validateServerConfig: vi.fn() }));
 vi.mock('@/lib/server/model-config/runtime', () => ({ deploymentConfig: vi.fn() }));
 vi.mock('@/lib/server/instance-secret-check', () => ({ warnAboutInstanceSecret: vi.fn() }));
+vi.mock('@/lib/server/material-extraction/owner-extraction', () => ({
+  startOwnerExtractionRunner: () => ({ stop: async () => {} }),
+}));
 vi.mock('@/lib/server/material-extraction/runner', () => ({
   startMaterialExtractionRunner: () => ({ stop: async () => {} }),
 }));

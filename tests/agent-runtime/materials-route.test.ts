@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   listLinkedOwnerMaterials: vi.fn(),
   createSourceMaterial: vi.fn(),
   registerOwnerMaterial: vi.fn(),
-  finalizeOwnerMaterial: vi.fn(),
   reclaimStaleOwnerMaterialUploads: vi.fn(),
   allocateOwnerMaterialBytes: vi.fn(),
   publishOwnerMaterialUpload: vi.fn(),
@@ -85,7 +84,6 @@ vi.mock('@/lib/persistence/owner-materials', async (importOriginal) => {
   return {
     ...actual,
     registerOwnerMaterial: mocks.registerOwnerMaterial,
-    finalizeOwnerMaterial: mocks.finalizeOwnerMaterial,
     reclaimStaleOwnerMaterialUploads: mocks.reclaimStaleOwnerMaterialUploads,
     allocateOwnerMaterialBytes: mocks.allocateOwnerMaterialBytes,
     publishOwnerMaterialUpload: mocks.publishOwnerMaterialUpload,
@@ -154,19 +152,17 @@ beforeEach(() => {
     id === 'mat_00000000000000000000000000' ? ownerMaterial({ assetId: null }) : null,
   );
   mocks.registerOwnerMaterial.mockResolvedValue(ownerMaterial());
-  mocks.finalizeOwnerMaterial.mockImplementation(async (_pool, id, _bytes, _sha, options) =>
-    ownerMaterial({
-      id,
-      assetId: null,
-      extraction: { status: options.extract ? 'extracting' : 'idle' },
-    }),
-  );
   mocks.reclaimStaleOwnerMaterialUploads.mockResolvedValue(undefined);
   mocks.allocateOwnerMaterialBytes.mockResolvedValue('ast_00000000000000000000000000');
   // A publication queues the source's extraction in the same transaction.
   mocks.publishOwnerMaterialUpload.mockImplementation(
-    async (_provider: unknown, _owner: string, id: string) =>
-      ownerMaterial({ id, extraction: { status: 'pending' } }),
+    async (
+      _provider: unknown,
+      _owner: string,
+      id: string,
+      _input: unknown,
+      { extract }: { extract: boolean },
+    ) => ownerMaterial({ id, extraction: { status: extract ? 'pending' : 'idle' } }),
   );
   mocks.abandonOwnerMaterial.mockResolvedValue(undefined);
   mocks.byteStore.put.mockResolvedValue(undefined);
@@ -255,6 +251,20 @@ describe('GET /api/materials', () => {
           created_at: 1_700_000_000_000,
           deleted_at: null,
         },
+        // A keyframe of the upload: not an upload of its own.
+        {
+          id: 'mat_11111111111111111111111111',
+          owner_id: 'owner-1',
+          kind: 'image',
+          derived_from: 'mat_00000000000000000000000000',
+          mime: 'image/webp',
+          bytes: 5,
+          oss_key: '',
+          status: 'ready',
+          extraction: null,
+          created_at: 1_700_000_000_001,
+          deleted_at: null,
+        },
       ],
     });
     const response = await GET(new NextRequest('http://localhost/api/materials'));
@@ -319,16 +329,17 @@ describe('POST /api/materials', () => {
     );
     expect(response.status).toBe(201);
     expect((await response.json()).extraction).toEqual({ status: 'idle' });
-    expect(mocks.finalizeOwnerMaterial).toHaveBeenCalledWith(
+    expect(mocks.publishOwnerMaterialUpload).toHaveBeenCalledWith(
       expect.anything(),
+      'owner-1',
       expect.any(String),
-      5,
-      expect.any(String),
-      { extract: false },
+      expect.objectContaining({ bytes: 5 }),
+      { extract: false, origin: 'home' },
     );
   });
 
-  it('keeps the default upload on its classic extraction and byte-store path', async () => {
+  it('stores a course upload in the pool too, under the status names it always answered', async () => {
+    mocks.runtimeConfigured = false;
     const response = await POST(
       new NextRequest('http://localhost/api/materials', {
         method: 'POST',
@@ -338,36 +349,15 @@ describe('POST /api/materials', () => {
     );
     expect(response.status).toBe(201);
     expect((await response.json()).extraction.status).toBe('extracting');
-    expect(mocks.registerOwnerMaterial).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        ossKey: expect.stringContaining('materials/owner-1/'),
-      }),
-      expect.anything(),
-    );
-    expect(mocks.byteStore.put).toHaveBeenCalledOnce();
-    expect(mocks.allocateOwnerMaterialBytes).not.toHaveBeenCalled();
-    expect(mocks.publishOwnerMaterialUpload).not.toHaveBeenCalled();
-  });
-
-  it('keeps classic failed-finalize cleanup before releasing its reservation', async () => {
-    mocks.finalizeOwnerMaterial.mockRejectedValueOnce(new Error('finalize failed'));
-    const response = await POST(
-      new NextRequest('http://localhost/api/materials', {
-        method: 'POST',
-        headers: { 'content-type': 'application/pdf', 'x-material-filename': 'a.pdf' },
-        body: Buffer.from('hello'),
-      }),
-    );
-    expect(response.status).toBe(500);
-    expect(mocks.byteStore.delete).not.toHaveBeenCalled();
-    expect(mocks.abandonOwnerMaterial).toHaveBeenCalledWith(
+    expect(mocks.allocateOwnerMaterialBytes).toHaveBeenCalledOnce();
+    expect(mocks.publishOwnerMaterialUpload).toHaveBeenCalledWith(
       expect.anything(),
       'owner-1',
       expect.any(String),
-      expect.any(Function),
+      expect.anything(),
+      { extract: true, origin: 'home' },
     );
-    // Persistence owns the locked ready/uploading recheck and invokes cleanup only if safe.
+    expect(mocks.byteStore.put).not.toHaveBeenCalled();
   });
 
   it('uploads raw bytes into the owner library and returns the flat 201 view', async () => {
@@ -421,6 +411,7 @@ describe('POST /api/materials', () => {
         bytes: 5,
         sha256: '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824',
       },
+      { extract: true, origin: 'library' },
     );
     expect(mocks.reclaimStaleOwnerMaterialUploads).toHaveBeenCalledWith(
       expect.anything(),
@@ -615,18 +606,6 @@ describe('POST /api/materials', () => {
     const response = await post(Buffer.from('x'));
     expect(response.status).toBe(404);
   });
-
-  it('uploads a classic temporary attachment without the agent runtime', async () => {
-    mocks.runtimeConfigured = false;
-    const response = await POST(
-      new NextRequest('http://localhost/api/materials', {
-        method: 'POST',
-        headers: { 'content-type': 'application/pdf', 'x-material-filename': 'a.pdf' },
-        body: Buffer.from('hello'),
-      }),
-    );
-    expect(response.status).toBe(201);
-  });
 });
 
 describe('configured material upload limit metadata', () => {
@@ -692,7 +671,7 @@ describe('DELETE /api/materials/[id]', () => {
   });
 
   it('answers a plain 404 for a material the owner does not have', async () => {
-    mocks.deleteMaterial.mockResolvedValue(false);
+    mocks.deleteMaterial.mockResolvedValue({ status: 'not_found' });
     const response = await del(`mat_${'z'.repeat(26)}`);
     expect(response.status).toBe(404);
     await expect(response.text()).resolves.toBe('Not found');
@@ -705,12 +684,6 @@ describe('DELETE /api/materials/[id]', () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: 'OWNER_RETIRED' },
     });
-  });
-
-  it('answers a malformed id with the same 404 before touching the database', async () => {
-    const response = await del(`mat_${'0'.repeat(25)}\u0000`);
-    expect(response.status).toBe(404);
-    expect(mocks.deleteMaterial).not.toHaveBeenCalled();
   });
 
   it('serves without the agent runtime and 404s without server persistence', async () => {

@@ -1172,6 +1172,14 @@ export function MaterialLibraryPage({
                 {material.name}
               </span>
             )}
+            {material.extraction.parsedLocally ? (
+              <span
+                data-testid={`kb-parsed-locally-${material.materialId}`}
+                className="mt-0.5 block text-[11px] leading-4 text-amber-700 dark:text-amber-400"
+              >
+                {t('workspace.knowledgeBase.parsedLocally')}
+              </span>
+            ) : null}
             <span
               className={cn(
                 'mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tabular-nums text-[color:var(--ws-ink-mute)]',

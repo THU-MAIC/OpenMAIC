@@ -122,7 +122,8 @@ describe('GET /api/materials/[id]', () => {
     expect((await response.json()).material).toMatchObject({
       materialId: MATERIAL_ID,
       mediaKind: 'document',
-      extraction: { status: 'failed', error: 'no text' },
+      // Fixed text: what a parser or a service answered stays in the server's log.
+      extraction: { status: 'failed', error: 'The file could not be processed' },
     });
     expect(mocks.touchOwnerMaterial).toHaveBeenCalledWith({}, 'owner-1', MATERIAL_ID);
     expect(mocks.getSessionMaterial).not.toHaveBeenCalled();

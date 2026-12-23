@@ -105,6 +105,12 @@ export type GenerationExecutionContext =
   | {
       readonly kind: 'material-extraction';
       readonly materialId: string;
+      /**
+       * Where the material was uploaded: for a course (`home`, the home page
+       * and the materials API) or into the knowledge base (`library`, which
+       * includes what the agent saved there).
+       */
+      readonly origin: 'home' | 'library';
       /** The owner of the material (a claim moves materials with it). */
       readonly ownerId: string;
       readonly currentOwnerId: string;
