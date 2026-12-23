@@ -364,7 +364,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: TypeScript
-        run: pnpm exec tsc --noEmit
+        run: node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit
 
       - name: Runtime and CLI processes
         shell: bash
