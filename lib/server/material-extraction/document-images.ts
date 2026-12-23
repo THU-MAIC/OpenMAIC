@@ -126,6 +126,21 @@ async function keptImages(
     try {
       const remote = url !== undefined;
       const data = remote ? downloaded.get(index) : asset.data;
+      if (asset.metadata?.derived === true && data) {
+        // Prepared by the extractor already.
+        const key = `img-${kept.length + 1}`;
+        kept.push({
+          key,
+          image: {
+            data,
+            mimeType: asset.mimeType ?? 'image/webp',
+            title: asset.description ?? key,
+            key,
+            ...(asset.pageNumber ? { pageNumber: asset.pageNumber } : {}),
+          },
+        });
+        continue;
+      }
       if (remote && !data && retryable.has(index)) notDownloaded += 1;
       prepared = data ? await prepareDerivedImage(decodeMediaAssetData(data)) : null;
     } catch {

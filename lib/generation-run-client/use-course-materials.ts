@@ -105,8 +105,9 @@ function fromServer(entry: CourseMaterialEntry, view: OwnerMaterialView): Course
       status === 'failed'
         ? {
             stage: 'extraction',
-            ...(extraction?.reasonCode === 'pptx_no_text'
-              ? { key: 'workspace.knowledgeBase.failure.pptx_no_text.description' }
+            ...(extraction?.reasonCode === 'pptx_no_text' ||
+            extraction?.reasonCode === 'too_complex'
+              ? { key: `workspace.knowledgeBase.failure.${extraction.reasonCode}.description` }
               : extraction?.error
                 ? { text: extraction.error }
                 : { key: 'toolbar.materialFailed' }),

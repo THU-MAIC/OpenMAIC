@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
     '/*': [
       'skills/pbl/*/SKILL.md',
       'lib/server/agent-runtime/import-pptx-worker.mjs',
+      // Started as a process of its own, so nothing imports it.
+      'lib/document/local-parser/dist/process.mjs',
       'skills/openmaic/**',
       'skills/agent-runtime/**',
       'skills/classroom/**',

@@ -20,6 +20,7 @@ import {
   resolveExtractionServices,
   type ExtractionServices,
 } from '@/lib/server/material-extraction/services';
+import { cutPdfPages } from '@/lib/document/local-parser/run';
 import { normalizeUrlForStrictFetch } from '@/lib/server/ssrf-guard';
 import { createPinnedAgent } from '@/lib/server/pinned-dispatcher';
 
@@ -272,6 +273,7 @@ function pdfExtractionCandidates(services: ExtractionServices): Array<{
 async function extractPdfToMarkdown(
   bytes: Buffer,
   services: ExtractionServices,
+  signal?: AbortSignal,
 ): Promise<{ title: string; markdown: string; truncated: boolean }> {
   const failures: string[] = [];
   for (const { provider, config } of pdfExtractionCandidates(services)) {
@@ -281,7 +283,7 @@ async function extractPdfToMarkdown(
         fileName: 'fetched.pdf',
         fileSize: bytes.byteLength,
         mimeType: 'application/pdf',
-        config,
+        config: { ...config, ...(signal ? { signal } : {}) },
       });
       const chunks: string[] = [];
       let chars = 0;
@@ -309,6 +311,7 @@ async function extractPdfToMarkdown(
         truncated,
       };
     } catch (error) {
+      signal?.throwIfAborted();
       failures.push(`${provider.id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -320,18 +323,12 @@ async function extractPdfToMarkdown(
 }
 
 /** Bound page fan-out before any configured PDF extractor sees the document. */
-async function truncatePdfPages(bytes: Buffer): Promise<{ bytes: Buffer; truncated: boolean }> {
-  const { PDFDocument } = await import('pdf-lib');
-  const source = await PDFDocument.load(bytes, { ignoreEncryption: true });
-  const pages = source.getPageCount();
-  if (pages <= MAX_PDF_PAGES) return { bytes, truncated: false };
-  const target = await PDFDocument.create();
-  const copied = await target.copyPages(
-    source,
-    Array.from({ length: MAX_PDF_PAGES }, (_, index) => index),
-  );
-  for (const page of copied) target.addPage(page);
-  return { bytes: Buffer.from(await target.save()), truncated: true };
+async function truncatePdfPages(
+  bytes: Buffer,
+  signal?: AbortSignal,
+): Promise<{ bytes: Buffer; truncated: boolean }> {
+  const cut = await cutPdfPages(bytes, MAX_PDF_PAGES, signal);
+  return cut ? { bytes: cut, truncated: true } : { bytes, truncated: false };
 }
 
 export function contentThreshold(): number {
@@ -449,11 +446,12 @@ export async function fetchAndExtractUrl(
       if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
         extracted = extractHtmlToMarkdown(downloaded.bytes.toString('utf8'), current.href);
       } else if (contentType === 'application/pdf') {
-        const prepared = await truncatePdfPages(downloaded.bytes);
+        const prepared = await truncatePdfPages(downloaded.bytes, options.signal);
         extracted = await extractPdfToMarkdown(
           prepared.bytes,
           options.extractionServices ??
             (await (options.loadExtractionServices ?? resolveExtractionServices)()),
+          options.signal,
         );
         downloaded.truncated ||= prepared.truncated || extracted.truncated === true;
       } else {

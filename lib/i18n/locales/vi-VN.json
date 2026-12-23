@@ -2441,6 +2441,10 @@
           "description": "Tệp PDF này có {{pages}} trang, vượt quá giới hạn phân tích {{maxPages}} trang. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết.",
           "descriptionWithoutCount": "Tệp PDF này vượt quá giới hạn phân tích {{maxPages}} trang. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết.",
           "descriptionWithoutLimit": "Tệp PDF này có nhiều trang hơn mức dịch vụ phân tích chấp nhận. Hãy chia nhỏ tệp rồi tải lên, hoặc chỉ tải lên các chương cần thiết."
+        },
+        "too_complex": {
+          "label": "Tệp quá phức tạp",
+          "description": "Việc phân tích tệp này cần nhiều bộ nhớ hoặc thời gian hơn mức máy chủ cho phép. Hãy chia thành các tệp nhỏ hơn hoặc nhờ quản trị viên cấu hình dịch vụ phân tích."
         }
       },
       "status": {

@@ -29,6 +29,12 @@ export interface DocumentExtractorConfig {
   /** Skip image extraction when the caller needs text only. */
   textOnly?: boolean;
   /**
+   * The caller keeps images as derivatives (`prepareDerivedImage`). The built-in
+   * PDF parser then prepares them itself, so full-size images never reach the
+   * server's memory; other extractors ignore this.
+   */
+  derivedImages?: boolean;
+  /**
    * The speech recognition connection, resolved by the server from its asr
    * slot, for media extractors that transcribe an audio track.
    */

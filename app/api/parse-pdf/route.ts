@@ -1,10 +1,12 @@
 import { retiredProviderFieldsResponse } from '@/lib/server/retired-provider-fields';
+import { Readable } from 'node:stream';
 import { NextRequest } from 'next/server';
 import type { PDFProviderId } from '@/lib/pdf/types';
 import type { ParsedPdfContent } from '@/lib/types/pdf';
 import { documentArtifactToParsedPdfContent, extractDocument } from '@/lib/document';
 import { createLogger } from '@/lib/logger';
-import { apiError, apiSuccess } from '@/lib/server/api-response';
+import { apiError } from '@/lib/server/api-response';
+import { jsonChunks } from '@/lib/server/json-chunks';
 import { isSelfContainedExtractor } from '@/lib/server/material-extraction/services';
 import { checkClientDocumentExtractorBaseUrl } from '@/lib/server/client-extractor-endpoint';
 import {
@@ -101,7 +103,8 @@ export async function POST(req: NextRequest) {
       fileName: pdfFile.name,
       fileSize: pdfFile.size,
       mimeType: 'application/pdf',
-      config,
+      // A closed page needs no answer.
+      config: { ...config, signal: req.signal },
     });
     const result = documentArtifactToParsedPdfContent(artifact);
 
@@ -116,7 +119,13 @@ export async function POST(req: NextRequest) {
       },
     };
 
-    return apiSuccess({ data: resultWithMetadata });
+    // Every image is in here three times: written piece by piece.
+    return new Response(
+      Readable.toWeb(
+        Readable.from(jsonChunks({ success: true, data: resultWithMetadata })),
+      ) as ReadableStream<Uint8Array>,
+      { headers: { 'content-type': 'application/json' } },
+    );
   } catch (error) {
     log.error(
       `PDF parsing failed [provider=${resolvedProviderId ?? 'unknown'}, file="${pdfFileName ?? 'unknown'}"]:`,

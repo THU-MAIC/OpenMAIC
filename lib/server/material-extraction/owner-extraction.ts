@@ -27,10 +27,11 @@
  * refused -- removes the entries it allocated, which nothing will ever name,
  * so they do not hold the owner's quota for a day; a publication whose
  * outcome is uncertain keeps them, and an entry whose allocation itself
- * failed part-way expires like any unpublished allocation. What
- * this does not do: bound how long one runs. A provider that honors the run's
- * signal stops with it -- its requests are aborted, and a job service is asked
- * to cancel the job -- while a local parse runs to its own deadline. A late
+ * failed part-way expires like any unpublished allocation. A run
+ * has no time limit of its own: the parser process and local media extraction
+ * have theirs, and a parsing service gets {@link SERVICE_EXTRACTION_TIMEOUT_MS}.
+ * A provider stops with the run's signal -- its requests are aborted, a job
+ * service is asked to cancel the job, and a parser process is ended. A late
  * result is refused when it tries to publish.
  *
  * Document extraction keeps its text and the images the provider found, as
@@ -76,7 +77,11 @@ import {
   OwnerMaterialBytesUnavailableError,
   readOwnerMaterialBytes,
 } from '@/lib/server/materials/owner-material-bytes';
-import { resolveExtractionServices, type ExtractionServices } from './services';
+import {
+  isSelfContainedExtractor,
+  resolveExtractionServices,
+  type ExtractionServices,
+} from './services';
 
 import { ownerDocumentOutcome } from './document-images';
 import {
@@ -99,13 +104,13 @@ import {
 
 /**
  * How long a claim's lease lasts without a heartbeat. Longer than the session
- * chain's 10 seconds because the built-in PDF parser runs on the event loop:
- * a 30.7 MB text PDF held it for 17.7 seconds in one measurement, during
- * which no heartbeat can be sent. That is one sample, not a bound, so this is
- * a mitigation, not a guarantee; the cost is a slower takeover after a crash.
+ * chain's 10 seconds, so a server busy with other work keeps its claims; the
+ * cost is a slower takeover after a crash.
  */
 export const OWNER_EXTRACTION_LEASE_TTL_MS = 60_000;
 export const OWNER_EXTRACTION_HEARTBEAT_MS = 5_000;
+/** How long a parsing service may take for one source, over all its requests. */
+export const SERVICE_EXTRACTION_TIMEOUT_MS = 30 * 60_000;
 
 type Persistence = Pick<ServerPersistenceProvider, 'pool' | 'withTransaction' | 'assetStoreIn'>;
 
@@ -484,6 +489,30 @@ async function releaseAllocations(
 }
 
 /**
+ * Run a provider, a parsing service within {@link SERVICE_EXTRACTION_TIMEOUT_MS}.
+ * One that runs out of time is not tried again by itself: the next attempt
+ * would take as long.
+ */
+export async function withServiceTimeout<T>(
+  providerId: string,
+  signal: AbortSignal | undefined,
+  extract: (signal: AbortSignal | undefined) => Promise<T>,
+): Promise<T> {
+  if (isSelfContainedExtractor(providerId)) return extract(signal);
+  const timeout = AbortSignal.timeout(SERVICE_EXTRACTION_TIMEOUT_MS);
+  try {
+    return await extract(signal ? AbortSignal.any([signal, timeout]) : timeout);
+  } catch (error) {
+    if (!timeout.aborted || signal?.aborted) throw error;
+    throw new MaterialExtractionError(
+      `${providerId} did not finish within ${SERVICE_EXTRACTION_TIMEOUT_MS / 60_000} minutes`,
+      false,
+      { cause: error },
+    );
+  }
+}
+
+/**
  * Walk the plan's extractors in their order, trying the owner's earlier
  * result of each one before running it: a document fallback that once
  * succeeded is reused when the providers ahead of it fail, exactly as it
@@ -505,7 +534,10 @@ async function extractOrReuse(
   if (plan.kind === 'media') {
     const reused = await reuse(plannedExtractor(plan));
     if (reused) return { kind: 'reused', outcome: reused };
-    return { kind: 'extracted', outcome: await runSourceExtraction(plan, title, signal) };
+    const outcome = await withServiceTimeout(plan.provider.id, signal, (limited) =>
+      runSourceExtraction(plan, title, limited),
+    );
+    return { kind: 'extracted', outcome };
   }
   const errors: string[] = [];
   const failures: unknown[] = [];
@@ -513,7 +545,9 @@ async function extractOrReuse(
     const reused = await reuse({ id: provider.id, version: provider.version });
     if (reused) return { kind: 'reused', outcome: reused };
     try {
-      const artifact = await extractWithDocumentProvider(provider, plan, signal);
+      const artifact = await withServiceTimeout(provider.id, signal, (limited) =>
+        extractWithDocumentProvider(provider, plan, limited),
+      );
       return {
         kind: 'extracted',
         outcome: await ownerDocumentOutcome(artifact, provider, { signal }),

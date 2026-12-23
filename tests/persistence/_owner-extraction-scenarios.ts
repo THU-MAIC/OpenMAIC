@@ -1715,7 +1715,7 @@ export async function providerSeesRunSignalScenario(h: ExtractionHarness): Promi
   await documentStarted;
   documentController.abort(new Error('runner stopped'));
   await expectStopped(documentRun);
-  expect(documentSignal).toBe(documentController.signal);
+  expect(documentSignal?.reason).toBe(documentController.signal.reason);
   expect(await stateOf(h, 'doc-signal')).toMatchObject({
     status: 'running',
     extraction_error: null,
@@ -1740,7 +1740,7 @@ export async function providerSeesRunSignalScenario(h: ExtractionHarness): Promi
   await mediaStartedPromise;
   mediaController.abort(new Error('runner stopped'));
   await expectStopped(mediaRun);
-  expect(mediaSignal).toBe(mediaController.signal);
+  expect(mediaSignal?.reason).toBe(mediaController.signal.reason);
   expect(await stateOf(h, 'vid-signal')).toMatchObject({
     status: 'running',
     extraction_error: null,
