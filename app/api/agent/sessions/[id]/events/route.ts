@@ -55,6 +55,12 @@ export const POLL_INTERVAL_MS = 5_000;
 // while the user actually has that session open, so the extra cost is small.
 export const TERMINAL_POLL_INTERVAL_MS = 10_000;
 const HEARTBEAT_INTERVAL_MS = 25_000;
+/**
+ * When a comment follows the backlog. WebKit gives a page the last tens of
+ * kilobytes of a burst only once more bytes arrive, so without one the end of
+ * a long backlog, `caught_up` with it, waits for the next heartbeat.
+ */
+const AFTER_BACKLOG_MS = 100;
 /** Same default as `readEventsAfter`. A full page means more backlog remains. */
 const BACKLOG_PAGE = 500;
 
@@ -92,6 +98,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const encoder = new TextEncoder();
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let afterBacklogTimer: ReturnType<typeof setTimeout> | null = null;
   let unsubscribeWakeup: (() => void) | null = null;
   // Hoisted so cancel() can stop an in-flight-then-scheduled poll, not just
   // the timer: after a client disconnect, `closed` makes every later poll a
@@ -101,8 +108,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const clearTimers = () => {
     if (pollTimer) clearTimeout(pollTimer);
     if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (afterBacklogTimer) clearTimeout(afterBacklogTimer);
     pollTimer = null;
     heartbeatTimer = null;
+    afterBacklogTimer = null;
     unsubscribeWakeup?.();
     unsubscribeWakeup = null;
   };
@@ -153,6 +162,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         if (!emitCaughtUp(degraded)) return;
         backlogDone = true;
         degradedCaughtUp = degraded;
+        if (sentSinceAttach > 0) {
+          afterBacklogTimer = setTimeout(() => write(': ping\n\n'), AFTER_BACKLOG_MS);
+        }
       };
 
       const writePage = (events: PersistedAgentSessionEvent[]) => {
