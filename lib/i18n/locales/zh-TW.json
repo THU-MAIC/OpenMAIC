@@ -359,6 +359,8 @@
     "openInWorkspaceHint": "在工作台中開啟，可以繼續對話修改這門課",
     "makeOwnCourse": "做一堂自己的課",
     "makeOwnCourseHint": "到工作台做一堂自己的課",
+    "createNewCourse": "建立新課程",
+    "createNewCourseDesc": "開啟工作台，從零開始製作一節新課程",
     "dock": {
       "collapse": "收合底欄",
       "expand": "展開底欄",
@@ -1096,6 +1098,7 @@
   },
   "classroom": {
     "copyToMyCourses": "複製到我的課程",
+    "copyToMyCoursesDesc": "將本課程複製到你的課程庫中以便直接編輯",
     "copying": "正在複製...",
     "copySuccess": "課程已複製到我的課程",
     "copyFailed": "複製課程失敗",

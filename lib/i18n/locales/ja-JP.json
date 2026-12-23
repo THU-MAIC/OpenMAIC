@@ -359,6 +359,8 @@
     "openInWorkspaceHint": "ワークスペースで開き、会話しながらこのコースの作業を続ける",
     "makeOwnCourse": "自分のコースを作る",
     "makeOwnCourseHint": "ワークベンチで自分のコースを作る",
+    "createNewCourse": "新しいコースを作成",
+    "createNewCourseDesc": "ワークベンチを開いて最初から新しいコースを作成します",
     "dock": {
       "collapse": "下部バーを折りたたむ",
       "expand": "下部バーを展開",
@@ -1096,6 +1098,7 @@
   },
   "classroom": {
     "copyToMyCourses": "マイコースにコピー",
+    "copyToMyCoursesDesc": "このコースをライブラリに複製して直接編集します",
     "copying": "コピー中...",
     "copySuccess": "コースをマイコースにコピーしました",
     "copyFailed": "コースのコピーに失敗しました",

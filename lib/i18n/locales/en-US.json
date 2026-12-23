@@ -359,6 +359,8 @@
     "openInWorkspaceHint": "Open in the workspace, to keep working on this course in a conversation",
     "makeOwnCourse": "Make your own course",
     "makeOwnCourseHint": "Start your own course in the workbench",
+    "createNewCourse": "Create a new course",
+    "createNewCourseDesc": "Open the workbench to build a new course from scratch",
     "dock": {
       "collapse": "Collapse the dock",
       "expand": "Expand the dock",
@@ -1096,6 +1098,7 @@
   },
   "classroom": {
     "copyToMyCourses": "Copy to my courses",
+    "copyToMyCoursesDesc": "Duplicate this course into your library to edit it directly",
     "copying": "Copying...",
     "copySuccess": "Course copied to your courses",
     "copyFailed": "Failed to copy course",

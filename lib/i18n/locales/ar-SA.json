@@ -359,6 +359,8 @@
     "openInWorkspaceHint": "افتح في مساحة العمل لمتابعة العمل على هذه الدورة في محادثة",
     "makeOwnCourse": "أنشئ درسك",
     "makeOwnCourseHint": "أنشئ درسك الخاص في مساحة العمل",
+    "createNewCourse": "إنشاء دورة جديدة",
+    "createNewCourseDesc": "افتح مساحة العمل لبناء دورة جديدة من الصفر",
     "dock": {
       "collapse": "طي الشريط",
       "expand": "توسيع الشريط",
@@ -1096,6 +1098,7 @@
   },
   "classroom": {
     "copyToMyCourses": "نسخ إلى دوراتي",
+    "copyToMyCoursesDesc": "انسخ هذه الدورة إلى مكتبتك لتعديلها مباشرة",
     "copying": "جارٍ النسخ...",
     "copySuccess": "تم نسخ الدورة إلى دوراتك",
     "copyFailed": "فشل نسخ الدورة",

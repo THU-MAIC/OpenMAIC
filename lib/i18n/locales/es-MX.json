@@ -359,6 +359,8 @@
     "openInWorkspaceHint": "Abrir en el espacio de trabajo para seguir con este curso en una conversación",
     "makeOwnCourse": "Crear mi clase",
     "makeOwnCourseHint": "Crea tu propia clase en el espacio de trabajo",
+    "createNewCourse": "Crear un curso nuevo",
+    "createNewCourseDesc": "Abre el espacio de trabajo para crear un curso desde cero",
     "dock": {
       "collapse": "Contraer la barra",
       "expand": "Expandir la barra",
@@ -1096,6 +1098,7 @@
   },
   "classroom": {
     "copyToMyCourses": "Copiar a mis cursos",
+    "copyToMyCoursesDesc": "Duplica este curso en tu biblioteca para editarlo directamente",
     "copying": "Copiando...",
     "copySuccess": "Curso copiado a mis cursos",
     "copyFailed": "Error al copiar el curso",
