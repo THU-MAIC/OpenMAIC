@@ -166,6 +166,46 @@ describe('fetch_url network and extraction', () => {
     ).rejects.toMatchObject({ reason: 'blocked' } satisfies Partial<FetchUrlError>);
   });
 
+  function fetchBody(body: string, contentType: string) {
+    return fetchAndExtractUrl('https://example.com/page', {
+      fetchImpl: vi
+        .fn()
+        .mockResolvedValue(new Response(body, { headers: { 'content-type': contentType } })),
+      dispatcher,
+      minChars: 20,
+    });
+  }
+
+  it.each(['captcha', '环境异常', '完成验证', '访问过于频繁'])(
+    'reads a long article that mentions %s',
+    async (marker) => {
+      const prose = `This article explains ${marker} pages. ${'Useful detail follows. '.repeat(60)}`;
+      const html = `<html><head><title>About ${marker}</title></head><body><article><p>${prose}</p></article></body></html>`;
+      expect((await fetchBody(html, 'text/html')).markdown).toContain(marker);
+      expect((await fetchBody(prose, 'text/plain')).markdown).toContain(marker);
+    },
+  );
+
+  it('still blocks a short challenge page whose marker is only in the markup', async () => {
+    const html = `<html><head><title>Just a moment</title><script src="/captcha.js"></script></head><body><p>${'Checking your browser. '.repeat(20)}</p></body></html>`;
+    await expect(fetchBody(html, 'text/html')).rejects.toMatchObject({
+      reason: 'blocked',
+      message: 'Page was blocked by anti-bot verification (captcha)',
+    });
+  });
+
+  it('blocks a challenge page from which no body can be extracted', async () => {
+    const html = '<html><head><script src="/captcha.js"></script></head><body></body></html>';
+    await expect(fetchBody(html, 'text/html')).rejects.toMatchObject({ reason: 'blocked' });
+    await expect(fetchBody('captcha', 'text/html')).rejects.toMatchObject({ reason: 'blocked' });
+  });
+
+  it('stops applying block markers at 1,000 non-whitespace characters', async () => {
+    const body = (length: number) => `captcha \n${'x'.repeat(length - 'captcha'.length)}`;
+    await expect(fetchBody(body(999), 'text/plain')).rejects.toMatchObject({ reason: 'blocked' });
+    expect((await fetchBody(body(1_000), 'text/plain')).markdown).toContain('captcha');
+  });
+
   it('selects configured self-hosted MinerU for PDF extraction', async () => {
     const mineru = getDocumentExtractorProvider('mineru')!;
     const unpdf = getDocumentExtractorProvider('unpdf')!;
