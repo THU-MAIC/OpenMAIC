@@ -27,6 +27,9 @@ import {
 } from './services';
 import { checkClientDocumentExtractorBaseUrl } from '@/lib/server/client-extractor-endpoint';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
+import { canonicalizeStoredOwner } from '@/lib/persistence/owner-merges';
+import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
+import { runGenerationExecution } from '@/lib/server/generation-run-hooks/runtime';
 import {
   getAgentSessionMaterialStore,
   resolveSessionMaterialRawAsset,
@@ -35,6 +38,7 @@ import {
 import { decodeBase64 } from '@/lib/server/provider-result-fetch';
 
 import {
+  ExtractionRefusedError,
   isTransientExtractionError,
   MaterialExtractionError,
   MaterialSourceRefusedError,
@@ -494,6 +498,26 @@ async function defaultSessionOwner(sessionId: string): Promise<string | undefine
   return (await (await getAgentSessionStore()).getSession(sessionId))?.ownerId;
 }
 
+/** Everything that parses or calls a service, as one execution of the host's. */
+async function runForHost<T>(
+  { materialId, ownerId }: { materialId: string; ownerId: string },
+  extract: () => Promise<T>,
+): Promise<T> {
+  const wrapped = getGenerationRunHooks().wrapExecution !== undefined;
+  const run = await runGenerationExecution(
+    {
+      kind: 'material-extraction',
+      materialId,
+      origin: 'session',
+      ownerId,
+      currentOwnerId: wrapped ? await canonicalizeStoredOwner(ownerId) : ownerId,
+    },
+    extract,
+  );
+  if (!run.ran) throw new ExtractionRefusedError(run.error);
+  return run.value;
+}
+
 /** Extract one lease-fenced source through the upstream extractor registry. */
 export async function extractClaimedSessionMaterial(
   claim: ClaimedMaterialExtraction,
@@ -508,7 +532,12 @@ export async function extractClaimedSessionMaterial(
   const ownerId = await (dependencies.sessionOwner ?? defaultSessionOwner)(source.sessionId);
   const services = dependencies.services ?? (await resolveExtractionServices(ownerId));
   const plan = await planSourceExtraction(raw, source.title, { ...dependencies, services });
-  const outcome = await runSourceExtraction(plan, source.title);
+  const extract = () => runSourceExtraction(plan, source.title);
+  // Without a database there is no owner to tell the host about.
+  const outcome =
+    ownerId === undefined
+      ? await extract()
+      : await runForHost({ materialId: source.id, ownerId }, extract);
   const { text } = outcome;
   const textAssetId = await (dependencies.putText ?? defaultPutText)(
     source.sessionId,

@@ -1,3 +1,4 @@
+import { classifyHostFailure } from '@/lib/server/generation-run-hooks/runtime';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { randomUUID } from 'node:crypto';
 
@@ -7,7 +8,11 @@ import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
 import { getAgentSessionMaterialStore } from '@/lib/server/agent-runtime/session-materials';
 
 import { extractClaimedSessionMaterial } from './extract';
-import { isTransientExtractionError, MaterialExtractionError } from './errors';
+import {
+  ExtractionRefusedError,
+  isTransientExtractionError,
+  MaterialExtractionError,
+} from './errors';
 
 export interface MaterialExtractionRunnerHandle {
   workerId: string;
@@ -17,6 +22,14 @@ export interface MaterialExtractionRunnerHandle {
 export interface MaterialExtractionRunnerDependencies {
   getStore?: () => Promise<PgAgentSessionMaterialStore>;
   execute?: typeof extractClaimedSessionMaterial;
+}
+
+/** Whether to extract again by itself; a host that refused is asked only when someone tries again. */
+function isRetryable(error: unknown): boolean {
+  if (error instanceof ModelAuthorizationError || error instanceof ExtractionRefusedError) {
+    return false;
+  }
+  return classifyHostFailure(error)?.retryable ?? isTransientExtractionError(error);
 }
 
 /** Claim and settle one job. Exported so the failure path is contract-testable. */
@@ -42,7 +55,7 @@ export async function runNextMaterialExtraction(
       claim.material.id,
       workerId,
       reason,
-      error instanceof ModelAuthorizationError ? false : isTransientExtractionError(error),
+      isRetryable(error),
       // The classification extraction already made, stored with the settlement
       // (#1880); an unclassified failure stores none.
       error instanceof MaterialExtractionError ? error.reasonCode : undefined,
