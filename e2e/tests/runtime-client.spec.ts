@@ -102,13 +102,7 @@ for (const mode of ['embedded', 'external'] as const) {
 
     const connectionFile = () => env.OPENMAIC_RUNTIME_CONNECTION_FILE!;
     async function startRuntime() {
-      runtime = run(
-        [
-          ...['--import', 'tsx', '--import', './eval/shared/node-conditions.mjs'],
-          'runtime/main.ts',
-        ],
-        env,
-      );
+      runtime = run(['--enable-source-maps', 'runtime/run.mjs'], env);
       await until(runtime, async () => {
         const { pid } = JSON.parse(fs.readFileSync(connectionFile(), 'utf8')) as { pid: number };
         return pid === runtime!.child.pid;

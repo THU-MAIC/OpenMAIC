@@ -7,7 +7,9 @@ for the plan.
 
 ```
 runtime/
-├── main.ts          `pnpm runtime`: the process entry
+├── main.ts          The process entry
+├── run.mjs          `pnpm runtime`: starts the build of it
+├── bundle.mjs       Which build that is; builds again when the sources changed
 ├── start.ts         startRuntime({ identity, admission, models, events }): workers + HTTP + connection file
 ├── embedded.ts      Transitional: the same HTTP entry inside the web server's process
 ├── extensions.ts    The extension point types and their open-source defaults
@@ -94,6 +96,33 @@ generation instead. Whatever the stream says, each of them also reads at least
 every 30 seconds, which is all that is left while the stream is refused or the
 Runtime is away. The pages no longer call `/api/stages/{id}/manifest`,
 `/freshness` and `/scenes`, which stay for the same reason as above.
+
+## The build
+
+`pnpm runtime` and `pnpm openmaic serve` run a bundle, `dist/runtime/`, not the
+sources: loading some 3000 modules one by one took 5 to 45 seconds.
+`scripts/build-runtime.mjs` (`pnpm build:runtime`, also part of `pnpm build`)
+writes it with esbuild.
+
+- **After a change** the next start builds again first, so there is no command to
+  remember: restart it. It compares the time and size of every file of this
+  repository the build read, and the content where those differ, together with
+  `package.json`, the lock file and the installed packages. As before, a change in
+  `packages/*/src` counts once that package is built.
+- **Without esbuild or the sources** (an image, an installation of the production
+  dependencies) it runs the build there is, and names the command when there is
+  none.
+- **Each build is a directory of its own**, named in `current.json` once it is
+  whole. A later build removes the ones no process uses.
+- **Not in the bundle**: the packages in `EXTERNAL_PACKAGES`, loaded from
+  `node_modules`, and what is read from the project directory (`skills/`,
+  `lib/prompts/`, the document parser, `openmaic.yml`).
+- **Worker threads** are built beside it. Start one as
+  `new Worker(join(process.cwd(), 'lib/….mjs'), …)`, which this build and Next's
+  both recognize; any other form fails the build.
+- **A host** that starts the Runtime from an entry of its own builds that:
+  `node scripts/build-runtime.mjs host/main.ts`. `pnpm runtime` then starts it, and
+  builds it again when it changed.
 
 ## Running and connecting
 
