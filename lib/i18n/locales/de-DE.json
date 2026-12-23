@@ -1138,6 +1138,8 @@
     "moveFailed": "Kurs konnte nicht verschoben werden",
     "emptyFolderHint": "Dieser Ordner ist leer",
     "emptyLibraryHint": "Noch keine Kurse — erstelle oben einen oder importiere einen Kurs.",
+    "libraryUnavailable": "Kurse konnten nicht geladen werden",
+    "libraryRefreshFailed": "Kurse konnten nicht aktualisiert werden",
     "folderNameEmpty": "Der Ordnername darf nicht leer sein",
     "deleteFolderOnly": "Nur Ordner löschen",
     "deleteFolderAndCourses": "Ordner und {{count}} Kurs löschen",

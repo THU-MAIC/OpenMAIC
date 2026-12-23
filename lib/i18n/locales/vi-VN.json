@@ -1138,6 +1138,8 @@
     "moveFailed": "Không chuyển được bài học",
     "emptyFolderHint": "Thư mục này đang trống",
     "emptyLibraryHint": "Chưa có bài học nào — tạo mới ở trên hoặc nhập một bài học vào.",
+    "libraryUnavailable": "Không thể tải bài học",
+    "libraryRefreshFailed": "Không thể làm mới danh sách bài học",
     "folderNameEmpty": "Tên thư mục không được để trống",
     "deleteFolderOnly": "Chỉ xóa thư mục",
     "deleteFolderAndCourses": "Xóa thư mục và {{count}} bài học",

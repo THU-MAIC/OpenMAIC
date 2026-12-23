@@ -1138,6 +1138,8 @@
     "moveFailed": "コースの移動に失敗しました",
     "emptyFolderHint": "このフォルダは空です",
     "emptyLibraryHint": "まだコースがありません。上で作成するか、コースをインポートしてください。",
+    "libraryUnavailable": "コースを読み込めませんでした",
+    "libraryRefreshFailed": "コース一覧を更新できませんでした",
     "folderNameEmpty": "フォルダ名は空にできません",
     "deleteFolderOnly": "フォルダのみ削除",
     "deleteFolderAndCourses": "フォルダと {{count}} 件のコースを削除",

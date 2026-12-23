@@ -1138,6 +1138,8 @@
     "moveFailed": "移動課程失敗",
     "emptyFolderHint": "這個資料夾是空的",
     "emptyLibraryHint": "還沒有課程——在上方建立，或匯入一個課程。",
+    "libraryUnavailable": "課程載入失敗",
+    "libraryRefreshFailed": "課程列表重新整理失敗",
     "folderNameEmpty": "資料夾名稱不能為空",
     "deleteFolderOnly": "僅刪除資料夾",
     "deleteFolderAndCourses": "刪除資料夾和 {{count}} 門課程",

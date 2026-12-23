@@ -1138,6 +1138,8 @@
     "moveFailed": "Error al mover el curso",
     "emptyFolderHint": "Esta carpeta está vacía",
     "emptyLibraryHint": "Aún no hay cursos — crea uno arriba o importa un curso.",
+    "libraryUnavailable": "No se pudieron cargar los cursos",
+    "libraryRefreshFailed": "No se pudieron actualizar los cursos",
     "folderNameEmpty": "El nombre de la carpeta no puede estar vacío",
     "deleteFolderOnly": "Solo eliminar carpeta",
     "deleteFolderAndCourses": "Eliminar carpeta y {{count}} curso",

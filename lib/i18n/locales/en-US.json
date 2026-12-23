@@ -1138,6 +1138,8 @@
     "moveFailed": "Failed to move course",
     "emptyFolderHint": "This folder is empty",
     "emptyLibraryHint": "No courses yet — create one above, or import a course.",
+    "libraryUnavailable": "Couldn't load courses",
+    "libraryRefreshFailed": "Couldn't refresh courses",
     "folderNameEmpty": "Folder name cannot be empty",
     "deleteFolderOnly": "Delete folder only",
     "deleteFolderAndCourses": "Delete folder and {{count}} course",

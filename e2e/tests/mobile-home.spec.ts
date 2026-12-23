@@ -118,6 +118,24 @@ test('mobile library searches shared courses and keeps course actions separate f
   await expect(page.getByTestId('home-library-drawer')).not.toBeVisible();
 });
 
+test('a library that cannot be read fits a narrow drawer and is easy to retry by touch', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(() => localStorage.setItem('locale', 'de-DE'));
+  await page.route('**/api/v1/courses?*', (route) => route.fulfill({ status: 503 }));
+  await page.goto('/');
+  await page.getByTestId('home-history-open').click();
+  const notice = page.getByTestId('library-unavailable');
+  await expect(notice).toContainText('Kurse konnten nicht geladen werden');
+  expect(
+    await notice.evaluate((element) => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  const retry = await page.getByTestId('library-unavailable-retry').boundingBox();
+  expect(retry!.height).toBeGreaterThanOrEqual(44);
+  expect(retry!.width).toBeGreaterThanOrEqual(44);
+});
+
 test('mobile language and theme reuse the desktop choices', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');

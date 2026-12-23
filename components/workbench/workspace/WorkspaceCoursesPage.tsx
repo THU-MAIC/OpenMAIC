@@ -72,6 +72,7 @@ import { useNearViewport } from '@/lib/hooks/use-near-viewport';
 import { LiveInteractiveCover } from '@/components/discovery/live-interactive-cover';
 import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
 import { ThumbnailSkeleton } from '@/components/discovery/thumbnail-skeleton';
+import { LibraryUnavailable } from '@/components/discovery/library-unavailable';
 import {
   CourseRunStatusIcon,
   courseRunStatusText,
@@ -715,6 +716,7 @@ export function WorkspaceCoursesPage({
                 type="button"
                 data-testid="workspace-courses-new-folder"
                 onClick={() => startNewFolder()}
+                disabled={courses.state === 'error'}
                 className="ws-page-btn"
               >
                 <FolderPlus className="size-4" aria-hidden="true" />
@@ -783,6 +785,8 @@ export function WorkspaceCoursesPage({
               </div>
             ))}
           </div>
+        ) : courses.state === 'error' ? (
+          <LibraryUnavailable onRetry={courses.reload} className="pt-[16.5vh]" />
         ) : empty && !searching && !folder && onMakeCourse ? (
           // The whole library is empty: say how a course gets here, and offer
           // the way there rather than only stating the absence.

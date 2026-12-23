@@ -1138,6 +1138,8 @@
     "moveFailed": "Falha ao mover o curso",
     "emptyFolderHint": "Esta pasta está vazia",
     "emptyLibraryHint": "Nenhum curso ainda — crie um acima ou importe um curso.",
+    "libraryUnavailable": "Não foi possível carregar os cursos",
+    "libraryRefreshFailed": "Não foi possível atualizar os cursos",
     "folderNameEmpty": "O nome da pasta não pode estar vazio",
     "deleteFolderOnly": "Excluir apenas a pasta",
     "deleteFolderAndCourses": "Excluir pasta e {{count}} curso",

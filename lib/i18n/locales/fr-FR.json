@@ -1121,6 +1121,8 @@
     "deleteFolderTitle": "Supprimer le dossier « {{name}} »",
     "emptyFolderHint": "Ce dossier est vide",
     "emptyLibraryHint": "Aucun cours pour le moment — créez-en un ci-dessus, ou importez un cours.",
+    "libraryUnavailable": "Impossible de charger les cours",
+    "libraryRefreshFailed": "Impossible d'actualiser les cours",
     "folderBadge": "Dossier",
     "folderCountLimit": "Limite de dossiers atteinte.",
     "folderCourseCountUnit": "cours",

@@ -1138,6 +1138,8 @@
     "moveFailed": "Не удалось переместить курс",
     "emptyFolderHint": "Эта папка пуста",
     "emptyLibraryHint": "Курсов пока нет — создайте выше или импортируйте курс.",
+    "libraryUnavailable": "Не удалось загрузить курсы",
+    "libraryRefreshFailed": "Не удалось обновить список курсов",
     "folderNameEmpty": "Название папки не может быть пустым",
     "deleteFolderOnly": "Удалить только папку",
     "deleteFolderAndCourses": "Удалить папку и {{count}} курс",
