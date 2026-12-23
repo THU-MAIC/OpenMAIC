@@ -371,19 +371,21 @@ export async function parsePDF(
 }
 
 /**
+ * The largest image, in pixels, the built-in parser decodes. An A3 page scanned
+ * at 600 dpi is 7016 x 9921, about 69.6 million; the rest is room for a scan
+ * slightly larger than the paper.
+ */
+export const MAX_PDF_IMAGE_PIXELS = 75_000_000;
+
+/**
  * Parse PDF using unpdf (existing implementation)
  */
 async function parseWithUnpdf(pdfBuffer: Buffer, textOnly = false): Promise<ParsedPdfContent> {
   const uint8Array = new Uint8Array(pdfBuffer);
-  const pdf = await getDocumentProxy(
-    uint8Array,
-    textOnly
-      ? {
-          // Refuse pathological raster dimensions in the untrusted text-only path.
-          maxImageSize: 16_000_000,
-        }
-      : {},
-  );
+  // pdf.js compares the size an image declares before it decodes the image, and
+  // goes on with the rest of the page without it. It writes its own warning to the
+  // console for each image it leaves out; it reports nothing we could log here.
+  const pdf = await getDocumentProxy(uint8Array, { maxImageSize: MAX_PDF_IMAGE_PIXELS });
   const numPages = pdf.numPages;
 
   // Extract text using the document proxy
@@ -403,7 +405,9 @@ async function parseWithUnpdf(pdfBuffer: Buffer, textOnly = false): Promise<Pars
   let imageCounter = 0;
 
   for (let pageNum = 1; !textOnly && pageNum <= numPages; pageNum++) {
+    let page: Awaited<ReturnType<typeof pdf.getPage>> | undefined;
     try {
+      page = await pdf.getPage(pageNum);
       const pageImages = await extractImages(pdf, pageNum);
       for (let i = 0; i < pageImages.length; i++) {
         const imgData = pageImages[i];
@@ -437,6 +441,9 @@ async function parseWithUnpdf(pdfBuffer: Buffer, textOnly = false): Promise<Pars
       }
     } catch (pageError) {
       log.error(`Failed to extract images from page ${pageNum}:`, pageError);
+    } finally {
+      // The page keeps its decoded images until it is cleaned up.
+      page?.cleanup();
     }
   }
 
