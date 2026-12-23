@@ -509,8 +509,6 @@
       "deckLabel": "Scenes",
       "moreActions": "More actions",
       "rename": "Rename",
-      "sceneIncomplete": "This page has incomplete content",
-      "sceneHasErrors": "This page has errors",
       "addPage": "Add page",
       "nextPage": "Next page",
       "prevPage": "Previous page"
@@ -789,6 +787,29 @@
     "dock": {
       "elementRefHint": "Element references — pick elements to send with your next message",
       "globalTools": "Global tools"
+    },
+    "issues": {
+      "buttonLabel": "Course issues",
+      "buttonLabelWithCount": "Course issues ({{count}})",
+      "summary": "{{count}} issues",
+      "summary_one": "{{count}} issue",
+      "summary_other": "{{count}} issues",
+      "empty": "No issues found in this course.",
+      "goToPage": "Go to {{page}}",
+      "pageLabel": "Page {{index}} · {{title}}",
+      "untitledPage": "Untitled page",
+      "kind": {
+        "speechWithoutAudio": "Narration has no audio",
+        "mediaNotGenerated": "Image or video was not generated",
+        "danglingCue": "An action points at an element that no longer exists",
+        "emptyActions": "Page has no actions",
+        "emptySpeech": "Narration text is empty",
+        "unboundCue": "An action is not bound to an element",
+        "emptyDiscussion": "Discussion has no topic"
+      },
+      "fixWithAgent": "Fix with AI",
+      "fixPrefill": "Please fix the issues in this course.",
+      "loadFailed": "Couldn't check this course for issues."
     }
   },
   "whiteboard": {

@@ -509,8 +509,6 @@
       "deckLabel": "Các cảnh",
       "moreActions": "Thêm hành động",
       "rename": "Đổi tên",
-      "sceneIncomplete": "Trang này còn thiếu nội dung",
-      "sceneHasErrors": "Trang này có lỗi",
       "addPage": "Thêm trang",
       "nextPage": "Trang sau",
       "prevPage": "Trang trước"
@@ -789,6 +787,29 @@
     "dock": {
       "elementRefHint": "Tham chiếu phần tử — chọn phần tử để gửi kèm tin nhắn tiếp theo",
       "globalTools": "Công cụ chung"
+    },
+    "issues": {
+      "buttonLabel": "Vấn đề của bài học",
+      "buttonLabelWithCount": "Vấn đề của bài học ({{count}})",
+      "summary": "{{count}} vấn đề",
+      "summary_one": "{{count}} vấn đề",
+      "summary_other": "{{count}} vấn đề",
+      "empty": "Không tìm thấy vấn đề nào trong bài học này.",
+      "goToPage": "Đi tới {{page}}",
+      "pageLabel": "Trang {{index}} · {{title}}",
+      "untitledPage": "Trang chưa có tiêu đề",
+      "kind": {
+        "speechWithoutAudio": "Lời giảng chưa có âm thanh",
+        "mediaNotGenerated": "Ảnh hoặc video chưa được tạo",
+        "danglingCue": "Một hành động trỏ tới đối tượng không còn tồn tại",
+        "emptyActions": "Trang không có hành động nào",
+        "emptySpeech": "Lời giảng đang trống",
+        "unboundCue": "Một hành động chưa được gắn với đối tượng",
+        "emptyDiscussion": "Thảo luận chưa có chủ đề"
+      },
+      "fixWithAgent": "Sửa bằng AI",
+      "fixPrefill": "Hãy sửa các vấn đề trong khóa học này.",
+      "loadFailed": "Không kiểm tra được vấn đề của bài học này."
     }
   },
   "whiteboard": {

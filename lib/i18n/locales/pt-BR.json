@@ -480,8 +480,6 @@
       "deckLabel": "Cenas",
       "moreActions": "Mais ações",
       "rename": "Renomear",
-      "sceneIncomplete": "Esta página tem conteúdo incompleto",
-      "sceneHasErrors": "Esta página contém erros",
       "addPage": "Adicionar página",
       "nextPage": "Próxima página",
       "prevPage": "Página anterior"
@@ -760,6 +758,29 @@
     "dock": {
       "elementRefHint": "Referências de elementos — escolha elementos para enviar na próxima mensagem",
       "globalTools": "Ferramentas globais"
+    },
+    "issues": {
+      "buttonLabel": "Problemas do curso",
+      "buttonLabelWithCount": "Problemas do curso ({{count}})",
+      "summary": "{{count}} problemas",
+      "summary_one": "{{count}} problema",
+      "summary_other": "{{count}} problemas",
+      "empty": "Nenhum problema encontrado neste curso.",
+      "goToPage": "Ver {{page}}",
+      "pageLabel": "Página {{index}} · {{title}}",
+      "untitledPage": "Página sem título",
+      "kind": {
+        "speechWithoutAudio": "A narração não tem áudio",
+        "mediaNotGenerated": "A imagem ou o vídeo não foi gerado",
+        "danglingCue": "Uma ação aponta para um elemento que não existe mais",
+        "emptyActions": "A página não tem ações",
+        "emptySpeech": "O texto da narração está vazio",
+        "unboundCue": "Uma ação não está vinculada a nenhum elemento",
+        "emptyDiscussion": "A discussão não tem tópico"
+      },
+      "fixWithAgent": "Corrigir com IA",
+      "fixPrefill": "Por favor corrija os problemas deste curso.",
+      "loadFailed": "Não foi possível verificar os problemas deste curso."
     }
   },
   "stage": {

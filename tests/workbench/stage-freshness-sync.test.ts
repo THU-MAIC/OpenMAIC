@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
     outlines: [] as unknown[],
     stageSyncRequest: 0,
     serverManifestByStage: {} as Record<string, unknown>,
+    stageSyncApplied: 0,
   },
   stageSubscribers: [] as ((state: unknown, prev: unknown) => void)[],
   workbenchState: { panelOpen: true, playbackOn: false },
@@ -350,6 +351,7 @@ beforeEach(() => {
     outlines: [],
     stageSyncRequest: 0,
     serverManifestByStage: {},
+    stageSyncApplied: 0,
   });
   mocks.workbenchState.panelOpen = true;
   mocks.workbenchState.playbackOn = false;
@@ -704,6 +706,41 @@ describe('稳态请求数与稳定引用', () => {
     expect(after.find((s) => s.id === 'scene-1')).toBe(before.find((s) => s.id === 'scene-1'));
     expect(after.find((s) => s.id === 'scene-3')).toBe(before.find((s) => s.id === 'scene-3'));
     expect(after.find((s) => s.id === 'scene-2')).not.toBe(before.find((s) => s.id === 'scene-2'));
+  });
+});
+
+describe('the sync says so when it takes scenes the server holds into the store', () => {
+  it('counts the read it starts with, and each change it takes from elsewhere', async () => {
+    await mount();
+    const source = MockEventSource.instances[0]!;
+    // The initial read put the server's scenes in the store.
+    expect(mocks.stageState.stageSyncApplied).toBe(1);
+
+    bumpSceneRev('scene-2');
+    await act(async () => source.emitFreshness());
+    expect(mocks.stageState.stageSyncApplied).toBe(2);
+  });
+
+  it('does not count a pass that found nothing to take', async () => {
+    await mount();
+    const source = MockEventSource.instances[0]!;
+    await act(async () => source.emitFreshness());
+    expect(mocks.stageState.stageSyncApplied).toBe(1);
+  });
+
+  it('does not count a verification that found the load equal to the server', async () => {
+    // The classroom load filled the store; the sync only keeps it fresh.
+    mocks.stageState.stage = { id: 'stage-a' };
+    mocks.stageState.scenes = SCENE_IDS.map((id) => mocks.sceneContent[id]);
+    await mount({ bootstrapDocument: false });
+    const source = MockEventSource.instances[0]!;
+    await act(async () => source.emitFreshness());
+    expect(mocks.batchCalls).toHaveLength(1);
+    expect(mocks.stageState.stageSyncApplied).toBe(0);
+
+    bumpSceneRev('scene-1');
+    await act(async () => source.emitFreshness());
+    expect(mocks.stageState.stageSyncApplied).toBe(1);
   });
 });
 
