@@ -1,6 +1,6 @@
 import type { Whiteboard } from '@openmaic/dsl';
 import { decodeHTML } from 'entities';
-import { type AST, toAST } from '@/lib/export/html-parser';
+import { type AST, type ElementAST, toAST } from '@/lib/export/html-parser';
 import { inlineMathSource } from '@/lib/export/pptx-rich-text';
 
 const HTML_MARKUP_PATTERN = /<\/?[a-z][^>]*>|<!--/i;
@@ -66,25 +66,68 @@ const EMPTY_LINE_BLOCK_TAGS = new Set([
   'th',
 ]);
 
+type WhiteSpaceMode = 'normal' | 'pre' | 'pre-line';
+
 function decodeText(value: string): string {
   return decodeHTML(value).replace(/\u00a0/g, ' ');
 }
 
-function normalizeText(value: string, preserveWhitespace: boolean): string {
+function normalizeText(value: string, whiteSpaceMode: WhiteSpaceMode): string {
   const decoded = decodeHTML(value);
-  if (preserveWhitespace) {
-    return decoded.replace(/\u00a0/g, ' ');
+  if (whiteSpaceMode === 'pre') {
+    return decoded.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+  }
+  if (whiteSpaceMode === 'pre-line') {
+    return decoded
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t\f]+/g, ' ')
+      .replace(/\u00a0/g, ' ');
   }
   return decoded.replace(/[ \t\r\n\f]+/g, ' ').replace(/\u00a0/g, ' ');
+}
+
+function resolveWhiteSpaceMode(item: ElementAST, inherited: WhiteSpaceMode): WhiteSpaceMode {
+  const styleAttr = item.attributes.find((attr) => attr.key.toLowerCase() === 'style')?.value;
+  if (styleAttr) {
+    let explicitMode: WhiteSpaceMode | null = null;
+    for (const declaration of styleAttr.split(';')) {
+      const colonIndex = declaration.indexOf(':');
+      if (colonIndex === -1) continue;
+      const property = declaration.slice(0, colonIndex).trim().toLowerCase();
+      if (property !== 'white-space') continue;
+      const value = declaration
+        .slice(colonIndex + 1)
+        .replace(/!important\s*$/i, '')
+        .trim()
+        .toLowerCase();
+      if (value === 'pre' || value === 'pre-wrap' || value === 'break-spaces') {
+        explicitMode = 'pre';
+      } else if (value === 'pre-line') {
+        explicitMode = 'pre-line';
+      } else if (value === 'normal' || value === 'nowrap' || value === 'initial') {
+        explicitMode = 'normal';
+      } else if (value === 'inherit' || value === 'unset') {
+        explicitMode = inherited;
+      }
+    }
+    if (explicitMode !== null) return explicitMode;
+  }
+
+  return item.tagName === 'pre' ? 'pre' : inherited;
 }
 
 function isBlockElement(item: AST): boolean {
   return item.type === 'element' && BLOCK_TAGS.has(item.tagName);
 }
 
-function richTextToPlainText(html: string): string {
+function richTextToPlainText(
+  html: string,
+  options?: { preservePlainTextWhitespace?: boolean },
+): string {
   if (!HTML_MARKUP_PATTERN.test(html)) {
-    return decodeText(html);
+    return options?.preservePlainTextWhitespace === false
+      ? normalizeText(html, 'normal')
+      : decodeText(html);
   }
 
   const lines: string[] = [];
@@ -95,8 +138,8 @@ function richTextToPlainText(html: string): string {
     line = '';
   };
 
-  const appendText = (value: string, preserveWhitespace: boolean) => {
-    const [first, ...rest] = normalizeText(value, preserveWhitespace).split('\n');
+  const appendText = (value: string, whiteSpaceMode: WhiteSpaceMode) => {
+    const [first, ...rest] = normalizeText(value, whiteSpaceMode).split('\n');
     line += first;
     for (const next of rest) {
       breakLine();
@@ -104,7 +147,7 @@ function richTextToPlainText(html: string): string {
     }
   };
 
-  const walk = (items: AST[], preserveWhitespace: boolean) => {
+  const walk = (items: AST[], whiteSpaceMode: WhiteSpaceMode, parentIsBlock: boolean) => {
     const hasBlockChildren = items.some(isBlockElement);
 
     for (let index = 0; index < items.length; index++) {
@@ -112,14 +155,22 @@ function richTextToPlainText(html: string): string {
       if (item.type === 'comment') continue;
 
       if (item.type === 'text') {
-        if (normalizeText(item.content, preserveWhitespace).trim().length === 0) {
+        if (
+          whiteSpaceMode !== 'pre' &&
+          normalizeText(item.content, whiteSpaceMode).trim().length === 0
+        ) {
           const previousIsBlock = index > 0 && isBlockElement(items[index - 1]);
           const nextIsBlock = index < items.length - 1 && isBlockElement(items[index + 1]);
-          if (items.length === 1 || hasBlockChildren || previousIsBlock || nextIsBlock) {
+          if (
+            (parentIsBlock && items.length === 1) ||
+            hasBlockChildren ||
+            previousIsBlock ||
+            nextIsBlock
+          ) {
             continue;
           }
         }
-        appendText(item.content, preserveWhitespace);
+        appendText(item.content, whiteSpaceMode);
         continue;
       }
 
@@ -136,11 +187,13 @@ function richTextToPlainText(html: string): string {
         continue;
       }
 
+      const childWhiteSpaceMode = resolveWhiteSpaceMode(item, whiteSpaceMode);
+
       if (BLOCK_TAGS.has(item.tagName)) {
         if (line.length > 0) breakLine();
         const linesBefore = lines.length;
         const childHasBlock = item.children.some(isBlockElement);
-        walk(item.children, preserveWhitespace || item.tagName === 'pre');
+        walk(item.children, childWhiteSpaceMode, true);
         if (line.length > 0) {
           breakLine();
         } else if (
@@ -153,17 +206,20 @@ function richTextToPlainText(html: string): string {
         continue;
       }
 
-      walk(item.children, preserveWhitespace);
+      walk(item.children, childWhiteSpaceMode, false);
     }
   };
 
-  walk(toAST(html), false);
+  walk(toAST(html), 'normal', true);
   if (line.length > 0) lines.push(line);
   return lines.join('\n').trim();
 }
 
-function extractProseText(content: string): string {
-  return richTextToPlainText(content).trim();
+function extractProseText(
+  content: string,
+  options?: { preservePlainTextWhitespace?: boolean },
+): string {
+  return richTextToPlainText(content, options).trim();
 }
 
 function chartText(value: unknown): string {
@@ -234,8 +290,8 @@ function extractChartText(element: Whiteboard['elements'][number]): string {
  *   and `data.legends` (series/legend labels) is preserved as human-readable strings in order,
  *   including markup-like strings and entity sequences. Visible point values are included with
  *   their category and series context for bar, column, line, and area charts.
- * - Formula elements (`type: 'latex'`): stored formula source in `latex` is extracted using
- *   the existing LaTeX/plain-text conventions.
+ * - Formula elements (`type: 'latex'`): stored formula source in `latex` is preserved
+ *   literally without HTML entity decoding.
  * - Non-text elements (unlabeled shapes, images, lines, etc.) and UI controls are excluded.
  * - Distinct board elements are separated by blank lines (`\n\n`).
  * - Returns an empty string if there is no extractable content.
@@ -270,7 +326,10 @@ export function extractWhiteboardText(whiteboard?: Whiteboard | null): string {
       const flatCells = data.flat();
       for (const cell of flatCells) {
         if (!cell || typeof cell !== 'object') continue;
-        const text = typeof cell.text === 'string' ? extractProseText(cell.text) : '';
+        const text =
+          typeof cell.text === 'string'
+            ? extractProseText(cell.text, { preservePlainTextWhitespace: false })
+            : '';
         if (text.length > 0) {
           cells.push(text);
         }
@@ -293,7 +352,7 @@ export function extractWhiteboardText(whiteboard?: Whiteboard | null): string {
         sections.push(text);
       }
     } else if (element.type === 'latex') {
-      const latex = typeof element.latex === 'string' ? decodeText(element.latex).trim() : '';
+      const latex = typeof element.latex === 'string' ? element.latex.trim() : '';
       if (latex.length > 0) {
         sections.push(latex);
       }

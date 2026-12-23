@@ -967,8 +967,8 @@ describe('extractWhiteboardText', () => {
     );
   });
 
-  it('decodes HTML entities in formula source if present', () => {
-    const formulaWithEntities: PPTLatexElement = {
+  it('preserves standalone LaTeX source literally without HTML entity decoding', () => {
+    const formulaWithEntityLikeText: PPTLatexElement = {
       id: 'latex-entities',
       type: 'latex',
       left: 0,
@@ -976,19 +976,104 @@ describe('extractWhiteboardText', () => {
       width: 300,
       height: 60,
       rotate: 0,
-      latex: 'x &lt; y \\implies y &gt; x',
+      latex: '  \\&amp; + x &lt; y  ',
     };
 
     const whiteboard: Whiteboard = {
       id: 'wb-latex-entities',
       viewportSize: 1000,
       viewportRatio: 0.5625,
-      elements: [formulaWithEntities],
+      elements: [formulaWithEntityLikeText],
     };
 
     const result = extractWhiteboardText(whiteboard);
 
-    expect(result).toBe('x < y \\implies y > x');
+    expect(result).toBe('\\&amp; + x &lt; y');
+  });
+
+  it('preserves whitespace-only inline runs between sibling text nodes', () => {
+    const inlineRuns: PPTTextElement = {
+      id: 'text-inline-ws',
+      type: 'text',
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 60,
+      rotate: 0,
+      content: '<p>Hello<span>&ensp;</span>world<span> </span>again</p>',
+      defaultColor: '#000',
+      defaultFontName: 'Arial',
+    };
+
+    expect(
+      extractWhiteboardText({
+        id: 'wb-inline-ws',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        elements: [inlineRuns],
+      }),
+    ).toBe('Hello\u2002world again');
+  });
+
+  it('honors inline white-space styles while walking rich-text elements', () => {
+    const styledWhitespace: PPTTextElement = {
+      id: 'text-inline-style-ws',
+      type: 'text',
+      left: 0,
+      top: 0,
+      width: 300,
+      height: 80,
+      rotate: 0,
+      content:
+        '<p><span style="white-space: pre">A\tB</span></p>' +
+        '<p><span style="color: red; white-space: pre-wrap">C  \t D</span></p>' +
+        '<pre><span style="white-space: normal">E\tF   G</span></pre>',
+      defaultColor: '#000',
+      defaultFontName: 'Arial',
+    };
+
+    expect(
+      extractWhiteboardText({
+        id: 'wb-inline-style-ws',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        elements: [styledWhitespace],
+      }),
+    ).toBe('A\tB\nC  \t D\nE F G');
+  });
+
+  it('normalizes unmarked table-cell whitespace to match StaticTable rendering', () => {
+    const tableWithPlainWhitespace: PPTTableElement = {
+      id: 'table-ws',
+      type: 'table',
+      left: 0,
+      top: 0,
+      width: 400,
+      height: 120,
+      rotate: 0,
+      outline: { width: 1, style: 'solid', color: '#ccc' },
+      colWidths: [0.5, 0.5],
+      cellMinHeight: 36,
+      data: [
+        [
+          { id: 'c1', colspan: 1, rowspan: 1, text: 'A\nB' },
+          { id: 'c2', colspan: 1, rowspan: 1, text: 'C   \t  D' },
+        ],
+        [
+          { id: 'c3', colspan: 1, rowspan: 1, text: '<p>Line 1</p><p>Line 2</p>' },
+          { id: 'c4', colspan: 1, rowspan: 1, text: 'a &amp; b' },
+        ],
+      ],
+    };
+
+    expect(
+      extractWhiteboardText({
+        id: 'wb-table-ws',
+        viewportSize: 1000,
+        viewportRatio: 0.5625,
+        elements: [tableWithPlainWhitespace],
+      }),
+    ).toBe('A B\nC D\nLine 1\nLine 2\na & b');
   });
 
   it('excludes formulas with empty or whitespace-only LaTeX source', () => {
