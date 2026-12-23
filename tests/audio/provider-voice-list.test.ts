@@ -412,7 +412,7 @@ it.each([
   {
     providerId: 'elevenlabs-tts',
     modelId: 'eleven_multilingual_v2',
-    preset: 'EXAVITQu4vr4xnSDxMaL',
+    preset: 'OZ0L6eISlOejga3XjDFt',
     configuredIds: ['curated'],
   },
 ])(
