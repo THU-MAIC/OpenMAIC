@@ -236,5 +236,26 @@ test('classroom measurements match playback and always release the temporary can
       assert.equal(await page.locator('body > div:not(#play)').count(), 0, key);
     }
   });
+  await t.test('measuring many formulas leaves the same frame available for playback', async () => {
+    const result = await page.evaluate(async (slide) => {
+      const formula = (source) => `<span data-inline-math="${source}">${source}</span>`;
+      const sample = (content) => ({ ...slide, elements: [{ ...slide.elements[0], content }] });
+      // Exceed the synchronous formula budget with distinct, uncached expressions.
+      const heavy = sample(Array.from({ length: 110 }, (_, i) => formula(`a_{${i}}`)).join(' '));
+      await new Promise(requestAnimationFrame);
+      const pending = window.measure(heavy, new Set(['text']));
+      window.play(sample(formula('q^2')));
+      const visible = () => {
+        const math = document.querySelector('#play .katex[data-inline-math="q^2"]');
+        return !!math && getComputedStyle(math).visibility === 'visible';
+      };
+      const immediate = visible();
+      await new Promise(requestAnimationFrame);
+      const nextFrame = visible();
+      return { immediate, nextFrame, measured: (await pending).has('text') };
+    }, slide);
+    assert.deepEqual(result, { immediate: true, nextFrame: true, measured: true });
+  });
+
   assert.deepEqual(errors, []);
 });

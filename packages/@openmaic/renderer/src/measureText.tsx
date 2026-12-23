@@ -140,7 +140,13 @@ export async function measureClassroomText(
       flushSync(() =>
         root.render(
           <SlideRendererProvider slide={copy} classroomSizing>
-            <SlideCanvas scale={1} chrome={false} slide={copy} elementIdPrefix="layout-probe-" />
+            <SlideCanvas
+              mathPriority="background"
+              scale={1}
+              chrome={false}
+              slide={copy}
+              elementIdPrefix="layout-probe-"
+            />
           </SlideRendererProvider>,
         ),
       );
