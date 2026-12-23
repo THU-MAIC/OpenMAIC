@@ -6,7 +6,9 @@
  * The file holds the local token. Nothing here repeats what the file held,
  * not even in the message about a file that cannot be parsed.
  */
-import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
@@ -42,17 +44,17 @@ export class NoTargetError extends CliError {
 const CONNECTION_FILE_ENV = 'OPENMAIC_RUNTIME_CONNECTION_FILE';
 
 /** Where the runtime writes its file: it reads `.env.local` too, below the environment. */
-export function connectionFilePath(env: Env): string {
+export function connectionFilePath(env: Env, checkout = CHECKOUT): string {
   let configured = env[CONNECTION_FILE_ENV];
   if (configured === undefined) {
     try {
-      const local = readFileSync(path.join(CHECKOUT, '.env.local'), 'utf8');
+      const local = readFileSync(path.join(checkout, '.env.local'), 'utf8');
       configured = parseEnv(local)[CONNECTION_FILE_ENV];
     } catch {
       // No .env.local.
     }
   }
-  return path.resolve(CHECKOUT, configured?.trim() || 'data/runtime/connection.json');
+  return path.resolve(checkout, configured?.trim() || 'data/runtime/connection.json');
 }
 
 export function readConnectionFile(file: string): RuntimeTarget {
@@ -105,7 +107,38 @@ export function readConnectionFile(file: string): RuntimeTarget {
   return { url, token, pid, source: file };
 }
 
+// Derive the private location ourselves. Never follow a path supplied by a checkout file.
+export function localPaths(root = CHECKOUT, user = homedir()) {
+  const checkout = realpathSync(root);
+  const id = createHash('sha256').update(checkout).digest('hex');
+  const home = path.join(realpathSync(user), '.openmaic', 'local', id);
+  return {
+    home,
+    checkout,
+    binding: path.join(checkout, 'data/runtime/local.json'),
+    connection: path.join(home, 'connection.json'),
+  };
+}
+
+function localConnection(env: Env): string | undefined {
+  if (!existsSync(path.join(CHECKOUT, 'data/runtime/local.json'))) return;
+  const { connection } = localPaths();
+  if (!existsSync(connection)) return;
+  let configured = env.DATABASE_URL;
+  const file = path.join(CHECKOUT, '.env.local');
+  if (configured === undefined && existsSync(file))
+    configured = parseEnv(readFileSync(file, 'utf8')).DATABASE_URL;
+  if (configured === undefined) return connection;
+}
+
 export const localTarget =
   (env: Env): ResolveTarget =>
-  () =>
-    readConnectionFile(connectionFilePath(env));
+  () => {
+    const file = connectionFilePath(env);
+    if (file !== path.resolve(CHECKOUT, 'data/runtime/connection.json'))
+      return readConnectionFile(file);
+    const local = localConnection(env);
+    if (local && existsSync(file))
+      throw new CliError(EXIT.connection, 'Two runtimes found. Stop one before continuing.');
+    return readConnectionFile(local ?? file);
+  };

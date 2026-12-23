@@ -1,10 +1,10 @@
 # Managed launcher contract
 
-This is a module and a test harness. No application command selects this path.
-The caller supplies a private, dedicated local home and a trusted PostgreSQL
-16 bin directory, as described in [postgres/README.md](postgres/README.md).
-The harness uses an isolated, single-owner configuration. It neither imports
-the host deployment environment nor selects a database from it.
+The development and serve adapters use this path only with an explicit
+PostgreSQL 16 bin directory. There is no package lookup or automatic download.
+The launcher derives a private home from the real checkout path and binds it
+to the owner and cluster ID. See [postgres/README.md](postgres/README.md).
+The supervisor harness runs separately with isolated settings.
 
 Run the tests as an unprivileged user on macOS or glibc Linux with Node 24
 and the workspace installed. Leave `PG_CONTRACT_URL` unset. The suites create
@@ -13,10 +13,11 @@ their own clusters.
 ```sh
 OPENMAIC_TEST_PG_BIN=/absolute/path/to/bin pnpm exec vitest run --maxWorkers=2 \
   tests/launcher/instance.pg.test.ts tests/launcher/migration.pg.test.ts \
-  tests/launcher/supervisor.pg.test.ts
+  tests/launcher/supervisor.pg.test.ts tests/launcher/selection.pg.test.ts
 ```
 
-The supervisor test forks `tests/launcher/supervise.ts`. A temporary Next
+The selection test exercises both adapters in a temporary checkout, including a
+production build. The supervisor test forks `tests/launcher/supervise.ts`. A temporary Next
 project inside the checkout serves the application's capabilities route, so
 the test exercises an actual dev server and its separate worker without using
 the checkout's data or build directory. It needs write access to the checkout.
@@ -43,5 +44,5 @@ the checkout's data or build directory. It needs write access to the checkout.
 
 The preload relies on Node 24's server-listen diagnostics and the Next dev
 worker's IPC channel. Recheck both dev and production startup when upgrading
-Node or Next. Package resolution, host configuration, browser opening and
-command-line integration remain outside this module.
+Node or Next. Platform package resolution and browser opening remain outside
+this module.
