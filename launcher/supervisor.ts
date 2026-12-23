@@ -1,0 +1,284 @@
+import { fork, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import { createConnection } from 'node:net';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { openInstance } from './postgres/instance';
+import { check, exists, privatePath, read, type Options } from './postgres/files';
+
+interface Launch extends Options {
+  mode: 'create' | 'open';
+  web: 'dev' | 'start';
+  webDirectory: string;
+  webPort: number;
+  startupMs?: number;
+  shutdownMs?: number;
+}
+
+interface Ready {
+  url: string;
+  webUrl: string;
+  connectionFile: string;
+  pid: number;
+  applied: number;
+}
+
+const host = '127.0.0.1';
+const preload = pathToFileURL(join(__dirname, 'lifetime.mjs')).href;
+const entry = join(__dirname, 'child.ts');
+const project = resolve(__dirname, '..');
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+// An inconclusive probe also blocks reuse. Never terminate a PID from disk.
+function listening(port: number) {
+  return new Promise<boolean>((resolve) => {
+    const socket = createConnection({ host, port });
+    function done(result: boolean) {
+      socket.destroy();
+      resolve(result);
+    }
+    socket.setTimeout(500, () => done(true));
+    socket.once('connect', () => done(true));
+    socket.once('error', (error: NodeJS.ErrnoException) => done(error.code !== 'ECONNREFUSED'));
+  });
+}
+
+async function quiescent(dir: string, timeout: number) {
+  if (!exists(dir)) return;
+  privatePath(dir, true);
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const files = fs.readdirSync(dir);
+    const live: number[] = [];
+    const ports = new Set<number>();
+    for (const file of files) {
+      const match = /^(?:pid-|port-(\d+)-)(\d+)$/.exec(file);
+      check(match && Number(match[2]) > 1, `Unknown process record in ${dir}`);
+      if (match[1]) ports.add(Number(match[1]));
+      if (alive(Number(match[2]))) live.push(Number(match[2]));
+    }
+    if (!live.length) {
+      for (const port of ports)
+        check(!(await listening(port)), `Previous service port ${port} is still in use.`);
+      for (const file of files) fs.unlinkSync(join(dir, file));
+      fs.rmdirSync(dir);
+      return;
+    }
+    check(
+      Date.now() < deadline,
+      `Previous service PID ${live.join(', ')} may still be active. Check ${dir} and stop it manually.`,
+    );
+    await delay(100);
+  }
+}
+
+async function capabilities(url: string, owner: string, signal: AbortSignal, token?: string) {
+  const response = await fetch(url, {
+    headers: token ? { authorization: 'Bearer ' + token } : {},
+    redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+  });
+  check(response.ok, `Readiness failed (HTTP ${response.status}).`);
+  const data = await response.json();
+  check(
+    data.principal?.channel === (token ? 'local' : 'service') &&
+      data.principal.ownerId === owner &&
+      typeof data.contractVersion === 'string' &&
+      Array.isArray(data.features),
+    'Unexpected capabilities or owner.',
+  );
+  return data.contractVersion as string;
+}
+
+async function drain(child: ChildProcess, timeout: number) {
+  if (child.connected) child.disconnect();
+  const deadline = Date.now() + timeout;
+  while (child.pid && child.exitCode === null && child.signalCode === null) {
+    if (Date.now() > deadline) {
+      child.unref();
+      throw new Error(`PID ${child.pid} did not exit. Check it before restarting.`);
+    }
+    await delay(50);
+  }
+}
+
+// Foreground, managed-only entry. No discovery or automatic database selection.
+export async function supervise(options: Launch, ready: (info: Ready) => void) {
+  const { home, owner, webPort, webDirectory } = options;
+  check(Number.isInteger(webPort) && webPort > 0 && webPort <= 65535, 'Select a valid web port.');
+  const dir = join(home, 'processes');
+  const timeout = options.shutdownMs ?? 45000;
+  const children: ChildProcess[] = [];
+  const abort = new AbortController();
+  const requestStop = () => abort.abort('stop');
+  const fail = (reason: string) => abort.abort(new Error(reason));
+  const startup = setTimeout(() => fail('Startup timed out.'), options.startupMs ?? 120000);
+  let database: Awaited<ReturnType<typeof openInstance>> | undefined;
+  let phase = 'PostgreSQL';
+  process.on('SIGINT', requestStop);
+  process.on('SIGTERM', requestStop);
+  process.on('disconnect', requestStop);
+
+  async function wait(test: () => boolean) {
+    while (!test()) {
+      abort.signal.throwIfAborted();
+      await delay(50);
+    }
+    abort.signal.throwIfAborted();
+  }
+
+  function launch(role: 'migrate' | 'runtime' | 'web', env: NodeJS.ProcessEnv) {
+    abort.signal.throwIfAborted();
+    const web = role === 'web';
+    const file = web ? require.resolve('next/dist/bin/next') : entry;
+    const args = web ? [options.web, '-H', host, '-p', String(webPort)] : [role];
+    const child = fork(file, args, {
+      cwd: webDirectory,
+      detached: true,
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+      execArgv: web
+        ? []
+        : [
+            '--import',
+            pathToFileURL(require.resolve('tsx')).href,
+            '--import',
+            pathToFileURL(join(project, 'eval/shared/node-conditions.mjs')).href,
+          ],
+      env: { ...env, OPENMAIC_ENTRY: file, NODE_OPTIONS: '--import=' + preload },
+    });
+    children.push(child);
+    const result: { url?: string; applied?: number } = {};
+    child.on('error', () => fail(`Cannot start ${role}.`));
+    child.on('message', (message: { reason?: string; url?: string; applied?: number }) => {
+      if (web) return;
+      if (message.reason) fail(message.reason);
+      else Object.assign(result, message);
+    });
+    child.once('exit', (code) => {
+      if (role !== 'migrate' || code !== 0)
+        fail(`${role} exited (${code}). Check configuration and port availability.`);
+    });
+    return { child, result };
+  }
+
+  try {
+    database = await openInstance(options, options.mode, () =>
+      quiescent(dir, Math.min(timeout, 5000)),
+    );
+    fs.mkdirSync(dir, { mode: 0o700 });
+    const production = options.web === 'start';
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      HOME: home,
+      TMPDIR: process.env.TMPDIR,
+      NODE_ENV: production ? 'production' : 'development',
+      TSX_TSCONFIG_PATH: join(project, 'tsconfig.json'),
+      OPENMAIC_PROCESS_DIR: dir,
+      DATABASE_URL: database.databaseUrl,
+    };
+    phase = 'schema bootstrap';
+    const migration = launch('migrate', env);
+    await wait(() => migration.child.exitCode === 0);
+    const applied = migration.result.applied;
+    check(typeof applied === 'number', 'Migration task did not confirm success.');
+
+    phase = 'Runtime workers and capabilities';
+    const connectionFile = join(home, 'connection.json');
+    const shared = {
+      ...env,
+      OPENMAIC_SECRET_KEY: database.instanceSecret,
+      OWNER_SINGLE_USER: 'true',
+      OWNER_SINGLE_USER_ID: owner,
+      OPENMAIC_CLASSROOMS_DIR: join(database.directory, 'app-data/classrooms'),
+      OPENMAIC_RUNTIME_SERVICE_KEY: randomBytes(32).toString('hex'),
+      OPENMAIC_RUNTIME_CONNECTION_FILE: connectionFile,
+      OPENMAIC_RUNTIME_HOST: host,
+      OPENMAIC_RUNTIME_PORT: '0',
+    };
+    const runtime = launch('runtime', shared);
+    await wait(() => !!runtime.result.url);
+    const url = runtime.result.url!;
+    privatePath(connectionFile);
+    const connection = JSON.parse(read(connectionFile));
+    const pid = runtime.child.pid;
+    check(
+      pid &&
+        connection.pid === pid &&
+        connection.url === url &&
+        /^http:\/\/127\.0\.0\.1:\d+$/.test(url) &&
+        exists(join(dir, `port-${new URL(url).port}-${pid}`)) &&
+        connection.token,
+      'Invalid Runtime connection file.',
+    );
+    const contract = await capabilities(
+      url + '/v1/capabilities',
+      owner,
+      abort.signal,
+      connection.token,
+    );
+
+    phase = 'web server and forwarding';
+    check(!(await listening(webPort)), `Web port ${webPort} is occupied.`);
+    launch('web', {
+      ...shared,
+      OPENMAIC_RUNTIME_MODE: 'external',
+      OPENMAIC_RUNTIME_URL: url,
+      NEXT_TELEMETRY_DISABLED: '1',
+      NEXT_EXIT_TIMEOUT_MS: '35000',
+    });
+    await wait(() => fs.readdirSync(dir).some((f) => f.startsWith(`port-${webPort}-`)));
+    const webUrl = `http://${host}:${webPort}`;
+    check(
+      (await capabilities(webUrl + '/api/v1/capabilities', owner, abort.signal)) === contract,
+      'Runtime contract mismatch.',
+    );
+    abort.signal.throwIfAborted();
+    clearTimeout(startup);
+    phase = 'running services';
+    ready({ url, pid, webUrl, connectionFile, applied });
+    await new Promise<void>((done) => {
+      if (abort.signal.aborted) done();
+      else abort.signal.addEventListener('abort', () => done(), { once: true });
+    });
+    abort.signal.throwIfAborted();
+  } catch (e) {
+    if (abort.signal.reason !== 'stop') {
+      const reason = abort.signal.reason ?? e;
+      throw new Error(
+        `Local ${phase}: ${reason instanceof Error ? reason.message : 'startup failed'}. Check ${home} and restore a cold backup into a new directory if needed.`,
+      );
+    }
+  } finally {
+    clearTimeout(startup);
+    try {
+      if (database) {
+        let failure;
+        for (const child of children.reverse()) {
+          try {
+            await drain(child, timeout);
+          } catch (e) {
+            failure ??= e;
+          }
+        }
+        if (failure) throw failure;
+        await quiescent(dir, timeout);
+        await database.stop();
+      }
+    } finally {
+      process.off('SIGINT', requestStop);
+      process.off('SIGTERM', requestStop);
+      process.off('disconnect', requestStop);
+    }
+  }
+}

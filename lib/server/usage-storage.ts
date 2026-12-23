@@ -1,3 +1,4 @@
+import { serverDataRoot } from './runtime/data-root';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/lib/logger';
@@ -7,7 +8,7 @@ const log = createLogger('UsageStorage');
 
 /** Base directory for usage logs; lands in the openmaic-data volume in Docker. */
 function usageDir(baseDir?: string): string {
-  return baseDir ?? path.join(process.cwd(), 'data', 'usage');
+  return baseDir ?? path.join(serverDataRoot(), 'usage');
 }
 
 /** Current month's jsonl file name, e.g. usage/2026-06.jsonl. */

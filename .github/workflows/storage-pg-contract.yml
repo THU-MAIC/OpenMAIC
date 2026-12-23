@@ -64,25 +64,6 @@ jobs:
           node scripts/assert-pg-contract-suites.mjs "$STORAGE_VITEST_RESULTS" \
             --baseline "$STORAGE_PG_BASELINE"
 
-      # Start only disposable clusters with the runner's PostgreSQL binaries.
-      # Fail on a missing binary, an uncollected suite or even one skipped case.
-      - name: Local PostgreSQL lifecycle
-        env:
-          PG_CONTRACT_URL: ''
-          OPENMAIC_TEST_PG_BIN: /usr/lib/postgresql/16/bin
-        run: |
-          "$OPENMAIC_TEST_PG_BIN/postgres" -V
-          report="$RUNNER_TEMP/instance.json"
-          pnpm exec vitest run tests/launcher/instance.pg.test.ts \
-            --reporter=default --reporter=json --outputFile.json="$report"
-          node - "$report" <<'NODE'
-          const { testResults } = require(process.argv[2]);
-          const suite = testResults.find(t => t.name.endsWith('/launcher/instance.pg.test.ts'));
-          if (!suite?.assertionResults.length || suite.assertionResults.some(t => t.status !== 'passed')) {
-            throw new Error('Missing or skipped PostgreSQL lifecycle tests');
-          }
-          NODE
-
       # App-domain PostgreSQL contracts, on the same server as the package
       # suite above. Each vitest worker runs them in a database of its own,
       # derived from PG_CONTRACT_URL (tests/pg-contract-database.ts): advisory
@@ -93,7 +74,7 @@ jobs:
       # asset ones provision `stage_meta`, whose foreign key to
       # `document_stages` would break the package suite's non-cascading
       # TRUNCATE in a shared database. This list is every app `*.pg.test.ts`
-      # except the local lifecycle suite above, tests/cli/cli-smoke.pg.test.ts and
+      # except the local lifecycle suites above, tests/cli/cli-smoke.pg.test.ts and
       # tests/server/runtime-forward/forwarding.pg.test.ts, which the CLI smoke
       # job in ci.yml runs: a suite left off both skips everywhere, since no other job runs
       # the app suites against a database.
@@ -153,3 +134,34 @@ jobs:
             tests/server/legacy-classroom-import.pg.test.ts \
             tests/persistence/exclusive-create-invariant.pg.test.ts \
             tests/store/whole-document-save-unseen-scenes.pg.test.ts
+
+  # Run in parallel so real Next starts do not consume the storage job's timeout.
+  local-postgres:
+    name: Local PostgreSQL lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup-workspace
+
+      # Start only disposable clusters with the runner's PostgreSQL binaries.
+      # Fail on a missing binary, an uncollected suite or even one skipped case.
+      - name: Local PostgreSQL lifecycle
+        env:
+          PG_CONTRACT_URL: ''
+          OPENMAIC_TEST_PG_BIN: /usr/lib/postgresql/16/bin
+        run: |
+          "$OPENMAIC_TEST_PG_BIN/postgres" -V
+          report="$RUNNER_TEMP/instance.json"
+          pnpm exec vitest run --maxWorkers=2 tests/launcher/instance.pg.test.ts \
+            tests/launcher/migration.pg.test.ts tests/launcher/supervisor.pg.test.ts \
+            --reporter=default --reporter=json --outputFile.json="$report"
+          node - "$report" <<'NODE'
+          const { testResults } = require(process.argv[2]);
+          for (const name of ['instance', 'migration', 'supervisor']) {
+            const suite = testResults.find(t => t.name.endsWith('/launcher/' + name + '.pg.test.ts'));
+            if (!suite?.assertionResults.length || suite.assertionResults.some(t => t.status !== 'passed')) {
+              throw new Error('Missing or skipped PostgreSQL lifecycle tests in ' + name);
+            }
+          }
+          NODE
