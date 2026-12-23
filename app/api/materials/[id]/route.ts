@@ -1,5 +1,3 @@
-import { usesClassicExtraction } from '@/lib/persistence/material-extraction-format';
-import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 /**
  * GET /api/materials/[id]?sessionId= — one material an owned session
  * reaches (its own row, or a library material its links reach), in the same
@@ -18,7 +16,7 @@ import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
  * which the agent's `rename_material` calls too.
  *
  * DELETE /api/materials/[id] deletes the request owner's ready source and
- * its derivatives atomically (204, no body). Missing, foreign, uploading
+ * its derivatives atomically. Missing, foreign, uploading
  * and deleted rows answer 404; a derivative answers 409 `derivative`. The
  * request fence refuses retired owners (403), and busy writes answer 503
  * with Retry-After. Links become unreadable; conversation text, old session
@@ -33,11 +31,7 @@ import {
   isServerPersistenceConfigured,
 } from '@/lib/config/feature-flags';
 
-import {
-  publicMaterial,
-  touchOwnerMaterial,
-  getOwnerMaterial,
-} from '@/lib/persistence/owner-materials';
+import { publicMaterial, touchOwnerMaterial } from '@/lib/persistence/owner-materials';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { isMaterialId } from '@/lib/server/materials/material-id';
 import { apiError } from '@/lib/server/api-response';
@@ -128,16 +122,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
   const { id } = await params;
   return withRequestOwner(req, async ({ ownerId }, headers) => {
     try {
-      const persistence = await libraryPersistence();
-      const record = await persistence.withTransaction(async (tx) => {
-        await fenceOwnerWrite(tx, ownerId);
-        return getOwnerMaterial(tx, ownerId, id);
-      });
-      if (!record) return libraryNotFound(headers);
-      const classic = usesClassicExtraction(record);
-      if (!classic && !isAgentRuntimeConfigured())
-        return new Response('Not found', { status: 404, headers });
-      const outcome = await deleteMaterial(persistence, {
+      const outcome = await deleteMaterial(await libraryPersistence(), {
         ownerId,
         materialId: id,
         fence: 'request',
@@ -148,9 +133,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
         case 'derivative':
           return libraryRefusal(409, 'derivative', 'Delete the source instead', headers);
         case 'deleted':
-          return classic
-            ? ownerJson({ materialId: id, deleted: true }, 200, headers)
-            : new Response(null, { status: 204, headers });
+          return ownerJson({ materialId: id, deleted: true }, 200, headers);
       }
     } catch (error) {
       return libraryWriteError(error, headers);

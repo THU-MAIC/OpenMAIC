@@ -12,9 +12,45 @@ export const MATERIAL_EXTRACTION_REASON_CODES = [
   'too_many_pages',
   'pages_failed',
   'too_complex',
+  'service_unreachable',
+  'service_credentials',
+  'file_unreadable',
 ] as const;
 
 export type MaterialExtractionReasonCode = (typeof MATERIAL_EXTRACTION_REASON_CODES)[number];
+
+/** What the materials API says of each reason: fixed text, never a parser's or a service's own. */
+const FAILURE_MESSAGES: Record<MaterialExtractionReasonCode, string> = {
+  storage_full: 'There is not enough storage for the extracted text and images',
+  source_unavailable: 'The original file could not be read; upload it again',
+  service_unavailable: 'No parsing service is configured for this file type',
+  media_too_long: 'The audio or video is too long',
+  no_text_extracted: 'No usable text was found in the file',
+  pptx_no_text: 'The presentation has no editable text or speaker notes',
+  processing_interrupted: 'The extraction did not finish; try again',
+  too_many_pages: 'The document has more pages than the parsing service accepts',
+  pages_failed: 'Some pages of the document could not be parsed; try again',
+  too_complex: 'Reading the file takes more memory or time than the server allows; split the file',
+  service_unreachable:
+    'The parsing service could not be reached or did not finish in time; try again',
+  service_credentials:
+    'The parsing service refused the configured key or its quota is used up; ask an administrator',
+  file_unreadable: 'The file is damaged or password-protected',
+};
+
+export function extractionFailureMessage(code: MaterialExtractionReasonCode | undefined): string {
+  return code ? FAILURE_MESSAGES[code] : 'The file could not be processed';
+}
+
+/**
+ * How a source was read when its configured parsing service failed: by the
+ * parser built into the server, which can miss scanned pages and formulas.
+ */
+export interface MaterialExtractionFallback {
+  /** The service that failed. */
+  service: string;
+  reasonCode?: MaterialExtractionReasonCode;
+}
 
 export function extractionReasonCodeOf(value: unknown): MaterialExtractionReasonCode | undefined {
   return typeof value === 'string' &&

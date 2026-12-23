@@ -387,6 +387,27 @@ describe('the list', () => {
     await page.dispose();
   });
 
+  it('says in the row when a file was parsed locally because the service was unavailable', async () => {
+    library = () =>
+      json({
+        materials: [
+          source('service'),
+          source('local', { extraction: { status: 'done', parsedLocally: true } }),
+        ],
+        limits: LIMITS,
+      });
+    const page = await openPage();
+    expect(page.query('kb-parsed-locally-service')).toBeNull();
+    expect(page.query('kb-parsed-locally-local')!.textContent).toBe(
+      'workspace.knowledgeBase.parsedLocally',
+    );
+    // Its content is there all the same.
+    expect(page.query('kb-status-local')!.textContent).toBe(
+      'workspace.knowledgeBase.status.searchable',
+    );
+    await page.dispose();
+  });
+
   it('shows the usage as one bar with the file count and the per-file limits on the upload', async () => {
     const page = await openPage();
     const bar = page.query('kb-usage-bar')!;

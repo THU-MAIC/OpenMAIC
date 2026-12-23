@@ -59,6 +59,8 @@ export interface LibraryMaterial {
     readonly status: MaterialExtractionStatus;
     readonly reasonCode?: MaterialExtractionReasonCode;
     readonly reasonValues?: MaterialExtractionReasonValues;
+    /** Read by the server's own parser because the configured service failed. */
+    readonly parsedLocally?: true;
   };
   readonly createdAt: string;
 }
@@ -215,6 +217,7 @@ function materialOf(raw: unknown): LibraryMaterial | null {
       status,
       ...(reasonCode ? { reasonCode } : {}),
       ...(reasonValues ? { reasonValues } : {}),
+      ...(extraction.parsedLocally === true ? { parsedLocally: true as const } : {}),
     },
     createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
   };
@@ -434,8 +437,7 @@ async function libraryDelete(url: string): Promise<void> {
 }
 
 /**
- * Delete a source and its derivatives (the page-only route, §5). A 204 is the
- * only success here; how a 404 after a failed attempt is read is
+ * Delete a source and its derivatives (the page-only route, §5). How a 404 after a failed attempt is read is
  * `deleteOutcomeOf`'s (MaterialLibraryDialogs).
  */
 export async function deleteLibraryMaterial(materialId: string): Promise<void> {

@@ -337,7 +337,7 @@ describe('material library routes and tools (PGlite)', () => {
     };
     await reclaimStaleOwnerMaterialUploads(scanning, ACCOUNT, remove);
     expect(published).toBe(true);
-    await abandonOwnerMaterial(h.provider, ACCOUNT, 'late-finalize', remove);
+    await abandonOwnerMaterial(h.provider, ACCOUNT, 'late-finalize');
     expect(remove).not.toHaveBeenCalled();
     expect(await getOwnerMaterial(h.pool, ACCOUNT, 'late-finalize')).not.toBeNull();
   });
@@ -1272,7 +1272,7 @@ describe('material library routes and tools (PGlite)', () => {
     ]);
     expect(answers.map((answer) => answer.status)).toEqual([404, 404, 404, 404, 404, 404, 404]);
   });
-  it('deletes only a ready source for the request owner, with an empty 204', async () => {
+  it('deletes only a ready source for the request owner', async () => {
     const h = await boot();
     await seedSource(h, 'delete-source');
     await seedSession(h, 'ses-1');
@@ -1290,8 +1290,8 @@ describe('material library routes and tools (PGlite)', () => {
     expect(await derivative.json()).toMatchObject({ reason: 'derivative' });
     for (const id of ['missing', 'delete-foreign']) expect((await remove(id)).status).toBe(404);
     const response = await remove('delete-source');
-    expect(response.status).toBe(204);
-    expect(await response.text()).toBe('');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ materialId: 'delete-source', deleted: true });
     expect((await remove('delete-source')).status).toBe(404);
     expect(
       (
@@ -1343,7 +1343,7 @@ describe('material library routes and tools (PGlite)', () => {
         request('DELETE', '/api/materials/delete-legacy-failed'),
         params('delete-legacy-failed'),
       );
-      expect(response.status).toBe(204);
+      expect(response.status).toBe(200);
       expect(warn).toHaveBeenCalled();
       expect(
         (
@@ -1388,7 +1388,7 @@ describe('material library routes and tools (PGlite)', () => {
       request('POST', `/api/materials/${id}/extraction`),
       params(id),
     );
-    expect(await parse.json()).toEqual({ status: 'pending', queued: false });
+    expect(await parse.json()).toMatchObject({ status: 'pending', queued: false });
     // No Parse click: the scanner claims it.
     h.sources.set(id, bytes);
     expect(await runNextOwnerExtraction(h.deps())).toBe(true);
@@ -1413,7 +1413,7 @@ describe('material library routes and tools (PGlite)', () => {
       );
       expect(result.status).toBe(200);
       const queued = status === 'idle' || status === 'failed';
-      expect(await result.json()).toEqual({ status: queued ? 'pending' : status, queued });
+      expect(await result.json()).toMatchObject({ status: queued ? 'pending' : status, queued });
       const after = (
         await h.pool.query('SELECT * FROM owner_material WHERE id = $1', [`r6-${status}`])
       ).rows[0];
@@ -1429,7 +1429,10 @@ describe('material library routes and tools (PGlite)', () => {
         request('POST', `/api/materials/r6-${status}/extraction`),
         params(`r6-${status}`),
       );
-      expect(await again.json()).toEqual({ status: queued ? 'pending' : status, queued: false });
+      expect(await again.json()).toMatchObject({
+        status: queued ? 'pending' : status,
+        queued: false,
+      });
     }
   });
 
@@ -1478,7 +1481,7 @@ describe('material library routes and tools (PGlite)', () => {
     ).toBe(200);
   });
 
-  it('R6 gates extraction like adjacent routes and fences retired request owners', async () => {
+  it('R6 starts extraction without the workbench and fences retired request owners', async () => {
     const h = await boot();
     await seedSource(h, 'r6-gated');
     mocks.invalidCredential = true;
@@ -1496,8 +1499,7 @@ describe('material library routes and tools (PGlite)', () => {
       request('POST', '/api/materials/r6-gated/extraction'),
       params('r6-gated'),
     );
-    expect(response.status).toBe(404);
-    expect(await response.text()).toBe('Not found');
+    expect(response.status).toBe(200);
     mocks.runtimeConfigured = true;
     expect(
       (

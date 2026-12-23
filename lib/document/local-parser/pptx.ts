@@ -127,9 +127,21 @@ export async function parsePptx(
     buffer.byteOffset,
     buffer.byteOffset + buffer.byteLength,
   ) as ArrayBuffer;
-  const files = await parseZip(bytes, {}, { textOnly: true });
+  const files = await parseZip(bytes, {}, { textOnly: true }).catch((error: Error) => {
+    // A password-protected presentation is no zip archive, so it fails here too.
+    throw new MaterialExtractionError(error.message, false, {
+      cause: error,
+      reasonCode: error.message.startsWith('PPTX zip limit exceeded')
+        ? 'too_complex'
+        : 'file_unreadable',
+    });
+  });
   if (!files.presentation || !files.presentationRels) {
-    throw new Error('The file is missing the required PPTX presentation parts.');
+    throw new MaterialExtractionError(
+      'The file is missing the required PPTX presentation parts.',
+      false,
+      { reasonCode: 'file_unreadable' },
+    );
   }
   const presentation = buildPresentation(files);
   const { ommlToLatexJs } =

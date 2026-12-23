@@ -142,9 +142,11 @@ describe('the parser process', { timeout: 60_000, retry: 2 }, () => {
     expect((await parsePdfLocally(pdf, { textOnly: true })).text).toBe(expected.text);
   });
 
-  it('answers a parse error as the parser reported it', async () => {
+  it('says that a damaged file cannot be read', async () => {
     await expect(parsePdfLocally(Buffer.from('not a PDF'))).rejects.toMatchObject({
-      name: 'InvalidPDFException',
+      name: 'MaterialExtractionError',
+      reasonCode: 'file_unreadable',
+      retryable: false,
     });
   });
 

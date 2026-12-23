@@ -50,7 +50,7 @@ export class MockApi {
   /**
    * The owner's material library (`/api/materials/**`) and the material
    * policy: an upload answers `extracting`, and a material is `ready` after
-   * `pollsUntilReady` reads (or `failed` with `failWith`).
+   * `pollsUntilReady` reads (or `failed` with the reason code `failWith`).
    */
   async mockMaterials(options: { pollsUntilReady?: number; failWith?: string } = {}) {
     const materials = new Map<
@@ -70,7 +70,12 @@ export class MockApi {
         extraction: !settled
           ? { status: 'extracting' }
           : options.failWith
-            ? { status: 'failed', error: options.failWith, errorCode: 'EXTRACTION_FAILED' }
+            ? {
+                status: 'failed',
+                error: 'The file could not be processed',
+                errorCode: 'EXTRACTION_FAILED',
+                reasonCode: options.failWith,
+              }
             : { status: 'ready', textChars: 1200, pageCount: 3, imageCount: 0 },
       };
     };

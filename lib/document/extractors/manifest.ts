@@ -208,7 +208,7 @@ const MEDIA_EXTRACTOR_MANIFEST: Record<string, MediaExtractorManifestEntry> = {
   alidocmind: {
     id: 'alidocmind',
     displayName: 'AliDocMind',
-    version: '1',
+    version: '2',
     supportedMimeTypes: ALIDOCMIND_MEDIA_MIMES,
     requiresServerASR: false,
     capabilities: {

@@ -2425,11 +2425,11 @@
         },
         "no_text_extracted": {
           "label": "No se extrajo texto",
-          "description": "Esta vez no se extrajo texto utilizable. Revisa el contenido o prueba con otro archivo."
+          "description": "Sin texto utilizable. Prueba con otro archivo"
         },
         "pptx_no_text": {
           "label": "No se encontró texto en el PPTX",
-          "description": "Esta presentación no contiene texto editable ni notas del presentador. Para las diapositivas que solo contienen imágenes, configura un servicio de documentos compatible con OCR para PPTX."
+          "description": "Sin texto que extraer. Las diapositivas con solo imágenes requieren un servicio con OCR"
         },
         "processing_interrupted": {
           "label": "Análisis sin completar",
@@ -2448,7 +2448,19 @@
         },
         "too_complex": {
           "label": "Archivo demasiado complejo",
-          "description": "Analizar este archivo requiere más memoria o tiempo de lo que permite el servidor. Divídelo en archivos más pequeños o pide a tu administrador que configure un servicio de análisis."
+          "description": "Archivo demasiado complejo. Divídelo y sube las partes"
+        },
+        "service_unreachable": {
+          "label": "No se puede conectar con el servicio de análisis",
+          "description": "No se puede conectar con el servicio de análisis. Inténtalo más tarde"
+        },
+        "service_credentials": {
+          "label": "Problema con la clave o la cuota del servicio de análisis",
+          "description": "Problema con la clave o la cuota del servicio de análisis. Contacta a tu administrador"
+        },
+        "file_unreadable": {
+          "label": "Archivo dañado o protegido",
+          "description": "Archivo dañado o protegido. Sube otra copia"
         }
       },
       "status": {
@@ -2539,7 +2551,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "No hay un servicio de análisis configurado para este tipo de archivo. Pide a un administrador que lo configure."
-      }
+      },
+      "parsedLocally": "Analizado localmente; pueden faltar páginas escaneadas y fórmulas"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2571,7 +2584,7 @@
       "materialAttached": "Ya está en esta conversación",
       "materialStaged": "Ya está en este mensaje",
       "materialsCapped": "Se muestran los primeros {{count}} materiales — sigue escribiendo para acotar",
-      "materialUnavailableGuidance": "No se puede adjuntar {{name}}. {{guidance}} Puedes gestionarlo en la página de la base de conocimientos."
+      "materialUnavailableGuidance": "No se puede adjuntar {{name}}. Puedes gestionarlo en la página de la base de conocimientos. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

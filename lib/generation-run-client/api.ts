@@ -5,6 +5,11 @@
  * identity; a failure throws a {@link RunApiError} carrying the error code.
  */
 import { newCommandId } from '@/lib/utils/command-id';
+import type {
+  MaterialExtractionFallback,
+  MaterialExtractionReasonCode,
+  MaterialExtractionReasonValues,
+} from '@/lib/types/material-extraction-failure';
 import { resolveWorkbenchMaterialMime } from '@/lib/workbench/material-upload-policy';
 import {
   createRuntimeClient,
@@ -254,7 +259,7 @@ export function formatBytes(bytes: number, locale: string): string {
 function uploadFailureKey(status: number): string {
   if (status === 413) return 'upload.fileTooLarge';
   if (status === 415) return 'upload.unsupportedMaterialFormat';
-  if (status === 429) return 'upload.materialQuotaExceeded';
+  if (status === 429 || status === 507) return 'upload.materialQuotaExceeded';
   return 'upload.materialUploadFailed';
 }
 
@@ -263,7 +268,10 @@ export interface MaterialExtractionView {
   status: 'idle' | 'extracting' | 'ready' | 'failed';
   error?: string;
   errorCode?: string;
-  reasonCode?: import('@/lib/types/material-extraction-failure').MaterialExtractionReasonCode;
+  reasonCode?: MaterialExtractionReasonCode;
+  reasonValues?: MaterialExtractionReasonValues;
+  /** Set when the configured service failed and the server's own parser read it. */
+  fallback?: MaterialExtractionFallback;
   textChars?: number;
   pageCount?: number;
   imageCount?: number;

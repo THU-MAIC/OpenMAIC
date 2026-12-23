@@ -1195,9 +1195,11 @@ export async function ownerRunnerScenario(h: ExtractionHarness): Promise<void> {
   });
   await seedSource(h, 'src-stuck');
   await ensure(h, 'src-stuck');
+  // One slot, so no claim that finds nothing is in flight beside the stuck run.
   const third = startOwnerExtractionRunner({
     dependencies: async () => h.deps(),
     scanIntervalMs: 10,
+    maxConcurrent: 1,
   });
   await until(async () => (await stateOf(h, 'src-stuck')).status === 'running');
   expect(await third.stop({ timeoutMs: 100 })).toEqual({ drained: false, running: 1 });

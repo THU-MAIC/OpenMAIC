@@ -70,11 +70,16 @@ export async function startBackgroundWorkers(
   }
   try {
     // Uploaded materials are extracted in the background from their upload
-    // on (lib/server/materials/extraction.ts), wherever uploads are served.
+    // on (lib/server/material-extraction/owner-extraction.ts), wherever
+    // uploads are served; the first worker finishes course uploads from
+    // before they shared the library's format, and sweeps reservations.
     const { isServerPersistenceConfigured } = await import('@/lib/config/feature-flags');
     if (isServerPersistenceConfigured()) {
       const { startOwnerMaterialExtractor } = await import('@/lib/server/materials/extraction');
       workers.materialExtractor = startOwnerMaterialExtractor();
+      const ownerExtraction = await import('@/lib/server/material-extraction/owner-extraction');
+      if (!isStopping())
+        workers.ownerExtractionRunner = ownerExtraction.startOwnerExtractionRunner();
     }
   } catch (error) {
     if (required) throw error;
@@ -97,14 +102,10 @@ export async function startBackgroundWorkers(
         onSchemaRefusal: retireOnSchemaRefusal,
       });
       const extraction = await import('@/lib/server/material-extraction/runner');
+      // The session chain serves the copies made before conversations linked
+      // the owner's own sources.
       if (!isStopping()) workers.extractionRunner = extraction.startMaterialExtractionRunner();
       if (!isStopping()) {
-        // Owner-level extraction of library sources: what a
-        // conversation links is extracted once per owner, beside the session
-        // chain, which keeps serving copies made before links.
-        const ownerExtraction = await import('@/lib/server/material-extraction/owner-extraction');
-        if (isStopping()) return;
-        workers.ownerExtractionRunner = ownerExtraction.startOwnerExtractionRunner();
         // Two bounded passes over old material objects, one per start each;
         // neither blocks register() (see lib/server/materials/migrate-to-pool.ts).
         const materialPasses = import('@/lib/server/materials/migrate-to-pool');

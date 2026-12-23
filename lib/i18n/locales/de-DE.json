@@ -2425,11 +2425,11 @@
         },
         "no_text_extracted": {
           "label": "Kein Text extrahiert",
-          "description": "Diesmal wurde kein nutzbarer Text extrahiert. Prüfen Sie den Inhalt oder versuchen Sie eine andere Datei."
+          "description": "Kein verwertbarer Text. Bitte eine andere Datei versuchen"
         },
         "pptx_no_text": {
           "label": "Kein Text in der PPTX-Datei gefunden",
-          "description": "Diese Präsentation enthält keinen bearbeitbaren Text und keine Vortragsnotizen. Richten Sie für Folien, die nur Bilder enthalten, einen Dokumentdienst mit PPTX-OCR ein."
+          "description": "Kein Text gefunden. Reine Bildfolien brauchen einen Analysedienst mit OCR"
         },
         "processing_interrupted": {
           "label": "Analyse nicht abgeschlossen",
@@ -2448,7 +2448,19 @@
         },
         "too_complex": {
           "label": "Datei zu komplex",
-          "description": "Das Auswerten dieser Datei benötigt mehr Speicher oder Zeit, als der Server zulässt. Teilen Sie sie in kleinere Dateien auf oder bitten Sie Ihren Administrator, einen Auswertungsdienst einzurichten."
+          "description": "Datei zu komplex. Bitte in Teilen hochladen"
+        },
+        "service_unreachable": {
+          "label": "Analysedienst nicht erreichbar",
+          "description": "Analysedienst nicht erreichbar. Bitte später erneut versuchen"
+        },
+        "service_credentials": {
+          "label": "Problem mit Schlüssel oder Kontingent des Analysedienstes",
+          "description": "Problem mit Schlüssel oder Kontingent des Analysedienstes. Bitte an die Administration wenden"
+        },
+        "file_unreadable": {
+          "label": "Datei beschädigt oder geschützt",
+          "description": "Datei beschädigt oder geschützt. Bitte eine andere Kopie hochladen"
         }
       },
       "status": {
@@ -2539,7 +2551,8 @@
       },
       "conversationFailure": {
         "serviceUnavailable": "Für diesen Dateityp ist kein Parser eingerichtet. Bitte einen Administrator, einen einzurichten."
-      }
+      },
+      "parsedLocally": "Lokal analysiert; gescannte Seiten und Formeln können fehlen"
     },
     "untitledCourse": "未命名课堂",
     "sceneCount": "{{count}} 页",
@@ -2571,7 +2584,7 @@
       "materialAttached": "Schon in dieser Unterhaltung",
       "materialStaged": "Schon in dieser Nachricht",
       "materialsCapped": "Die ersten {{count}} Materialien — weiter tippen, um einzugrenzen",
-      "materialUnavailableGuidance": "{{name}} kann nicht angehängt werden. {{guidance}} Du kannst das Material auf der Seite der Wissensdatenbank verwalten."
+      "materialUnavailableGuidance": "{{name}} kann nicht angehängt werden. Du kannst das Material auf der Seite der Wissensdatenbank verwalten. {{guidance}}"
     },
     "heroTitle": "What will you create today?",
     "heroSubtitle": "Share an idea and turn it into a learning journey people can step into",

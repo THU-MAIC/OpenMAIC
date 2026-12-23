@@ -144,7 +144,7 @@ curl -sS -c cookies.txt -b cookies.txt \
   {url}/api/materials
 ```
 
-A successful upload answers `201` with `{ "materialId": "...", "originalName": "...", "bytes": ..., "mime": "...", "mediaKind": "document", "extraction": { "status": "extracting" } }` (`mediaKind` is `media` for audio and video). Other answers: `413` (the file exceeds the limit; the body's `maxBytes` gives it), `415` (unsupported type), `429` (the owner's material library is full — it holds a bounded number of files and bytes per owner, 100 files and 2 GiB by default; delete materials you no longer need, see below).
+A successful upload answers `201` with `{ "materialId": "...", "originalName": "...", "bytes": ..., "mime": "...", "mediaKind": "document", "extraction": { "status": "extracting" } }` (`mediaKind` is `media` for audio and video). Other answers: `413` (the file exceeds the limit; the body's `maxBytes` gives it), `415` (unsupported type), `429` (the owner's material library is full — it holds a bounded number of files and bytes per owner, 100 files and 2 GiB by default; delete materials you no longer need, see below), `507` (the owner's asset storage quota is used up).
 
 The server starts extracting the file (parsing a document, transcribing audio or video) right after the upload, in the background. Its state is on the material:
 
@@ -155,12 +155,12 @@ GET {url}/api/materials/{materialId}
 answers `{ "material": { "materialId": "...", ..., "extraction": { "status": "..." } } }`, where `status` is:
 
 - `extracting` — still running;
-- `ready` — done; `textChars`, `pageCount` and `imageCount` say what it found, and `truncated` (when present) what a classroom leaves out of this file: `textChars` (only that many characters of its text are used) and `images` (`total` found, the first `max` looked at);
-- `failed` — `error` says why (for example the extraction service failed, or the file contains no text). `POST {url}/api/materials/{materialId}/extraction` extracts it again; or delete it and upload a fixed file.
+- `ready` — done; `textChars`, `pageCount` and `imageCount` say what it found, and `truncated` (when present) what a classroom leaves out of this file: `textChars` (only that many characters of its text are used) and `images` (`total` found, the first `max` looked at). `extractor` names the parser that read the file; `fallback` (when present) says that the configured parsing service failed and the parser built into the server read the file instead, so scanned pages and formulas may be missing — tell the user;
+- `failed` — `error` says why in a fixed sentence, and `reasonCode` (when the reason is known) names it: `service_unreachable`, `service_credentials` (the service's key or quota: ask the server's administrator), `service_unavailable` (no service is configured for this type), `file_unreadable` (damaged or password-protected), `too_complex`, `too_many_pages`, `pages_failed`, `no_text_extracted`, `pptx_no_text`, `media_too_long`, `storage_full`, `source_unavailable` or `processing_interrupted`. `POST {url}/api/materials/{materialId}/extraction` extracts it again; or delete it and upload a fixed file.
 
-Waiting for `ready` before submitting is optional: a job whose material is still extracting waits for that extraction (it is not extracted twice), and a job whose material failed to extract fails with the extraction's error. Polling the material every few seconds before submitting lets you report a bad file before a job is created. Uploading the same file again reuses its finished extraction. `GET {url}/api/materials` (with no `sessionId` parameter) lists the owner's uploads with their extraction; with `sessionId` it lists an agent session's materials instead, and an empty `sessionId` answers `400`. The stored extraction counts against the owner's byte quota with the file.
+Waiting for `ready` before submitting is optional: a job whose material is still extracting waits for that extraction (it is not extracted twice), and a job whose material failed to extract fails with the same reason. Polling the material every few seconds before submitting lets you report a bad file before a job is created. Uploading the same file again reuses its finished extraction. `GET {url}/api/materials` (with no `sessionId` parameter) lists the owner's uploads with their extraction; with `sessionId` it lists an agent session's materials instead, and an empty `sessionId` answers `400`. The files and their extractions count against the owner's asset storage quota, when the server sets one.
 
-Submit the job within a day of the upload: an upload that no job (and no agent session) uses is deleted once it has not been read for 24 hours (`OPENMAIC_UNUSED_MATERIAL_TTL_HOURS`); each `GET {url}/api/materials/{materialId}` counts as a read.
+An upload stays in the owner's library, the knowledge base of the web app, until it is deleted. Any file already there can be used too: pass its `materialId`.
 
 4. Submit the job with the returned ids, in the order the documents should be read:
 

@@ -672,21 +672,21 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
           ? { errorCode: 'QUOTA_EXHAUSTED', retryable: false }
           : undefined,
     });
-    const { POST } = await import('@/app/api/materials/route');
-    const upload = async (text: string) => {
-      const response = await POST(
-        new NextRequest('http://localhost/api/materials', {
-          method: 'POST',
-          headers: {
-            ...cookie(OWNER_COOKIE),
-            'content-type': 'text/markdown',
-            'x-material-filename': `${text}.md`,
-          },
-          body: text,
-        }),
+    // An upload from before uploads shared one format (the shared format's
+    // executions: owner-material-extraction.pg.test.ts).
+    const { registerOwnerMaterial, finalizeOwnerMaterial } =
+      await import('@/lib/persistence/owner-materials');
+    const { getMaterialByteStore } = await import('@/lib/server/materials/bytes');
+    const upload = async (id: string) => {
+      const ossKey = `materials/${id}`;
+      await registerOwnerMaterial(
+        pool,
+        { id, ownerId: OWNER, kind: 'source', mime: 'text/markdown', bytes: 10, ossKey },
+        { maxCount: 100, maxTotalBytes: 1_000_000 },
       );
-      expect(response.status).toBe(201);
-      return ((await response.json()) as { materialId: string }).materialId;
+      await getMaterialByteStore().put(ossKey, Buffer.from(id), 'text/markdown');
+      await finalizeOwnerMaterial(pool, id, id.length, `sha-${id}`, { extract: true });
+      return id;
     };
     const inScope: Array<GenerationExecutionContext | undefined> = [];
     let analyze = async (): Promise<ParsedPdfContent> => {
@@ -716,6 +716,7 @@ describe.skipIf(!contractUrl)('generation run hooks on PostgreSQL', () => {
       {
         kind: 'material-extraction',
         materialId: ready,
+        origin: 'home',
         ownerId: OWNER,
         currentOwnerId: OWNER,
       },

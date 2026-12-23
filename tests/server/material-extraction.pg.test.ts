@@ -1405,7 +1405,7 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
       );
     });
 
-    it('fails with the extraction error of a failed material', async () => {
+    it('fails with the reason of a failed material, not the text its parser answered', async () => {
       const failed = await upload('failed.txt');
       await runNextOwnerMaterialExtraction(
         'worker-a',
@@ -1419,7 +1419,7 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
         }),
       ).rejects.toMatchObject({
         name: 'MaterialExtractionFailedError',
-        message: 'document extraction failed (unpdf: bad xref)',
+        message: 'The file could not be processed',
       });
       expect(MaterialExtractionFailedError.prototype).toBeInstanceOf(StepRefusal);
     });

@@ -581,10 +581,12 @@ export function CourseMaterialChip({
   const failed = material.status === 'failed';
   const percent = Math.round(material.progress * 100);
   const failureText = failed ? materialMessageText(t, material.failure) : '';
-  const notices =
-    material.status === 'ready' && material.extraction?.truncated
-      ? truncationNotices(t, material.extraction.truncated)
-      : [];
+  const { fallback, truncated } =
+    (material.status === 'ready' ? material.extraction : undefined) ?? {};
+  const notices = [
+    ...(fallback ? [t('workspace.knowledgeBase.parsedLocally')] : []),
+    ...(truncated ? truncationNotices(t, truncated) : []),
+  ];
   const iconButton = cn(
     'size-6 shrink-0 rounded-md inline-flex items-center justify-center text-muted-foreground/70 transition-colors',
     'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary',
