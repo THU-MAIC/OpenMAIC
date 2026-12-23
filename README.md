@@ -299,6 +299,34 @@ running so generation can continue after the browser leaves the page. See the
 [Deployment guide](packages/docs/content/docs/deployment.mdx) for the required
 configuration and for upgrading from 1.1.x.
 
+### Windows
+
+The steps above also work on Windows (tested on Windows 11, x64), with these
+differences. The commands are for PowerShell, including the Windows PowerShell
+5.1 that comes with Windows.
+
+- **Copying the examples:** `cp` works in PowerShell. In the Command Prompt use `copy`.
+- **Database:** `pnpm db:up` needs [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/).
+  Without it, install PostgreSQL 16 yourself and set its `DATABASE_URL` in `.env.local`.
+- **Production build:** put `DATABASE_URL` in `.env.local` instead of in front of
+  the command, and run the two commands one after the other:
+
+  ```powershell
+  pnpm build
+  pnpm start
+  ```
+
+- **A random key,** where a step says `openssl rand -base64 48`:
+
+  ```powershell
+  node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
+  ```
+
+- **`pnpm` cannot be loaded because running scripts is disabled:** type `pnpm.cmd`
+  instead of `pnpm`.
+- **Garbled Chinese when you save or pipe the output of a command:** run
+  `[Console]::OutputEncoding = [Text.Encoding]::UTF8` in that window first.
+
 ### Docker Deployment
 
 ```bash

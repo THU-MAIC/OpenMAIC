@@ -810,7 +810,11 @@
     "mobileEmpty": "老師還沒有新增板書",
     "mobileEmptyHint": "老師補充的推導、公式和圖示會顯示在這裡",
     "zoomIn": "放大板書",
-    "zoomOut": "縮小板書"
+    "zoomOut": "縮小板書",
+    "copyAllText": "複製全部文字",
+    "copySuccess": "已複製全部文字到剪貼簿",
+    "copyError": "複製文字失敗",
+    "copyEmpty": "沒有可複製的文字"
   },
   "quiz": {
     "title": "課堂小測",

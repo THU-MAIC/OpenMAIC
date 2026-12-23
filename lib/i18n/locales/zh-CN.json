@@ -810,7 +810,11 @@
     "mobileEmpty": "老师还没有添加板书",
     "mobileEmptyHint": "老师补充的推导、公式和图示会显示在这里",
     "zoomIn": "放大板书",
-    "zoomOut": "缩小板书"
+    "zoomOut": "缩小板书",
+    "copyAllText": "复制全部文字",
+    "copySuccess": "已复制全部文字到剪贴板",
+    "copyError": "复制文字失败",
+    "copyEmpty": "没有可复制的文字"
   },
   "quiz": {
     "title": "随堂测验",

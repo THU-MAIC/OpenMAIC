@@ -118,8 +118,8 @@ class LocalCheckpointStore implements AssetByteStore {
       if (bavail * bsize < bytes.byteLength + RESERVE_BYTES) diskFull();
       const directory = await this.directory(true);
       // The recorded hash also names the partial file, so collection finds it after a crash.
-      const partial = join(directory, `${hash}.${randomUUID()}`);
-      const file = await open(partial, 'wx', 0o600);
+      const partial = join(/* turbopackIgnore: true */ directory, `${hash}.${randomUUID()}`);
+      const file = await open(/* turbopackIgnore: true */ partial, 'wx', 0o600);
       try {
         try {
           await file.writeFile(bytes);

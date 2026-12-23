@@ -140,10 +140,14 @@ export async function serve(
     // Its log is not this command's result.
     stdio: ['ignore', process.stderr, process.stderr],
     // Out of the terminal's process group: a Ctrl-C reaches it from here only.
+    // On Windows it stays on the console, which delivers the Ctrl-C to it.
     detached: process.platform !== 'win32',
   });
   let forwardedAt = 0;
   const forward = (received: NodeJS.Signals) => {
+    // Windows has no signal to pass on: `kill` would end the runtime at once,
+    // without its shutdown. Ctrl-C reaches it anyway, through the console.
+    if (process.platform === 'win32') return;
     // A second signal ends a runtime that is still draining, so one Ctrl-C
     // must not count twice (under pnpm it arrives twice).
     if (Date.now() - forwardedAt < REPEAT_MS) return;

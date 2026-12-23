@@ -810,7 +810,11 @@
     "mobileEmpty": "아직 판서가 없습니다",
     "mobileEmptyHint": "선생님이 추가한 풀이, 수식, 도표가 여기에 표시됩니다",
     "zoomIn": "확대",
-    "zoomOut": "축소"
+    "zoomOut": "축소",
+    "copyAllText": "모든 텍스트 복사",
+    "copySuccess": "모든 텍스트가 클립보드에 복사되었습니다",
+    "copyError": "텍스트 복사 실패",
+    "copyEmpty": "복사할 텍스트가 없습니다"
   },
   "quiz": {
     "title": "퀴즈",
