@@ -11,7 +11,10 @@ const SIGNAL_EXIT_TIMEOUT_MS = 30_000;
 /** After a signal, how long Next.js may keep finishing open requests once the shutdown is done. */
 const HTTP_CLOSE_GRACE_MS = 10_000;
 
-export async function registerNode(role: 'next' | 'standalone' = 'next'): Promise<void> {
+export async function registerNode(
+  role: 'next' | 'standalone' = 'next',
+  requireWorkers = false,
+): Promise<void> {
   const { warnIfDefaultDatabasePasswordIsPublished } =
     await import('@/lib/server/database-password-warning');
   warnIfDefaultDatabasePasswordIsPublished();
@@ -195,7 +198,12 @@ export async function registerNode(role: 'next' | 'standalone' = 'next'): Promis
   };
 
   if (role === 'standalone' || process.env.OPENMAIC_RUNTIME_MODE?.trim() !== 'external') {
-    await startBackgroundWorkers(workers, retireOnSchemaRefusal, () => !!shutdownPromise);
+    await startBackgroundWorkers(
+      workers,
+      retireOnSchemaRefusal,
+      () => !!shutdownPromise,
+      requireWorkers,
+    );
   }
 
   // Next.js handles SIGTERM/SIGINT itself: it stops accepting connections,

@@ -121,7 +121,8 @@ function accepted({ out }: Context, receipt: CommandReceipt, text: string): numb
 
 const GENERATION_COMMANDS: Record<string, Command> = {
   serve: {
-    run: ({ out, env, signal }) => serve(out, env, signal),
+    options: { 'init-local': { type: 'boolean' } },
+    run: ({ out, env, signal }, _, values) => serve(out, env, signal, !!values['init-local']),
   },
 
   generate: {

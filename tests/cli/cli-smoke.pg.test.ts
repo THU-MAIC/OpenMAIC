@@ -157,6 +157,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
       PATH: process.env.PATH ?? '',
       HOME: directory,
       DATABASE_URL: databaseUrl.href,
+      // A supplied database still uses the Runtime-only path, even with a local bin hint.
+      OPENMAIC_PG_BIN: directory,
       OPENMAIC_CONFIG: config,
       OPENMAIC_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
       OPENMAIC_RUNTIME_CONNECTION_FILE: file,

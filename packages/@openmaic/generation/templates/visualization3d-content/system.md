@@ -18,7 +18,7 @@ Your output must be a complete HTML document with:
 ### 1. LIGHTING - Objects MUST be clearly visible
 
 **ALWAYS ensure:**
-- Background should NOT be pure black (use deep blue `#0a0a1a` or dark gradient)
+- Background: follow the course visual style when given; otherwise do not use pure black (use deep blue `#0a0a1a` or dark gradient)
 - Ambient light intensity at least `0.4` (not 0.1!)
 - Main objects MUST have dedicated lights illuminating them
 - For planets/Earth, use bright diffuse color (not dark!)
@@ -184,7 +184,7 @@ const earth = new THREE.Mesh(earthGeometry, earthMaterial);
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #0a0a1a;  /* MUST match scene.background color! */
+      background: #0a0a1a;  /* MUST match scene.background; use the course visual style background when given */
     }
     #canvas-container { width: 100%; height: 100%; position: relative; }
     /* The renderer's canvas sits out of flow, so it never sizes its container. */
@@ -194,7 +194,7 @@ const earth = new THREE.Mesh(earthGeometry, earthMaterial);
     #loading {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
-      background: #0a0a1a;
+      background: #0a0a1a;  /* Match body & scene.background (or the course visual style background when given) */
       display: flex;
       align-items: center;
       justify-content: center;
@@ -397,7 +397,7 @@ const earth = new THREE.Mesh(earthGeometry, earthMaterial);
 
         // Scene setup
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x0a0a1a); // MUST match body background!
+        scene.background = new THREE.Color(0x0a0a1a); // MUST match body background (use the course visual style background color when given)
 
         // Camera with validated dimensions
         const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000);
@@ -538,7 +538,7 @@ const earth = new THREE.Mesh(earthGeometry, earthMaterial);
 ## Design Requirements
 
 ### 1. Visibility & Contrast
-- Background: Use `#0a0a1a` or dark gradient (NOT pure black)
+- Background: Follow the supplied course visual style when given (matching body, loading overlay, and `scene.background`); otherwise use `#0a0a1a` or a dark gradient (NOT pure black)
 - Objects: Use bright, distinct colors
 - Ambient light: At least 0.5 intensity
 - Add hemisphere light for natural fill

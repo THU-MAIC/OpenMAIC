@@ -2,7 +2,10 @@
  * `openmaic serve`: runs the Runtime kernel in the foreground, as
  * `pnpm runtime` does, unless one already answers.
  */
-import { spawn } from 'node:child_process';
+import { fork, spawn } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { CliError, EXIT } from './errors';
 import { constants } from 'node:os';
 
 import { createRuntimeClient } from '../runtime/contract/generated/sdk';
@@ -11,6 +14,7 @@ import type { Output } from './output';
 import {
   CHECKOUT,
   connectionFilePath,
+  localPaths,
   NoTargetError,
   readConnectionFile,
   type Env,
@@ -57,8 +61,69 @@ async function running(file: string, signal: AbortSignal): Promise<RuntimeTarget
   }
 }
 
-export async function serve(out: Output, env: Env, signal: AbortSignal): Promise<number> {
+async function managed(out: Output, env: Env, init: boolean) {
+  const child = fork(join(CHECKOUT, 'launcher/serve.ts'), init ? ['--init-local'] : [], {
+    cwd: CHECKOUT,
+    env: env as NodeJS.ProcessEnv,
+    execArgv: ['--import', 'tsx'],
+    stdio: ['ignore', process.stderr, process.stderr, 'ipc'],
+    detached: process.platform !== 'win32',
+  });
+  let fallback = false;
+  const stop = () => {
+    if (child.connected) child.disconnect();
+  };
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+  for (const name of signals) process.on(name, stop);
+  try {
+    return await new Promise<number | undefined>((resolve, reject) => {
+      child.once('error', reject);
+      child.on(
+        'message',
+        (message: {
+          fallback?: boolean;
+          webUrl: string;
+          url: string;
+          pid: number;
+          connectionFile: string;
+        }) => {
+          if (message.fallback) {
+            fallback = true;
+            return;
+          }
+          const { url, pid, webUrl, connectionFile } = message;
+          out.result({ status: 'started', url, pid, webUrl, connectionFile }, 'Open ' + webUrl);
+        },
+      );
+      child.once('exit', (code) => resolve(fallback && code === 0 ? undefined : (code ?? 1)));
+    });
+  } finally {
+    for (const name of signals) process.off(name, stop);
+  }
+}
+
+export async function serve(
+  out: Output,
+  env: Env,
+  signal: AbortSignal,
+  init = false,
+): Promise<number> {
+  const external =
+    env.DATABASE_URL && /^postgres(ql)?:/i.test(env.DATABASE_URL) && URL.canParse(env.DATABASE_URL);
+  if (init || (env.OPENMAIC_PG_BIN && !external)) {
+    const result = await managed(out, env, init);
+    if (result !== undefined) return result;
+    signal.throwIfAborted();
+  }
   const file = connectionFilePath(env);
+  if (existsSync(join(CHECKOUT, 'data/runtime/local.json'))) {
+    const { connection } = localPaths();
+    if (file === connection || (existsSync(file) && realpathSync(file) === connection))
+      throw new CliError(
+        EXIT.connection,
+        'This connection file belongs to the local database. Choose a different file.',
+      );
+  }
   const existing = await running(file, signal);
   if (existing) {
     const { url, pid } = existing;

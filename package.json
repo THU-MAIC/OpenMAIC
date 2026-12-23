@@ -14,7 +14,7 @@
     "gen:video-export-katex": "node scripts/generate-video-export-katex.mjs",
     "gen:video-export-noto-cjk": "node scripts/generate-video-export-noto-cjk.mjs",
     "gen:video-export-noto-script-fonts": "node scripts/generate-video-export-noto-script-fonts.mjs",
-    "dev": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && next dev",
+    "dev": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && node launcher/dev.mjs",
     "build": "node scripts/sync-interactive-assets.mjs && node scripts/prepare-code-editor.mjs && node scripts/build-standalone-player.mjs && next build",
     "start": "next start",
     "runtime": "node --env-file-if-exists=.env.local --import tsx --import ./eval/shared/node-conditions.mjs runtime/main.ts",
