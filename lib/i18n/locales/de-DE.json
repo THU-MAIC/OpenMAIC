@@ -1107,8 +1107,6 @@
     "rename": "Umbenennen",
     "renamePlaceholder": "Kursnamen eingeben",
     "renameFailed": "Kurs konnte nicht umbenannt werden",
-    "downloadDraft": "Entwurf herunterladen (JSON ohne Medien)",
-    "saveUpgradeRequired": "Editor-Update erforderlich. Kurs nicht gespeichert. Tab offen lassen. Die JSON-Datei dient nur zur manuellen Wiederherstellung und lässt sich nicht direkt importieren. Sie enthält Seiten und Medienverweise, aber keine Mediendateien, Chats oder separate Gliederung. Neuladen löscht den Entwurf.",
     "saveRefused": "Deine Änderungen wurden nicht gespeichert: Du darfst diesen Kurs nicht bearbeiten.",
     "searchPlaceholder": "Kurse durchsuchen...",
     "searchAriaLabel": "Kurse durchsuchen",

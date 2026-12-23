@@ -301,28 +301,6 @@ describe('undo and redo across the course', () => {
 });
 
 describe('saving what an undo changed', () => {
-  it('retains an unsaved draft without timers or keepalive retries after an upgrade refusal', async () => {
-    const storage = await import('@/lib/utils/stage-storage');
-    const { flushStageSave, writePendingChangesForUnload } = await import('@/lib/store/stage');
-    const save = vi.mocked(storage.saveStageDataIncremental);
-    vi.useFakeTimers();
-    try {
-      const error = Object.assign(new Error('upgrade'), { code: 'SLIDE_SIZING_UPGRADE_REQUIRED' });
-      save.mockClear().mockRejectedValueOnce(error);
-      useStageStore.getState().updateScene('p1', { title: 'Draft' });
-      await expect(flushStageSave()).rejects.toBe(error);
-      useStageStore.getState().updateScene('p1', { title: 'Still editing' });
-      await vi.advanceTimersByTimeAsync(60000);
-      expect(save).toHaveBeenCalledTimes(1);
-      expect(writePendingChangesForUnload()).toBe(true);
-      expect(useStageStore.getState().scenes[0].title).toBe('Still editing');
-      await expect(flushStageSave()).rejects.toBe(error);
-    } finally {
-      discardPendingStageChanges(STAGE);
-      vi.useRealTimers();
-    }
-  });
-
   it('still writes a change made while another save is on the wire', async () => {
     const storage = await import('@/lib/utils/stage-storage');
     const save = vi.mocked(storage.saveStageDataIncremental);

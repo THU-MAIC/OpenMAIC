@@ -1,9 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { BrowserDocumentStore, HttpDocumentStore } from '@openmaic/storage';
 import { createDefaultSlide, createDefaultTextElement } from '@/lib/edit/slide-edit-elements';
 import { rewriteImportedSlideMediaRefs } from '@/lib/import/use-import-classroom';
-import { needsSizingUpgrade, SIZING_UPGRADE_REQUIRED } from '@/lib/persistence/slide-sizing';
 import {
   validateElementPatch,
   validateSlideCanvas,
@@ -76,7 +75,6 @@ describe('slide sizing compatibility', () => {
     const sent: Request[] = [];
     const store = new HttpDocumentStore({
       baseUrl: 'http://local',
-      headers: () => ({ 'x-openmaic-slide-sizing': '1' }),
       fetch: async (url, init) => {
         sent.push(new Request(url, init));
         return new Response(null, { status: 204 });
@@ -91,53 +89,11 @@ describe('slide sizing compatibility', () => {
     expect(sent).toHaveLength(3);
     expect(sent[1].keepalive).toBe(true);
     for (const req of sent) {
-      expect(req.headers.get('x-openmaic-slide-sizing')).toBe('1');
       const body = await req.json();
       expect((body.scenes?.[0] ?? body).content.canvas.elements).toEqual([marked]);
     }
   });
-  it('does not silently fall back on an upgrade refusal', async () => {
-    const fetch = vi.fn(async () =>
-      Response.json(
-        { error: { code: SIZING_UPGRADE_REQUIRED, message: 'upgrade' } },
-        { status: 409 },
-      ),
-    );
-    const store = new HttpDocumentStore({ baseUrl: 'http://local', fetch });
-    await expect(store.putScene('stage', scene)).rejects.toMatchObject({
-      code: SIZING_UPGRADE_REQUIRED,
-      status: 409,
-    });
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-  it('keeps compatibility enforcement dormant before rollout', () => {
-    vi.stubEnv('OPENMAIC_REQUIRE_SLIDE_SIZING_WRITER', '0');
-    try {
-      expect(needsSizingUpgrade(new Request('http://local', { method: 'PUT' }))).toBe(false);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
 });
-
-it.each([undefined, '0', 'intermediate', '2', '1'])(
-  'requires exactly the final capability (%s)',
-  (cap) => {
-    vi.stubEnv('OPENMAIC_REQUIRE_SLIDE_SIZING_WRITER', '1');
-    try {
-      expect(
-        needsSizingUpgrade(
-          new Request('http://local', {
-            method: 'PUT',
-            headers: cap ? { 'x-openmaic-slide-sizing': cap } : {},
-          }),
-        ),
-      ).toBe(cap !== '1');
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  },
-);
 
 it.each(['image', 'video', 'audio'])('strips sizing before %s media early returns', (type) => {
   const element = { type, id: 'media', src: 'https://example.org/media', height: 182 };
@@ -146,4 +102,16 @@ it.each(['image', 'video', 'audio'])('strips sizing before %s media early return
     { refToNewId: new Map(), posterRefToNewId: new Map(), posterByMediaRef: new Map() },
   );
   expect(result.elements).toEqual([element]);
+});
+
+it('leaves primitive ZIP entries in place while stripping sizing from real elements', () => {
+  const elements = [3, marked] as never[];
+  const result = rewriteImportedSlideMediaRefs(
+    { ...slide, elements },
+    { refToNewId: new Map(), posterRefToNewId: new Map(), posterByMediaRef: new Map() },
+  );
+  expect(result.elements).toEqual([3, createDefaultTextElement('t')]);
+  expect(elements).toEqual([3, marked]);
+  expect(marked.autoHeight).toBe(true);
+  expect(marked.textOverflow).toBeDefined();
 });

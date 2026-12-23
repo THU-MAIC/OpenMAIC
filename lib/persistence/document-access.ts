@@ -4,7 +4,7 @@ export type DocumentAction =
   | { kind: 'list' }
   | { kind: 'read'; stageId: string }
   | { kind: 'create'; stageId: string }
-  | { kind: 'write'; stageId: string; target: 'stage' | 'scene' }
+  | { kind: 'write'; stageId: string }
   | { kind: 'delete'; stageId: string }
   | { kind: 'unknown' };
 
@@ -50,11 +50,11 @@ export function parseDocumentAction(method: string, url: string): DocumentAction
     return { kind: 'unknown' };
   }
   if (parts.length === 3 && parts[2] === 'stage') {
-    return method === 'PUT' ? { kind: 'write', stageId, target: 'stage' } : { kind: 'unknown' };
+    return method === 'PUT' ? { kind: 'write', stageId } : { kind: 'unknown' };
   }
   if (parts.length === 4 && parts[2] === 'scenes' && isQueryableSegment(parts[3]!)) {
     if (method === 'GET') return { kind: 'read', stageId };
-    if (method === 'PUT' || method === 'DELETE') return { kind: 'write', stageId, target: 'scene' };
+    if (method === 'PUT' || method === 'DELETE') return { kind: 'write', stageId };
   }
   return { kind: 'unknown' };
 }

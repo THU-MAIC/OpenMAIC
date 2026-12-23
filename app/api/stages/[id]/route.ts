@@ -18,17 +18,13 @@
  * Server persistence gates the family (see `app/api/stages/route.ts`): without
  * a DATABASE_URL it answers a plain 404; the agent runtime is not required.
  */
-import { needsSizingUpgrade, SIZING_UPGRADE_REQUIRED } from '@/lib/persistence/slide-sizing';
 import type { NextRequest } from 'next/server';
 
 import { DocumentNotFoundError, DocumentVersionError, type MaicDocument } from '@openmaic/storage';
 
 import { isServerPersistenceConfigured } from '@/lib/config/feature-flags';
 import { apiError } from '@/lib/server/api-response';
-import {
-  getOwnerScopedDocumentStore,
-  ownsWritableStage,
-} from '@/lib/server/agent-runtime/owner-scoped-documents';
+import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-scoped-documents';
 import { ownerApiError, ownerJson, ownerNotFound } from '@/lib/server/agent-runtime/route-response';
 import { deleteCourse, renameCourse } from '@/lib/server/courses/commands';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
@@ -163,19 +159,6 @@ export async function PUT(req: NextRequest, { params }: Params) {
     // inside the write transaction, so a foreign id still refuses there.
     const existing = await store.loadDocument(id);
     if (!existing) return ownerNotFound(responseHeaders);
-    if (needsSizingUpgrade(req)) {
-      if (!(await ownsWritableStage(principal.ownerId, id))) return ownerNotFound(responseHeaders);
-      return ownerJson(
-        {
-          error: {
-            code: SIZING_UPGRADE_REQUIRED,
-            message: 'Update the editor before saving slides.',
-          },
-        },
-        409,
-        responseHeaders,
-      );
-    }
     try {
       // The server is authoritative for "last modified": bumping updatedAt
       // keeps the manifest/freshness signal accurate for this route's writes.

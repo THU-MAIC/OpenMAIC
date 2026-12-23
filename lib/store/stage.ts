@@ -1,12 +1,3 @@
-import {
-  newWriteSession,
-  rememberDraft,
-  retainRefusedDraft,
-  clearRefusedDrafts,
-  getRefusedDrafts,
-  type WriteSession,
-} from '@/lib/persistence/refused-drafts';
-import { isSizingUpgradeError } from '@/lib/persistence/slide-sizing';
 import { create } from 'zustand';
 import {
   makeScene,
@@ -161,8 +152,6 @@ function announceStageWriteSettled(): void {
 const SAVE_DEBOUNCE_MS = 500;
 const SAVE_BACKOFF_MAX_MS = 30_000;
 let consecutiveFlushFailures = 0;
-// A version refusal cannot be healed by a timer. Keep the live draft dirty.
-let session = newWriteSession();
 
 function nextSaveDelayMs(): number {
   if (consecutiveFlushFailures === 0) return SAVE_DEBOUNCE_MS;
@@ -170,20 +159,7 @@ function nextSaveDelayMs(): number {
 }
 
 /** A refused write is said out loud, once per course (`save-refusal-notice`). */
-function noticeIfRefused(stageId: string, error: unknown, writer: WriteSession): void {
-  if (isSizingUpgradeError(error)) {
-    writer.refusal = error;
-    retainRefusedDraft(writer);
-    if (writer === session) {
-      cancelScheduledSave();
-      // A learner may have progressed while the rejected write was in flight.
-      for (const { change } of pendingChanges.values()) {
-        if (change.kind === 'scene') syncLearnerRuntime(stageId, change.sceneId);
-      }
-      if (hasIndependentChanges()) schedulePendingSave();
-    }
-    return;
-  }
+function noticeIfRefused(stageId: string, error: unknown): void {
   void import('@/lib/store/save-refusal-notice')
     .then((module) => module.noticeRefusedSave(stageId, error))
     .catch(() => undefined);
@@ -206,12 +182,10 @@ function resetPendingChanges(stageId: string | null = null): void {
   cancelScheduledSave();
   pendingChanges.clear();
   pendingStageId = stageId;
-  session = newWriteSession();
   consecutiveFlushFailures = 0;
 }
 
 function schedulePendingSave(): void {
-  if (session.refusal && !hasIndependentChanges()) return;
   // Once a write has failed, keep the already-armed backoff timer. Streaming
   // chat mutations are already represented by the dirty descriptor; rearming
   // per delta would collapse the backoff to the base cadence or starve it.
@@ -270,7 +244,7 @@ export function hasLearnerSceneChange(stageId: string, sceneId: string): boolean
   return isServerGeneratingStage(stageId) && learnerChangedScenes.has(sceneId);
 }
 
-/** Sync PBL learner progress independently when course document writes are blocked. */
+/** Write a fenced course's PBL learner progress to its runtime store (no document write). */
 function syncLearnerRuntime(stageId: string, sceneId: string): void {
   const pending = learnerRuntimeSyncs.get(sceneId);
   if (pending) clearTimeout(pending);
@@ -296,21 +270,6 @@ const DOCUMENT_CHANGE_KINDS = new Set<PendingChange['kind']>([
   'outline',
 ]);
 
-// Refusal blocks only the course document. Chat runtime and the local
-// reading position have independent destinations and retry bookkeeping.
-function hasIndependentChanges() {
-  return pendingChanges.has('chats') || pendingChanges.has('currentScene');
-}
-
-function writableChanges() {
-  const changes = new Map(pendingChanges);
-  if (session.refusal) {
-    for (const [key, entry] of changes)
-      if (DOCUMENT_CHANGE_KINDS.has(entry.change.kind)) changes.delete(key);
-  }
-  return changes;
-}
-
 function markPendingChanges(stageId: string | undefined, ...changes: PendingChange[]): void {
   if (!stageId || isStageDeleted(stageId)) return;
   if (changes.some((change) => DOCUMENT_CHANGE_KINDS.has(change.kind))) documentEditClock += 1;
@@ -324,10 +283,7 @@ function markPendingChanges(stageId: string | undefined, ...changes: PendingChan
     if (changes.length === 0) return;
   }
   if (pendingStageId !== stageId) resetPendingChanges(stageId);
-  const state = useStageStore.getState();
-  if (state.stage?.id === stageId) rememberDraft(session, state.stage, state.scenes);
   for (const change of changes) {
-    if (session.refusal && change.kind === 'scene') syncLearnerRuntime(stageId, change.sceneId);
     pendingRevision += 1;
     pendingChanges.set(pendingChangeKey(change), { change, revision: pendingRevision });
   }
@@ -859,12 +815,10 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
     if (
       departingState.stage?.id &&
       pendingStageId === departingState.stage.id &&
-      pendingChanges.size > 0 &&
-      (!session.refusal || hasIndependentChanges())
+      pendingChanges.size > 0
     ) {
-      const writer = session;
       const departingStageId = departingState.stage.id;
-      const departingDirty = writableChanges();
+      const departingDirty = new Map(pendingChanges);
       const departingSnapshot = persistenceSnapshot(departingState);
       // The deletion epoch travels with the snapshot: a deletion during the
       // retry window permanently invalidates both attempts, even if a
@@ -900,13 +854,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
               lastFailedKeys = result;
               if (lastFailedKeys.size === 0) return;
             } catch (error) {
-              if (isSizingUpgradeError(error)) {
-                noticeIfRefused(departingStageId, error, writer);
-                for (const [key, entry] of departingDirty)
-                  if (DOCUMENT_CHANGE_KINDS.has(entry.change.kind)) departingDirty.delete(key);
-                if (!departingDirty.size) return;
-                continue;
-              }
               if (attempt === 1) throw error;
             }
             await delay(DEPARTING_STAGE_RETRY_DELAY_MS);
@@ -1218,14 +1165,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   // durability (e.g. setGenerationComplete) can avoid recording state that
   // outruns the scene data.
   saveToStorage: () => {
-    const active = get().stage?.id;
-    if (active && pendingStageId !== active) resetPendingChanges(active);
-    const writer = session;
     const run = async (): Promise<boolean> => {
-      if (writer.refusal) {
-        await flushStageSave().catch(() => undefined);
-        return false;
-      }
       const { stage, scenes, currentSceneId, chats, chatSnapshot, outlines, generationComplete } =
         get();
       if (!stage?.id) {
@@ -1238,7 +1178,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
       // Epoch captured with the state read above: a deletion during the PBL
       // preparation await below permanently invalidates this write.
       const capturedEpoch = stageDeletionEpoch(stage.id);
-      rememberDraft(writer, stage, scenes);
       const pendingAtStart = new Map(pendingChanges);
       // Only the incremental flush advances a scoped chat baseline. Two saves
       // captured before the first commit cannot see each other's new chats,
@@ -1248,7 +1187,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
       try {
         const persistedScenes = await preparePBLScenesForDocumentPersistence(stage.id, scenes);
         const { saveStageData } = await loadStageStorageModule();
-        if (writer.refusal) return false;
         const result = await saveStageData(
           stage.id,
           {
@@ -1275,7 +1213,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
           return false;
         }
 
-        if (writer !== session || writer.refusal) return false;
         const failedKeys = new Set(
           (result === 'chats-dropped' ? [] : (result?.failedChanges ?? [])).map(pendingChangeKey),
         );
@@ -1312,7 +1249,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
         return true;
       } catch (error) {
         log.error('Failed to save to storage:', error);
-        noticeIfRefused(stage.id, error, writer);
+        noticeIfRefused(stage.id, error);
         return false;
       }
     };
@@ -1417,10 +1354,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
       }
 
       const { loadStageData } = await loadStageStorageModule();
-      if (session.refusal && hasIndependentChanges()) {
-        await settlePendingStageSave();
-        if (!isCurrentStageSceneLoadToken(token)) return;
-      }
       const data = await loadStageData(stageId, nativeChat);
 
       const outlinesRecord = data?.outline;
@@ -1534,7 +1467,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   },
 
   clearStore: () => {
-    if (session.refusal && hasIndependentChanges()) kickPendingSave();
     claimStageSceneLoadToken();
     resetPendingChanges();
     set(clearedStageState());
@@ -1563,9 +1495,7 @@ function startFlushRound(): FlushRound | null {
   if (!pendingStageId || pendingChanges.size === 0) return null;
 
   const stageId = pendingStageId;
-  const writer = session;
-  const dirtySnapshot = writableChanges();
-  if (!dirtySnapshot.size) return null;
+  const dirtySnapshot = new Map(pendingChanges);
   const state = useStageStore.getState();
   if (state.stage?.id !== stageId) {
     resetPendingChanges(state.stage?.id ?? null);
@@ -1587,12 +1517,6 @@ function startFlushRound(): FlushRound | null {
       // landed would make the next saveChatSessions no-op-skip them as
       // already durable and corrupt the cross-tab conflict baseline — mirror
       // of the stale-dropped handling in saveToStorage.
-      if (writer !== session) return new Set<string>();
-      if (
-        writer.refusal &&
-        [...dirtySnapshot.values()].some(({ change }) => DOCUMENT_CHANGE_KINDS.has(change.kind))
-      )
-        throw writer.refusal;
       const staleDropped = result === 'stale-dropped';
       const failedKeys = typeof result === 'string' ? new Set<string>() : result;
       if (typeof result !== 'string' && dirtySnapshot.has('chats') && !failedKeys.has('chats')) {
@@ -1618,8 +1542,8 @@ function startFlushRound(): FlushRound | null {
       return failedKeys;
     } catch (error) {
       log.error(`Failed to flush pending stage changes for ${stageId}:`, error);
-      noticeIfRefused(stageId, error, writer);
-      if (writer === session) recordFlushOutcome(true);
+      noticeIfRefused(stageId, error);
+      recordFlushOutcome(true);
       throw error;
     } finally {
       flushInFlight = null;
@@ -1654,27 +1578,13 @@ function roundCoversEntry(
  * successful document commit.
  */
 export async function flushStageSave(): Promise<void> {
-  const writer = session;
-  try {
-    await drainWritableChanges();
-  } catch (error) {
-    // On a mixed round the document failed before its independent tail ran.
-    if (writer !== session || !isSizingUpgradeError(error) || !hasIndependentChanges()) throw error;
-    await drainWritableChanges();
-  }
-  if (writer.refusal) throw writer.refusal;
-}
-
-async function drainWritableChanges(): Promise<void> {
-  const writer = session;
   const entryStageId = pendingStageId;
   const entryRevision = pendingRevision;
   const entrySnapshot = new Map(
-    [...writableChanges()].filter(([, entry]) => entry.revision <= entryRevision),
+    [...pendingChanges].filter(([, entry]) => entry.revision <= entryRevision),
   );
 
   for (let round = 0; round < MAX_FLUSH_DRAIN_ROUNDS; round += 1) {
-    if (writer !== session) return;
     const stillPendingAtEntry = [...entrySnapshot].some(([key, entry]) => {
       const pending = pendingChanges.get(key);
       return (
@@ -1747,10 +1657,6 @@ function roundWritesWholeDocument(round: FlushRound): boolean {
  * same scene or stage.
  */
 export function writePendingChangesForUnload(): boolean {
-  if (session.refusal) {
-    if (hasIndependentChanges()) kickPendingSave();
-    return true;
-  }
   const stageId = pendingStageId;
   if (!stageId || pendingChanges.size === 0) return false;
   const state = useStageStore.getState();
@@ -1782,7 +1688,6 @@ export function writePendingChangesForUnload(): boolean {
   if (entries.size === 0) return overtakesInFlightSave;
   const snapshot = persistenceSnapshot(state);
   if (!snapshot.stage) return false;
-  const writer = session;
   const result = storage.writeStageChangesForUnload(
     stageId,
     [...entries.values()].map(({ change }) => change),
@@ -1794,7 +1699,6 @@ export function writePendingChangesForUnload(): boolean {
       chatSnapshot: snapshot.chatSnapshot,
     },
     stageDeletionEpoch(stageId),
-    (error) => noticeIfRefused(stageId, error, writer),
   );
 
   const sentEntries = new Map<string, PendingEntry>();
@@ -1811,7 +1715,7 @@ export function writePendingChangesForUnload(): boolean {
       for (const [key, entry] of sentEntries) {
         if (keepaliveSentRevisions.get(key) === entry.revision) keepaliveSentRevisions.delete(key);
       }
-      if (!succeeded && writer === session && pendingStageId === stageId) {
+      if (!succeeded && pendingStageId === stageId) {
         // The page stayed and a write failed: queue the changes again, unless
         // a newer edit of the same unit is already waiting.
         for (const [key, entry] of sentEntries) {
@@ -1841,7 +1745,7 @@ export function handleBeforeUnload(event: Pick<BeforeUnloadEvent, 'preventDefaul
   // Whatever is left (chats, and anything that could not be sent above)
   // still gets the regular attempt, which completes if the user stays.
   kickPendingSave();
-  if (wouldLoseChanges || getRefusedDrafts().size > 0) {
+  if (wouldLoseChanges) {
     event.preventDefault();
     // Older browsers ask only when returnValue is set.
     (event as { returnValue?: unknown }).returnValue = '';
@@ -1849,7 +1753,6 @@ export function handleBeforeUnload(event: Pick<BeforeUnloadEvent, 'preventDefaul
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('auth-change', clearRefusedDrafts);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') kickPendingSave();
   });

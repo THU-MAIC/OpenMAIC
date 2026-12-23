@@ -1107,8 +1107,6 @@
     "rename": "重命名",
     "renamePlaceholder": "输入课堂名称",
     "renameFailed": "重命名失败",
-    "downloadDraft": "下载课件草稿（JSON，不含媒体文件）",
-    "saveUpgradeRequired": "编辑器需要升级，课件尚未保存。请保持此页打开。JSON 仅供手动找回内容，不能直接导入。文件包含课件页面和媒体引用，不含媒体文件、聊天或独立大纲。刷新后本页草稿会丢失。",
     "saveRefused": "改动没有保存：你没有编辑这节课的权限。",
     "searchPlaceholder": "搜索课程...",
     "searchAriaLabel": "搜索课程",

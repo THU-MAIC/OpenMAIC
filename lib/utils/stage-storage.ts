@@ -45,7 +45,6 @@ import {
 } from './chat-storage-lock';
 import {
   DocumentVersionError,
-  HttpDocumentStoreError,
   type DocumentStore,
   type HttpDocumentWriteOptions,
 } from '@openmaic/storage';
@@ -92,26 +91,6 @@ const log = createLogger('StageStorage');
  * pre-server browser data does), so an open library can list them again.
  */
 export const LIBRARY_CHANGED_EVENT = 'openmaic:library-changed';
-
-function needsAggregateUpgrade(error: unknown, stageId: string): boolean {
-  if (error instanceof DocumentVersionError)
-    return error.kind === 'not-current' && error.stageId === stageId;
-  if (
-    !(error instanceof HttpDocumentStoreError) ||
-    error.status !== 400 ||
-    error.code !== 'VALIDATION_FAILED'
-  )
-    return false;
-  const details = error.details;
-  return (
-    typeof details === 'object' &&
-    details !== null &&
-    'stageId' in details &&
-    details.stageId === stageId &&
-    'versionError' in details &&
-    details.versionError === 'not-current'
-  );
-}
 
 export interface StageStoreData {
   stage: Stage;
@@ -468,7 +447,15 @@ export async function saveStageDataIncremental(
         }
         await withRuntimeStorageSharedLock(async () => {
           const now = Date.now();
-          const fullSave = async (persistedScenes: Scene[]) => {
+          const fullSave = async () => {
+            if (isStageWriteStale(stageId, capturedEpoch)) {
+              dropped = true;
+              return;
+            }
+            const persistedScenes = await preparePBLScenesForDocumentPersistence(
+              stageId,
+              data.scenes,
+            );
             // Preparation awaited: last re-check immediately before the write.
             if (isStageWriteStale(stageId, capturedEpoch)) {
               dropped = true;
@@ -495,25 +482,19 @@ export async function saveStageDataIncremental(
           // outline already require the aggregate contract, and any batch with
           // more than one document category follows that same atomic path.
           if (!existing || has('structure') || has('outline') || documentCategories.size > 1) {
-            if (isStageWriteStale(stageId, capturedEpoch)) {
-              dropped = true;
-              return;
-            }
-            const prepared = await preparePBLScenesForDocumentPersistence(stageId, data.scenes);
-            await fullSave(prepared);
+            await fullSave();
             return;
           }
 
-          // Only live edits carry learner state. Stored siblings are design
-          // templates and must never be synchronized back to the runtime.
-          const persistedScenes = dirtySceneIds.size
-            ? await preparePBLScenesForDocumentPersistence(
-                stageId,
-                data.scenes.filter((scene) => dirtySceneIds.has(scene.id)),
-              )
-            : [];
           try {
             if (dirtySceneIds.size > 0) {
+              const dirtyScenes = data.scenes.filter((scene) => dirtySceneIds.has(scene.id));
+              // Preparation synchronizes and strips each PBL scene independently;
+              // it has no sibling-scene dependency, so the hot path stays local.
+              const persistedScenes = await preparePBLScenesForDocumentPersistence(
+                stageId,
+                dirtyScenes,
+              );
               for (const scene of persistedScenes) {
                 const index = data.scenes.findIndex((candidate) => candidate.id === scene.id);
                 // Preparation and prior iterations awaited: re-check before
@@ -537,20 +518,8 @@ export async function saveStageDataIncremental(
           } catch (error) {
             // Incremental APIs reject pre-versioned destinations. The aggregate
             // save migrates/stamps the whole document coherently.
-            if (needsAggregateUpgrade(error, stageId)) {
-              // An upgrade is not a structural edit. Do not replace siblings
-              // or the roster with an older copy from this tab.
-              const edits = new Map(persistedScenes.map((scene) => [scene.id, scene]));
-              const merged = existing.scenes.map((scene) => edits.get(scene.id) ?? scene);
-              const storedIds = new Set(existing.scenes.map((scene) => scene.id));
-              for (const scene of edits.values()) if (!storedIds.has(scene.id)) merged.push(scene);
-              data = {
-                ...data,
-                stage: has('stage') ? data.stage : existing.stage,
-                scenes: merged,
-                outline: existing.outline as AppDocumentOutline | undefined,
-              };
-              await fullSave(merged);
+            if (error instanceof DocumentVersionError && error.kind === 'not-current') {
+              await fullSave();
               return;
             }
             throw error;
@@ -660,7 +629,6 @@ export function writeStageChangesForUnload(
   changes: readonly PendingChange[],
   data: StageStoreData,
   capturedEpoch: number,
-  onFailure?: (error: unknown) => void,
 ): UnloadWriteResult {
   const sent: PendingChange[] = [];
   const deferred: PendingChange[] = [];
@@ -745,7 +713,6 @@ export function writeStageChangesForUnload(
           .then(
             () => true,
             (error: unknown) => {
-              onFailure?.(error);
               log.warn(`Unload write of ${change.kind} for stage ${stageId} failed:`, error);
               return false;
             },

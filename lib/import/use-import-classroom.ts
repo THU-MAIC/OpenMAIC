@@ -148,7 +148,9 @@ export function rewriteImportedSlideMediaRefs(
     ...slide,
     background,
     elements: slide.elements.map((source) => {
-      const element = stripImportedSizing(source);
+      // Only object entries can carry sizing metadata in a legacy ZIP.
+      const element =
+        typeof source === 'object' && source !== null ? stripImportedSizing(source) : source;
       if (element.type === 'image') {
         const src =
           rewriteImportedMediaRef(element.src, mappedString(mappings.refToNewId, element.src)) ??

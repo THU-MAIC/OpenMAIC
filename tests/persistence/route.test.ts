@@ -994,42 +994,10 @@ describe('embedded persistence route', () => {
       query: vi.fn().mockResolvedValue({ rows: [] }),
     };
 
-    // Even a payload that dropped all sizing metadata can overwrite a newer document.
-    const { readStageMeta } = await import('@/lib/persistence/stage-meta');
-    vi.mocked(readStageMeta).mockResolvedValue({
-      stageId: 'stage/slash',
-      ownerId: 'anon:' + BOUNDARY_COOKIE,
-      isPublic: false,
-      publishedAt: null,
-      generationComplete: true,
-      deletedAt: null,
-    });
-    vi.stubEnv('OPENMAIC_REQUIRE_SLIDE_SIZING_WRITER', '1');
-    for (const tail of ['', '/scenes/scene%2Fid']) {
-      const rejected = await handlePersistenceRequest(
-        new Request('http://localhost/api/persistence/documents/stage%2Fslash' + tail, {
-          method: 'PUT',
-          headers: { cookie: 'anonymous_id=' + BOUNDARY_COOKIE },
-          keepalive: tail !== '',
-          body: '{}',
-        }),
-        { poolFactory: () => pool as never },
-      );
-      expect(rejected.status).toBe(409);
-      expect(await rejected.json()).toMatchObject({
-        error: { code: 'SLIDE_SIZING_UPGRADE_REQUIRED' },
-      });
-    }
-    expect(seen).toHaveLength(0);
-
     const put = await handlePersistenceRequest(
       new Request('http://localhost/api/persistence/documents/stage%2Fslash', {
         method: 'PUT',
-        headers: {
-          'content-type': 'application/json',
-          cookie: 'anonymous_id=' + BOUNDARY_COOKIE,
-          'x-openmaic-slide-sizing': '1',
-        },
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ hello: 'world' }),
       }),
       { poolFactory: () => pool as never },
@@ -1053,18 +1021,6 @@ describe('embedded persistence route', () => {
     expect(seen[0]?.url).toContain('stage%2Fslash');
     expect(seen[0]?.body).toBe(JSON.stringify({ hello: 'world' }));
     expect(seen[1]?.method).toBe('DELETE');
-
-    // A metadata-only PUT cannot replace slide content and needs no sizing header.
-    const metadata = await handlePersistenceRequest(
-      new Request('http://localhost/api/persistence/documents/stage%2Fslash/stage', {
-        method: 'PUT',
-        headers: { cookie: 'anonymous_id=' + BOUNDARY_COOKIE },
-        body: '{}',
-      }),
-      { poolFactory: () => pool as never },
-    );
-    expect(metadata.status).toBe(201);
-    expect(seen[2]?.url).toContain('stage%2Fslash/stage');
   });
 
   // The adapter claims to be a `ServerResponse` through an `as unknown as`

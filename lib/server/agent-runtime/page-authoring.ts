@@ -6,13 +6,8 @@
  * input carries what, how a failed call is retried) lives here, so a change to
  * the way pages are written changes this text and not the skills.
  */
-const MANAGED_TEXT_GUIDANCE =
-  'Preserve editor-managed text frames during local edits. Never copy sizing permissions or measured bounds into new elements. When a replacement is blocked by editor-managed text, leave the original intact even for an explicit rebuild request and explain the limitation. Do not bypass it by deleting the page. If it is unclear whether the user wants to replace an editor-managed text frame, ask before replacing it.';
-
 export const PAGE_AUTHORING_GUIDE = [
   '## Writing pages',
-  '',
-  MANAGED_TEXT_GUIDANCE,
   '',
   'Skills say what a page must teach, how it sounds and how it looks. This section says how to write it, and applies wherever a skill tells you to build a page, write its narration or rebuild it.',
   '',
@@ -41,8 +36,6 @@ export const PAGE_AUTHORING_GUIDE = [
  */
 export const DIRECT_PAGE_AUTHORING_GUIDE = [
   '## Writing pages',
-  '',
-  MANAGED_TEXT_GUIDANCE,
   '',
   'Skills say what a page must teach, how it sounds and how it looks. This section says how to write it, and applies wherever a skill tells you to build a page, write its narration or rebuild it. You write every page yourself. There is no page generator in this session: where an installed skill or an earlier message says `generate_scene`, write the page with one `edit_deck` insert, and where it says `generate_actions`, write the `/actions` of that page yourself. Anything such a step says to pass to a generator is an instruction to you about that page.',
   '',

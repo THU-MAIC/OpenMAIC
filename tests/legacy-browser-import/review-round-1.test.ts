@@ -36,7 +36,7 @@ import {
   seedRuntimeStore,
   slideScene,
 } from './harness';
-import { DOCS_COURSE, GEN_IMAGE, TABLES_COURSE, seedLatestBrowser } from './fixtures';
+import { DOCS_COURSE, TABLES_COURSE, seedLatestBrowser } from './fixtures';
 
 const OWNER_C = 'anon:cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
@@ -425,78 +425,3 @@ it('cleans historical sizing before deciding between two copies without mutating
   expect(found?.document.scenes[0]?.content).toMatchObject({ canvas: { elements: [clean] } });
   expect(content.canvas.elements[0]).toHaveProperty('autoHeight', false);
 });
-
-it.each([{}, { elements: [null, 3] }])(
-  'imports a selected historical canvas %j through the final write',
-  async (canvas) => {
-    const legacy = new LegacyBrowserDatabase();
-    await legacy.stages.put({ id: 'both', name: 'Earlier', createdAt: NOW, updatedAt: NOW });
-    await legacy.scenes.put(
-      slideScene('both', { id: 'earlier', order: 0 }) as unknown as SceneRecord,
-    );
-    legacy.close();
-    const newer = course('both', [{ id: 'latest', order: 1 }]);
-    const content = newer.scenes[0]!.content;
-    if (content.type !== 'slide') throw Error();
-    Object.assign(content, { canvas });
-    await seedDocumentsStore([newer]);
-    const before = await dumpLegacyDatabases();
-    const outcome = await runLegacyBrowserImport(server.options(storage));
-    expect(outcome.ledger?.courses.both?.status, JSON.stringify(outcome.ledger?.courses.both)).toBe(
-      'done',
-    );
-    expect((await server.rawDocument('both'))?.scenes[0]).toMatchObject({
-      id: 'latest',
-      content: { canvas },
-    });
-    expect(await dumpLegacyDatabases()).toEqual(before);
-  },
-);
-
-it.each([{}, { elements: [null, 3] }, { elements: [] }])(
-  'uploads and writes a local image only once after a historical canvas %j',
-  async (canvas) => {
-    const document = course('mixed', [
-      { id: 'first', order: 0 },
-      { id: 'second', order: 1, imageRef: 'gen_img_1' },
-    ]);
-    Object.assign(document.scenes[0]!.content, { canvas });
-    await seedDocumentsStore([document]);
-    const legacy = new LegacyBrowserDatabase();
-    await legacy.mediaFiles.put({
-      id: 'mixed:gen_img_1',
-      stageId: 'mixed',
-      type: 'image',
-      blob: GEN_IMAGE,
-      mimeType: GEN_IMAGE.type,
-      size: GEN_IMAGE.size,
-      prompt: 'a cat',
-      params: '{}',
-      createdAt: NOW,
-    });
-    legacy.close();
-    const before = await dumpLegacyDatabases();
-    const runs = [];
-    for (const time of [NOW, NOW + 86400000]) {
-      const start = server.calls.length;
-      const result = await runLegacyBrowserImport(at(time));
-      const calls = server.calls.slice(start);
-      runs.push({
-        uploads: calls.filter((call) => call.startsWith('putAsset ')).length,
-        writes: calls.filter((call) => call === 'putScene mixed').length,
-        status: result.ledger?.courses.mixed?.status,
-      });
-    }
-    expect(runs).toEqual([
-      { uploads: 1, writes: 1, status: 'done' },
-      { uploads: 0, writes: 0, status: 'done' },
-    ]);
-    const [assetId] = server.assets.keys();
-    expect(assetId).toBeTruthy();
-    expect((await server.rawDocument('mixed'))?.scenes).toMatchObject([
-      { content: { canvas } },
-      { content: { canvas: { elements: [{ src: assetId }] } } },
-    ]);
-    expect(await dumpLegacyDatabases()).toEqual(before);
-  },
-);

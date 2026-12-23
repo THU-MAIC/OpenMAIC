@@ -352,7 +352,6 @@ describe('HttpDocumentStore contract mapping', () => {
 
     await expect(write(client)).rejects.toMatchObject({
       status: 400,
-      details: { stageId: 'stage-1', versionError: 'not-current' },
       code: 'VALIDATION_FAILED',
     });
   });

@@ -28,18 +28,7 @@ export interface SlideMediaReferenceSlot {
 export function* slideMediaReferenceSlots(
   slide: Pick<Slide, 'background' | 'elements'>,
 ): Generator<SlideMediaReferenceSlot> {
-  // Legacy canvases can lack elements or contain null entries. Keep the
-  // original indices for writes, even when a broken entry precedes a slot.
-  const elements = Array.isArray(slide.elements) ? slide.elements : [];
-  const view = elements.some((element) => !element || typeof element !== 'object')
-    ? Array.from(elements, (element) =>
-        element && typeof element === 'object' ? element : ({} as Slide['elements'][number]),
-      )
-    : elements;
-  for (const descriptor of slideMediaSlotDescriptors({
-    background: slide.background,
-    elements: view,
-  })) {
+  for (const descriptor of slideMediaSlotDescriptors(slide)) {
     if (descriptor.elementIndex === undefined) {
       const background = slide.background?.type === 'image' ? slide.background.image : undefined;
       if (!background) continue;
