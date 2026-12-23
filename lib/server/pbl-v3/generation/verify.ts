@@ -37,18 +37,36 @@ export class InvalidCandidate extends Error {
 }
 
 export async function runnableProjectsAvailable(ownerId: string): Promise<boolean> {
-  if (!isAgentRuntimeConfigured()) return false;
+  return (await missingProjectSetup(ownerId)).length === 0;
+}
+
+/** What the host still has to configure, by name. Nothing is allocated or called to find out. */
+export async function missingProjectSetup(ownerId: string): Promise<string[]> {
+  if (!isAgentRuntimeConfigured()) return ['the agent runtime'];
+  const missing: string[] = [];
   try {
-    // Confirming a plan or finishing a milestone requires a durable checkpoint.
-    const settings = await sandboxSettingsView();
-    if (!settings.configured || !settings.previewConfigured || !settings.checkpointConfigured)
-      return false;
     // Resolve the same tool-capable model as the first teaching turn without calling it.
     await resolveAgentDriverModel(await backgroundWorkspaceId(ownerId));
-    return true;
   } catch {
-    return false;
+    missing.push('an agent model that supports tool calling');
   }
+  try {
+    const settings = await sandboxSettingsView();
+    if (!settings.configured) {
+      const { enabled, template } = settings.fields;
+      const before = missing.length;
+      if (!enabled) missing.push('an enabled sandbox');
+      if (!settings.keySet || settings.keyUnreadable) missing.push('a sandbox API key');
+      if (!template) missing.push('a sandbox code template');
+      if (missing.length === before) missing.push('valid sandbox connection settings');
+    }
+    if (!settings.previewConfigured) missing.push('an isolated preview gateway');
+    // Confirming a plan or finishing a milestone requires a durable checkpoint.
+    if (!settings.checkpointConfigured) missing.push('checkpoint storage');
+  } catch {
+    missing.push('readable sandbox settings');
+  }
+  return missing;
 }
 
 type Variant = {

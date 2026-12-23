@@ -21,6 +21,7 @@ import {
 } from './source';
 import {
   InvalidCandidate,
+  missingProjectSetup,
   ProjectVerificationUnavailable,
   runnableProjectsAvailable,
   verifyProject,
@@ -42,7 +43,7 @@ function requireRevision(record: DraftRecord, revision: number) {
 async function requireRuntime(ownerId: string) {
   if (!(await runnableProjectsAvailable(ownerId)))
     throw new CodingProjectError(
-      'Coding projects require an agent with tool calling, a configured sandbox, preview and checkpoints. Check the configuration and retry.',
+      `Coding projects are missing: ${(await missingProjectSetup(ownerId)).join(', ')}. Check the configuration and retry.`,
       'PROJECT_UNAVAILABLE',
     );
 }

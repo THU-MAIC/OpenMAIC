@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,6 +70,41 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
         return new Response('ok');
       }`,
     );
+    // Real grants, database and gateway. Only the cloud provider is a stand-in.
+    const resolver = join(web, 'app/api/sandbox/preview/resolve');
+    fs.mkdirSync(resolver, { recursive: true });
+    fs.writeFileSync(
+      join(resolver, 'route.js'),
+      `
+      import {E2BCompatibleSandboxProvider as Provider} from '../../../../../../lib/server/sandbox/providers/e2b-compatible.ts';
+      Provider.prototype.previewLifetime = async () => Date.now() + 600000;
+      Provider.prototype.nativePreview = async () => ({url: 'https://127.0.0.1:1', headers: {'e2b-traffic-access-token': 'stand-in'}});
+      export {POST} from '../../../../../../app/api/sandbox/preview/resolve/route.ts';`,
+    );
+    const grants = join(web, 'app/api/grants');
+    fs.mkdirSync(grants, { recursive: true });
+    fs.writeFileSync(
+      join(grants, 'route.js'),
+      `
+      import {randomUUID} from 'node:crypto';
+      import {issuePreviewGrant} from '../../../../lib/server/sandbox/preview.ts';
+      import {resolvedSandboxConfig} from '../../../../lib/server/sandbox/settings.ts';
+      import {SandboxStore} from '../../../../lib/server/sandbox/store.ts';
+      const id = randomUUID();
+      export async function POST() {
+        const store = await SandboxStore.open();
+        const {fingerprint} = await resolvedSandboxConfig();
+        const {row} = await store.reserve({ownerId: 'local', id, workspaceId: 'preview', fingerprint, maxActive: 5, maxActiveTotal: 5, profile: 'code'});
+        await store.transition(row, ['creating'], 'running', 'stand-in');
+        await store.restoreState(row, null, true);
+        return Response.json(issuePreviewGrant({ownerId: 'local', environmentId: id, port: 8000, epoch: 0}));
+      }
+      export async function DELETE() {
+        const store = await SandboxStore.open();
+        await store.revokePreviews(await store.get('local', id));
+        return new Response('ok');
+      }`,
+    );
     fs.writeFileSync(join(web, 'package.json'), '{"name":"local-web","private":true}');
     fs.writeFileSync(
       join(web, 'next.config.js'),
@@ -106,7 +142,17 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       {
         execArgv: ['--import', 'tsx'],
         silent: true,
-        env: { ...process.env, PGHOST: 'invalid.example', PGPORT: '1' },
+        env: {
+          ...process.env,
+          PGHOST: 'invalid.example',
+          PGPORT: '1',
+          TEST_APP_ENV: JSON.stringify({
+            OPENMAIC_SANDBOX_PROVIDER: 'e2b-compatible',
+            OPENMAIC_SANDBOX_CONNECTION_ID: 'stand-in',
+            OPENMAIC_SANDBOX_API_KEY: 'stand-in',
+            OPENMAIC_SANDBOX_TEMPLATE: 'stand-in',
+          }),
+        },
       },
     );
     managers.add(child);
@@ -183,17 +229,76 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     await mutate("DELETE FROM openmaic_schema_migrations WHERE store='future'");
   });
 
-  it('does not accept another listener and rolls back the Runtime and database', async () => {
-    const occupied = await reserve();
-    try {
-      const stopped = await (await launch('open', occupied.port)).exit;
-      expect(stopped).toMatchObject({ code: 1, result: undefined });
-      expect(stopped.output).toContain('occupied');
-      expect(fs.existsSync(file('connection.json'))).toBe(false);
-      expect(fs.existsSync(pidFile())).toBe(false);
-    } finally {
-      occupied.close();
-    }
+  // The preview gateway listens 201 above the web port, 3201 beside the default 3000.
+  it.each([
+    ['Web', 0],
+    ['Preview', 201],
+  ])(
+    'does not accept another listener on the %s port and rolls back every service',
+    async (name, offset) => {
+      const occupied = await reserve();
+      try {
+        const stopped = await (await launch('open', occupied.port - offset)).exit;
+        expect(stopped).toMatchObject({ code: 1, result: undefined });
+        expect(stopped.output).toContain(`${name} port ${occupied.port} is occupied`);
+        for (const path of [file('connection.json'), pidFile(), file('processes')])
+          expect(fs.existsSync(path)).toBe(false);
+      } finally {
+        occupied.close();
+      }
+    },
+  );
+
+  it('serves previews on their own loopback origin, revokes them and stops with the gateway', async () => {
+    const manager = await launch();
+    const { webUrl } = await manager.ready();
+    const port = Number(new URL(webUrl).port) + 201;
+    const grant = await fetch(webUrl + '/api/grants', { method: 'POST' });
+    expect(grant.status).toBe(200);
+    const url = new URL((await grant.json()).url);
+    expect(url.origin).toMatch(new RegExp(`^http://[0-9a-f-]{36}\\.localhost:${port}$`));
+    const visit = (path: string, body?: string, cookie = '') =>
+      new Promise<{ status?: number; cookies: string[] }>((resolve, reject) => {
+        const req = request(
+          {
+            host,
+            port,
+            path,
+            method: body ? 'POST' : 'GET',
+            headers: {
+              host: url.host,
+              origin: url.origin,
+              cookie,
+              'content-type': 'application/json',
+            },
+          },
+          (res) => {
+            res.resume();
+            resolve({ status: res.statusCode, cookies: res.headers['set-cookie'] ?? [] });
+          },
+        );
+        req.once('error', reject);
+        req.end(body);
+      });
+    const authorize = () =>
+      visit('/__openmaic_authorize', JSON.stringify({ ticket: url.hash.slice(1) }));
+    expect((await visit('/')).status).toBe(403);
+    const authorized = await authorize();
+    expect(authorized.status).toBe(200);
+    const cookie = authorized.cookies.at(-1)!.split(';')[0];
+    // Authorized, but the stand-in sandbox has no application to answer.
+    expect((await visit('/', undefined, cookie)).status).toBe(502);
+    expect((await fetch(webUrl + '/api/grants', { method: 'DELETE' })).ok).toBe(true);
+    expect((await visit('/', undefined, cookie)).status).toBe(403);
+    expect((await authorize()).status).toBe(403);
+
+    const gateway = records().find((f) => f.startsWith(`port-${port}-`))!;
+    process.kill(Number(gateway.split('-')[2]), 'SIGKILL');
+    const stopped = await manager.exit;
+    expect(stopped.code).toBe(1);
+    expect(stopped.output).toContain('preview gateway exited');
+    for (const path of [file('connection.json'), pidFile(), file('processes')])
+      expect(fs.existsSync(path)).toBe(false);
   });
 
   it('does not announce readiness for a listening web server that cannot forward', async () => {
@@ -213,22 +318,25 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
   it('exits even when the dev CLI is killed without forwarding a signal to its server', async () => {
     const manager = await launch();
     const info = await manager.ready();
-    const webPort = new URL(info.webUrl).port;
-    const worker = Number(
-      records()
-        .find((f) => f.startsWith('port-' + webPort + '-'))
-        ?.split('-')[2],
-    );
+    const webPort = Number(new URL(info.webUrl).port);
+    const listener = (port: number) =>
+      Number(
+        records()
+          .find((f) => f.startsWith('port-' + port + '-'))
+          ?.split('-')[2],
+      );
+    const worker = listener(webPort);
+    const gateway = listener(webPort + 201);
     expect(worker).toBeGreaterThan(1);
     const cli = records()
       .filter((f) => f.startsWith('pid-'))
       .map((f) => Number(f.slice(4)))
-      .filter((pid) => pid !== worker && pid !== info.pid && !gone(pid));
+      .filter((pid) => ![worker, gateway, info.pid].includes(pid) && !gone(pid));
     expect(cli).toHaveLength(1);
     process.kill(cli[0], 'SIGKILL');
     const stopped = await manager.exit;
     expect(stopped.output).toContain('web exited');
-    expect(gone(worker)).toBe(true);
+    expect(gone(worker) && gone(gateway)).toBe(true);
     expect(fs.existsSync(pidFile())).toBe(false);
   });
 
@@ -241,7 +349,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       .filter((f) => f.startsWith('pid-'))
       .map((f) => Number(f.slice(4)))
       .filter((pid) => !gone(pid));
-    expect(pids).toHaveLength(3);
+    expect(pids).toHaveLength(4);
     first.child.kill('SIGKILL');
     await first.exit;
     await vi.waitFor(() => expect(pids.every(gone)).toBe(true), { timeout: 40000 });

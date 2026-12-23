@@ -13,7 +13,8 @@ their own clusters.
 ```sh
 OPENMAIC_TEST_PG_BIN=/absolute/path/to/bin pnpm exec vitest run --maxWorkers=2 \
   tests/launcher/instance.pg.test.ts tests/launcher/migration.pg.test.ts \
-  tests/launcher/supervisor.pg.test.ts tests/launcher/selection.pg.test.ts
+  tests/launcher/supervisor.pg.test.ts tests/launcher/selection.pg.test.ts \
+  tests/launcher/checkpoints.pg.test.ts
 ```
 
 The selection test exercises both adapters in a temporary checkout, including a
@@ -41,6 +42,26 @@ the checkout's data or build directory. It needs write access to the checkout.
   shutdown. PostgreSQL can survive a manager crash. Recovery verifies its
   identity and checks for other clients before retiring it on the next start.
   A stalled process leaves evidence for inspection. Never delete a PID file.
+
+## Coding projects
+
+The launcher enables the agent runtime unless `OPENMAIC_AGENT_RUNTIME_ENABLED` is
+set. Creating projects still needs a workbench build, an agent model with tool
+calling, and a sandbox with a code template. The error names what is missing.
+Learner code runs only in that sandbox, never on this machine.
+
+- Checkpoint files are in `instance/checkpoints`, beside the cluster, so a cold
+  backup keeps them consistent with their metadata. Setting
+  `OPENMAIC_SANDBOX_CHECKPOINT_S3_BUCKET`, `ASSET_S3_BUCKET` or a host byte store
+  sends new checkpoints there. If that backend fails, saving fails. Existing
+  checkpoints stay readable where they were saved.
+- `scripts/sandbox-preview-gateway.mjs` runs as another supervised child, on
+  loopback only, with a new key at every start. It listens 201 above the web
+  port (3201 beside 3000), or on `OPENMAIC_PREVIEW_LISTEN_PORT`. An occupied port
+  stops startup. If the gateway exits, everything stops. To run your own gateway,
+  set `OPENMAIC_SANDBOX_PREVIEW_ORIGIN` and `OPENMAIC_PREVIEW_GATEWAY_KEY`.
+- Open the printed `127.0.0.1` address. Preview renewal accepts only that origin,
+  or `OPENMAIC_APP_ORIGIN` when set.
 
 The preload relies on Node 24's server-listen diagnostics and the Next dev
 worker's IPC channel. Recheck both dev and production startup when upgrading

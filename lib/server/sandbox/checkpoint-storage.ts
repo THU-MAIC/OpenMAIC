@@ -7,11 +7,14 @@ import {
   resolveConfiguredAssetByteStore,
   createAssetByteStore,
   configuredS3Bucket,
+  hasExplicitAssetByteStore,
 } from '@/lib/persistence/asset-byte-store';
+import { localCheckpointRoot } from '@/lib/server/runtime/data-root';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { SandboxError, sandboxConflict } from '@/lib/sandbox/errors';
 import type { SandboxRow } from './store';
 import { checkpointIO } from './checkpoint-errors';
+import { openLocalCheckpoints } from './local-checkpoints';
 import {
   CHECKPOINT_TIMEOUT_MS,
   checkpointPolicy,
@@ -95,11 +98,25 @@ export async function* checkpointChunks(
   }
 }
 
+/**
+ * A managed local instance keeps new checkpoints beside its database unless the
+ * deployment names a backend. A named backend that fails never falls back.
+ */
+function newCheckpointsAreLocal() {
+  return (
+    !!localCheckpointRoot() &&
+    !process.env.OPENMAIC_SANDBOX_CHECKPOINT_S3_BUCKET?.trim() &&
+    !hasExplicitAssetByteStore()
+  );
+}
+
 export class CheckpointStorage {
   constructor(
     private readonly persistence: ServerPersistenceProvider,
     private readonly exclusive: <T>(key: string, action: () => Promise<T>) => Promise<T>,
-    private readonly resolveBytes = () => {
+    private readonly resolveBytes = async (local: boolean) => {
+      const root = localCheckpointRoot();
+      if (local && root) return openLocalCheckpoints(root);
       const bucket = configuredS3Bucket(process.env.OPENMAIC_SANDBOX_CHECKPOINT_S3_BUCKET);
       return bucket
         ? createAssetByteStore(bucket, persistence.pool)
@@ -107,8 +124,8 @@ export class CheckpointStorage {
     },
   ) {}
 
-  private async bytes(prefix: string): Promise<AssetByteStore> {
-    const base = await this.resolveBytes();
+  private async bytes(prefix: string, local: boolean): Promise<AssetByteStore> {
+    const base = await this.resolveBytes(local);
     if (base.writesOutsideRegistryDatabase !== true || !base.withPrefix)
       throw new SandboxError(
         'SANDBOX_CHECKPOINT_STORAGE_UNAVAILABLE',
@@ -119,7 +136,7 @@ export class CheckpointStorage {
   }
   async available(): Promise<boolean> {
     try {
-      await this.bytes(checkpointPrefix());
+      await this.bytes(checkpointPrefix(), newCheckpointsAreLocal());
       return true;
     } catch {
       return false;
@@ -154,11 +171,12 @@ export class CheckpointStorage {
     source: AsyncIterable<Uint8Array>,
     signal = AbortSignal.timeout(CHECKPOINT_TIMEOUT_MS),
   ) {
-    const policy = checkpointPolicy(),
+    const local = newCheckpointsAreLocal(),
+      policy: CheckpointPolicy = { ...checkpointPolicy(), ...(local && { storage: 'local' }) },
       id = randomUUID();
     const prefix = checkpointPrefix() + id + '/';
     // Fail before consuming/exporting the workspace when external storage is unavailable.
-    const bytes = await checkpointIO(() => this.bytes(prefix), signal);
+    const bytes = await checkpointIO(() => this.bytes(prefix, local), signal);
     {
       await this.persistence.withTransaction(async (tx) => {
         await fenceOwnerWrite(tx, row.owner_id);
@@ -272,7 +290,8 @@ export class CheckpointStorage {
       throw sandboxConflict(
         'Checkpoint paths changed. Restore the deployment path configuration before opening this project.',
       );
-    const bytes = await this.bytes(object.object_prefix),
+    // The object stays where it was saved, whatever backend new checkpoints use now.
+    const bytes = await this.bytes(object.object_prefix, object.policy_json.storage === 'local'),
       digest = createHash('sha256');
     let size = 0;
     for (const part of object.parts_json) {
@@ -312,7 +331,10 @@ export class CheckpointStorage {
             )
           ).rows[0];
           if (!object) return;
-          const bytes = await this.bytes(object.object_prefix);
+          const bytes = await this.bytes(
+            object.object_prefix,
+            object.policy_json.storage === 'local',
+          );
           for (const part of object.parts_json) {
             if (!/^sha256-[a-f0-9]{64}$/.test(part.hash)) throw new Error('Invalid checkpoint key');
             await bytes.delete(part.hash);
