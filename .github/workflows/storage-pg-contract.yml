@@ -157,10 +157,11 @@ jobs:
           report="$RUNNER_TEMP/instance.json"
           pnpm exec vitest run --maxWorkers=2 tests/launcher/instance.pg.test.ts \
             tests/launcher/migration.pg.test.ts tests/launcher/supervisor.pg.test.ts tests/launcher/selection.pg.test.ts \
+            tests/launcher/checkpoints.pg.test.ts \
             --reporter=default --reporter=json --outputFile.json="$report"
           node - "$report" <<'NODE'
           const { testResults } = require(process.argv[2]);
-          for (const name of ['instance', 'migration', 'supervisor', 'selection']) {
+          for (const name of ['instance', 'migration', 'supervisor', 'selection', 'checkpoints']) {
             const suite = testResults.find(t => t.name.endsWith('/launcher/' + name + '.pg.test.ts'));
             if (!suite?.assertionResults.length || suite.assertionResults.some(t => t.status !== 'passed')) {
               throw new Error('Missing or skipped PostgreSQL lifecycle tests in ' + name);

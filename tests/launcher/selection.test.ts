@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { localPaths } from '@/cli/target';
 import { resolveBin, selection } from '@/launcher/local';
+import { managedPreview } from '@/launcher/supervisor';
 import packageJson from '@/package.json';
 
 let user: string;
@@ -107,6 +108,19 @@ it('recognizes settings, comments, a custom discovery path and old database port
   fs.writeFileSync(join(root, '.env.local'), '# DATABASE_URL=postgres://secret-value');
   expect(select()).toBe('confirm');
   expect(select({}, 'start')).toBe('confirm');
+});
+
+it('leaves an operator preview gateway alone and otherwise picks a port beside the web port', () => {
+  for (const name of ['OPENMAIC_SANDBOX_PREVIEW_ORIGIN', 'OPENMAIC_PREVIEW_GATEWAY_KEY'])
+    expect(managedPreview({ [name]: 'configured' }, 3000)).toBeUndefined();
+  expect(managedPreview({}, 3000)).toMatchObject({
+    port: 3201,
+    settings: { OPENMAIC_SANDBOX_PREVIEW_ORIGIN: 'http://{id}.localhost:3201' },
+  });
+  expect(managedPreview({}, 65535)?.port).toBe(65334);
+  expect(managedPreview({ OPENMAIC_PREVIEW_LISTEN_PORT: '4100' }, 3000)?.port).toBe(4100);
+  for (const port of ['3000', '0', '70000', 'x'])
+    expect(() => managedPreview({ OPENMAIC_PREVIEW_LISTEN_PORT: port }, 3000)).toThrow('free port');
 });
 
 it('preserves old data and lets an explicit choice bypass only the first-use prompt', () => {

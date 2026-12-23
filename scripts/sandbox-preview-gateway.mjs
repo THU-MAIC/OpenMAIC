@@ -442,6 +442,8 @@ const server = http.createServer(async (req, res) => {
 server.on('upgrade', async (req, socket, head) => {
   let upstream;
   let timer;
+  // The client can reset before an upstream exists. Unhandled, that ends the process.
+  socket.on('error', () => socket.destroy());
   try {
     const host = hostOf(req);
     checkOrigin(req, host, true);

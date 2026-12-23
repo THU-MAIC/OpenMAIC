@@ -20,7 +20,7 @@ const CLI_SMOKE_SUITES = [
   'tests/server/runtime-forward/forwarding.pg.test.ts',
 ];
 
-const LOCAL_SUITES = ['instance', 'migration', 'supervisor', 'selection'].map(
+const LOCAL_SUITES = ['instance', 'migration', 'supervisor', 'selection', 'checkpoints'].map(
   (name) => 'tests/launcher/' + name + '.pg.test.ts',
 );
 

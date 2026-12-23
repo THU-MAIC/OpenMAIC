@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { connect } from 'node:net';
 
 // Real gateway HTTP exchange. Browser enforcement is separately exercised in the
 // UI acceptance; fetch alone does not implement SameSite or partitioning rules.
@@ -201,6 +202,28 @@ describe.each(['http:', 'https:'])('preview cookie exchange (%s)', (protocol) =>
       release.resolve();
     }
   }, 10000);
+  it('survives a WebSocket client that resets its connection during resolution', async () => {
+    const resolving = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    onResolve = async (value) => {
+      if (value !== 'reset-grant') return;
+      resolving.resolve();
+      await release.promise;
+    };
+    const cookieName = protocol === 'http:' ? 'openmaic_preview' : '__Host-openmaic_preview';
+    const socket = connect(port, '127.0.0.1');
+    socket.on('error', () => {});
+    socket.write(
+      `GET /ws HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${origin}\r\nCookie: ${cookieName}=reset-grant\r\n` +
+        'Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n',
+    );
+    await resolving.promise;
+    socket.resetAndDestroy();
+    await new Promise((done) => setTimeout(done, 100));
+    release.resolve();
+    expect((await request('/__openmaic_preview')).status).toBe(200);
+    expect(child.exitCode).toBeNull();
+  });
   it('sets cross-site partitioned credentials without exposing provider credentials', async () => {
     const r = await request('/__openmaic_authorize', {
       method: 'POST',

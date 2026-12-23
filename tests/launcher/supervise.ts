@@ -11,6 +11,7 @@ supervise(
     mode: mode === 'create' ? 'create' : 'open',
     web: process.argv[8] === 'start' ? 'start' : 'dev',
     shutdownMs: Number(shutdownMs),
+    appEnv: { NODE_ENV: 'development', ...JSON.parse(process.env.TEST_APP_ENV ?? '{}') },
   },
   (info) => process.send?.(info),
 ).then(
