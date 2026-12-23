@@ -2,7 +2,7 @@
  * Owner-material binding integration -- the issue #1494 regression, under
  * attaching by link (RFC #1716 §4).
  *
- * Drives `bindOwnerMaterialsToSession` and the real session-creation route over
+ * Drives `bindOwnerMaterialsIn` and the real session-creation route over
  * a PGlite-backed durable store. Before #1494's fix the second session's bind
  * hit the global `agent_session_materials` primary key and the route answered
  * 500. Binding no longer copies at all: each session gets one link to the
@@ -58,6 +58,8 @@ vi.mock('@/lib/server/agent-runtime/skills', () => ({
 }));
 vi.mock('@/lib/server/agent-runtime/store', () => ({
   getAgentSessionStore: mocks.getAgentSessionStore,
+  agentSessionStoreIn: (db: Queryable) =>
+    new PgAgentSessionStore(db, { withTransaction: (body) => body(db) }),
 }));
 vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
   scheduleConversationTitle: mocks.scheduleConversationTitle,
@@ -68,8 +70,9 @@ vi.mock('@/lib/persistence/server-provider', () => ({
 
 import { POST } from '@/app/api/agent/sessions/route';
 import {
-  bindOwnerMaterialsToSession,
+  bindOwnerMaterialsIn,
   getSessionMaterial,
+  getSessionMaterialQueryable,
   listSessionMaterials,
 } from '@/lib/server/agent-runtime/session-materials';
 import {
@@ -81,6 +84,12 @@ import { PgAssetByteStore } from '@openmaic/storage/asset/pg-bytes';
 import { PgAssetStore, ensureAssetSchema } from '@openmaic/storage/asset/pg';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 
+/** One attachment in a transaction of its own. */
+async function bindOwnerMaterialsToSession(sessionId: string, ownerId: string, ids: string[]) {
+  await getSessionMaterialQueryable();
+  return db!.transaction((tx: Queryable) => bindOwnerMaterialsIn(tx, sessionId, ownerId, ids));
+}
+
 let dbCounter = 0;
 let db: PGlite | undefined;
 
@@ -89,6 +98,10 @@ async function makeHost() {
   await instance.waitReady;
   await ensureAgentSessionSchema(instance);
   await ensureOwnerMaterialSchema(instance);
+  // The one connection stands in for a pool of them.
+  Object.assign(instance, {
+    connect: async () => ({ query: instance.query.bind(instance), release: () => {} }),
+  });
   // The session-material tables, as a database from before links has them:
   // the links table is NOT created here, so every test below relies on the
   // lazy bootstrap the code waits for, as an upgraded database does.

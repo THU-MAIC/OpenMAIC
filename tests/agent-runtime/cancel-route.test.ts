@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
-  getSession: vi.fn(),
+  locked: vi.fn((): unknown[] => []),
   requestCancel: vi.fn(),
 }));
 
@@ -14,11 +14,14 @@ vi.mock('@/lib/server/identity/resolve', async () =>
   (await import('../helpers/owner-resolution-mock')).ownerResolveModule(() => 'owner-1'),
 );
 vi.mock('@/lib/server/agent-runtime/store', () => ({
-  getAgentSessionStore: async () => ({
-    getSession: mocks.getSession,
-    requestCancel: mocks.requestCancel,
-  }),
+  agentSessionStoreIn: () => ({ requestCancel: mocks.requestCancel }),
 }));
+vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
+  getSessionMaterialQueryable: async () => ({}),
+}));
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(mocks.locked),
+);
 
 import { POST } from '@/app/api/agent/sessions/[id]/cancel/route';
 
@@ -30,7 +33,7 @@ function call() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getSession.mockResolvedValue({ id: 'session-1', ownerId: 'owner-1', status: 'running' });
+  mocks.locked.mockReturnValue([{ status: 'running', locale: null }]);
 });
 
 describe('POST agent session cancellation', () => {
@@ -45,7 +48,7 @@ describe('POST agent session cancellation', () => {
   it.each(['succeeded', 'failed', 'cancelled'] as const)(
     'returns a structured terminal conflict for %s',
     async (status) => {
-      mocks.getSession.mockResolvedValue({ id: 'session-1', ownerId: 'owner-1', status });
+      mocks.locked.mockReturnValue([{ status, locale: null }]);
 
       const response = await call();
       expect(response.status).toBe(409);
@@ -59,7 +62,7 @@ describe('POST agent session cancellation', () => {
   );
 
   it('hides a foreign session', async () => {
-    mocks.getSession.mockResolvedValue({ id: 'session-1', ownerId: 'owner-2', status: 'running' });
+    mocks.locked.mockReturnValue([]);
 
     expect((await call()).status).toBe(404);
     expect(mocks.requestCancel).not.toHaveBeenCalled();
@@ -72,6 +75,6 @@ it('does not expose or control a teaching session through the generic API', asyn
     params: Promise.resolve({ id }),
   });
   expect(response.status).toBe(404);
-  expect(mocks.getSession).not.toHaveBeenCalled();
+  expect(mocks.locked).not.toHaveBeenCalled();
   expect(mocks.requestCancel).not.toHaveBeenCalled();
 });

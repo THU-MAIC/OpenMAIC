@@ -1,7 +1,5 @@
 import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
 /** Agent runtime control plane for durable follow-up messages. */
-import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
-import { AgentSessionAccessError } from '@openmaic/storage';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
@@ -10,19 +8,13 @@ import { apiError } from '@/lib/server/api-response';
 import { supportedLocaleOf } from '@/lib/i18n/types';
 import { MAX_SESSION_TEXT_LENGTH } from '@/lib/server/agent-runtime/limits';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
-import { scheduleConversationTitle } from '@/lib/server/agent-runtime/conversation-title-task';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
-import {
-  ownerRetiredResponseIfRetired,
-  ownerWriteErrorResponse,
-} from '@/lib/persistence/owner-merges';
+import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { decodeElementRefs } from '@/lib/workbench/element-refs';
 import { decodeCourseRefs } from '@/lib/workbench/course-refs';
 import { decodeQuestionAnswer } from '@/lib/workbench/question-answer';
-import {
-  bindOwnerMaterialsToSession,
-  SessionMaterialBindingError,
-} from '@/lib/server/agent-runtime/session-materials';
+import { SessionMaterialBindingError } from '@/lib/server/agent-runtime/session-materials';
+import { sendMessage, SessionNotFoundError } from '@/lib/server/sessions/commands';
 
 export const runtime = 'nodejs';
 
@@ -31,13 +23,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return new Response('Not found', { status: 404 });
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
     if (isPBLRoleSession(id))
       return new Response('Not found', { status: 404, headers: responseHeaders });
     const store = await getAgentSessionStore();
     const meta = await store.getSession(id);
-    if (!meta || meta.ownerId !== ownerId) {
+    if (!meta || meta.ownerId !== principal.ownerId) {
       return new Response('Not found', { status: 404, headers: responseHeaders });
     }
 
@@ -107,33 +99,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return response;
     }
 
-    await assertWorkspaceModelsAuthorized(ownerId, [
-      'agent',
-      'agent.title',
-      'image',
-      'video',
-      'tts',
-      'asr',
-      'webSearch',
-    ]);
     try {
-      const materials = materialIds.length
-        ? await bindOwnerMaterialsToSession(id, ownerId, materialIds)
-        : [];
-      const posted = await store.postUserMessage(
-        id,
-        {
-          text,
-          ...(materials.length ? { materials } : {}),
-          ...(decodedElementRefs.refs.length ? { elementRefs: decodedElementRefs.refs } : {}),
-          ...(decodedCourseRefs.refs.length ? { courseRefs: decodedCourseRefs.refs } : {}),
-          ...(locale ? { locale } : {}),
-          // Only a message with text is an answer (the open-question rule).
-          ...(text && questionAnswer ? { questionAnswer } : {}),
-        },
-        { expectedOwnerId: ownerId },
-      );
-      if (text) scheduleConversationTitle(id, ownerId);
+      const posted = await sendMessage(principal, id, {
+        text,
+        materialIds,
+        elementRefs: decodedElementRefs.refs,
+        courseRefs: decodedCourseRefs.refs,
+        ...(locale ? { locale } : {}),
+        // Only a message with text is an answer (the open-question rule).
+        ...(text && questionAnswer ? { questionAnswer } : {}),
+      });
       return NextResponse.json(
         {
           id,
@@ -144,14 +119,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { status: 202, headers: responseHeaders },
       );
     } catch (error) {
-      if (error instanceof SessionMaterialBindingError) {
+      // The session or a material is gone since it was read above.
+      if (error instanceof SessionNotFoundError || error instanceof SessionMaterialBindingError) {
         return new Response('Not found', { status: 404, headers: responseHeaders });
-      }
-      if (error instanceof AgentSessionAccessError) {
-        // A retired identity: the session moved with the claim.
-        const retired = await ownerRetiredResponseIfRetired(ownerId, responseHeaders);
-        if (retired) return retired;
-        return new Response('Forbidden', { status: 403, headers: responseHeaders });
       }
       const claimed = ownerWriteErrorResponse(error, responseHeaders);
       if (claimed) return claimed;

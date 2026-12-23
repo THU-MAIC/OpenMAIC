@@ -138,9 +138,8 @@ vi.mock('@/lib/server/generate-classroom-job', async (original) => ({
   ...(await original<typeof import('@/lib/server/generate-classroom-job')>()),
   classroomJobView: () => ({ jobId: 'run' }),
 }));
-vi.mock('@/lib/server/agent-runtime/store', () => ({
-  getAgentSessionStore: async () => ({
-    readRetirement: async () => null,
+vi.mock('@/lib/server/agent-runtime/store', () => {
+  const store = {
     createSession: async () => {
       mocks.admitted();
       return { id: 'session', ownerId: 'test-owner' };
@@ -150,8 +149,18 @@ vi.mock('@/lib/server/agent-runtime/store', () => ({
       mocks.admitted();
       return { seq: 1, delivery: 'queued' };
     },
-  }),
+  };
+  return { getAgentSessionStore: async () => store, agentSessionStoreIn: () => store };
+});
+vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
+  getSessionMaterialQueryable: async () => ({}),
+  SessionMaterialBindingError: class SessionMaterialBindingError extends Error {},
 }));
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(() => [
+    { status: 'succeeded', locale: null },
+  ]),
+);
 vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
   scheduleConversationTitle: () => {},
 }));
@@ -687,7 +696,7 @@ describe('server model authorization coverage matrix', () => {
   );
   it('requires every API resolver call site to be represented in the matrix', () => {
     const pattern =
-      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
+      /\b(?:getModel|resolveModel(?:FromRequest|FromHeaders)?|resolve(?:Image|Video|TTS|ASR|WebSearch)Model|resolve(?:Classroom)?WebSearch(?:Connection|Config)|webSearchConfigFromConnection|resolveMediaSlot|savedLanguageModel|savedMediaConnection|assertWorkspaceModelsAuthorized|startGenerationRun|createSession|sendMessage|requiredModelRefusal|applyModelSettingsChange|callRuntime)\(|'(?:startGeneration|confirmGenerationOutline|retryGeneration)'/;
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
         entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],

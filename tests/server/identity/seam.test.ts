@@ -10,8 +10,16 @@ vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined, set: mocks.cookieSet }),
 }));
 vi.mock('@/lib/server/agent-runtime/store', () => ({
-  getAgentSessionStore: async () => ({ softDeleteSession: mocks.softDeleteSession }),
+  agentSessionStoreIn: () => ({ softDeleteSession: mocks.softDeleteSession }),
 }));
+vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
+  getSessionMaterialQueryable: async () => ({}),
+}));
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../../helpers/owner-transaction-mock')).ownerTransactionModule(() => [
+    { status: 'succeeded', locale: null },
+  ]),
+);
 
 import {
   configureOwnerAuthentication,

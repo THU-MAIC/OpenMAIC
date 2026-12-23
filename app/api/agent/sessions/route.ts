@@ -1,10 +1,10 @@
 /**
  * Agent runtime control plane for session creation and listing.
  *
- * These handlers only use the durable session store. A separately running
- * worker claims queued sessions after the request has returned.
+ * These handlers only use the durable session store; what a create writes is
+ * decided in `lib/server/sessions/commands.ts`. A separately running worker
+ * claims queued sessions after the request has returned.
  */
-import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
@@ -12,18 +12,14 @@ import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
 import { apiError } from '@/lib/server/api-response';
 import { supportedLocaleOf } from '@/lib/i18n/types';
 import { MAX_SESSION_TEXT_LENGTH } from '@/lib/server/agent-runtime/limits';
-import { findSkill, inferSkillIdFromPrompt, listSkills } from '@/lib/server/agent-runtime/skills';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { sessionQueueWait } from '@/lib/server/agent-runtime/queue-signal';
 import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
-import { scheduleConversationTitle } from '@/lib/server/agent-runtime/conversation-title-task';
-import {
-  bindOwnerMaterialsToSession,
-  SessionMaterialBindingError,
-} from '@/lib/server/agent-runtime/session-materials';
+import { SessionMaterialBindingError } from '@/lib/server/agent-runtime/session-materials';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
-import { ownerRetiredResponse, ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
+import { ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
 import { buildRequestOrigin, isValidClassroomId } from '@/lib/server/classroom-storage';
+import { createSession, UnknownSkillError } from '@/lib/server/sessions/commands';
 import { decodeCourseRefs } from '@/lib/workbench/course-refs';
 
 export const runtime = 'nodejs';
@@ -99,86 +95,50 @@ export async function POST(req: NextRequest) {
     return apiError('INVALID_REQUEST', 400, decodedCourseRefs.error);
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
-    await assertWorkspaceModelsAuthorized(ownerId, [
-      'agent',
-      'agent.title',
-      'image',
-      'video',
-      'tts',
-      'asr',
-      'webSearch',
-    ]);
-    // An EXPLICIT skill — a `?skill=` launch link, not composer UI — is
-    // rejected here rather than at claim time: a session created with a typo'd
-    // skill would otherwise sit queued and then quietly build an ordinary
-    // conversation. The runner's `findSkill` matches a reference by id OR name
-    // (a user skill's natural handle is `name`, `my-*`), so the route validates
-    // with the same lookup and freezes the resolved id.
-    let explicitSkillId = (body.skill ?? '').toString().trim() || undefined;
-    if (explicitSkillId) {
-      const found = await findSkill(explicitSkillId, ownerId);
-      if (!found) {
-        const known = await listSkills(ownerId);
-        return new NextResponse(
-          JSON.stringify({
-            success: false as const,
-            errorCode: 'INVALID_REQUEST',
-            error: `unknown skill "${explicitSkillId}"; installed: ${
-              known.map((s) => s.id).join(', ') || '(none)'
-            }`,
-          }),
-          { status: 400, headers: responseHeaders },
-        );
-      }
-      explicitSkillId = found.id;
-    }
-    /**
-     * Otherwise, read the skill off the message itself.
-     *
-     * Skills are written as `/handle` TEXT — there is no chip and no skill
-     * field in the UI, because an input box is an input box. Nothing needs to
-     * parse that text for the agent (skills are listed in the system prompt
-     * and opened with pi's native `read`), but the session's `skillId` still
-     * feeds the outline-constraint pointer. So the SERVER recognises the
-     * structure in the text and records it.
-     *
-     * Forgiving by design: an unrecognised handle simply means no skill — never
-     * an error, never a fallback to a default — and the text stays in the
-     * prompt either way, so the model still sees what the user asked for.
-     */
-    const skillId = explicitSkillId ?? (await inferSkillIdFromPrompt(prompt, ownerId));
-
+  return withRequestOwner(req, async (principal, responseHeaders) => {
+    const courseRefs = decodedCourseRefs.refs;
+    const hasOpeningContext = materialIds.length > 0 || courseRefs.length > 0;
     // Upstream classrooms do not carry an owner partition, so existing-course
     // sessions validate only the identifier format here. Full existence and
     // ownership validation is deferred until a later slice consumes stageId —
     // the upstream document store has no owner partition yet.
-    const store = await getAgentSessionStore();
-    // A request still presenting an anonymous identity that was claimed into
-    // an account starts nothing under it (lib/persistence/owner-merges.ts).
-    if ((await store.readRetirement(ownerId)) !== null) {
-      return ownerRetiredResponse(responseHeaders);
-    }
-    const hasOpeningContext = materialIds.length > 0 || decodedCourseRefs.refs.length > 0;
-    // A create racing a claim of this owner is written for the account, as if
-    // it had committed just before the claim (the store forwards under the
-    // owner's identity lock); a busy claim answers 503 OWNER_BUSY.
-    let meta: Awaited<ReturnType<typeof store.createSession>>;
+    let meta: Awaited<ReturnType<typeof createSession>>;
     try {
-      meta = await store.createSession({
-        ownerId,
+      meta = await createSession(principal, {
         prompt,
         ...(stageId ? { stageId } : {}),
-        ...(skillId ? { skillId } : {}),
         existingCourse,
-        titleState: 'pending',
+        // An EXPLICIT skill is a `?skill=` launch link, not composer UI.
+        skill: (body.skill ?? '').toString().trim() || undefined,
         origin: buildRequestOrigin(req),
         ...(locale ? { locale } : {}),
-        // Keep the runner from claiming the session until its opening materials
-        // and references are durable. postUserMessage below atomically requeues it.
-        ...(existingCourse || hasOpeningContext ? { status: 'succeeded' as const } : {}),
+        ...(hasOpeningContext
+          ? {
+              opening: {
+                text: existingCourse ? explicitPrompt : prompt,
+                materialIds,
+                courseRefs,
+                ...(locale ? { locale } : {}),
+              },
+            }
+          : {}),
       });
     } catch (error) {
+      if (error instanceof UnknownSkillError) {
+        return new NextResponse(
+          JSON.stringify({
+            success: false as const,
+            errorCode: 'INVALID_REQUEST',
+            error: error.message,
+          }),
+          { status: 400, headers: responseHeaders },
+        );
+      }
+      if (error instanceof SessionMaterialBindingError) {
+        return new Response('Not found', { status: 404, headers: responseHeaders });
+      }
+      // An anonymous identity that was claimed into an account starts nothing
+      // under it; a busy claim answers 503 OWNER_BUSY.
       const claimed = ownerWriteErrorResponse(error, responseHeaders);
       if (claimed) return claimed;
       throw error;
@@ -187,47 +147,11 @@ export async function POST(req: NextRequest) {
     // The queue-wait word rides on the creation response itself: the preview
     // knows at once whether a runner anywhere can pick this request up, with
     // no separate probe endpoint to poll (see sessionQueueWait).
-    const queueWait = await sessionQueueWait(store);
-
-    if (!hasOpeningContext) {
-      if (!existingCourse) scheduleConversationTitle(meta.id, ownerId);
-      return NextResponse.json({ ...meta, queueWait }, { status: 202, headers: responseHeaders });
-    }
-
-    try {
-      const openingText = existingCourse ? explicitPrompt : prompt;
-      const materials = materialIds.length
-        ? await bindOwnerMaterialsToSession(meta.id, ownerId, materialIds)
-        : [];
-      await store.postUserMessage(
-        meta.id,
-        {
-          text: openingText,
-          ...(materials.length ? { materials } : {}),
-          ...(decodedCourseRefs.refs.length ? { courseRefs: decodedCourseRefs.refs } : {}),
-          ...(locale ? { locale } : {}),
-        },
-        { expectedOwnerId: ownerId },
-      );
-      if (openingText) scheduleConversationTitle(meta.id, ownerId);
-      return NextResponse.json(
-        {
-          ...meta,
-          status: 'queued',
-          queueWait,
-          ...(decodedCourseRefs.refs.length ? { courseRefs: decodedCourseRefs.refs } : {}),
-        },
-        { status: 202, headers: responseHeaders },
-      );
-    } catch (error) {
-      await store.softDeleteSession(meta.id, ownerId).catch(() => false);
-      if (error instanceof SessionMaterialBindingError) {
-        return new Response('Not found', { status: 404, headers: responseHeaders });
-      }
-      const claimed = ownerWriteErrorResponse(error, responseHeaders);
-      if (claimed) return claimed;
-      throw error;
-    }
+    const queueWait = await sessionQueueWait(await getAgentSessionStore());
+    return NextResponse.json(
+      { ...meta, queueWait, ...(courseRefs.length ? { courseRefs } : {}) },
+      { status: 202, headers: responseHeaders },
+    );
   });
 }
 

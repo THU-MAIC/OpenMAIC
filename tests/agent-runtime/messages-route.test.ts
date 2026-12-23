@@ -1,11 +1,11 @@
-import { AgentSessionAccessError } from '@openmaic/storage';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   postUserMessage: vi.fn(),
-  bindOwnerMaterialsToSession: vi.fn(),
+  bindOwnerMaterialsIn: vi.fn(),
+  locked: vi.fn((): unknown[] => [{ status: 'succeeded', locale: null }]),
   scheduleConversationTitle: vi.fn(),
 }));
 
@@ -26,10 +26,15 @@ vi.mock('@/lib/server/agent-runtime/store', () => ({
     getSession: mocks.getSession,
     postUserMessage: mocks.postUserMessage,
   }),
+  agentSessionStoreIn: () => ({ postUserMessage: mocks.postUserMessage }),
 }));
+vi.mock('@/lib/persistence/owner-transaction', async () =>
+  (await import('../helpers/owner-transaction-mock')).ownerTransactionModule(mocks.locked),
+);
 vi.mock('@/lib/server/agent-runtime/session-materials', () => ({
   SessionMaterialBindingError: class SessionMaterialBindingError extends Error {},
-  bindOwnerMaterialsToSession: mocks.bindOwnerMaterialsToSession,
+  bindOwnerMaterialsIn: mocks.bindOwnerMaterialsIn,
+  getSessionMaterialQueryable: async () => ({}),
 }));
 vi.mock('@/lib/server/agent-runtime/conversation-title-task', () => ({
   scheduleConversationTitle: mocks.scheduleConversationTitle,
@@ -52,7 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getSession.mockResolvedValue({ id: 'session-1', ownerId: 'owner-1', status: 'succeeded' });
   mocks.postUserMessage.mockResolvedValue({ seq: 4, delivery: 'queued', requeued: true });
-  mocks.bindOwnerMaterialsToSession.mockResolvedValue([]);
+  mocks.bindOwnerMaterialsIn.mockResolvedValue([]);
 });
 
 describe('POST agent session message', () => {
@@ -61,15 +66,11 @@ describe('POST agent session message', () => {
     expect(mocks.postUserMessage).toHaveBeenLastCalledWith(
       'session-1',
       { text: 'Continue', locale: 'en-US' },
-      { expectedOwnerId: 'owner-1' },
+      {},
     );
     for (const locale of ['xx-YY', 'en', 42, '../../etc/passwd']) {
       await call({ text: 'Continue', locale });
-      expect(mocks.postUserMessage).toHaveBeenLastCalledWith(
-        'session-1',
-        { text: 'Continue' },
-        { expectedOwnerId: 'owner-1' },
-      );
+      expect(mocks.postUserMessage).toHaveBeenLastCalledWith('session-1', { text: 'Continue' }, {});
     }
   });
 
@@ -85,7 +86,7 @@ describe('POST agent session message', () => {
       expect(mocks.postUserMessage).toHaveBeenLastCalledWith(
         'session-1',
         { text: 'Go ahead', questionAnswer },
-        { expectedOwnerId: 'owner-1' },
+        {},
       );
     }
   });
@@ -93,11 +94,7 @@ describe('POST agent session message', () => {
   it('posts an answer from an older client without provenance unchanged', async () => {
     const response = await call({ text: 'Go ahead' });
     expect(response.status).toBe(202);
-    expect(mocks.postUserMessage).toHaveBeenLastCalledWith(
-      'session-1',
-      { text: 'Go ahead' },
-      { expectedOwnerId: 'owner-1' },
-    );
+    expect(mocks.postUserMessage).toHaveBeenLastCalledWith('session-1', { text: 'Go ahead' }, {});
   });
 
   it('drops malformed answer provenance and still delivers the answer', async () => {
@@ -121,24 +118,16 @@ describe('POST agent session message', () => {
       mocks.postUserMessage.mockClear();
       const response = await call({ text: 'Go ahead', questionAnswer });
       expect(response.status).toBe(202);
-      expect(mocks.postUserMessage).toHaveBeenCalledWith(
-        'session-1',
-        { text: 'Go ahead' },
-        { expectedOwnerId: 'owner-1' },
-      );
+      expect(mocks.postUserMessage).toHaveBeenCalledWith('session-1', { text: 'Go ahead' }, {});
     }
   });
 
-  it('posts a trimmed message with an owner fence and returns its delivery', async () => {
+  it('posts a trimmed message and returns its delivery', async () => {
     const response = await call({ text: ' Continue ' });
 
     expect(response.status).toBe(202);
     expect(response.headers.get('set-cookie')).toContain('anonymous_id=test');
-    expect(mocks.postUserMessage).toHaveBeenCalledWith(
-      'session-1',
-      { text: 'Continue' },
-      { expectedOwnerId: 'owner-1' },
-    );
+    expect(mocks.postUserMessage).toHaveBeenCalledWith('session-1', { text: 'Continue' }, {});
     expect(mocks.postUserMessage.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.scheduleConversationTitle.mock.invocationCallOrder[0]!,
     );
@@ -164,7 +153,7 @@ describe('POST agent session message', () => {
     expect(mocks.postUserMessage).toHaveBeenCalledWith(
       'session-1',
       { text: 'Update this course', courseRefs: [courseRef] },
-      { expectedOwnerId: 'owner-1' },
+      {},
     );
     await expect(response.json()).resolves.toMatchObject({ courseRefsAccepted: true });
   });
@@ -176,24 +165,27 @@ describe('POST agent session message', () => {
       mime: 'application/pdf',
       bytes: 42,
     };
-    mocks.bindOwnerMaterialsToSession.mockResolvedValue([material]);
+    mocks.bindOwnerMaterialsIn.mockResolvedValue([material]);
 
     const response = await call({ text: '', materialIds: ['mat-1'] });
 
     expect(response.status).toBe(202);
-    expect(mocks.bindOwnerMaterialsToSession).toHaveBeenCalledWith('session-1', 'owner-1', [
-      'mat-1',
-    ]);
+    expect(mocks.bindOwnerMaterialsIn).toHaveBeenCalledWith(
+      expect.anything(),
+      'session-1',
+      'owner-1',
+      ['mat-1'],
+    );
     expect(mocks.postUserMessage).toHaveBeenCalledWith(
       'session-1',
       { text: '', materials: [material] },
-      { expectedOwnerId: 'owner-1' },
+      {},
     );
     expect(mocks.scheduleConversationTitle).not.toHaveBeenCalled();
   });
 
   it('schedules when later nonblank text follows an attachment-only message', async () => {
-    mocks.bindOwnerMaterialsToSession.mockResolvedValue([
+    mocks.bindOwnerMaterialsIn.mockResolvedValue([
       { materialId: 'mat-1', originalName: 'notes.pdf', mime: 'application/pdf', bytes: 42 },
     ]);
 
@@ -206,7 +198,7 @@ describe('POST agent session message', () => {
   });
 
   it('does not schedule when attachment binding fails before the message write', async () => {
-    mocks.bindOwnerMaterialsToSession.mockRejectedValue(
+    mocks.bindOwnerMaterialsIn.mockRejectedValue(
       new SessionMaterialBindingError('material binding failed'),
     );
 
@@ -266,11 +258,12 @@ describe('POST agent session message', () => {
     expect(mocks.scheduleConversationTitle).not.toHaveBeenCalled();
   });
 
-  it('maps a transactional ownership race to forbidden', async () => {
-    mocks.postUserMessage.mockRejectedValue(new AgentSessionAccessError('session-1'));
+  it('hides a session that is gone by the time the message is written', async () => {
+    mocks.locked.mockReturnValueOnce([]);
 
     const response = await call({ text: 'Continue' });
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(404);
+    expect(mocks.postUserMessage).not.toHaveBeenCalled();
     expect(response.headers.get('set-cookie')).toContain('anonymous_id=test');
     expect(mocks.scheduleConversationTitle).not.toHaveBeenCalled();
   });

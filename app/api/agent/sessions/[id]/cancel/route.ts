@@ -1,4 +1,3 @@
-import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
 /**
  * Agent runtime control plane for cancellation.
  *
@@ -9,8 +8,13 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 
 import { isAgentRuntimeConfigured } from '@/lib/config/feature-flags';
-import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { withRequestOwner } from '@/lib/server/identity/with-owner';
+import { isOwnerRetiredError, ownerWriteErrorResponse } from '@/lib/persistence/owner-merges';
+import {
+  cancelSession,
+  SessionNotActiveError,
+  SessionNotFoundError,
+} from '@/lib/server/sessions/commands';
 
 export const runtime = 'nodejs';
 
@@ -19,27 +23,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return new Response('Not found', { status: 404 });
   }
 
-  return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
+  return withRequestOwner(req, async (principal, responseHeaders) => {
     const { id } = await params;
-    if (isPBLRoleSession(id))
-      return new Response('Not found', { status: 404, headers: responseHeaders });
-    const store = await getAgentSessionStore();
-    const meta = await store.getSession(id);
-    if (!meta || meta.ownerId !== ownerId) {
-      return new Response('Not found', { status: 404, headers: responseHeaders });
+    try {
+      await cancelSession(principal, id);
+    } catch (error) {
+      // The sessions of a retired identity moved with the claim: it has none.
+      if (error instanceof SessionNotFoundError || isOwnerRetiredError(error)) {
+        return new Response('Not found', { status: 404, headers: responseHeaders });
+      }
+      if (error instanceof SessionNotActiveError) {
+        return NextResponse.json(
+          { code: 'SESSION_ALREADY_TERMINAL', status: error.status, error: error.message },
+          { status: 409, headers: responseHeaders },
+        );
+      }
+      const claimed = ownerWriteErrorResponse(error, responseHeaders);
+      if (claimed) return claimed;
+      throw error;
     }
-    if (meta.status === 'succeeded' || meta.status === 'failed' || meta.status === 'cancelled') {
-      return NextResponse.json(
-        {
-          code: 'SESSION_ALREADY_TERMINAL',
-          status: meta.status,
-          error: `session is already ${meta.status}`,
-        },
-        { status: 409, headers: responseHeaders },
-      );
-    }
-
-    await store.requestCancel(id);
     return NextResponse.json(
       { id, cancelRequested: true },
       { status: 202, headers: responseHeaders },
