@@ -44,17 +44,17 @@ export class NoTargetError extends CliError {
 const CONNECTION_FILE_ENV = 'OPENMAIC_RUNTIME_CONNECTION_FILE';
 
 /** Where the runtime writes its file: it reads `.env.local` too, below the environment. */
-export function connectionFilePath(env: Env): string {
+export function connectionFilePath(env: Env, checkout = CHECKOUT): string {
   let configured = env[CONNECTION_FILE_ENV];
   if (configured === undefined) {
     try {
-      const local = readFileSync(path.join(CHECKOUT, '.env.local'), 'utf8');
+      const local = readFileSync(path.join(checkout, '.env.local'), 'utf8');
       configured = parseEnv(local)[CONNECTION_FILE_ENV];
     } catch {
       // No .env.local.
     }
   }
-  return path.resolve(CHECKOUT, configured?.trim() || 'data/runtime/connection.json');
+  return path.resolve(checkout, configured?.trim() || 'data/runtime/connection.json');
 }
 
 export function readConnectionFile(file: string): RuntimeTarget {

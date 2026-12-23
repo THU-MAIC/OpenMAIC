@@ -103,6 +103,23 @@ it.skipIf(!bin)(
         stderr: expect.stringContaining('--init-local'),
       });
       expect(fs.existsSync(paths.home)).toBe(false);
+      const custom = join(user, 'custom.json');
+      const refused = {
+        code: 1,
+        stdout: '',
+        stderr: expect.stringContaining('Unset OPENMAIC_RUNTIME_CONNECTION_FILE'),
+      };
+      expect(
+        await command([...serve, '--init-local'], { OPENMAIC_RUNTIME_CONNECTION_FILE: custom })
+          .done,
+      ).toMatchObject(refused);
+      fs.writeFileSync(join(root, '.env.local'), 'OPENMAIC_RUNTIME_CONNECTION_FILE=custom.json');
+      fs.writeFileSync(join(root, '.env.development.local'), 'OPENMAIC_RUNTIME_CONNECTION_FILE=');
+      expect(await command(['launcher/dev.mjs', '--init-local']).done).toMatchObject(refused);
+      expect(fs.existsSync(paths.home)).toBe(false);
+      expect(fs.existsSync(custom)).toBe(false);
+      fs.unlinkSync(join(root, '.env.local'));
+      fs.unlinkSync(join(root, '.env.development.local'));
       const dev = command(['launcher/dev.mjs']);
       await dev.ready();
       expect(await (await fetch(url + '/api/profile')).text()).toBe(user);

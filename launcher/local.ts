@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join } from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
-import { localPaths } from '../cli/target';
+import { connectionFilePath, localPaths } from '../cli/target';
 import { DATABASE_URL_REQUIRED_MESSAGE } from '../lib/server/database-requirement';
 import type { Ready } from './supervisor';
 
@@ -202,18 +202,23 @@ export async function launchLocal(web: Web, args: string[], ready: (info: Ready)
   const paths = localPaths(root);
   const { home } = paths;
   const mode = selection(paths, owner, trace, init);
-  if (web === 'start' && !exists(join(root, '.next/BUILD_ID')))
-    throw new Error('Build the website first with pnpm build, then run openmaic serve again.');
-  if (web === 'start' && env.OPENMAIC_RUNTIME_MODE?.trim() === 'embedded')
-    throw new Error('Embedded mode is only available with pnpm dev. Unset OPENMAIC_RUNTIME_MODE.');
   const checkDiscovery = (settings: NodeJS.ProcessEnv) => {
-    const discovery = settings.OPENMAIC_RUNTIME_CONNECTION_FILE?.trim();
-    if (exists(join(root, 'data/runtime/connection.json')) || (discovery && exists(discovery)))
+    const file = join(root, 'data/runtime/connection.json');
+    // The CLI reads .env.local even when a Next-specific override masks it.
+    if ([settings, process.env].some((source) => connectionFilePath(source, root) !== file))
+      throw new Error(
+        'Unset OPENMAIC_RUNTIME_CONNECTION_FILE to use the local database, or restore DATABASE_URL.',
+      );
+    if (exists(file))
       throw new Error(
         'Another Runtime connection file exists. Stop that Runtime and check its connection file.',
       );
   };
   checkDiscovery(env);
+  if (web === 'start' && !exists(join(root, '.next/BUILD_ID')))
+    throw new Error('Build the website first with pnpm build, then run openmaic serve again.');
+  if (web === 'start' && env.OPENMAIC_RUNTIME_MODE?.trim() === 'embedded')
+    throw new Error('Embedded mode is only available with pnpm dev. Unset OPENMAIC_RUNTIME_MODE.');
   const { supervise } = await import('./supervisor');
   if (web === 'start' && !process.connected) return true;
   for (const dir of [dirname(dirname(home)), dirname(home), home]) {
