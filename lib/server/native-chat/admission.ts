@@ -1,0 +1,135 @@
+import type { Queryable } from '@openmaic/storage/runtime/pg';
+import { createLogger } from '@/lib/logger';
+import { NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-chat-log';
+import { authorizeCourseRead } from '@/lib/server/courses/access';
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { acceptFirstTurn } from './first-turn';
+import { controlTurn, type Command } from './turn-control';
+import { lockedTurn, interrupt, Unavailable, type Provider } from './turn-log';
+import { prepareMaterial, selectionOf, type Selection } from './turn-material';
+
+const log = createLogger('NativeChatAdmission');
+
+export interface Admission {
+  principal: OwnerPrincipal;
+  selection?: Selection;
+  start: (tx: Queryable, executionId: string, selection: unknown) => Promise<void>;
+}
+
+// Ask the same command path to decide whether work is needed. Only a new
+// execution unwinds its provisional key and locks. The second pass repeats
+// all checks, including deduplication, against the then-current state.
+async function admit<T extends { id: string; duplicate: boolean }>(
+  provider: Provider,
+  principal: OwnerPrincipal,
+  stageId: string,
+  selection: Selection | undefined,
+  submit: (admission: Admission) => Promise<T>,
+) {
+  const authorize = () => authorizeCourseRead(provider.pool, principal, stageId);
+  await authorize();
+  let prepared: Awaited<ReturnType<typeof prepareMaterial>> | undefined;
+  let execution: string | undefined;
+  const need = new Error('Native turn requires material');
+  let wanted: Selection | undefined;
+  const admission: Admission = {
+    principal,
+    selection,
+    async start(tx, id, value) {
+      if (!prepared) {
+        wanted = selectionOf(value);
+        throw need;
+      }
+      await prepared.verify(tx);
+      execution = id;
+    },
+  };
+  let receipt: T;
+  try {
+    receipt = await submit(admission);
+  } catch (error) {
+    if (error !== need || !wanted) throw error;
+    prepared = await prepareMaterial(provider, principal, stageId, wanted);
+    await authorize();
+    receipt = await submit(admission);
+  }
+  const scope = { instanceId: receipt.id, stageId, learnerKey: principal.ownerId };
+  // Only this execution may be interrupted. Return a decision so the
+  // interruption commits before the caller sees a refusal.
+  const canDeliver = (authorized: boolean) =>
+    provider.withTransaction(async (tx) => {
+      const turn = await lockedTurn(tx, scope);
+      if (turn.state.executionId !== execution || turn.state.status !== 'running') return false;
+      if (authorized && !turn.expired) return true;
+      await interrupt(tx, turn);
+      return false;
+    });
+
+  // Library lookups run outside the transaction. A failure here cannot
+  // undo acceptance, and cleanup must not mask the original access error.
+  try {
+    await authorize();
+  } catch (error) {
+    if (execution) {
+      try {
+        await canDeliver(false);
+      } catch (cleanupError) {
+        if (!(cleanupError instanceof Unavailable))
+          log.warn('Could not interrupt an undelivered turn. Lease recovery may be needed.');
+      }
+    }
+    throw error;
+  }
+  if (!execution || receipt.duplicate || !prepared) return { ...receipt, material: undefined };
+  if (!(await canDeliver(true))) throw new Unavailable();
+  return { ...receipt, material: prepared.material };
+}
+
+export function startClassroomTurn(
+  provider: Provider,
+  principal: OwnerPrincipal,
+  input: {
+    stageId: string;
+    commandId: string;
+    controllerId: string;
+    question: string;
+    selection: Selection;
+  },
+  leaseMs?: number,
+) {
+  const { selection, ...command } = input;
+  if (!command.controllerId) throw new Unavailable();
+  return admit(provider, principal, command.stageId, selectionOf(selection), (admission) =>
+    acceptFirstTurn(provider, { ...command, learnerKey: principal.ownerId }, leaseMs, admission),
+  );
+}
+
+type Control =
+  | Exclude<Command, { type: 'replace' }>
+  | (Extract<Command, { type: 'replace' }> & { selection: Selection });
+
+export async function controlClassroomTurn(
+  provider: Provider,
+  principal: OwnerPrincipal,
+  instanceId: string,
+  input: Control,
+) {
+  const command = structuredClone(input);
+  const learnerKey = principal.ownerId;
+  const { rows } = await provider.pool.query<{ stage_id: string }>(
+    "SELECT stage_id FROM runtime_sessions WHERE id=$1 AND learner_key=$2 AND kind=$3 AND status='active'",
+    [NATIVE_CHAT_PREFIX + instanceId, learnerKey, NATIVE_CHAT_KIND],
+  );
+  const stageId = rows[0]?.stage_id;
+  if (!stageId) throw new Unavailable();
+  const scope = { stageId, learnerKey, instanceId };
+  if (command.type === 'replace') {
+    const { selection, ...intent } = command;
+    return admit(provider, principal, stageId, selectionOf(selection), (a) =>
+      controlTurn(provider, scope, intent, a),
+    );
+  }
+  return admit(provider, principal, stageId, undefined, (a) =>
+    controlTurn(provider, scope, command, a),
+  );
+}
