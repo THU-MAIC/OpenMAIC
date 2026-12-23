@@ -589,7 +589,7 @@ PPTX import is still experimental, and its parsed output is not yet fully integr
 
 ### Exporter SDK rollout
 
-`OPENMAIC_ENABLE_EXPORTER_SDK` is a server runtime flag that defaults to off. Set it to `true` or `1` on the instances that should use `@openmaic/exporter` for PPTX, Resource Pack, standalone HTML, and classroom ZIP exports. To roll back, unset the flag or set it to `false` to use the app's original export path.
+The app uses `@openmaic/exporter` by default for PPTX, Resource Pack, standalone HTML, offline HTML ZIP, and classroom ZIP exports. To roll back to the original exporter, set the server runtime variable `OPENMAIC_ENABLE_EXPORTER_SDK=false` or `0`. Unset it or set it to `true` or `1` to restore the SDK.
 
 Restart the application instance and refresh the page to apply either change. The same build can run with either setting. For Docker Compose, set the variable in `.env.local` and apply it with `docker compose up -d --force-recreate openmaic`.
 
