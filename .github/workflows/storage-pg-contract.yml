@@ -136,6 +136,7 @@ jobs:
             tests/kernel/server/courses.pg.test.ts \
             tests/kernel/server/generations.pg.test.ts \
             tests/kernel/server/notifications.pg.test.ts \
+            tests/kernel/server/session-run-wrapping.pg.test.ts \
             tests/kernel/server/session-turn-admission.pg.test.ts \
             tests/kernel/server/sessions.pg.test.ts \
             tests/server/render-queue.pg.test.ts \

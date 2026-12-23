@@ -1032,8 +1032,8 @@ quota or keeps an audit trail registers its generation run hooks at startup.
 The registration is validated and sealed like the hooks above. With nothing
 registered, runs behave exactly as before.
 
-Messages to the agent of the workbench pass `authorizeSessionTurn`, which is
-registered with them.
+The agent of the workbench passes the hooks registered with them too: its
+messages `authorizeSessionTurn`, its runs `wrapExecution` and `classifyFailure`.
 
 Register them in the process that runs the generations. By default that is the
 web server, and the place below is the right one. With
@@ -1069,8 +1069,8 @@ configureGenerationRunHooks({
 |---|---|---|
 | `authorizeStart(context)` | Once per start on every route, after the body, required-model, material, agent and run-limit checks, inside the create transaction (`context.tx`), before the run row exists, while the owner's starts are serialized: keep it fast and do no network I/O in it. `context` carries `runId`, `principal`, `ownerId`, `input`, `request` and `origin` (`'generation-runs'` or `'generate-classroom'`). A start through the Runtime (every start in the web app) has the origin `'generation-runs'` and [the headers described below](#what-authorizestart-sees-of-the-request); one repeated with the same `Idempotency-Key` answers the first run and does not ask the hook again. | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`. A refusal answers with that status (400-599), `errorCode: code` and `error: message`, and no run is created. `attributes` (string values, at most 8 KiB) are stored on the run, never shown to its owner, and handed to the other hooks. A malformed answer or a throw is a `500`. |
 | `authorizeSessionTurn(context)` | For every message to the agent of the workbench, before it is posted: one that starts a conversation (`action: 'create'`), one sent to it (`'send'`) and an answer to a question (`'answer'`). Not for stopping, renaming or deleting a conversation. `context` also carries `principal`, `ownerId`, `sessionId?`, `courseId?`, `running` and `headers`. See [Messages to the agent](#messages-to-the-agent). | Resolve `{ allow: true, attributes? }` or `{ allow: false, status, code, message, headers? }`, with a status of 400-499 other than 401. A refusal answers with that status, code and message, and nothing is posted. A throw, a malformed answer or none within 5 seconds is a `500 TURN_CHECK_FAILED`, with the same effect. |
-| `wrapExecution(context, execute)` | Around every claimed execution of a run: the first claim, a takeover after a lease went stale (`takeover: true`), the claim after an outline confirmation or a Retry, and one for a paused or completed run's media (`kind: 'generation-run'`, with `runId`, `ownerId` as stored, `currentOwnerId` after account claims, `stageId?`, `attributes`). Also around each background extraction of an uploaded material (`kind: 'material-extraction'`, with `materialId` and `origin`: `'home'` for a file uploaded for a course, on the home page or through the materials API, `'library'` for one uploaded to the knowledge base, `'session'` for one attached to a conversation before those were kept in the knowledge base). One extraction is one execution, whatever it tried: a parsing service that failed and the built-in parser that stood in for it are not counted apart. Reusing a stored result of the same file is no execution. An extraction that a passing failure or a restart ended is claimed again, and that is an execution of its own (at most three until the owner tries again). | Call `execute` once and answer what it answers. Throwing before `execute` refuses the execution: the run pauses at its step with the classified failure (its pending media fails instead, for a media-only execution), and the owner's Retry resumes it; an extraction fails. |
-| `classifyFailure(error)` | Before the built-in retry and error-code decisions of a run step, the outline stream's retries, the model fallback, a media item and a material extraction. The errors a failure wraps (`cause`, `lastError`, `errors`) are asked too. | Answer `{ errorCode, retryable, statusCode? }` for the host's own errors, `undefined` otherwise. `retryable: false` skips the remaining automatic retries (the provider SDK's own retries of a retryable status included) and the fallback model and pauses the run at that step with `errorCode`. An answer also overrides the built-in rule for a provider's explicit quota refusal, which otherwise skips the automatic retries but may still use the fallback model. A media item keeps its Retry; an extraction records `retryable`. A throwing classifier is ignored. |
+| `wrapExecution(context, execute)` | Around every claimed execution of a run: the first claim, a takeover after a lease went stale (`takeover: true`), the claim after an outline confirmation or a Retry, and one for a paused or completed run's media (`kind: 'generation-run'`, with `runId`, `ownerId` as stored, `currentOwnerId` after account claims, `stageId?`, `attributes`). Also around each background extraction of an uploaded material (`kind: 'material-extraction'`, with `materialId` and `origin`: `'home'` for a file uploaded for a course, on the home page or through the materials API, `'library'` for one uploaded to the knowledge base, `'session'` for one attached to a conversation before those were kept in the knowledge base). One extraction is one execution, whatever it tried: a parsing service that failed and the built-in parser that stood in for it are not counted apart. Reusing a stored result of the same file is no execution. An extraction that a passing failure or a restart ended is claimed again, and that is an execution of its own (at most three until the owner tries again). Also around each run of the workbench's agent (`kind: 'agent-session'`) and around the request that names a conversation (`kind: 'session-title'`); see [Runs of the agent](#runs-of-the-agent) for both. **More kinds may be added**: act on the kinds you know and call `execute` for any other. | Call `execute` once and answer what it answers. Throwing before `execute` refuses the execution: the run pauses at its step with the classified failure (its pending media fails instead, for a media-only execution), and the owner's Retry resumes it; an extraction fails; an agent run fails and the message is kept; a conversation has no title for now. |
+| `classifyFailure(error)` | Before the built-in retry and error-code decisions of a run step, the outline stream's retries, the model fallback, a media item, a material extraction and an agent run. The errors a failure wraps (`cause`, `lastError`, `errors`) are asked too. | Answer `{ errorCode, retryable, statusCode? }` for the host's own errors, `undefined` otherwise. `retryable: false` skips the remaining automatic retries (the provider SDK's own retries of a retryable status included) and the fallback model and pauses the run at that step with `errorCode`. An answer also overrides the built-in rule for a provider's explicit quota refusal, which otherwise skips the automatic retries but may still use the fallback model. A media item keeps its Retry; an extraction records `retryable`; an agent run is not tried again by itself. A throwing classifier is ignored. |
 | `onRunEvent(event)` | After a run's transition commits: `started`, `outline-ready`, `scene-appended`, `paused`, `completed`, `ended` (by a discard or a course deletion too). Each carries `runId`, `ownerId` (as stored), `currentOwnerId` (the account the run was claimed into since, resolved as for `wrapExecution`) and `attributes`. | Attribute usage to `currentOwnerId`. Called in commit order within a process, not awaited. The current owner is looked up for at most 5 s (else the stored owner is reported, with a warning), and at most 1000 notifications wait in a process: one that finds the queue full is dropped, with a warning that counts the drops; a throw or rejection is logged and ignored and never affects the run. Best effort, at most once: a process that stops between the commit and the call does not repeat it, so do not bill from it. The run's event log stays the record. |
 
 #### What `authorizeStart` sees of the request
@@ -1142,3 +1142,58 @@ conversation is deleted.
 Register the hook in the process that serves the commands: the web server, or
 `pnpm runtime` with `OPENMAIC_RUNTIME_MODE=external`. In that mode register it in
 both, because `/api/agent/sessions` is still served by the web server.
+
+#### Runs of the agent
+
+`wrapExecution` is called with `kind: 'agent-session'` for each run of the
+workbench's agent on a conversation: from its claim to its next stop, which is
+its answer, a question to the owner, a failure, or a restart that hands it to
+another process.
+
+```ts
+wrapExecution: (context, execute) => {
+  switch (context.kind) {
+    case 'generation-run':
+    case 'agent-session':
+      return usageScope.run({ owner: context.currentOwnerId, ...context.attributes }, execute);
+    default:
+      return execute(); // extractions, titles, and kinds this host does not know
+  }
+},
+```
+
+Name the kinds you act on, as above. A test such as `kind !== 'material-extraction'`
+takes every kind added later for a generation run.
+
+| Field | What it is |
+|---|---|
+| `sessionId` | The conversation. |
+| `ownerId`, `currentOwnerId` | Its owner as stored at the claim, and the account that owner was claimed into since. |
+| `stageId` | The course id the conversation was created with. The agent may not have made that course yet, and it can work on other courses of the owner. |
+| `attributes` | What `authorizeSessionTurn` attached to the newest message when the run begins; empty when nothing was. A message that joins the run later does not change them. |
+| `attempt` | 1 for the first run after a message, more when the run is tried again. |
+| `takeover` | The previous holder stopped before it finished. |
+
+- **Refusing a run.** Throw before `execute`. The run ends as failed, and the
+  owner's message stays in the conversation for the next run. The web app says that
+  the run failed and shows the text of your error under "Technical details"; the
+  command line prints it. To tell the owner more plainly, refuse the message in
+  `authorizeSessionTurn`. A run that failed before it got to the message is
+  tried again by itself, up to `OPENMAIC_AGENT_RUNTIME_MAX_ATTEMPTS` times,
+  unless `classifyFailure` answers `retryable: false`.
+- **Stopping one that is under way.** Throw from host code that a model request
+  passes. The run ends with that failure, and its `session_end` event carries the
+  `errorCode` and `statusCode` that `classifyFailure` answers. An error thrown
+  inside a tool goes to the model as the result of that tool instead.
+- **Before `execute`, be quick.** The conversation shows as running while the
+  host prepares, and a stop by the owner takes effect once `execute` is called. Put
+  a time limit on what you wait for.
+- **Teaching conversations** of project-based learning run through it too.
+  `authorizeSessionTurn` is not asked about their messages, so `attributes` is
+  empty.
+- `onRunEvent` does not report agent runs.
+
+**Naming a conversation** is one short model request beside the first run, not
+part of it. `wrapExecution` is called for it with `kind: 'session-title'` and
+`sessionId`, `ownerId` and `currentOwnerId`. If you throw before `execute`, the
+conversation goes on and is shown by its first message; its next run asks again.
