@@ -27,8 +27,9 @@ import {
 } from '../runtime/bundle.mjs';
 
 /**
- * Packages loaded from node_modules instead. `tests/kernel/bundle.test.ts`
- * keeps this in step with `serverExternalPackages` in next.config.ts.
+ * Packages loaded from node_modules instead. A test in
+ * `tests/kernel/build/runtime-build.test.ts` keeps this in step with
+ * `serverExternalPackages` in next.config.ts.
  */
 export const EXTERNAL_PACKAGES = [
   // Native, or they load a file or module chosen at run time.

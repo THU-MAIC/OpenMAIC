@@ -138,6 +138,8 @@ OPENMAIC_RUNTIME_URL=http://127.0.0.1:4000   # read by the web server
 OPENMAIC_RUNTIME_SERVICE_KEY=                # the output of: openssl rand -base64 48
 ```
 
+With Docker Compose, put `OPENMAIC_RUNTIME_MODE=external`, `OPENMAIC_RUNTIME_URL=http://runtime:4000` and the key in `.env.local`, and start `docker compose --profile runtime up --build`. The Runtime then runs in a container of its own, from the same image.
+
 - Without `OPENMAIC_RUNTIME_URL` or `OPENMAIC_RUNTIME_SERVICE_KEY` the web server does not start, and says what to set. **Before upgrading** a deployment that already uses `OPENMAIC_RUNTIME_MODE=external`, set both.
 - Give both processes the same database, `data/` directory, `OPENMAIC_SECRET_KEY`, model configuration, storage settings and feature flags.
 - Whoever has the service key can act as any owner. If the Runtime runs on another machine (`OPENMAIC_RUNTIME_HOST`), keep it on a private network, and use an `https` URL when that network is not trusted.
