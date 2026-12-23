@@ -1,9 +1,9 @@
 /**
- * How a user message answered an `ask_user` question.
+ * How the user answered an `ask_user` question.
  *
- * The answer itself is an ordinary user message: its text is what the model
- * reads, and nothing here changes it. Alongside it the client reports how the
- * answer was given, so the server can keep that fact durably on the message:
+ * The answer becomes an ordinary user message, whose text is what the model
+ * reads; the server words it (`question-answer-text.ts`) and keeps how it was
+ * given on the message:
  *
  *  - `option`: the user picked one or more of the question's options;
  *  - `free_text`: the user wrote some or all of the answer (an open question,
@@ -27,6 +27,8 @@ export interface QuestionAnswer {
   source: QuestionAnswerSource;
   /** The `ask_user` option ids the answer contains, in the question's order. */
   optionIds?: string[];
+  /** What the user wrote, without the labels of the options beside it. */
+  written?: string;
 }
 
 /**
@@ -58,21 +60,27 @@ export function questionAnswerFor(
   nodeKey: string,
   source: QuestionAnswerSource,
   optionIds: readonly string[] = [],
+  written = '',
 ): QuestionAnswer | undefined {
   const questionSeq = questionSeqOf(nodeKey);
   if (questionSeq === null) return undefined;
-  return { questionSeq, source, ...(optionIds.length ? { optionIds: [...optionIds] } : {}) };
+  return {
+    questionSeq,
+    source,
+    ...(optionIds.length ? { optionIds: [...optionIds] } : {}),
+    ...(written ? { written } : {}),
+  };
 }
 
 /**
- * The provenance for a message typed in the chat box while a question waits.
- * The runtime takes that message as the answer (the card turns answered), so it
- * is recorded as free text; with no open question the message is not an answer.
+ * The answer a text typed in the chat box gives while a question waits; with no
+ * open question the text is not an answer.
  */
 export function composerAnswerFor(
   pending: { readonly key: string } | null,
+  text: string,
 ): QuestionAnswer | undefined {
-  return pending ? questionAnswerFor(pending.key, 'free_text') : undefined;
+  return pending ? questionAnswerFor(pending.key, 'free_text', [], text.trim()) : undefined;
 }
 
 /**

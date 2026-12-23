@@ -135,7 +135,7 @@ import {
 } from '@/lib/workbench/workspace-session-memory';
 import type { WorkbenchCourseSummary } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore, type WorkbenchMaterial } from '@/lib/workbench/session-store';
-import { renameWorkbenchSession } from '@/lib/workbench/session-store';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { commitSessionRename, createSessionRenameQueue } from '@/lib/workbench/session-title';
 import type { ElementRef } from '@/lib/workbench/element-refs';
 import type { CourseRef } from '@/lib/workbench/course-refs';
@@ -177,31 +177,12 @@ import {
 } from '@/lib/workbench/shell-extensions';
 import type { MaterialSeed, MaterialSeedTarget } from '@/components/workbench/compose-extras';
 import { pendingQuestion } from '@/components/workbench/chat/question-card-state';
-import { FetchEventSource } from '@/lib/utils/fetch-event-source';
 
 const EMPTY_SESSIONS: ProHomeSessionItem[] = [];
 
-const SESSION_LIST_TIMEOUT_MS = 15_000;
 // A shell is replaceable navigation UI, not a persistence boundary. Keeping the
 // queue in this client module preserves one writer per session across remounts.
 const sessionRenameQueue = createSessionRenameQueue();
-
-async function fetchSessions(): Promise<ProHomeSessionItem[]> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), SESSION_LIST_TIMEOUT_MS);
-  try {
-    const response = await fetch('/api/agent/sessions', {
-      credentials: 'include',
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`${response.status}`);
-    const body: unknown = await response.json();
-    if (!Array.isArray(body)) throw new Error('invalid list response');
-    return body as ProHomeSessionItem[];
-  } finally {
-    clearTimeout(timeout);
-  }
-}
 
 function syncAttachedSessionTitle(sessionId: string, title: string | null): void {
   const store = useWorkbenchStore.getState();
@@ -519,11 +500,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
       const snapshot = [...next];
       sessionsRef.current = snapshot;
       setSessions(snapshot);
-      // Sparse owner events carry only their own field. A status publication
-      // therefore has no authority over the title it happens to copy from the
-      // client's current row; only a complete list snapshot may repair the
-      // attached header here. Local renames and title events use their explicit
-      // paths below.
+      // Only a list the server answered may repair the attached header. Local
+      // renames use their explicit path below.
       if (source !== 'snapshot') return;
       const attachedId = useWorkbenchStore.getState().sessionId;
       const attached = snapshot.find((session) => session.id === attachedId);
@@ -534,10 +512,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
 
   useEffect(() => {
     const client = new OwnerSessionClient({
-      fetchSessions,
-      createEventSource: (url) => new FetchEventSource(url),
+      fetchSessions: workbenchSessions.listSessions,
       onSessions: publishOwnerSessions,
-      onSessionTitle: syncAttachedSessionTitle,
       onState: setSessionState,
     });
     ownerSessionClient.current = client;
@@ -1001,7 +977,10 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             if (!isOriginCurrent()) return;
             decision = applySessionTitle(sessionId, title, settled);
           },
-          save: (title) => renameWorkbenchSession(sessionId, title),
+          save: async (title) => {
+            await workbenchSessions.renameSession(sessionId, title);
+            return title;
+          },
           isCurrent: () => {
             if (!isOriginCurrent() || !decision?.client || decision.revision === null) {
               return false;
@@ -1592,10 +1571,9 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
    * The empty conversation: a composer with no session behind it yet.
    *
    * `start` is the whole creation path, and it runs on the user's first message —
-   * mint an idle session, then deliver that message through the ordinary message
-   * endpoint so its materials, element refs and `@`-named courses are not a
-   * special case (see `lib/workbench/first-message-session`). Opening a course
-   * therefore starts no run until the user actually asks for something.
+   * one command that creates the conversation with that message, its materials,
+   * element refs and `@`-named courses (see `lib/workbench/first-message-session`).
+   * Opening a course therefore starts no run until the user asks for something.
    */
   // A course not in the rail's list (someone else's, opened read-only) is
   // named by the document loaded in the classroom pane.
@@ -1635,7 +1613,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               // is the conversation's course; without it, an ordinary one.
               const { boundCourseId, ...rest } = message;
               const started = await startConversationWithFirstMessage({
-                ...(boundCourseId ? { stageId: boundCourseId } : {}),
+                ...(boundCourseId ? { courseId: boundCourseId } : {}),
                 ...rest,
               });
               // The rail should show the conversation that just came into being,
@@ -1660,7 +1638,6 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
               return {
                 accepted: true,
                 elementRefsAccepted: started.elementRefsAccepted,
-                courseRefsAccepted: started.courseRefsAccepted,
               };
             },
           }
@@ -1676,7 +1653,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     ],
   );
 
-  // The owner list stream and attached conversation stream have independent
+  // The owner's list and the attached conversation stream have independent
   // clocks. Project the attached fold onto its own row so `session_end` removes
   // the spinner even when that frame wins the race. The id fence matters during navigation:
   // until attach() has switched the store, the previous chat must not lend its
@@ -1702,8 +1679,8 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
     ],
   );
 
-  // Keep an observed status after the user leaves this chat. The owner event
-  // may still be in flight on its independent stream.
+  // Keep an observed status after the user leaves this chat. The list that says
+  // the same may still be on its way.
   useEffect(() => {
     ownerSessionClient.current?.updateSessions((current) => {
       const reconciled = reconcileAttachedSessionStatus(current, {
@@ -2252,6 +2229,7 @@ function WorkspaceShellController({ initialPanes }: { readonly initialPanes: Wor
             covered={render.view !== null}
             fill={chatFills && !previewPaneOpen}
             width={chatWidth.value}
+            listedPrompt={sessions.find((session) => session.id === attachedSessionId)?.prompt}
             navigation={courseNavigation}
             materialSeed={materialSeed}
             onMaterialSeedConsumed={consumeMaterialSeed}

@@ -22,8 +22,6 @@
  *    `lastEventId` instead of replaying the whole run.
  */
 import { create } from 'zustand';
-import i18n from 'i18next';
-import { supportedLocaleOf } from '@/lib/i18n/types';
 import {
   contextBudgetCopyKey,
   contextBudgetHintKey,
@@ -39,7 +37,6 @@ import {
 } from '@/lib/i18n/workbench';
 import { parseElementRefs, type ElementRef } from './element-refs';
 import { parseCourseRefs, type CourseRef } from './course-refs';
-import type { QuestionAnswer } from './question-answer';
 import { appendCourseSighting, courseSightingsOf } from './run-courses';
 import {
   isWorkbenchMaterialMime,
@@ -2176,227 +2173,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
   },
 }));
 
-// ── Control-plane client ─────────────────────────────────────────────────────
-
-/** The session meta the PR1 control plane returns on create. */
-export interface WorkbenchSessionMeta {
-  id: string;
-  stageId: string;
-  status: SessionStatus;
-  prompt: string;
-  /** False when the server dropped the `@`-named classrooms it was sent. */
-  courseRefsAccepted?: boolean;
-}
-
-/** A control-plane failure that keeps the HTTP status / error code. */
-export class WorkbenchApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly errorCode?: string,
-    readonly terminalStatus?: SessionStatus,
-  ) {
-    super(message);
-    this.name = 'WorkbenchApiError';
+/** Show how a conversation ended when its log has not said so, if it is still the attached one. */
+export function settleSessionStatus(sessionId: string, status: SessionStatus): void {
+  if (useWorkbenchStore.getState().sessionId === sessionId) {
+    useWorkbenchStore.setState({ status });
   }
-}
-
-export async function createWorkbenchSession(input: {
-  prompt: string;
-  skill?: string;
-  materials?: WorkbenchMaterial[];
-  /**
-   * Classrooms `@`-named on this first message. Only the launch composers use
-   * this: every later mention rides its own `POST /messages`. Omitted from the
-   * body entirely when empty, so a request without one is byte-identical to
-   * what it always was.
-   */
-  courseRefs?: readonly CourseRef[];
-  stageId?: string;
-  existingCourse?: boolean;
-}): Promise<WorkbenchSessionMeta> {
-  const res = await fetch('/api/agent/sessions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      prompt: input.prompt,
-      ...(input.skill ? { skill: input.skill } : {}),
-      ...(input.courseRefs?.length ? { courseRefs: input.courseRefs } : {}),
-      ...(input.stageId ? { stageId: input.stageId } : {}),
-      ...(input.existingCourse ? { existingCourse: true } : {}),
-      ...(input.materials?.length
-        ? { materialIds: input.materials.map((material) => material.materialId) }
-        : {}),
-      ...interfaceLocale(),
-    }),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    id?: string;
-    stageId?: string;
-    status?: SessionStatus;
-    prompt?: string;
-    courseRefs?: CourseRef[];
-    error?: string;
-    errorCode?: string;
-    message?: string;
-  };
-  if (!res.ok || !body.id || !body.stageId) {
-    throw new WorkbenchApiError(
-      body.message ?? body.error ?? `POST /api/agent/sessions -> ${res.status}`,
-      res.status,
-      body.errorCode,
-    );
-  }
-  return {
-    id: body.id,
-    stageId: body.stageId,
-    status: body.status ?? 'queued',
-    prompt: body.prompt ?? input.prompt,
-    // The capability receipt, same idea as `POST /messages`': an older route
-    // answers 202 while silently dropping a field it does not know. The caller
-    // compares what came back with what it sent and says so rather than losing
-    // a mention quietly.
-    courseRefsAccepted: (body.courseRefs?.length ?? 0) >= (input.courseRefs?.length ?? 0),
-  };
-}
-
-/**
- * Name a conversation, or clear the name (`null`) so its title goes back to
- * being derived from the first message.
- *
- * Returns the stored title — normally what was sent, but the server caps the
- * length, so the caller settles its optimistic write on the answer rather than
- * on its own input.
- */
-export async function renameWorkbenchSession(
-  sessionId: string,
-  title: string | null,
-): Promise<string | null> {
-  const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}`, {
-    method: 'PATCH',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ title }),
-  });
-  const body = (await res.json().catch(() => ({}))) as {
-    title?: string | null;
-    error?: string;
-    errorCode?: string;
-    message?: string;
-  };
-  if (!res.ok) {
-    throw new WorkbenchApiError(
-      body.message ?? body.error ?? `PATCH /api/agent/sessions -> ${res.status}`,
-      res.status,
-      body.errorCode,
-    );
-  }
-  return body.title ?? null;
-}
-
-export async function cancelWorkbenchSession(sessionId: string): Promise<void> {
-  const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/cancel`, {
-    method: 'POST',
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as {
-      error?: string;
-      message?: string;
-      code?: string;
-      errorCode?: string;
-      status?: SessionStatus;
-    };
-    throw new WorkbenchApiError(
-      body.message ?? body.error ?? `POST cancel -> ${res.status}`,
-      res.status,
-      body.code ?? body.errorCode,
-      body.status,
-    );
-  }
-}
-
-/** Recover the terminal status reported by cancel's already-finished conflict. */
-export function terminalStatusFromCancelError(error: unknown): SessionStatus | null {
-  if (!(error instanceof WorkbenchApiError) || error.status !== 409) return null;
-  if (error.errorCode) {
-    if (error.errorCode !== 'SESSION_ALREADY_TERMINAL') return null;
-    return error.terminalStatus === 'succeeded' ||
-      error.terminalStatus === 'failed' ||
-      error.terminalStatus === 'cancelled'
-      ? error.terminalStatus
-      : null;
-  }
-  // Rolling-deploy compatibility with an older route that returned only text.
-  const match = /^session is already (succeeded|failed|cancelled)$/.exec(error.message);
-  return (match?.[1] as SessionStatus | undefined) ?? null;
-}
-
-/** Handle a terminal cancel conflict; mutate only if its session is still attached. */
-export function recoverTerminalCancelStatus(sessionId: string, error: unknown): boolean {
-  const status = terminalStatusFromCancelError(error);
-  if (!status) return false;
-  if (useWorkbenchStore.getState().sessionId !== sessionId) return true;
-  useWorkbenchStore.setState({ status });
-  return true;
-}
-
-/**
- * The interface language a request is sent from, for the run's material
- * wording (#1880): the shared i18next instance's current language when it is
- * a supported one; otherwise nothing is sent and the server falls back.
- */
-function interfaceLocale(): { locale?: string } {
-  const locale = supportedLocaleOf(i18n.language);
-  return locale ? { locale } : {};
-}
-
-/**
- * Send a follow-up into a live conversation. The server decides the delivery
- * shape (steer into a live run, or queue a new run on an idle session); the
- * event stream carries the bubble and whatever the agent does next, so there
- * is nothing to set locally here.
- *
- * `elementRefs` is omitted from the body entirely when nothing is staged. When
- * present, the control plane validates the complete element identity, persists
- * the refs on the durable user event, and the runner resolves them against the
- * active course before adding them to model context. `courseRefs` — the courses
- * the user named with `@` — follows exactly the same rule, and is likewise
- * absent from the body when the composer has none.
- */
-export async function postWorkbenchMessage(
-  sessionId: string,
-  text: string,
-  materials: WorkbenchMaterial[] = [],
-  elementRefs: readonly ElementRef[] = [],
-  courseRefs: readonly CourseRef[] = [],
-  /** Set when the message answers an `ask_user` question (`question-answer.ts`). */
-  questionAnswer?: QuestionAnswer,
-): Promise<{ elementRefsAccepted: boolean; courseRefsAccepted: boolean }> {
-  const res = await fetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      ...(materials.length
-        ? { materialIds: materials.map((material) => material.materialId) }
-        : {}),
-      ...(elementRefs.length ? { elementRefs } : {}),
-      ...(courseRefs.length ? { courseRefs } : {}),
-      ...interfaceLocale(),
-      ...(questionAnswer ? { questionAnswer } : {}),
-    }),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-    throw new Error(body.message ?? body.error ?? `POST messages -> ${res.status}`);
-  }
-  const body = (await res.json().catch(() => ({}))) as {
-    elementRefsAccepted?: unknown;
-    courseRefsAccepted?: unknown;
-  };
-  return {
-    elementRefsAccepted: body.elementRefsAccepted === true,
-    courseRefsAccepted: body.courseRefsAccepted === true,
-  };
 }
 
 /** A durable material asset selected in a workbench composer. */

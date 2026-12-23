@@ -64,9 +64,7 @@ import {
   useComposerFileDrop,
 } from './composer-attachments';
 import {
-  cancelWorkbenchSession,
-  postWorkbenchMessage,
-  recoverTerminalCancelStatus,
+  settleSessionStatus,
   useWorkbenchStore,
   type ChatNode,
   type PlannedPage,
@@ -74,6 +72,11 @@ import {
   sentMaterialOf,
   type WorkbenchMaterial,
 } from '@/lib/workbench/session-store';
+import {
+  isQuestionClosed,
+  workbenchSessions,
+  type OutgoingMessage,
+} from '@/lib/workbench/session-client';
 import { useNewChatHost } from '@/lib/workbench/new-chat-host';
 import { useTourActive } from '@/lib/workbench/onboarding';
 import {
@@ -116,7 +119,7 @@ import { queuedOpeningMessage } from '@/lib/workbench/queued-session';
 import { type SeedCourseAsk, seedIsTitleOnlyChange } from '@/lib/workbench/draft-course-title';
 import { pendingQuestion } from './chat/question-card-state';
 import { QuestionForm } from './chat/question-form';
-import { useQuestionHost } from '@/lib/workbench/question-host';
+import { useQuestionDrafts, useQuestionHost, writtenAnswer } from '@/lib/workbench/question-host';
 import { composerAnswerFor, type QuestionAnswer } from '@/lib/workbench/question-answer';
 import { sessionScopedKey } from '@/lib/workbench/request-scope';
 import { composerTakeover } from './chat/question-form-state';
@@ -127,7 +130,27 @@ import {
 } from './chat/empty-state';
 import { invalidateAgentSkills } from '@/lib/workbench/agent-skills';
 import { settleSentElementRefs } from '@/lib/workbench/element-ref-send-result';
-import { settleSentCourseRefs } from '@/lib/workbench/course-ref-send-result';
+
+/**
+ * Deliver a message, or the answer it is. An answer is text alone: one that
+ * brings files or references goes as a message, which closes the question too.
+ */
+async function deliver(
+  sessionId: string,
+  message: OutgoingMessage,
+  answer: QuestionAnswer | undefined,
+): Promise<{ accepted: true; elementRefsAccepted: true; settled: boolean }> {
+  const bare = ![message.materials, message.elementRefs, message.courseRefs].some((l) => l?.length);
+  const receipt = await (answer && bare
+    ? workbenchSessions.answerQuestion(sessionId, answer)
+    : workbenchSessions.sendMessage(sessionId, message));
+  return {
+    accepted: true,
+    elementRefsAccepted: true,
+    // Delivered by an earlier try, and on the transcript already.
+    settled: receipt.duplicate && receipt.seq <= useWorkbenchStore.getState().lastEventId,
+  };
+}
 
 const NO_ELEMENT_REFS: ElementRef[] = [];
 const NO_COURSE_REFS: CourseRef[] = [];
@@ -423,9 +446,37 @@ export function WorkbenchChat({
   const setDismissedQuestionKey = (key: string | null) =>
     setDismissedQuestion(key === null ? null : questionMark(key));
   // Only the waiting question can have been waved off.
-  const waiting = pendingQuestion(chat);
+  // The question an answer was refused for: closed, whatever the transcript says yet.
+  const [closedQuestion, setClosedQuestion] = useState<string | null>(null);
+  const asked = pendingQuestion(chat);
+  const waiting = asked && closedQuestion !== questionMark(asked.key) ? asked : null;
   const dismissedQuestionKey =
     waiting && dismissedQuestion === questionMark(waiting.key) ? waiting.key : null;
+  const waitingKey = waiting?.key ?? null;
+  /** The question a message from here answers, or was about to. */
+  const answeredHere = useRef<string | null>(null);
+  /** An answer that was not sent goes to the composer; whether to send it is the user's call. */
+  const keepUnsent = useCallback(
+    (text: string) => {
+      composer.setDraft([composer.fields.draft, text].filter(Boolean).join('\n'));
+      composer.setCaret(composer.fields.draft.length);
+      toast.info(t('workbench.question.answeredElsewhereKept'));
+    },
+    [composer, t],
+  );
+  // Answered in another tab or by another client while an answer was being
+  // written here. Read on the way out: the transcript's card drops the draft next.
+  useEffect(() => {
+    if (!sessionId || !waitingKey) return;
+    const mark = sessionScopedKey(sessionId, waitingKey);
+    return () => {
+      const shown = useWorkbenchStore.getState();
+      const node = shown.sessionId === sessionId && shown.chat.find((n) => n.key === waitingKey);
+      if (!node || !node.questionAnswered || answeredHere.current === mark) return;
+      const written = writtenAnswer(useQuestionDrafts.getState().drafts[mark]);
+      if (written) keepUnsent(written);
+    };
+  }, [keepUnsent, sessionId, waitingKey]);
   const composerRef = useRef<ComposerInputHandle | null>(null);
   // A fresh editor keeps undo local. Restore the saved selection without
   // taking focus away from the conversation list.
@@ -898,7 +949,7 @@ export function WorkbenchChat({
   // The agent's open question, if it is waiting on one. Derived from the same
   // fold the timeline renders, so the composer's form and the transcript's card
   // can never disagree about what was asked or whether it still needs an answer.
-  const pending = pendingQuestion(chat);
+  const pending = waiting;
   // The composer IS the question while one waits, unless this exact question's
   // form was dismissed. One derived value, so the swap below and the card's way
   // back cannot describe different states.
@@ -1054,18 +1105,18 @@ export function WorkbenchChat({
     stopping.current = true;
     setBusy(true);
     try {
-      await cancelWorkbenchSession(sessionId);
+      const over = await workbenchSessions.cancelSession(sessionId);
+      if (over) {
+        // It had ended already, and the log's word for it may have been fenced:
+        // show how, and invent no event id.
+        settleSessionStatus(sessionId, over);
+        return;
+      }
       // 202: the runner has been ASKED. The terminal state still arrives through
       // the event stream, so the button says stopping until it does — silence
       // for tens of seconds is exactly what made stopping feel ignored.
       if (!left()) setPendingStop(true);
     } catch (err) {
-      if (recoverTerminalCancelStatus(sessionId, err)) {
-        // The terminal event may have been fenced before this recovery path.
-        // The helper verifies that this cancel still belongs to the attached
-        // session before updating the fold, and invents no event id.
-        return;
-      }
       // Nothing was accepted, so the button springs back to a pressable STOP.
       toast.error(err instanceof Error ? err.message : t('workbench.chat.stopFailed'));
     } finally {
@@ -1097,12 +1148,13 @@ export function WorkbenchChat({
       attachments: WorkbenchMaterial[],
       refs: readonly ElementRef[] = [],
       courses: readonly CourseRef[] = [],
-      /** Set when the message answers an `ask_user` question. */
+      /** Set when the message is the answer to an `ask_user` question. */
       questionAnswer?: QuestionAnswer,
     ): Promise<{
       accepted: boolean;
       elementRefsAccepted: boolean;
-      courseRefsAccepted: boolean;
+      /** The question was answered elsewhere first: this answer was not sent. */
+      closed?: true;
       /**
        * A hand-over started a new draft, or the composer moved to another
        * conversation, while this was on its way: leave what it shows alone.
@@ -1110,10 +1162,10 @@ export function WorkbenchChat({
       superseded?: true;
     }> => {
       if (!canSend) {
-        return { accepted: false, elementRefsAccepted: false, courseRefsAccepted: false };
+        return { accepted: false, elementRefsAccepted: false };
       }
       if (busy) {
-        return { accepted: false, elementRefsAccepted: false, courseRefsAccepted: false };
+        return { accepted: false, elementRefsAccepted: false };
       }
       const draftAtSend = sendDraft.current;
       const superseded = () => draftAtSend !== sendDraft.current;
@@ -1126,23 +1178,19 @@ export function WorkbenchChat({
       // authoritative event moves the status; a failed POST clears it here.
       sendStartedStatus.current = status;
       setPendingSend(true);
+      const answering = sessionId && waitingKey ? sessionScopedKey(sessionId, waitingKey) : null;
+      answeredHere.current = answering;
       try {
         // No session yet: the first message is what creates one, and the
         // workspace navigates to it. Everything staged rides along — the draft
         // path posts an ordinary message, so refs and materials are not a
         // special case.
         const result = sessionId
-          ? {
-              accepted: true,
-              ...(await postWorkbenchMessage(
-                sessionId,
-                text,
-                attachments,
-                refs,
-                courses,
-                questionAnswer,
-              )),
-            }
+          ? await deliver(
+              sessionId,
+              { text, materials: attachments, elementRefs: refs, courseRefs: courses },
+              questionAnswer,
+            )
           : await draftConversation!.start({
               text,
               materials: attachments,
@@ -1165,21 +1213,39 @@ export function WorkbenchChat({
           return {
             accepted: result.accepted,
             elementRefsAccepted: false,
-            courseRefsAccepted: false,
             superseded: true,
           };
         }
         if (!result.accepted) {
           sendStartedStatus.current = null;
           setPendingSend(false);
-          return { accepted: false, elementRefsAccepted: false, courseRefsAccepted: false };
+          return { accepted: false, elementRefsAccepted: false };
+        }
+        if ('settled' in result && result.settled) {
+          sendStartedStatus.current = null;
+          setPendingSend(false);
         }
         return {
           accepted: true,
           elementRefsAccepted: result.elementRefsAccepted,
-          courseRefsAccepted: result.courseRefsAccepted,
         };
       } catch (err) {
+        if (isQuestionClosed(err)) {
+          setClosedQuestion(
+            questionAnswer ? sessionScopedKey(sessionId, `e${questionAnswer.questionSeq}`) : null,
+          );
+          if (questionAnswer?.written) keepUnsent(questionAnswer.written);
+          // The countdown answered for nobody: another tab's was first.
+          else if (questionAnswer?.source !== 'auto_confirm') {
+            toast.info(t('workbench.question.answeredElsewhere'));
+          }
+          if (!superseded()) {
+            sendStartedStatus.current = null;
+            setPendingSend(false);
+          }
+          return { accepted: false, elementRefsAccepted: false, closed: true };
+        }
+        answeredHere.current = null;
         // Still said: the teacher typed that message and should know it did
         // not go. Its text is not put back into the new draft.
         toast.error(err instanceof Error ? err.message : t('workbench.chat.sendFailed'));
@@ -1187,7 +1253,6 @@ export function WorkbenchChat({
           return {
             accepted: false,
             elementRefsAccepted: false,
-            courseRefsAccepted: false,
             superseded: true,
           };
         }
@@ -1196,7 +1261,7 @@ export function WorkbenchChat({
         createdHere.current = null;
         sendStartedStatus.current = null;
         setPendingSend(false);
-        return { accepted: false, elementRefsAccepted: false, courseRefsAccepted: false };
+        return { accepted: false, elementRefsAccepted: false };
       } finally {
         // A send the new draft started meanwhile owns `busy` now.
         if (!superseded()) {
@@ -1205,15 +1270,24 @@ export function WorkbenchChat({
         }
       }
     },
-    [busy, canSend, draftConversation, materials, seededCourse, sessionId, status, t],
+    [
+      busy,
+      canSend,
+      draftConversation,
+      keepUnsent,
+      materials,
+      seededCourse,
+      sessionId,
+      status,
+      t,
+      waitingKey,
+    ],
   );
 
   /**
-   * A question card's answer. The SAME send path as typing it out, so the answer
-   * is an ordinary user message on an ordinary optimistic send — which is the
-   * whole answer protocol `ask_user` has (no correlation id; see
-   * `LIFECYCLE.userQuestion`). How it was given rides beside the text for the
-   * server's record (`question-answer.ts`); the model reads only the text.
+   * A question card's answer. The SAME send path as typing it out: the server
+   * makes it an ordinary user message, and takes the first of several answers
+   * (`question-answer.ts`).
    */
   const answerQuestion = useCallback(
     async (text: string, questionAnswer?: QuestionAnswer): Promise<boolean> => {
@@ -1288,18 +1362,19 @@ export function WorkbenchChat({
     setSlashDismissed(null);
     setMentionDismissed(null);
     setMentionOpen(false);
-    // A message sent while a question waits answers it: record it as free text.
+    // A message sent while a question waits answers it.
     const result = await submit(
       text,
       selectedMaterials,
       selectedRefs,
       selectedCourses,
-      composerAnswerFor(pending),
+      composerAnswerFor(pending, text),
     );
     // A hand-over started a new draft meanwhile and already cleared this one's
     // text, picks and references, or the composer moved to another
     // conversation: nothing it shows now is this send's to settle or restore.
-    if (result.superseded) return;
+    // A refused answer is back in the composer already (see `keepUnsent`).
+    if (result.superseded || result.closed) return;
     if (result.accepted) {
       // One staging list serves every conversation this pane shows, so the
       // sent picks leave it even when the conversation changed meanwhile;
@@ -1315,12 +1390,6 @@ export function WorkbenchChat({
         sent: selectedRefs,
         elementRefsAccepted: result.elementRefsAccepted,
         warnUnsupported: () => toast.warning(t('workbench.chat.elementRefsNotAccepted')),
-      });
-      settleSentCourseRefs({
-        sessionId: composerOwnerId!,
-        sent: selectedCourses,
-        courseRefsAccepted: result.courseRefsAccepted,
-        warnUnsupported: () => toast.warning(t('workspace.courseMention.notAccepted')),
       });
     } else {
       // Back as it was typed, mentions and all, with the courses they name.

@@ -43,6 +43,8 @@
     "inFormBelow": "在下方表單裡回答",
     "inPreview": "在右側預覽中回答",
     "multiAnswerSeparator": "、",
+    "answeredElsewhere": "問題已在別處回答。",
+    "answeredElsewhereKept": "問題已在別處回答，這則沒有送出。",
     "recommended": "推薦",
     "autoConfirm": "自動確認",
     "autoConfirmed": "已自動選擇推薦項，隨時可以修改",

@@ -141,8 +141,8 @@ const SCENE_BATCH_CHUNK_IDS = 200;
  * Upper bound for one freshness read (manifest, batch scenes, roster).
  *
  * These reads share the page's origin with the app's held SSE streams (the
- * chat session, the owner events, the notifications) and, on an
- * HTTP/1.1 origin such as the dev server, its HMR socket. Browsers allow six
+ * chat session, the notifications) and, on an HTTP/1.1 origin such as the
+ * dev server, its HMR socket. Browsers allow six
  * connections per HTTP/1.1 origin; when never-ending streams hold all of
  * them, a queued fetch hangs FOREVER — Chromium has no fetch timeout, so one
  * such read would hold a sync pass open indefinitely: the pass's in-flight

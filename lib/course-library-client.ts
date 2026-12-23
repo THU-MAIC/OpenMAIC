@@ -3,9 +3,8 @@
  * the Runtime contract, which the web server forwards under `/api/v1`. The home
  * page, the workspace and the import of old browser data all go through here.
  *
- * Each call of a command is one intent of the user and has a key of its own.
- * When the answer is lost the command is sent once more with the same key, so it
- * is applied once; clicking again is a new command.
+ * Each call of a command is one intent of the user (see `sendCommand`); clicking
+ * again is a new command.
  */
 import {
   createRuntimeClient,
@@ -14,35 +13,11 @@ import {
   type CourseListItem,
 } from '@/runtime/contract/generated/sdk';
 import type { FolderRecord } from '@/lib/types/folder';
-import { newCommandId } from '@/lib/utils/command-id';
 import { FolderNameError, validateFolderName } from '@/lib/utils/folder-name-validation';
+import { sendCommand } from '@/lib/utils/runtime-command';
 
 /** The most a page of the list may hold: the library is always read whole. */
 const COURSES_PER_PAGE = 500;
-
-/** The pause before a command without an answer is sent again, once. */
-const RESEND_AFTER_MS = 500;
-
-/** Whether the command may have been applied without this client hearing of it. */
-function isAnswerLost(error: unknown): boolean {
-  if (!(error instanceof RuntimeApiError)) return true;
-  // From the web server or a proxy in front of it, which got no answer either.
-  return error.code === 'RUNTIME_UNAVAILABLE' || error.status === 502 || error.status === 504;
-}
-
-async function sendCommand(
-  kind: string,
-  send: (idempotencyKey: string) => Promise<CommandReceipt>,
-): Promise<CommandReceipt> {
-  const key = newCommandId(kind);
-  try {
-    return await send(key);
-  } catch (error) {
-    if (!isAnswerLost(error)) throw error;
-  }
-  await new Promise((resolve) => setTimeout(resolve, RESEND_AFTER_MS));
-  return send(key);
-}
 
 const isNotFound = (error: unknown) =>
   error instanceof RuntimeApiError && error.code === 'NOT_FOUND';

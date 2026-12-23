@@ -37,6 +37,7 @@ import {
   WorkbenchDraftConversationProvider,
 } from '@/lib/workbench/panel-context';
 import { useWorkbenchStore } from '@/lib/workbench/session-store';
+import { sessionReceipt } from '../helpers/session-command-answers';
 
 Element.prototype.scrollIntoView ??= function scrollIntoView() {};
 
@@ -76,15 +77,9 @@ beforeEach(() => {
       const url = String(input);
       if (url === '/api/agent/runtime') return Response.json({ enabled: true });
       if (url === '/api/materials?scope=library' && init?.method === 'POST') return uploadAnswer();
-      if (url === '/api/agent/sessions' || url.endsWith('/messages')) {
+      if (url === '/api/v1/sessions' || url.endsWith('/send')) {
         sends.push(url);
-        return Response.json({
-          id: 'ses-new',
-          stageId: 'stage-1',
-          status: 'succeeded',
-          elementRefsAccepted: true,
-          courseRefsAccepted: true,
-        });
+        return sessionReceipt('ses-new');
       }
       throw new Error(`unexpected fetch ${url}`);
     }),

@@ -303,7 +303,9 @@ describe('the answer form', () => {
       await mount(question(), false);
       await click('workbench-question-form-submit');
       expect(answers).toEqual(['Shorter, please']);
-      expect(provenances).toEqual([{ questionSeq: 7, source: 'free_text' }]);
+      expect(provenances).toEqual([
+        { questionSeq: 7, source: 'free_text', written: 'Shorter, please' },
+      ]);
     });
 
     it('canned picks with a written addition are free text that names the picks', async () => {
@@ -315,7 +317,7 @@ describe('the answer form', () => {
       await mount(question({ questionMultiSelect: true }), false);
       await click('workbench-question-form-submit');
       expect(provenances).toEqual([
-        { questionSeq: 7, source: 'free_text', optionIds: ['go', 'change'] },
+        { questionSeq: 7, source: 'free_text', optionIds: ['go', 'change'], written: 'and' },
       ]);
     });
 

@@ -108,7 +108,7 @@ import {
   type WorkbenchShellIcon,
 } from '@/lib/workbench/shell-extensions';
 import { WORKSPACE_COURSES_VIEW, WORKSPACE_LIBRARY_VIEW } from '@/lib/workbench/workspace-panes';
-import { deleteWorkspaceSession } from '@/lib/workbench/workspace-actions';
+import { workbenchSessions } from '@/lib/workbench/session-client';
 import { SESSION_TITLE_MAX_LENGTH, workbenchSessionTitle } from '@/lib/workbench/session-title';
 import { InlineNameRow, WorkspaceRowMenu } from './workspace-row-controls';
 import { shortcutLabel, useIsMac } from '@/lib/workbench/shortcuts';
@@ -274,6 +274,7 @@ export function WorkspaceRail({
   useEffect(() => {
     // localStorage does not exist during SSR and reading it while rendering
     // would make the first client paint disagree with the served HTML.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after hydration
     setSessionOrder(parseOrder(readStored(SESSION_ORDER_STORAGE_KEY)));
   }, []);
 
@@ -287,8 +288,7 @@ export function WorkspaceRail({
     async (sessionId: string) => {
       setDeletedSessionIds((current) => new Set(current).add(sessionId));
       try {
-        const result = await deleteWorkspaceSession(sessionId);
-        if (!result.deleted) throw new Error('session was not found');
+        await workbenchSessions.deleteSession(sessionId);
         onReloadSessions();
         // The delete landed: if this was the open chat, the shell drops its
         // pane and URL param now (not optimistically — a failed delete must

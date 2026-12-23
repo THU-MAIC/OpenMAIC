@@ -36,6 +36,7 @@ import {
 
 export function WorkspaceChatPane({
   width,
+  listedPrompt,
   fill,
   hidden,
   covered,
@@ -57,6 +58,8 @@ export function WorkspaceChatPane({
    * its right is filled by the classroom or by a quiet placeholder.
    */
   readonly width: number;
+  /** What the list names an untitled conversation by: its files, when it began without words. */
+  readonly listedPrompt?: string;
   /**
    * The classroom was put away (its tab is on the right), so the conversation
    * takes its column too. Off by default: with no classroom in play the slot
@@ -128,7 +131,10 @@ export function WorkspaceChatPane({
    * removed, restated in the header. A conversation with nothing asked in it yet
    * is simply a new one.
    */
-  const named = workbenchSessionTitle({ title: sessionTitle, prompt: sessionPrompt });
+  const named = workbenchSessionTitle({
+    title: sessionTitle,
+    prompt: sessionPrompt || listedPrompt,
+  });
   const title = named ?? t(draftConversation ? 'workspace.newSession' : 'workspace.currentSession');
   const canRename = !!onRename && !draftConversation;
 

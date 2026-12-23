@@ -1,6 +1,6 @@
 /**
  * The owner's conversations whose agent is running right now, as the workspace
- * rail knows them (its owner event stream keeps the list current).
+ * rail knows them (the owner's notifications keep the list current).
  *
  * The classroom needs this for a course that is NOT the attached conversation's:
  * a course another conversation is still building looks finished between two
@@ -16,7 +16,7 @@
  * only when the producer is NOT the attached conversation; for the attached
  * one, the fold knows exactly which courses the run is writing.
  *
- * Empty outside the workspace: the standalone classroom has no owner stream.
+ * Empty outside the workspace: the standalone classroom has no list.
  */
 import { create } from 'zustand';
 
