@@ -88,7 +88,7 @@ const discussion = (id: string, topic: string, agentId?: string) => ({
   id,
   type: 'discussion',
   topic,
-  prompt: 'Prompt for ' + topic,
+  prompt: 'Ask for a counterexample.',
   ...(agentId ? { agentId } : {}),
 });
 
@@ -196,7 +196,8 @@ describe.skipIf(!url)('Native classroom context', () => {
     const { receipt: a, run } = await launch('', opening(), commandId);
     script();
     await run!();
-    expect(sent(true)).toContain('Prompt for ZTOPIC');
+    expect(sent(true)).toContain('ZTOPIC');
+    expect(sent(true)).toContain('Ask for a counterexample.');
     expect(sent(true)).toContain(String.raw`initiator (\"default-1\")`);
     expect(sent(true)).not.toContain('<latest_user_message>');
     const log = await records(a.id);
@@ -276,7 +277,7 @@ describe.skipIf(!url)('Native classroom context', () => {
       expect(first).toContain('Hello');
       expect(first).toContain('Wait?');
       expect(first).not.toContain('Hello learners');
-      expect(first).not.toContain('Prompt for ZTOPIC');
+      expect(first).not.toContain('ZTOPIC');
     }
 
     // A fresh discussion is interrupted, edited, deleted and restored.
@@ -300,8 +301,8 @@ describe.skipIf(!url)('Native classroom context', () => {
     const d = await host({ instanceId: c.id, control: resume });
     script();
     await d.run!();
-    expect(sent(true)).toContain('Prompt for ZEDITED');
-    expect(sent(true)).not.toContain('Prompt for ZTOPIC');
+    expect(sent(true)).toContain('ZEDITED');
+    expect(sent(true)).not.toContain('ZTOPIC');
   });
 
   it('gives quiz stems and options only, without claiming a submission state', async () => {

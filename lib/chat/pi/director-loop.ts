@@ -34,6 +34,8 @@ function formatSceneEvidenceForDelegation(evidence: DirectorSceneEvidencePacket[
 
 export async function runPiDirectorLoop(opts: {
   body: StatelessChatRequest;
+  /** Set only for server replay. A discussion opener has no learner question. */
+  currentQuestionId?: string | null;
   /** Private confirmed history, kept outside the learner message list. */
   confirmedSummary?: { text: string; skip: number };
   elementReference?: ResolvedElementReference;
@@ -262,6 +264,12 @@ export async function runPiDirectorLoop(opts: {
     }),
   ];
 
+  // The Native tail already carries this question on every model step.
+  // Keep it in the child's window and apply summary offsets before filtering.
+  const serverReplay = opts.currentQuestionId !== undefined;
+  const history = opts.body.messages
+    .slice(opts.confirmedSummary?.skip ?? 0)
+    .filter((m) => !serverReplay || m.id !== opts.currentQuestionId);
   const director = buildAgent({
     streamFn,
     toolObserver:
@@ -293,14 +301,19 @@ export async function runPiDirectorLoop(opts: {
             tokensBefore: 0,
             timestamp: Date.now(),
           },
-          ...toHistoryMessages(opts.body.messages.slice(opts.confirmedSummary.skip), null),
+          ...toHistoryMessages(history, null),
         ]
-      : toHistoryMessages(opts.body.messages, null),
+      : toHistoryMessages(history, null),
     transformContext:
       opts.childRuntimeMode === 'native'
         ? createDirectorTailStateTransform({
             preview: opts.whiteboardPreview,
-            body: opts.body,
+            body: serverReplay
+              ? {
+                  ...opts.body,
+                  messages: opts.body.messages.filter((m) => m.id === opts.currentQuestionId),
+                }
+              : opts.body,
             service: opts.nativeWhiteboardService,
             stageId: opts.nativeWhiteboardStageId,
             getAgentResponses: () => [
@@ -377,7 +390,7 @@ export async function runPiDirectorLoop(opts: {
     const directorEvidence = [opts.elementReference?.directorSummary, opts.interactiveStateNote]
       .filter(Boolean)
       .join('\n');
-    await director.prompt(buildUserPrompt(opts.body, directorEvidence || undefined));
+    await director.prompt(buildUserPrompt(opts.body, directorEvidence || undefined, serverReplay));
     await director.waitForIdle();
     if (signal.aborted) return;
 

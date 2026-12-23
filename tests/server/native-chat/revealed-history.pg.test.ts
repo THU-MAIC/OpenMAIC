@@ -29,7 +29,16 @@ const text = (text: string, offset = 0): TurnEvent => ({
   text,
   offset,
 });
-const stream = vi.hoisted(() => vi.fn());
+const { stream, search, fetchPage } = vi.hoisted(() => ({
+  stream: vi.fn(),
+  search: vi.fn(),
+  fetchPage: vi.fn(),
+}));
+vi.mock('@/lib/web-search', () => ({ searchWeb: search }));
+vi.mock('@/lib/web-fetch/registry', async (original) => ({
+  ...(await original<typeof import('@/lib/web-fetch/registry')>()),
+  getWebFetchProvider: () => ({ hosted: false, extract: fetchPage }),
+}));
 vi.mock('@/lib/ai/llm', () => ({ streamLLM: stream }));
 const model = {
   languageModel: { provider: 'test.provider', modelId: 'offline' } as never,
@@ -300,26 +309,52 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
       }
     }
   });
-  async function runModels(writer: Writer, input: Awaited<ReturnType<typeof history>>) {
+  async function runModels(
+    writer: Writer,
+    input: Awaited<ReturnType<typeof history>>,
+    tools: string[] = [],
+  ) {
     stream.mockClear();
     const teacher = { ...getBuiltInAgent('default-1')!, allowedActions: [] };
+    const delegate = tools.length ? 3 : 1;
     let calls = 0;
     stream.mockImplementation((_params, source) => {
       const director = source === 'pi-chat-director';
-      const call = director && ++calls === 1;
+      const read = director && calls === 0 && tools.length > 0;
+      // A skipped delegation must leave the preceding read for the next child.
+      const skip = director && calls === 1 && delegate === 3;
+      const call = director && ++calls === delegate;
+      const tool = director ? undefined : tools.shift();
       return {
         fullStream: (async function* () {
           if (director)
             yield {
               type: 'tool-call',
               toolCallId: randomUUID(),
-              toolName: call ? 'call_agent' : 'cue_user',
-              input: call ? { agentId: teacher.id, instruction: 'Explain' } : {},
+              toolName: read ? 'read_scene' : call || skip ? 'call_agent' : 'cue_user',
+              input: read
+                ? { sceneId: 'PRIVATE_missing' }
+                : call || skip
+                  ? { agentId: skip ? 'absent' : teacher.id, instruction: 'Explain' }
+                  : {},
             };
-          else yield { type: 'text-delta', text: 'Visible answer' };
+          else if (tool)
+            yield {
+              type: 'tool-call',
+              toolCallId: tool,
+              toolName: tool.startsWith('web') ? 'web_search' : 'fetch_url',
+              input: tool.startsWith('web')
+                ? { query: 'PRIVATE_query', maxResults: 3 }
+                : { url: 'https://example.org/PRIVATE_page' },
+            };
+          else
+            yield {
+              type: 'text-delta',
+              text: delegate === 3 ? 'Visible answer' : 'Next statement',
+            };
           yield {
             type: 'finish',
-            finishReason: director ? 'tool-calls' : 'stop',
+            finishReason: director || tool ? 'tool-calls' : 'stop',
             totalUsage: { inputTokens: 0, outputTokens: 0 },
           };
         })(),
@@ -331,6 +366,17 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
       {
         ...model,
         ...input,
+        nativeWebSearchConfig: { providerId: 'tavily', apiKey: 'PRIVATE_key' },
+        nativeWebFetch: {
+          mode: 'classroom',
+          connection: {
+            providerId: 'offline',
+            managed: true,
+            userEndpoint: false,
+            origin: 'default',
+          },
+          workspaceId: null,
+        },
         agents: [teacher],
         session: { sessionType: 'qa' },
         storeState: {
@@ -349,6 +395,203 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
       },
     );
   }
+
+  async function logs() {
+    const { rows } = await db.query(
+      `SELECT r.seq,r.data->'payload'->'events' AS events FROM runtime_records r
+       JOIN runtime_sessions s ON s.id=r.session_id WHERE s.stage_id=$1 ORDER BY r.seq`,
+      [scope.stageId],
+    );
+    return rows.flatMap(({ seq, events }) =>
+      ((events ?? []) as TurnEvent[]).map((e, event) => ({ e, seq: Number(seq), event })),
+    );
+  }
+
+  it.each([true, false])(
+    'replays settled tool pairs only for a fully displayed reply (full=%s)',
+    async (full) => {
+      const w = await begin();
+      search
+        .mockReset()
+        .mockImplementationOnce(async () => {
+          const committed = await logs();
+          expect(
+            committed.some(({ e }) => e.type === 'tool_start' && e.toolName === 'web_search'),
+          ).toBe(true);
+          return {
+            query: 'PRIVATE_query',
+            answer: 'PRIVATE_answer',
+            sources: [
+              {
+                url: 'https://example.org/a',
+                title: 'PRIVATE_title',
+                content: 'PRIVATE_source' + 'x'.repeat(90000),
+                score: 1,
+              },
+            ],
+          };
+        })
+        .mockRejectedValueOnce(new Error('PRIVATE_diagnostic'));
+      fetchPage.mockReset().mockResolvedValue({
+        finalUrl: 'https://example.org/a',
+        title: 'PRIVATE_title',
+        markdown: 'PRIVATE_body' + 'z'.repeat(90000),
+        truncated: false,
+      });
+      await runModels(w, await history(w), ['web-one', 'web-two', 'fetch']);
+      expect(search).toHaveBeenCalledTimes(2);
+      expect(fetchPage).toHaveBeenCalledOnce();
+      const events = await logs();
+      expect(JSON.stringify(events)).not.toContain('PRIVATE_');
+      const { seq, event } = events.find(({ e }) => e.type === 'text')!;
+      const r = await replace({ seq, event, offset: full ? 'Visible answer'.length : 7 });
+      const h = await history(r.writer!);
+      const check = (body: string) => {
+        expect(body).toContain('Visible');
+        expect(body).not.toContain('PRIVATE_');
+        if (full) {
+          expect(body.match(/read_scene → error/g)).toHaveLength(1);
+          expect(body.match(/call_agent → ok/g)).toHaveLength(1);
+          expect(body.match(/web_search → ok maxResults=3 sourceCount=1/g)).toHaveLength(1);
+          expect(body.match(/web_search → error/g)).toHaveLength(1);
+          expect(body).toContain('fetch_url → ok truncated=true');
+        } else expect(body).not.toMatch(/Historical tools|sourceCount=|Visible answer/);
+      };
+      check(JSON.stringify(h));
+      expect(h.messages[1].metadata?.agentId).toBe('default-1');
+      await runModels(r.writer!, h);
+      for (const name of ['pi-chat-director', 'pi-chat-native-child']) {
+        const calls = stream.mock.calls.filter(([, source]) => source === name);
+        expect(calls.length).toBeGreaterThan(0);
+        for (const [params] of calls) {
+          const body = JSON.stringify(params.messages);
+          expect(body).toContain('Speaker');
+          expect(body.match(/When[?]/g)).toHaveLength(1);
+          check(body);
+        }
+      }
+    },
+  );
+
+  it('rejects incomplete, ambiguous or unbound attempts even when the speech is intact', async () => {
+    let w: Writer = await begin();
+    search.mockReset().mockRejectedValue(new Error('PRIVATE_diagnostic'));
+    await runModels(w, await history(w), ['web']);
+    const original = (await logs()).map(({ e }) => e);
+    const end = original.find((e) => e.type === 'tool_end' && e.toolCallId === 'web')!;
+    if (end.type !== 'tool_end') throw new Error('missing tool result');
+    const variants = [
+      original.filter((e) => e !== end),
+      original.concat(end),
+      original.filter((e) => e.type !== 'tool_start' || e.toolName !== 'call_agent'),
+      original.map((e) => (e === end ? { ...end, attemptSeq: end.attemptSeq + 1 } : e)),
+      original.map((e) =>
+        e === end ? { ...end, stepKey: { ...end.stepKey, stepSeq: end.stepKey.stepSeq + 1 } } : e,
+      ),
+      original.map((e) => (e === end ? { ...end, toolCallId: 'other' } : e)),
+      original.map((e) =>
+        e === end
+          ? {
+              stepKey: end.stepKey,
+              attemptSeq: end.attemptSeq,
+              toolCallId: end.toolCallId,
+              type: 'tool_aborted' as const,
+              toolName: 'web_search',
+            }
+          : e,
+      ),
+      original.map((e) =>
+        e.type === 'agent_end' ? { ...e, data: { ...e.data, agentId: 'other' } } : e,
+      ),
+      original.map((e) =>
+        e.type === 'run_end' && e.actor === 'child' ? { ...e, outcome: 'aborted' as const } : e,
+      ),
+    ];
+    w = (await replace(null)).writer!;
+    for (const variant of variants) {
+      const seq = await append(w, ...variant);
+      const event = variant.findIndex((e) => e.type === 'text');
+      w = (await replace({ seq, event, offset: 'Visible answer'.length })).writer!;
+      const h = JSON.stringify(await history(w));
+      expect(h).toContain('Visible answer');
+      expect(h).not.toMatch(/Historical tools|PRIVATE_/);
+    }
+  });
+
+  it('does not settle an aborted duplicate ID with its earlier result', async () => {
+    const w = await begin();
+    search.mockReset().mockRejectedValue(new Error('PRIVATE_error'));
+    await runModels(w, await history(w), ['web', 'web']);
+    expect(search).toHaveBeenCalledOnce();
+    const events = (await logs())
+      .map(({ e }) => e)
+      .filter((e) => 'toolCallId' in e && e.toolCallId === 'web');
+    expect(events.map((e) => e.type)).toEqual([
+      'tool_start',
+      'tool_end',
+      'tool_start',
+      'tool_aborted',
+    ]);
+    expect((await inspect()).pendingTools).toHaveLength(1);
+    const fresh = await replace(null);
+    expect(JSON.stringify(await history(fresh.writer!))).not.toMatch(/Historical tools|PRIVATE_/);
+    expect((await inspect()).pendingTools).toEqual([]);
+  });
+
+  it.each(['web', 'fetch'])(
+    'waits for committed %s before external work and never retries an uncertain write',
+    async (tool) => {
+      const w = await begin();
+      search.mockReset();
+      fetchPage.mockReset();
+      const uncertain: Writer['append'] = async (group, signal) => {
+        const result = await w.append(group, signal);
+        return group.events.some((e) => e.type === 'action') ? { status: 'unknown' } : result;
+      };
+      await expect(
+        runModels({ ...w, append: uncertain }, await history(w), [tool]),
+      ).rejects.toThrow('unknown');
+      expect(search).not.toHaveBeenCalled();
+      expect(fetchPage).not.toHaveBeenCalled();
+      const account = { ...scope, learnerKey: 'user:alice' };
+      await claimOwner(scope.learnerKey, account.learnerKey, { provider });
+      scope = account;
+      expect((await inspect()).pendingTools).toHaveLength(1);
+      await expect(control({ ...(await from('A')), type: 'continue' })).rejects.toThrow();
+      const r = await replace(null);
+      expect(await texts(r.writer!)).toEqual([question, next]);
+    },
+  );
+
+  it('keeps only the safe pair through compaction and checkpoint restoration', async () => {
+    const w = await begin();
+    search.mockReset().mockRejectedValue(new Error('PRIVATE_secret'));
+    await runModels(w, await history(w), ['web']);
+    const { seq, event } = (await logs()).find(({ e }) => e.type === 'text')!;
+    const second = await replace({ seq, event, offset: 'Visible answer'.length });
+    stream.mockReset().mockImplementation(() => summary('PAST_TOOLS'));
+    const projected = await second.writer!.readHistory(
+      { ...model, contextWindow: 256 },
+      new AbortController().signal,
+    );
+    expect(projected.confirmedSummary?.text).toBe('PAST_TOOLS');
+    const summaries = JSON.stringify(stream.mock.calls.map(([input]) => input.messages));
+    expect(summaries).toContain('web_search');
+    expect(summaries).not.toContain('PRIVATE_');
+    const third = await replace(null);
+    stream.mockClear();
+    const restored = await history(third.writer!);
+    expect(stream).not.toHaveBeenCalled();
+    expect(JSON.stringify(restored)).toContain('web_search → error');
+    expect(JSON.stringify(restored)).not.toContain('PRIVATE_');
+    await runModels(third.writer!, restored);
+    for (const [input, name] of stream.mock.calls) {
+      const prompt = JSON.stringify(input.messages);
+      expect(prompt).not.toContain('PRIVATE_');
+      expect(prompt.includes('PAST_TOOLS')).toBe(name === 'pi-chat-director');
+      expect(prompt.includes('web_search → error')).toBe(name === 'pi-chat-native-child');
+    }
+  });
   it('drops stale summary work if a learner stops during the model call', async () => {
     const first = await begin();
     const block = 'x'.repeat(18000);
@@ -516,7 +759,7 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
       for (const [params] of calls) {
         const body = JSON.stringify({ system: params.system, messages: params.messages });
         expect(body).not.toContain('UNPLAYED');
-        if (name === 'pi-chat-director') expect(body).toContain('Latest user message: Why?');
+        if (name === 'pi-chat-director') expect(body.match(/Why[?]/g)).toHaveLength(1);
         else expect(body.match(/x{3000}/g)).toHaveLength(12);
       }
     }

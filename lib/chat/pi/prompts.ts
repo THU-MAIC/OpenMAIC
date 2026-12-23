@@ -604,12 +604,16 @@ function getChildHardCap(role: string, native = false): string {
 export function buildUserPrompt(
   body: StatelessChatRequest,
   elementReferenceSummary?: string,
+  serverReplay = false,
 ): string {
-  const discussion = body.config.discussionPrompt || body.config.discussionTopic;
+  const { discussionPrompt, discussionTopic } = body.config;
+  const discussion = serverReplay
+    ? [discussionTopic, discussionPrompt].filter(Boolean).join('\n')
+    : discussionPrompt || discussionTopic;
   return [
     'Handle the latest classroom turn.',
     discussion ? `Discussion context: ${discussion}` : '',
-    `Latest user message: ${getLatestLearnerText(body.messages) ?? '(none)'}`,
+    serverReplay ? '' : `Latest user message: ${getLatestLearnerText(body.messages) ?? '(none)'}`,
     elementReferenceSummary ?? '',
   ]
     .filter(Boolean)
