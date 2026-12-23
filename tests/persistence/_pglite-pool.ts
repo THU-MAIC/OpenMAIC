@@ -48,7 +48,7 @@ export class PGlitePool implements ExtractionScenarioPool {
   async connect() {
     const client = {};
     return {
-      query: (text: string, params?: unknown[]) => this.run(client, text, params),
+      query: <TRow>(text: string, params?: unknown[]) => this.run<TRow>(client, text, params),
       release() {},
     };
   }

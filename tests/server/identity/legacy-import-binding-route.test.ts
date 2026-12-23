@@ -14,6 +14,8 @@ import {
 } from '@/lib/legacy-browser-import/server';
 import { LEGACY_IMPORT_HEADER } from '@/lib/persistence/legacy-import-bindings';
 import { createOwnerBoundDocumentStore } from '@/lib/persistence/owner-bound-document-store';
+
+import { PGlitePool } from '../../persistence/_pglite-pool';
 import type { OwnerAuthMethod } from '@/lib/server/identity/types';
 
 /**
@@ -24,22 +26,6 @@ import type { OwnerAuthMethod } from '@/lib/server/identity/types';
  * (`X-OpenMAIC-Legacy-Import`) of an owner that does not hold the binding --
  * on every route the importer's clients reach.
  */
-
-class PGlitePool {
-  constructor(readonly db: PGlite) {}
-  query(text: string, params?: unknown[]) {
-    return this.db.query(text, params);
-  }
-  async connect() {
-    return {
-      query: (text: string, params?: unknown[]) => this.db.query(text, params),
-      release() {},
-    };
-  }
-  async end() {
-    await this.db.close();
-  }
-}
 
 const ANON_UUID = '9b1c9a8e-2b3f-4c4d-9e5f-6a7b8c9d0e1f';
 const ANON = `anon:${ANON_UUID}`;
@@ -93,7 +79,7 @@ describe('the legacy import binding and its fence', () => {
   afterEach(async () => {
     const { resetOwnerAuthenticationForTests } = await import('@/lib/server/identity/registry');
     resetOwnerAuthenticationForTests();
-    await pool.end();
+    await pool.db.close();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });

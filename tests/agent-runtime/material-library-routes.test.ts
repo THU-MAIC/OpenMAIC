@@ -89,27 +89,10 @@ import {
   seedDerivative,
   seedPoolSource,
   seedSession,
-  type ExtractionScenarioPool,
   type LibraryHarness,
 } from '../persistence/_material-library-scenarios';
 import { seedSource, stateOf } from '../persistence/_owner-extraction-scenarios';
-
-class PGlitePool implements ExtractionScenarioPool {
-  constructor(readonly db: PGlite) {}
-
-  async query<TRow>(text: string, params?: unknown[]) {
-    return (await this.db.query(text, params)) as { rows: TRow[] };
-  }
-
-  async connect() {
-    return {
-      query: (text: string, params?: unknown[]) => this.db.query(text, params),
-      release() {},
-    };
-  }
-
-  async end() {}
-}
+import { PGlitePool } from '../persistence/_pglite-pool';
 
 function request(method: string, path: string, body?: unknown): NextRequest {
   return new NextRequest(`http://localhost${path}`, {

@@ -312,8 +312,8 @@ describe.skipIf(!contractUrl)('material extraction at upload on PostgreSQL', () 
       );
 
       // Uploaded twice at once: the second waits for the first, then reuses it.
-      const early = await upload('d.pdf', { sha: 'twice' });
-      const late = await upload('d-again.pdf', { sha: 'twice' });
+      const early = await upload('d.pdf', { sha: 'twice', createdAt: 1 });
+      const late = await upload('d-again.pdf', { sha: 'twice', createdAt: 2 });
       const held = await claim('worker-a');
       expect(held?.material.id).toBe(early.id);
       expect(await claim('worker-b')).toBeNull();
