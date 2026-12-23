@@ -8,7 +8,7 @@ import { isMainThread } from 'node:worker_threads';
 const { OPENMAIC_PROCESS_DIR: dir, OPENMAIC_ENTRY: entry } = process.env;
 const server =
   process.env.NEXT_PRIVATE_WORKER &&
-  process.argv[1]?.endsWith('/next/dist/server/lib/start-server.js');
+  process.argv[1]?.replaceAll('\\', '/').endsWith('/next/dist/server/lib/start-server.js');
 if (dir && isMainThread && (process.argv[1] === entry || server)) {
   if (!process.connected) process.exit(1);
   process.umask(0o077);
@@ -19,7 +19,9 @@ if (dir && isMainThread && (process.argv[1] === entry || server)) {
   mark(`pid-${process.pid}`);
   process.once('disconnect', () => {
     // Ask this process's ordinary shutdown handlers to stop accepting work.
-    process.kill(process.pid, 'SIGTERM');
+    // On Windows that signal ends a process at once, without calling them.
+    if (process.platform !== 'win32') process.kill(process.pid, 'SIGTERM');
+    else if (!process.emit('SIGTERM', 'SIGTERM', 15)) process.exit();
   });
   // Only probe a listener opened by a managed process, never an unrelated
   // application occupying the requested port.

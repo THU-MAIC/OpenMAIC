@@ -16,7 +16,7 @@ The launcher derives a private home from the real checkout path and binds it
 to the owner and cluster ID. See [postgres/README.md](postgres/README.md).
 The supervisor harness runs separately with isolated settings.
 
-Run the tests as an unprivileged user on macOS or glibc Linux with Node 24
+Run the tests as an unprivileged user on macOS, glibc Linux or Windows with Node 24
 and the workspace installed. Leave `PG_CONTRACT_URL` unset. The suites create
 their own clusters.
 

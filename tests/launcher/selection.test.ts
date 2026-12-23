@@ -5,8 +5,10 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { localPaths } from '@/cli/target';
 import { clearDiscovery, resolveBin, selection } from '@/launcher/local';
+import { platform } from '@/launcher/postgres/platform';
 import { managedPreview } from '@/launcher/supervisor';
 import packageJson from '@/package.json';
+import { onWindows } from './system';
 
 // Every selection starts a process.
 vi.setConfig({ testTimeout: 30_000 });
@@ -214,8 +216,10 @@ it('does not follow an old data link or look for executables in PATH', () => {
   expect(resolveBin()).toBeUndefined();
   expect(resolveBin('.')).toBeUndefined();
   for (const name of ['postgres', 'initdb', 'pg_ctl'])
-    fs.writeFileSync(join(root, name), '', { mode: 0o700 });
+    fs.writeFileSync(join(root, platform.program(name)), '', { mode: 0o700 });
   expect(resolveBin(root)).toBe(root);
-  fs.chmodSync(join(root, 'initdb'), 0o600);
+  const initdb = join(root, platform.program('initdb'));
+  if (onWindows) fs.rmSync(initdb);
+  else fs.chmodSync(initdb, 0o600);
   expect(resolveBin(root)).toBeUndefined();
 });

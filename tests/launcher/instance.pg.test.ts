@@ -1,4 +1,4 @@
-import { fork, spawn } from 'node:child_process';
+import { execFileSync, fork, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -10,6 +10,7 @@ import { backup, openInstance } from '@/launcher/postgres/instance';
 import { instanceKey, openSecret, sealSecret } from '@/lib/server/secret-box';
 import { listReadableCourses } from '@/lib/server/courses/access';
 import { listMaterialFolders } from '@/lib/persistence/material-library';
+import { address, onWindows, remove } from './system';
 
 const bin = process.env.OPENMAIC_TEST_PG_BIN!;
 if (!bin && process.env.STORAGE_PG_CONTRACT_REQUIRED === '1')
@@ -59,18 +60,32 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
       .readdirSync(base, { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('postmaster.pid'));
     if (pidFiles.length) throw new Error(`Check PostgreSQL before removing ${base}`);
-    fs.rmSync(base, { recursive: true });
+    remove(base);
   });
 
-  it('uses only a private socket, a restricted login and a stable UTF-8 character locale', async () => {
+  it('uses only a private address, a restricted login and a stable UTF-8 character locale', async () => {
     vi.stubEnv('PGHOST', 'invalid.example');
     vi.stubEnv('PGPORT', '1');
     const manifest = JSON.parse(fs.readFileSync(path('instance.json'), 'utf8'));
     const server = await openInstance(options());
     try {
-      expect(new URL(server.databaseUrl).searchParams.get('host')).toBe(
-        fs.readFileSync(join(home, 'socket'), 'utf8'),
-      );
+      const url = new URL(server.databaseUrl);
+      expect(url.hostname).toBe(onWindows ? '127.0.0.1' : 'localhost');
+      expect(url.port).toBe(String(address(home).port));
+      expect(url.searchParams.get('host')).toBe(onWindows ? null : address(home).host);
+      if (onWindows) {
+        for (const [user, password] of [
+          ['openmaic', 'wrong'],
+          ['oma_admin', 'wrong'],
+          // The right password, but this login may not open that database.
+          ['oma_admin', fs.readFileSync(path('keys/admin'), 'utf8')],
+        ]) {
+          const intruder = new URL(url);
+          Object.assign(intruder, { username: user, password });
+          const client = new Client({ connectionString: intruder.href });
+          await expect(client.connect()).rejects.toThrow(/authentication|rejects/);
+        }
+      }
       await query(server, async (client) => {
         const {
           rows: [row],
@@ -79,8 +94,8 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
           current_user AS role, current_setting('is_superuser') AS privileged,datctype,datcollate
           FROM pg_database WHERE datname=current_database()`);
         expect(row).toEqual({
-          listen: '',
-          ip: null,
+          listen: onWindows ? '127.0.0.1' : '',
+          ip: onWindows ? '127.0.0.1' : null,
           checksums: 'on',
           role: 'openmaic',
           privileged: 'off',
@@ -147,21 +162,21 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
     return { child, outcome };
   }
 
-  it('admits one of five processes and retires its verified orphan on a new socket', async () => {
+  it('admits one of five processes and retires its verified orphan on a new address', async () => {
     const children = Array.from({ length: 5 }, contender);
     try {
       const results = await Promise.all(children.map((c) => c.outcome));
       expect(results.filter((r) => r === 'opened')).toHaveLength(1);
       expect(results.filter((r) => r.includes('locked'))).toHaveLength(4);
       const winner = children[results.indexOf('opened')].child;
-      const previous = fs.readFileSync(join(home, 'socket'), 'utf8');
+      const previous = address(home);
       const exit = once(winner, 'exit');
       winner.kill('SIGKILL');
       await exit;
       expect(() => backup(options(), join(base, 'running'))).toThrow(/Stop PostgreSQL/);
       const server = await openInstance(options());
       try {
-        expect(new URL(server.databaseUrl).searchParams.get('host')).not.toBe(previous);
+        expect(address(home)).not.toEqual(previous);
       } finally {
         await server.stop();
       }
@@ -185,8 +200,7 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
     const client = new Client({
       database: 'openmaic',
       user: 'openmaic',
-      port: 5467,
-      host: fs.readFileSync(join(home, 'socket'), 'utf8'),
+      ...address(home),
       password: fs.readFileSync(path('keys/app'), 'utf8'),
     });
     await client.connect();
@@ -209,6 +223,69 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
       await reopened.stop();
     }
   });
+
+  // The launcher and the postmaster end at once, without any shutdown.
+  async function killed(meanwhile: (client: Client) => Promise<void> = async () => {}) {
+    const { child, outcome } = contender();
+    expect(await outcome).toBe('opened');
+    const password = fs.readFileSync(path('keys/app'), 'utf8');
+    const client = new Client({
+      ...address(home),
+      ...{ database: 'openmaic', user: 'openmaic', password },
+    });
+    client.on('error', () => {});
+    await client.connect();
+    await meanwhile(client);
+    const [pid] = fs.readFileSync(path('pg/postmaster.pid'), 'utf8').split('\n');
+    const exit = once(child, 'exit');
+    child.kill('SIGKILL');
+    process.kill(Number(pid), 'SIGKILL');
+    await exit;
+    await vi.waitFor(() => expect(() => process.kill(Number(pid), 0)).toThrow(), { timeout: 5000 });
+    return client;
+  }
+  async function answers() {
+    const server = await openInstance(options());
+    try {
+      await query(server, async (db) => {
+        expect((await db.query('SELECT 1 AS one')).rows).toEqual([{ one: 1 }]);
+      });
+    } finally {
+      await server.stop();
+    }
+  }
+
+  if (onWindows)
+    it('does not take the PID file of a killed server for the new one', async () => {
+      const client = await killed();
+      // pg_ctl accepts any PID file that is younger than its own start.
+      const file = path('pg/postmaster.pid');
+      const lines = fs.readFileSync(file, 'utf8').split('\n');
+      expect(lines[7]).toContain('ready');
+      lines[2] = String(Math.floor(Date.now() / 1000) + 60);
+      fs.writeFileSync(file, lines.join('\n'));
+      await answers();
+      await client.end().catch(() => {});
+    }, 120000);
+
+  if (onWindows)
+    it('waits for a process of a killed server that still holds its memory', async () => {
+      const seconds = 35; // pg_ctl itself waits for 30.
+      const client = await killed(async (db) => {
+        // Never waits, so it does not notice that its server is gone.
+        const busy = db.query(`DO $$
+          DECLARE until timestamptz := clock_timestamp() + interval '${seconds} s';
+          BEGIN WHILE clock_timestamp() < until LOOP END LOOP; END $$`);
+        busy.catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      });
+      const notice = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await answers();
+      const messages = notice.mock.calls.flat();
+      notice.mockRestore();
+      expect(messages).toEqual([expect.stringContaining('previous')]);
+      await client.end().catch(() => {});
+    }, 180000);
 
   it('restores a stopped copy to another home with its attachments, checkpoints and key', async () => {
     const original = await openInstance(options());
@@ -276,13 +353,27 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
   );
 
   it('rejects loose permissions, redirection, interrupted staging and a full filesystem before starting', async () => {
-    fs.chmodSync(path('pg'), 0o755);
-    try {
-      await refused(/permissions/);
-    } finally {
-      fs.chmodSync(path('pg'), 0o700);
+    if (onWindows) {
+      // Everyone, by number: the name depends on the display language.
+      const icacls = (...args: string[]) => execFileSync('icacls', args, { stdio: 'ignore' });
+      for (const target of [home, path('keys/app')]) {
+        icacls(target, '/grant', '*S-1-1-0:R');
+        try {
+          await refused(/Other accounts/);
+        } finally {
+          icacls(target, '/remove:g', '*S-1-1-0');
+        }
+      }
+    } else {
+      fs.chmodSync(path('pg'), 0o755);
+      try {
+        await refused(/permissions/);
+      } finally {
+        fs.chmodSync(path('pg'), 0o700);
+      }
     }
-    fs.symlinkSync(path('keys/app'), path('app-data/link'));
+    // A junction, where the system tells one from a symbolic link.
+    fs.symlinkSync(path('keys'), path('app-data/link'), 'junction');
     try {
       await refused(/link/);
     } finally {
@@ -356,21 +447,38 @@ describe.skipIf(!bin)('managed PostgreSQL 16', { timeout: 30000 }, () => {
     }
   });
 
-  it('refuses a reused PID without signalling the unrelated process', async () => {
-    const other = spawn('/bin/sleep', ['60']);
-    const socket = join(home, 'socket');
-    const pidFile = path('pg/postmaster.pid');
-    fs.writeFileSync(socket, '/tmp/invalid', { mode: 0o600 });
-    fs.writeFileSync(pidFile, `${other.pid}\n${path('pg')}\n`, { mode: 0o600 });
-    try {
-      fs.writeFileSync(socket, join(fs.realpathSync('/tmp'), 'oma-pg-abcdef'));
-      await refused(/Unknown process/);
-      expect(other.signalCode).toBeNull();
-      expect(other.exitCode).toBeNull();
-    } finally {
-      other.kill();
-      fs.unlinkSync(pidFile);
-      fs.unlinkSync(socket);
-    }
-  });
+  if (onWindows)
+    it('starts beside an unrelated process that reuses the PID', async () => {
+      const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']);
+      const pidFile = path('pg/postmaster.pid');
+      fs.writeFileSync(pidFile, `${other.pid}\n${path('pg')}\n`);
+      try {
+        await answers();
+        expect(fs.existsSync(pidFile)).toBe(false);
+        expect(other.signalCode).toBeNull();
+        expect(other.exitCode).toBeNull();
+      } finally {
+        other.kill();
+        fs.rmSync(pidFile, { force: true });
+      }
+    });
+
+  if (!onWindows)
+    it('refuses a reused PID without signalling the unrelated process', async () => {
+      const other = spawn('/bin/sleep', ['60']);
+      const socket = join(home, 'socket');
+      const pidFile = path('pg/postmaster.pid');
+      fs.writeFileSync(socket, '/tmp/invalid', { mode: 0o600 });
+      fs.writeFileSync(pidFile, `${other.pid}\n${path('pg')}\n`, { mode: 0o600 });
+      try {
+        fs.writeFileSync(socket, join(fs.realpathSync('/tmp'), 'oma-pg-abcdef'));
+        await refused(/Unknown process/);
+        expect(other.signalCode).toBeNull();
+        expect(other.exitCode).toBeNull();
+      } finally {
+        other.kill();
+        fs.unlinkSync(pidFile);
+        fs.unlinkSync(socket);
+      }
+    });
 });

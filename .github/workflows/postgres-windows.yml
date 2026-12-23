@@ -1,16 +1,23 @@
 name: PostgreSQL on Windows
 
-# Builds and tests the Windows package. It is separate from publish-postgres.yml, so it cannot
-# hold back or change a release of the other platforms. Nothing here is published.
+# Builds and tests the Windows package, then runs the launcher on it. It is separate from
+# publish-postgres.yml, so it cannot hold back or change a release of the other platforms.
+# Nothing here is published.
 on:
   pull_request:
     paths:
       - 'tools/postgres/**'
+      - 'launcher/**'
+      - 'lib/server/sandbox/local-checkpoints.ts'
+      - 'tests/launcher/**'
       - '.github/workflows/postgres-windows.yml'
   push:
     branches: [main]
     paths:
       - 'tools/postgres/**'
+      - 'launcher/**'
+      - 'lib/server/sandbox/local-checkpoints.ts'
+      - 'tests/launcher/**'
       - '.github/workflows/postgres-windows.yml'
 
 permissions:
@@ -62,3 +69,39 @@ jobs:
         env:
           PG_TEST_ACCOUNT: '1' # the runner is discarded, so the checks may create a Windows account
         run: bash tools/postgres/verify.sh "$RUNNER_TEMP/pg-build"
+
+  launcher:
+    name: Local database (win32-x64)
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: pg16-win32-x64
+          path: ${{ runner.temp }}/pg
+      # These steps use PowerShell. Programs started from Git Bash ignore Ctrl-C.
+      - name: Unpack PostgreSQL
+        run: |
+          tar -xzf "$env:RUNNER_TEMP\pg\postgres.tgz" -C "$env:RUNNER_TEMP\pg"
+          "OPENMAIC_TEST_PG_BIN=$env:RUNNER_TEMP\pg\package\bin" >> $env:GITHUB_ENV
+          # The runner's own value has a short name (RUNNER~1), which programs report differently.
+          $temp = "$env:USERPROFILE\AppData\Local\Temp"
+          "TEMP=$temp", "TMP=$temp" >> $env:GITHUB_ENV
+      - name: Start, create a course, stop
+        run: node tests/launcher/first-start.mjs create
+      - name: Start again and find the course
+        run: node tests/launcher/first-start.mjs reopen
+      - name: Launcher contracts
+        env:
+          STORAGE_PG_CONTRACT_REQUIRED: '1'
+        run: pnpm exec vitest run --maxWorkers=2 tests/launcher

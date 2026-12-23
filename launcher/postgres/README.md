@@ -32,3 +32,27 @@ Do not delete PID files, run resetwal, or start a second server by hand.
 
 This module does not select a database, supervise application processes or run
 migrations.
+
+## Windows
+
+`platform.ts`, `socket.ts` and `loopback.ts` hold every difference between the systems.
+macOS and Linux keep the private socket. On Windows 10 version 1903 or later:
+
+- Node cannot open Unix sockets, so the server listens on 127.0.0.1 only, on a new free
+  port at every start. Other accounts of the computer can reach that port, but cannot log
+  in without the random SCRAM passwords. We only connect while the port belongs to the
+  recorded server process. The passwords are in `keys` and in the environment of the
+  application's processes, never in arguments or logs.
+- Node reports no owner or permissions, so we read the access lists of the home, its
+  `keys` and the parent of a backup. Any account besides this one, the system and its
+  administrators stops the start. A user folder is private by default. A new directory
+  at the root of a drive is not. The checkout itself can be anywhere.
+- `postgres` refuses administrator rights, so `pg_ctl` starts it and drops them first.
+  For two seconds after a server is killed, `pg_ctl` can report its old PID file as a
+  successful start. We wait for a file with the new port instead.
+- Busy processes of a killed server do not notice that it is gone. They keep its shared
+  memory, without which PostgreSQL cannot start, and `server.log`. We say so and wait for
+  that file for up to two minutes.
+- There are no signals. The launcher stops on Ctrl-C, when its terminal closes and when
+  its parent disconnects. If it is killed, Windows ends the Runtime and Next.js too.
+  PostgreSQL survives, and the next start retires it as on the other systems.

@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -56,13 +56,22 @@ async function guarded<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Windows reports neither the owner nor the permissions of a file here. The launcher has
+ * checked there that no other account can open the instance.
+ */
+const onWindows = process.platform === 'win32';
+const owned = (stat: Stats) => onWindows || stat.uid === process.getuid?.();
+
 async function privateDirectory(path: string) {
   const stat = await lstat(path);
-  if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077) unsafe();
+  if (!stat.isDirectory() || !owned(stat) || (!onWindows && stat.mode & 0o077)) unsafe();
 }
 
 /** A rename or a new directory survives power loss only once its parent is on disk. */
 async function syncDirectory(path: string) {
+  // Windows cannot flush a directory. NTFS keeps a journal of these changes.
+  if (onWindows) return;
   const handle = await open(path, constants.O_RDONLY);
   try {
     await handle.sync();
@@ -145,7 +154,7 @@ class LocalCheckpointStore implements AssetByteStore {
         const file = await open(join(directory, hash), constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
           const stat = await file.stat();
-          if (!stat.isFile() || stat.uid !== process.getuid?.() || stat.nlink !== 1) unsafe();
+          if (!stat.isFile() || !owned(stat) || stat.nlink !== 1) unsafe();
           // The caller compares the size and hash with its own record.
           return new Uint8Array(await file.readFile());
         } finally {

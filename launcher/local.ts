@@ -5,6 +5,7 @@ import { parseArgs, parseEnv } from 'node:util';
 import { connectionFilePath, localPaths, readConnectionFile } from '../cli/target';
 import { UNUSED_HOME } from './postgres/files';
 import { bundledBin } from './postgres/package';
+import { platform } from './postgres/platform';
 import { supervise, type Ready } from './supervisor';
 
 /** `start` is `next start`, which only Next's settings configure. `serve` also runs without it. */
@@ -23,7 +24,7 @@ export function resolveBin(directory?: string) {
   if (!directory || !isAbsolute(directory)) return;
   try {
     for (const name of ['postgres', 'initdb', 'pg_ctl']) {
-      const path = join(directory, name);
+      const path = join(directory, platform.program(name));
       if (!fs.statSync(path).isFile()) return;
       fs.accessSync(path, fs.constants.X_OK);
     }
@@ -171,7 +172,7 @@ function personal(env: NodeJS.ProcessEnv) {
 
 function directory(path: string) {
   const stat = fs.lstatSync(path);
-  if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o022)
+  if (!stat.isDirectory() || !platform.isTrusted(stat, 0o022))
     throw new Error('Check ownership and permissions of ' + path + '. Do not use links.');
 }
 
@@ -192,8 +193,7 @@ export function selection(paths: Paths, owner: string, trace: boolean, init: boo
       const stat = fs.lstatSync(binding);
       if (
         stat.isFile() &&
-        stat.uid === process.getuid?.() &&
-        !(stat.mode & 0o077) &&
+        platform.isTrusted(stat, 0o077) &&
         fs.readFileSync(binding, 'utf8') === record(paths, owner)
       )
         return 'open';
@@ -312,7 +312,9 @@ export async function launchLocal(command: Command, args: string[], ready: (info
             throw new Error(mismatch);
           checkDiscovery(current.env);
           if (mode === 'create')
-            console.error('Creating an empty database at ' + location + '. ' + recover);
+            console.error(
+              'Creating an empty database at ' + location + '. ' + recover + platform.patience,
+            );
         },
         onOpen() {
           if (mode === 'create') bind(paths, owner);

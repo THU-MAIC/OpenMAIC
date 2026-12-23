@@ -1,4 +1,4 @@
-import { fork, type ChildProcess } from 'node:child_process';
+import { fork, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import { request } from 'node:http';
@@ -9,6 +9,8 @@ import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 import { openInstance } from '@/launcher/postgres/instance';
+import { platform } from '@/launcher/postgres/platform';
+import { address, interrupt, onWindows, remove } from './system';
 
 const bin = process.env.OPENMAIC_TEST_PG_BIN!;
 if (!bin && process.env.STORAGE_PG_CONTRACT_REQUIRED === '1')
@@ -30,14 +32,8 @@ async function reserve() {
   return { port: address.port, close: () => server.close() };
 }
 
-function gone(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return false;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'ESRCH';
-  }
-}
+// Windows soon gives the number of an ended process to another program.
+const gone = (pid: number) => !platform.alive(pid);
 
 describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
   let home: string;
@@ -45,8 +41,15 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
   const managers = new Set<ChildProcess>();
   const file = (name: string) => join(home, name);
   const pidFile = () => file('instance/pg/postmaster.pid');
-  const socket = () => fs.readFileSync(file('socket'), 'utf8');
   const records = () => fs.readdirSync(file('processes'));
+  // Without the oldest one, the migration, which ends before the others start.
+  const services = () =>
+    records()
+      .filter((f) => f.startsWith('pid-'))
+      .map((f) => ({ pid: Number(f.slice(4)), at: fs.statSync(file('processes/' + f)).mtimeMs }))
+      .sort((one, other) => one.at - other.at)
+      .slice(1)
+      .map(({ pid }) => pid);
 
   beforeAll(() => {
     home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'local-')));
@@ -126,8 +129,8 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
       const server = await openInstance({ home, bin, owner: 'local' });
       await server.stop();
     }
-    fs.rmSync(web, { recursive: true });
-    fs.rmSync(home, { recursive: true });
+    remove(web);
+    remove(home);
   }, 30000);
 
   async function launch(mode = 'open', port?: number, shutdown = 30000) {
@@ -209,8 +212,8 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     expect((await fetch(webUrl + '/api/storage')).ok).toBe(true);
     expect(fs.readFileSync(file('instance/app-data/marker'), 'utf8')).toBe('managed');
     expect(fs.existsSync(join(web, 'data/marker'))).toBe(false);
-    manager.child.kill('SIGINT');
-    manager.child.kill('SIGTERM');
+    interrupt(manager.child, 'SIGINT');
+    interrupt(manager.child, 'SIGTERM');
     const stopped = await manager.exit;
     expect(stopped.code, stopped.output).toBe(0);
     for (const path of [connectionFile, pidFile(), file('processes')])
@@ -328,10 +331,7 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     const worker = listener(webPort);
     const gateway = listener(webPort + 201);
     expect(worker).toBeGreaterThan(1);
-    const cli = records()
-      .filter((f) => f.startsWith('pid-'))
-      .map((f) => Number(f.slice(4)))
-      .filter((pid) => ![worker, gateway, info.pid].includes(pid) && !gone(pid));
+    const cli = services().filter((pid) => ![worker, gateway, info.pid].includes(pid));
     expect(cli).toHaveLength(1);
     process.kill(cli[0], 'SIGKILL');
     const stopped = await manager.exit;
@@ -340,16 +340,14 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     expect(fs.existsSync(pidFile())).toBe(false);
   });
 
-  it('closes the dev server grandchild and Runtime on manager death, then rotates the socket', async () => {
+  it('closes the dev server grandchild and Runtime on manager death, then takes a new address', async () => {
     const first = await launch();
     const info = await first.ready();
     expect(info.applied).toBe(0);
-    const old = socket();
-    const pids = records()
-      .filter((f) => f.startsWith('pid-'))
-      .map((f) => Number(f.slice(4)))
-      .filter((pid) => !gone(pid));
+    const old = address(home);
+    const pids = services();
     expect(pids).toHaveLength(4);
+    expect(pids.some(gone)).toBe(false);
     first.child.kill('SIGKILL');
     await first.exit;
     await vi.waitFor(() => expect(pids.every(gone)).toBe(true), { timeout: 40000 });
@@ -357,27 +355,51 @@ describe.skipIf(!bin)('managed foreground launcher', { timeout: 90000 }, () => {
     expect(fs.existsSync(pidFile())).toBe(true);
     const next = await launch();
     expect((await next.ready()).applied).toBe(0);
-    expect(socket()).not.toBe(old);
-    next.child.kill('SIGTERM');
+    expect(address(home)).not.toEqual(old);
+    interrupt(next.child, 'SIGTERM');
     expect((await next.exit).code).toBe(0);
   });
 
-  it('blocks restart while a stalled Runtime survives, without signalling it or replacing PG', async () => {
-    const manager = await launch();
-    const { pid } = await manager.ready();
-    const previous = fs.readFileSync(pidFile(), 'utf8');
-    process.kill(pid, 'SIGSTOP');
-    try {
-      manager.child.kill('SIGKILL');
-      await manager.exit;
+  if (onWindows)
+    it('blocks restart only for a recorded process that is still ours', async () => {
+      fs.mkdirSync(file('processes'));
+      fs.writeFileSync(file('processes/pid-' + process.pid), '');
       const refused = await (await launch('open', undefined, 200)).exit;
-      expect(refused.output).toContain('Previous service PID');
-      expect(refused.result).toBeUndefined();
-      expect(fs.readFileSync(pidFile(), 'utf8')).toBe(previous);
-      expect(gone(pid)).toBe(false);
-    } finally {
-      process.kill(pid, 'SIGCONT');
-    }
-    await vi.waitFor(() => expect(gone(pid)).toBe(true), { timeout: 30000 });
-  });
+      expect(refused.output).toContain(`Previous service PID ${process.pid} `);
+      expect(fs.existsSync(pidFile())).toBe(false);
+      // Number 4 is always the system itself, and the other one is not Node.
+      const other = spawn('ping', ['-n', '120', host], { stdio: 'ignore' });
+      try {
+        fs.unlinkSync(file('processes/pid-' + process.pid));
+        for (const pid of [4, other.pid]) fs.writeFileSync(file('processes/pid-' + pid), '');
+        const next = await launch();
+        await next.ready();
+        interrupt(next.child, 'SIGTERM');
+        expect((await next.exit).code).toBe(0);
+        expect(other.exitCode).toBeNull();
+      } finally {
+        other.kill();
+      }
+    });
+
+  // Windows cannot suspend a process.
+  if (!onWindows)
+    it('blocks restart while a stalled Runtime survives, without signalling it or replacing PG', async () => {
+      const manager = await launch();
+      const { pid } = await manager.ready();
+      const previous = fs.readFileSync(pidFile(), 'utf8');
+      process.kill(pid, 'SIGSTOP');
+      try {
+        manager.child.kill('SIGKILL');
+        await manager.exit;
+        const refused = await (await launch('open', undefined, 200)).exit;
+        expect(refused.output).toContain('Previous service PID');
+        expect(refused.result).toBeUndefined();
+        expect(fs.readFileSync(pidFile(), 'utf8')).toBe(previous);
+        expect(gone(pid)).toBe(false);
+      } finally {
+        process.kill(pid, 'SIGCONT');
+      }
+      await vi.waitFor(() => expect(gone(pid)).toBe(true), { timeout: 30000 });
+    });
 });

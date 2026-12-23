@@ -10,6 +10,7 @@ import {
 import { APP_SCHEMA_STORES as stores } from '@/lib/persistence/schema-stores';
 import { openInstance } from '@/launcher/postgres/instance';
 import { migrateLocal } from '@/launcher/migrate';
+import { remove } from './system';
 
 const bin = process.env.OPENMAIC_TEST_PG_BIN!;
 if (!bin && process.env.STORAGE_PG_CONTRACT_REQUIRED === '1')
@@ -31,7 +32,7 @@ describe.skipIf(!bin)('strict managed bootstrap', { timeout: 30000 }, () => {
   afterAll(async () => {
     await db?.end();
     await server?.stop();
-    if (server) fs.rmSync(home, { recursive: true });
+    if (server) remove(home);
   });
 
   it('refuses an unknown or newer final store before applying earlier migrations', async () => {

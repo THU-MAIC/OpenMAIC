@@ -17,7 +17,8 @@ import {
   UNUSED_HOME,
   type Options,
 } from './files';
-import { connection, discard, init, retire, start, stop, version } from './server';
+import { platform } from './platform';
+import { discard, init, retire, start, stop, transport, version } from './server';
 
 function offline(root: string, options: Options) {
   check(
@@ -43,6 +44,7 @@ function copyTree(source: string, destination: string) {
 function coldCopy(options: Options, source: string, destination: string) {
   const parent = dirname(destination);
   privatePath(parent, true);
+  platform.checkAccess(parent);
   check(
     !exists(destination) && !destination.startsWith(source + sep),
     'Choose a new backup or restore destination.',
@@ -99,7 +101,7 @@ async function prepare(options: Options, mode: Mode) {
       coldCopy(options, mode.restoreFrom, stage);
     }
     check(!exists(root), 'Instance already exists.');
-    fs.renameSync(stage, root);
+    await platform.rename(stage, root);
   }
   const cluster = inspect(root, options);
   checkTree(root);
@@ -125,7 +127,7 @@ export async function openInstance(
     let closing: Promise<void> | undefined;
     return {
       directory: root,
-      databaseUrl: connection(server.socket, app),
+      databaseUrl: transport.url(server, app),
       instanceSecret: secret,
       stop() {
         return (closing ??= stop(options, server)
