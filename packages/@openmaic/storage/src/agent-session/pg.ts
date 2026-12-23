@@ -773,19 +773,28 @@ export class PgAgentSessionStore
     });
   }
 
-  async claimAutomaticSessionTitle(sessionId: string, ownerId: string): Promise<string | null> {
+  async claimAutomaticSessionTitle(
+    sessionId: string,
+    ownerId: string,
+    options: { resume?: boolean } = {},
+  ): Promise<string | null> {
     return this.transaction(async (tx) => {
       const locked = await tx.query<{
         prompt: string;
         existing_course: boolean;
+        title: string | null;
         title_state: string;
       }>(
-        `SELECT prompt, existing_course, title_state FROM ${this.table('sessions')}
+        `SELECT prompt, existing_course, title, title_state FROM ${this.table('sessions')}
          WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL FOR UPDATE`,
         [sessionId, ownerId],
       );
       const session = locked.rows[0];
-      if (!session || session.title_state !== 'pending') return null;
+      // A blank title is still the reservation: any rename, clear or commit
+      // since then replaced it.
+      const resumed =
+        options.resume === true && session?.title_state === 'automatic' && session.title === '';
+      if (!session || (session.title_state !== 'pending' && !resumed)) return null;
 
       let text = session.prompt;
       if (session.existing_course) {
@@ -799,6 +808,7 @@ export class PgAgentSessionStore
         text = firstMessage.rows[0]?.text ?? '';
       }
       if (text.trim() === '') return null;
+      if (resumed) return text;
 
       const claimed = await tx.query<{ id: string }>(
         `UPDATE ${this.table('sessions')} SET title_state = 'automatic'

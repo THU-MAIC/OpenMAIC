@@ -7,7 +7,6 @@ import { expect, it } from 'vitest';
 // Remove an entry in the same change that removes its import. These are
 // individual imports, so a second violation in an existing file still fails.
 const serverExceptions = [
-  'agent-runtime/conversation-title-task.ts -> next/server',
   'agent-runtime/generation-tools.ts -> lib/store/media-generation',
   'agent-runtime/route-response.ts -> next/server',
   'agents/http.ts -> next/server',
