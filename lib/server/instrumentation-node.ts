@@ -230,6 +230,17 @@ export async function registerNode(
   };
   process.once('SIGTERM', onSignal(143));
   process.once('SIGINT', onSignal(130));
+  // The terminal was closed. Next.js does not listen for that, so pass it on as
+  // SIGTERM. It can arrive twice, from the system and from the shell: the second
+  // one must not end the process before its shutdown has.
+  process.once('SIGHUP', () => process.emit('SIGTERM', 'SIGTERM'));
+  process.on('SIGHUP', () => {});
+  // What is logged from then on has nowhere to go, which must not end it either.
+  for (const stream of [process.stdout, process.stderr]) {
+    stream.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EIO') throw error;
+    });
+  }
   // Generation and persistence remain active when the Agent feature is off.
   // Start after all handles exist, and never revive monitoring during retirement.
   if (!shutdownPromise) schemaMonitor = startRuntimeSchemaMonitor(retireOnSchemaRefusal);
