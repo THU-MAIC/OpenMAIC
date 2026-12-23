@@ -1,3 +1,4 @@
+import { createLogger } from '@/lib/logger';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { RuntimeRecord } from '@openmaic/dsl';
@@ -18,6 +19,8 @@ import {
   type Scope,
 } from './turn-log';
 import type { OutputGroup, TurnExecution } from './execute-turn';
+
+const log = createLogger('NativeChatWriter');
 
 export function outputWriter(
   provider: Provider,
@@ -113,7 +116,26 @@ export function outputWriter(
     return result;
   }
   const append: TurnExecution['append'] = (group, signal) => enqueue(group, signal);
+  // A delayed failure may arrive after a stop, replacement or a new execution
+  // of this same turn. Never derive the failing execution from the latest tail.
+  async function interruptIfCurrent() {
+    closed = true;
+    await pending;
+    if (generated) return;
+    try {
+      await provider.withTransaction(async (tx) => {
+        const turn = await lockedTurn(tx, scope);
+        if (turn.state.status === 'running' && turn.state.executionId === executionId)
+          await interrupt(tx, turn);
+      });
+    } catch (error) {
+      if (!(error instanceof Unavailable))
+        log.warn('Could not interrupt failed execution. Lease recovery may be needed.');
+    }
+  }
+
   return {
+    interruptIfCurrent,
     acceptedSeq,
     async readHistory(model: HistoryModel, signal: AbortSignal) {
       try {
@@ -121,11 +143,7 @@ export function outputWriter(
       } catch (error) {
         // A newer checkpoint or a change in authority is not a failed model call.
         if (error instanceof Unavailable) throw error;
-        await provider.withTransaction(async (tx) => {
-          const turn = await lockedTurn(tx, scope);
-          if (turn.state.status === 'running' && turn.state.executionId === executionId)
-            await interrupt(tx, turn);
-        });
+        await interruptIfCurrent();
         throw error;
       }
     },

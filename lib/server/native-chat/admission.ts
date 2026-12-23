@@ -24,11 +24,13 @@ async function admit<T extends { id: string; duplicate: boolean }>(
   principal: OwnerPrincipal,
   stageId: string,
   selection: Selection | undefined,
+  preflight: (() => Promise<AbortSignal>) | undefined,
   submit: (admission: Admission) => Promise<T>,
 ) {
   const authorize = () => authorizeCourseRead(provider.pool, principal, stageId);
   await authorize();
   let prepared: Awaited<ReturnType<typeof prepareMaterial>> | undefined;
+  let deadline: AbortSignal | undefined;
   let execution: string | undefined;
   const need = new Error('Native turn requires material');
   let wanted: Selection | undefined;
@@ -41,6 +43,7 @@ async function admit<T extends { id: string; duplicate: boolean }>(
         throw need;
       }
       await prepared.verify(tx);
+      deadline?.throwIfAborted();
       execution = id;
     },
   };
@@ -50,6 +53,7 @@ async function admit<T extends { id: string; duplicate: boolean }>(
   } catch (error) {
     if (error !== need || !wanted) throw error;
     prepared = await prepareMaterial(provider, principal, stageId, wanted);
+    deadline = await preflight?.();
     await authorize();
     receipt = await submit(admission);
   }
@@ -96,11 +100,18 @@ export function startClassroomTurn(
     selection: Selection;
   },
   leaseMs?: number,
+  preflight?: () => Promise<AbortSignal>,
 ) {
   const { selection, ...command } = input;
   if (!command.controllerId) throw new Unavailable();
-  return admit(provider, principal, command.stageId, selectionOf(selection), (admission) =>
-    acceptFirstTurn(provider, { ...command, learnerKey: principal.ownerId }, leaseMs, admission),
+  return admit(
+    provider,
+    principal,
+    command.stageId,
+    selectionOf(selection),
+    preflight,
+    (admission) =>
+      acceptFirstTurn(provider, { ...command, learnerKey: principal.ownerId }, leaseMs, admission),
   );
 }
 
@@ -113,6 +124,7 @@ export async function controlClassroomTurn(
   principal: OwnerPrincipal,
   instanceId: string,
   input: Control,
+  preflight?: () => Promise<AbortSignal>,
 ) {
   const command = structuredClone(input);
   const learnerKey = principal.ownerId;
@@ -125,11 +137,11 @@ export async function controlClassroomTurn(
   const scope = { stageId, learnerKey, instanceId };
   if (command.type === 'replace') {
     const { selection, ...intent } = command;
-    return admit(provider, principal, stageId, selectionOf(selection), (a) =>
+    return admit(provider, principal, stageId, selectionOf(selection), preflight, (a) =>
       controlTurn(provider, scope, intent, a),
     );
   }
-  return admit(provider, principal, stageId, undefined, (a) =>
+  return admit(provider, principal, stageId, undefined, preflight, (a) =>
     controlTurn(provider, scope, command, a),
   );
 }
