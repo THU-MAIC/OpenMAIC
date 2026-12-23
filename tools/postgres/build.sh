@@ -14,9 +14,6 @@ fi
 cd "$stage"
 echo '9d5cd8633043b75740d5d59749c6b7365e6aeb53c47098b1a5e80bb18f87881a  postgresql-16.16.tar.bz2' | shasum -a 256 -c -
 tar -xjf "$archive"
-# Applied before headers are generated, so initdb's catalog data matches the modules.
-shasum -a 256 "$tools/remove-euc-tw-big5.patch"
-patch -d postgresql-16.16 -p1 -F0 --batch < "$tools/remove-euc-tw-big5.patch"
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64|Darwin-x86_64)

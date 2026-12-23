@@ -124,11 +124,7 @@ describe('release archives', () => {
     root = join(directory, 'package');
     for (const path of ['bin', 'lib', 'share']) mkdirSync(join(root, path), { recursive: true });
     const { name, version } = manifest(platform);
-    const patch = readFileSync('tools/postgres/remove-euc-tw-big5.patch', 'utf8');
-    const postgres = {
-      hashes: [{ content: 'source' }],
-      pedigree: { patches: [{ diff: { text: { content: patch } } }] },
-    };
+    const postgres = { hashes: [{ content: 'source' }] };
     const sbom = { metadata: { component: { name, version } }, components: [postgres] };
     writeFileSync(join(root, 'package.json'), JSON.stringify(manifest(platform)));
     writeFileSync(join(root, 'sbom.cdx.json'), JSON.stringify(sbom));
@@ -162,6 +158,12 @@ describe('release archives', () => {
     });
     expect(() => inspect(archive, platform, sha('other'))).toThrow('archive digest');
     expect(() => inspect(archive, 'linux-arm64', digest)).toThrow();
+  });
+
+  it('rejects the module we leave out', () => {
+    writeFileSync(join(root, 'lib/euc_tw_and_big5.so'), 'module');
+    record();
+    expect(() => inspect(...pack())).toThrow('omitted module');
   });
 
   it('rejects links, repeated paths, extra files, changed files and lifecycle scripts', () => {

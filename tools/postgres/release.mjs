@@ -58,6 +58,7 @@ export function inspect(archive, platform, digest) {
       const stat = lstatSync(join(root, path));
       if (stat.isDirectory() || path === 'SHA256SUMS') continue;
       assert(stat.isFile() && stat.nlink === 1, `${platform}: ${path}`);
+      assert(!path.includes('euc_tw_and_big5'), `${platform}: omitted module: ${path}`);
       rows.push(`${hash(readFileSync(join(root, path)))}  ${path}\n`);
     }
     assert.equal(rows.join(''), text('SHA256SUMS'), `${platform}: file digests`);
@@ -66,8 +67,6 @@ export function inspect(archive, platform, digest) {
     const { name, version } = sbom.metadata.component;
     assert.deepEqual([name, version], [packageName(platform), VERSION]);
     const [postgres] = sbom.components;
-    const patch = readFileSync(join(import.meta.dirname, 'remove-euc-tw-big5.patch'), 'utf8');
-    assert.equal(postgres.pedigree.patches[0].diff.text.content, patch, `${platform}: patch`);
     return {
       name,
       version,
@@ -76,7 +75,6 @@ export function inspect(archive, platform, digest) {
       sha256: digest,
       integrity: integrityOf(bytes),
       sourceSha256: postgres.hashes[0].content,
-      patchSha256: hash(patch),
     };
   } finally {
     rmSync(temporary, { recursive: true });

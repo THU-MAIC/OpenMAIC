@@ -70,8 +70,8 @@ for (const path of readdirSync(root, { recursive: true }).sort()) {
   assert.equal(stat.nlink, 1, path);
   const bytes = readFileSync(file);
   for (const prefix of blocked) assert(!bytes.includes(prefix), `${file} includes ${prefix}`);
-  // The SBOM quotes the source patch. Nothing else may mention the removed module.
-  assert(path === 'sbom.cdx.json' || !bytes.includes('euc_tw_and_big5'), `${file}: removed module`);
+  // The stock catalog data names this module, but its file must not be in the package.
+  assert(!path.includes('euc_tw_and_big5'), `${path}: omitted module`);
   if (path.startsWith('bin/') || path.startsWith('lib/')) {
     inspect(file);
     if (path.startsWith('lib/')) modules++;
