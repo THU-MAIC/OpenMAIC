@@ -150,6 +150,7 @@ export function outputWriter(
     append,
     leaseMs,
     completed: () => generated,
-    heartbeat: async () => (await enqueue()).status === 'committed',
+    heartbeat: async (signal?: AbortSignal) =>
+      (await enqueue(undefined, signal)).status === 'committed',
   };
 }

@@ -99,28 +99,45 @@ export async function admitClassroomCommand(
   const writer = 'append' in result ? result : 'writer' in result ? result.writer : undefined;
   if (!writer || !prepared) throw new Error('Missing Native execution');
   const { config, signal: stop } = prepared;
+  // Check each durable group (not individual tokens) and every heartbeat
+  // outside the writer transaction. A stalled library cannot keep a lease alive.
+  const check = async (signal: AbortSignal) => {
+    signal.throwIfAborted();
+    await abortable(
+      authorizeCourseRead(provider.pool, principal, material.document.stage.id),
+      AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.floor(writer.leaseMs / 3)))]),
+    );
+  };
   const execute = async () => {
     try {
-      return await superviseTurn(writer, stop, async (signal) => {
-        // Execution may have waited for a host slot after delivery.
-        await authorizeCourseRead(provider.pool, principal, material.document.stage.id);
-        const history = await writer.readHistory(config, signal);
-        return executeNativeTurn(
-          {
-            ...config,
-            ...history,
-            agents: agents(material),
-            session: material.session,
-            storeState: classroomState(material),
-          },
-          {
-            acceptedSeq: writer.acceptedSeq,
-            append: writer.append,
-            stop: signal,
-            timeoutMs,
-          },
-        );
-      });
+      return await superviseTurn(
+        writer,
+        stop,
+        async (signal) => {
+          // Execution may have waited for a host slot after delivery.
+          await check(signal);
+          const history = await writer.readHistory(config, signal);
+          return executeNativeTurn(
+            {
+              ...config,
+              ...history,
+              agents: agents(material),
+              session: material.session,
+              storeState: classroomState(material),
+            },
+            {
+              acceptedSeq: writer.acceptedSeq,
+              async append(group, writing) {
+                await check(writing);
+                return writer.append(group, writing);
+              },
+              stop: signal,
+              timeoutMs,
+            },
+          );
+        },
+        check,
+      );
     } catch (error) {
       await writer.interruptIfCurrent();
       throw error;

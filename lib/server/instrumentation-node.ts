@@ -3,6 +3,7 @@
  * Next waits for register(), so the schedules must not block on database I/O.
  */
 import { startBackgroundWorkers, type BackgroundWorkers } from './runtime/workers';
+import { closeClassroomHosts } from './native-chat/classroom-host';
 import type { ExitHold } from '@/lib/server/exit-hold';
 
 const SCHEMA_RETIREMENT_TIMEOUT_MS = 30_000;
@@ -97,6 +98,7 @@ export async function registerNode(
         ['Learning lifecycle', workers.learningLifecycle],
       ] as const;
       await Promise.all([
+        closeClassroomHosts(),
         ...draining.map(async ([name, worker]) => {
           try {
             await worker?.stop();

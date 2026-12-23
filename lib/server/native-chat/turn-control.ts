@@ -206,19 +206,33 @@ export async function superviseTurn<T>(
   writer: ReturnType<typeof outputWriter>,
   shutdown: AbortSignal,
   run: (signal: AbortSignal) => Promise<T>,
+  authorize?: (signal: AbortSignal) => Promise<void>,
 ) {
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, shutdown]);
   signal.throwIfAborted();
   const delay = Math.max(1, Math.floor(writer.leaseMs / 3));
   let timer: ReturnType<typeof setTimeout>;
+  let beating = false;
   async function tick() {
-    if (signal.aborted) return;
-    const alive = await writer.heartbeat().catch(() => false);
+    if (signal.aborted || writer.completed()) return;
+    try {
+      await authorize?.(signal);
+    } catch (error) {
+      if (!writer.completed()) controller.abort(error);
+      return;
+    }
+    if (signal.aborted || writer.completed()) return;
+    // Keep checking access even while an append holds up the writer queue.
+    // Never enqueue a second heartbeat behind one still waiting for the lock.
+    timer = setTimeout(tick, delay);
+    if (beating) return;
+    beating = true;
+    const alive = await writer.heartbeat(signal).catch(() => false);
+    beating = false;
     // A heartbeat queued behind the final write observes a closed writer.
     if (writer.completed()) return;
     if (!alive) controller.abort();
-    if (!signal.aborted) timer = setTimeout(tick, delay);
   }
   timer = setTimeout(tick, delay);
   try {

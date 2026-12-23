@@ -1,6 +1,7 @@
 import type { Queryable } from '@openmaic/storage/runtime/pg';
 import { createLogger } from '@/lib/logger';
 import { NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-chat-log';
+import { abortable } from '@/lib/server/agent-runtime/abortable';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { acceptFirstTurn } from './first-turn';
@@ -71,8 +72,11 @@ async function admit<T extends { id: string; duplicate: boolean }>(
 
   // Library lookups run outside the transaction. A failure here cannot
   // undo acceptance, and cleanup must not mask the original access error.
+  // A new execution already holds a host slot. Its deadline also covers
+  // this final access check, even if the library never settles.
   try {
-    await authorize();
+    if (execution && deadline) await abortable(authorize(), deadline);
+    else await authorize();
   } catch (error) {
     if (execution) {
       try {
