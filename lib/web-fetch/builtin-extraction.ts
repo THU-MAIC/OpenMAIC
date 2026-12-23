@@ -38,22 +38,6 @@ const HEADERS_TIMEOUT_MS = 10_000;
 const BODY_TIMEOUT_MS = 30_000;
 const MAX_PDF_PAGES = 50;
 const MAX_PDF_EXTRACTED_CHARS = 1_000_000;
-/**
- * Block markers count only while the extracted body is shorter than this, in
- * non-whitespace characters. A challenge page has little text: the public ones
- * measured extract to under 300, and Google's has about 740 in the whole page.
- * An article that merely mentions a marker is longer: the READMEs of
- * dessant/buster and mCaptcha/mCaptcha both have well over 1,000.
- */
-const BLOCKED_PAGE_MAX_CHARS = 1_000;
-const DEFAULT_BLOCKED_MARKERS = [
-  '你似乎来到了没有知识存在的荒原',
-  '环境异常',
-  '完成验证',
-  '访问过于频繁',
-  '请完成安全验证',
-  'captcha',
-];
 
 export type FetchUrlFailure = 'blocked' | 'empty' | 'unsupported_content_type' | 'network';
 
@@ -93,7 +77,6 @@ export interface FetchUrlOptions {
   dispatcher?: Dispatcher;
   maxBytes?: number;
   minChars?: number;
-  blockedMarkers?: string[];
   now?: () => Date;
   /** Test seam for the absolute body-read deadline. */
   bodyTimeoutMs?: number;
@@ -344,35 +327,7 @@ export function contentThreshold(): number {
   return Number.isFinite(configured) && configured >= 1 ? configured : DEFAULT_MIN_CHARS;
 }
 
-export function antiBotMarkers(): string[] {
-  const extra = (process.env.FETCH_URL_BLOCKED_MARKERS ?? '')
-    .split(/[\n,]/u)
-    .map((marker) => marker.trim())
-    .filter(Boolean);
-  return [...DEFAULT_BLOCKED_MARKERS, ...extra];
-}
-
-function matchingBlockedMarker(content: string, markers: string[]): string | undefined {
-  const compact = normalizeUntrustedText(content).replace(/\s+/gu, '').toLowerCase();
-  return markers.find((marker) => compact.includes(marker.toLowerCase()));
-}
-
-/** `markerText` may add text around the body; only the body's length is measured. */
-function assertNotBlocked(body: string, markers: string[], markerText = body): void {
-  if (body.replace(/\s+/gu, '').length >= BLOCKED_PAGE_MAX_CHARS) return;
-  const blocked = matchingBlockedMarker(markerText, markers);
-  if (blocked) {
-    throw new FetchUrlError('blocked', `Page was blocked by anti-bot verification (${blocked})`);
-  }
-}
-
-export function assertContentSuccess(
-  markdown: string,
-  markers: string[],
-  minChars: number,
-  markerText = markdown,
-): void {
-  assertNotBlocked(markdown, markers, markerText);
+export function assertContentSuccess(markdown: string, minChars: number): void {
   const compact = markdown.replace(/\s+/gu, '');
   if (compact.length === 0) throw new FetchUrlError('empty', 'Extracted page body is empty');
   if (compact.length < minChars) {
@@ -451,10 +406,6 @@ export async function fetchAndExtractUrl(
         options.signal,
         bodyTimeoutMs,
       );
-      const markers = options.blockedMarkers ?? antiBotMarkers();
-      const rawText = contentType === 'application/pdf' ? '' : downloaded.bytes.toString('utf8');
-      // Before extraction, which throws on a response that contains no HTML element.
-      assertNotBlocked(rawText, markers);
       let extracted: { title: string; markdown: string; truncated?: boolean };
       if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
         extracted = extractHtmlToMarkdown(downloaded.bytes.toString('utf8'), current.href);
@@ -470,13 +421,7 @@ export async function fetchAndExtractUrl(
       } else {
         extracted = { title: '', markdown: cleanMarkdown(downloaded.bytes.toString('utf8')) };
       }
-      // A challenge page may name its marker only in markup that extraction drops.
-      assertContentSuccess(
-        extracted.markdown,
-        markers,
-        options.minChars ?? contentThreshold(),
-        `${rawText}\n${extracted.markdown}`,
-      );
+      assertContentSuccess(extracted.markdown, options.minChars ?? contentThreshold());
       const fallbackTitle = decodeURIComponent(
         current.pathname.split('/').filter(Boolean).at(-1) ?? current.hostname,
       );

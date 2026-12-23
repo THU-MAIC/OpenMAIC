@@ -37,7 +37,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.unstubAllEnvs();
   setDeploymentConfigForTests();
   setWorkspaceLayerLoaderForTests();
 });
@@ -114,39 +113,15 @@ describe('hosted web fetch trust boundary', () => {
     expect(provider.extract).toHaveBeenCalledTimes(1);
   });
   it.each([
-    { markdown: 'Complete the captcha to continue' },
-    { title: 'Captcha', markdown: text.slice(0, 600) },
-    { markdown: `访问过于频繁，请完成安全验证。${'占位'.repeat(200)}` },
-    { markdown: '' },
-  ])('detects challenge or empty hosted output', async (result) => {
+    { title: 'Just a moment', markdown: 'Verify you are human. Complete the captcha to continue.' },
+    { title: 'Captcha solvers compared', markdown: `How a captcha works. ${text}` },
+  ])('returns hosted text that mentions a captcha: $title', async (result) => {
     vi.mocked(provider.extract).mockResolvedValue(result);
-    await expect(fetchAndExtractUrl(url, options)).rejects.toMatchObject({
-      reason: result.markdown ? 'blocked' : 'empty',
-    });
+    expect(await fetchAndExtractUrl(url, { ...options, minChars: 20 })).toMatchObject(result);
   });
-  it.each([
-    { title: 'Article', markdown: `How a captcha works. ${text}` },
-    { title: 'Article', markdown: `页面提示环境异常时需要完成验证 ${text}` },
-    { title: 'Captcha solvers compared', markdown: text },
-  ])('reads a long hosted article that mentions a block marker', async (result) => {
-    vi.mocked(provider.extract).mockResolvedValue(result);
-    expect(await fetchAndExtractUrl(url, options)).toMatchObject(result);
-  });
-  it('measures the body alone when the title carries the marker', async () => {
-    const title = 'Captcha';
-    vi.mocked(provider.extract).mockResolvedValue({ title, markdown: 'x'.repeat(999) });
-    await expect(fetchAndExtractUrl(url, options)).rejects.toMatchObject({ reason: 'blocked' });
-    vi.mocked(provider.extract).mockResolvedValue({ title, markdown: 'x'.repeat(1_000) });
-    expect(await fetchAndExtractUrl(url, options)).toMatchObject({ title });
-  });
-  it('applies the same limit to FETCH_URL_BLOCKED_MARKERS', async () => {
-    vi.stubEnv('FETCH_URL_BLOCKED_MARKERS', 'members-only');
-    vi.mocked(provider.extract).mockResolvedValue({
-      markdown: `Members-only. ${text.slice(0, 600)}`,
-    });
-    await expect(fetchAndExtractUrl(url, options)).rejects.toMatchObject({ reason: 'blocked' });
-    vi.mocked(provider.extract).mockResolvedValue({ markdown: `Members-only. ${text}` });
-    expect((await fetchAndExtractUrl(url, options)).markdown).toContain('Members-only');
+  it('refuses hosted output with a title but no text', async () => {
+    vi.mocked(provider.extract).mockResolvedValue({ title: 'Article', markdown: ' \n\t' });
+    await expect(fetchAndExtractUrl(url, options)).rejects.toMatchObject({ reason: 'empty' });
   });
   it('caps UTF-8 bytes and marks truncation', async () => {
     vi.mocked(provider.extract).mockResolvedValue({ markdown: '🌍'.repeat(400) });

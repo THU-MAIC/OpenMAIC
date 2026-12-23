@@ -4,8 +4,8 @@
  *
  * The strict-fetch path's security core is exercised here (private-IP literal
  * spellings, unsafe DNS answer sets, userinfo/nonstandard ports, redirect
- * revalidation), together with the bounded download, the anti-bot marker
- * check, the HTML→markdown golden case, the PDF provider chain, and abort
+ * revalidation), together with the bounded download, pages that are not an
+ * article, the HTML→markdown golden case, the PDF provider chain, and abort
  * handling. The tool-level trust-gate refusal and persistence round-trip are
  * in fetch-url-tool.test.ts.
  */
@@ -20,7 +20,6 @@ import {
   assertSafeLookupAddresses,
   extractHtmlToMarkdown,
   fetchAndExtractUrl,
-  FetchUrlError,
   normalizeUntrustedText,
 } from '@/lib/server/agent-runtime/fetch-url';
 import { normalizeUrlForStrictFetch } from '@/lib/server/ssrf-guard';
@@ -151,21 +150,6 @@ describe('fetch_url network and extraction', () => {
     ).rejects.toMatchObject({ reason: 'network', message: /Timed out/ });
   });
 
-  it('fails loudly when an anti-bot marker is returned with HTTP 200', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(
-      new Response(`页面提示：环境异常/完成验证。${'占位'.repeat(200)}`, {
-        headers: { 'content-type': 'text/plain' },
-      }),
-    );
-    await expect(
-      fetchAndExtractUrl('https://example.com/blocked', {
-        fetchImpl,
-        dispatcher,
-        minChars: 20,
-      }),
-    ).rejects.toMatchObject({ reason: 'blocked' } satisfies Partial<FetchUrlError>);
-  });
-
   function fetchBody(body: string, contentType: string) {
     return fetchAndExtractUrl('https://example.com/page', {
       fetchImpl: vi
@@ -176,34 +160,24 @@ describe('fetch_url network and extraction', () => {
     });
   }
 
-  it.each(['captcha', '环境异常', '完成验证', '访问过于频繁'])(
-    'reads a long article that mentions %s',
-    async (marker) => {
-      const prose = `This article explains ${marker} pages. ${'Useful detail follows. '.repeat(60)}`;
-      const html = `<html><head><title>About ${marker}</title></head><body><article><p>${prose}</p></article></body></html>`;
-      expect((await fetchBody(html, 'text/html')).markdown).toContain(marker);
-      expect((await fetchBody(prose, 'text/plain')).markdown).toContain(marker);
-    },
-  );
-
-  it('still blocks a short challenge page whose marker is only in the markup', async () => {
-    const html = `<html><head><title>Just a moment</title><script src="/captcha.js"></script></head><body><p>${'Checking your browser. '.repeat(20)}</p></body></html>`;
-    await expect(fetchBody(html, 'text/html')).rejects.toMatchObject({
-      reason: 'blocked',
-      message: 'Page was blocked by anti-bot verification (captcha)',
+  it.each([
+    'Verify you are human. Complete the captcha to continue.',
+    '当前环境异常。完成验证后即可继续访问。访问过于频繁。请稍后再试。',
+  ])('returns the text of a verification page as it is: %s', async (body) => {
+    const html = `<html><head><title>Just a moment</title><script src="/captcha.js"></script></head><body><p>${body}</p></body></html>`;
+    expect(await fetchBody(html, 'text/html')).toMatchObject({
+      title: 'Just a moment',
+      markdown: body,
     });
+    expect((await fetchBody(body, 'text/plain')).markdown).toBe(body);
   });
 
-  it('blocks a challenge page from which no body can be extracted', async () => {
-    const html = '<html><head><script src="/captcha.js"></script></head><body></body></html>';
-    await expect(fetchBody(html, 'text/html')).rejects.toMatchObject({ reason: 'blocked' });
-    await expect(fetchBody('captcha', 'text/html')).rejects.toMatchObject({ reason: 'blocked' });
-  });
-
-  it('stops applying block markers at 1,000 non-whitespace characters', async () => {
-    const body = (length: number) => `captcha \n${'x'.repeat(length - 'captcha'.length)}`;
-    await expect(fetchBody(body(999), 'text/plain')).rejects.toMatchObject({ reason: 'blocked' });
-    expect((await fetchBody(body(1_000), 'text/plain')).markdown).toContain('captcha');
+  it('reads a long article about captchas', async () => {
+    const prose =
+      `This article explains captcha pages. ${'Useful detail follows. '.repeat(60)}`.trim();
+    const html = `<html><head><title>About captcha</title></head><body><article><p>${prose}</p></article></body></html>`;
+    expect((await fetchBody(html, 'text/html')).markdown).toBe(prose);
+    expect((await fetchBody(prose, 'text/plain')).markdown).toBe(prose);
   });
 
   it('selects configured self-hosted MinerU for PDF extraction', async () => {
