@@ -4,7 +4,7 @@ import {
   type Queryable,
   type WithTransaction,
 } from '@openmaic/storage/agent-session/pg';
-import { extractObservedUrls } from '@openmaic/storage';
+import { AGENT_SESSION_LIFECYCLE, extractObservedUrls } from '@openmaic/storage';
 import type { Pool } from 'pg';
 
 import { isPBLRoleSession } from '@/lib/pbl/v3/session-kind';
@@ -96,8 +96,20 @@ function sessionStore(queryable: Queryable, withTransaction: WithTransaction): P
     // so the reader wakes exactly when the row becomes visible. Lossy by
     // design — a dropped notification degrades only latency, never
     // correctness, because every stream keeps its fallback poll.
-    onSessionEventAppended: (transaction, event): Promise<void> =>
-      notifyDurableAgentEvent(transaction, { kind: 'session', sessionId: event.sessionId }),
+    onSessionEventAppended: async (transaction, event): Promise<void> => {
+      await notifyDurableAgentEvent(transaction, { kind: 'session', sessionId: event.sessionId });
+      // The summary is what the owner's notifications name. A run writes it
+      // outside the owner transactions that wake them otherwise.
+      if (event.type === AGENT_SESSION_LIFECYCLE.sessionUpdated) {
+        const { rows } = await transaction.query<{ owner_id: string }>(
+          'SELECT owner_id FROM agent_sessions WHERE id = $1',
+          [event.sessionId],
+        );
+        const ownerId = rows[0]?.owner_id;
+        if (ownerId)
+          await notifyDurableAgentEvent(transaction, { kind: 'owner-resources', ownerId });
+      }
+    },
     onOwnerEventAppended: (transaction, event): Promise<void> =>
       notifyDurableAgentEvent(transaction, { kind: 'owner', ownerId: event.ownerId }),
     onCancelRequested: (transaction, sessionId): Promise<void> =>

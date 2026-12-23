@@ -38,6 +38,17 @@ import {
   streamGenerationEvents,
 } from '@/runtime/handlers/generations';
 import { streamNotifications } from '@/runtime/handlers/notifications';
+import {
+  answerSessionQuestion,
+  cancelSession,
+  createSession,
+  deleteSession,
+  getSessionSnapshot,
+  listSessions,
+  renameSession,
+  sendSessionMessage,
+  streamSessionEvents,
+} from '@/runtime/handlers/sessions';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
   connectUrl,
@@ -112,6 +123,15 @@ const handlers: HandlerTable = {
   createFolder,
   renameFolder,
   deleteFolder,
+  listSessions,
+  createSession,
+  getSessionSnapshot,
+  streamSessionEvents,
+  sendSessionMessage,
+  answerSessionQuestion,
+  cancelSession,
+  renameSession,
+  deleteSession,
   streamNotifications,
 };
 

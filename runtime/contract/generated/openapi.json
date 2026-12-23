@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "OpenMAIC Runtime",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "description": "The public contract of the OpenMAIC Runtime kernel. Generated from the TypeBox schemas in runtime/contract; do not edit."
   },
   "security": [{ "bearer": [] }],
@@ -1142,12 +1142,652 @@
         }
       }
     },
+    "/v1/sessions": {
+      "get": {
+        "operationId": "listSessions",
+        "tags": ["sessions"],
+        "summary": "The owner's conversations, last active first, in pages",
+        "description": "Ordered by `activityAt`, newest first, then by id. One that becomes active while a client reads the pages moves to the front, where that client does not see it again. A malformed `cursor` answers 400. Every operation on conversations answers 501 where the agent is not enabled; `sessions` is then not among the features.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many conversations a page holds.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the page before. Opaque.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of conversations",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SessionList" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createSession",
+        "tags": ["sessions"],
+        "summary": "Start a conversation with its first message",
+        "description": "The receipt names the new conversation, which is queued for the agent. The text is always in its log, as the first `user_message` event. 400 UNKNOWN_SKILL; 403 when a model the agent needs is not authorized; 404 COURSE_NOT_FOUND for a course the owner may not read; 404 MATERIAL_NOT_FOUND unless every material is a finished upload of the owner.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateSessionBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; the receipt names the new conversation",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/snapshot": {
+      "get": {
+        "operationId": "getSessionSnapshot",
+        "tags": ["sessions"],
+        "summary": "The current state of a conversation, without its messages",
+        "description": "It holds the question the agent waits for, in full. The messages are the events. Every read and command answers 404 alike for a conversation that does not exist, was deleted or is another owner’s.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The snapshot",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SessionSnapshot" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/events": {
+      "get": {
+        "operationId": "streamSessionEvents",
+        "tags": ["sessions"],
+        "summary": "A conversation's ordered events after `afterSeq`, then live",
+        "description": "Server-sent events. Each frame is named by its `type`, and an event frame has `id: <seq>`. The backlog ends with one caught_up frame. Of consecutive `message_update` events that were written before they are read, only some are sent, the last one always. The stream ends when the conversation is deleted, after a `session_updated` that says so, or is no longer the owner’s. Closing it never affects the conversation. A conversation started with text alone in the web app has that text as the `prompt` of its `session_start` event instead of a `user_message`. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "afterSeq",
+            "in": "query",
+            "required": false,
+            "description": "Send only what comes after this sequence number. A reconnecting EventSource sends `Last-Event-ID` instead, which takes precedence.",
+            "schema": { "type": "integer", "minimum": 0 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The event stream. Each frame's `data` is one of the schemas below, as JSON.",
+            "content": {
+              "text/event-stream": {
+                "schema": { "$ref": "#/components/schemas/SessionStreamFrame" }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "429": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/send": {
+      "post": {
+        "operationId": "sendSessionMessage",
+        "tags": ["sessions"],
+        "summary": "Send a message",
+        "description": "It joins the turn the agent is in, or starts the next. The receipt’s `seq` is that of its `user_message` event. A message with text also answers the question the agent waits for, whatever the question is. Refused as starting a conversation is, but for the course and the skill.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SendSessionMessageBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/answer": {
+      "post": {
+        "operationId": "answerSessionQuestion",
+        "tags": ["sessions"],
+        "summary": "Answer the question the agent waits for",
+        "description": "The answer becomes a message, worded by the server from the labels of the options. The receipt’s `seq` is that of its `user_message` event. Of several answers to one question the first is accepted: 409 QUESTION_CLOSED for the others, and once a message answered it. 400 INVALID_ANSWER when it does not fit the question, such as an option the question does not have.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 1048576 bytes.",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AnswerSessionQuestionBody" }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/cancel": {
+      "post": {
+        "operationId": "cancelSession",
+        "tags": ["sessions"],
+        "summary": "Stop the agent",
+        "description": "It stops shortly after: a `session_updated` event says when. The conversation stays, and a message starts it again. 409 SESSION_NOT_ACTIVE when it is neither queued nor running.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/rename": {
+      "post": {
+        "operationId": "renameSession",
+        "tags": ["sessions"],
+        "summary": "Give a conversation a title, or none",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "requestBody": {
+          "description": "At most 65536 bytes.",
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/RenameSessionBody" } }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "413": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{id}/delete": {
+      "post": {
+        "operationId": "deleteSession",
+        "tags": ["sessions"],
+        "summary": "Remove a conversation",
+        "description": "It is gone from every list and read at once, and a turn still going stops within seconds. The courses it made stay.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CommandReceipt" } }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "403": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "404": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "409": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "501": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          },
+          "503": {
+            "description": "Refused",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorBody" } }
+            }
+          }
+        }
+      }
+    },
     "/v1/notifications": {
       "get": {
         "operationId": "streamNotifications",
         "tags": ["notifications"],
         "summary": "Which resources of the owner changed, and their latest sequence numbers",
-        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses and folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses and folders the owner had before it first opened this stream are not named until they change. A deleted course or folder is named once more; it is gone from the lists. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
+        "description": "Server-sent events, one stream per client. It names the owner’s generations, courses, folders and conversations; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses, folders and conversations the owner had before it first opened this stream are not named until they change. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.",
         "parameters": [
           {
             "name": "afterSeq",
@@ -1214,7 +1854,7 @@
             "properties": {
               "code": {
                 "type": "string",
-                "description": "Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, ACTIVE_RUN_LIMIT, ..."
+                "description": "Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, SESSION_NOT_ACTIVE, QUESTION_CLOSED, ACTIVE_RUN_LIMIT, ..."
               },
               "message": { "type": "string", "description": "For people; never parse it." }
             }
@@ -1230,7 +1870,8 @@
             "anyOf": [
               { "type": "string", "const": "generation" },
               { "type": "string", "const": "course" },
-              { "type": "string", "const": "folder" }
+              { "type": "string", "const": "folder" },
+              { "type": "string", "const": "session" }
             ],
             "description": "The kind of resource a reference or notification names."
           },
@@ -1391,7 +2032,7 @@
           "features": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Enabled features. Known names: generations, courses, folders, notifications. Ignore unknown ones."
+            "description": "Enabled features. Known names: generations, courses, folders, sessions, notifications. Ignore unknown ones."
           },
           "principal": { "$ref": "#/components/schemas/CallerPrincipal" }
         }
@@ -2121,6 +2762,370 @@
             "description": "Surrounding space is dropped. At most 40 columns wide, where a full-width character takes two; no other folder of the owner may have the name in any case."
           }
         }
+      },
+      "SessionStatus": {
+        "anyOf": [
+          { "type": "string", "const": "queued" },
+          { "type": "string", "const": "running" },
+          { "type": "string", "const": "succeeded" },
+          { "type": "string", "const": "failed" },
+          { "type": "string", "const": "cancelled" }
+        ],
+        "description": "How the latest turn of the agent stands. A message starts another."
+      },
+      "SessionListItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "prompt",
+          "status",
+          "awaitingAnswer",
+          "courseId",
+          "createdAt",
+          "activityAt",
+          "seq"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "title": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "null until it has one: show the prompt."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "What the conversation was started with, cut to 300 characters."
+          },
+          "status": { "$ref": "#/components/schemas/SessionStatus" },
+          "awaitingAnswer": {
+            "type": "boolean",
+            "description": "The agent asked a question and does nothing until it is answered."
+          },
+          "courseId": {
+            "type": "string",
+            "description": "The course it was started with or builds. It may not exist yet, or no longer."
+          },
+          "skill": { "type": "string", "description": "The id of the skill it runs with." },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "activityAt": {
+            "type": "number",
+            "description": "The last message, or the last time the agent started, stopped or was asked to stop. Milliseconds since 1970."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The event of the latest change to these fields, as a notification names it; 0 when none was recorded yet. The log may be further on."
+          }
+        }
+      },
+      "SessionList": {
+        "type": "object",
+        "required": ["sessions"],
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SessionListItem" }
+          },
+          "nextCursor": {
+            "type": "string",
+            "description": "Pass it as `cursor` for the next page. Absent on the last one."
+          }
+        }
+      },
+      "SessionQuestion": {
+        "type": "object",
+        "required": ["seq", "question"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The `questionSeq` of an answer."
+          },
+          "question": { "type": "string", "description": "Markdown." },
+          "details": {
+            "type": "string",
+            "description": "Markdown to read before answering, such as a proposed plan."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "label"],
+              "properties": {
+                "id": { "type": "string" },
+                "label": { "type": "string" },
+                "recommended": { "type": "boolean" }
+              }
+            },
+            "description": "The choices; a written answer is accepted too. The option `other`, if there is one, only names that written answer and cannot be picked."
+          },
+          "multiSelect": { "type": "boolean", "description": "Several options may be picked." }
+        }
+      },
+      "SessionSnapshot": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "prompt",
+          "status",
+          "awaitingAnswer",
+          "courseId",
+          "createdAt",
+          "activityAt",
+          "seq",
+          "cancelRequested",
+          "queueWait"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "title": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "description": "null until it has one: show the prompt."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "What the conversation was started with, cut to 300 characters."
+          },
+          "status": { "$ref": "#/components/schemas/SessionStatus" },
+          "awaitingAnswer": {
+            "type": "boolean",
+            "description": "The agent asked a question and does nothing until it is answered."
+          },
+          "courseId": {
+            "type": "string",
+            "description": "The course it was started with or builds. It may not exist yet, or no longer."
+          },
+          "skill": { "type": "string", "description": "The id of the skill it runs with." },
+          "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
+          "activityAt": {
+            "type": "number",
+            "description": "The last message, or the last time the agent started, stopped or was asked to stop. Milliseconds since 1970."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The newest event of the log: follow the events from here."
+          },
+          "question": { "$ref": "#/components/schemas/SessionQuestion" },
+          "error": { "type": "string", "description": "Why the latest turn failed." },
+          "cancelRequested": {
+            "type": "boolean",
+            "description": "It was asked to stop and has not yet."
+          },
+          "queueWait": {
+            "type": "boolean",
+            "description": "It is queued and every worker is busy. This depends on the other conversations of the deployment, so no event tells when it changes."
+          }
+        }
+      },
+      "SessionCourseRef": {
+        "type": "object",
+        "required": ["kind", "stageId", "title"],
+        "properties": {
+          "kind": { "type": "string", "const": "course" },
+          "stageId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The course’s id."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Its name, as shown."
+          }
+        }
+      },
+      "SessionElementRef": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": ["kind", "stageId", "sceneId", "label", "elementId", "elementType"],
+            "properties": {
+              "kind": { "type": "string", "const": "slide-element" },
+              "stageId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "sceneId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "elementId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "elementType": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "snapshotText": { "type": "string", "minLength": 1, "maxLength": 200 }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["kind", "stageId", "sceneId", "label", "selector", "outerHTML", "text"],
+            "properties": {
+              "kind": { "type": "string", "const": "interactive-element" },
+              "stageId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "sceneId": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "selector": { "type": "string", "minLength": 1, "maxLength": 512 },
+              "outerHTML": { "type": "string", "minLength": 1, "maxLength": 2048 },
+              "text": { "type": "string", "maxLength": 200 }
+            }
+          }
+        ]
+      },
+      "CreateSessionBody": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "pattern": "\\S",
+            "description": "Surrounding space is dropped."
+          },
+          "skill": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 200,
+            "description": "The id or name of a skill. Without it, a `/name` in the text selects one."
+          },
+          "courseId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Work on this course, one the owner may read, instead of starting a new one."
+          },
+          "materialIds": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "\\S", "maxLength": 200 },
+            "maxItems": 20,
+            "description": "Files of the owner’s material library to attach."
+          },
+          "courseRefs": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SessionCourseRef" },
+            "description": "At most 5 courses. One named twice counts once."
+          },
+          "locale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 35,
+            "description": "The language of the interface, such as `en-US`. One OpenMAIC lacks is ignored."
+          }
+        }
+      },
+      "SendSessionMessageBody": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "description": "Surrounding space is dropped. May be blank only beside `materialIds`."
+          },
+          "materialIds": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "\\S", "maxLength": 200 },
+            "maxItems": 20,
+            "description": "Files of the owner’s material library to attach."
+          },
+          "courseRefs": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SessionCourseRef" },
+            "description": "At most 5 courses. One named twice counts once."
+          },
+          "elementRefs": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SessionElementRef" },
+            "description": "At most 10 elements. One named twice counts once."
+          },
+          "locale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 35,
+            "description": "The language of the interface, such as `en-US`. One OpenMAIC lacks is ignored."
+          }
+        }
+      },
+      "AnswerSessionQuestionBody": {
+        "type": "object",
+        "required": ["questionSeq", "source"],
+        "properties": {
+          "questionSeq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The seq of the `user_question` event."
+          },
+          "source": {
+            "anyOf": [
+              { "type": "string", "const": "option", "description": "Options were picked." },
+              {
+                "type": "string",
+                "const": "free_text",
+                "description": "Some or all of the answer was written."
+              },
+              {
+                "type": "string",
+                "const": "auto_confirm",
+                "description": "The client picked the recommended option for a person who did not respond."
+              }
+            ]
+          },
+          "optionIds": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "maxItems": 100,
+            "description": "The options picked: one, unless the question is `multiSelect`."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "description": "The written answer, or the written part of one. With `free_text` only."
+          }
+        }
+      },
+      "RenameSessionBody": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {
+            "anyOf": [{ "type": "string", "maxLength": 120, "pattern": "\\S" }, { "type": "null" }],
+            "description": "null: no title of its own; clients show the prompt. Surrounding space is dropped."
+          }
+        }
+      },
+      "SessionEvent": {
+        "type": "object",
+        "required": ["seq", "ts", "attempt", "type", "data", "phase"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Rises from event to event. Not every number is sent."
+          },
+          "ts": { "type": "number", "description": "Milliseconds since 1970." },
+          "attempt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The attempt at the turn that wrote it."
+          },
+          "type": {
+            "type": "string",
+            "description": "Ignore a type you do not know. These keep the fields named here: `user_message` `{ text, delivery, materials?, courseRefs?, elementRefs?, locale?, questionAnswer? }`, `delivery` being `steer` into the running turn or `queued` for the next; `user_question` `{ question, details?, options?, multiSelect? }`; `message_update` and `message_end` `{ message: { role, content } }`, an update holding the message so far, not a piece of it; `tool_execution_start` `{ toolCallId, toolName, args }` and `tool_execution_end` `{ toolCallId, toolName, result, isError }`; `session_updated` `{ status, title, awaitingAnswer, courseId, cancelRequested, deleted }`, all of them each time; `session_end` `{ status, error? }`; `stage_link` `{ stageId, title, url }`, a course the agent made or handed back; `library_changed` `{ change }`, a course or folder was created, moved or renamed; `media_ready` `{ ref, stageId, status, src?, errorCode? }`. Every other type is what the agent’s own log holds and may change with any release."
+          },
+          "data": {
+            "type": "object",
+            "patternProperties": { "^.*$": {} },
+            "description": "As documented for each `type`. More fields than those may be there."
+          },
+          "phase": {
+            "anyOf": [
+              { "type": "string", "const": "backlog" },
+              { "type": "string", "const": "live" }
+            ],
+            "description": "`backlog` before the caught_up frame, `live` after it."
+          }
+        }
+      },
+      "SessionStreamFrame": {
+        "anyOf": [
+          { "$ref": "#/components/schemas/CaughtUpFrame" },
+          { "$ref": "#/components/schemas/SessionEvent" }
+        ]
       },
       "ResourceChanged": {
         "type": "object",

@@ -6,7 +6,7 @@
  * body schema, an `Idempotency-Key` header, and the shared
  * {@link CommandReceipt} as its answer. A resource's current state is read with
  * its sequence number, from a snapshot or a list; one whose changes are events
- * of their own (`generations`) has a resumable event stream too. The
+ * of their own (`generations`, `sessions`) has a resumable event stream too. The
  * notification stream says only which resource moved on.
  */
 import { Type, type TObject, type TSchema } from 'typebox';
@@ -56,6 +56,23 @@ import {
 } from './schema/courses';
 import { Folder, FolderId, FolderList, FolderNameBody } from './schema/folders';
 import { NotificationFrame, ResourceChanged } from './schema/notifications';
+import {
+  AnswerSessionQuestionBody,
+  CreateSessionBody,
+  ListSessionsQuery,
+  RenameSessionBody,
+  SendSessionMessageBody,
+  SessionCourseRef,
+  SessionElementRef,
+  SessionEvent,
+  SessionId,
+  SessionList,
+  SessionListItem,
+  SessionQuestion,
+  SessionSnapshot,
+  SessionStatus,
+  SessionStreamFrame,
+} from './schema/sessions';
 
 /**
  * Schemas with a name of their own: OpenAPI components and exported SDK
@@ -99,6 +116,19 @@ export const namedSchemas = {
   Folder,
   FolderList,
   FolderNameBody,
+  SessionStatus,
+  SessionListItem,
+  SessionList,
+  SessionQuestion,
+  SessionSnapshot,
+  SessionCourseRef,
+  SessionElementRef,
+  CreateSessionBody,
+  SendSessionMessageBody,
+  AnswerSessionQuestionBody,
+  RenameSessionBody,
+  SessionEvent,
+  SessionStreamFrame,
   ResourceChanged,
   NotificationFrame,
   ConnectionFile,
@@ -130,6 +160,7 @@ export interface OperationDefinition {
 const GenerationParams = Type.Object({ id: GenerationId });
 const CourseParams = Type.Object({ id: CourseId });
 const FolderParams = Type.Object({ id: FolderId });
+const SessionParams = Type.Object({ id: SessionId });
 
 const AfterSeqQuery = Type.Object({
   afterSeq: Type.Optional(
@@ -153,7 +184,7 @@ const NotificationsQuery = Type.Object({
 
 const START_BODY_BYTES = 64 * 1024;
 const SMALL_BODY_BYTES = 64 * 1024;
-/** An edited outline travels in a command. */
+/** An edited outline, or a message of 100,000 characters, travels in a command. */
 const COMMAND_BODY_BYTES = 1024 * 1024;
 
 /**
@@ -412,13 +443,129 @@ export const operations = {
     response: receipt('Accepted'),
     errors: [400, 403, 404, 409, 503],
   },
+  listSessions: {
+    method: 'GET',
+    path: '/v1/sessions',
+    tag: 'sessions',
+    summary: "The owner's conversations, last active first, in pages",
+    description:
+      'Ordered by `activityAt`, newest first, then by id. One that becomes active while a client reads the pages moves to the front, where that client does not see it again. A malformed `cursor` answers 400. Every operation on conversations answers 501 where the agent is not enabled; `sessions` is then not among the features.',
+    query: ListSessionsQuery,
+    response: {
+      kind: 'json',
+      status: 200,
+      schema: SessionList,
+      description: 'A page of conversations',
+    },
+    errors: [400, 501],
+  },
+  createSession: {
+    method: 'POST',
+    path: '/v1/sessions',
+    tag: 'sessions',
+    summary: 'Start a conversation with its first message',
+    description:
+      'The receipt names the new conversation, which is queued for the agent. The text is always in its log, as the first `user_message` event. 400 UNKNOWN_SKILL; 403 when a model the agent needs is not authorized; 404 COURSE_NOT_FOUND for a course the owner may not read; 404 MATERIAL_NOT_FOUND unless every material is a finished upload of the owner.',
+    body: CreateSessionBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted; the receipt names the new conversation'),
+    errors: [400, 403, 404, 409, 413, 501, 503],
+  },
+  getSessionSnapshot: {
+    method: 'GET',
+    path: '/v1/sessions/{id}/snapshot',
+    tag: 'sessions',
+    summary: 'The current state of a conversation, without its messages',
+    description:
+      'It holds the question the agent waits for, in full. The messages are the events. Every read and command answers 404 alike for a conversation that does not exist, was deleted or is another owner’s.',
+    params: SessionParams,
+    response: { kind: 'json', status: 200, schema: SessionSnapshot, description: 'The snapshot' },
+    errors: [404, 501],
+  },
+  streamSessionEvents: {
+    method: 'GET',
+    path: '/v1/sessions/{id}/events',
+    tag: 'sessions',
+    summary: "A conversation's ordered events after `afterSeq`, then live",
+    description:
+      'Server-sent events. Each frame is named by its `type`, and an event frame has `id: <seq>`. The backlog ends with one caught_up frame. Of consecutive `message_update` events that were written before they are read, only some are sent, the last one always. The stream ends when the conversation is deleted, after a `session_updated` that says so, or is no longer the owner’s. Closing it never affects the conversation. A conversation started with text alone in the web app has that text as the `prompt` of its `session_start` event instead of a `user_message`. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+    params: SessionParams,
+    query: AfterSeqQuery,
+    response: { kind: 'sse', frame: SessionStreamFrame, description: 'The event stream' },
+    errors: [400, 404, 429, 501],
+  },
+  sendSessionMessage: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/send',
+    tag: 'sessions',
+    summary: 'Send a message',
+    description:
+      'It joins the turn the agent is in, or starts the next. The receipt’s `seq` is that of its `user_message` event. A message with text also answers the question the agent waits for, whatever the question is. Refused as starting a conversation is, but for the course and the skill.',
+    params: SessionParams,
+    body: SendSessionMessageBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 501, 503],
+  },
+  answerSessionQuestion: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/answer',
+    tag: 'sessions',
+    summary: 'Answer the question the agent waits for',
+    description:
+      'The answer becomes a message, worded by the server from the labels of the options. The receipt’s `seq` is that of its `user_message` event. Of several answers to one question the first is accepted: 409 QUESTION_CLOSED for the others, and once a message answered it. 400 INVALID_ANSWER when it does not fit the question, such as an option the question does not have.',
+    params: SessionParams,
+    body: AnswerSessionQuestionBody,
+    maxBodyBytes: COMMAND_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 501, 503],
+  },
+  cancelSession: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/cancel',
+    tag: 'sessions',
+    summary: 'Stop the agent',
+    description:
+      'It stops shortly after: a `session_updated` event says when. The conversation stays, and a message starts it again. 409 SESSION_NOT_ACTIVE when it is neither queued nor running.',
+    params: SessionParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 501, 503],
+  },
+  renameSession: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/rename',
+    tag: 'sessions',
+    summary: 'Give a conversation a title, or none',
+    params: SessionParams,
+    body: RenameSessionBody,
+    maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 501, 503],
+  },
+  deleteSession: {
+    method: 'POST',
+    path: '/v1/sessions/{id}/delete',
+    tag: 'sessions',
+    summary: 'Remove a conversation',
+    description:
+      'It is gone from every list and read at once, and a turn still going stops within seconds. The courses it made stay.',
+    params: SessionParams,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 501, 503],
+  },
   streamNotifications: {
     method: 'GET',
     path: '/v1/notifications',
     tag: 'notifications',
     summary: 'Which resources of the owner changed, and their latest sequence numbers',
     description:
-      'Server-sent events, one stream per client. It names the owner’s generations, courses and folders; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses and folders the owner had before it first opened this stream are not named until they change. A deleted course or folder is named once more; it is gone from the lists. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
+      'Server-sent events, one stream per client. It names the owner’s generations, courses, folders and conversations; ignore a type you do not know. Frames carry no resource content: follow a resource’s own events, or read its snapshot, for that. The backlog names every resource that changed after `afterSeq` once, at its latest change, and ends with one caught_up frame. Read your lists after that frame: courses, folders and conversations the owner had before it first opened this stream are not named until they change. A deleted one is named once more; it is gone from the lists. A conversation is named when a field of its list entry changes, not for every event of its log. Courses the host adds to the library are never named. A cursor belongs to one owner; one past the owner’s newest starts from the beginning, with `from: 0` in the caught_up frame. 429 TOO_MANY_STREAMS, with `Retry-After`, when the owner already holds as many streams as the runtime allows.',
     query: NotificationsQuery,
     response: { kind: 'sse', frame: NotificationFrame, description: 'The notification stream' },
     errors: [400, 429],
