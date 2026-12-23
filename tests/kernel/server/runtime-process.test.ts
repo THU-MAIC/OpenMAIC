@@ -28,24 +28,20 @@ interface Started {
 }
 
 function startRuntime(name: string, env: Record<string, string>): Started {
-  const child = spawn(
-    process.execPath,
-    ['--import', 'tsx', '--import', './eval/shared/node-conditions.mjs', 'runtime/main.ts'],
-    {
-      cwd: process.cwd(),
-      // As `pnpm runtime` starts it: no NODE_ENV.
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: process.env.HOME ?? directory,
-        // Unreachable: the workers log and retry; nothing here needs it.
-        DATABASE_URL: 'postgres://openmaic:unused@127.0.0.1:9/openmaic',
-        OPENMAIC_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
-        OPENMAIC_RUNTIME_CONNECTION_FILE: path.join(directory, name, 'connection.json'),
-        ...env,
-      } as Record<string, string> as NodeJS.ProcessEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
+  const child = spawn(process.execPath, ['--enable-source-maps', 'runtime/run.mjs'], {
+    cwd: process.cwd(),
+    // As `pnpm runtime` starts it: no NODE_ENV.
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? directory,
+      // Unreachable: the workers log and retry; nothing here needs it.
+      DATABASE_URL: 'postgres://openmaic:unused@127.0.0.1:9/openmaic',
+      OPENMAIC_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
+      OPENMAIC_RUNTIME_CONNECTION_FILE: path.join(directory, name, 'connection.json'),
+      ...env,
+    } as Record<string, string> as NodeJS.ProcessEnv,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   children.add(child);
   let output = '';
   child.stdout!.on('data', (chunk) => (output += chunk));

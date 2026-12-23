@@ -79,6 +79,9 @@ suite (`pnpm test:e2e`) also needs `DATABASE_URL`.
 used by "Export as HTML") once at startup. It is not rebuilt on change: after
 editing the player, run `pnpm build:standalone-player` before exporting again.
 
+`pnpm runtime` and `pnpm openmaic serve` build the Runtime again when its sources
+changed since the last start. Restart them after an edit.
+
 ## Development Workflow
 
 1. **Fork** the repository and create a branch from `main`:

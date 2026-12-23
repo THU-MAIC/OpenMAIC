@@ -23,12 +23,9 @@ import {
 
 /** The arguments of the `runtime` script in the root package.json (a test keeps them equal). */
 export const RUNTIME_ARGS = [
+  '--enable-source-maps',
   '--env-file-if-exists=.env.local',
-  '--import',
-  'tsx',
-  '--import',
-  './eval/shared/node-conditions.mjs',
-  'runtime/main.ts',
+  'runtime/run.mjs',
 ];
 
 const PROBE_TIMEOUT_MS = 5_000;

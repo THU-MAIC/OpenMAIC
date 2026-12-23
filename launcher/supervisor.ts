@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { openInstance } from './postgres/instance';
+import { currentBundle } from '../runtime/bundle.mjs';
 import { check, exists, privatePath, read, type Options } from './postgres/files';
 
 interface Launch extends Options {
@@ -31,7 +32,6 @@ export interface Ready {
 
 const host = '127.0.0.1';
 const preload = pathToFileURL(join(__dirname, 'lifetime.mjs')).href;
-const entry = join(__dirname, 'child.ts');
 const project = resolve(__dirname, '..');
 const gateway = join(project, 'scripts/sandbox-preview-gateway.mjs');
 
@@ -152,7 +152,9 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   const fail = (reason: string) => abort.abort(new Error(reason));
   const startup = setTimeout(() => fail('Startup timed out.'), options.startupMs ?? 120000);
   let database: Awaited<ReturnType<typeof openInstance>> | undefined;
-  let phase = 'PostgreSQL';
+  let phase = 'Runtime build';
+  // `launcher/child.ts`, from the build of the Runtime.
+  let entry: string;
   process.on('SIGINT', requestStop);
   process.on('SIGTERM', requestStop);
   process.on('disconnect', requestStop);
@@ -178,14 +180,7 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       cwd: webDirectory,
       detached: true,
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      execArgv: !own
-        ? []
-        : [
-            '--import',
-            pathToFileURL(require.resolve('tsx')).href,
-            '--import',
-            pathToFileURL(join(project, 'eval/shared/node-conditions.mjs')).href,
-          ],
+      execArgv: [],
       env: { ...env, OPENMAIC_ENTRY: file, NODE_OPTIONS: '--import=' + preload },
     });
     children.push(child);
@@ -204,6 +199,9 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
   }
 
   try {
+    entry = join(await currentBundle(), 'managed.mjs');
+    abort.signal.throwIfAborted();
+    phase = 'PostgreSQL';
     database = await openInstance(options, options.mode, async () => {
       options.beforeStart?.();
       await quiescent(dir, Math.min(timeout, 5000));
@@ -216,7 +214,6 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
       HOME: home,
       TMPDIR: process.env.TMPDIR,
       NODE_ENV: production ? 'production' : 'development',
-      TSX_TSCONFIG_PATH: join(project, 'tsconfig.json'),
       OPENMAIC_PROCESS_DIR: dir,
       DATABASE_URL: database.databaseUrl,
     };
