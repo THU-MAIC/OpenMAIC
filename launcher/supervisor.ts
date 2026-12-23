@@ -204,6 +204,9 @@ export async function supervise(options: Launch, ready: (info: Ready) => void) {
     const shared = {
       ...options.appEnv,
       ...env,
+      // Provider SDKs look for profiles under the invoking user's home.
+      // Migrations and isolated supervisor tests keep the private home.
+      HOME: options.appEnv?.HOME ?? home,
       OPENMAIC_SECRET_KEY: database.instanceSecret,
       OWNER_SINGLE_USER: 'true',
       OWNER_SINGLE_USER_ID: owner,

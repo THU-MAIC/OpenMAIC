@@ -77,6 +77,12 @@ it.skipIf(!bin)(
         join(route, 'route.js'),
         "export {GET,POST} from '../../../../../app/api/v1/[...path]/route.ts';",
       );
+      const profile = join(root, 'app/api/profile');
+      fs.mkdirSync(profile);
+      fs.writeFileSync(
+        join(profile, 'route.js'),
+        "import { homedir } from 'node:os'; export async function GET() { return new Response(homedir()); }",
+      );
       fs.writeFileSync(join(root, 'package.json'), '{"name":"test-site","private":true}');
       fs.writeFileSync(
         join(root, 'next.config.js'),
@@ -99,6 +105,7 @@ it.skipIf(!bin)(
       expect(fs.existsSync(paths.home)).toBe(false);
       const dev = command(['launcher/dev.mjs']);
       await dev.ready();
+      expect(await (await fetch(url + '/api/profile')).text()).toBe(user);
       const binding = fs.readFileSync(paths.binding, 'utf8');
       const response = await fetch(url + '/api/v1/courses', {
         method: 'POST',
@@ -131,6 +138,7 @@ it.skipIf(!bin)(
       expect(build.code, build.stderr).toBe(0);
       const production = command(serve);
       const stdout = await production.ready();
+      expect(await (await fetch(url + '/api/profile')).text()).toBe(user);
       const { token, pid, url: runtime } = JSON.parse(fs.readFileSync(paths.connection, 'utf8'));
       expect(JSON.parse(stdout)).toEqual({
         status: 'started',
