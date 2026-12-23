@@ -4,8 +4,8 @@
  *
  * The strict-fetch path's security core is exercised here (private-IP literal
  * spellings, unsafe DNS answer sets, userinfo/nonstandard ports, redirect
- * revalidation), together with the bounded download, the anti-bot marker
- * check, the HTML→markdown golden case, the PDF provider chain, and abort
+ * revalidation), together with the bounded download, pages that are not an
+ * article, the HTML→markdown golden case, the PDF provider chain, and abort
  * handling. The tool-level trust-gate refusal and persistence round-trip are
  * in fetch-url-tool.test.ts.
  */
@@ -20,7 +20,6 @@ import {
   assertSafeLookupAddresses,
   extractHtmlToMarkdown,
   fetchAndExtractUrl,
-  FetchUrlError,
   normalizeUntrustedText,
 } from '@/lib/server/agent-runtime/fetch-url';
 import { normalizeUrlForStrictFetch } from '@/lib/server/ssrf-guard';
@@ -123,7 +122,6 @@ describe('fetch_url network and extraction', () => {
       fetchImpl,
       dispatcher,
       maxBytes: 300,
-      minChars: 20,
     });
     expect(result.truncated).toBe(true);
     expect(result.downloadedBytes).toBe(300);
@@ -146,24 +144,52 @@ describe('fetch_url network and extraction', () => {
         fetchImpl,
         dispatcher,
         bodyTimeoutMs: 20,
-        minChars: 1,
       }),
     ).rejects.toMatchObject({ reason: 'network', message: /Timed out/ });
   });
 
-  it('fails loudly when an anti-bot marker is returned with HTTP 200', async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(
-      new Response(`页面提示：环境异常/完成验证。${'占位'.repeat(200)}`, {
-        headers: { 'content-type': 'text/plain' },
-      }),
-    );
-    await expect(
-      fetchAndExtractUrl('https://example.com/blocked', {
-        fetchImpl,
-        dispatcher,
-        minChars: 20,
-      }),
-    ).rejects.toMatchObject({ reason: 'blocked' } satisfies Partial<FetchUrlError>);
+  function fetchBody(body: string, contentType: string) {
+    return fetchAndExtractUrl('https://example.com/page', {
+      fetchImpl: vi
+        .fn()
+        .mockResolvedValue(new Response(body, { headers: { 'content-type': contentType } })),
+      dispatcher,
+    });
+  }
+
+  it.each([
+    'Verify you are human. Complete the captcha to continue.',
+    '当前环境异常。完成验证后即可继续访问。访问过于频繁。请稍后再试。',
+  ])('returns the text of a verification page as it is: %s', async (body) => {
+    const html = `<html><head><title>Just a moment</title><script src="/captcha.js"></script></head><body><p>${body}</p></body></html>`;
+    expect(await fetchBody(html, 'text/html')).toMatchObject({
+      title: 'Just a moment',
+      markdown: body,
+    });
+    expect((await fetchBody(body, 'text/plain')).markdown).toBe(body);
+  });
+
+  it('reads a page of a few dozen characters', async () => {
+    const body = 'The library is closed on Friday.';
+    const html = `<html><head><title>Notice</title></head><body><p>${body}</p></body></html>`;
+    expect((await fetchBody(html, 'text/html')).markdown).toBe(body);
+    expect((await fetchBody(body, 'text/plain')).markdown).toBe(body);
+  });
+
+  it('refuses a page without any text', async () => {
+    const html = '<html><head><title>Notice</title></head><body> </body></html>';
+    await expect(fetchBody(html, 'text/html')).rejects.toMatchObject({ reason: 'empty' });
+    await expect(fetchBody(' \n\t\u200b', 'text/plain')).rejects.toMatchObject({
+      reason: 'empty',
+    });
+  });
+
+  it('reads a long article about captchas', async () => {
+    const prose =
+      `This article explains captcha pages. ${'Useful detail follows. '.repeat(60)}`.trim();
+    const html = `<html><head><title>About captcha</title></head><body><article><p>${prose}</p></article></body></html>`;
+    expect((await fetchBody(html, 'text/html')).markdown).toBe(prose);
+    expect((await fetchBody(prose, 'text/plain')).markdown).toBe(prose);
   });
 
   it('selects configured self-hosted MinerU for PDF extraction', async () => {
@@ -182,7 +208,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/document.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
       // The document slot's service: self-hosted MinerU.
       extractionServices: {
         document: {
@@ -216,7 +241,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/document.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
       extractionServices: { document: null },
     });
 
@@ -241,7 +265,6 @@ describe('fetch_url network and extraction', () => {
         .fn()
         .mockResolvedValue(new Response(html, { headers: { 'content-type': 'text/html' } })),
       dispatcher,
-      minChars: 20,
       loadExtractionServices: brokenDocumentSlot,
     });
     expect(page.markdown).toContain('Plain paragraph text.');
@@ -255,7 +278,6 @@ describe('fetch_url network and extraction', () => {
         }),
       ),
       dispatcher,
-      minChars: 20,
       loadExtractionServices,
     });
     expect(pdf.markdown).toContain('PDF text.');
@@ -279,7 +301,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/large.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
     });
 
     expect(result.truncated).toBe(true);
@@ -298,7 +319,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/text-bomb.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
     });
 
     expect(result.markdown).toHaveLength(1_000_000);
@@ -352,7 +372,6 @@ describe('fetch_url network and extraction', () => {
     const pending = fetchAndExtractUrl('https://example.com/slow', {
       fetchImpl,
       dispatcher,
-      minChars: 1,
       signal: controller.signal,
     });
     await new Promise((resolve) => setTimeout(resolve, 10));

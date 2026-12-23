@@ -16,8 +16,6 @@ import {
   cleanMarkdown,
   normalizeUntrustedText,
   assertContentSuccess,
-  antiBotMarkers,
-  contentThreshold,
   type FetchUrlOptions,
   type ExtractedWebPage,
 } from '@/lib/web-fetch/builtin-extraction';
@@ -38,6 +36,11 @@ export type {
 } from '@/lib/web-fetch/builtin-extraction';
 const FETCH_PREVIEW_CHARS = 2_000;
 const FETCH_TITLE_CHARS = 180;
+/** No code checks for these pages. Names no tool: a classroom may have no web search. */
+const UNREADABLE_PAGE_NOTICE =
+  'The returned text may be a verification page, login wall or error page instead of the article. ' +
+  'If so, treat the page as not read: do not cite it or write from it; use another source or ask ' +
+  'the user to paste the text.';
 
 /** Hosted requests must pass the same strict address classification before dispatch. */
 async function assertPublicTarget(input: string, options: FetchUrlOptions): Promise<URL> {
@@ -86,12 +89,7 @@ export async function fetchAndExtractUrl(
     const limit = truncated ? Math.max(0, maxBytes - Buffer.byteLength(marker)) : maxBytes;
     const content = new TextDecoder().decode(bytes.subarray(0, limit), { stream: truncated });
     const title = normalizeUntrustedText(extracted.title ?? '').trim();
-    assertContentSuccess(`${title}\n${content}`, options.blockedMarkers ?? antiBotMarkers(), 0);
-    assertContentSuccess(
-      content,
-      options.blockedMarkers ?? antiBotMarkers(),
-      options.minChars ?? contentThreshold(),
-    );
+    assertContentSuccess(content);
     const markdown = content + (truncated ? marker.slice(0, maxBytes) : '');
     return {
       sourceUrl: source.href,
@@ -209,7 +207,9 @@ export function buildFetchUrlTool(deps: FetchUrlToolDependencies | ClassroomFetc
     const tool: AgentTool<typeof CLASSROOM_FETCH_URL_SCHEMA> = {
       name: 'fetch_url',
       label: 'Read web page',
-      description: 'Read a public web page and return a short preview of its extracted text.',
+      description:
+        'Read a public web page and return a short preview of its extracted text. ' +
+        UNREADABLE_PAGE_NOTICE,
       parameters: CLASSROOM_FETCH_URL_SCHEMA,
       async execute(_id, { url }, signal) {
         throwIfAborted(signal);
@@ -251,7 +251,8 @@ export function buildFetchUrlTool(deps: FetchUrlToolDependencies | ClassroomFetc
       "Fetch a URL on an origin already seen in a user message or this session's web_search results, " +
       'extract its full reusable content into a web material, and return a short first-page preview ' +
       'with the material id. Use it when the user references a specific page or when a search hit ' +
-      'needs its full content.',
+      'needs its full content. ' +
+      UNREADABLE_PAGE_NOTICE,
     parameters: FETCH_URL_SCHEMA,
     execute: async (
       _callId: string,

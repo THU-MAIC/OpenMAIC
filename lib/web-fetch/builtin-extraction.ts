@@ -31,21 +31,12 @@ const ALLOWED_CONTENT_TYPES = new Set([
   'application/xhtml+xml',
 ]);
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
-const DEFAULT_MIN_CHARS = 200;
 const MAX_REDIRECTS = 5;
 const CONNECT_TIMEOUT_MS = 5_000;
 const HEADERS_TIMEOUT_MS = 10_000;
 const BODY_TIMEOUT_MS = 30_000;
 const MAX_PDF_PAGES = 50;
 const MAX_PDF_EXTRACTED_CHARS = 1_000_000;
-const DEFAULT_BLOCKED_MARKERS = [
-  '你似乎来到了没有知识存在的荒原',
-  '环境异常',
-  '完成验证',
-  '访问过于频繁',
-  '请完成安全验证',
-  'captcha',
-];
 
 export type FetchUrlFailure = 'blocked' | 'empty' | 'unsupported_content_type' | 'network';
 
@@ -84,8 +75,6 @@ export interface FetchUrlOptions {
   fetchImpl?: FetchImplementation;
   dispatcher?: Dispatcher;
   maxBytes?: number;
-  minChars?: number;
-  blockedMarkers?: string[];
   now?: () => Date;
   /** Test seam for the absolute body-read deadline. */
   bodyTimeoutMs?: number;
@@ -331,37 +320,9 @@ async function truncatePdfPages(
   return cut ? { bytes: cut, truncated: true } : { bytes, truncated: false };
 }
 
-export function contentThreshold(): number {
-  const configured = Number(process.env.FETCH_URL_MIN_CONTENT_CHARS);
-  return Number.isFinite(configured) && configured >= 1 ? configured : DEFAULT_MIN_CHARS;
-}
-
-export function antiBotMarkers(): string[] {
-  const extra = (process.env.FETCH_URL_BLOCKED_MARKERS ?? '')
-    .split(/[\n,]/u)
-    .map((marker) => marker.trim())
-    .filter(Boolean);
-  return [...DEFAULT_BLOCKED_MARKERS, ...extra];
-}
-
-function matchingBlockedMarker(content: string, markers: string[]): string | undefined {
-  const compact = normalizeUntrustedText(content).replace(/\s+/gu, '').toLowerCase();
-  return markers.find((marker) => compact.includes(marker.toLowerCase()));
-}
-
-export function assertContentSuccess(markdown: string, markers: string[], minChars: number): void {
-  const compact = markdown.replace(/\s+/gu, '');
-  const blocked = matchingBlockedMarker(compact, markers);
-  if (blocked) {
-    throw new FetchUrlError('blocked', `Page was blocked by anti-bot verification (${blocked})`);
-  }
-  if (compact.length === 0) throw new FetchUrlError('empty', 'Extracted page body is empty');
-  if (compact.length < minChars) {
-    throw new FetchUrlError(
-      'empty',
-      `Extracted page body is too short (${compact.length} characters; minimum ${minChars})`,
-    );
-  }
+/** Only an empty body fails; whether a short one is enough is for the agent to judge. */
+export function assertContentSuccess(markdown: string): void {
+  if (!markdown.trim()) throw new FetchUrlError('empty', 'Extracted page body is empty');
 }
 
 /** Download, redirect-check and losslessly extract a repeat-readable page. */
@@ -432,16 +393,6 @@ export async function fetchAndExtractUrl(
         options.signal,
         bodyTimeoutMs,
       );
-      const markers = options.blockedMarkers ?? antiBotMarkers();
-      if (contentType !== 'application/pdf') {
-        const blocked = matchingBlockedMarker(downloaded.bytes.toString('utf8'), markers);
-        if (blocked) {
-          throw new FetchUrlError(
-            'blocked',
-            `Page was blocked by anti-bot verification (${blocked})`,
-          );
-        }
-      }
       let extracted: { title: string; markdown: string; truncated?: boolean };
       if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
         extracted = extractHtmlToMarkdown(downloaded.bytes.toString('utf8'), current.href);
@@ -457,7 +408,7 @@ export async function fetchAndExtractUrl(
       } else {
         extracted = { title: '', markdown: cleanMarkdown(downloaded.bytes.toString('utf8')) };
       }
-      assertContentSuccess(extracted.markdown, markers, options.minChars ?? contentThreshold());
+      assertContentSuccess(extracted.markdown);
       const fallbackTitle = decodeURIComponent(
         current.pathname.split('/').filter(Boolean).at(-1) ?? current.hostname,
       );
