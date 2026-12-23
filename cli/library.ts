@@ -1,18 +1,10 @@
 /** The commands on the course library: `courses` and `folders`. */
-import { randomUUID } from 'node:crypto';
+import type { CourseListItem, CourseSnapshot, Folder } from '../runtime/contract/generated/sdk';
 
-import type {
-  CourseListItem,
-  CourseSnapshot,
-  Folder,
-  RequestOptions,
-  RuntimeClient,
-} from '../runtime/contract/generated/sdk';
-
-import { usage, type Command, type Values } from './command';
+import { send, usage, type Command, type Values } from './command';
 import type { RuntimeConnection } from './connection';
 import { CliError, EXIT } from './errors';
-import { plain, shortened } from './output';
+import { counted, dateText, plain, shortened } from './output';
 import { table } from './text-width';
 
 /** The most the contract answers at once. */
@@ -20,16 +12,6 @@ const PAGE_SIZE = 500;
 
 const NAME_COLUMNS = 60;
 const FOLDER_COLUMNS = 24;
-
-const counted = (count: number, what: string) => `${count} ${what}${count === 1 ? '' : 's'}`;
-
-/** In the time zone of this machine, as `2026-01-31 09:05`. */
-function dateText(milliseconds: number): string {
-  const date = new Date(milliseconds);
-  const two = (value: number) => String(value).padStart(2, '0');
-  const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join('-');
-  return `${day} ${two(date.getHours())}:${two(date.getMinutes())}`;
-}
 
 /** An id as the last part of a command to copy. */
 const idArgument = (id: string) => `${id.startsWith('-') ? '-- ' : ''}${plain(id)}`;
@@ -103,20 +85,6 @@ function destination(values: Values): string | null {
 function requiredName(name: string): string {
   if (!name.trim()) throw usage('The name is empty');
   return name;
-}
-
-/** Sends one command. However often it has to be sent, its key stays the same. */
-function send<Fields extends object, Answer>(
-  connection: RuntimeConnection,
-  fields: Fields,
-  operation: (
-    client: RuntimeClient,
-    command: Fields & { idempotencyKey: string },
-    options: RequestOptions,
-  ) => Promise<Answer>,
-): Promise<Answer> {
-  const command = { ...fields, idempotencyKey: randomUUID() };
-  return connection.request((client, options) => operation(client, command, options));
 }
 
 const COURSE_COMMANDS: Record<string, Command> = {

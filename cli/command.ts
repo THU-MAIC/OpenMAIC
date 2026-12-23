@@ -1,5 +1,8 @@
 /** What a command of `openmaic` is made of. */
+import { randomUUID } from 'node:crypto';
 import type { ParseArgsConfig } from 'node:util';
+
+import type { RequestOptions, RuntimeClient } from '../runtime/contract/generated/sdk';
 
 import type { RuntimeConnection } from './connection';
 import { CliError, EXIT } from './errors';
@@ -28,3 +31,26 @@ export interface Command {
 
 export const usage = (message: string) =>
   new CliError(EXIT.usage, `${message}\nSee: openmaic --help`);
+
+export function wholeNumber(values: Values, name: string): number | undefined {
+  const value = values[name];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^\d{1,15}$/.test(value)) {
+    throw usage(`--${name} takes a whole number`);
+  }
+  return Number(value);
+}
+
+/** Sends one command. However often it has to be sent, its key stays the same. */
+export function send<Fields extends object, Answer>(
+  connection: RuntimeConnection,
+  fields: Fields,
+  operation: (
+    client: RuntimeClient,
+    command: Fields & { idempotencyKey: string },
+    options: RequestOptions,
+  ) => Promise<Answer>,
+): Promise<Answer> {
+  const command = { ...fields, idempotencyKey: randomUUID() };
+  return connection.request((client, options) => operation(client, command, options));
+}

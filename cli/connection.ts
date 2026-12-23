@@ -13,6 +13,7 @@ import {
   type GenerationStreamFrame,
   type RequestOptions,
   type RuntimeClient,
+  type SessionStreamFrame,
 } from '../runtime/contract/generated/sdk';
 
 import { CliError, EXIT } from './errors';
@@ -103,7 +104,10 @@ async function connect(
     contractProblem(contractVersion) ??
     (features.includes(feature)
       ? null
-      : `The runtime at ${target.url} does not offer "${feature}", which this command needs.`);
+      : `The runtime at ${target.url} does not offer "${feature}", which this command needs.` +
+        (resource === 'session'
+          ? '\nSet OPENMAIC_AGENT_RUNTIME_ENABLED=true for it, then restart it.'
+          : ''));
   if (problem) throw new CliError(EXIT.connection, problem);
   return client;
 }
@@ -130,6 +134,8 @@ export class RuntimeConnection {
    */
   async request<T>(
     send: (client: RuntimeClient, options: RequestOptions) => Promise<T>,
+    /** What it asks for, if that is not what the command works on. */
+    resource = this.resource,
   ): Promise<T> {
     for (;;) {
       try {
@@ -140,30 +146,28 @@ export class RuntimeConnection {
       } catch (error) {
         this.signal.throwIfAborted();
         if (this.current && isLoss(error)) await this.waitAfterLoss();
-        else throw this.explained(error);
+        else throw this.explained(error, resource);
       }
     }
   }
 
   /**
-   * The frames of a generation after `afterSeq`, across disconnects and
-   * restarts, each event once and in order. Ends only by being left.
+   * The frames of a stream after `afterSeq`, across disconnects and restarts,
+   * each event once and in order. Ends only by being left.
    */
-  async *generationFrames(
-    id: string,
+  async *frames<Frame extends GenerationStreamFrame | SessionStreamFrame>(
+    open: (client: RuntimeClient, afterSeq: number, options: RequestOptions) => Promise<Response>,
     afterSeq: number,
-  ): AsyncGenerator<GenerationStreamFrame, void, void> {
+  ): AsyncGenerator<Frame, void, void> {
     let cursor = afterSeq;
     for (;;) {
-      const response = await this.request((client, options) =>
-        client.streamGenerationEvents({ id, afterSeq: cursor }, options),
-      );
+      const response = await this.request((client, options) => open(client, cursor, options));
       try {
-        for await (const frame of readFrames<GenerationStreamFrame>(response)) {
-          if ('generationId' in frame) {
+        for await (const frame of readFrames<Frame>(response)) {
+          if ('phase' in frame) {
             if (frame.seq <= cursor) continue;
             cursor = frame.seq;
-          } else if (frame.type === 'resync') {
+          } else if ('oldestSeq' in frame) {
             cursor = frame.oldestSeq - 1;
           }
           yield frame;
@@ -223,11 +227,11 @@ export class RuntimeConnection {
   }
 
   /** What the user is told about a request that is not tried again. */
-  private explained(error: unknown): unknown {
+  private explained(error: unknown, resource: Resource): unknown {
     if (error instanceof CliError) return error;
     if (this.current) {
       if (!(error instanceof RuntimeApiError)) return error;
-      return new CliError(EXIT.refused, refusalText(error, this.resource));
+      return new CliError(EXIT.refused, refusalText(error, resource));
     }
     const { url, source } = this.resolve();
     if (isUnauthorized(error)) {

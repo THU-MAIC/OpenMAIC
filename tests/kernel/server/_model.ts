@@ -1,6 +1,7 @@
 /**
  * An OpenAI-compatible chat endpoint that answers what a course generation
- * asks for: an outline (streamed), agent profiles, slides and their speech.
+ * asks for: an outline (streamed), agent profiles, slides and their speech. The
+ * turns of the agent in a conversation are up to the test.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -74,27 +75,38 @@ export interface FakeModel {
   unexpected: string[];
 }
 
+interface Message {
+  role: string;
+  content: unknown;
+}
+
+/** What the agent says next, and the question it then asks. */
+export type AgentTurn = (messages: Message[]) => { text: string; ask?: object };
+
 /** Closed by `closeLoopbackServers()`. `chunkDelayMs` spaces a streamed answer's chunks. */
-export async function startFakeModel(chunkDelayMs = 0): Promise<FakeModel> {
+export async function startFakeModel(chunkDelayMs = 0, agent?: AgentTurn): Promise<FakeModel> {
   const unexpected: string[] = [];
   const server = await startLoopback((req, res, body) => void answer(req, res, body));
 
   async function answer(req: IncomingMessage, res: ServerResponse, body: Buffer) {
     const request = JSON.parse(body.toString('utf8') || '{}') as {
       stream?: boolean;
-      messages?: Array<{ role: string; content: unknown }>;
+      messages?: Message[];
     };
     const system = JSON.stringify(
       request.messages?.find((message) => message.role === 'system')?.content ?? '',
     );
+    const turn = /working in a durable background session/.test(system)
+      ? agent?.(request.messages ?? [])
+      : undefined;
     const match = ANSWERS.find(([prompt]) => prompt.test(system));
-    if (!match) {
+    if (!turn && !match) {
       unexpected.push(`${req.method} ${req.url} ${system.slice(0, 200)}`);
       res.writeHead(400, { 'content-type': 'application/json' });
       res.end('{"error":{"message":"unexpected request"}}');
       return;
     }
-    const text = JSON.stringify(match[1]);
+    const text = turn?.text ?? JSON.stringify(match![1]);
     const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
     const common = { id: 'chatcmpl-1', created: 1, model: 'fake' };
     if (!request.stream) {
@@ -125,7 +137,11 @@ export async function startFakeModel(chunkDelayMs = 0): Promise<FakeModel> {
       chunk({ role: 'assistant', content: text.slice(at, at + 40) });
       if (chunkDelayMs) await new Promise((resolve) => setTimeout(resolve, chunkDelayMs));
     }
-    chunk({}, 'stop');
+    if (turn?.ask) {
+      const call = { name: 'ask_user', arguments: JSON.stringify(turn.ask) };
+      chunk({ tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] });
+    }
+    chunk({}, turn?.ask ? 'tool_calls' : 'stop');
     res.end('data: [DONE]\n\n');
   }
 
