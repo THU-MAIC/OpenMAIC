@@ -30,6 +30,7 @@ import {
   type SessionStreamFrame as Frame,
 } from '@/runtime/contract/generated/sdk';
 import { claimOwner } from '@/lib/persistence/owner-claims';
+import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { getAgentSessionMaterialStore } from '@/lib/server/agent-runtime/session-materials';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
@@ -205,6 +206,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('sessions over the Runtime entry',
       status: 409,
       code: 'IDEMPOTENCY_KEY_REUSED',
     });
+  });
+
+  it('knows a start again that was recorded before element references could be sent', async () => {
+    const [ownerId, idempotencyKey] = [owner(), newKey()];
+    const start = () =>
+      kernel.as(ownerId).createSession({ idempotencyKey, body: { text: 'Teach tides' } });
+    const { resource } = await start();
+    const recorded = { text: 'Teach tides', materialIds: [], courseRefs: [] };
+    await kernel.pool.query(
+      'UPDATE runtime_commands SET request_hash = $2 WHERE idempotency_key = $1',
+      [idempotencyKey, hashRequest(['create', null, recorded])],
+    );
+    expect(await start()).toMatchObject({ duplicate: true, resource });
   });
 
   it('refuses what a conversation cannot be started with, and starts none', async () => {

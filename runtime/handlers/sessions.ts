@@ -185,14 +185,18 @@ export const createSession = served<'createSession'>(async ({ caller, idempotenc
   if (parts.refused) return parts.refused;
   const skill = body.skill?.trim();
   const { courseId } = body;
-  if (parts.message.elementRefs.length > 0 && !courseId) {
+  const { elementRefs, ...message } = parts.message;
+  if (elementRefs.length > 0 && !courseId) {
     return invalid('elementRefs need the courseId of their course');
   }
   return (
     unstorable(skill, courseId) ??
     command(idempotencyKey, () =>
       createSessionOnce(caller.principal, idempotencyKey, {
-        ...parts.message,
+        ...message,
+        // Named only when there are any: a key stands for the command as it was
+        // recorded, and before contract 0.9.0 one had no such field.
+        ...(elementRefs.length > 0 ? { elementRefs } : {}),
         ...(skill ? { skill } : {}),
         ...(courseId ? { courseId } : {}),
       }),
