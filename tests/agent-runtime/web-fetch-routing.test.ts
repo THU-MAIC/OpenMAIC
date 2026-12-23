@@ -114,10 +114,11 @@ describe('hosted web fetch trust boundary', () => {
   });
   it.each([
     { title: 'Just a moment', markdown: 'Verify you are human. Complete the captcha to continue.' },
+    { title: 'Notice', markdown: 'The library is closed on Friday.' },
     { title: 'Captcha solvers compared', markdown: `How a captcha works. ${text}` },
-  ])('returns hosted text that mentions a captcha: $title', async (result) => {
+  ])('returns hosted text without judging it: $title', async (result) => {
     vi.mocked(provider.extract).mockResolvedValue(result);
-    expect(await fetchAndExtractUrl(url, { ...options, minChars: 20 })).toMatchObject(result);
+    expect(await fetchAndExtractUrl(url, options)).toMatchObject(result);
   });
   it('refuses hosted output with a title but no text', async () => {
     vi.mocked(provider.extract).mockResolvedValue({ title: 'Article', markdown: ' \n\t' });
@@ -125,17 +126,17 @@ describe('hosted web fetch trust boundary', () => {
   });
   it('caps UTF-8 bytes and marks truncation', async () => {
     vi.mocked(provider.extract).mockResolvedValue({ markdown: '🌍'.repeat(400) });
-    const page = await fetchAndExtractUrl(url, { ...options, maxBytes: 300, minChars: 1 });
+    const page = await fetchAndExtractUrl(url, { ...options, maxBytes: 300 });
     expect(page.truncated).toBe(true);
     expect(Buffer.byteLength(page.markdown)).toBeLessThanOrEqual(300);
     expect(page.markdown).toContain('[Content truncated]');
     expect(page.markdown).not.toContain('\uFFFD');
   });
-  it('does not count the truncation notice toward the minimum content threshold', async () => {
+  it('does not count the truncation notice as page text', async () => {
     vi.mocked(provider.extract).mockResolvedValue({ markdown: 'x'.repeat(400) });
-    await expect(
-      fetchAndExtractUrl(url, { ...options, maxBytes: 220, minChars: 210 }),
-    ).rejects.toMatchObject({ reason: 'empty' });
+    await expect(fetchAndExtractUrl(url, { ...options, maxBytes: 10 })).rejects.toMatchObject({
+      reason: 'empty',
+    });
   });
   it('passes PDF URLs directly to the hosted provider', async () => {
     await fetchAndExtractUrl('https://example.com/paper.pdf', options);

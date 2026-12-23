@@ -31,7 +31,6 @@ const ALLOWED_CONTENT_TYPES = new Set([
   'application/xhtml+xml',
 ]);
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
-const DEFAULT_MIN_CHARS = 200;
 const MAX_REDIRECTS = 5;
 const CONNECT_TIMEOUT_MS = 5_000;
 const HEADERS_TIMEOUT_MS = 10_000;
@@ -76,7 +75,6 @@ export interface FetchUrlOptions {
   fetchImpl?: FetchImplementation;
   dispatcher?: Dispatcher;
   maxBytes?: number;
-  minChars?: number;
   now?: () => Date;
   /** Test seam for the absolute body-read deadline. */
   bodyTimeoutMs?: number;
@@ -322,20 +320,9 @@ async function truncatePdfPages(
   return cut ? { bytes: cut, truncated: true } : { bytes, truncated: false };
 }
 
-export function contentThreshold(): number {
-  const configured = Number(process.env.FETCH_URL_MIN_CONTENT_CHARS);
-  return Number.isFinite(configured) && configured >= 1 ? configured : DEFAULT_MIN_CHARS;
-}
-
-export function assertContentSuccess(markdown: string, minChars: number): void {
-  const compact = markdown.replace(/\s+/gu, '');
-  if (compact.length === 0) throw new FetchUrlError('empty', 'Extracted page body is empty');
-  if (compact.length < minChars) {
-    throw new FetchUrlError(
-      'empty',
-      `Extracted page body is too short (${compact.length} characters; minimum ${minChars})`,
-    );
-  }
+/** Only an empty body fails; whether a short one is enough is for the agent to judge. */
+export function assertContentSuccess(markdown: string): void {
+  if (!markdown.trim()) throw new FetchUrlError('empty', 'Extracted page body is empty');
 }
 
 /** Download, redirect-check and losslessly extract a repeat-readable page. */
@@ -421,7 +408,7 @@ export async function fetchAndExtractUrl(
       } else {
         extracted = { title: '', markdown: cleanMarkdown(downloaded.bytes.toString('utf8')) };
       }
-      assertContentSuccess(extracted.markdown, options.minChars ?? contentThreshold());
+      assertContentSuccess(extracted.markdown);
       const fallbackTitle = decodeURIComponent(
         current.pathname.split('/').filter(Boolean).at(-1) ?? current.hostname,
       );

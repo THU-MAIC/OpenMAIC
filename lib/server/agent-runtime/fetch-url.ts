@@ -16,7 +16,6 @@ import {
   cleanMarkdown,
   normalizeUntrustedText,
   assertContentSuccess,
-  contentThreshold,
   type FetchUrlOptions,
   type ExtractedWebPage,
 } from '@/lib/web-fetch/builtin-extraction';
@@ -90,7 +89,7 @@ export async function fetchAndExtractUrl(
     const limit = truncated ? Math.max(0, maxBytes - Buffer.byteLength(marker)) : maxBytes;
     const content = new TextDecoder().decode(bytes.subarray(0, limit), { stream: truncated });
     const title = normalizeUntrustedText(extracted.title ?? '').trim();
-    assertContentSuccess(content, options.minChars ?? contentThreshold());
+    assertContentSuccess(content);
     const markdown = content + (truncated ? marker.slice(0, maxBytes) : '');
     return {
       sourceUrl: source.href,

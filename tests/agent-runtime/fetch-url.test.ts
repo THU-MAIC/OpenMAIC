@@ -122,7 +122,6 @@ describe('fetch_url network and extraction', () => {
       fetchImpl,
       dispatcher,
       maxBytes: 300,
-      minChars: 20,
     });
     expect(result.truncated).toBe(true);
     expect(result.downloadedBytes).toBe(300);
@@ -145,7 +144,6 @@ describe('fetch_url network and extraction', () => {
         fetchImpl,
         dispatcher,
         bodyTimeoutMs: 20,
-        minChars: 1,
       }),
     ).rejects.toMatchObject({ reason: 'network', message: /Timed out/ });
   });
@@ -156,7 +154,6 @@ describe('fetch_url network and extraction', () => {
         .fn()
         .mockResolvedValue(new Response(body, { headers: { 'content-type': contentType } })),
       dispatcher,
-      minChars: 20,
     });
   }
 
@@ -170,6 +167,21 @@ describe('fetch_url network and extraction', () => {
       markdown: body,
     });
     expect((await fetchBody(body, 'text/plain')).markdown).toBe(body);
+  });
+
+  it('reads a page of a few dozen characters', async () => {
+    const body = 'The library is closed on Friday.';
+    const html = `<html><head><title>Notice</title></head><body><p>${body}</p></body></html>`;
+    expect((await fetchBody(html, 'text/html')).markdown).toBe(body);
+    expect((await fetchBody(body, 'text/plain')).markdown).toBe(body);
+  });
+
+  it('refuses a page without any text', async () => {
+    const html = '<html><head><title>Notice</title></head><body> </body></html>';
+    await expect(fetchBody(html, 'text/html')).rejects.toMatchObject({ reason: 'empty' });
+    await expect(fetchBody(' \n\t\u200b', 'text/plain')).rejects.toMatchObject({
+      reason: 'empty',
+    });
   });
 
   it('reads a long article about captchas', async () => {
@@ -196,7 +208,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/document.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
       // The document slot's service: self-hosted MinerU.
       extractionServices: {
         document: {
@@ -230,7 +241,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/document.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
       extractionServices: { document: null },
     });
 
@@ -255,7 +265,6 @@ describe('fetch_url network and extraction', () => {
         .fn()
         .mockResolvedValue(new Response(html, { headers: { 'content-type': 'text/html' } })),
       dispatcher,
-      minChars: 20,
       loadExtractionServices: brokenDocumentSlot,
     });
     expect(page.markdown).toContain('Plain paragraph text.');
@@ -269,7 +278,6 @@ describe('fetch_url network and extraction', () => {
         }),
       ),
       dispatcher,
-      minChars: 20,
       loadExtractionServices,
     });
     expect(pdf.markdown).toContain('PDF text.');
@@ -293,7 +301,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/large.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
     });
 
     expect(result.truncated).toBe(true);
@@ -312,7 +319,6 @@ describe('fetch_url network and extraction', () => {
     const result = await fetchAndExtractUrl('https://example.com/text-bomb.pdf', {
       fetchImpl,
       dispatcher,
-      minChars: 20,
     });
 
     expect(result.markdown).toHaveLength(1_000_000);
@@ -366,7 +372,6 @@ describe('fetch_url network and extraction', () => {
     const pending = fetchAndExtractUrl('https://example.com/slow', {
       fetchImpl,
       dispatcher,
-      minChars: 1,
       signal: controller.signal,
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
