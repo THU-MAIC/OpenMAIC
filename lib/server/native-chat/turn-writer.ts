@@ -7,7 +7,16 @@ import {
   isOwnerBusyError,
   isOwnerRetiredError,
 } from '@/lib/persistence/owner-merges';
-import { appendLocked, at, lockedTurn, Unavailable, type Provider, type Scope } from './turn-log';
+import { readHistory, type HistoryModel } from './revealed-history';
+import {
+  appendLocked,
+  interrupt,
+  at,
+  lockedTurn,
+  Unavailable,
+  type Provider,
+  type Scope,
+} from './turn-log';
 import type { OutputGroup, TurnExecution } from './execute-turn';
 
 export function outputWriter(
@@ -106,6 +115,20 @@ export function outputWriter(
   const append: TurnExecution['append'] = (group, signal) => enqueue(group, signal);
   return {
     acceptedSeq,
+    async readHistory(model: HistoryModel, signal: AbortSignal) {
+      try {
+        return await readHistory(provider, scope, acceptedSeq, executionId, model, signal);
+      } catch (error) {
+        // A newer checkpoint or a change in authority is not a failed model call.
+        if (error instanceof Unavailable) throw error;
+        await provider.withTransaction(async (tx) => {
+          const turn = await lockedTurn(tx, scope);
+          if (turn.state.status === 'running' && turn.state.executionId === executionId)
+            await interrupt(tx, turn);
+        });
+        throw error;
+      }
+    },
     append,
     leaseMs,
     completed: () => generated,

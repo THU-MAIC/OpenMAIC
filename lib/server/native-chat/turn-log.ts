@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PgRuntimeStore, type Queryable } from '@openmaic/storage/runtime/pg';
 import {
   NATIVE_CHAT_KIND,
@@ -81,8 +82,14 @@ export function acceptChatCommand(
 }
 
 // Apply the bound to the encoded record, including the envelope.
-export function bounded<T>(record: T) {
-  if (Buffer.byteLength(JSON.stringify({ ...record, seq: Number.MAX_SAFE_INTEGER })) > 64 * 1024)
+export function bounded<T extends { payload: { state: State } }>(record: T) {
+  // Reserve the same space for a checkpoint reference before and after compaction.
+  const data = JSON.stringify({ ...record, seq: Number.MAX_SAFE_INTEGER });
+  const ref = record.payload.state.historySeq;
+  if (
+    Buffer.byteLength(data) + String(Number.MAX_SAFE_INTEGER).length - String(ref).length >
+    64 * 1024
+  )
     throw new RangeError('Native record too large');
   return record;
 }
@@ -99,6 +106,7 @@ export interface State {
   leaseMs: number;
   position: Position | null;
   pendingTools: string[];
+  historySeq: number | null;
 }
 
 export function initialState(
@@ -120,6 +128,7 @@ export function initialState(
     leaseMs,
     position: null,
     pendingTools: [],
+    historySeq: null,
   };
 }
 
@@ -191,4 +200,10 @@ export async function appendLocked(tx: Queryable, turn: Locked, id: string, deta
     payload: { version: 1, ...detail, controlSeq: turn.state.controlSeq, state: turn.state },
   });
   return transactionStore(tx).appendRecord(record, { expectedLastSeq: turn.seq });
+}
+
+export async function interrupt(tx: Queryable, turn: Locked) {
+  turn.state.status = 'interrupted';
+  turn.state.controlSeq = turn.seq + 1;
+  await appendLocked(tx, turn, randomUUID(), { type: 'interrupted' });
 }

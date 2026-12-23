@@ -10,7 +10,7 @@ type DirectorOptions = Parameters<typeof runPiDirectorLoop>[0];
 // Prepared by the server for one already accepted turn. No request or reader lifetime.
 export type PreparedTurn = Pick<
   DirectorOptions,
-  'languageModel' | 'thinkingConfig' | 'contextWindow' | 'maxOutputTokens'
+  'languageModel' | 'thinkingConfig' | 'confirmedSummary' | 'contextWindow' | 'maxOutputTokens'
 > &
   Pick<StatelessChatRequest, 'storeState' | 'messages'> & {
     agents: DirectorOptions['agentConfigs'];
@@ -186,6 +186,7 @@ export async function executeNativeTurn(turn: PreparedTurn, execution: TurnExecu
     await abortable(
       runPiDirectorLoop({
         body,
+        confirmedSummary: turn.confirmedSummary,
         agentConfigs: turn.agents,
         languageModel: turn.languageModel,
         thinkingConfig: turn.thinkingConfig,
