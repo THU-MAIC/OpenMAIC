@@ -10,12 +10,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { manifest } from './targets.mjs';
 
-const platform = process.platform;
-const cpu = process.arch;
-const linux = platform === 'linux';
+const pkg = manifest(`${process.platform}-${process.arch}`);
 const source = 'postgresql-16.16';
-const name = `@openmaic/pg16-${platform}-${cpu}`;
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const read = (file) => readFileSync(join(source, file), 'utf8');
 const write = (file, value) => writeFileSync(join('package', file), value);
@@ -87,16 +85,8 @@ const tz = read('src/timezone/data/tzdata.zi').split('\n');
 notice('IANA time zone data', tz.slice(0, 3).join('\n'));
 write('LICENSE', read('COPYRIGHT'));
 write('THIRD_PARTY_NOTICES.txt', sections.join('\n'));
-json('package.json', {
-  name,
-  version: '16.16.0',
-  private: true,
-  description: 'Unpublished PostgreSQL 16.16 CI build for OpenMAIC',
-  license: 'PostgreSQL',
-  os: [platform],
-  cpu: [cpu],
-  ...(linux && { libc: ['glibc'] }),
-});
+json('package.json', pkg);
+write('README.md', readFileSync(join(import.meta.dirname, 'PACKAGE.md')));
 
 const sha = hash(readFileSync(source + '.tar.bz2'));
 const patch = readFileSync(join(import.meta.dirname, 'remove-euc-tw-big5.patch'), 'utf8');
@@ -104,7 +94,7 @@ json('sbom.cdx.json', {
   bomFormat: 'CycloneDX',
   specVersion: '1.6',
   version: 1,
-  metadata: { component: { type: 'application', name, version: '16.16.0' } },
+  metadata: { component: { type: 'application', name: pkg.name, version: pkg.version } },
   components: [
     {
       type: 'application',
@@ -156,4 +146,4 @@ write('SHA256SUMS', rows.join(''));
 execFileSync('tar', ['-czf', 'postgres.tgz', 'package'], {
   env: { ...process.env, COPYFILE_DISABLE: '1' },
 });
-console.log(name, rows.length, 'files plus manifest');
+console.log(pkg.name, rows.length, 'files plus manifest');
