@@ -107,7 +107,7 @@ jq -r "$4" "${bin}/$file"
   });
 
   it('pins every action to a commit', () => {
-    for (const name of ['publish-postgres', 'postgres-artifacts']) {
+    for (const name of ['publish-postgres', 'postgres-artifacts', 'postgres-windows']) {
       for (const [, action] of source(name).matchAll(/uses: (\S+)/g)) {
         expect(action).toMatch(/^\.\/\.github\/workflows\/postgres-artifacts\.yml$|@[0-9a-f]{40}$/);
       }

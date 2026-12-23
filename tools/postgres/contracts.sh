@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/server.sh"
 lab=$1
-PG_CONTRACT_URL="postgresql://pgtest:$(cat "$lab/password")@localhost:5467/postgres?host=${lab//\//%2F}%2Fsocket&sslmode=disable"
+PG_CONTRACT_URL=$(server_url "$lab" postgres)
 export PG_CONTRACT_URL STORAGE_PG_CONTRACT_REQUIRED=1
+# The assessment script compares resolved paths, so a short name like RUNNER~1 must not appear.
+if [[ -n $windows ]]; then
+  TEMP=$(cygpath -l -w /tmp)
+  export TEMP TMP=$TEMP
+fi
 node --input-type=module - "$2" <<'JS'
 import assert from 'node:assert/strict';
 import pg from 'pg';
+const tcp = process.platform === 'win32';
 const client = new pg.Client({ connectionString: process.env.PG_CONTRACT_URL });
 await client.connect();
 try {
@@ -13,11 +20,12 @@ try {
     SELECT datcollate, datctype, current_setting('data_checksums') AS checksums,
            current_setting('listen_addresses') AS listens, inet_server_addr() AS tcp,
            'École' ILIKE 'é%' AS accent, 'Москва' ILIKE 'моск%' AS russian,
-           (SELECT bool_and(auth_method = 'scram-sha-256')
-              FROM pg_hba_file_rules WHERE type = 'local') AS scram
-    FROM pg_database WHERE datname = current_database()`);
+           (SELECT bool_and(auth_method = CASE type WHEN $1 THEN 'scram-sha-256' ELSE 'reject' END)
+              FROM pg_hba_file_rules) AS rules
+    FROM pg_database WHERE datname = current_database()`, [tcp ? 'host' : 'local']);
   assert.deepEqual(rows, [{ datcollate: 'C', datctype: process.argv[2], checksums: 'on',
-    listens: '', tcp: null, accent: true, russian: true, scram: true }]);
+    listens: tcp ? '127.0.0.1' : '', tcp: tcp ? '127.0.0.1' : null,
+    accent: true, russian: true, rules: true }]);
   // Stock catalogs, so official PostgreSQL 16 servers accept the data directory.
   const { rows: catalog } = await client.query(`
     SELECT catalog_version_no AS version,
@@ -73,8 +81,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const { testResults } = JSON.parse(readFileSync(process.argv[2]));
 for (const suite of ['schema-bootstrap-all.pg.test.ts', 'pbl/v3/runtime.pg.test.ts']) {
-  const result = testResults.find(({ name }) => name.endsWith('/' + suite));
-  assert(result?.assertionResults.length && result.assertionResults.every(t => t.status === 'passed'),
+  const tests = testResults.find(({ name }) => name.endsWith('/' + suite))?.assertionResults ?? [];
+  const others = tests.filter(({ status }) => status !== 'passed');
+  // Two PBL tests need directory handles, which Python on Windows lacks.
+  const allowed = process.platform === 'win32' && suite.startsWith('pbl/') ? 2 : 0;
+  assert(tests.length && others.length <= allowed && !others.some(t => t.status === 'failed'),
     `Missing or skipped contracts: ${suite}`);
 }
 JS

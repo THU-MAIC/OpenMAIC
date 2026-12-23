@@ -69,6 +69,20 @@ const mocked = vi.hoisted(() => ({
   modelThinking: [] as unknown[],
   beforeModelFrames: undefined as (() => Promise<void>) | undefined,
 }));
+// The commands are POSIX shell for the Linux sandbox. On Windows the `sh` of Git for Windows
+// runs them, and must not rewrite their arguments as Windows paths.
+const onWindows = process.platform === 'win32';
+const sandboxShell = (command: string, options: { cwd: string; timeout: number }) =>
+  promisify(execFile)(onWindows ? 'sh' : '/bin/sh', ['-c', command], {
+    ...options,
+    ...(onWindows && {
+      env: {
+        ...process.env,
+        MSYS_NO_PATHCONV: '1',
+        PYTHONPATH: join(process.cwd(), 'tests/fixtures/windows-python'),
+      },
+    }),
+  });
 vi.mock('@/lib/persistence/server-provider', () => ({
   getServerPersistenceProvider: async () => ({
     pool: mocked.pool,
@@ -287,7 +301,7 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
       mocked.terminals.clear();
     }
     async observeApplication(id: string, _operation: string, command: string) {
-      const { stdout } = await promisify(execFile)('/bin/sh', ['-c', command], {
+      const { stdout } = await sandboxShell(command, {
         cwd: join(mocked.root, id),
         timeout: 5_000,
       });
@@ -298,7 +312,7 @@ vi.mock('@/lib/server/sandbox/providers/e2b-compatible', () => ({
         stderr = '',
         exitCode = 0;
       try {
-        const result = await promisify(execFile)('/bin/sh', ['-c', input.command], {
+        const result = await sandboxShell(input.command, {
           cwd: join(mocked.root, id),
           timeout: 10000,
         });
@@ -3955,7 +3969,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
       ).toMatchObject({ revision: 2 });
       expect((await learningView(principal, study.id)).actions).toEqual(['evaluate']);
     });
-    it('gives each producing role only its own files, and records every change it makes', async () => {
+    it('gives each producing role only its own files, and records every change it makes', async (ctx) => {
+      // The workspace file runner needs directory handles, which Windows Python lacks.
+      if (onWindows) return ctx.skip();
       const plan = `## Format\n\n${GREETING_PLAN}\n\n## Check\n\nVerify the greeting.`;
       const study = await freshStudy();
       onTestFinished(() => releasePreparationFixtures([study.id]));
@@ -10730,7 +10746,9 @@ describe.skipIf(!url)('PBL v3 teaching runtime with real PG', () => {
     expect(restored.state.collected.greeting!.tests?.id).toBe(tested.tests!.id);
     expect(await service.readText(restored.environment_id!, 'PLAN.md')).toBe(amendedPlan);
   });
-  it('integrates scoped files, command evidence, terminal controls and recovery without project previews', async () => {
+  it('integrates scoped files, command evidence, terminal controls and recovery without project previews', async (ctx) => {
+    // The workspace file runner needs directory handles, which Windows Python lacks.
+    if (onWindows) return ctx.skip();
     const fresh = await freshStudy();
     let row = await store.get(fresh.id, principal.ownerId);
     const environmentId = row.environment_id!;
