@@ -218,6 +218,17 @@ export function Whiteboard({
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
+                  <button
+                    type="button"
+                    data-testid="whiteboard-copy-all-text"
+                    className={mobileIconButton}
+                    title={t('whiteboard.copyAllText')}
+                    aria-label={t('whiteboard.copyAllText')}
+                    disabled={isClearing}
+                    onClick={handleCopyAllText}
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
                 </div>
               )}
               <button

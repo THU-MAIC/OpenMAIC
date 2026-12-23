@@ -58,8 +58,11 @@ vi.mock('lucide-react', () => ({
   Eraser: () => createElement('span', { 'data-icon': 'eraser' }),
   History: () => createElement('span', { 'data-icon': 'history' }),
   Minimize2: () => createElement('span', { 'data-icon': 'minimize' }),
+  Minus: () => createElement('span', { 'data-icon': 'minus' }),
   PencilLine: () => createElement('span', { 'data-icon': 'pencil' }),
+  Plus: () => createElement('span', { 'data-icon': 'plus' }),
   RotateCcw: () => createElement('span', { 'data-icon': 'rotate' }),
+  X: () => createElement('span', { 'data-icon': 'x' }),
 }));
 
 vi.mock('@/components/whiteboard/whiteboard-canvas', () => ({
@@ -761,6 +764,47 @@ describe('Whiteboard "Copy all text" action', () => {
       'Alpha & Beta\nScore > 90\nGamma\nPass\n\n' +
       'function run() {\n  return 42;\n}';
     expect(clipboardWriteMock).toHaveBeenCalledWith(expected);
+    expect(toastMocks.success).toHaveBeenCalledWith('Copied all text to clipboard');
+
+    await act(async () => root.unmount());
+  });
+
+  it('exposes and triggers the copy action in the mobile whiteboard toolbar', async () => {
+    const stage: Stage = {
+      id: 'st-mobile',
+      name: 'Mobile Whiteboard Test',
+      whiteboard: [
+        {
+          id: 'wb-mobile',
+          viewportSize: 1000,
+          viewportRatio: 0.5625,
+          elements: [textElement, codeElement],
+        },
+      ],
+    } as unknown as Stage;
+    useStageStore.setState({ stage });
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(createElement(Whiteboard, { isOpen: true, onClose: vi.fn(), mobile: true }));
+    });
+
+    const mobileTools = container.querySelector('[data-testid="mobile-whiteboard-view-tools"]');
+    expect(mobileTools).not.toBeNull();
+
+    const copyBtn = mobileTools?.querySelector(
+      'button[data-testid="whiteboard-copy-all-text"]',
+    ) as HTMLButtonElement | null;
+    expect(copyBtn).not.toBeNull();
+
+    await act(async () => {
+      copyBtn?.click();
+    });
+
+    expect(clipboardWriteMock).toHaveBeenCalledTimes(1);
+    expect(clipboardWriteMock).toHaveBeenCalledWith(
+      'Step 1: Introduction\nKey formula: a & b\n\nfunction run() {\n  return 42;\n}',
+    );
     expect(toastMocks.success).toHaveBeenCalledWith('Copied all text to clipboard');
 
     await act(async () => root.unmount());
