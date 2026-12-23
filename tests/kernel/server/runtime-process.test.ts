@@ -27,8 +27,13 @@ interface Started {
   exited: Promise<number | null>;
 }
 
-function startRuntime(name: string, env: Record<string, string>): Started {
-  const child = spawn(process.execPath, ['--enable-source-maps', 'runtime/run.mjs'], {
+function startRuntime(
+  name: string,
+  env: Record<string, string>,
+  wrap = (command: string[]) => command,
+): Started {
+  const [file, ...args] = wrap([process.execPath, '--enable-source-maps', 'runtime/run.mjs']);
+  const child = spawn(file!, args, {
     cwd: process.cwd(),
     // As `pnpm runtime` starts it: no NODE_ENV.
     env: {
@@ -172,5 +177,49 @@ describe('the runtime process on every interface', () => {
       await started.exited;
     },
     BOOT_TIMEOUT_MS + 30_000,
+  );
+});
+
+// Windows reports a closed console window as SIGHUP too, but `kill` cannot send it there.
+describe.skipIf(process.platform === 'win32')('the runtime process in a closed terminal', () => {
+  it(
+    'shuts down on SIGHUP, also when it arrives twice',
+    async () => {
+      const started = startRuntime('hangup', {});
+      await connectionOf('hangup', started);
+      started.child.kill('SIGHUP');
+      started.child.kill('SIGHUP');
+      expect(await started.exited).toBe(143);
+      expect(fs.existsSync(path.join(directory, 'hangup', 'connection.json'))).toBe(false);
+    },
+    BOOT_TIMEOUT_MS + 30_000,
+  );
+
+  it(
+    'finishes its shutdown when what it logs has nowhere to go',
+    async () => {
+      // `script` runs a command in a terminal of its own, which ends with it. The
+      // shell stays to write down how the runtime ended.
+      const code = path.join(directory, 'exit-code');
+      const shell = ['sh', '-c', `trap '' HUP; "$0" "$@"; echo $? > '${code}'`];
+      const quoted = (args: string[]) =>
+        args.map((arg) => `'${arg.replaceAll("'", "'\\''")}'`).join(' ');
+      const started = startRuntime('terminal', {}, (command) =>
+        process.platform === 'darwin'
+          ? ['script', '-q', '/dev/null', ...shell, ...command]
+          : ['script', '-q', '-c', quoted([...shell, ...command]), '/dev/null'],
+      );
+      const { pid } = await connectionOf('terminal', started);
+      started.child.kill('SIGKILL');
+      // macOS tells only the shell, which leads the session here.
+      process.kill(pid, 'SIGHUP');
+      await expect
+        .poll(() => fs.existsSync(code) && fs.readFileSync(code, 'utf8').trim(), {
+          timeout: 30_000,
+        })
+        .toBe('143');
+      expect(fs.existsSync(path.join(directory, 'terminal', 'connection.json'))).toBe(false);
+    },
+    BOOT_TIMEOUT_MS + 35_000,
   );
 });
