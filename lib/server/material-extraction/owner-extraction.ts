@@ -57,6 +57,7 @@ import {
   findOwnerExtractionCacheHit,
   heartbeatOwnerMaterialExtraction,
   publishOwnerMaterialExtraction,
+  releaseOwnerMaterialExtractionClaim,
   settleOwnerMaterialExtractionFailure,
   type OwnerExtractionClaim,
   type OwnerExtractionDerivative,
@@ -624,7 +625,7 @@ async function publishReused(
 export interface OwnerExtractionWorkerOptions {
   leaseTtlMs?: number;
   heartbeatIntervalMs?: number;
-  /** Aborted when the runner stops: the run is cancelled, not settled (its lease expires). */
+  /** Aborted when the runner stops: the run is cancelled and its claim handed back. */
   signal?: AbortSignal;
 }
 
@@ -667,8 +668,10 @@ export async function runNextOwnerExtraction(
     await runClaimedOwnerExtraction(claim, dependencies, state);
   } catch (error) {
     // A cancelled run settles nothing: the claim is someone else's, or the
-    // runner stopped and the lease expires for another instance to take.
-    if (
+    // runner stopped and hands it back for the next one to take.
+    if (options.signal?.aborted && !state.lost) {
+      await releaseOwnerMaterialExtractionClaim(pool, claim);
+    } else if (
       !(error instanceof OwnerExtractionClaimLostError) &&
       !state.lost &&
       !state.signal?.aborted

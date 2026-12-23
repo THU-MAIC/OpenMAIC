@@ -27,7 +27,8 @@ import type { MaterialChapter } from '@/lib/types/material-chapters';
  *   it loses the claim can leave a pending entry, which it can never publish
  *   and which expires.
  * - `extraction_claims`: claims since the last explicit start. Each claim,
- *   a takeover of an expired lease included, spends one; a source whose
+ *   a takeover of an expired lease included, spends one, unless a server that
+ *   stops hands it back; a source whose
  *   lease keeps expiring fails once the budget is spent instead of being
  *   claimed forever.
  * - `extraction_result`: the latest successful extraction, written in the
@@ -337,6 +338,24 @@ export async function heartbeatOwnerMaterialExtraction(
     [claim.materialId, claim.token, now],
   );
   return result.rows.length > 0;
+}
+
+/**
+ * Hand a claim back unspent, for a server that stops: the source is pending
+ * again and any runner may claim it at once. A claim that is no longer
+ * current changes nothing.
+ */
+export async function releaseOwnerMaterialExtractionClaim(
+  queryable: Queryable,
+  claim: Pick<OwnerExtractionClaim, 'materialId' | 'token'>,
+): Promise<void> {
+  await queryable.query(
+    `UPDATE owner_material
+        SET extraction = $3::jsonb, extraction_token = NULL, extraction_lease_at = NULL,
+            extraction_claims = GREATEST(extraction_claims - 1, 0)
+      WHERE ${CURRENT_CLAIM}`,
+    [claim.materialId, claim.token, statusJson('pending')],
+  );
 }
 
 /**

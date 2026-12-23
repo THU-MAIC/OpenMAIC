@@ -122,7 +122,7 @@ export interface OwnerMaterialExtraction {
   resultKey?: string;
   /** The stored result's size in bytes: it counts against the owner's byte quota. */
   resultBytes?: number;
-  /** When the running attempt claimed it, epoch ms (internal). */
+  /** When the running attempt claimed it, or last waited for its turn; epoch ms (internal). */
   claimedAt?: number;
   /** Epoch ms of the last change. */
   updatedAt?: number;
@@ -1180,22 +1180,28 @@ export async function claimOwnerMaterialExtraction(
 /**
  * Keep a held extraction's lease. False once the attempt no longer holds it:
  * the material was deleted, its extraction restarted, or another attempt took
- * it over; the attempt then drops its work.
+ * it over; the attempt then drops its work. An attempt that still waits for
+ * its turn (`waiting`) counts from now, so a run that needs the material does
+ * not count the wait as extraction time.
  */
 export async function heartbeatOwnerMaterialExtraction(
   queryable: Queryable,
   materialId: string,
   lease: string,
+  { waiting = false }: { waiting?: boolean } = {},
 ): Promise<boolean> {
   const result = await queryable.query(
     `UPDATE owner_material
-        SET extraction_heartbeat_at = $3
+        SET extraction_heartbeat_at = $3,
+            extraction = CASE WHEN $4::boolean
+              THEN extraction || jsonb_build_object('claimedAt', $3::double precision)
+              ELSE extraction END
       WHERE id = $1
         AND extraction_worker = $2
         AND extraction->>'status' = 'extracting'
         AND deleted_at IS NULL
       RETURNING id`,
-    [materialId, lease, Date.now()],
+    [materialId, lease, Date.now(), waiting],
   );
   return result.rows.length > 0;
 }

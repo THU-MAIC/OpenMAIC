@@ -373,12 +373,17 @@ export class MaterialExtractionTimeoutError extends Error {
  * The extractor gets `signal` (with the time budget folded in) and stops its
  * requests and commands on it; this waits until the extractor has actually
  * settled, so the caller's slot stays taken while provider work is running.
+ * The budget starts over when a file that waited behind others gets its turn
+ * (`onWaiting` is told of both), and does not run while it waits.
  */
 export async function extractOwnerMaterial(
   material: OwnerMaterialRecord,
   attempt: string,
   signal: AbortSignal,
-  dependencies: MaterialExtractionDependencies & { onStored?: (key: string) => void } = {},
+  dependencies: MaterialExtractionDependencies & {
+    onStored?: (key: string) => void;
+    onWaiting?: (waiting: boolean) => void;
+  } = {},
 ): Promise<OwnerMaterialExtraction> {
   const { pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
   const byteStore = dependencies.byteStore ?? getMaterialByteStore();
@@ -426,19 +431,34 @@ export async function extractOwnerMaterial(
 
   const deadlineMs = dependencies.deadlineMs ?? STEP_DEADLINES_MS.materialAnalysis;
   const timeout = new AbortController();
-  const timer = setTimeout(
-    () => timeout.abort(new MaterialExtractionTimeoutError(material.id, deadlineMs)),
-    deadlineMs,
-  );
-  timer.unref?.();
   // Image downloads stop a little before the budget runs out: the images not
   // downloaded by then are left out and the text is still stored.
   const imagesDeadline = new AbortController();
-  const imagesTimer = setTimeout(
-    () => imagesDeadline.abort(new Error('image downloads ran out of time')),
-    deadlineMs - Math.min(IMAGE_DEADLINE_MARGIN_MS, Math.floor(deadlineMs / 10)),
-  );
-  imagesTimer.unref?.();
+  let timers: NodeJS.Timeout[] = [];
+  const stopBudget = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+  };
+  const startBudget = () => {
+    stopBudget();
+    timers = [
+      setTimeout(
+        () => timeout.abort(new MaterialExtractionTimeoutError(material.id, deadlineMs)),
+        deadlineMs,
+      ),
+      setTimeout(
+        () => imagesDeadline.abort(new Error('image downloads ran out of time')),
+        deadlineMs - Math.min(IMAGE_DEADLINE_MARGIN_MS, Math.floor(deadlineMs / 10)),
+      ),
+    ];
+    for (const timer of timers) timer.unref();
+  };
+  const onWaiting = (waiting: boolean) => {
+    if (waiting) stopBudget();
+    else startBudget();
+    dependencies.onWaiting?.(waiting);
+  };
+  startBudget();
   const callSignal = AbortSignal.any([signal, timeout.signal]);
   let parsed: ParsedPdfContent;
   let result: MaterialExtractionResult;
@@ -457,7 +477,7 @@ export async function extractOwnerMaterial(
         request: {},
         redactCallerInput: false,
       },
-      { log, signal: callSignal },
+      { log, signal: callSignal, onWaiting },
     );
     // Within the budget too: images answered as URLs are downloaded now.
     ({ result, imagesSkipped, imagesRetryable } = await inlineResultOf(
@@ -470,8 +490,7 @@ export async function extractOwnerMaterial(
     if (callSignal.aborted) throw callSignal.reason ?? error;
     throw error;
   } finally {
-    clearTimeout(timer);
-    clearTimeout(imagesTimer);
+    stopBudget();
   }
   // An extractor that ignored the signal finished anyway: the work is dropped.
   callSignal.throwIfAborted();
@@ -577,8 +596,9 @@ export async function runClaimedOwnerMaterialExtraction(
   const byteStore = options.byteStore ?? getMaterialByteStore();
   const lost = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, lost.signal]) : lost.signal;
+  let waiting = false;
   const heartbeat = setInterval(() => {
-    void heartbeatOwnerMaterialExtraction(pool, material.id, lease)
+    void heartbeatOwnerMaterialExtraction(pool, material.id, lease, { waiting })
       .then((held) => {
         if (!held) lost.abort(new Error(`material ${material.id}: extraction lease lost`));
       })
@@ -609,6 +629,9 @@ export async function runClaimedOwnerMaterialExtraction(
           byteStore,
           onStored: (key) => {
             stored = key;
+          },
+          onWaiting: (value) => {
+            waiting = value;
           },
         }),
     );
@@ -882,9 +905,10 @@ export class MaterialExtractionFailedError extends StepRefusal<string> {
  * extracted (`idle`) are started first; one that failed fails the wait with
  * its error. Polls the rows (`pollMs`) and honours `signal` (the run's lease
  * and shutdown). There is no deadline while a material waits in the queue
- * (other owners' extractions may be ahead of it); once a worker claims it, its
- * extraction gets the material-analysis budget (`deadlineMs`, plus a lease's
- * grace for a worker that died), after which the wait fails as a timeout.
+ * (other owners' extractions may be ahead of it) or, claimed, for its turn on
+ * the built-in parser; from then on its extraction gets the material-analysis
+ * budget (`deadlineMs`, plus a lease's grace for a worker that died), after
+ * which the wait fails as a timeout.
  */
 export async function awaitOwnerMaterialExtractions(
   records: readonly OwnerMaterialRecord[],

@@ -83,8 +83,14 @@ const queue = ((globalThis as { [QUEUE_KEY]?: Queue })[QUEUE_KEY] ??= {
   directories: new Set(),
 });
 
+interface Caller {
+  signal?: AbortSignal;
+  /** Told `true` when the file has to wait for its turn, and `false` when that comes. */
+  onWaiting?: (waiting: boolean) => void;
+}
+
 /** Wait for a turn, in order; the wait ends with `signal`. */
-async function takeTurn(concurrency: number, signal?: AbortSignal): Promise<void> {
+async function takeTurn(concurrency: number, { signal, onWaiting }: Caller): Promise<void> {
   if (queue.running < concurrency) {
     queue.running += 1;
     return;
@@ -100,7 +106,9 @@ async function takeTurn(concurrency: number, signal?: AbortSignal): Promise<void
     };
     signal?.addEventListener('abort', leave, { once: true });
     queue.waiting.push(turn);
+    onWaiting?.(true);
   });
+  onWaiting?.(false);
 }
 
 function endTurn(): void {
@@ -214,11 +222,12 @@ async function readOutput(directory: string): Promise<LocalParseOutput> {
 async function runLocalParser(
   job: LocalParseJob,
   input: Buffer,
-  signal?: AbortSignal,
+  caller: Caller = {},
 ): Promise<LocalParseOutput> {
+  const { signal } = caller;
   signal?.throwIfAborted();
   const limit = limits();
-  await takeTurn(limit.concurrency, signal);
+  await takeTurn(limit.concurrency, caller);
   let directory: string | undefined;
   try {
     directory = await mkdtemp(join(tmpdir(), `${DIRECTORY_PREFIX}${hostname()}-${process.pid}-`));
@@ -239,10 +248,10 @@ async function runLocalParser(
 /** A PDF's text and images; `derivedImages` answers them as the WebP files a material keeps. */
 export async function parsePdfLocally(
   pdf: Buffer,
-  options: { textOnly?: boolean; derivedImages?: boolean; signal?: AbortSignal } = {},
+  options: { textOnly?: boolean; derivedImages?: boolean } & Caller = {},
 ): Promise<ParsedPdfContent> {
-  const { textOnly = false, derivedImages = false, signal } = options;
-  const parsed = await runLocalParser({ kind: 'pdf', textOnly, derivedImages }, pdf, signal);
+  const { textOnly = false, derivedImages = false, ...caller } = options;
+  const parsed = await runLocalParser({ kind: 'pdf', textOnly, derivedImages }, pdf, caller);
   const pdfImages = parsed.images.map(({ src, pageNumber, width, height }, index) => ({
     id: `img_${index + 1}`,
     src,
@@ -276,9 +285,9 @@ export async function parsePdfLocally(
 /** A presentation's text, one block per slide that has any. */
 export async function parsePptxLocally(
   pptx: Buffer,
-  signal?: AbortSignal,
+  { signal, onWaiting }: Caller = {},
 ): Promise<{ pageCount: number; blocks: DocumentBlock[] }> {
-  const { pageCount, texts } = await runLocalParser({ kind: 'pptx' }, pptx, signal);
+  const { pageCount, texts } = await runLocalParser({ kind: 'pptx' }, pptx, { signal, onWaiting });
   return {
     pageCount,
     blocks: texts.map(({ pageNumber, text }) => ({
@@ -296,7 +305,7 @@ export async function cutPdfPages(
   maxPages: number,
   signal?: AbortSignal,
 ): Promise<Buffer | null> {
-  const { pdf: cut } = await runLocalParser({ kind: 'pdf-first-pages', maxPages }, pdf, signal);
+  const { pdf: cut } = await runLocalParser({ kind: 'pdf-first-pages', maxPages }, pdf, { signal });
   return cut ?? null;
 }
 

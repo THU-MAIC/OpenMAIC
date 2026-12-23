@@ -77,6 +77,8 @@ export interface PDFParserConfig {
    * extractor aborts its requests, polls and commands and rejects.
    */
   signal?: AbortSignal;
+  /** Told when the built-in parser waits for its turn, and when it comes (see `DocumentExtractorConfig`). */
+  onWaiting?: (waiting: boolean) => void;
 }
 
 // Note: ParsedPdfContent is imported from @/lib/types/pdf to avoid duplication

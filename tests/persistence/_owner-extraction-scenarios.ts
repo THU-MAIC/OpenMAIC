@@ -1461,7 +1461,8 @@ export async function failedImageDownloadScenario(h: ExtractionHarness): Promise
  * heartbeat finds the claim lost), or the runner stopping -- stops at once
  * instead of waiting out the download's timeout or deadline. The
  * cancellation is no provider failure: no fallback runs and nothing is
- * settled or published.
+ * settled or published. A stopped runner hands its claim back unspent, so the
+ * source does not wait for the lease and no restart uses up its budget.
  */
 export async function cancelledImageDownloadScenario(h: ExtractionHarness): Promise<void> {
   const extract = vi.fn(async () => ({
@@ -1499,9 +1500,9 @@ export async function cancelledImageDownloadScenario(h: ExtractionHarness): Prom
       }),
     ]).finally(() => clearTimeout(timer));
   };
-  const expectUnsettled = async (id: string) => {
+  const expectUnsettled = async (id: string, status: string) => {
     const state = await stateOf(h, id);
-    expect(state.status).toBe('running');
+    expect(state.status).toBe(status);
     expect(state.extraction_error).toBeNull();
     expect(state.extraction_result).toBeNull();
   };
@@ -1519,7 +1520,7 @@ export async function cancelledImageDownloadScenario(h: ExtractionHarness): Prom
     await downloadStarted;
     await h.pool.query('UPDATE owner_material SET deleted_at = 1 WHERE id = $1', ['doc-deleted']);
     expect(await within(run, 'the run of a deleted source')).toBe(true);
-    await expectUnsettled('doc-deleted');
+    await expectUnsettled('doc-deleted', 'running');
 
     downloadStarted = new Promise<void>((resolve) => (requested = resolve));
     await seedSource(h, 'doc-stopped', { bytes: Buffer.from('%PDF-stopped') });
@@ -1534,7 +1535,12 @@ export async function cancelledImageDownloadScenario(h: ExtractionHarness): Prom
       drained: true,
       running: 0,
     });
-    await expectUnsettled('doc-stopped');
+    await expectUnsettled('doc-stopped', 'pending');
+    expect(await stateOf(h, 'doc-stopped')).toMatchObject({
+      extraction_claims: 0,
+      extraction_token: null,
+    });
+    expect((await claim(h))?.materialId).toBe('doc-stopped');
 
     expect(fallback).not.toHaveBeenCalled();
   } finally {

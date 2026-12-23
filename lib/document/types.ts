@@ -46,6 +46,11 @@ export interface DocumentExtractorConfig {
    * extractor aborts its requests, polls and commands and rejects.
    */
   signal?: AbortSignal;
+  /**
+   * Told `true` when the extractor waits for other files before it starts, and
+   * `false` when its turn comes, so a time budget can leave the wait out.
+   */
+  onWaiting?: (waiting: boolean) => void;
 }
 
 export interface DocumentExtractorInput {

@@ -211,8 +211,12 @@ export async function analyzeMaterial(
       fileName,
       fileSize,
       mimeType,
-      // The caller's signal stops the extractor's requests and commands.
-      config: ctx.signal ? { ...extractorConfig, signal: ctx.signal } : extractorConfig,
+      config: {
+        ...extractorConfig,
+        // The caller's signal stops the extractor's requests and commands.
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+        ...(ctx.onWaiting ? { onWaiting: ctx.onWaiting } : {}),
+      },
     });
     const result = documentArtifactToParsedPdfContent(artifact);
 
