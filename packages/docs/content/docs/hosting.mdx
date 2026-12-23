@@ -792,9 +792,13 @@ it writes nothing under it:
   other write through `/api/persistence` answer `403 OWNER_RETIRED`.
 - A write by id to a row that moved (deleting a skill, posting to an agent
   session) answers `403 OWNER_RETIRED` too.
+- The notification stream (`/api/v1/notifications`) opened as it ends, and opening
+  it again as that identity answers `403 OWNER_RETIRED`. If the claim cannot be
+  looked up, the identity counts as current.
 - Every such response carries the `Set-Cookie` values that drop the retired
   anonymous cookie (and those of any method that declares `issuesAnonymousOwners`), so the browser
-  gets a fresh anonymous owner on its next request. The library of the retired
+  gets a fresh anonymous owner on its next request. The built-in
+  anonymous cookie stays when it names another identity than the retired one. The library of the retired
   id reads as empty.
 
 Work that started before the claim and runs on without a request (an agent

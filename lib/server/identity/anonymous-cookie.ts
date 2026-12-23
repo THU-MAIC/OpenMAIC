@@ -90,6 +90,21 @@ export function readAnonymousOwnerId(headers: Headers): string | undefined {
     : undefined;
 }
 
+/**
+ * The name of the anonymous cookie when the request resolved to an anonymous
+ * owner that is not the one its cookie names (a host's own guest identity, or
+ * one minted just now). Dropping a retired identity must then leave the cookie
+ * alone: it holds another.
+ */
+export function anonymousCookieOfAnother(
+  headers: Headers,
+  { kind, ownerId }: OwnerPrincipal,
+): string | undefined {
+  return kind === 'anonymous' && readAnonymousOwnerId(headers) !== ownerId
+    ? ANONYMOUS_COOKIE
+    : undefined;
+}
+
 /** A `Set-Cookie` value that removes the anonymous owner cookie. */
 export function clearAnonymousCookieHeader(): string {
   const secure = anonymousCookieSecure() ? '; Secure' : '';

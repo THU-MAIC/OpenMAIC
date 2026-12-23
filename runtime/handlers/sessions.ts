@@ -157,19 +157,26 @@ function messageParts(body: {
   elementRefs?: unknown;
   locale?: string;
 }) {
+  const elementRefs = decodeElementRefs(body.elementRefs ?? []);
+  if (!elementRefs.ok) return { refused: invalid(elementRefs.error) };
   const text = body.text.trim();
   const materialIds = [...new Set((body.materialIds ?? []).map((id) => id.trim()))];
   const refused = unstorable(text, ...materialIds);
   if (refused) return { refused };
-  if (!text && materialIds.length === 0) return { refused: invalid('The message is empty') };
+  if (!text && materialIds.length === 0 && elementRefs.refs.length === 0) {
+    return { refused: invalid('The message is empty') };
+  }
   const courseRefs = decodeCourseRefs(body.courseRefs ?? []);
   if (!courseRefs.ok) return { refused: invalid(courseRefs.error) };
-  const elementRefs = decodeElementRefs(body.elementRefs ?? []);
-  if (!elementRefs.ok) return { refused: invalid(elementRefs.error) };
   const locale = supportedLocaleOf(body.locale);
   return {
-    message: { text, materialIds, courseRefs: courseRefs.refs, ...(locale ? { locale } : {}) },
-    elementRefs: elementRefs.refs,
+    message: {
+      text,
+      materialIds,
+      courseRefs: courseRefs.refs,
+      elementRefs: elementRefs.refs,
+      ...(locale ? { locale } : {}),
+    },
   };
 }
 
@@ -178,11 +185,18 @@ export const createSession = served<'createSession'>(async ({ caller, idempotenc
   if (parts.refused) return parts.refused;
   const skill = body.skill?.trim();
   const { courseId } = body;
+  const { elementRefs, ...message } = parts.message;
+  if (elementRefs.length > 0 && !courseId) {
+    return invalid('elementRefs need the courseId of their course');
+  }
   return (
     unstorable(skill, courseId) ??
     command(idempotencyKey, () =>
       createSessionOnce(caller.principal, idempotencyKey, {
-        ...parts.message,
+        ...message,
+        // Named only when there are any: a key stands for the command as it was
+        // recorded, and before contract 0.9.0 one had no such field.
+        ...(elementRefs.length > 0 ? { elementRefs } : {}),
         ...(skill ? { skill } : {}),
         ...(courseId ? { courseId } : {}),
       }),
@@ -194,9 +208,8 @@ export const sendSessionMessage = served<'sendSessionMessage'>(
   async ({ caller, idempotencyKey, params, body }) => {
     const parts = messageParts(body);
     if (parts.refused) return parts.refused;
-    const message = { ...parts.message, elementRefs: parts.elementRefs };
     return command(idempotencyKey, () =>
-      sendMessageOnce(caller.principal, idempotencyKey, params.id!, message),
+      sendMessageOnce(caller.principal, idempotencyKey, params.id!, parts.message),
     );
   },
 );

@@ -11,6 +11,11 @@
  * owner's stream limit) or closed for good closes for every listener, and each
  * tries again after its own backoff.
  *
+ * `OWNER_RETIRED` refuses an identity whose work was claimed into an account.
+ * The answer drops the cookie, so the next try is made as someone else. If it
+ * is refused so again and again, the browser keeps the old identity, and no
+ * try will do better: the page stops until it is loaded again.
+ *
  * Nothing tells a silent stream from a dead one: listeners also read now and
  * then on a clock of their own.
  */
@@ -18,6 +23,9 @@ import { ownerNotificationsUrl } from '@/lib/generation-run-client/api';
 import type { RunEventSource } from '@/lib/generation-run-client/follower';
 import { FetchEventSource } from '@/lib/utils/fetch-event-source';
 import type { NotificationFrame, ResourceRef } from '@/runtime/contract/generated/sdk';
+
+/** Refusals of a retired identity in a row after which the stream is left closed. */
+const MAX_RETIRED_REFUSALS = 3;
 
 const CONNECTING = 0;
 const CLOSED = 2;
@@ -51,6 +59,7 @@ export class OwnerNotificationsHub {
   private readonly streams = new Set<SharedStream>();
   /** The frame the stream caught up with, while it is up to date. */
   private caughtUp: MessageEvent<string> | null = null;
+  private retiredRefusals = 0;
 
   constructor(private readonly connect: () => RunEventSource) {}
 
@@ -69,11 +78,14 @@ export class OwnerNotificationsHub {
   }
 
   private start(): void {
+    // Its listeners go on with their own clocks.
+    if (this.retiredRefusals >= MAX_RETIRED_REFUSALS) return;
     const source = this.connect();
     this.source = source;
     source.addEventListener('caught_up', (message) => {
       if (this.source !== source) return;
       this.caughtUp = message;
+      this.retiredRefusals = 0;
       this.emit('caught_up', message);
     });
     source.addEventListener('resource_changed', (message) => {
@@ -83,7 +95,10 @@ export class OwnerNotificationsHub {
       if (this.source !== source) return;
       this.caughtUp = null;
       const closed = source.readyState === CLOSED;
-      if (closed) this.source = null;
+      if (closed) {
+        this.source = null;
+        if (source.refusalCode === 'OWNER_RETIRED') this.retiredRefusals += 1;
+      }
       const streams = [...this.streams];
       if (closed) this.streams.clear();
       for (const stream of streams) stream.readyState = closed ? CLOSED : CONNECTING;

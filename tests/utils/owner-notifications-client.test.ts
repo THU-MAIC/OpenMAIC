@@ -8,6 +8,7 @@ class FakeStream implements RunEventSource {
   readonly listeners = new Map<string, Array<(message: MessageEvent<string>) => void>>();
   closed = false;
   readyState = 1;
+  refusalCode: string | null = null;
   addEventListener(type: string, listener: (message: MessageEvent<string>) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
@@ -30,8 +31,9 @@ class FakeStream implements RunEventSource {
     this.emit('error');
   }
   /** Refused, as at the owner's stream limit: it stays closed. */
-  refuse() {
+  refuse(code: string | null = null) {
     this.readyState = 2;
+    this.refusalCode = code;
     this.emit('error');
   }
 }
@@ -134,6 +136,28 @@ describe('the shared notification stream', () => {
     await turn();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(streams).toHaveLength(9);
+  });
+
+  it('leaves a retired identity for the next one, and stops when there is none', async () => {
+    const { streams, watch } = setup();
+    const watching = watch();
+    // As the server answers it: the cookie is dropped, and the next try is someone else's.
+    streams[0]!.refuse('OWNER_RETIRED');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(streams).toHaveLength(2);
+    streams[1]!.emit('caught_up');
+    expect(watching.live()).toBe(true);
+
+    // The browser keeps the retired identity, whatever it is answered.
+    for (let refusals = 1; refusals <= 3; refusals += 1) {
+      streams.at(-1)!.refuse('OWNER_RETIRED');
+      await vi.advanceTimersByTimeAsync(30_000);
+    }
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(streams).toHaveLength(4);
+    watch();
+    expect(streams).toHaveLength(4);
+    expect(watching.live()).toBe(false);
   });
 
   it('opens one stream for all of them after a refusal', async () => {

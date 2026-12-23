@@ -32,7 +32,7 @@ const sessionFields = {
     description: 'null until it has one: show the prompt.',
   }),
   prompt: Type.String({
-    description: `What the conversation was started with, cut to ${SESSION_PROMPT_PREVIEW} characters.`,
+    description: `What the conversation was started with, cut to ${SESSION_PROMPT_PREVIEW} characters: the text of its first message or, when that had none, the names of its files or else of its elements.`,
   }),
   status: SessionStatus,
   awaitingAnswer: Type.Boolean({
@@ -40,6 +40,10 @@ const sessionFields = {
   }),
   courseId: Type.String({
     description: 'The course it was started with or builds. It may not exist yet, or no longer.',
+  }),
+  existingCourse: Type.Boolean({
+    description:
+      'Whether that course existed when the conversation started, as `courseId` of its creation named it. Recorded then and never changed: false for a conversation that made its course itself.',
   }),
   skill: Type.Optional(Type.String({ description: 'The id of the skill it runs with.' })),
   createdAt: Type.Number({ description: 'Milliseconds since 1970.' }),
@@ -106,10 +110,10 @@ export const SessionSnapshot = Type.Object({
 });
 export type SessionSnapshot = Static<typeof SessionSnapshot>;
 
-const Text = Type.String({
+const MessageText = Type.String({
   maxLength: 100_000,
-  pattern: '\\S',
-  description: 'Surrounding space is dropped.',
+  description:
+    'Surrounding space is dropped. May be blank only beside `materialIds` or `elementRefs`.',
 });
 
 const Locale = Type.String({
@@ -163,8 +167,10 @@ const CourseRefs = Type.Array(SessionCourseRef, {
   description: 'At most 5 courses. One named twice counts once.',
 });
 
+const ELEMENT_REFS = 'At most 10 elements. One named twice counts once.';
+
 export const CreateSessionBody = Type.Object({
-  text: Text,
+  text: MessageText,
   skill: Type.Optional(
     Type.String({
       pattern: '\\S',
@@ -180,22 +186,18 @@ export const CreateSessionBody = Type.Object({
   ),
   materialIds: Type.Optional(MaterialIds),
   courseRefs: Type.Optional(CourseRefs),
+  elementRefs: Type.Optional(
+    Type.Array(SessionElementRef, { description: `With \`courseId\` only. ${ELEMENT_REFS}` }),
+  ),
   locale: Type.Optional(Locale),
 });
 export type CreateSessionBody = Static<typeof CreateSessionBody>;
 
 export const SendSessionMessageBody = Type.Object({
-  text: Type.String({
-    maxLength: 100_000,
-    description: 'Surrounding space is dropped. May be blank only beside `materialIds`.',
-  }),
+  text: MessageText,
   materialIds: Type.Optional(MaterialIds),
   courseRefs: Type.Optional(CourseRefs),
-  elementRefs: Type.Optional(
-    Type.Array(SessionElementRef, {
-      description: 'At most 10 elements. One named twice counts once.',
-    }),
-  ),
+  elementRefs: Type.Optional(Type.Array(SessionElementRef, { description: ELEMENT_REFS })),
   locale: Type.Optional(Locale),
 });
 export type SendSessionMessageBody = Static<typeof SendSessionMessageBody>;

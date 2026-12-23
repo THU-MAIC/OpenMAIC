@@ -35,19 +35,23 @@ function isClearing(value: string): boolean {
   return false;
 }
 
-/** The values with every non-clearing value dropped for a cookie that a value clears. */
-export function resolveSetCookieValues(values: readonly string[]): string[] {
-  const cleared = new Set(values.filter(isClearing).map(cookieName));
-  return values.filter((value) => !cleared.has(cookieName(value)) || isClearing(value));
+/**
+ * The values with every non-clearing value dropped for a cookie that a value
+ * clears. The cookie named `spared` is not cleared by any.
+ */
+export function resolveSetCookieValues(values: readonly string[], spared?: string): string[] {
+  const given = values.filter((value) => cookieName(value) !== spared || !isClearing(value));
+  const cleared = new Set(given.filter(isClearing).map(cookieName));
+  return given.filter((value) => !cleared.has(cookieName(value)) || isClearing(value));
 }
 
 /**
  * Apply {@link resolveSetCookieValues} to `headers` in place. Returns
- * `headers`; a no-op unless a cookie is both set and cleared.
+ * `headers`; a no-op unless a value has to go.
  */
-export function resolveSetCookies(headers: Headers): Headers {
+export function resolveSetCookies(headers: Headers, spared?: string): Headers {
   const values = headers.getSetCookie();
-  const kept = resolveSetCookieValues(values);
+  const kept = resolveSetCookieValues(values, spared);
   if (kept.length === values.length) return headers;
   headers.delete('set-cookie');
   for (const value of kept) headers.append('set-cookie', value);
@@ -59,14 +63,14 @@ export function resolveSetCookies(headers: Headers): Headers {
  * are immutable (`Response.redirect`, a fetched response) is rebuilt around
  * the same body.
  */
-export function resolveResponseSetCookies(response: Response): Response {
+export function resolveResponseSetCookies(response: Response, spared?: string): Response {
   const values = response.headers.getSetCookie();
-  if (resolveSetCookieValues(values).length === values.length) return response;
+  if (resolveSetCookieValues(values, spared).length === values.length) return response;
   try {
-    resolveSetCookies(response.headers);
+    resolveSetCookies(response.headers, spared);
     return response;
   } catch {
-    const headers = resolveSetCookies(new Headers(response.headers));
+    const headers = resolveSetCookies(new Headers(response.headers), spared);
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,

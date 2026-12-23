@@ -3,7 +3,7 @@
  * TypeBox schemas in runtime/contract; do not edit.
  */
 
-export const CONTRACT_VERSION = '0.8.0';
+export const CONTRACT_VERSION = '0.9.0';
 
 export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
 export const PRINCIPAL_HEADER = 'x-openmaic-principal';
@@ -447,7 +447,7 @@ export type SessionListItem = {
   id: string;
   /** null until it has one: show the prompt. */
   title: string | null;
-  /** What the conversation was started with, cut to 300 characters. */
+  /** What the conversation was started with, cut to 300 characters: the text of its first message or, when that had none, the names of its files or else of its elements. */
   prompt: string;
   /** How the latest turn of the agent stands. A message starts another. */
   status: SessionStatus;
@@ -455,6 +455,8 @@ export type SessionListItem = {
   awaitingAnswer: boolean;
   /** The course it was started with or builds. It may not exist yet, or no longer. */
   courseId: string;
+  /** Whether that course existed when the conversation started, as `courseId` of its creation named it. Recorded then and never changed: false for a conversation that made its course itself. */
+  existingCourse: boolean;
   /** The id of the skill it runs with. */
   skill?: string;
   /** Milliseconds since 1970. */
@@ -492,7 +494,7 @@ export type SessionSnapshot = {
   id: string;
   /** null until it has one: show the prompt. */
   title: string | null;
-  /** What the conversation was started with, cut to 300 characters. */
+  /** What the conversation was started with, cut to 300 characters: the text of its first message or, when that had none, the names of its files or else of its elements. */
   prompt: string;
   /** How the latest turn of the agent stands. A message starts another. */
   status: SessionStatus;
@@ -500,6 +502,8 @@ export type SessionSnapshot = {
   awaitingAnswer: boolean;
   /** The course it was started with or builds. It may not exist yet, or no longer. */
   courseId: string;
+  /** Whether that course existed when the conversation started, as `courseId` of its creation named it. Recorded then and never changed: false for a conversation that made its course itself. */
+  existingCourse: boolean;
   /** The id of the skill it runs with. */
   skill?: string;
   /** Milliseconds since 1970. */
@@ -546,7 +550,7 @@ export type SessionElementRef =
     };
 
 export type CreateSessionBody = {
-  /** Surrounding space is dropped. */
+  /** Surrounding space is dropped. May be blank only beside `materialIds` or `elementRefs`. */
   text: string;
   /** The id or name of a skill. Without it, a `/name` in the text selects one. */
   skill?: string;
@@ -556,12 +560,14 @@ export type CreateSessionBody = {
   materialIds?: string[];
   /** At most 5 courses. One named twice counts once. */
   courseRefs?: SessionCourseRef[];
+  /** With `courseId` only. At most 10 elements. One named twice counts once. */
+  elementRefs?: SessionElementRef[];
   /** The language of the interface, such as `en-US`. One OpenMAIC lacks is ignored. */
   locale?: string;
 };
 
 export type SendSessionMessageBody = {
-  /** Surrounding space is dropped. May be blank only beside `materialIds`. */
+  /** Surrounding space is dropped. May be blank only beside `materialIds` or `elementRefs`. */
   text: string;
   /** Files of the owner’s material library to attach. */
   materialIds?: string[];

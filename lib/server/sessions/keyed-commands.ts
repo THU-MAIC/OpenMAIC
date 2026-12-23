@@ -34,7 +34,7 @@ import {
 } from './commands';
 
 /** The first message of a conversation, and what the conversation is started with. */
-export interface SessionStart extends Omit<SessionMessage, 'elementRefs' | 'questionAnswer'> {
+export interface SessionStart extends Omit<SessionMessage, 'questionAnswer'> {
   readonly skill?: string;
   readonly courseId?: string;
 }

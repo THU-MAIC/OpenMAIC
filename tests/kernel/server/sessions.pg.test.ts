@@ -30,6 +30,7 @@ import {
   type SessionStreamFrame as Frame,
 } from '@/runtime/contract/generated/sdk';
 import { claimOwner } from '@/lib/persistence/owner-claims';
+import { hashRequest } from '@/lib/persistence/runtime-commands';
 import { getAgentSessionMaterialStore } from '@/lib/server/agent-runtime/session-materials';
 import { getAgentSessionStore } from '@/lib/server/agent-runtime/store';
 import { openRunStreamsOf } from '@/lib/server/generation/run/sse';
@@ -44,6 +45,14 @@ let serial = 0;
 const owner = () => `talker-${(serial += 1)}`;
 const newKey = () => `key-${(serial += 1)}`;
 const caughtUp = (frame: { type: string }) => frame.type === 'caught_up';
+const element = {
+  kind: 'slide-element' as const,
+  stageId: 'stage-sea',
+  sceneId: 's1',
+  elementId: 'e1',
+  elementType: 'text',
+  label: 'Text: Tides',
+};
 const isEvent = (frame: Frame): frame is SessionEvent => 'phase' in frame;
 
 async function refusal(call: Promise<unknown>) {
@@ -145,6 +154,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('sessions over the Runtime entry',
       status: 'queued',
       awaitingAnswer: false,
       courseId: expect.stringMatching(/^stage-/),
+      existingCourse: false,
       createdAt: expect.any(Number),
       activityAt: expect.any(Number),
     };
@@ -198,6 +208,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('sessions over the Runtime entry',
     });
   });
 
+  it('knows a start again that was recorded before element references could be sent', async () => {
+    const [ownerId, idempotencyKey] = [owner(), newKey()];
+    const start = () =>
+      kernel.as(ownerId).createSession({ idempotencyKey, body: { text: 'Teach tides' } });
+    const { resource } = await start();
+    const recorded = { text: 'Teach tides', materialIds: [], courseRefs: [] };
+    await kernel.pool.query(
+      'UPDATE runtime_commands SET request_hash = $2 WHERE idempotency_key = $1',
+      [idempotencyKey, hashRequest(['create', null, recorded])],
+    );
+    expect(await start()).toMatchObject({ duplicate: true, resource });
+  });
+
   it('refuses what a conversation cannot be started with, and starts none', async () => {
     const [ownerId, other] = [owner(), owner()];
     const client = kernel.as(ownerId);
@@ -220,10 +243,121 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('sessions over the Runtime entry',
       { text: 'a\0b' },
       { courseRefs: [0, 1, 2, 3, 4, 5].map(ref) },
       { courseRefs: [{ ...ref(1), more: 1 }] },
+      // An element is one of the course the conversation works on.
+      { elementRefs: [element] },
+      { elementRefs: [{ ...element, more: 1 }], courseId: 'stage-nowhere' },
     ]) {
       expect(await start(body)).toEqual({ status: 400, code: 'INVALID_REQUEST' });
     }
     expect(await count(ownerId)).toBe(0);
+  });
+
+  it('starts with what the first message holds, words or not, and is known by it', async () => {
+    const ownerId = owner();
+    const client = kernel.as(ownerId);
+    const courseId = (
+      await client.createCourse({ idempotencyKey: newKey(), body: { name: 'Sea' } })
+    ).resource.id;
+    for (const [id, name] of [
+      ['mat-b', 'Tides.pdf'],
+      ['mat-a', 'Moon.png'],
+    ]) {
+      await kernel.pool.query(
+        `INSERT INTO owner_material (id, owner_id, kind, original_name, bytes, oss_key, status, created_at)
+         VALUES ($1 || $2, $2, 'source', $3, 1, $1, 'ready', 1)`,
+        [id, ownerId, name],
+      );
+    }
+    const materialIds = [`mat-b${ownerId}`, `mat-a${ownerId}`];
+    const start = async (body: object) => {
+      const receipt = await client.createSession({
+        idempotencyKey: newKey(),
+        body: { text: ' ', ...body },
+      });
+      const { id } = receipt.resource;
+      const { prompt, existingCourse } = await client.getSessionSnapshot({ id });
+      const listed = (await client.listSessions()).sessions.find((session) => session.id === id)!;
+      expect({ ...listed }).toMatchObject({ prompt, existingCourse });
+      const message = (await events(client, id)).find(({ type }) => type === 'user_message')!;
+      return { prompt, existingCourse, message: message.data };
+    };
+
+    expect(await start({ materialIds })).toMatchObject({
+      prompt: 'Tides.pdf, Moon.png',
+      existingCourse: false,
+      message: { text: '', materials: [{ originalName: 'Tides.pdf' }, {}] },
+    });
+    expect(await start({ courseId, elementRefs: [element] })).toMatchObject({
+      prompt: 'Text: Tides',
+      existingCourse: true,
+      message: { text: '', elementRefs: [element] },
+    });
+    // The words win, whatever comes with them.
+    expect(
+      await start({ courseId, text: 'Shorter', materialIds, elementRefs: [element] }),
+    ).toMatchObject({
+      prompt: 'Shorter',
+      existingCourse: true,
+      message: { text: 'Shorter', elementRefs: [element] },
+    });
+  });
+
+  it('takes the same first message as any later one', async () => {
+    const client = kernel.as(owner());
+    const courseId = (
+      await client.createCourse({ idempotencyKey: newKey(), body: { name: 'Sea' } })
+    ).resource.id;
+    const id = await create(client);
+    const empty = { status: 400, code: 'INVALID_REQUEST' };
+    const outcome = (call: Promise<unknown>) =>
+      call.then(
+        () => 'accepted',
+        ({ status, code }: RuntimeApiError) => ({ status, code }),
+      );
+    for (const [body, expected] of [
+      [{ text: ' ' }, empty],
+      [{ text: ' ', courseRefs: [{ kind: 'course', stageId: 'c', title: 'C' }] }, empty],
+      [{ text: ' ', elementRefs: [] }, empty],
+      [{ text: ' ', elementRefs: [element] }, 'accepted'],
+      [{ text: 'a\0b', elementRefs: [element] }, empty],
+      [
+        {
+          text: 'Hi',
+          elementRefs: Array.from({ length: 11 }, (_, n) => ({ ...element, elementId: `e${n}` })),
+        },
+        empty,
+      ],
+    ] as const) {
+      const idempotencyKey = newKey();
+      expect(
+        await outcome(
+          client.createSession({ idempotencyKey, body: { ...body, courseId } as never }),
+        ),
+      ).toEqual(expected);
+      expect(
+        await outcome(
+          client.sendSessionMessage({ id, idempotencyKey: newKey(), body: body as never }),
+        ),
+      ).toEqual(expected);
+    }
+  });
+
+  it('keeps what a conversation from before says of its course', async () => {
+    const ownerId = owner();
+    const store = await getAgentSessionStore();
+    const old = async (existingCourse: boolean) =>
+      (await store.createSession({ ownerId, prompt: 'Old', stageId: 'stage-old', existingCourse }))
+        .id;
+    const [beside, made] = [await old(true), await old(false)];
+    await kernel.pool.query(
+      'UPDATE agent_sessions SET summary_seq = 0 WHERE id = ANY($1::text[])',
+      [[beside, made]],
+    );
+    const { sessions } = await kernel.as(ownerId).listSessions();
+    expect(Object.fromEntries(sessions.map((entry) => [entry.id, entry.existingCourse]))).toEqual({
+      [beside]: true,
+      [made]: false,
+    });
   });
 
   it('answers a question once, in the words of its options', async () => {
