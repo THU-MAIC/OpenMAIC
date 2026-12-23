@@ -654,7 +654,8 @@ jobs:
       #     scripts from scripts/.
       #   - next.config.*, tsconfig*.json: the standalone output and the
       #     production tsconfig the builder's `next build` uses.
-      #   - lib/document/local-parser/: the process the last step runs in the image.
+      #   - lib/document/local-parser/, runtime/: the processes the last steps run
+      #     in the image.
       #   - .github/workflows/ci.yml: this job itself.
       # Other app sources go through the same `pnpm build` in the e2e job on
       # every pull request. What that does not catch is an app source that
@@ -683,7 +684,7 @@ jobs:
               -e '^(Dockerfile|\.dockerignore|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc|\.pnpmfile\.cjs)$' \
               -e '^(next\.config\.[^/]+|tsconfig[^/]*\.json)$' \
               -e '^(packages|scripts)/' \
-              -e '^lib/document/local-parser/' \
+              -e '^(lib/document/local-parser|runtime)/' \
               -e '^\.github/workflows/ci\.yml$' \
               -e '(^|/)package\.json$' || true)"
             if [ -n "$inputs" ]; then
@@ -730,3 +731,10 @@ jobs:
         run: >-
           docker run --rm --volume "$PWD/scripts:/smoke:ro" openmaic:ci
           node /smoke/smoke-test-local-parser.mjs
+
+      # `docker compose --profile runtime` runs it in a container of its own.
+      - name: Start the Runtime in the image
+        if: steps.changes.outputs.changed == 'true'
+        run: >-
+          docker run --rm --volume "$PWD/scripts:/smoke:ro" openmaic:ci
+          node /smoke/smoke-test-runtime.mjs

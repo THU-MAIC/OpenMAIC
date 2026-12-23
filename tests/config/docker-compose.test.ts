@@ -89,6 +89,24 @@ describe('docker-compose.yml', () => {
     );
   });
 
+  it('runs the Runtime beside the app on request, with the same configuration and data', () => {
+    const { runtime } = compose.services;
+    expect(runtime.profiles).toEqual(['runtime']);
+    for (const key of [
+      'build',
+      'env_file',
+      'depends_on',
+      'volumes',
+      'stop_grace_period',
+    ] as const) {
+      expect(runtime[key], key).toEqual(app[key]);
+    }
+    // What only the app needs is about its published port.
+    expect(runtime.ports).toBeUndefined();
+    const missing = app.environment!.filter((entry) => !runtime.environment!.includes(entry));
+    expect(missing).toEqual(['OPENMAIC_PUBLISH_ADDRESS=${OPENMAIC_PUBLISH_ADDRESS:-127.0.0.1}']);
+  });
+
   it('has no build-time persistence switch: the app is always server-backed', () => {
     expect(JSON.stringify(app.build?.args)).not.toContain('NEXT_PUBLIC_PERSISTENCE');
   });
