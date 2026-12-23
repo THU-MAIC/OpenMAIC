@@ -106,8 +106,10 @@ https://github.com/user-attachments/assets/8f3f1e5f-1468-4e93-8054-afeeea683a61
 
 - **Node.js** >= 24
 - **pnpm** >= 10
-- **PostgreSQL** 16 — courses are stored on the server. For local development
-  `pnpm db:up` starts one in Docker for you.
+
+There is no database to install: macOS and Linux (glibc) get one with `pnpm install`.
+On Windows and Alpine Linux, use [a database of your own](#your-data) or
+[Docker](#docker-deployment).
 
 ### 1. Clone & Install
 
@@ -226,45 +228,60 @@ Bedrock uses AWS environment credentials or the AWS SDK credential provider chai
 
 </details>
 
-### 3. Start the database
-
-```bash
-pnpm db:up
-```
-
-Then uncomment the local `DATABASE_URL` line in `.env.local`. If you started the database with a different `OPENMAIC_DB_PORT`, use that same port in the URL:
-
-```env
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-```
-
-`pnpm db:up` starts a development PostgreSQL on `127.0.0.1:5432` (set `OPENMAIC_DB_PORT` for another port). It is its own Compose project, `openmaic-dev-db`, shared by every checkout on this machine, with its own container and volume, so it never touches the database of a `docker compose up` stack. `pnpm db:down` stops it and keeps the data. Any other PostgreSQL works too.
-
-### 4. Run
+### 3. Run
 
 ```bash
 pnpm dev
 ```
 
-Open **http://localhost:3000** and start learning! Without a `DATABASE_URL` the
-server refuses to start and tells you how to provide one (see
-[Server-backed persistence](#server-backed-persistence-postgresql)).
+Open the address it prints, **http://127.0.0.1:3000**, and start learning! The
+first start creates a database for this checkout, and later starts open it again.
 
-### 5. Build for Production
+#### Your data
+
+Every start prints where the database is, for example
+`~/.openmaic/local/<id>/instance`. It belongs to this checkout, so keep the
+checkout in the same place.
+
+- **Back up.** Stop OpenMAIC with Ctrl-C, then copy the database and the
+  checkout's `data` directory:
+
+  ```bash
+  mkdir ~/openmaic-backup
+  cp -Rp ~/.openmaic/local/<id> data ~/openmaic-backup/
+  ```
+
+- **Restore.** Stop OpenMAIC and put both directories back where they were, on
+  the same computer.
+- **Use your own database.** Set `DATABASE_URL` in `.env.local` to a PostgreSQL 16
+  database. OpenMAIC then leaves the bundled one alone; remove the setting to
+  return to it. Courses do not move by themselves: export each one as a classroom
+  ZIP first and import it afterwards.
+
+  ```env
+  DATABASE_URL=postgres://user:password@127.0.0.1:5432/openmaic
+  ```
+
+`pnpm db:up` starts such a database in Docker for development, on `127.0.0.1:5432` (set `OPENMAIC_DB_PORT` for another port). Uncomment the local `DATABASE_URL` line in `.env.local` to use it. It is its own Compose project, `openmaic-dev-db`, shared by every checkout on this machine, with its own container and volume, so it never touches the database of a `docker compose up` stack. `pnpm db:down` stops it and keeps the data.
+
+### 4. Build for Production
 
 ```bash
-pnpm build && DATABASE_URL=postgres://... pnpm start
+pnpm build && pnpm start
 ```
+
+Without a `DATABASE_URL` this uses the same database as `pnpm dev`, for you alone
+on this computer. A server for other people needs a `DATABASE_URL`.
 
 By default this one process is everything: it serves the web app, runs the
 background workers and serves the Runtime HTTP API that the web app itself uses
 (see [`runtime/README.md`](runtime/README.md)). The API listens on `127.0.0.1`
-and writes its address and a local token to `data/runtime/connection.json`,
-readable by its owner only.
+and writes its address and a local token to `data/runtime/connection.json`, or
+beside the bundled database, readable by its owner only.
 
 To run the workers and the API in a separate Node process from a source
-checkout, put this in `.env.local` and start `pnpm runtime` in a second terminal
-from the same directory:
+checkout, set `DATABASE_URL`, put this in `.env.local` and start `pnpm runtime`
+in a second terminal from the same directory:
 
 ```bash
 OPENMAIC_RUNTIME_MODE=external
@@ -306,10 +323,11 @@ differences. The commands are for PowerShell, including the Windows PowerShell
 5.1 that comes with Windows.
 
 - **Copying the examples:** `cp` works in PowerShell. In the Command Prompt use `copy`.
-- **Database:** `pnpm db:up` needs [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/).
-  Without it, install PostgreSQL 16 yourself and set its `DATABASE_URL` in `.env.local`.
-- **Production build:** put `DATABASE_URL` in `.env.local` instead of in front of
-  the command, and run the two commands one after the other:
+- **Database:** nothing is bundled for Windows yet, so set one up before the first start.
+  Run `pnpm db:up`, which needs [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/),
+  and uncomment the local `DATABASE_URL` in `.env.local`. Without Docker, install
+  PostgreSQL 16 yourself and set its `DATABASE_URL` there.
+- **Production build:** run the two commands one after the other:
 
   ```powershell
   pnpm build
@@ -416,7 +434,7 @@ for every kind of deployment.
 
 OpenMAIC keeps courses on the server. Course documents, folders, chat history, learner sessions and generated media live in PostgreSQL (media optionally in S3), served by the app itself at `/api/persistence`. The browser keeps only what belongs to the device, such as settings, playback position and caches; **Settings → Clear Local Cache** never touches the server.
 
-- **`DATABASE_URL` is required.** Without it the server prints the fix and exits with code `1`. Compose sets it for you; for development, [`pnpm db:up`](#3-start-the-database) starts a database.
+- **`DATABASE_URL`** names the database. Compose sets it for you. Without it, `pnpm dev`, `pnpm start` and `openmaic serve` use the [bundled database](#your-data); a deployment, such as the Docker image or a server with an `ACCESS_CODE`, prints the fix and exits with code `1`.
 - **Courses an older build kept in the browser** are imported once per browser, automatically, the first time it opens the upgraded app. The browser copy is left untouched.
 - **Invalid settings stop the server** at startup with a one-line `[boot]` reason instead of a server that answers every request with `500`.
 
@@ -424,9 +442,9 @@ OpenMAIC keeps courses on the server. Course documents, folders, chat history, l
 
 | Mode | Set | Library |
 | --- | --- | --- |
-| Single user (Compose default) | `OWNER_SINGLE_USER=true` | One library for everyone who can reach the server; guard it with `ACCESS_CODE` or loopback |
+| Single user (default with Compose and the bundled database) | `OWNER_SINGLE_USER=true` | One library for everyone who can reach the server; guard it with `ACCESS_CODE` or loopback |
 | Shared team | `PERSISTENCE_SHARED_OWNER_ID=<id>` together with `ACCESS_CODE` | One library for the team behind the access code |
-| Anonymous (default without either) | nothing | One library per browser cookie; a second browser sees an empty one |
+| Anonymous (default with your own `DATABASE_URL`) | nothing | One library per browser cookie; a second browser sees an empty one |
 | Your own accounts | owner auth methods registered in `lib/server/instrumentation-node.ts` | One library per signed-in account |
 
 Set the mode before the first start of 1.2.0: classrooms that 1.1.x saved as files are imported for the owner configured then. See [Upgrading from 1.1.x](packages/docs/content/docs/deployment.mdx#upgrading-from-11x) for every kind of deployment.
@@ -456,7 +474,6 @@ The workbench, a course-building surface entered from the home page, is off by d
 ```env
 NEXT_PUBLIC_WORKBENCH_ENABLED=true
 OPENMAIC_AGENT_RUNTIME_ENABLED=true
-DATABASE_URL=postgres://openmaic:openmaic-dev@postgres:5432/openmaic
 ```
 
 The agent runs on the `agent` slot, which follows the default chat model unless assigned and needs a model with tool calling:

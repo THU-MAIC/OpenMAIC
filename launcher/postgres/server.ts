@@ -27,7 +27,7 @@ export function version(bin: string) {
 
 export async function init(bin: string, root: string, ctype: string) {
   const dir = join(root, 'pg');
-  await run(
+  const created = run(
     join(bin, 'initdb'),
     [
       '-D',
@@ -45,6 +45,14 @@ export async function init(bin: string, root: string, ctype: string) {
     ],
     { env: cleanEnv },
   );
+  await created.catch(({ message, stderr = '' }: Error & { stderr?: string }) => {
+    // Its own last word, not the command line and the progress before it.
+    const reason = stderr
+      .trim()
+      .split('\n')
+      .findLast((line) => /error|fatal/i.test(line));
+    throw new Error('Cannot create the database. ' + (reason ?? message.split('\n')[0]));
+  });
   fs.writeFileSync(
     join(dir, 'pg_hba.conf'),
     [
@@ -127,8 +135,9 @@ async function admin<T>(server: Running, action: (client: Client) => Promise<T>)
     database: 'postgres',
     ssl: false,
     options: '-c search_path=pg_catalog',
-    connectionTimeoutMillis: 3000,
-    query_timeout: 5000,
+    // Generous for a busy computer: a server that is not there refuses at once.
+    connectionTimeoutMillis: 20_000,
+    query_timeout: 20_000,
   });
   try {
     await client.connect();
@@ -185,6 +194,17 @@ export async function stop(options: Options, server: Running) {
   );
   fs.rmdirSync(socket);
   fs.unlinkSync(join(options.home, 'socket'));
+}
+
+/** Remove what a failed first start made, unless a server may still be using it. */
+export function discard(options: Options, stage: string) {
+  if (exists(join(stage, 'pg/postmaster.pid'))) return;
+  const path = join(options.home, 'socket');
+  if (exists(path)) {
+    fs.rmSync(record(options.home), { recursive: true, force: true });
+    fs.unlinkSync(path);
+  }
+  fs.rmSync(stage, { recursive: true, force: true });
 }
 
 export async function retire(options: Options, cluster: Cluster) {

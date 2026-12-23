@@ -79,7 +79,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # п
 
 | Параметр | Docker Compose | Образ Docker или `pnpm start` |
 | --- | --- | --- |
-| `DATABASE_URL` | указывает на встроенный PostgreSQL | обязателен; без него сервер завершается при запуске |
+| `DATABASE_URL` | указывает на встроенный PostgreSQL | обязателен для образа; без него `pnpm start` использует встроенную базу данных |
 | Режим идентификации | один пользователь (`OWNER_SINGLE_USER=true` в `docker-compose.defaults.env`) | если не задан, каждый браузер — отдельный анонимный владелец |
 | `OPENMAIC_SECRET_KEY` | необязателен: созданный секрет хранится в томе `openmaic-data` | обязателен для нескольких экземпляров или без постоянного каталога `data/` |
 | Каталог данных | том `openmaic-data`, смонтированный в `/app/data` | постоянный каталог `data/` в рабочем каталоге, общий для всех экземпляров |
@@ -111,7 +111,7 @@ DATABASE_URL=postgres://user:password@db-host:5432/openmaic pnpm start      # п
 
 ## Серверная персистентность (PostgreSQL)
 
-OpenMAIC хранит курсы, историю чатов, прогресс учащихся и сгенерированные медиа в PostgreSQL, поэтому **`DATABASE_URL` обязателен**: без него сервер выводит `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` с подсказкой и завершается с кодом `1`. HTTP API персистентности встроено в OpenMAIC, отдельный сервис не требуется.
+OpenMAIC хранит курсы, историю чатов, прогресс учащихся и сгенерированные медиа в PostgreSQL, поэтому **для развертывания обязателен `DATABASE_URL`**: без него сервер выводит `[boot] Invalid server configuration; the server will not start: DATABASE_URL is not set. ...` с подсказкой и завершается с кодом `1`. На вашем компьютере `pnpm dev`, `pnpm start` и `openmaic serve` вместо этого используют [встроенную базу данных](https://github.com/THU-MAIC/OpenMAIC#your-data). HTTP API персистентности встроено в OpenMAIC, отдельный сервис не требуется.
 
 `docker compose up` запускает PostgreSQL рядом с приложением и задаёт для него `DATABASE_URL`. Для локальной разработки `pnpm db:up` запускает по тому же описанию сервиса отдельную базу для разработки (свой проект Compose и volume `openmaic-dev-db`, общая для всех копий репозитория на этой машине; база стека не затрагивается) на `127.0.0.1` (порт `OPENMAIC_DB_PORT`, по умолчанию `5432`), а `pnpm db:down` останавливает его. Затем укажите подключение в `.env.local`:
 

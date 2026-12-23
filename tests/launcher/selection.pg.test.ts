@@ -37,7 +37,7 @@ it.skipIf(!bin)(
     function command(args: string[], extra: Record<string, string> = {}) {
       const child = spawn(process.execPath, args, {
         env: {
-          NODE_ENV: args[0].endsWith('dev.mjs') ? 'development' : 'production',
+          NODE_ENV: args.includes('dev') ? 'development' : 'production',
           ...env,
           ...extra,
         },
@@ -67,6 +67,7 @@ it.skipIf(!bin)(
       return { child, done, ready };
     }
     const serve = ['cli/openmaic.mjs', 'serve', '--json'];
+    const next = (web: string, ...args: string[]) => ['launcher/next.mjs', web, ...args];
     try {
       // A private CLI checkout, sharing only code with the outer workspace.
       fs.cpSync('cli', join(root, 'cli'), { recursive: true });
@@ -115,12 +116,13 @@ it.skipIf(!bin)(
       ).toMatchObject(refused);
       fs.writeFileSync(join(root, '.env.local'), 'OPENMAIC_RUNTIME_CONNECTION_FILE=custom.json');
       fs.writeFileSync(join(root, '.env.development.local'), 'OPENMAIC_RUNTIME_CONNECTION_FILE=');
-      expect(await command(['launcher/dev.mjs', '--init-local']).done).toMatchObject(refused);
+      expect(await command(next('dev', '--init-local')).done).toMatchObject(refused);
       expect(fs.existsSync(paths.home)).toBe(false);
       expect(fs.existsSync(custom)).toBe(false);
-      fs.unlinkSync(join(root, '.env.local'));
       fs.unlinkSync(join(root, '.env.development.local'));
-      const dev = command(['launcher/dev.mjs']);
+      // What the setup steps ask for: API keys, and no database.
+      fs.writeFileSync(join(root, '.env.local'), 'OPENAI_API_KEY=test');
+      const dev = command(next('dev'));
       await dev.ready();
       expect(await (await fetch(url + '/api/profile')).text()).toBe(user);
       const binding = fs.readFileSync(paths.binding, 'utf8');
@@ -131,7 +133,7 @@ it.skipIf(!bin)(
       });
       expect(response.status).toBe(202);
       const { resource } = await response.json();
-      expect(await command(['launcher/dev.mjs']).done).toMatchObject({
+      expect(await command(next('dev')).done).toMatchObject({
         code: 1,
         stderr: expect.stringContaining('already in use'),
       });
@@ -153,6 +155,15 @@ it.skipIf(!bin)(
       expect(fs.existsSync(pidFile)).toBe(false);
       const build = await command([require.resolve('next/dist/bin/next'), 'build']).done;
       expect(build.code, build.stderr).toBe(0);
+      const start = command(next('start'));
+      await start.ready();
+      expect(await (await fetch(url + '/api/v1/courses')).json()).toMatchObject({
+        courses: [{ name: 'My local lesson', id: resource.id }],
+      });
+      // Closing the terminal.
+      start.child.kill('SIGHUP');
+      expect((await start.done).code).toBe(0);
+      expect(fs.existsSync(pidFile)).toBe(false);
       const production = command(serve);
       const stdout = await production.ready();
       expect(await (await fetch(url + '/api/profile')).text()).toBe(user);

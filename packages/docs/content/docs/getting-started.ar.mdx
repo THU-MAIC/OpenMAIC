@@ -55,15 +55,7 @@ slots:
 
 ## التشغيل
 
-تُحفظ الدروس في PostgreSQL، ويرفض الخادم البدء بدون `DATABASE_URL`. ابدأ قاعدة بيانات تطوير محلية (PostgreSQL منفصل في Docker على `127.0.0.1:5432`، مشترك بين كل النسخ على هذا الجهاز؛ استخدم `OPENMAIC_DB_PORT` لمنفذ آخر) واضبط `DATABASE_URL` في `.env.local`:
-
-```bash
-pnpm db:up
-```
-
-```bash title=".env.local"
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
-```
+لا حاجة إلى تثبيت قاعدة بيانات على macOS وLinux (glibc): ينشئ التشغيل الأول قاعدة لهذه النسخة ويعرض مكانها. على Windows وAlpine Linux، أو لاستخدام قاعدة بياناتك، اضبط `DATABASE_URL` في `.env.local` أولًا؛ ويشغّل `pnpm db:up` قاعدة بيانات تطوير في Docker. للنسخ الاحتياطي راجع [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data) (بالإنجليزية).
 
 شغّل خادم التطوير:
 
@@ -71,7 +63,7 @@ DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
 pnpm dev
 ```
 
-افتح [http://localhost:3000](http://localhost:3000)، وسترى منشئ الدروس في OpenMAIC. أدخل موضوعًا أو ارفع مواد تعليمية، ثم اضغط على "Generate". سيقوم المعلم الذكي ببناء درس كامل متعدد المشاهد. تعتمد صيغ المواد المدعومة على المحلل المختار، وتشمل عادةً PDF، ومستندات Office، وMarkdown/نص عادي، وصور، وبعض ملفات الصوت/الفيديو؛ ويعتمد ذلك على دعم المحلل.
+افتح [http://127.0.0.1:3000](http://127.0.0.1:3000)، وسترى منشئ الدروس في OpenMAIC. أدخل موضوعًا أو ارفع مواد تعليمية، ثم اضغط على "Generate". سيقوم المعلم الذكي ببناء درس كامل متعدد المشاهد. تعتمد صيغ المواد المدعومة على المحلل المختار، وتشمل عادةً PDF، ومستندات Office، وMarkdown/نص عادي، وصور، وبعض ملفات الصوت/الفيديو؛ ويعتمد ذلك على دعم المحلل.
 
 ## تصدير الفصل
 
@@ -90,7 +82,7 @@ pnpm dev
 
 ```bash
 pnpm build
-DATABASE_URL=postgres://... pnpm start
+pnpm start
 ```
 
 يمكنك أيضًا النشر باستخدام Docker أو على خادمك الخاص — راجع [دليل النشر](./deployment.mdx).
