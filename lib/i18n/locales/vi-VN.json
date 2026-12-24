@@ -1315,7 +1315,8 @@
     "runLoadFailed": "Không thể tải lần tạo này",
     "runLoadRetrying": "Đang thử lại…",
     "mediaGenerationFailed": "Tạo nội dung đa phương tiện thất bại",
-    "mediaGenerationDisabled": "Đã tắt chức năng tạo"
+    "mediaGenerationDisabled": "Đã tắt chức năng tạo",
+    "storageFull": "Bộ nhớ đã đầy nên không thể lưu phương tiện của khóa học. Hãy giải phóng dung lượng rồi thử lại."
   },
   "settings": {
     "title": "Cài đặt",
@@ -2503,8 +2504,31 @@
       },
       "usage": {
         "summary": "Đã dùng {{used}} / {{max}} · {{count}} / {{maxCount}} tệp",
-        "fileStorage": "Bộ nhớ tệp tính riêng: đã dùng {{used}} / {{max}} (gồm nội dung đã phân tích và tư liệu khóa học)",
-        "fileStorageUnlimited": "Bộ nhớ tệp tính riêng: đã dùng {{used}} (gồm nội dung đã phân tích và tư liệu khóa học)"
+        "fileStorage": "Bộ nhớ tệp tính riêng: đã dùng {{used}} / {{max}}",
+        "fileStorageUnlimited": "Bộ nhớ tệp tính riêng: đã dùng {{used}}",
+        "nearLimit": "Bộ nhớ sắp đầy.",
+        "viewUsage": "Xem mức sử dụng",
+        "full": "Bộ nhớ sắp đầy. Tệp tải lên mới và phương tiện được tạo ra có thể không đủ chỗ lưu.",
+        "atLimit": "Bộ nhớ đã đầy. Không thể lưu tệp tải lên mới và phương tiện được tạo ra.",
+        "manageStorage": "Quản lý bộ nhớ"
+      },
+      "storage": {
+        "title": "Bộ nhớ",
+        "summary": "Đã dùng {{used}} / {{max}} · còn {{left}}",
+        "summaryUnlimited": "Đã dùng {{used}}",
+        "loadFailed": "Không thể đọc mức sử dụng bộ nhớ.",
+        "coursesLabel": "Khóa học · lớn nhất trước",
+        "courseMedia": "{{count}} phương tiện",
+        "moreCourses": "Khóa học khác: {{count}} · {{bytes}}",
+        "noCourses": "Chưa có khóa học nào dùng bộ nhớ.",
+        "materialsLabel": "Tư liệu trong kho kiến thức",
+        "materialsRow": "Tệp: {{count}} · gồm nội dung đã phân tích",
+        "manageMaterials": "Quản lý trong kho kiến thức",
+        "otherLabel": "Khác",
+        "unassigned": "Nội dung chưa thuộc về khóa học hay tư liệu nào",
+        "unassignedHint": "Nội dung được tạo ra sẽ nằm ở đây cho đến khi một khóa học lưu nó. Nội dung không được khóa học nào lưu sẽ được tự động giải phóng và không thể xóa thủ công.",
+        "foot": "Xóa một khóa học hoặc tư liệu sẽ giải phóng ngay chỗ của nó. Không thể hoàn tác.",
+        "deleteCourse": "Xóa {{name}}"
       },
       "empty": {
         "title": "Kho kiến thức của bạn đang trống",

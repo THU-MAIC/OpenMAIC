@@ -67,7 +67,7 @@ import type {
 import type { SceneContentResult } from '@/lib/server/generation/steps/scene-content';
 import type { SpeechAction } from '@/lib/types/action';
 import type { ImageMapping, PdfImage, UserRequirements } from '@/lib/types/generation';
-import { storeGeneratedAsset } from '@/lib/server/store-generated-asset';
+import { AssetStorageFullError, storeGeneratedAsset } from '@/lib/server/store-generated-asset';
 import { getGenerationRunHooks } from '@/lib/server/generation-run-hooks/registry';
 import {
   classifyHostFailure,
@@ -488,7 +488,11 @@ async function executeClaimedRun(
           fence: (tx) => fenceGenerationRunWriteIn(tx, lease),
         });
         if (stored.status === 'refused') {
-          throw new Error('Asset storage is full; the material images could not be stored');
+          // Its own class, so the run fails as "storage is full" and not as a
+          // material that could not be parsed.
+          throw new AssetStorageFullError(
+            'Asset storage is full; the material images could not be stored',
+          );
         }
         allocated.push(stored.assetId);
         pdfImages.push({ ...image, src: '', assetId: stored.assetId });

@@ -13,6 +13,7 @@ import {
 } from '@/lib/types/material-extraction-failure';
 import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
 import { ownerLibraryUsage } from '@/lib/persistence/material-library';
+import { ownerPoolUsage, type PoolUsageCourse } from '@/lib/persistence/pool-usage';
 import type { OwnerMaterialEntry } from '@/lib/persistence/session-material-links';
 import type { ResolvedMaterial } from '@/lib/server/agent-runtime/material-resolver';
 import { publicMaterialView } from '@/lib/server/agent-runtime/session-materials';
@@ -134,5 +135,29 @@ export async function libraryLimits(queryable: Queryable, ownerId: string): Prom
     usedBytes: usage.usedBytes,
     assetQuotaBytes: resolveAssetQuotaBytes() ?? null,
     assetUsedBytes: usage.assetUsedBytes,
+  };
+}
+
+export interface LibraryStorageView {
+  /** The owner's pool quota, or `null` when the deployment has none. */
+  quotaBytes: number | null;
+  usedBytes: number;
+  /** Largest first. */
+  courses: PoolUsageCourse[];
+  materials: { count: number; bytes: number };
+  otherBytes: number;
+}
+
+/**
+ * What holds the owner's share of the asset pool. Read when the storage panel
+ * opens, not on every listing: the breakdown joins more than the total does.
+ */
+export async function libraryStorage(
+  queryable: Queryable,
+  ownerId: string,
+): Promise<LibraryStorageView> {
+  return {
+    quotaBytes: resolveAssetQuotaBytes() ?? null,
+    ...(await ownerPoolUsage(queryable, ownerId, assetPrincipalForOwner(ownerId).key)),
   };
 }

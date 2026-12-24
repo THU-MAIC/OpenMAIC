@@ -1315,7 +1315,8 @@
     "runLoadFailed": "이 생성을 불러올 수 없습니다",
     "runLoadRetrying": "다시 시도하는 중…",
     "mediaGenerationFailed": "미디어 생성에 실패했습니다",
-    "mediaGenerationDisabled": "생성이 비활성화되었습니다"
+    "mediaGenerationDisabled": "생성이 비활성화되었습니다",
+    "storageFull": "저장 공간이 가득 차서 수업 미디어를 저장할 수 없습니다. 공간을 확보한 후 다시 시도하세요."
   },
   "settings": {
     "title": "설정",
@@ -2503,8 +2504,31 @@
       },
       "usage": {
         "summary": "{{max}} 중 {{used}} 사용 · 파일 {{count}} / {{maxCount}}개",
-        "fileStorage": "별도 파일 저장 공간: {{max}} 중 {{used}} 사용 (분석된 내용과 수업 자료 포함)",
-        "fileStorageUnlimited": "별도 파일 저장 공간: {{used}} 사용 (분석된 내용과 수업 자료 포함)"
+        "fileStorage": "별도 파일 저장 공간: {{max}} 중 {{used}} 사용",
+        "fileStorageUnlimited": "별도 파일 저장 공간: {{used}} 사용",
+        "nearLimit": "저장 공간이 거의 차고 있습니다.",
+        "viewUsage": "사용량 보기",
+        "full": "저장 공간이 거의 찼습니다. 새로 업로드하거나 생성한 미디어가 저장되지 않을 수 있습니다.",
+        "atLimit": "저장 공간이 가득 찼습니다. 새로 업로드하거나 생성한 미디어를 저장할 수 없습니다.",
+        "manageStorage": "저장 공간 관리"
+      },
+      "storage": {
+        "title": "저장 공간 사용량",
+        "summary": "{{max}} 중 {{used}} 사용 · {{left}} 남음",
+        "summaryUnlimited": "{{used}} 사용",
+        "loadFailed": "저장 공간 사용량을 읽지 못했습니다.",
+        "coursesLabel": "수업 · 사용량이 많은 순",
+        "courseMedia": "미디어 {{count}}개",
+        "moreCourses": "다른 수업: {{count}}개 · {{bytes}}",
+        "noCourses": "저장 공간을 사용하는 수업이 아직 없습니다.",
+        "materialsLabel": "지식 베이스 자료",
+        "materialsRow": "파일: {{count}}개 · 분석된 내용 포함",
+        "manageMaterials": "지식 베이스에서 관리",
+        "otherLabel": "기타",
+        "unassigned": "아직 수업이나 자료에 속하지 않은 내용",
+        "unassignedHint": "생성된 내용은 수업에 저장되기 전까지 여기에 머뭅니다. 어느 수업에도 저장되지 않은 내용은 자동으로 해제되며 직접 삭제할 수 없습니다.",
+        "foot": "수업이나 자료를 삭제하면 해당 공간이 즉시 해제됩니다. 이 작업은 되돌릴 수 없습니다.",
+        "deleteCourse": "{{name}} 삭제"
       },
       "empty": {
         "title": "지식 베이스가 비어 있습니다",

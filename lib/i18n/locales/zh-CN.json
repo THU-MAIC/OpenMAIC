@@ -1315,7 +1315,8 @@
     "runLoadFailed": "无法加载此次生成",
     "runLoadRetrying": "正在重试…",
     "mediaGenerationFailed": "媒体生成失败",
-    "mediaGenerationDisabled": "生成已禁用"
+    "mediaGenerationDisabled": "生成已禁用",
+    "storageFull": "存储空间已满，课程媒体无法保存。请释放空间后重试。"
   },
   "settings": {
     "title": "设置",
@@ -2503,8 +2504,31 @@
       },
       "usage": {
         "summary": "已用 {{used}} / {{max}} · {{count}} / {{maxCount}} 个文件",
-        "fileStorage": "另计文件存储：已用 {{used}} / {{max}}（含解析内容与课程素材）",
-        "fileStorageUnlimited": "另计文件存储：已用 {{used}}（含解析内容与课程素材）"
+        "fileStorage": "另计文件存储：已用 {{used}} / {{max}}",
+        "fileStorageUnlimited": "另计文件存储：已用 {{used}}",
+        "nearLimit": "存储空间即将用满。",
+        "viewUsage": "查看占用",
+        "full": "存储空间即将用满，新上传和生成的媒体可能无法保存。",
+        "atLimit": "存储空间已满，新上传和生成的媒体无法保存。",
+        "manageStorage": "管理存储空间"
+      },
+      "storage": {
+        "title": "存储占用",
+        "summary": "已用 {{used}} / {{max}} · 剩余 {{left}}",
+        "summaryUnlimited": "已用 {{used}}",
+        "loadFailed": "无法读取存储占用情况。",
+        "coursesLabel": "课程 · 按占用从大到小",
+        "courseMedia": "{{count}} 个媒体",
+        "moreCourses": "更多课程：{{count}} 门 · {{bytes}}",
+        "noCourses": "还没有课程占用存储空间。",
+        "materialsLabel": "知识库素材",
+        "materialsRow": "文件：{{count}} 个 · 含解析内容",
+        "manageMaterials": "在知识库中管理",
+        "otherLabel": "其他",
+        "unassigned": "尚未归入课程或素材的内容",
+        "unassignedHint": "生成的内容会先放在这里，等课程保存后归入课程。没有被课程保存的内容会自动释放，无法手动删除。",
+        "foot": "删除课程或素材后会立即释放空间，且无法撤销。",
+        "deleteCourse": "删除{{name}}"
       },
       "empty": {
         "title": "知识库还是空的",

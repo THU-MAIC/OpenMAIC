@@ -1315,7 +1315,8 @@
     "runLoadFailed": "この生成を読み込めませんでした",
     "runLoadRetrying": "再試行しています…",
     "mediaGenerationFailed": "メディアの生成に失敗しました",
-    "mediaGenerationDisabled": "生成は無効です"
+    "mediaGenerationDisabled": "生成は無効です",
+    "storageFull": "ストレージが満杯のため、コースのメディアを保存できませんでした。空き容量を確保して再試行してください。"
   },
   "settings": {
     "title": "設定",
@@ -2503,8 +2504,31 @@
       },
       "usage": {
         "summary": "{{max}} 中 {{used}} を使用 · {{count}} / {{maxCount}} ファイル",
-        "fileStorage": "別枠のファイルストレージ：{{max}} 中 {{used}} を使用（解析内容とコース素材を含む）",
-        "fileStorageUnlimited": "別枠のファイルストレージ：{{used}} を使用（解析内容とコース素材を含む）"
+        "fileStorage": "別枠のファイルストレージ：{{max}} 中 {{used}} を使用",
+        "fileStorageUnlimited": "別枠のファイルストレージ：{{used}} を使用",
+        "nearLimit": "ストレージが埋まりつつあります。",
+        "viewUsage": "使用量を見る",
+        "full": "ストレージがほぼいっぱいです。新しいアップロードや生成されたメディアが保存できない場合があります。",
+        "atLimit": "ストレージがいっぱいです。新しいアップロードや生成されたメディアは保存できません。",
+        "manageStorage": "ストレージを管理"
+      },
+      "storage": {
+        "title": "ストレージ使用量",
+        "summary": "{{max}} 中 {{used}} を使用 · 残り {{left}}",
+        "summaryUnlimited": "{{used}} を使用",
+        "loadFailed": "ストレージの使用量を読み込めませんでした。",
+        "coursesLabel": "コース · 使用量の多い順",
+        "courseMedia": "メディア {{count}} 件",
+        "moreCourses": "ほかのコース：{{count}} 件 · {{bytes}}",
+        "noCourses": "ストレージを使用しているコースはまだありません。",
+        "materialsLabel": "ナレッジベースの資料",
+        "materialsRow": "ファイル：{{count}} 件 · 解析内容を含む",
+        "manageMaterials": "ナレッジベースで管理",
+        "otherLabel": "その他",
+        "unassigned": "まだコースにも資料にも属していないコンテンツ",
+        "unassignedHint": "生成されたコンテンツは、コースに保存されるまでここで待機します。どのコースにも保存されなかったものは自動的に解放され、手動では削除できません。",
+        "foot": "コースや資料を削除すると、その分の容量はすぐに解放されます。この操作は取り消せません。",
+        "deleteCourse": "{{name}} を削除"
       },
       "empty": {
         "title": "ナレッジベースはまだ空です",

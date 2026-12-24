@@ -36,6 +36,7 @@ import { visibleOutlines } from '@/lib/generation-run-client/reducer';
 import { useGenerationRun } from '@/lib/generation-run-client/use-generation-run';
 import { ALL_STEPS } from './types';
 import { StepVisualizer } from '@/components/generation/step-visualizers';
+import { ManageStorageLink } from '@/components/workbench/ManageStorageLink';
 
 const log = createLogger('GenerationPreview');
 
@@ -327,6 +328,9 @@ function GenerationPreviewContent() {
   const paused = view.state === 'paused';
   const failureText = paused && view.error ? runFailureText(view.error) : null;
   const error = commandError ?? (failureText ? translateFailureText(failureText, t) : null);
+  // The asset pool had no room: the sentence ends with the way to free some.
+  const storageFull =
+    paused && commandError === null && view.error?.errorCode === 'ASSET_QUOTA_EXCEEDED';
   const pausedAtNarration = paused && isNarrationFailureStep(view.error?.step);
   const errorHeading =
     pausedAtNarration &&
@@ -405,6 +409,7 @@ function GenerationPreviewContent() {
             {error && (
               <div className="mx-auto max-w-2xl rounded-md border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
                 {error}
+                {storageFull ? <ManageStorageLink className="ml-2" /> : null}
               </div>
             )}
 

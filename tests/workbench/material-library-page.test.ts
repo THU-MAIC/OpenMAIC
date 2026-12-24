@@ -117,7 +117,9 @@ type LibraryHandler = (params: URLSearchParams) => Promise<Response> | Response;
 
 let library: LibraryHandler;
 let folders: () => Promise<Response> | Response;
+let storage: () => Promise<Response> | Response;
 const libraryCalls: URLSearchParams[] = [];
+const storageCalls: number[] = [];
 let uploadMaterial: (file: File) => Promise<Partial<MaterialSnapshot>>;
 const uploads: File[] = [];
 const stored = (id: string, extra: Extra = {}) => source(id, extra) as Partial<MaterialSnapshot>;
@@ -146,6 +148,10 @@ function stubFetch() {
       if (url.pathname === '/api/v1/material-folders') {
         folderReads += 1;
         return folders();
+      }
+      if (url.pathname === '/api/materials/storage') {
+        storageCalls.push(storageCalls.length);
+        return storage();
       }
       if (url.pathname === '/api/generate-classroom/capabilities') return json({ materials: {} });
       if (url.pathname === '/api/v1/materials') {
@@ -177,6 +183,7 @@ const mounted = new Set<() => Promise<void>>();
 const props = (extra: Record<string, unknown> = {}) => ({
   onChatWithMaterial: () => {},
   onLeave: () => {},
+  onDeleteCourse: () => Promise.resolve(true),
   ...extra,
 });
 
@@ -216,6 +223,22 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+
+/** What `GET /api/materials/storage` answers: two courses sharing nothing, largest first. */
+const GB = 1024 ** 3;
+const STORAGE = {
+  quotaBytes: 10 * GB,
+  usedBytes: 5 * GB + 1400 * 1024 ** 2 + 310 * 1024 ** 2 + 2 * GB + 95 * 1024 ** 2,
+  courses: [
+    { courseId: 'c1', name: 'Insulin', bytes: 5 * GB, mediaCount: 42 },
+    { courseId: 'c2', name: 'Mechanics', bytes: 1400 * 1024 ** 2, mediaCount: 18 },
+    { courseId: 'c3', name: 'Grammar', bytes: 310 * 1024 ** 2, mediaCount: 7 },
+    { courseId: 'c4', name: 'Hidden 1', bytes: 50 * 1024 ** 2, mediaCount: 1 },
+    { courseId: 'c5', name: 'Hidden 2', bytes: 45 * 1024 ** 2, mediaCount: 1 },
+  ],
+  materials: { count: 3, bytes: 2 * GB },
+  otherBytes: 95 * 1024 ** 2,
+};
 
 const inDocument = (testId: string) =>
   document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -273,6 +296,8 @@ beforeEach(() => {
   stream.listeners.clear();
   writeCalls.length = 0;
   folderReads = 0;
+  storageCalls.length = 0;
+  storage = () => json(STORAGE);
   writeMaterial = ({ path }) => accepted(path === '/material-folders' ? 'f-new' : 'x');
   uploadMaterial = async (file) =>
     stored(`stored-${file.name}`, { name: file.name, extraction: { status: 'idle' } });
@@ -456,9 +481,9 @@ describe('the list', () => {
       'workspace.knowledgeBase.limits.perFile{"document":"50 MB","media":"50 MB"}',
     );
     expect(page.query('kb-upload-limits')?.className).toContain('md:hidden');
-    // The file storage meter (asset pool) is intentionally not shown until a
-    // user-facing management interface is available. See THU-MAIC/OpenMAIC#2578.
-    expect(page.query('kb-file-storage')).toBeNull();
+    // The pool (file storage) is its own cell beside the allowance, and the
+    // entry to the storage panel. `the file storage cell and the storage panel`.
+    expect(page.query('kb-usage')!.contains(page.query('kb-file-storage'))).toBe(false);
     await page.dispose();
   });
 
@@ -2393,4 +2418,170 @@ it('puts configuration guidance on unavailable parsing and keeps retry immediate
   expect(items.at(-1)?.textContent).toContain('workspace.knowledgeBase.actions.delete');
   await press(document.activeElement!, 'Escape');
   await page.dispose();
+});
+
+describe('the file storage cell and the storage panel', () => {
+  const withLimits = (limits: Record<string, unknown>) => {
+    library = (params) =>
+      json({
+        materials: [source('a')],
+        ...(params.get('limits') === '0' ? {} : { limits: { ...LIMITS, ...limits } }),
+      });
+  };
+  const statusText = () => inDocument('kb-file-storage-status')?.textContent ?? null;
+  const barOf = (cell: HTMLElement) => cell.querySelector<HTMLElement>('[role="progressbar"]');
+  const openPanel = async (page: Awaited<ReturnType<typeof openPage>>) => {
+    await page.click('kb-file-storage');
+    await settle();
+    return inDocument('kb-storage-panel');
+  };
+
+  it('is its own cell beside the allowance, and says nothing below 80%', async () => {
+    const page = await openPage();
+    const cell = page.query('kb-file-storage')!;
+    // The cell is the panel's entry, so it is a button.
+    expect(cell.tagName).toBe('BUTTON');
+    expect(cell.textContent).toBe(
+      'workspace.knowledgeBase.usage.fileStorage{"used":"4 KB","max":"10 GB"}',
+    );
+    expect(statusText()).toBeNull();
+    const bar = barOf(cell)!;
+    expect(bar.getAttribute('aria-valuenow')).toBe(String(LIMITS.assetUsedBytes));
+    expect(bar.getAttribute('aria-valuemax')).toBe(String(LIMITS.assetQuotaBytes));
+    // Quiet until it is opened.
+    expect(storageCalls).toHaveLength(0);
+    await page.dispose();
+  });
+
+  it('warns in words from 80%, in the failure colour from 90%, and says the pool is full at 100%', async () => {
+    withLimits({ assetUsedBytes: 8.4 * GB });
+    let page = await openPage();
+    expect(statusText()).toBe(
+      'workspace.knowledgeBase.usage.nearLimit workspace.knowledgeBase.usage.viewUsage',
+    );
+    await page.dispose();
+
+    withLimits({ assetUsedBytes: 9.6 * GB });
+    page = await openPage();
+    expect(statusText()).toBe(
+      'workspace.knowledgeBase.usage.full workspace.knowledgeBase.usage.manageStorage',
+    );
+    await page.dispose();
+
+    withLimits({ assetUsedBytes: 10 * GB });
+    page = await openPage();
+    expect(statusText()).toBe(
+      'workspace.knowledgeBase.usage.atLimit workspace.knowledgeBase.usage.manageStorage',
+    );
+    await page.dispose();
+  });
+
+  it('shows the usage without a bar when the deployment has no pool quota, and no cell without pool usage', async () => {
+    withLimits({ assetQuotaBytes: null });
+    let page = await openPage();
+    expect(page.query('kb-file-storage')?.textContent).toBe(
+      'workspace.knowledgeBase.usage.fileStorageUnlimited{"used":"4 KB"}',
+    );
+    expect(barOf(page.query('kb-file-storage')!)).toBeNull();
+    expect(statusText()).toBeNull();
+    await page.dispose();
+
+    withLimits({ assetUsedBytes: undefined });
+    page = await openPage();
+    expect(page.query('kb-usage')).not.toBeNull();
+    expect(page.query('kb-file-storage')).toBeNull();
+    await page.dispose();
+  });
+
+  it('opens from the cell and lists what holds the pool: courses largest first, materials, the rest', async () => {
+    const page = await openPage();
+    const panel = (await openPanel(page))!;
+    expect(storageCalls).toHaveLength(1);
+    expect(panel.textContent).toContain(
+      'workspace.knowledgeBase.storage.summary{"used":"8.8 GB","max":"10 GB","left":"1.2 GB"}',
+    );
+    // Three rows, largest first; the rest is one line that says how many and how much.
+    const rows = [...panel.querySelectorAll('div[data-testid^="kb-storage-course-"]')].map((row) =>
+      row.getAttribute('data-testid'),
+    );
+    expect(rows).toEqual(['kb-storage-course-c1', 'kb-storage-course-c2', 'kb-storage-course-c3']);
+    expect(inDocument('kb-storage-course-c1')?.textContent).toBe(
+      'Insulinworkspace.knowledgeBase.storage.courseMedia{"count":42}5 GBworkspace.delete',
+    );
+    expect(inDocument('kb-storage-more-courses')?.textContent).toBe(
+      'workspace.knowledgeBase.storage.moreCourses{"count":2,"bytes":"95 MB"}',
+    );
+    expect(inDocument('kb-storage-materials')?.textContent).toBe(
+      'workspace.knowledgeBase.storage.materialsRow{"count":3}2 GBworkspace.knowledgeBase.storage.manageMaterials',
+    );
+    expect(inDocument('kb-storage-other')?.textContent).toBe(
+      'workspace.knowledgeBase.storage.unassigned95 MB',
+    );
+    expect(panel.textContent).toContain('workspace.knowledgeBase.storage.foot');
+    await page.dispose();
+  });
+
+  it('deletes a course on the second press of its Delete, then reads the pool again', async () => {
+    const onDeleteCourse = vi.fn(async () => true);
+    const page = await openPage({ onDeleteCourse });
+    await openPanel(page);
+
+    // The first press asks, as the ⋯ menus do.
+    await choose('kb-storage-course-c1-delete');
+    expect(onDeleteCourse).not.toHaveBeenCalled();
+    expect(inDocument('kb-storage-course-c1-confirm-delete')?.textContent).toBe(
+      'workspace.confirmDelete',
+    );
+
+    await choose('kb-storage-course-c1-confirm-delete');
+    expect(onDeleteCourse).toHaveBeenCalledTimes(1);
+    expect(onDeleteCourse).toHaveBeenCalledWith('c1');
+    await settle();
+    // The panel and the cell both read again: the breakdown, and the listing's limits.
+    expect(storageCalls).toHaveLength(2);
+    expect(libraryCalls.length).toBeGreaterThan(1);
+    await page.dispose();
+  });
+
+  it('reads the pool again when the delete did not go through, and says nothing was deleted', async () => {
+    const onDeleteCourse = vi.fn(async () => false);
+    const page = await openPage({ onDeleteCourse });
+    await openPanel(page);
+    const before = libraryCalls.length;
+    await choose('kb-storage-course-c2-delete');
+    await choose('kb-storage-course-c2-confirm-delete');
+    await settle();
+    expect(onDeleteCourse).toHaveBeenCalledWith('c2');
+    expect(storageCalls).toHaveLength(2);
+    expect(libraryCalls.length).toBeGreaterThan(before);
+    // The toast is the shell's; the page adds none of its own.
+    expect(parseToast.error).not.toHaveBeenCalled();
+    await page.dispose();
+  });
+
+  it('says when the pool cannot be read, and reads again on Retry', async () => {
+    storage = () => json({ errorCode: 'INTERNAL_ERROR', error: 'boom' }, 500);
+    const page = await openPage();
+    let panel = (await openPanel(page))!;
+    expect(panel.textContent).toContain('workspace.knowledgeBase.storage.loadFailed');
+    expect(panel.querySelector('[data-testid="kb-storage-course-c1"]')).toBeNull();
+
+    storage = () => json(STORAGE);
+    await choose('kb-storage-retry');
+    await settle();
+    panel = inDocument('kb-storage-panel')!;
+    expect(storageCalls).toHaveLength(2);
+    expect(panel.textContent).not.toContain('workspace.knowledgeBase.storage.loadFailed');
+    expect(panel.querySelector('[data-testid="kb-storage-course-c1"]')).not.toBeNull();
+    await page.dispose();
+  });
+
+  it('leaves for the knowledge base list when its materials are to be managed there', async () => {
+    const page = await openPage();
+    expect(await openPanel(page)).not.toBeNull();
+    await choose('kb-storage-manage-materials');
+    await settle();
+    expect(inDocument('kb-storage-panel')).toBeNull();
+    await page.dispose();
+  });
 });

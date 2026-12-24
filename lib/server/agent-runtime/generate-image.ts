@@ -452,7 +452,7 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         if (error instanceof AssetStorageFullError) {
           log.warn(`[${toolCallId}] Image generation refused: the asset store is full`);
           return errorResult(
-            'Image generation failed: asset storage is full, so the generated image could not be stored. Nothing was saved. Ask the operator to raise the asset storage limit or free space, then try again.',
+            'Image generation failed: asset storage is full, so the generated image could not be stored. Nothing was saved. Tell the user that their storage is full and that they can free space from the storage panel of the knowledge base, then try again.',
             { stageId, reason: MEDIA_TOOL_ERROR_REASONS.storageFull },
           );
         }

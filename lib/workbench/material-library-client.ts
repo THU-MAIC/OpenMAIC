@@ -206,6 +206,37 @@ export async function fetchMaterialLibraryPage(input: {
   return { ...page, materials: page.materials.map(materialOf) };
 }
 
+/**
+ * One course of the storage panel: what it holds in the asset pool. A course
+ * that holds nothing is not listed.
+ */
+export interface LibraryStorageCourse {
+  readonly courseId: string;
+  readonly name: string;
+  readonly bytes: number;
+  readonly mediaCount: number;
+}
+
+/** What holds the owner's share of the asset pool, as `GET /api/materials/storage` returns it. */
+export interface LibraryStorage {
+  /** `null`: the deployment has no pool quota. */
+  readonly quotaBytes: number | null;
+  readonly usedBytes: number;
+  /** Largest first. An asset two courses share is part of each course's bytes. */
+  readonly courses: readonly LibraryStorageCourse[];
+  /** Pool bytes held by the owner's materials: originals and what they were parsed into. */
+  readonly materials: { readonly count: number; readonly bytes: number };
+  /** Live bytes that no course and no material of the owner holds. */
+  readonly otherBytes: number;
+}
+
+/** The owner's pool usage, split by what holds it. Read when the storage panel opens. */
+export async function fetchLibraryStorage(signal?: AbortSignal): Promise<LibraryStorage> {
+  const response = await fetch('/api/materials/storage', { cache: 'no-store', signal });
+  if (!response.ok) throw await materialLibraryErrorOf(response);
+  return (await response.json()) as LibraryStorage;
+}
+
 /** The owner's folders by name, each with its ready-source count. */
 export async function fetchMaterialLibraryFolders(
   signal?: AbortSignal,

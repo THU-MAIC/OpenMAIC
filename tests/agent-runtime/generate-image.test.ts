@@ -471,6 +471,11 @@ describe('generate_image tool', () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain('asset storage is full');
     expect(result.content[0].text).toContain('Nothing was saved');
+    // What the user can do is something they can do themselves (#2634). The
+    // sentence that sent them to "the operator" is gone: on a self-hosted
+    // deployment the user is the operator.
+    expect(result.content[0].text).not.toContain('Ask the operator');
+    expect(result.content[0].text).toContain('storage panel of the knowledge base');
     expect(result.details).toEqual({
       stageId: 'stage-owner',
       reason: 'ASSET_QUOTA_EXCEEDED',

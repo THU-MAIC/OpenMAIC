@@ -33,6 +33,15 @@ export function providerFailureText(failure: {
   if (failure.errorCode === 'PROVIDER_QUOTA_EXHAUSTED') return { key: 'generation.quotaExhausted' };
 }
 
+/**
+ * The owner's asset pool had no room for what the run produced. Checked before
+ * the step, because the sentence is the same wherever the run ran out.
+ */
+export function storageFullText(failure: { errorCode?: string }): FailureText | undefined {
+  if (failure.errorCode === 'ASSET_QUOTA_EXCEEDED') return { key: 'generation.storageFull' };
+  return undefined;
+}
+
 export function isNarrationFailureStep(step: string | null | undefined): boolean {
   return typeof step === 'string' && /^scene:\d+:narration$/.test(step);
 }
@@ -58,6 +67,8 @@ export function pendingSceneFailureText(
   if (failure.errorCode === 'QWEN_VC_RECLONE_REQUIRED') {
     return { key: 'generation.qwenCloneNewGenerationHint' };
   }
+  const storage = storageFullText(failure);
+  if (storage) return storage;
   const provider = providerFailureText(failure);
   if (provider) return provider;
   if (isNarrationFailureStep(failure.step)) return { key: 'generation.speechFailed' };
@@ -72,6 +83,8 @@ export function sceneFailureText(failure: {
   statusCode?: number;
 }): FailureText {
   const { errorCode, statusCode } = failure;
+  const storage = storageFullText(failure);
+  if (storage) return storage;
   const provider = providerFailureText(failure);
   if (provider) return provider;
   if (errorCode === 'MISSING_API_KEY' || statusCode === 401 || statusCode === 403) {
@@ -96,6 +109,8 @@ export function runFailureText(
 ): FailureText {
   if (failure.errorCode === 'QWEN_VC_RECLONE_REQUIRED')
     return { key: 'generation.qwenCloneNewGenerationHint' };
+  const storage = storageFullText(failure);
+  if (storage) return storage;
   const provider = providerFailureText(failure);
   if (provider) return provider;
   const step = failure.step ?? '';
