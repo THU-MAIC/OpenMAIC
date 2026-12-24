@@ -215,6 +215,9 @@ function slotImageProvider(ownerId: string | undefined) {
           (resolved.trustsModelCatalogue === false
             ? undefined
             : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+        ...(resolved.trustsModelCatalogue === false
+          ? { trustsModelCatalogue: false as const }
+          : {}),
         fetchImpl: resolved.managed
           ? managedMediaProviderFetch
           : resolved.userEndpoint
@@ -247,6 +250,7 @@ function slotImageConfig(
       (connection.trustsModelCatalogue === false
         ? undefined
         : IMAGE_PROVIDERS[providerId]?.models?.[0]?.id),
+    ...(connection.trustsModelCatalogue === false ? { trustsModelCatalogue: false as const } : {}),
     fetchImpl: connection.managed
       ? managedMediaProviderFetch
       : connection.userEndpoint
@@ -405,23 +409,28 @@ export function buildGenerateImageTool(deps: GenerateImageToolDeps): AgentTool<
         );
       }
 
+      const rawOptions: ImageGenerationOptions = {
+        prompt: params.styleHint
+          ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
+          : prompt,
+        aspectRatio: params.aspectRatio ?? '16:9',
+      };
       let options: ImageGenerationOptions;
-      try {
-        options = validateImageSize(providerId, model, {
-          prompt: params.styleHint
-            ? `${prompt}\nStyle direction: ${params.styleHint.trim()}`
-            : prompt,
-          aspectRatio: params.aspectRatio ?? '16:9',
-        }).options;
-      } catch (error) {
-        if (!(error instanceof UnsupportedImageSizeError)) throw error;
-        // The provider and model stay in the server log; the agent gets the
-        // size and what the model accepts, and can call again with valid ones.
-        log.warn(`[${toolCallId}] Image generation rejected: ${error.message}`);
-        return errorResult(formatImageSizeIssues(error.issues), {
-          stageId,
-          reason: MEDIA_TOOL_ERROR_REASONS.invalidOptions,
-        });
+      if (providerConfig.trustsModelCatalogue === false) {
+        options = rawOptions;
+      } else {
+        try {
+          options = validateImageSize(providerId, model, rawOptions).options;
+        } catch (error) {
+          if (!(error instanceof UnsupportedImageSizeError)) throw error;
+          // The provider and model stay in the server log; the agent gets the
+          // size and what the model accepts, and can call again with valid ones.
+          log.warn(`[${toolCallId}] Image generation rejected: ${error.message}`);
+          return errorResult(formatImageSizeIssues(error.issues), {
+            stageId,
+            reason: MEDIA_TOOL_ERROR_REASONS.invalidOptions,
+          });
+        }
       }
       const ioSignal = combineSignals(callerSignal, deps.timeoutMs ?? GENERATE_IMAGE_TIMEOUT_MS);
 

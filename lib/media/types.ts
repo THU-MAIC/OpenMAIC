@@ -192,6 +192,8 @@ export interface ImageGenerationConfig {
   baseUrl?: string;
   /** Optional model ID override (uses provider default if omitted) */
   model?: string;
+  /** False when the registry catalogue does not describe this endpoint's models. */
+  trustsModelCatalogue?: false;
   /** Transport for provider requests (see {@link MediaProviderFetch}). */
   fetchImpl?: MediaProviderFetch;
 }
@@ -378,6 +380,8 @@ export interface VideoGenerationConfig {
   baseUrl?: string;
   /** Optional model ID override (uses provider default if omitted) */
   model?: string;
+  /** False when the registry catalogue does not describe this endpoint's models. */
+  trustsModelCatalogue?: false;
   /** Transport for provider requests (see {@link MediaProviderFetch}). */
   fetchImpl?: MediaProviderFetch;
   /**

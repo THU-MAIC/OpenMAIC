@@ -95,7 +95,12 @@ export async function generateImageStep(
   }
 
   authorizeMediaModel(connection, 'image', model);
-  const sizedOptions = sizeForModel(providerId, model, input.options, ctx);
+  // Custom OpenAI-compatible endpoints serve unlisted models whose size limits
+  // differ from GPT Image 2; do not enforce OpenAI catalog size rules on them.
+  const sizedOptions =
+    connection.trustsModelCatalogue === false
+      ? input.options
+      : sizeForModel(providerId, model, input.options, ctx);
 
   ctx.log.info(
     `Generating image: provider=${providerId}, model=${model || 'default'}, ` +
