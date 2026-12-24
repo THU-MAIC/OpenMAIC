@@ -28,7 +28,11 @@ import {
   type TokenPlanModality,
   type TokenPlanPreset,
 } from '@/lib/config/token-plan-presets';
-import { presetIdFor, tokenPlanPresetId } from '@/lib/config/preset-ids';
+import {
+  OPENAI_COMPATIBLE_IMAGE_PRESET_ID,
+  presetIdFor,
+  tokenPlanPresetId,
+} from '@/lib/config/preset-ids';
 import { STAGE_SLOTS, type SlotCapability, type SlotId } from '@/lib/config/model-slots';
 import type { LlmStage } from '@/lib/server/model-routes';
 import { getCatalogThinkingCapability } from '@/lib/ai/model-metadata';
@@ -92,7 +96,7 @@ const REGISTRIES: Record<SlotCapability, Record<string, RegistryEntry>> = {
   webFetch: WEB_FETCH_PROVIDERS,
 };
 
-export { PRESET_ID_OVERRIDES } from '@/lib/config/preset-ids';
+export { OPENAI_COMPATIBLE_IMAGE_PRESET_ID, PRESET_ID_OVERRIDES } from '@/lib/config/preset-ids';
 
 /**
  * Registry entries with no usable default endpoint, besides those whose
@@ -115,8 +119,6 @@ const MODALITY_CAPABILITY: Record<TokenPlanModality, SlotCapability> = {
   webSearch: 'webSearch',
   webFetch: 'webFetch',
 };
-
-export const OPENAI_COMPATIBLE_IMAGE_PRESET_ID = 'openai-compatible-image';
 
 function singlePresets(): ProviderPreset[] {
   const presets: ProviderPreset[] = [];

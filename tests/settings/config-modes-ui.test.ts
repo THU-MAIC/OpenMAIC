@@ -331,6 +331,14 @@ describe('the settings sections', () => {
     const tabs = [...document.body.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
     expect(tabs).not.toContain('settings.providers');
     expect(tabs).toContain('settings.imageSettings');
+    // Image is unlocked and supports adding custom OpenAI-compatible image providers.
+    expect(document.body.textContent).toContain('settings.addProviderButton');
+    const videoTab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+      (tab) => tab.textContent === 'settings.videoSettings',
+    );
+    expect(videoTab).toBeDefined();
+    click(videoTab!);
+    await flush();
     expect(document.body.textContent).not.toContain('settings.addProviderButton');
   });
 

@@ -42,7 +42,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { MONO_LOGO_PROVIDERS } from '@/lib/ai/providers';
 import type { SlotCapability } from '@/lib/config/model-slots';
-import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/provider-presets';
+import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/preset-ids';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
 import { serviceEntries, type ServiceEntry } from '@/lib/model-settings/services';

@@ -6,6 +6,9 @@
  */
 import type { SlotCapability } from '@/lib/config/model-slots';
 
+/** Preset id for user- or operator-configured OpenAI-compatible image endpoints. */
+export const OPENAI_COMPATIBLE_IMAGE_PRESET_ID = 'openai-compatible-image';
+
 /**
  * Preset ids for registry entries whose own id is taken: web search entries
  * that share an id with a chat provider, and image entries that share an id

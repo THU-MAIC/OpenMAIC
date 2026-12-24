@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Plus } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { cn } from '@/lib/utils';
-import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/provider-presets';
+import { OPENAI_COMPATIBLE_IMAGE_PRESET_ID } from '@/lib/config/preset-ids';
 import type { ApplyChange, ModelSettingsView } from '@/lib/model-settings/client';
 import { newProviderId } from '@/lib/model-settings/edit';
 import { reportApply } from './server-settings';
