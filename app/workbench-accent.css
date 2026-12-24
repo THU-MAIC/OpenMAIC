@@ -1,0 +1,18 @@
+/* Shared product accent roles. Keep these on the root so classroom and
+   workbench surfaces can be themed even when rendered in separate portals. */
+:root {
+  --om-accent: #7c3aed;
+  --om-accent-solid: #7c3aed;
+  --om-accent-solid-hover: #6d28d9;
+  --om-accent-soft: #f3efff;
+  --om-accent-border: #ddd6ff;
+  --om-accent-border-hover: #cfc5ff;
+  --om-accent-ink: #6d28d9;
+  --om-accent-2: #8b5cf6;
+}
+.dark {
+  --om-accent: #a78bfa;
+  --om-accent-soft: color-mix(in srgb, var(--om-accent-2) 20%, transparent);
+  --om-accent-border: color-mix(in srgb, var(--om-accent) 28%, transparent);
+  --om-accent-ink: color-mix(in srgb, var(--om-accent) 67%, white);
+}

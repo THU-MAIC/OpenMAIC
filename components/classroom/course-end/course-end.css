@@ -13,13 +13,28 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
   --ce-ink: #0f172a;
   --ce-mute: #64748b;
   --ce-line: rgba(15, 23, 42, 0.1);
-  --ce-tint: rgba(124, 58, 237, 0.06);
+  --ce-tint: color-mix(in srgb, var(--om-accent) 6%, transparent);
   --ce-raised: #fff;
-  --ce-accent: #7c3aed;
-  --ce-pri: linear-gradient(180deg, #8143ef, #6d28d9);
-  --ce-scrim: rgba(30, 20, 60, 0.26);
-  --ce-card-sh: 0 1px 2px rgba(15, 23, 42, 0.05), 0 24px 56px -16px rgba(76, 29, 149, 0.34);
-  --ce-medal-shadow: rgba(49, 16, 102, 0.34);
+  --ce-accent: var(--om-accent);
+  --ce-pri: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--om-accent-solid) 92%, white),
+    var(--om-accent-solid-hover)
+  );
+  --ce-scrim: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--om-accent-solid) 26%, black) 26%,
+    transparent
+  );
+  --ce-card-sh:
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 24px 56px -16px
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 63%, black) 34%, transparent);
+  --ce-medal-shadow: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--om-accent-solid) 43%, black) 34%,
+    transparent
+  );
   container-type: inline-size;
   position: absolute;
   inset: 0;
@@ -37,14 +52,14 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
   --ce-ink: #f8fafc;
   --ce-mute: #94a3b8;
   --ce-line: rgba(255, 255, 255, 0.12);
-  --ce-tint: rgba(167, 139, 250, 0.09);
+  --ce-tint: color-mix(in srgb, var(--om-accent) 9%, transparent);
   --ce-raised: #1b2336;
-  --ce-accent: #a78bfa;
-  --ce-pri: linear-gradient(180deg, #8b5cf6, #7c3aed);
+  --ce-accent: var(--om-accent);
+  --ce-pri: linear-gradient(180deg, var(--om-accent-2), var(--om-accent-solid));
   --ce-scrim: rgba(5, 6, 20, 0.7);
   --ce-card-sh:
     0 1px 2px rgba(0, 0, 0, 0.3), 0 28px 64px -16px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba(167, 139, 250, 0.08);
+    0 0 0 1px color-mix(in srgb, var(--om-accent) 8%, transparent);
   --ce-medal-shadow: rgba(0, 0, 0, 0.6);
 }
 @keyframes ce-fade {
@@ -139,7 +154,8 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
   box-shadow:
     0 1px 1px rgba(255, 255, 255, 0.35) inset,
     0 -1px 1px rgba(0, 0, 0, 0.2) inset,
-    0 6px 16px -6px rgba(49, 16, 102, 0.45);
+    0 6px 16px -6px
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 43%, black) 45%, transparent);
 }
 .ce-rim {
   border-radius: 0;
@@ -156,8 +172,10 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
   inset: 0;
   border-radius: 50%;
   background: repeating-conic-gradient(
+    in srgb,
     rgba(255, 255, 255, 0.28) 0 1.2deg,
-    rgba(40, 10, 90, 0.22) 1.2deg 2.4deg
+    color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 37%, black) 22%, transparent)
+      1.2deg 2.4deg
   );
   -webkit-mask: radial-gradient(closest-side, transparent 92%, #000 93%);
   mask: radial-gradient(closest-side, transparent 92%, #000 93%);
@@ -169,17 +187,22 @@ body:has([data-pbl-workspace][data-expanded='true']) .ce-scene-portal {
   background: var(--ce-disc);
   box-shadow:
     0 1px 2px rgba(255, 255, 255, 0.55) inset,
-    0 -1px 2px rgba(40, 10, 90, 0.32) inset,
-    0 0 0 1px rgba(40, 10, 90, 0.14);
+    0 -1px 2px
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 37%, black) 32%, transparent)
+      inset,
+    0 0 0 1px
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 37%, black) 14%, transparent);
 }
 .ce-groove {
   position: absolute;
   inset: 14.5%;
   border-radius: 50%;
-  border: 1px solid rgba(40, 10, 90, 0.2);
+  border: 1px solid
+    color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 37%, black) 20%, transparent);
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.4),
-    inset 0 1px 0 rgba(40, 10, 90, 0.1);
+    inset 0 1px 0
+      color-mix(in srgb, color-mix(in srgb, var(--om-accent-solid) 37%, black) 10%, transparent);
 }
 .ce-sheen {
   position: absolute;
