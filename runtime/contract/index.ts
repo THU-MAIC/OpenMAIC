@@ -5,6 +5,7 @@
  * instead, which need no TypeBox.
  */
 export * from './schema/common';
+export * from './schema/pbl-studies';
 export * from './schema/capabilities';
 export * from './schema/generations';
 export * from './schema/courses';

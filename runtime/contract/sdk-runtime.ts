@@ -26,6 +26,8 @@ export interface RuntimeClientOptions {
   /** With the service key: the owner the call acts for, sent in the principal header. */
   principal?: Principal;
   fetch?: typeof fetch;
+  /** Decode successful JSON responses. Files and event streams pass through unread. */
+  readJson?: (response: Response) => Promise<unknown>;
 }
 
 export interface RequestOptions {
@@ -36,12 +38,14 @@ export interface RequestOptions {
 export class RuntimeApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly reason?: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, reason?: string) {
     super(message);
     this.name = 'RuntimeApiError';
     this.status = status;
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -54,18 +58,20 @@ export function encodePrincipal(principal: Principal): string {
 }
 
 async function errorOf(response: Response): Promise<RuntimeApiError> {
+  let reason: string | undefined;
   let code = `HTTP_${response.status}`;
   let message = response.statusText || code;
   try {
     const body = (await response.json()) as Partial<ErrorBody>;
     if (body.error && typeof body.error.code === 'string') {
       code = body.error.code;
+      if (typeof body.error.reason === 'string') reason = body.error.reason;
       message = typeof body.error.message === 'string' ? body.error.message : code;
     }
   } catch {
     // Not an ErrorBody: keep the status.
   }
-  return new RuntimeApiError(response.status, code, message);
+  return new RuntimeApiError(response.status, code, message, reason);
 }
 
 /**
@@ -154,7 +160,8 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       signal: request.signal,
     });
     if (!response.ok) throw await errorOf(response);
-    return operation.answer === 'json' ? ((await response.json()) as unknown) : response;
+    if (operation.answer !== 'json') return response;
+    return options.readJson ? options.readJson(response) : (response.json() as Promise<unknown>);
   };
   const client: Record<string, unknown> = {};
   for (const operationId of Object.keys(OPERATIONS) as OperationId[]) {

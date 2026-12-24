@@ -13,6 +13,23 @@
  */
 import { Type, type TObject, type TSchema } from 'typebox';
 
+import { pblStudyOperations } from './pbl-operations';
+import {
+  PblScene,
+  ProjectReference,
+  SampleReference,
+  PblProject,
+  PblHistory,
+  PblBoard,
+  PblFile,
+  PblReport,
+  PblCommandResult,
+  PblTerminal,
+  PblWorkspace,
+  PblStudy,
+  PblStudyFrame,
+  PblStudyReceipt,
+} from './schema/pbl-studies';
 import { Capabilities, CallerPrincipal, Principal } from './schema/capabilities';
 import {
   CaughtUpFrame,
@@ -166,6 +183,20 @@ export const namedSchemas = {
   ResourceChanged,
   NotificationFrame,
   ConnectionFile,
+  PblScene,
+  ProjectReference,
+  SampleReference,
+  PblProject,
+  PblHistory,
+  PblBoard,
+  PblFile,
+  PblReport,
+  PblCommandResult,
+  PblTerminal,
+  PblWorkspace,
+  PblStudy,
+  PblStudyFrame,
+  PblStudyReceipt,
 } satisfies Record<string, TSchema>;
 
 export type OperationResponse =
@@ -239,6 +270,7 @@ const receipt = (description: string) =>
   }) as const satisfies OperationResponse;
 
 export const operations = {
+  ...pblStudyOperations,
   getCapabilities: {
     method: 'GET',
     path: '/v1/capabilities',

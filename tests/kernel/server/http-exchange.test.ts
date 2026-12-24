@@ -5,10 +5,12 @@
 import { request as httpRequest } from 'node:http';
 import type { ServerResponse } from 'node:http';
 
+import { Value } from 'typebox/value';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { operations } from '@/runtime/contract';
 import {
+  createRuntimeClient,
   encodePrincipal,
   readFrames,
   type GenerationStreamFrame,
@@ -444,5 +446,143 @@ describe('readFrames', () => {
       break;
     }
     expect(cancel).toHaveBeenCalled();
+  });
+});
+
+describe('project study transport', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const key = '00000000-0000-4000-8000-000000000002';
+
+  it.each(['guidedProject', 'rolePlay'])(
+    'reads a %s snapshot without a workspace',
+    async (kind) => {
+      const snapshot = {
+        seq: 2,
+        view: {
+          id,
+          revision: 2,
+          title: 'Practice',
+          actions: ['chat'],
+          busy: false,
+          reportAvailable: false,
+          state: {
+            status: 'learning',
+            position: { milestoneIndex: 0, stageIndex: 0, milestoneId: null },
+          },
+          stage: { kind },
+          role: kind === 'rolePlay' ? 'customer' : 'mentor',
+          messages: [],
+          decisions: [],
+          questions: [],
+        },
+      };
+      expect(Value.Check(operations.getPblStudy.response.schema, snapshot)).toBe(true);
+      const baseUrl = await serve({ getPblStudy: async () => json<'getPblStudy'>(200, snapshot) });
+      const client = createRuntimeClient({ baseUrl, token: TOKEN });
+      expect(await client.getPblStudy({ id })).toEqual(snapshot);
+    },
+  );
+
+  it('round-trips a revisioned action, the initial board and a typed refusal', async () => {
+    const baseUrl = await serve({
+      evaluatePblStudy: async ({ params, body, idempotencyKey }) =>
+        json<'evaluatePblStudy'>(202, {
+          idempotencyKey,
+          duplicate: false,
+          seq: body.revision + 1,
+          resource: { type: 'pbl_study', id: params.id! },
+        }),
+      getPblBoard: async ({ query }) =>
+        json<'getPblBoard'>(200, {
+          whiteboard: null,
+          lastSeq: query.seq === -1 ? null : query.seq,
+        }),
+      savePblStudy: async () => ({
+        kind: 'error',
+        status: 409,
+        error: {
+          code: 'SANDBOX_CONFLICT',
+          message: 'File changed.',
+          reason: 'WORKSPACE_FILE_CONFLICT',
+        },
+      }),
+    });
+    const client = createRuntimeClient({ baseUrl, token: TOKEN });
+    await expect(
+      client.evaluatePblStudy({ id, idempotencyKey: key, body: { revision: 4 } }),
+    ).resolves.toEqual({
+      idempotencyKey: key,
+      duplicate: false,
+      seq: 5,
+      resource: { type: 'pbl_study', id },
+    });
+    await expect(client.getPblBoard({ id, boardSession: 'initial', seq: -1 })).resolves.toEqual({
+      whiteboard: null,
+      lastSeq: null,
+    });
+    await expect(
+      client.getPblBoard({ id, boardSession: 'initial', seq: -2 }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      client.savePblStudy({
+        id,
+        idempotencyKey: id,
+        body: { revision: 5, path: 'main.py', text: '', expectedHash: 'a'.repeat(64) },
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'SANDBOX_CONFLICT',
+      reason: 'WORKSPACE_FILE_CONFLICT',
+    });
+  });
+
+  it('never dispatches a command with a missing key or a mismatched payload', async () => {
+    const handler = vi.fn(async () => refuse(409, 'UNEXPECTED', 'Unexpected invocation'));
+    const baseUrl = await serve({
+      evaluatePblStudy: handler,
+      openPblStudy: handler,
+      createPblSample: handler,
+    });
+    const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+      fetch(baseUrl + '/v1/pbl-studies' + path, {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + TOKEN,
+          'content-type': 'application/json',
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+    expect((await post('/' + id + '/evaluate', { revision: 3 })).status).toBe(400);
+    expect(
+      (
+        await post(
+          '/' + id + '/evaluate',
+          { revision: 3, type: 'next' },
+          { 'idempotency-key': key },
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await post(
+          '',
+          { courseId: 'c', sceneId: 's', ownerId: 'other' },
+          { 'idempotency-key': key },
+        )
+      ).status,
+    ).toBe(400);
+    const sample = { id: 'pbl-' + id, project: { id: 'sample', version: '1' } };
+    expect(Value.Check(operations.createPblSample.body, sample)).toBe(true);
+    const hash = 'a'.repeat(64);
+    for (const binding of [
+      { assetId: 'asset' },
+      { assetId: 'asset', checksum: hash },
+      { packageId: hash },
+    ]) {
+      const body = { ...sample, project: { ...sample.project, ...binding } };
+      expect((await post('/samples', body, { 'idempotency-key': key })).status).toBe(400);
+    }
+    expect(handler).not.toHaveBeenCalled();
   });
 });

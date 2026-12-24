@@ -112,7 +112,8 @@ export function readQuery(
     if (text !== undefined) {
       const { type } = schema as { type?: unknown };
       // At most 15 digits: always a safe integer. Anything else fails the schema.
-      if (type === 'integer' && /^\d{1,15}$/.test(text)) value[name] = Number(text);
+      if (type === 'integer' && /^(?:\d{1,15}|-[1-9]\d{0,14})$/.test(text))
+        value[name] = Number(text);
       else if (type === 'boolean' && /^(true|false)$/.test(text)) value[name] = text === 'true';
       else value[name] = text;
     }

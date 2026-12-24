@@ -72,7 +72,8 @@ function sendError(
 }
 
 function sendRefusal(res: ServerResponse, { status, error, headers }: ErrorResult) {
-  sendError(res, status, error.code, error.message, headers);
+  const { code, message, reason } = error;
+  send(res, status, { error: { code, message, reason } } satisfies ErrorBody, headers);
 }
 
 export interface RuntimeHttpOptions {

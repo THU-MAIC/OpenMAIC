@@ -7,6 +7,9 @@
 import type { Static, TSchema } from 'typebox';
 import { describe, expectTypeOf, it } from 'vitest';
 
+import type { LearningView } from '@/lib/pbl/v3/types';
+import type { LearningWorkbench } from '@/lib/pbl/v3/workbench';
+import type { LearningReport } from '@/lib/pbl/v3/report';
 import type { namedSchemas } from '@/runtime/contract/routes';
 import type * as Sdk from '@/runtime/contract/generated/sdk';
 import type { GenerationRunInput, GenerationRunSnapshot } from '@/lib/server/generation/run/types';
@@ -26,6 +29,20 @@ type Checks = {
   >;
 };
 type SdkTypes = {
+  PblScene: Sdk.PblScene;
+  ProjectReference: Sdk.ProjectReference;
+  SampleReference: Sdk.SampleReference;
+  PblProject: Sdk.PblProject;
+  PblHistory: Sdk.PblHistory;
+  PblBoard: Sdk.PblBoard;
+  PblFile: Sdk.PblFile;
+  PblReport: Sdk.PblReport;
+  PblCommandResult: Sdk.PblCommandResult;
+  PblTerminal: Sdk.PblTerminal;
+  PblWorkspace: Sdk.PblWorkspace;
+  PblStudy: Sdk.PblStudy;
+  PblStudyFrame: Sdk.PblStudyFrame;
+  PblStudyReceipt: Sdk.PblStudyReceipt;
   ErrorBody: Sdk.ErrorBody;
   ResourceRef: Sdk.ResourceRef;
   CommandReceipt: Sdk.CommandReceipt;
@@ -112,6 +129,12 @@ describe('runtime SDK types', () => {
     >().toExtend<Sdk.GenerationSnapshot>();
   });
 
+  it('accepts the current study, workspace and report projections', () => {
+    expectTypeOf<LearningView>().toExtend<Sdk.PblStudy['view']>();
+    expectTypeOf<LearningWorkbench>().toExtend<Sdk.PblWorkspace>();
+    expectTypeOf<LearningReport>().toExtend<Sdk.PblReport>();
+  });
+
   it('types the inputs and answers of each operation', () => {
     expectTypeOf<
       Sdk.RuntimeClient['getCapabilities']
@@ -139,6 +162,34 @@ describe('runtime SDK types', () => {
     const typeOnly = (_: () => unknown) => undefined;
 
     typeOnly(() => client.getCapabilities());
+    typeOnly(() =>
+      client.createPblSample({
+        idempotencyKey: 'k',
+        body: {
+          id: 's',
+          // @ts-expect-error catalog samples cannot bind a learner-supplied asset
+          project: { id: 'sample', version: '1', assetId: 'asset' },
+        },
+      }),
+    );
+    typeOnly(() =>
+      client.openPblStudy({ idempotencyKey: 'k', body: { courseId: 'course', sceneId: 'scene' } }),
+    );
+    typeOnly(() =>
+      client.openPblStudy({
+        idempotencyKey: 'k',
+        // @ts-expect-error a scene determines the experience, not a client-supplied engine
+        body: { courseId: 'course', sceneId: 'scene', engine: 'other' },
+      }),
+    );
+    typeOnly(() =>
+      client.savePblStudy({
+        id: 's',
+        idempotencyKey: 'k',
+        // @ts-expect-error a file save is conditional on the observed content
+        body: { revision: 1, path: 'main.py', text: '' },
+      }),
+    );
     typeOnly(() => client.startGeneration({ idempotencyKey: 'k', body: { requirement: 'r' } }));
     // @ts-expect-error a command needs its Idempotency-Key
     typeOnly(() => client.startGeneration({ body: { requirement: 'r' } }));

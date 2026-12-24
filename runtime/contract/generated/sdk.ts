@@ -13,6 +13,8 @@ export type ErrorBody = {
   error: {
     /** Stable and machine-readable: UNAUTHENTICATED, NOT_FOUND, INVALID_REQUEST, IDEMPOTENCY_KEY_REUSED, OWNER_RETIRED, OWNER_BUSY, RUN_STATE_CONFLICT, SESSION_NOT_ACTIVE, QUESTION_CLOSED, ACTIVE_RUN_LIMIT, ... */
     code: string;
+    /** Machine-readable detail, for example the cause of a file conflict. */
+    reason?: string;
     /** For people; never parse it. */
     message: string;
   };
@@ -21,7 +23,14 @@ export type ErrorBody = {
 /** Which resource: its kind and id. */
 export type ResourceRef = {
   /** The kind of resource a reference or notification names. */
-  type: 'generation' | 'course' | 'folder' | 'session' | 'material' | 'material-folder';
+  type:
+    | 'generation'
+    | 'course'
+    | 'folder'
+    | 'session'
+    | 'material'
+    | 'material-folder'
+    | 'pbl_study';
   id: string;
 };
 
@@ -790,6 +799,401 @@ export type ConnectionFile = {
   startedAt: string;
 };
 
+export type PblScene = {
+  courseId: string;
+  sceneId: string;
+};
+
+export type ProjectReference = {
+  id: string;
+  version: string;
+  assetId?: string;
+  checksum?: string;
+  packageId?: string;
+};
+
+export type SampleReference = {
+  id: string;
+  version: string;
+};
+
+export type PblProject = {
+  hero: {
+    title: string;
+    description: string;
+    instructorName: string;
+    milestoneCount: number;
+    taskCount: number;
+    gains?: string[];
+    learningObjective?: string;
+    finishedWork?: string;
+  };
+  started: boolean;
+  studyId: string | null;
+  reportAvailable: boolean;
+  companions: boolean;
+  journey?: string;
+  projectChecksum?: string;
+  previewChecksum?: string;
+};
+
+export type PblHistory = {
+  through: number;
+  nextBefore: number | null;
+  conversation: Array<{
+    id: string;
+    speaker: string;
+    commandId?: string;
+    status?: string;
+    parts: Array<{
+      kind: string;
+      text?: string;
+    }>;
+  }>;
+};
+
+export type PblBoard = {
+  whiteboard: Record<string, unknown> | null;
+  lastSeq: number | null;
+  delivery?: {
+    sessionId: string;
+  };
+};
+
+export type PblFile = {
+  text: string;
+  hash: string;
+  changes: Array<{
+    start: number;
+    end: number;
+    kind: 'added' | 'modified' | 'deleted';
+  }>;
+};
+
+export type PblReport = {
+  studyId: string;
+  revision: number;
+  requiredComplete: boolean;
+  project: {
+    id: string;
+    version: string;
+    title: string;
+  };
+  milestones: Array<{
+    id: string;
+    title: string;
+    status: string;
+    stages: string[];
+  }>;
+  counts: Record<string, number>;
+  truncated: boolean;
+  analysis?: {
+    status: 'not_generated' | 'generating' | 'ready' | 'failed';
+    generatedAt?: string;
+    canRetry: boolean;
+    omitted: boolean;
+    findings: Array<{
+      category: string;
+      title: string;
+      detail: string;
+      evidence: string[];
+      quote?: string;
+    }>;
+  };
+};
+
+export type PblCommandResult = {
+  id: string;
+  state: 'starting' | 'running' | 'exited' | 'cancelled' | 'timed_out' | 'failed' | 'unknown';
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  truncated: boolean;
+};
+
+export type PblTerminal = {
+  id: string;
+  state: 'creating' | 'unknown' | 'running' | 'closed';
+};
+
+export type PblWorkspace = {
+  environmentId: string;
+  revision: number;
+  epoch: number;
+  canEdit: boolean;
+  editReason?: string | null;
+  canManageFiles: boolean;
+  canRun: boolean;
+  planning: boolean;
+  stoppedApplicationRunIds?: string[];
+  applicationRuntime?: {
+    sourceSequence: string;
+    runId?: string;
+    runState?: 'starting' | 'running' | 'exited' | 'cancelled' | 'timed_out' | 'failed' | 'unknown';
+    blockedBy?: string;
+    launchPaused: boolean;
+  };
+  commands: PblCommandResult[];
+  terminals: PblTerminal[];
+};
+
+/** Current progress. Use view.id for commands and view.revision for optimistic concurrency. Observations can change without advancing progress. */
+export type PblStudy = {
+  seq: number;
+  view: {
+    id: string;
+    revision: number;
+    title: string;
+    /** Stage actions and available study controls. For begin use canResumeOpening, for repair or retry use repairAction or roleRun.pausedTurn when supplied. */
+    actions: string[];
+    busy: boolean;
+    reportAvailable: boolean;
+    state: {
+      status: string;
+      journey?: string;
+      collected?: Record<
+        string,
+        {
+          tests: null | {
+            id: string;
+            status: 'passed' | 'failed' | 'error';
+            publicFeedback?: string;
+          };
+        }
+      >;
+      position: {
+        milestoneIndex: number;
+        stageIndex: number;
+        milestoneId: string | null;
+      };
+    };
+    stage: {
+      kind: string;
+    };
+    role: string | null;
+    files?: string[];
+    environmentId?: string | null;
+    environment?: {
+      state: string;
+      ready: boolean;
+    } | null;
+    evaluation?: {
+      id: string;
+      purpose?: 'compile';
+      state: string;
+      stdout: string;
+      stderr: string;
+    } | null;
+    /** Only a current result applies to the saved files. A previous result may be shown when those files cannot be checked. */
+    testedVersion?: 'current' | 'changed' | 'unavailable';
+    lastTestResult?: {
+      id: string;
+      status: 'passed' | 'failed' | 'error';
+      publicFeedback?: string;
+    };
+    activeTeachingTurn?: {
+      sessionId: string;
+      inputSeq: number;
+    };
+    roleRun?: {
+      canRetry: boolean;
+      pausedTurn?: {
+        sessionId: string;
+        inputSeq: number;
+      };
+    } | null;
+    needsOpening?: boolean;
+    canResumeOpening?: boolean;
+    canReconnectOpening?: boolean;
+    planApprovalHash?: string | null;
+    repairAction?: {
+      type: 'repair' | 'retry';
+      evaluationId: string;
+    };
+    conversation?: Array<{
+      id: string;
+      speaker: string;
+      commandId?: string;
+      status?: string;
+      parts: Array<{
+        kind: string;
+        text?: string;
+      }>;
+    }>;
+    conversationHistory?: Array<{
+      sessionId: string;
+      through: number;
+      role: string;
+    }>;
+    explainBoard?: PblBoard;
+    messages: Array<{
+      role: string;
+      text: string;
+    }>;
+    decisions: Array<{
+      id: string;
+      prompt: string;
+      responseType?: 'choice' | 'text';
+      responseLabel?: string;
+      requiresRationale?: boolean;
+      rationaleLabel?: string;
+      options: Array<{
+        id: string;
+        label: string;
+      }>;
+    }>;
+    questions: Array<{
+      q: string;
+      options: string[];
+      feedback?: {
+        passed: boolean;
+        selectedAnswer?: number;
+        explanation?: string;
+      };
+    }>;
+  };
+  workbench?: PblWorkspace | null;
+};
+
+export type PblStudyFrame =
+  | {
+      type: 'snapshot';
+      seq: number;
+      view: {
+        id: string;
+        revision: number;
+        title: string;
+        /** Stage actions and available study controls. For begin use canResumeOpening, for repair or retry use repairAction or roleRun.pausedTurn when supplied. */
+        actions: string[];
+        busy: boolean;
+        reportAvailable: boolean;
+        state: {
+          status: string;
+          journey?: string;
+          collected?: Record<
+            string,
+            {
+              tests: null | {
+                id: string;
+                status: 'passed' | 'failed' | 'error';
+                publicFeedback?: string;
+              };
+            }
+          >;
+          position: {
+            milestoneIndex: number;
+            stageIndex: number;
+            milestoneId: string | null;
+          };
+        };
+        stage: {
+          kind: string;
+        };
+        role: string | null;
+        files?: string[];
+        environmentId?: string | null;
+        environment?: {
+          state: string;
+          ready: boolean;
+        } | null;
+        evaluation?: {
+          id: string;
+          purpose?: 'compile';
+          state: string;
+          stdout: string;
+          stderr: string;
+        } | null;
+        /** Only a current result applies to the saved files. A previous result may be shown when those files cannot be checked. */
+        testedVersion?: 'current' | 'changed' | 'unavailable';
+        lastTestResult?: {
+          id: string;
+          status: 'passed' | 'failed' | 'error';
+          publicFeedback?: string;
+        };
+        activeTeachingTurn?: {
+          sessionId: string;
+          inputSeq: number;
+        };
+        roleRun?: {
+          canRetry: boolean;
+          pausedTurn?: {
+            sessionId: string;
+            inputSeq: number;
+          };
+        } | null;
+        needsOpening?: boolean;
+        canResumeOpening?: boolean;
+        canReconnectOpening?: boolean;
+        planApprovalHash?: string | null;
+        repairAction?: {
+          type: 'repair' | 'retry';
+          evaluationId: string;
+        };
+        conversation?: Array<{
+          id: string;
+          speaker: string;
+          commandId?: string;
+          status?: string;
+          parts: Array<{
+            kind: string;
+            text?: string;
+          }>;
+        }>;
+        conversationHistory?: Array<{
+          sessionId: string;
+          through: number;
+          role: string;
+        }>;
+        explainBoard?: PblBoard;
+        messages: Array<{
+          role: string;
+          text: string;
+        }>;
+        decisions: Array<{
+          id: string;
+          prompt: string;
+          responseType?: 'choice' | 'text';
+          responseLabel?: string;
+          requiresRationale?: boolean;
+          rationaleLabel?: string;
+          options: Array<{
+            id: string;
+            label: string;
+          }>;
+        }>;
+        questions: Array<{
+          q: string;
+          options: string[];
+          feedback?: {
+            passed: boolean;
+            selectedAnswer?: number;
+            explanation?: string;
+          };
+        }>;
+      };
+      workbench?: PblWorkspace | null;
+    }
+  | {
+      type: 'observed';
+    };
+
+export type PblStudyReceipt = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  /** True when this key was already accepted: nothing was applied again, and the receipt is the original one. */
+  duplicate: boolean;
+  /** Which resource: its kind and id. */
+  resource: ResourceRef;
+  /** The resource's sequence number right after the command was applied. Read the snapshot or follow the events from here. */
+  seq: number;
+  /** The resource's state right after the command was applied, as its snapshot names it. It may have moved on since. */
+  state?: string;
+  result?: {
+    stale?: boolean;
+    alreadyStarted?: boolean;
+  };
+};
+
 export interface OperationInfo {
   method: 'GET' | 'POST' | 'PUT';
   path: string;
@@ -799,6 +1203,181 @@ export interface OperationInfo {
 }
 
 export const OPERATIONS = {
+  listPblSamples: {
+    method: 'GET',
+    path: '/v1/pbl-studies/samples',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  createPblSample: {
+    method: 'POST',
+    path: '/v1/pbl-studies/samples',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getPblProject: {
+    method: 'GET',
+    path: '/v1/pbl-studies/project',
+    query: ['courseId', 'sceneId'],
+    command: false,
+    answer: 'json',
+  },
+  openPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  getPblStudy: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/snapshot',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  streamPblStudyEvents: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/events',
+    query: ['afterSeq'],
+    command: false,
+    answer: 'sse',
+  },
+  getPblHistory: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/history',
+    query: ['sessionId', 'through', 'before'],
+    command: false,
+    answer: 'json',
+  },
+  getPblBoard: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/board',
+    query: ['boardSession', 'seq'],
+    command: false,
+    answer: 'json',
+  },
+  getPblFile: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/file',
+    query: ['path'],
+    command: false,
+    answer: 'json',
+  },
+  getPblReport: {
+    method: 'GET',
+    path: '/v1/pbl-studies/{id}/report',
+    query: [],
+    command: false,
+    answer: 'json',
+  },
+  requestPblReport: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/report',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  resetPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/reset',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  preparePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/prepare',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  beginPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/begin',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  chatPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/chat',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  cancelPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/cancel',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  retryPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/retry',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  savePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/save',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  checkpointPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/checkpoint',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  decidePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/decide',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  quizPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/quiz',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  compilePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/compile',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  evaluatePblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/evaluate',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  repairPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/repair',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
+  nextPblStudy: {
+    method: 'POST',
+    path: '/v1/pbl-studies/{id}/next',
+    query: [],
+    command: true,
+    answer: 'json',
+  },
   getCapabilities: {
     method: 'GET',
     path: '/v1/capabilities',
@@ -1094,6 +1673,231 @@ export const OPERATIONS = {
 
 export type OperationId = keyof typeof OPERATIONS;
 
+export type ListPblSamplesInput = Record<string, never>;
+
+export type CreatePblSampleInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    id: string;
+    project?: SampleReference;
+  };
+};
+
+export type GetPblProjectInput = {
+  courseId: string;
+  sceneId: string;
+};
+
+export type OpenPblStudyInput = {
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: PblScene;
+};
+
+export type GetPblStudyInput = {
+  id: string;
+};
+
+export type StreamPblStudyEventsInput = {
+  id: string;
+  afterSeq?: number;
+};
+
+export type GetPblHistoryInput = {
+  id: string;
+  sessionId: string;
+  through: number;
+  before?: number;
+};
+
+export type GetPblBoardInput = {
+  id: string;
+  boardSession: string;
+  /** -1 requests the board before its first update. */
+  seq: number;
+};
+
+export type GetPblFileInput = {
+  id: string;
+  path: string;
+};
+
+export type GetPblReportInput = {
+  id: string;
+};
+
+export type RequestPblReportInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type ResetPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+};
+
+export type PreparePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type BeginPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    resumeOpening?: true;
+  };
+};
+
+export type ChatPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    text: string;
+    expectedTurn?: {
+      sessionId: string;
+      inputSeq: number;
+    };
+    displayCursor?: {
+      replyId: string;
+      partId: string | null;
+      offset?: number;
+    } | null;
+  };
+};
+
+export type CancelPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    expectedTurn?: {
+      sessionId: string;
+      inputSeq: number;
+    };
+  };
+};
+
+export type RetryPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    expectedTurn?: {
+      sessionId: string;
+      inputSeq: number;
+    };
+    evaluationId?: string;
+  };
+};
+
+export type SavePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    path: string;
+    text: string;
+    expectedHash: string;
+  };
+};
+
+export type CheckpointPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type DecidePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    decisionId: string;
+    chosen: string;
+    rationale?: string;
+  };
+};
+
+export type QuizPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    answers: number[];
+  };
+};
+
+export type CompilePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type EvaluatePblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+  };
+};
+
+export type RepairPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    evaluationId: string;
+  };
+};
+
+export type NextPblStudyInput = {
+  id: string;
+  /** Chosen by the client, unique per intended action among all of the owner’s commands on this kind of resource. A command repeated with the same key is accepted only once and answers the original receipt; the key with another resource, action or body answers 409 IDEMPOTENCY_KEY_REUSED. A refused command does not use its key up. */
+  idempotencyKey: string;
+  body: {
+    revision: number;
+    uiLocale?: string;
+    expectedHash?: string;
+  };
+};
+
 export type GetCapabilitiesInput = Record<string, never>;
 
 export type ListGenerationsInput = Record<string, never>;
@@ -1358,6 +2162,74 @@ export type StreamNotificationsInput = {
 };
 
 export interface RuntimeClient {
+  /** GET /v1/pbl-studies/samples: List installed programming samples. */
+  listPblSamples(
+    input?: ListPblSamplesInput,
+    options?: RequestOptions,
+  ): Promise<{
+    samples: Array<{
+      ref: SampleReference;
+      title: string;
+      language: string;
+    }>;
+  }>;
+  /** POST /v1/pbl-studies/samples: Create a course from an installed sample. */
+  createPblSample(input: CreatePblSampleInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/pbl-studies/project: Preview a project without starting it. */
+  getPblProject(input: GetPblProjectInput, options?: RequestOptions): Promise<PblProject>;
+  /** POST /v1/pbl-studies: Open or resume the caller’s study of this scene. */
+  openPblStudy(input: OpenPblStudyInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** GET /v1/pbl-studies/{id}/snapshot: Read the current study. */
+  getPblStudy(input: GetPblStudyInput, options?: RequestOptions): Promise<PblStudy>;
+  /** GET /v1/pbl-studies/{id}/events: Follow the current study. Each frame's data is a PblStudyFrame. */
+  streamPblStudyEvents(
+    input: StreamPblStudyEventsInput,
+    options?: RequestOptions,
+  ): Promise<Response>;
+  /** GET /v1/pbl-studies/{id}/history: Read an earlier page of a conversation. */
+  getPblHistory(input: GetPblHistoryInput, options?: RequestOptions): Promise<PblHistory>;
+  /** GET /v1/pbl-studies/{id}/board: Read a saved board. */
+  getPblBoard(input: GetPblBoardInput, options?: RequestOptions): Promise<PblBoard>;
+  /** GET /v1/pbl-studies/{id}/file: Read a project file and its content hash. */
+  getPblFile(input: GetPblFileInput, options?: RequestOptions): Promise<PblFile>;
+  /** GET /v1/pbl-studies/{id}/report: Read the stored project report without generating it. */
+  getPblReport(input: GetPblReportInput, options?: RequestOptions): Promise<PblReport>;
+  /** POST /v1/pbl-studies/{id}/report: Request analysis of the report. */
+  requestPblReport(input: RequestPblReportInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/pbl-studies/{id}/reset: Retire this study when the host permits starting over. */
+  resetPblStudy(input: ResetPblStudyInput, options?: RequestOptions): Promise<CommandReceipt>;
+  /** POST /v1/pbl-studies/{id}/prepare: Prepare the project environment. */
+  preparePblStudy(input: PreparePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/begin: Begin or resume the stage opening. */
+  beginPblStudy(input: BeginPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/chat: Send a learner message. */
+  chatPblStudy(input: ChatPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/cancel: Stop the observed teaching turn. */
+  cancelPblStudy(input: CancelPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/retry: Retry a teaching turn. */
+  retryPblStudy(input: RetryPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/save: Save a file against the observed hash. */
+  savePblStudy(input: SavePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/checkpoint: Checkpoint the saved workspace. */
+  checkpointPblStudy(
+    input: CheckpointPblStudyInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/decide: Submit a decision and its rationale. */
+  decidePblStudy(input: DecidePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/quiz: Submit quiz answers. */
+  quizPblStudy(input: QuizPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/compile: Build the saved project. */
+  compilePblStudy(input: CompilePblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/evaluate: Submit the saved project for assessment. */
+  evaluatePblStudy(
+    input: EvaluatePblStudyInput,
+    options?: RequestOptions,
+  ): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/repair: Request help with a failed assessment. */
+  repairPblStudy(input: RepairPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
+  /** POST /v1/pbl-studies/{id}/next: Advance after learner confirmation. */
+  nextPblStudy(input: NextPblStudyInput, options?: RequestOptions): Promise<PblStudyReceipt>;
   /** GET /v1/capabilities: The runtime version, its enabled features, and who the caller is. */
   getCapabilities(input?: GetCapabilitiesInput, options?: RequestOptions): Promise<Capabilities>;
   /** GET /v1/generations: The owner's active generations. */
@@ -1505,6 +2377,8 @@ export interface RuntimeClientOptions {
   /** With the service key: the owner the call acts for, sent in the principal header. */
   principal?: Principal;
   fetch?: typeof fetch;
+  /** Decode successful JSON responses. Files and event streams pass through unread. */
+  readJson?: (response: Response) => Promise<unknown>;
 }
 
 export interface RequestOptions {
@@ -1515,12 +2389,14 @@ export interface RequestOptions {
 export class RuntimeApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly reason?: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, reason?: string) {
     super(message);
     this.name = 'RuntimeApiError';
     this.status = status;
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -1533,18 +2409,20 @@ export function encodePrincipal(principal: Principal): string {
 }
 
 async function errorOf(response: Response): Promise<RuntimeApiError> {
+  let reason: string | undefined;
   let code = `HTTP_${response.status}`;
   let message = response.statusText || code;
   try {
     const body = (await response.json()) as Partial<ErrorBody>;
     if (body.error && typeof body.error.code === 'string') {
       code = body.error.code;
+      if (typeof body.error.reason === 'string') reason = body.error.reason;
       message = typeof body.error.message === 'string' ? body.error.message : code;
     }
   } catch {
     // Not an ErrorBody: keep the status.
   }
-  return new RuntimeApiError(response.status, code, message);
+  return new RuntimeApiError(response.status, code, message, reason);
 }
 
 /**
@@ -1633,7 +2511,8 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       signal: request.signal,
     });
     if (!response.ok) throw await errorOf(response);
-    return operation.answer === 'json' ? ((await response.json()) as unknown) : response;
+    if (operation.answer !== 'json') return response;
+    return options.readJson ? options.readJson(response) : (response.json() as Promise<unknown>);
   };
   const client: Record<string, unknown> = {};
   for (const operationId of Object.keys(OPERATIONS) as OperationId[]) {
