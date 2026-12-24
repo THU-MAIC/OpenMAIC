@@ -475,7 +475,9 @@ function FileStorage({
               />
               <span>
                 {t(status.text)}{' '}
-                <span className="underline underline-offset-2">{t(status.action)}</span>
+                <span className="whitespace-nowrap underline underline-offset-2">
+                  {t(status.action)}
+                </span>
               </span>
             </span>
           ) : null}
