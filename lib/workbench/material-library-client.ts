@@ -233,7 +233,8 @@ export interface LibraryStorage {
 /** The owner's pool usage, split by what holds it. Read when the storage panel opens. */
 export async function fetchLibraryStorage(signal?: AbortSignal): Promise<LibraryStorage> {
   const response = await fetch('/api/materials/storage', { cache: 'no-store', signal });
-  if (!response.ok) throw await materialLibraryErrorOf(response);
+  // The panel says that the usage could not be read, whatever the reason was.
+  if (!response.ok) throw new Error(`GET /api/materials/storage answered ${response.status}`);
   return (await response.json()) as LibraryStorage;
 }
 
