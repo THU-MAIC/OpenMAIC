@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   setAutomaticSessionTitle: vi.fn(),
 }));
 
+vi.mock('@/lib/persistence/owner-merges', () => ({
+  canonicalizeStoredOwner: async (ownerId: string) => `current-${ownerId}`,
+}));
 vi.mock('@/lib/server/agent-runtime/store', () => ({
   getAgentSessionStore: mocks.getAgentSessionStore,
 }));
@@ -23,6 +26,10 @@ import {
   recoverConversationTitle,
   scheduleConversationTitle,
 } from '@/lib/server/agent-runtime/conversation-title-task';
+import {
+  configureGenerationRunHooks,
+  resetGenerationRunHooksForTests,
+} from '@/lib/server/generation-run-hooks/registry';
 
 /** Let every already-resolvable step of the detached task run. */
 async function settle(): Promise<void> {
@@ -31,6 +38,7 @@ async function settle(): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetGenerationRunHooksForTests();
   mocks.getAgentSessionStore.mockResolvedValue({
     claimAutomaticSessionTitle: mocks.claimAutomaticSessionTitle,
     setAutomaticSessionTitle: mocks.setAutomaticSessionTitle,
@@ -136,6 +144,61 @@ describe('conversation title task', () => {
       expect(mocks.logError).toHaveBeenCalledOnce();
     },
   );
+});
+
+describe('the title request inside the host’s wrapExecution', () => {
+  afterEach(() => resetGenerationRunHooksForTests());
+
+  it('says which conversation it names and for whom', async () => {
+    const contexts: unknown[] = [];
+    configureGenerationRunHooks({
+      name: 'test-host',
+      wrapExecution: async (context, execute) => {
+        expect(mocks.generateConversationTitle).not.toHaveBeenCalled();
+        contexts.push(context);
+        return execute();
+      },
+    });
+
+    scheduleConversationTitle('session-1', 'owner-1');
+    await settle();
+
+    expect(contexts).toEqual([
+      {
+        kind: 'session-title',
+        sessionId: 'session-1',
+        ownerId: 'owner-1',
+        currentOwnerId: 'current-owner-1',
+      },
+    ]);
+    expect(mocks.setAutomaticSessionTitle).toHaveBeenCalledWith(
+      'session-1',
+      'owner-1',
+      'Generated title',
+    );
+  });
+
+  it('makes no model request the host refuses, and asks again on the next run', async () => {
+    let refuse = true;
+    configureGenerationRunHooks({
+      name: 'test-host',
+      wrapExecution: async (_context, execute) => {
+        if (refuse) throw new Error('no credit');
+        return execute();
+      },
+    });
+
+    scheduleConversationTitle('session-1', 'owner-1');
+    await settle();
+    expect(mocks.generateConversationTitle).not.toHaveBeenCalled();
+    expect(mocks.setAutomaticSessionTitle).not.toHaveBeenCalled();
+    expect(mocks.logError).toHaveBeenCalledOnce();
+
+    refuse = false;
+    recoverConversationTitle('session-1', 'owner-1');
+    await settle();
+    expect(mocks.setAutomaticSessionTitle).toHaveBeenCalledOnce();
+  });
 });
 
 describe('conversation title recovery', () => {

@@ -26,7 +26,7 @@ export interface RuntimeClientOptions {
   /** With the service key: the owner the call acts for, sent in the principal header. */
   principal?: Principal;
   fetch?: typeof fetch;
-  /** Decode successful JSON responses. Stream bodies are always passed through. */
+  /** Decode successful JSON responses. Files and event streams pass through unread. */
   readJson?: (response: Response) => Promise<unknown>;
 }
 
@@ -132,8 +132,8 @@ export function operationUrl(
 
 /**
  * A client with one method per operation. JSON operations answer their
- * parsed body and throw {@link RuntimeApiError} for any other status; stream
- * operations answer the open `Response`, whose body is the SSE stream
+ * parsed body and throw {@link RuntimeApiError} for any other status; the
+ * others answer the open `Response`, whose body is the file or the SSE stream
  * ({@link readFrames}).
  */
 export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClient {
@@ -144,11 +144,14 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
     if (options.token !== undefined) headers.authorization = `Bearer ${options.token}`;
     if (options.principal) headers[PRINCIPAL_HEADER] = encodePrincipal(options.principal);
     if (operation.command) headers[IDEMPOTENCY_KEY_HEADER] = String(input.idempotencyKey);
-    if (operation.stream) headers.accept = 'text/event-stream';
-    let body: string | undefined;
+    if (operation.answer === 'sse') headers.accept = 'text/event-stream';
+    let body: BodyInit | undefined;
     if (operation.method === 'POST') {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(input.body ?? {});
+    } else if (operation.method === 'PUT') {
+      headers['content-type'] = 'application/octet-stream';
+      body = input.body as BodyInit;
     }
     const response = await doFetch(operationUrl(options.baseUrl, operationId, input), {
       method: operation.method,
@@ -157,7 +160,7 @@ export function createRuntimeClient(options: RuntimeClientOptions): RuntimeClien
       signal: request.signal,
     });
     if (!response.ok) throw await errorOf(response);
-    if (operation.stream) return response;
+    if (operation.answer !== 'json') return response;
     return options.readJson ? options.readJson(response) : (response.json() as Promise<unknown>);
   };
   const client: Record<string, unknown> = {};

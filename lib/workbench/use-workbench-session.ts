@@ -239,9 +239,10 @@ export function useWorkbenchStream(
       // A checkpoint schedules the normal whole-document course sync. TTS
       // additionally folds its authoritative action array at tool completion,
       // so an already-mounted PlaybackEngine cannot retain the pre-TTS scene
-      // while the success card is visible. Guard both identities: the user may
-      // have switched either the conversation or the course since this
-      // EventSource was attached.
+      // while the success card is visible. Guard conversation, loaded course,
+      // and the result's target stageId: generated courses reuse scene ids.
+      // A scene with an unsaved local edit keeps its actions; matching
+      // narration audio is stamped on instead of replacing the list.
       if (parsed.type === 'tool_execution_end') {
         const workbench = useWorkbenchStore.getState();
         const stage = useStageStore.getState();
@@ -253,7 +254,13 @@ export function useWorkbenchStream(
           workbench.stageId &&
           stage.stage?.id === workbench.stageId
         ) {
-          const scenes = applyGenerateTtsResultToScenes(stage.scenes, parsed);
+          const loadedStageId = stage.stage.id;
+          const scenes = applyGenerateTtsResultToScenes(
+            stage.scenes,
+            parsed,
+            loadedStageId,
+            (sceneId) => hasUnsavedSceneEdit(loadedStageId, sceneId),
+          );
           if (scenes !== stage.scenes) {
             useStageStore.setState({ scenes: [...scenes] });
             recordAgentChange(stage);

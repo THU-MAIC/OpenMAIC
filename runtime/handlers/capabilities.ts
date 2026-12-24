@@ -14,6 +14,7 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   'folders',
   // Only where the agent is enabled: nobody would answer otherwise.
   ...(isAgentRuntimeConfigured() ? (['sessions', 'pbl-studies'] as const) : []),
+  'materials',
   'notifications',
 ];
 

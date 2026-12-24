@@ -31,6 +31,18 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)(
       resetPersistenceHooksForTests();
     });
 
+    it('keeps materials available when project studies are disabled', async () => {
+      vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'true');
+      expect((await kernel.local.getCapabilities()).features).toEqual(
+        expect.arrayContaining(['sessions', 'pbl-studies', 'materials']),
+      );
+      vi.stubEnv('OPENMAIC_AGENT_RUNTIME_ENABLED', 'false');
+      const { features } = await kernel.local.getCapabilities();
+      expect(features).toContain('materials');
+      expect(features).not.toContain('sessions');
+      expect(features).not.toContain('pbl-studies');
+    });
+
     it('forwards host headers to upload admission without browser or Runtime credentials', async () => {
       vi.stubEnv('OWNER_SINGLE_USER', 'true');
       vi.stubEnv('OWNER_SINGLE_USER_ID', owner);

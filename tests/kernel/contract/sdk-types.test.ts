@@ -35,6 +35,7 @@ type SdkTypes = {
   PblPackageRef: Sdk.PblPackageRef;
   PblScene: Sdk.PblScene;
   ProjectReference: Sdk.ProjectReference;
+  SampleReference: Sdk.SampleReference;
   PblProject: Sdk.PblProject;
   PblHistory: Sdk.PblHistory;
   PblBoard: Sdk.PblBoard;
@@ -96,6 +97,19 @@ type SdkTypes = {
   RenameSessionBody: Sdk.RenameSessionBody;
   SessionEvent: Sdk.SessionEvent;
   SessionStreamFrame: Sdk.SessionStreamFrame;
+  MaterialProcessing: Sdk.MaterialProcessing;
+  MaterialFailure: Sdk.MaterialFailure;
+  MaterialListItem: Sdk.MaterialListItem;
+  MaterialLimits: Sdk.MaterialLimits;
+  MaterialList: Sdk.MaterialList;
+  MaterialPart: Sdk.MaterialPart;
+  MaterialImage: Sdk.MaterialImage;
+  MaterialSnapshot: Sdk.MaterialSnapshot;
+  RegisterMaterialBody: Sdk.RegisterMaterialBody;
+  RenameMaterialBody: Sdk.RenameMaterialBody;
+  MoveMaterialBody: Sdk.MoveMaterialBody;
+  MaterialFolder: Sdk.MaterialFolder;
+  MaterialFolderList: Sdk.MaterialFolderList;
   ResourceChanged: Sdk.ResourceChanged;
   NotificationFrame: Sdk.NotificationFrame;
   ConnectionFile: Sdk.ConnectionFile;
@@ -152,6 +166,16 @@ describe('runtime SDK types', () => {
     const typeOnly = (_: () => unknown) => undefined;
 
     typeOnly(() => client.getCapabilities());
+    typeOnly(() =>
+      client.createPblSample({
+        idempotencyKey: 'k',
+        body: {
+          id: 's',
+          // @ts-expect-error catalog samples cannot bind a learner-supplied asset
+          project: { id: 'sample', version: '1', assetId: 'asset' },
+        },
+      }),
+    );
     typeOnly(() =>
       client.openPblStudy({ idempotencyKey: 'k', body: { courseId: 'course', sceneId: 'scene' } }),
     );

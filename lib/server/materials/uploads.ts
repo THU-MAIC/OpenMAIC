@@ -30,12 +30,10 @@ import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/o
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { createSemaphore } from '@/lib/utils/concurrency';
+import { MATERIAL_PART_BYTES } from '@/runtime/contract/schema/materials';
 
 import { MaterialCommandError } from './command-error';
 import { wakeOwnerMaterialExtractor } from './extractor-wake';
-
-/** Every part of an upload has this size, except the last. */
-export const MATERIAL_PART_BYTES = 8 * 1024 * 1024;
 
 const STALE_RESERVATION_MS = 24 * 60 * 60 * 1000;
 

@@ -11,6 +11,7 @@ export * from './schema/generations';
 export * from './schema/courses';
 export * from './schema/folders';
 export * from './schema/sessions';
+export * from './schema/materials';
 export * from './schema/notifications';
 export * from './schema/connection';
 export { namedSchemas, operations } from './routes';

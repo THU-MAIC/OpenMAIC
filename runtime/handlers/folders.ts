@@ -22,14 +22,15 @@ const NAME_REFUSALS = {
   limit: [409, 'FOLDER_LIMIT_REACHED'],
 } as const satisfies Record<FolderNameError['kind'], readonly [number, string]>;
 
-function folderRefusal(error: unknown): ErrorResult | undefined {
-  if (error instanceof FolderNotFoundError) return notFound();
-  if (error instanceof FolderNameError) {
-    const [status, code] = NAME_REFUSALS[error.kind];
-    return refuse(status, code, error.message);
-  }
-  return undefined;
+/** The refusal of a folder's name; the material folders have the same rules. */
+export function folderNameRefusal(error: unknown): ErrorResult | undefined {
+  if (!(error instanceof FolderNameError)) return undefined;
+  const [status, code] = NAME_REFUSALS[error.kind];
+  return refuse(status, code, error.message);
 }
+
+const folderRefusal = (error: unknown) =>
+  error instanceof FolderNotFoundError ? notFound() : folderNameRefusal(error);
 
 const folderCommand = (idempotencyKey: string, apply: () => Promise<AcceptedCommand>) =>
   ownerCommand('folder', idempotencyKey, apply, folderRefusal);
