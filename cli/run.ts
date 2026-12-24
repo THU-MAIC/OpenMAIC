@@ -167,7 +167,7 @@ const GENERATION_COMMANDS: Record<string, Command> = {
     async run(context, [requirement = ''], values) {
       const { connection, out } = context;
       const start = startBody(requirement, values);
-      const body = { ...start, ...(await materialsOf(context, values)) };
+      const body = { ...start, ...(await materialsOf(context, values, 'course')) };
       const command = { idempotencyKey: randomUUID(), body };
       const receipt = await connection.request((client, options) =>
         client.startGeneration(command, options),

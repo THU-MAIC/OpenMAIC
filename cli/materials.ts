@@ -126,18 +126,27 @@ export const MATERIAL_OPTIONS = {
   material: { type: 'string', multiple: true },
 } as const;
 
+/** The most materials the runtime takes at once. */
+const MOST_MATERIALS = { course: 5, message: 20 };
+
 /**
  * The materials of `--material` and then those of `--file`, which it uploads,
- * as a field of a command's body.
+ * as a field of the body that starts a course or sends a message.
  */
 export async function materialsOf(
   context: Context,
   values: Values,
+  target: keyof typeof MOST_MATERIALS,
 ): Promise<{ materialIds?: string[] }> {
   const materialIds = [...((values.material ?? []) as string[])];
+  const paths = (values.file ?? []) as string[];
   if (materialIds.some((id) => !id.trim())) throw usage('--material takes an id');
-  // Every file is looked at before the first is sent.
-  const files = await Promise.all(((values.file ?? []) as string[]).map(checkedFile));
+  // What would be refused is found before the first file is sent.
+  const most = MOST_MATERIALS[target];
+  if (materialIds.length + paths.length > most) {
+    throw usage(`A ${target} takes at most ${most} files and materials together`);
+  }
+  const files = await Promise.all(paths.map(checkedFile));
   for (const file of files) materialIds.push((await upload(context, file)).resource.id);
   return materialIds.length ? { materialIds } : {};
 }

@@ -158,6 +158,19 @@ it('sends nothing when one of the files cannot be uploaded', async () => {
   expect(requests).toEqual([]);
 });
 
+it.each([
+  ['generate', ['generate', 'Teach it'], 5],
+  ['sessions new', ['sessions', 'new', 'Explain it'], 20],
+  ['sessions send', ['sessions', 'send', 's1', 'Explain it'], 20],
+])('%s sends nothing when it is given too many materials', async (_, command, most) => {
+  const requests = await runtime();
+  const materials = Array.from({ length: most }, (_, index) => ['--material', `m${index}`]).flat();
+  const refused = await openmaic([...command, ...materials, '--file', file]);
+  expect(refused).toMatchObject({ code: EXIT.usage, stdout: '' });
+  expect(refused.stderr).toContain(`at most ${most}`);
+  expect(requests).toEqual([]);
+});
+
 it('lists every page and shows one material', async () => {
   const limits = { usedCount: 2 };
   const failure = { message: 'The file is protected' };

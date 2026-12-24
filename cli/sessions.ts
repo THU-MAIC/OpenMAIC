@@ -200,7 +200,7 @@ const COMMANDS: Record<string, Command> = {
         locale: locale(),
         ...(courseId ? { courseId } : {}),
         ...(skill ? { skill } : {}),
-        ...(await materialsOf(context, values)),
+        ...(await materialsOf(context, values, 'message')),
       };
       const receipt = await send(connection, { body }, (client, command, options) =>
         client.createSession(command, options),
@@ -267,7 +267,7 @@ const COMMANDS: Record<string, Command> = {
         text,
         locale: locale(),
         ...(courseId ? { courseRefs } : {}),
-        ...(await materialsOf(context, values)),
+        ...(await materialsOf(context, values, 'message')),
       };
       const receipt = await send(connection, { id, body }, (client, command, options) =>
         client.sendSessionMessage(command, options),
