@@ -80,6 +80,23 @@ function send(base: string, path: string, init: RequestInit = {}) {
   return fetch(base + path, { ...init, headers });
 }
 
+/** The answer to a body of `length` bytes that is announced and never sent. */
+const declare = (base: string, method: string, path: string, length: number) =>
+  new Promise<number>((resolve, reject) => {
+    const headers = {
+      authorization: `Bearer ${TOKEN}`,
+      'idempotency-key': 'k',
+      'content-length': length,
+    };
+    const req = httpRequest(base + path, { method, headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode!);
+      req.destroy();
+    });
+    req.on('error', reject);
+    req.flushHeaders();
+  });
+
 describe('a command request', () => {
   const start = vi.fn(async (context: RuntimeRequestContext<'startGeneration'>) =>
     json<'startGeneration'>(202, {
@@ -157,26 +174,7 @@ describe('a command request', () => {
 
   it('answers 413 for a declared length over the limit, before the body arrives', async () => {
     const base = await serve({ startGeneration: start });
-    const status = await new Promise<number>((resolve, reject) => {
-      const req = httpRequest(
-        `${base}/v1/generations`,
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${TOKEN}`,
-            'idempotency-key': 'k',
-            'content-length': MAX_START_BODY_BYTES + 1,
-          },
-        },
-        (res) => {
-          res.resume();
-          resolve(res.statusCode!);
-          req.destroy();
-        },
-      );
-      req.on('error', reject);
-      req.flushHeaders();
-    });
+    const status = await declare(base, 'POST', '/v1/generations', MAX_START_BODY_BYTES + 1);
     expect(status).toBe(413);
   });
 
@@ -227,6 +225,47 @@ describe('a command request', () => {
     const response = await post(base, JSON.stringify({ requirement: 'Teach' }));
     expect(response.headers.get('retry-after')).toBe('9');
     expect(await response.json()).toEqual({ error: { code: 'QUOTA', message: 'Later' } });
+  });
+});
+
+describe('raw bytes', () => {
+  const PART = '/v1/materials/m1/parts/3';
+  const LIMIT = operations.putMaterialPart.maxBodyBytes;
+  const put = vi.fn(async ({ body, params }: RuntimeRequestContext<'putMaterialPart'>) =>
+    json<'putMaterialPart'>(200, {
+      number: Number(params.number),
+      bytes: body.byteLength,
+      sha256: body.toString('hex', 0, 4),
+    }),
+  );
+
+  it('reach the handler of a PUT as they were sent, up to the limit', async () => {
+    const base = await serve({ putMaterialPart: put });
+    // Neither text nor JSON, whatever the request says it is.
+    const bytes = new Uint8Array(LIMIT).fill(0xff);
+    bytes[1] = 0;
+    const headers = { 'content-type': 'application/json' };
+    const response = await send(base, PART, { method: 'PUT', body: bytes, headers });
+    expect(await response.json()).toEqual({ number: 3, bytes: LIMIT, sha256: 'ff00ffff' });
+    expect(await declare(base, 'PUT', PART, LIMIT + 1)).toBe(413);
+    expect(put).toHaveBeenCalledTimes(1);
+    expect((await send(base, PART, { method: 'POST' })).headers.get('allow')).toBe('PUT');
+  });
+
+  it('are answered whole, with the headers of the handler', async () => {
+    const bytes = new Uint8Array([0, 255, 13, 10]);
+    const base = await serve({
+      getMaterialContent: async () => ({
+        kind: 'bytes',
+        bytes,
+        headers: new Headers({ 'content-type': 'image/png', 'cache-control': 'private, no-store' }),
+      }),
+    });
+    const response = await send(base, '/v1/materials/m1/content');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
   });
 });
 

@@ -48,6 +48,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { AssetQuotaExceededError } from '@openmaic/storage';
 import { AssetRootTargetError } from '@openmaic/storage/asset/pg';
+import type { Queryable } from '@openmaic/storage/document/pg';
 
 import { asrRequestUrl } from '@/lib/audio/asr-providers';
 import { derivedStem, keyframeTitle } from '@/lib/document/extractors/local-media';
@@ -72,6 +73,7 @@ import type { ServerPersistenceProvider } from '@/lib/persistence/server-provide
 import { getMinerUBackend } from '@/lib/pdf/pdf-providers';
 import { DocumentImageParseError } from './document-image-parser';
 import { agentRuntimeConfig } from '@/lib/server/agent-runtime/config';
+import { notifyDurableAgentEvent } from '@/lib/server/agent-runtime/event-notify-bus';
 import {
   ExtractionResultTooLargeError,
   materialExtractionConcurrency,
@@ -706,6 +708,10 @@ export interface OwnerExtractionWorkerOptions {
   signal?: AbortSignal;
 }
 
+/** Wake the notification streams of the owner: the processing of its material began or ended. */
+const announce = (db: Queryable, { ownerId }: OwnerExtractionClaim) =>
+  notifyDurableAgentEvent(db, { kind: 'owner-resources', ownerId });
+
 /**
  * Claim and run one source. `false` when there was nothing to claim. A
  * failure is settled under the claim's token; a claim found lost is not
@@ -720,12 +726,14 @@ export async function runNextOwnerExtraction(
   const claim = await dependencies.persistence.withTransaction(async (tx) => {
     // One claim at a time, so the limit per owner holds across claimers.
     await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [CLAIM_LOCK_KEY]);
-    return claimNextOwnerMaterialExtraction(tx, {
+    const claimed = await claimNextOwnerMaterialExtraction(tx, {
       leaseTtlMs: options.leaseTtlMs ?? OWNER_EXTRACTION_LEASE_TTL_MS,
       now: now(),
       createToken: randomUUID,
       perOwnerLimit: options.perOwnerLimit ?? perOwnerExtractionLimit(),
     });
+    if (claimed) await announce(tx, claimed);
+    return claimed;
   });
   if (!claim) return false;
   const lost = new AbortController();
@@ -770,6 +778,7 @@ export async function runNextOwnerExtraction(
   } finally {
     clearInterval(heartbeat);
   }
+  await announce(pool, claim);
   return true;
 }
 

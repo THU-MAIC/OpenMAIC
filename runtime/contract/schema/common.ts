@@ -11,6 +11,8 @@ export const ResourceType = Type.Union(
     Type.Literal('course'),
     Type.Literal('folder'),
     Type.Literal('session'),
+    Type.Literal('material'),
+    Type.Literal('material-folder'),
   ],
   { description: 'The kind of resource a reference or notification names.' },
 );

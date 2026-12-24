@@ -55,7 +55,8 @@ export async function ownerCommand(
   }
 }
 
-function commonRefusal(error: unknown): ErrorResult | undefined {
+/** The refusal of a failure every write of an owner may have. */
+export function commonRefusal(error: unknown): ErrorResult | undefined {
   if (error instanceof CommandKeyReusedError) {
     return refuse(409, 'IDEMPOTENCY_KEY_REUSED', error.message);
   }

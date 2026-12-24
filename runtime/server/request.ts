@@ -49,12 +49,13 @@ function readCapped(req: IncomingMessage, maxBytes: number): Promise<Buffer | nu
   });
 }
 
-/** The JSON body of an operation that has one. */
+/** The body of an operation that has one: the bytes of a `PUT`, else JSON. */
 export async function readBody(
   req: IncomingMessage,
   operation: OperationDefinition,
 ): Promise<Parsed<unknown>> {
-  if (!operation.body) return { value: undefined };
+  const raw = operation.method === 'PUT';
+  if (!operation.body && !raw) return { value: undefined };
   const maxBytes = operation.maxBodyBytes ?? 64 * 1024;
   const bytes = await readCapped(req, maxBytes);
   if (!bytes) {
@@ -66,15 +67,16 @@ export async function readBody(
       }),
     };
   }
+  if (raw) return { value: bytes };
   let value: unknown;
   try {
     value = JSON.parse(bytes.toString('utf8'));
   } catch {
     return invalid('The body is not valid JSON');
   }
-  if (!Value.Check(operation.body, value)) {
+  if (!Value.Check(operation.body!, value)) {
     // Only names of the schema appear in a path; the values do not.
-    const at = Value.Errors(operation.body, value)[0]?.instancePath;
+    const at = Value.Errors(operation.body!, value)[0]?.instancePath;
     return invalid(`The body does not match the contract${at ? ` at ${at}` : ''}`);
   }
   return { value };
