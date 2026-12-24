@@ -172,6 +172,17 @@ for (const mode of ['together', 'separate'] as const) {
       });
       page.on('requestfinished', (request) => open.delete(request));
       page.on('requestfailed', (request) => open.delete(request));
+      // The browser drops what a page still sends while it is being replaced, and reports no
+      // end for it. A new document starts at zero; a route change within one does not.
+      let replacing = false;
+      page.on('request', (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) replacing = true;
+      });
+      page.on('framenavigated', (frame) => {
+        if (!replacing || frame !== page.mainFrame()) return;
+        replacing = false;
+        open.clear();
+      });
       return { open, called, most: () => most };
     }
 
