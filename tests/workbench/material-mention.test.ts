@@ -608,6 +608,24 @@ describe('the @ menu with the knowledge base', () => {
       target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     });
 
+  it('calls an image without text uploaded, and one with text searchable', async () => {
+    const materials = materialMentionCandidates(
+      [
+        listing('photo', { mime: 'image/png', extraction: { status: 'done', textless: true } }),
+        listing('scan', { mime: 'image/png' }),
+      ],
+      new Set(),
+      new Set(),
+    );
+    const mounted = await renderMenu({ materials, onPickMaterial: () => undefined });
+    const row = (id: string) =>
+      mounted.container.querySelector(`[data-testid="workbench-material-option-${id}"]`)!
+        .textContent;
+    expect(row('photo')).toContain('workspace.knowledgeBase.status.uploaded');
+    expect(row('photo')).not.toContain('workspace.knowledgeBase.status.searchable');
+    expect(row('scan')).toContain('workspace.knowledgeBase.status.searchable');
+  });
+
   it('shows failed files as unavailable, with the page reason, and skips them on keyboard selection', async () => {
     const onPickMaterial = vi.fn();
     const mounted = await renderMenu({
