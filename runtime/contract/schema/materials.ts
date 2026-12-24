@@ -160,7 +160,11 @@ export const MaterialFolder = Type.Object({
   id: MaterialFolderId,
   seq: Seq,
   name: Type.String(),
-  materialCount: Type.Integer({ minimum: 0 }),
+  materialCount: Type.Integer({
+    minimum: 0,
+    description:
+      'The materials in it now. It is not part of what `seq` counts: when it changes, the stream names the material that was added, moved or deleted, not the folder.',
+  }),
   createdAt: Type.Number({ description: 'Milliseconds since 1970.' }),
   updatedAt: Type.Number({ description: 'Milliseconds since 1970.' }),
 });

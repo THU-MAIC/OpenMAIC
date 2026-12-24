@@ -4364,7 +4364,11 @@
           "id": { "type": "string", "pattern": "^[^\\u0000]+$" },
           "seq": { "type": "integer", "minimum": 0 },
           "name": { "type": "string" },
-          "materialCount": { "type": "integer", "minimum": 0 },
+          "materialCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The materials in it now. It is not part of what `seq` counts: when it changes, the stream names the material that was added, moved or deleted, not the folder."
+          },
           "createdAt": { "type": "number", "description": "Milliseconds since 1970." },
           "updatedAt": { "type": "number", "description": "Milliseconds since 1970." }
         }

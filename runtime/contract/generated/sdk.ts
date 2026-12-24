@@ -740,6 +740,7 @@ export type MaterialFolder = {
   id: string;
   seq: number;
   name: string;
+  /** The materials in it now. It is not part of what `seq` counts: when it changes, the stream names the material that was added, moved or deleted, not the folder. */
   materialCount: number;
   /** Milliseconds since 1970. */
   createdAt: number;
