@@ -473,6 +473,28 @@ describe.skipIf(!contractUrl)('Native revealed history on PostgreSQL', () => {
     },
   );
 
+  it('replays a plain successful delegation without a tool note', async () => {
+    const w = await begin();
+    await runModels(w, await history(w));
+    const { seq, event } = (await logs()).find(({ e }) => e.type === 'text')!;
+    const r = await replace({ seq, event, offset: 'Next statement'.length });
+    const h = await history(r.writer!);
+    expect(h.messages[1]).toMatchObject({ role: 'assistant', metadata: { agentId: 'default-1' } });
+    expect(h.messages[1].parts).toEqual([{ type: 'text', text: 'Next statement' }]);
+    expect(JSON.stringify(h)).not.toMatch(/Historical tools|call_agent/);
+    await runModels(r.writer!, h);
+    for (const name of ['pi-chat-director', 'pi-chat-native-child']) {
+      const calls = stream.mock.calls.filter(([, source]) => source === name);
+      expect(calls.length).toBeGreaterThan(0);
+      for (const [params] of calls) {
+        const body = JSON.stringify(params.messages);
+        expect(body).toContain('Speaker \\"default-1\\":');
+        expect(body).toContain('Next statement');
+        expect(body).not.toMatch(/Historical tools|call_agent →/);
+      }
+    }
+  });
+
   it('rejects incomplete, ambiguous or unbound attempts even when the speech is intact', async () => {
     let w: Writer = await begin();
     search.mockReset().mockRejectedValue(new Error('PRIVATE_diagnostic'));

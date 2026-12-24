@@ -155,6 +155,8 @@ export function historicalTools(events: Marker[]) {
           x.end < parent.start) ||
         (x.run === runId && x.start > index(child) && x.end < last),
     );
+    // The reply already conveys a successful delegation.
+    if (notes.length === 1 && parent.text === 'call_agent → ok') continue;
     result.set(
       messageId,
       '[Historical tools for this reply, not current evidence: ' +
