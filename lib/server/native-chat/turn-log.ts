@@ -1,3 +1,4 @@
+import type { OwnerPrincipal } from '@/lib/server/identity/types';
 import { randomUUID } from 'node:crypto';
 import { PgRuntimeStore, type Queryable } from '@openmaic/storage/runtime/pg';
 import {
@@ -57,10 +58,14 @@ export function acceptChatCommand(
   scope: Course,
   command: Omit<KeyedCommand, 'type'>,
   apply: (tx: Queryable) => Promise<{ id: string; seq: number }>,
+  principal?: OwnerPrincipal,
 ) {
+  if (principal && principal.ownerId !== scope.learnerKey) throw new Unavailable();
   return runOwnerTransaction(
     provider.pool as unknown as TransactionSource,
-    { source: 'background', ownerId: scope.learnerKey },
+    principal
+      ? { source: 'request', principal, ownerId: scope.learnerKey }
+      : { source: 'background', ownerId: scope.learnerKey },
     async (owner) => {
       const receipt = await acceptCommandIn(
         owner,
