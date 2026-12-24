@@ -8,6 +8,9 @@ import { SlideThumbnail } from '@/components/slide-renderer/SlideThumbnail';
 import { useNearViewport } from '@/lib/hooks/use-near-viewport';
 
 vi.mock('@/lib/hooks/use-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+// The persistence bootstrap loads this import in the background, and it queues an
+// idle callback of its own. On a slow machine that callback would be counted here.
+vi.mock('@/lib/legacy-browser-import', () => ({ scheduleLegacyBrowserImport: () => {} }));
 
 afterEach(() => vi.unstubAllGlobals());
 
