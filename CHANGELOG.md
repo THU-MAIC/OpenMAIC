@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- A source checkout no longer needs a database set up first. On macOS and Linux (glibc), `pnpm install` brings PostgreSQL 16, and `pnpm dev`, `pnpm start` and `openmaic serve` use it when `DATABASE_URL` is not set. The start prints where the data is; the README explains how to back it up and how to use a database of your own. With a `DATABASE_URL`, and in the Docker image, nothing changes. Windows and Alpine Linux still need a `DATABASE_URL` or Docker.
+- A source checkout no longer needs a database set up first. On macOS, Linux (glibc) and Windows (x64), `pnpm install` brings PostgreSQL 16, and `pnpm dev`, `pnpm start` and `openmaic serve` use it when `DATABASE_URL` is not set. The start prints where the data is; the README explains how to back it up and how to use a database of your own. With a `DATABASE_URL`, and in the Docker image, nothing changes. Alpine Linux and Windows on ARM still need a `DATABASE_URL` or Docker.
 
 ### Behavior Changes
 

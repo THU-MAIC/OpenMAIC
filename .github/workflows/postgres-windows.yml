@@ -1,11 +1,12 @@
 name: PostgreSQL on Windows
 
-# Builds the Windows package and runs the launcher on it, until package.json can install it from
-# npm. publish-postgres.yml tests the package itself. Nothing here is published.
+# The launcher's own suites on Windows, with the installed PostgreSQL package.
+# local-database.yml has the first start, and publish-postgres.yml tests the package.
 on:
   pull_request:
     paths:
-      - 'tools/postgres/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
       - 'launcher/**'
       - 'runtime/bundle.mjs'
       - 'scripts/build-runtime.mjs'
@@ -21,7 +22,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'tools/postgres/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
       - 'launcher/**'
       - 'runtime/bundle.mjs'
       - 'scripts/build-runtime.mjs'
@@ -57,20 +59,14 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
       - run: pnpm install --frozen-lockfile
-      - name: Build and package PostgreSQL
-        shell: bash
-        run: bash tools/postgres/build.sh "$RUNNER_TEMP/pg"
-      # The other steps use PowerShell. Programs started from Git Bash ignore Ctrl-C.
-      - name: Use this PostgreSQL
+      - name: Use the installed PostgreSQL
         run: |
-          "OPENMAIC_TEST_PG_BIN=$env:RUNNER_TEMP\pg\package\bin" >> $env:GITHUB_ENV
+          $package = Resolve-Path "node_modules\@openmaic\pg16-win32-x64"
+          $package = node -p "fs.realpathSync(process.argv[1])" "$package"
+          "OPENMAIC_TEST_PG_BIN=$package\bin" >> $env:GITHUB_ENV
           # The runner's own value has a short name (RUNNER~1), which programs report differently.
           $temp = "$env:USERPROFILE\AppData\Local\Temp"
           "TEMP=$temp", "TMP=$temp" >> $env:GITHUB_ENV
-      - name: Start, create a course, stop
-        run: node tests/launcher/first-start.mjs create
-      - name: Start again and find the course
-        run: node tests/launcher/first-start.mjs reopen
       - name: Launcher contracts
         env:
           STORAGE_PG_CONTRACT_REQUIRED: '1'

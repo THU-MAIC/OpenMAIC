@@ -55,7 +55,7 @@ slots:
 
 ## 运行
 
-在 macOS 和 Linux（glibc）上不需要先装数据库：首次启动会为这份检出创建一个，并显示它的位置。在 Windows 和 Alpine Linux 上，或想用自己的数据库时，请先在 `.env.local` 中设置 `DATABASE_URL`；`pnpm db:up` 可以用 Docker 启动一个开发数据库。备份方法见[你的数据](https://github.com/THU-MAIC/OpenMAIC/blob/main/README-zh.md#你的数据)。
+在 macOS、Linux（glibc）和 Windows（x64）上不需要先装数据库：首次启动会为这份检出创建一个，并显示它的位置。在 Alpine Linux 和 ARM 版 Windows 上，或想用自己的数据库时，请先在 `.env.local` 中设置 `DATABASE_URL`；`pnpm db:up` 可以用 Docker 启动一个开发数据库。备份方法见[你的数据](https://github.com/THU-MAIC/OpenMAIC/blob/main/README-zh.md#你的数据)。
 
 启动开发服务器：
 

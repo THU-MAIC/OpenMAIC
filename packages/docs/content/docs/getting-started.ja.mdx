@@ -55,7 +55,7 @@ slots:
 
 ## 実行
 
-macOS と Linux（glibc）ではデータベースのインストールは不要です。初回起動時にこのチェックアウト用のデータベースが作成され、その場所が表示されます。Windows と Alpine Linux の場合、または自分のデータベースを使う場合は、先に `.env.local` に `DATABASE_URL` を設定してください。`pnpm db:up` は開発用データベースを Docker で起動します。バックアップ方法は [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data)（英語）を参照してください。
+macOS、Linux（glibc）、Windows（x64）ではデータベースのインストールは不要です。初回起動時にこのチェックアウト用のデータベースが作成され、その場所が表示されます。Alpine Linux と ARM 版 Windows の場合、または自分のデータベースを使う場合は、先に `.env.local` に `DATABASE_URL` を設定してください。`pnpm db:up` は開発用データベースを Docker で起動します。バックアップ方法は [Your data](https://github.com/THU-MAIC/OpenMAIC#your-data)（英語）を参照してください。
 
 開発サーバーを起動します。
 
