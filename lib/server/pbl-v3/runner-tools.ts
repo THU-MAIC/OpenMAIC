@@ -1058,24 +1058,24 @@ export async function teachingRunnerConfig(input: {
   const spoke = (messages: readonly AgentMessage[]) =>
     teachingTurn(messages).spoke || !!historyWindow.deliveredReply?.trim();
   const drawings = boardTeaching && four ? drawingReceiptIds() : undefined;
+  const batchReads = new WeakMap<BeforeToolCallContext['assistantMessage'], Set<string>>();
   return {
     async beforeToolCall(context: BeforeToolCallContext) {
       // Calls in a batch are composed together. A read here cannot inform a sibling write.
       const { assistantMessage, toolCall } = context;
-      if (toolCall.name === 'write_file') {
-        for (const part of assistantMessage.content) {
-          if (part === toolCall) break;
-          if (
-            part.type === 'toolCall' &&
-            part.name === 'read_file' &&
-            part.arguments?.path === toolCall.arguments.path
-          )
-            return {
-              block: true,
-              reason:
-                'Wait for the complete read_file result and use its hash in a separate response.',
-            };
-        }
+      if (toolCall.name === 'read_file' || toolCall.name === 'write_file') {
+        // Compare the validated paths the tools execute, including any SDK coercion.
+        const { path } = context.args as { path: string };
+        const reads = batchReads.get(assistantMessage);
+        if (toolCall.name === 'read_file') {
+          if (reads) reads.add(path);
+          else batchReads.set(assistantMessage, new Set([path]));
+        } else if (reads?.has(path))
+          return {
+            block: true,
+            reason:
+              'Wait for the complete read_file result and use its hash in a separate response.',
+          };
       }
       return drawings?.beforeToolCall(context);
     },

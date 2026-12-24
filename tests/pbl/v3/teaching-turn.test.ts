@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Agent, AgentMessage, StreamFn } from '@earendil-works/pi-agent-core';
-import type { AssistantMessage, Context, Message } from '@earendil-works/pi-ai';
+import {
+  validateToolArguments,
+  type AssistantMessage,
+  type Context,
+  type Message,
+  type ToolCall,
+} from '@earendil-works/pi-ai';
 
 vi.mock('server-only', () => ({}));
 const mocks = vi.hoisted(() => {
@@ -971,6 +977,38 @@ describe('what the host records when a teaching turn ends', () => {
         expectedHash: receipt.hash,
       });
       expect(disk[path]).toBe(WRITTEN_CODE);
+    });
+
+    it('compares validated paths within a batch and leaves other files alone', async () => {
+      const config = await turn(CODE, 'learner', true);
+      const read: ToolCall = {
+        type: 'toolCall',
+        id: 'r',
+        name: 'read_file',
+        arguments: { path: 123 },
+      };
+      const edit = (path: string): ToolCall => ({
+        type: 'toolCall',
+        id: path,
+        name: 'write_file',
+        arguments: { path, text: '# edit', expectedHash: digest(source) },
+      });
+      const other = edit(path);
+      const same = edit('123');
+      const assistantMessage = assistant([read, other, same], 'toolUse');
+      const before = (toolCall: ToolCall) =>
+        config.beforeToolCall({
+          assistantMessage,
+          toolCall,
+          context: { systemPrompt: '', messages: [] },
+          args: validateToolArguments(
+            config.tools.find((t) => t.name === toolCall.name)!,
+            toolCall,
+          ),
+        });
+      expect(await before(read)).toBeUndefined();
+      expect(await before(other)).toBeUndefined();
+      expect(await before(same)).toMatchObject({ block: true });
     });
 
     it('keeps the sandbox check for edits made after a complete read', async () => {
