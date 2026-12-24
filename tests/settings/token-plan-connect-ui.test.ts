@@ -332,6 +332,7 @@ describe('Token Plan → mainland and international sides', () => {
   it('opens on the mainland side in Simplified Chinese and switches sides', () => {
     mountPanel(null);
     expect(planNames()).toEqual([
+      'Olive',
       'TokenDance',
       'MiniMax',
       'Seed',

@@ -1430,13 +1430,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "내장 리더",
-      "chatgpt-plan": "ChatGPT 요금제"
+      "chatgpt-plan": "ChatGPT 요금제",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}}에 연결되었습니다",
       "notConnected": "{{name}}에 연결하지 못했습니다",
       "cancelled": "연결이 취소되었습니다.",
-      "failed": "연결을 완료하지 못했습니다. OpenMAIC에서 다시 시도하세요."
+      "failed": "연결을 완료하지 못했습니다. OpenMAIC에서 다시 시도하세요.",
+      "hint": "{{name}}에 로그인하면 구독 크레딧으로 모델을 사용할 수 있습니다. API 키가 필요하지 않습니다.",
+      "enterCode": "{{name}} 페이지에서 이 코드를 입력하세요.",
+      "copyAndOpen": "복사하고 {{name}} 열기",
+      "waitingForCode": "연결 대기 중 · {{minutes}}분 동안 유효",
+      "expired": "연결 만료됨",
+      "expiredHint": "{{name}} 연결이 만료되었습니다. 다시 연결하면 계속 사용할 수 있습니다.",
+      "reconnect": "다시 연결",
+      "retry": "연결이 완료되지 않았습니다. 다시 시도하세요.",
+      "managed": "로그인으로 연결되었습니다. Token Plan에서 관리하세요."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC에 할당된 ChatGPT 요금제 사용 한도에 도달했습니다. ChatGPT 설정에서 사용량을 확인하세요. https://chatgpt.com/settings/usage",
@@ -2042,7 +2052,14 @@
       "moreModels": "외 {{n}}개",
       "alsoProvides": "같은 키로 {{list}}도 제공합니다.",
       "modelsRouting": "모델 및 기본 라우팅",
-      "viewStats": "통계 보기"
+      "viewStats": "통계 보기",
+      "creditsTitle": "남은 크레딧",
+      "creditsWeek": "이번 주",
+      "creditsExtra": "추가 크레딧",
+      "creditsExtraNote": "이번 주 크레딧을 모두 쓴 뒤 사용",
+      "creditsUsedUp": "크레딧 소진",
+      "noSubscription": "이 계정에는 사용 중인 {{name}} 구독이 없습니다.",
+      "subscriptionLink": "{{name}} 구독"
     },
     "skills": {
       "nav": "스킬",

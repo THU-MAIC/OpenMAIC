@@ -1430,13 +1430,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "組み込みリーダー",
-      "chatgpt-plan": "ChatGPT プラン"
+      "chatgpt-plan": "ChatGPT プラン",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}} に接続しました",
       "notConnected": "{{name}} に接続できませんでした",
       "cancelled": "接続はキャンセルされました。",
-      "failed": "接続を完了できませんでした。OpenMAIC でもう一度お試しください。"
+      "failed": "接続を完了できませんでした。OpenMAIC でもう一度お試しください。",
+      "hint": "{{name}} にログインすると、サブスクリプションのクレジットでモデルを利用できます。API キーは不要です。",
+      "enterCode": "{{name}} のページでこのコードを入力してください。",
+      "copyAndOpen": "コピーして {{name}} を開く",
+      "waitingForCode": "接続を待っています · {{minutes}} 分間有効",
+      "expired": "接続の期限切れ",
+      "expiredHint": "{{name}} の接続が無効になりました。再接続すると引き続き利用できます。",
+      "reconnect": "再接続",
+      "retry": "接続が完了しませんでした。もう一度お試しください。",
+      "managed": "ログインで接続されています。Token Plan で管理してください。"
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC の利用量が ChatGPT プランの上限に達しました。ChatGPT の設定で使用状況を確認してください。 https://chatgpt.com/settings/usage",
@@ -2042,7 +2052,14 @@
       "moreModels": "ほか {{n}} 件",
       "alsoProvides": "同じキーで{{list}}も利用できます。",
       "modelsRouting": "モデルと既定のルーティング",
-      "viewStats": "統計を見る"
+      "viewStats": "統計を見る",
+      "creditsTitle": "残りクレジット",
+      "creditsWeek": "今週",
+      "creditsExtra": "追加クレジット",
+      "creditsExtraNote": "今週のクレジットを使い切った後に使用",
+      "creditsUsedUp": "クレジットを使い切りました",
+      "noSubscription": "このアカウントには有効な {{name}} のサブスクリプションがありません。",
+      "subscriptionLink": "{{name}} サブスクリプション"
     },
     "skills": {
       "nav": "スキル",

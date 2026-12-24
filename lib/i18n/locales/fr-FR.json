@@ -1430,13 +1430,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Lecteur intégré",
-      "chatgpt-plan": "Forfait ChatGPT"
+      "chatgpt-plan": "Forfait ChatGPT",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}} est connecté",
       "notConnected": "{{name}} n’est pas connecté",
       "cancelled": "La connexion a été annulée.",
-      "failed": "La connexion n’a pas pu aboutir. Réessayez dans OpenMAIC."
+      "failed": "La connexion n’a pas pu aboutir. Réessayez dans OpenMAIC.",
+      "hint": "Connectez-vous à {{name}} pour utiliser les modèles avec les crédits de votre abonnement. Aucune clé API requise.",
+      "enterCode": "Saisissez ce code sur la page {{name}}.",
+      "copyAndOpen": "Copier et ouvrir {{name}}",
+      "waitingForCode": "En attente de connexion · Valable {{minutes}} minutes",
+      "expired": "Connexion expirée",
+      "expiredHint": "Votre connexion à {{name}} a expiré. Reconnectez-vous pour continuer à l'utiliser.",
+      "reconnect": "Se reconnecter",
+      "retry": "La connexion n'a pas abouti. Réessayez.",
+      "managed": "Connecté avec votre compte. Gérez la connexion dans Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC a atteint la limite qui lui est allouée dans votre abonnement ChatGPT. Consultez votre utilisation dans les paramètres de ChatGPT. https://chatgpt.com/settings/usage",
@@ -2042,7 +2052,14 @@
       "moreModels": "+{{n}} autres",
       "alsoProvides": "La même clé fournit aussi {{list}}.",
       "modelsRouting": "Modèles et routage par défaut",
-      "viewStats": "Voir les statistiques"
+      "viewStats": "Voir les statistiques",
+      "creditsTitle": "Crédits restants",
+      "creditsWeek": "Cette semaine",
+      "creditsExtra": "Crédits supplémentaires",
+      "creditsExtraNote": "Utilisés une fois les crédits de la semaine épuisés",
+      "creditsUsedUp": "Crédits épuisés",
+      "noSubscription": "Ce compte n'a pas d'abonnement {{name}} actif.",
+      "subscriptionLink": "Abonnement {{name}}"
     },
     "skills": {
       "nav": "Skills",

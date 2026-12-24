@@ -1430,13 +1430,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Built-in reader",
-      "chatgpt-plan": "ChatGPT plan"
+      "chatgpt-plan": "ChatGPT plan",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}} is connected",
       "notConnected": "{{name}} is not connected",
       "cancelled": "The connection was cancelled.",
-      "failed": "The connection could not be completed. Try again in OpenMAIC."
+      "failed": "The connection could not be completed. Try again in OpenMAIC.",
+      "hint": "Sign in to {{name}} to use models with your subscription credits. No API key needed.",
+      "enterCode": "Enter this code on the {{name}} page.",
+      "copyAndOpen": "Copy and open {{name}}",
+      "waitingForCode": "Waiting for you to connect · Valid for {{minutes}} minutes",
+      "expired": "Connection expired",
+      "expiredHint": "Your {{name}} connection has expired. Reconnect to keep using it.",
+      "reconnect": "Reconnect",
+      "retry": "The connection was not completed. Try again.",
+      "managed": "Connected by signing in. Manage it in Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC has reached its limit on your ChatGPT plan. Check your usage in ChatGPT settings. https://chatgpt.com/settings/usage",
@@ -2042,7 +2052,14 @@
       "moreModels": "+ {{n}} models",
       "alsoProvides": "Also provides {{list}} with the same key.",
       "modelsRouting": "Models & default routing",
-      "viewStats": "View stats"
+      "viewStats": "View stats",
+      "creditsTitle": "Credits left",
+      "creditsWeek": "This week",
+      "creditsExtra": "Extra credits",
+      "creditsExtraNote": "Used after this week's credits run out",
+      "creditsUsedUp": "Credits used up",
+      "noSubscription": "This account has no active {{name}} subscription.",
+      "subscriptionLink": "{{name}} subscription"
     },
     "skills": {
       "nav": "Skills",

@@ -1430,13 +1430,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Leitor integrado",
-      "chatgpt-plan": "Plano do ChatGPT"
+      "chatgpt-plan": "Plano do ChatGPT",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "{{name}} está conectado",
       "notConnected": "{{name}} não está conectado",
       "cancelled": "A conexão foi cancelada.",
-      "failed": "Não foi possível concluir a conexão. Tente novamente no OpenMAIC."
+      "failed": "Não foi possível concluir a conexão. Tente novamente no OpenMAIC.",
+      "hint": "Entre no {{name}} para usar os modelos com os créditos da sua assinatura. Não é preciso chave de API.",
+      "enterCode": "Digite este código na página do {{name}}.",
+      "copyAndOpen": "Copiar e abrir o {{name}}",
+      "waitingForCode": "Aguardando a conexão · Válido por {{minutes}} minutos",
+      "expired": "Conexão expirada",
+      "expiredHint": "Sua conexão com o {{name}} expirou. Reconecte para continuar usando.",
+      "reconnect": "Reconectar",
+      "retry": "A conexão não foi concluída. Tente novamente.",
+      "managed": "Conectado pela sua conta. Gerencie a conexão em Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "O OpenMAIC atingiu o limite de uso do seu plano ChatGPT. Consulte o uso nas configurações do ChatGPT. https://chatgpt.com/settings/usage",
@@ -2042,7 +2052,14 @@
       "moreModels": "+{{n}} outros",
       "alsoProvides": "A mesma chave também oferece {{list}}.",
       "modelsRouting": "Modelos e roteamento padrão",
-      "viewStats": "Ver estatísticas"
+      "viewStats": "Ver estatísticas",
+      "creditsTitle": "Créditos restantes",
+      "creditsWeek": "Esta semana",
+      "creditsExtra": "Créditos extras",
+      "creditsExtraNote": "Usados depois que os créditos da semana acabam",
+      "creditsUsedUp": "Créditos esgotados",
+      "noSubscription": "Esta conta não tem uma assinatura ativa do {{name}}.",
+      "subscriptionLink": "Assinatura do {{name}}"
     },
     "skills": {
       "nav": "Skills",

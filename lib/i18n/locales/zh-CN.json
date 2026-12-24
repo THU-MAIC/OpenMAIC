@@ -1430,13 +1430,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "内置读取服务",
-      "chatgpt-plan": "ChatGPT 套餐"
+      "chatgpt-plan": "ChatGPT 套餐",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "已连接 {{name}}",
       "notConnected": "未能连接 {{name}}",
       "cancelled": "已取消连接。",
-      "failed": "连接没有完成，请回到 OpenMAIC 重试。"
+      "failed": "连接没有完成，请回到 OpenMAIC 重试。",
+      "hint": "登录 {{name}} 账号，用订阅积分调用模型，无需填写密钥。",
+      "enterCode": "在 {{name}} 页面输入这个连接码。",
+      "copyAndOpen": "复制并打开 {{name}}",
+      "waitingForCode": "等待连接 · {{minutes}} 分钟内有效",
+      "expired": "连接已失效",
+      "expiredHint": "{{name}} 连接已失效，重新连接后继续使用。",
+      "reconnect": "重新连接",
+      "retry": "连接没有完成，请重试。",
+      "managed": "通过登录账号连接，请在「Token Plan」中管理。"
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC 已用完你的 ChatGPT 套餐分配给它的额度。请在 ChatGPT 设置中查看用量。 https://chatgpt.com/settings/usage",
@@ -2042,7 +2052,14 @@
       "moreModels": "等 {{n}} 个",
       "alsoProvides": "同一密钥还提供{{list}}。",
       "modelsRouting": "模型与默认路由",
-      "viewStats": "查看统计"
+      "viewStats": "查看统计",
+      "creditsTitle": "剩余积分",
+      "creditsWeek": "本周",
+      "creditsExtra": "加油包",
+      "creditsExtraNote": "本周积分用完后使用",
+      "creditsUsedUp": "积分已用完",
+      "noSubscription": "这个账号没有可用的 {{name}} 订阅。",
+      "subscriptionLink": "{{name}} 订阅"
     },
     "skills": {
       "nav": "技能",

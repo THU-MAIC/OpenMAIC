@@ -1430,13 +1430,23 @@
       "claude": "Claude",
       "searxng": "SearXNG",
       "builtin": "Trình đọc tích hợp",
-      "chatgpt-plan": "Gói ChatGPT"
+      "chatgpt-plan": "Gói ChatGPT",
+      "olive": "Olive"
     },
     "planAccount": {
       "connected": "Đã kết nối {{name}}",
       "notConnected": "Chưa kết nối được {{name}}",
       "cancelled": "Đã hủy kết nối.",
-      "failed": "Không thể hoàn tất kết nối. Hãy thử lại trong OpenMAIC."
+      "failed": "Không thể hoàn tất kết nối. Hãy thử lại trong OpenMAIC.",
+      "hint": "Đăng nhập {{name}} để dùng mô hình bằng tín dụng của gói đăng ký. Không cần khóa API.",
+      "enterCode": "Nhập mã này trên trang {{name}}.",
+      "copyAndOpen": "Sao chép và mở {{name}}",
+      "waitingForCode": "Đang chờ kết nối · Có hiệu lực trong {{minutes}} phút",
+      "expired": "Kết nối đã hết hạn",
+      "expiredHint": "Kết nối {{name}} đã hết hạn. Hãy kết nối lại để tiếp tục sử dụng.",
+      "reconnect": "Kết nối lại",
+      "retry": "Kết nối chưa hoàn tất. Hãy thử lại.",
+      "managed": "Đã kết nối bằng cách đăng nhập. Quản lý kết nối trong Token Plan."
     },
     "chatgptPlan": {
       "usageLimit": "OpenMAIC đã dùng hết hạn mức được cấp trong gói ChatGPT của bạn. Hãy xem mức sử dụng trong phần cài đặt ChatGPT. https://chatgpt.com/settings/usage",
@@ -2042,7 +2052,14 @@
       "moreModels": "+{{n}} khác",
       "alsoProvides": "Cùng khóa này còn cung cấp {{list}}.",
       "modelsRouting": "Mô hình và định tuyến mặc định",
-      "viewStats": "Xem thống kê"
+      "viewStats": "Xem thống kê",
+      "creditsTitle": "Tín dụng còn lại",
+      "creditsWeek": "Tuần này",
+      "creditsExtra": "Tín dụng bổ sung",
+      "creditsExtraNote": "Dùng sau khi hết tín dụng trong tuần",
+      "creditsUsedUp": "Đã hết tín dụng",
+      "noSubscription": "Tài khoản này không có gói đăng ký {{name}} đang hoạt động.",
+      "subscriptionLink": "Gói đăng ký {{name}}"
     },
     "skills": {
       "nav": "Skill",
