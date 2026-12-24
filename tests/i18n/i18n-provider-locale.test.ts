@@ -12,7 +12,12 @@ import { createRoot, hydrateRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import enUS from '@/lib/i18n/locales/en-US.json';
 import i18n from '@/lib/i18n/config';
-import { I18nOverridesProvider, I18nProvider, useI18n } from '@/lib/hooks/use-i18n';
+import {
+  I18nOverridesProvider,
+  I18nProvider,
+  useI18n,
+  useOptionalI18n,
+} from '@/lib/hooks/use-i18n';
 import type { Locale } from '@/lib/i18n';
 
 // Hold chosen locales' resource loads open, so a switch to a language that has
@@ -218,6 +223,31 @@ describe('I18nProvider setLocale', () => {
     expect(container.textContent).not.toContain('Ada님');
     expect(document.documentElement.lang).toBe('de-DE');
     expect(document.cookie).toContain('locale=de-DE');
+  });
+});
+
+describe('useOptionalI18n', () => {
+  // A scene's thumbnail: the app draws it inside the provider, a test on its own.
+  function Thumbnail() {
+    const i18n = useOptionalI18n();
+    return createElement('span', {}, i18n?.t('generation.sceneTypeQuiz') ?? '');
+  }
+  const thumbnail = () =>
+    app({ initialLocale: 'en-US', initialResources: enUS }, createElement(Thumbnail));
+
+  it('translates inside the provider, as useI18n does', () => {
+    expect(renderToString(thumbnail())).toBe('<span>Quiz</span>');
+  });
+
+  it('gives undefined outside it, where useI18n throws', () => {
+    expect(renderToString(createElement(Thumbnail))).toBe('<span></span>');
+    function Asking() {
+      useI18n();
+      return null;
+    }
+    expect(() => renderToString(createElement(Asking))).toThrow(
+      'useI18n must be used within I18nProvider',
+    );
   });
 });
 

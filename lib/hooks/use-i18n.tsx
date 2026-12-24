@@ -184,3 +184,12 @@ export function I18nOverridesProvider({
     </I18nContext.Provider>
   );
 }
+
+/**
+ * The same, for a part of the app that is drawn outside the provider too — a
+ * scene's thumbnail, which a test renders on its own. It gives `undefined`
+ * there, so such a part leaves its text out instead of failing.
+ */
+export function useOptionalI18n() {
+  return useContext(I18nContext);
+}
