@@ -3189,7 +3189,8 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "evidenceRequired": "Schließe zuerst die Bewertung dieser Version in der App ab und starte dann die Tests.",
+        "evidenceRequired": "Erledige zuerst die Aufgabe in der App und prüfe das Ergebnis, bevor du die Tests startest.",
+        "evidenceRetry": "„{{check}}“ ist noch nicht bestanden. Versuche es in der App erneut oder warte, bis der aktuelle Durchlauf beendet ist. Mit dem neuen Ergebnis kannst du ohne Codeänderung erneut testen.",
         "changed": "Du kannst die gespeicherte Version erneut testen.",
         "versionUnavailable": "Sobald der Arbeitsbereich bereit ist, kann diese Version geprüft werden.",
         "repairInterrupted": "Der Programmierassistent hat die Korrektur vorzeitig beendet. Du kannst sie erneut versuchen oder den Code selbst ändern.",

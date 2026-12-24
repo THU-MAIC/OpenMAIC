@@ -546,7 +546,7 @@ describe('four-stage teaching requests', () => {
     expect(live(input).productContext.current.exit.waitingFor).toContain('Run the formal tests');
     input.workspace.applicationEvidenceCase = `${input.milestone.id}-evidence`;
     expect(live(input).productContext.current.exit.waitingFor).toContain(
-      'Complete the assessment in the application',
+      'perform the required action in the application',
     );
   });
 

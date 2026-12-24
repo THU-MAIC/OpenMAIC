@@ -3189,7 +3189,8 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "evidenceRequired": "Terminez l’évaluation de cette version dans l’application avant de lancer les tests.",
+        "evidenceRequired": "Effectuez la tâche demandée dans l’application et vérifiez le résultat avant de lancer les tests.",
+        "evidenceRetry": "Le contrôle « {{check}} » n’a pas encore réussi. Réessayez dans l’application ou attendez la fin de l’opération en cours. Dès que le nouveau résultat est disponible, vous pouvez relancer les tests sans modifier le code.",
         "changed": "Vous pouvez relancer les tests sur cette version enregistrée.",
         "versionUnavailable": "Cette version pourra être vérifiée dès que l’espace de travail sera disponible.",
         "repairInterrupted": "L’assistant s’est arrêté avant la fin de la correction. Vous pouvez réessayer ou modifier le code vous-même.",

@@ -10,7 +10,7 @@ import {
   TASK_DRAWER_LINK,
 } from '@/lib/pbl/v3/presentation';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
-import { hasSingleFailedCheck, learnerActions } from '@/lib/pbl/v3/learner-actions';
+import { singleFailedCheck, learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { isTutorLedStage, stageOpened } from '@/lib/pbl/v3/domain/orchestration/transition';
 import { isFourStageMilestone } from '@/lib/pbl/v3/domain/project/project-schema';
 import type {
@@ -114,7 +114,7 @@ export function teachingProductContext(input: {
   const implementation = four && stage.kind === 'produce' && stage.writes === 'code';
   const testingGuidance =
     workspace?.applicationEvidenceCase && !collected?.tests
-      ? 'Complete the assessment in the application before running formal tests. The saved version must pass before recap.'
+      ? 'Ask the learner to perform the required action in the application and review its result before running formal tests. The saved version must pass before recap.'
       : 'Run the formal tests here after the implementation summary. The saved version must pass before recap.';
   const closingQuiz = four && stage.kind === 'mentor_say';
   const step = stageStep(stage, four);
@@ -308,11 +308,11 @@ export function teachingProductContext(input: {
                   status: collected.tests.status,
                   ...(implementation &&
                     workspace?.applicationEvidenceCase &&
-                    hasSingleFailedCheck(collected.tests) &&
+                    singleFailedCheck(collected.tests) &&
                     collected.tests.status === 'failed' &&
                     actions?.includes('evaluate') && {
                       applicationEvidence:
-                        'The application check failed. After completing the assessment in the app, the learner can retest the same files.',
+                        'The application check has not passed. Ask the learner to retry the task in the app or wait for the current run to finish. With a new result they can retest without editing the code.',
                     }),
                   ...(!implementation && { feedback: collected.tests.publicFeedback }),
                 }

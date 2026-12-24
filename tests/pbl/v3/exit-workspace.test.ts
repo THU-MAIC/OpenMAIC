@@ -11,7 +11,11 @@ import type { AudioIndicatorState } from '@/components/roundtable/audio-indicato
 
 const mocks = vi.hoisted(() => ({
   t: (key: string, values?: Record<string, unknown>) =>
-    key === 'pblV3.testResult.count' ? `${values?.passed}/${values?.total} passed` : key,
+    key === 'pblV3.testResult.count'
+      ? `${values?.passed}/${values?.total} passed`
+      : key === 'pblV3.testResult.hints.evidenceRetry'
+        ? `${key} ${values?.check}`
+        : key,
   stream: 'connected',
   renderCompanion: false,
   renderTranscript: false,
@@ -1595,11 +1599,13 @@ it('offers a same-source evidence retry without inviting a code edit or advancin
     id: 'failed',
     status: 'failed',
     publicDiagnostics: {
-      caseResults: [{ id: 'first-evidence', label: 'Report', passed: false, reason: 'output' }],
+      caseResults: [
+        { id: 'first-evidence', label: 'Reply quality', passed: false, reason: 'output' },
+      ],
     },
   } as NonNullable<LearningView['state']['collected'][string]['tests']>;
   await publish({ ...view, revision: 2 });
-  expect(drawer.textContent).toContain('pblV3.testResult.hints.evidenceRequired');
+  expect(drawer.textContent).toContain('pblV3.testResult.hints.evidenceRetry Reply quality');
   expect(drawer.textContent).not.toContain('pblV3.testResult.sameVersion');
   expect(exit()).toBeNull();
   const run = drawer.querySelector<HTMLButtonElement>('[data-testid="pbl-run-tests"]')!;
@@ -1618,7 +1624,7 @@ it('offers a same-source evidence retry without inviting a code edit or advancin
   });
   const notice = () =>
     container.querySelector('[data-testid="pbl-workspace-status"]')?.textContent ?? '';
-  expect(notice()).toContain('pblV3.testResult.hints.evidenceRequired');
+  expect(notice()).toContain('pblV3.testResult.hints.evidenceRetry Reply quality');
   const passed = structuredClone(view);
   passed.state.collected.first.tests = {
     ...view.state.collected.first.tests,
@@ -1626,7 +1632,7 @@ it('offers a same-source evidence retry without inviting a code edit or advancin
     status: 'passed',
   };
   await publish({ ...passed, revision: 5, actions: ['chat', 'next'] });
-  expect(notice()).not.toContain('pblV3.testResult.hints.evidenceRequired');
+  expect(notice()).not.toContain('pblV3.testResult.hints.evidenceRetry');
 });
 
 it('keeps a file draft on the saved verdict until a different saved version is confirmed', async () => {

@@ -23,7 +23,7 @@ import type { QuizAttempt } from '@/lib/pbl/v3/domain/orchestration/types';
 import { quizClosingText } from './ui-labels';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { projectEditAccess } from '@/lib/pbl/v3/edit-access';
-import { hasSingleFailedCheck, learnerActions } from '@/lib/pbl/v3/learner-actions';
+import { singleFailedCheck, learnerActions } from '@/lib/pbl/v3/learner-actions';
 import { handoffEchoes, deduplicateHandoffs } from '@/lib/pbl/v3/conversation';
 import type { ReplyDisplayCursor } from '@/lib/pbl/v3/conversation';
 import { reviewQuestions } from './review-question';
@@ -726,7 +726,7 @@ export async function collectStudyExecution(
         testId: collected.tests.id,
         outcome: signal.startsWith('PBL_EVIDENCE_UNAVAILABLE:')
           ? 'unavailable'
-          : hasSingleFailedCheck(collected.tests)
+          : singleFailedCheck(collected.tests)
             ? 'missing'
             : 'failed',
       };

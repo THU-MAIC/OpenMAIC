@@ -9,6 +9,7 @@ vi.mock('server-only', () => ({}));
 import { installedProject } from '@/lib/server/pbl-v3/catalog';
 import { MAX_COMMAND_BYTES } from '@/lib/sandbox/types';
 import {
+  applicationEvidenceCase,
   evaluationCommand,
   evaluationPassed,
   evaluationOutcome,
@@ -20,6 +21,61 @@ import {
 const onWindows = process.platform === 'win32';
 
 const spec = installedProject({ id: 'greeting-python', version: '1.0.0' }).evaluations.greeting!;
+
+it.skipIf(onWindows)(
+  'rechecks the latest reply even when an earlier reply exists for the same source',
+  async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'reply-check-'));
+    const replies = join(cwd, 'replies.txt');
+    const files = { 'greeting.py': 'def greet(): return "Hello"\n' };
+    const check = {
+      id: 'greeting-evidence',
+      argv: [
+        'python3',
+        '-c',
+        "from pathlib import Path; import sys; latest=Path(sys.argv[1]).read_text().splitlines()[-1]; print('PASS greeting-evidence' if latest.startswith('Hello') else 'NOT_READY')",
+        replies,
+      ],
+      stdout: 'PASS greeting-evidence\n',
+    };
+    const suite = { cases: [{ id: 'code', argv: ['python3', 'greeting.py'], stdout: '' }, check] };
+    const gate = applicationEvidenceCase(
+      {
+        ...installedProject({ id: 'greeting-python', version: '1.0.0' }),
+        application: {
+          title: 'Greeting',
+          description: 'Generate a reply',
+          argv: ['python3', 'greeting.py'],
+          port: 8000,
+          healthPath: '/',
+        },
+        assessmentWorkspace: 'snapshot',
+        evaluations: { greeting: suite },
+      },
+      'greeting',
+    );
+    const run = async (id: string, retry = false) =>
+      (
+        await promisify(execFile)(
+          '/bin/sh',
+          ['-c', evaluationCommand(suite, id, files, 'learner', retry ? gate : undefined)],
+          { cwd },
+        )
+      ).stdout;
+    try {
+      await writeFile(join(cwd, 'greeting.py'), files['greeting.py']);
+      await writeFile(replies, 'Hello earlier\nGoodbye');
+      expect(evaluationPassed(suite, 'first', await run('first'))).toBe(false);
+      expect((await run('same', true)).trim()).toBe('PBL_EVIDENCE_REQUIRED:same');
+      await writeFile(replies, 'Hello earlier\nGoodbye\nBye');
+      expect((await run('again', true)).trim()).toBe('PBL_EVIDENCE_REQUIRED:again');
+      await writeFile(replies, 'Hello earlier\nGoodbye\nBye\nHello again');
+      expect(evaluationPassed(suite, 'ready', await run('ready', true))).toBe(true);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  },
+);
 
 it('tests verified source bytes in a private working directory and rejects stale source', async (ctx) => {
   if (onWindows) return ctx.skip();

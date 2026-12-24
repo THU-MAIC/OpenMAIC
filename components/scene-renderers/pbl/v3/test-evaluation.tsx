@@ -2,7 +2,7 @@
 import { CircleAlert, CheckCircle2, ListChecks, LoaderCircle, XCircle } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import type { LearningView } from '@/lib/pbl/v3/types';
-import { hasSingleFailedCheck } from '@/lib/pbl/v3/learner-actions';
+import { singleFailedCheck } from '@/lib/pbl/v3/learner-actions';
 import { continueActionLabel } from '@/lib/pbl/v3/presentation';
 
 export function displayedTestResult(view: LearningView) {
@@ -95,12 +95,8 @@ export function TestEvaluation({
       ? recordedTestVerdict(result, t, view.testedVersion)
       : undefined;
   const building = view.evaluation?.purpose === 'compile';
-  const guideAssessment =
-    view.requiresApplicationEvidence &&
-    view.actions.includes('evaluate') &&
-    (phase === 'idle' ||
-      phase === 'changed' ||
-      (phase === 'failed' && hasSingleFailedCheck(result)));
+  const appCheck = view.requiresApplicationEvidence && view.actions.includes('evaluate');
+  const failedCheck = appCheck && phase === 'failed' ? singleFailedCheck(result) : undefined;
   const hint =
     result && view.testedVersion === 'unavailable' && !active && !view.evaluation
       ? 'versionUnavailable'
@@ -108,9 +104,11 @@ export function TestEvaluation({
         ? 'repairing'
         : phase === 'failed' && view.repairAction?.type === 'retry'
           ? 'repairInterrupted'
-          : guideAssessment
-            ? 'evidenceRequired'
-            : phase;
+          : failedCheck
+            ? 'evidenceRetry'
+            : appCheck && (phase === 'idle' || phase === 'changed')
+              ? 'evidenceRequired'
+              : phase;
   const title = building ? t('pblV3.build') : (verdict?.title ?? t(`pblV3.testResult.${phase}`));
   const locations = !active && !view.evaluation ? result?.publicDiagnostics?.locations : undefined;
   const count = verdict?.count;
@@ -184,8 +182,9 @@ export function TestEvaluation({
         </pre>
       ) : null}
       {!(beside && !building && ['idle', 'passed', 'unavailable'].includes(hint)) && (
-        <p className="text-xs text-muted-foreground">
+        <p className="break-words text-xs text-muted-foreground">
           {t(building ? 'pblV3.editAccess.building' : `pblV3.testResult.hints.${hint}`, {
+            check: failedCheck?.label ?? '',
             action: continueActionLabel(view, t),
             retry: t('pblV3.testResult.retryCollect'),
           })}

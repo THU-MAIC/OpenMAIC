@@ -3189,7 +3189,8 @@
         "not_run": "Not run because the build failed"
       },
       "hints": {
-        "evidenceRequired": "Hãy hoàn tất đánh giá phiên bản hiện tại trong ứng dụng trước khi chạy kiểm thử.",
+        "evidenceRequired": "Hoàn thành nhiệm vụ trong ứng dụng và xem kết quả trước khi chạy kiểm thử.",
+        "evidenceRetry": "Bạn chưa vượt qua mục “{{check}}”. Hãy thử lại trong ứng dụng hoặc đợi thao tác hiện tại hoàn tất. Khi có kết quả mới, bạn có thể kiểm thử lại mà không cần sửa mã.",
         "changed": "Bạn có thể kiểm thử lại phiên bản vừa lưu.",
         "versionUnavailable": "Có thể xác minh phiên bản này khi không gian làm việc sẵn sàng.",
         "repairInterrupted": "Trợ lý lập trình đã dừng trước khi sửa xong. Bạn có thể thử lại hoặc tự sửa mã.",

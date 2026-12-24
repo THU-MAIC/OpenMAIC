@@ -59,6 +59,7 @@ import { FileText, CheckCircle2 } from 'lucide-react';
 import { LearningPanels } from './learning-panels';
 import { LearningConversation } from './conversation';
 import { WorkspaceFrame } from './workspace-frame';
+import { singleFailedCheck } from '@/lib/pbl/v3/learner-actions';
 import { displayedTestResult, recordedTestVerdict, TestEvaluation } from './test-evaluation';
 import { TeachingRunNotice } from './teaching-run-notice';
 import { PendingAction } from './pending-action';
@@ -645,7 +646,7 @@ function PBLV3WorkspaceContent({
         if (result.result?.stale) setError(t('pblV3.testResult.stale'));
         if (result.result?.evidence) {
           const hint = {
-            missing: 'evidenceRequired',
+            missing: 'evidenceRetry',
             unavailable: 'error',
             failed: 'failed',
           } as const;
@@ -653,7 +654,9 @@ function PBLV3WorkspaceContent({
           if (test?.status === 'failed')
             setError({
               testId: test.id,
-              message: t(`pblV3.testResult.hints.${hint[result.result.evidence]}`),
+              message: t(`pblV3.testResult.hints.${hint[result.result.evidence]}`, {
+                check: singleFailedCheck(test)?.label ?? '',
+              }),
             });
         }
         retry.current = null;
