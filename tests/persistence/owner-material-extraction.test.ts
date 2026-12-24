@@ -38,6 +38,7 @@ import {
   publishRollbackScenario,
   quotaFailureScenario,
   resultLimitScenario,
+  retryDelayScenario,
   sameBytesOtherMimeScenario,
   schemaCompatibilityScenario,
   supersededClaimScenario,
@@ -120,6 +121,10 @@ describe('owner-level material extraction (PGlite)', () => {
 
   it('spends the claim budget on takeovers and keeps a heartbeating lease', async () => {
     await claimBudgetScenario(await boot());
+  });
+
+  it('waits before a failed extraction is tried again, but not after a Retry', async () => {
+    await retryDelayScenario(await boot());
   });
 
   it('refuses every write of a superseded claim, across a manual restart too', async () => {

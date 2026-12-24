@@ -763,6 +763,7 @@ export async function runNextOwnerExtraction(
       console.warn(`[owner-extraction] ${claim.materialId} failed: ${reason}`);
       await settleOwnerMaterialExtractionFailure(pool, claim, {
         reason,
+        now: now(),
         ...settlementOf(error),
       });
     }
@@ -775,7 +776,7 @@ export async function runNextOwnerExtraction(
 /** How a failure settles: whether to try again, its public reason, and what a host reads of it. */
 function settlementOf(
   error: unknown,
-): Omit<Parameters<typeof settleOwnerMaterialExtractionFailure>[2], 'reason'> {
+): Omit<Parameters<typeof settleOwnerMaterialExtractionFailure>[2], 'reason' | 'now'> {
   const host = classifyHostFailure(error);
   const refused = error instanceof ExtractionRefusedError;
   const authorization = error instanceof ModelAuthorizationError ? error : undefined;

@@ -45,6 +45,7 @@ import {
   ensureOwnerMaterialExtraction,
   heartbeatOwnerMaterialExtraction,
   MAX_OWNER_EXTRACTION_CLAIMS,
+  OWNER_EXTRACTION_RETRY_DELAYS_MS,
   OwnerExtractionClaimLostError,
   publishOwnerMaterialExtraction,
   settleOwnerMaterialExtractionFailure,
@@ -483,6 +484,7 @@ export async function twoConversationsOneExtractionScenario(h: ExtractionHarness
   const failed = await claim(h);
   await settleOwnerMaterialExtractionFailure(h.pool as never, failed!, {
     reason: 'unreadable',
+    now: h.clock.now,
     retryable: false,
   });
   expect((await stateOf(h, 'src-retry')).status).toBe('failed');
@@ -490,6 +492,67 @@ export async function twoConversationsOneExtractionScenario(h: ExtractionHarness
   const again = await claim(h);
   expect(again!.token).not.toBe(failed!.token);
   expect(again!.claims).toBe(1);
+}
+
+/**
+ * A retryable failure is claimed again 5 s after the first claim and 30 s
+ * after the second, by one claimer; the wait holds up no other source, a
+ * Retry does not wait, and a source deleted meanwhile is never claimed.
+ */
+export async function retryDelayScenario(h: ExtractionHarness): Promise<void> {
+  const take = () =>
+    claimNextOwnerMaterialExtraction(h.pool as never, {
+      leaseTtlMs: TTL,
+      now: h.clock.now,
+      createToken: randomUUID,
+      perOwnerLimit: 1,
+    });
+  const fail = (failed: OwnerExtractionClaim, retryable = true) =>
+    settleOwnerMaterialExtractionFailure(h.pool as never, failed, {
+      reason: 'connection reset',
+      retryable,
+      now: h.clock.now,
+    });
+  await seedSource(h, 'src-again');
+  await ensure(h, 'src-again');
+  expect(await fail((await take())!)).toBe('pending');
+
+  // Waiting neither blocks a later source nor counts towards the owner's limit.
+  await seedSource(h, 'src-other');
+  await ensure(h, 'src-other');
+  const other = (await take())!;
+  expect(other.materialId).toBe('src-other');
+  expect(await fail(other, false)).toBe('failed');
+
+  h.clock.now += 4_999;
+  expect(await take()).toBeNull();
+  // Asking for the extraction again does not start one that is queued.
+  expect(await ensure(h, 'src-again')).toEqual({ status: 'pending', queued: false });
+  expect(await take()).toBeNull();
+  h.clock.now += 1;
+  const claimers = await Promise.all([take(), take(), take()]);
+  const second = claimers.filter((taken) => taken !== null);
+  expect(second).toHaveLength(1);
+  expect(second[0]).toMatchObject({ materialId: 'src-again', claims: 2 });
+
+  expect(await fail(second[0]!)).toBe('pending');
+  h.clock.now += 29_999;
+  expect(await take()).toBeNull();
+  h.clock.now += 1;
+  const third = (await take())!;
+  expect(third.claims).toBe(3);
+  expect(await fail(third)).toBe('failed');
+
+  // The owner's Retry starts at once, with a new budget.
+  expect(await ensure(h, 'src-again')).toEqual({ status: 'pending', queued: true });
+  const retried = (await take())!;
+  expect(retried).toMatchObject({ materialId: 'src-again', claims: 1 });
+
+  // Deleted while it waits: gone for good.
+  expect(await fail(retried)).toBe('pending');
+  await h.pool.query('UPDATE owner_material SET deleted_at = 1 WHERE id = $1', ['src-again']);
+  h.clock.now += 60_000;
+  expect(await take()).toBeNull();
 }
 
 /** Takeovers spend the budget and end in a stated failure; a heartbeat keeps the lease. */
@@ -568,6 +631,7 @@ export async function supersededClaimScenario(h: ExtractionHarness): Promise<voi
   expect(
     await settleOwnerMaterialExtractionFailure(h.pool as never, a, {
       reason: 'late',
+      now: h.clock.now,
       retryable: true,
     }),
   ).toBeNull();
@@ -602,6 +666,7 @@ export async function supersededClaimScenario(h: ExtractionHarness): Promise<voi
   const x = (await claim(h))!;
   await settleOwnerMaterialExtractionFailure(h.pool as never, x, {
     reason: 'unreadable',
+    now: h.clock.now,
     retryable: false,
   });
   await ensure(h, 'src-restarted');
@@ -611,6 +676,7 @@ export async function supersededClaimScenario(h: ExtractionHarness): Promise<voi
   expect(
     await settleOwnerMaterialExtractionFailure(h.pool as never, w, {
       reason: 'late',
+      now: h.clock.now,
       retryable: false,
     }),
   ).toBeNull();
@@ -909,6 +975,7 @@ export async function ownerCacheScenario(h: ExtractionHarness): Promise<void> {
   expect(await extractionRootsOf(h, 'vid-late-hit')).toEqual([]);
   await settleOwnerMaterialExtractionFailure(h.pool as never, lateHit, {
     reason: 'test',
+    now: h.clock.now,
     retryable: false,
   });
   await seedSource(h, 'vid-4', { mime: 'video/mp4', bytes: video });
@@ -1841,6 +1908,7 @@ export async function parserFailureScenario(h: ExtractionHarness): Promise<void>
           )
         ).rows[0].extraction_error,
       ).toContain('Document image parse failed: worker timed out');
+      h.clock.now += OWNER_EXTRACTION_RETRY_DELAYS_MS[1];
     }
     expect(await runNextOwnerExtraction(h.deps({ providers }))).toBe(false);
     expect(h.documentExtract).toHaveBeenCalledTimes(MAX_OWNER_EXTRACTION_CLAIMS);
@@ -1876,7 +1944,8 @@ function documentCandidates(h: ExtractionHarness) {
   ) => {
     await seedSource(h, id, { mime });
     await ensure(h, id);
-    await drain(h, h.deps({ providers: () => providers, configuredProviderIds: () => configured }));
+    const deps = h.deps({ providers: () => providers, configuredProviderIds: () => configured });
+    while ((await drain(h, deps)) > 0) h.clock.now += OWNER_EXTRACTION_RETRY_DELAYS_MS[1];
     return stateOf(h, id);
   };
   return { failing, provider, run };
@@ -2407,6 +2476,7 @@ export async function failureReasonScenario(h: ExtractionHarness): Promise<void>
   });
   await settleOwnerMaterialExtractionFailure(h.pool as never, old!, {
     reason: 'temporary private detail',
+    now: h.clock.now,
     retryable: true,
     reasonCode: 'storage_full',
   });
@@ -2414,10 +2484,12 @@ export async function failureReasonScenario(h: ExtractionHarness): Promise<void>
     status: 'pending',
     reason_code: null,
   });
+  h.clock.now += OWNER_EXTRACTION_RETRY_DELAYS_MS[0];
   const current = await claim(h);
   expect(
     await settleOwnerMaterialExtractionFailure(h.pool as never, old!, {
       reason: 'late private detail',
+      now: h.clock.now,
       retryable: false,
       reasonCode: 'storage_full',
     }),
