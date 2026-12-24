@@ -4,6 +4,7 @@ import { NATIVE_CHAT_KIND, NATIVE_CHAT_PREFIX } from '@/lib/persistence/native-c
 import { abortable } from '@/lib/server/agent-runtime/abortable';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { executionFailure } from './execution-failure';
 import { acceptFirstTurn } from './first-turn';
 import { controlTurn, type Command } from './turn-control';
 import { lockedTurn, interrupt, Unavailable, type Provider } from './turn-log';
@@ -83,7 +84,10 @@ async function admit<T extends { id: string; duplicate: boolean }>(
         await canDeliver(false);
       } catch (cleanupError) {
         if (!(cleanupError instanceof Unavailable))
-          log.warn('Could not interrupt an undelivered turn. Lease recovery may be needed.');
+          log.warn(
+            'Could not interrupt an undelivered turn. Lease recovery may be needed.',
+            executionFailure(execution, cleanupError),
+          );
       }
     }
     throw error;

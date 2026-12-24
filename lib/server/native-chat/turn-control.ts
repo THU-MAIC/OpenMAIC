@@ -116,6 +116,7 @@ export async function controlTurn(
     ...(type !== 'continue' ? { position: command.position } : {}),
     ...(type === 'replace' ? { question: command.question } : {}),
   };
+  let superseded: string | undefined;
   let start: { executionId: string; leaseMs: number } | undefined;
   try {
     const receipt = await acceptChatCommand(
@@ -148,6 +149,11 @@ export async function controlTurn(
         }
         if (type !== 'progress') state.controlSeq = seq;
         state.controllerId = controllerId;
+        if (
+          state.status === 'running' &&
+          (type === 'stop' || type === 'leave' || type === 'replace')
+        )
+          superseded = state.executionId;
         const starts = type === 'replace' || resume;
         if (starts) {
           // Only a resume may repeat an unfinished attempt. A replacement starts
@@ -183,6 +189,9 @@ export async function controlTurn(
       },
       admission?.principal,
     );
+    // Only a committed command may stop the previous task. A replay must
+    // never cancel the execution that now owns this session.
+    if (superseded && !receipt.duplicate) provider.cancelExecution?.(superseded);
     if (!start || receipt.duplicate) return receipt;
     return {
       ...receipt,

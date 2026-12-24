@@ -1,5 +1,6 @@
 import { createLogger } from '@/lib/logger';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
+import { executionFailure } from './execution-failure';
 import type { admitClassroomCommand } from './run-classroom';
 import type { Provider } from './turn-log';
 
@@ -32,7 +33,7 @@ export function createClassroomHost(capacity: number, graceMs: number) {
 
   const shutdown = new AbortController();
   const pending = new Set<Promise<void>>();
-  let occupied = 0;
+  const slots = new Map<string, AbortController>();
   let closing: Promise<void> | undefined;
 
   async function submit(
@@ -41,15 +42,16 @@ export function createClassroomHost(capacity: number, graceMs: number) {
     command: Admission[2],
     options: Omit<Admission[3], 'shutdown'>,
   ) {
-    const { signal } = shutdown;
+    const local = new AbortController();
+    const signal = AbortSignal.any([shutdown.signal, local.signal]);
     signal.throwIfAborted();
     // Track admission too. Shutdown may race a commit whose writer has not
     // been delivered yet. The runner will interrupt that execution on arrival.
     const done = Promise.withResolvers<void>();
     pending.add(done.promise);
-    let reserved = false;
+    let reserved: string | undefined;
     function finish() {
-      if (reserved) occupied--;
+      if (reserved) slots.delete(reserved);
       pending.delete(done.promise);
       done.resolve();
     }
@@ -61,13 +63,16 @@ export function createClassroomHost(capacity: number, graceMs: number) {
         {
           pool: provider.pool,
           withTransaction: provider.withTransaction.bind(provider),
+          cancelExecution(id) {
+            slots.get(id)?.abort();
+          },
           async reserveGeneration(tx, executionId) {
             // Called only after deduplication and before replacing the old
             // turn. Never wait for another task to free space under the lock.
             signal.throwIfAborted();
-            if (occupied >= capacity) throw new ClassroomCapacityError();
-            occupied++;
-            reserved = true;
+            if (slots.size >= capacity) throw new ClassroomCapacityError();
+            slots.set(executionId, local);
+            reserved = executionId;
             await provider.reserveGeneration?.(tx, executionId);
             signal.throwIfAborted();
           },
@@ -79,8 +84,12 @@ export function createClassroomHost(capacity: number, graceMs: number) {
       if (run) {
         // A reader disconnect never owns cancellation or the slot.
         void run()
-          .catch(() => {
-            log.warn('Native classroom execution failed or was interrupted.');
+          .catch((error: unknown) => {
+            if (signal.aborted && error === signal.reason) return;
+            log.warn(
+              'Native classroom execution ended before completion.',
+              executionFailure(reserved, error),
+            );
           })
           .finally(finish);
       } else finish();

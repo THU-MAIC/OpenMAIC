@@ -8,6 +8,7 @@ import {
   isOwnerBusyError,
   isOwnerRetiredError,
 } from '@/lib/persistence/owner-merges';
+import { executionFailure } from './execution-failure';
 import { readHistory, type HistoryModel } from './revealed-history';
 import {
   appendLocked,
@@ -130,7 +131,10 @@ export function outputWriter(
       });
     } catch (error) {
       if (!(error instanceof Unavailable))
-        log.warn('Could not interrupt failed execution. Lease recovery may be needed.');
+        log.warn(
+          'Could not interrupt failed execution. Lease recovery may be needed.',
+          executionFailure(executionId, error),
+        );
     }
   }
 
