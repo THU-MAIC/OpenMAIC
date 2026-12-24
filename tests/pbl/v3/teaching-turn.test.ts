@@ -755,8 +755,13 @@ describe('what the host records when a teaching turn ends', () => {
     return JSON.parse(part.type === 'text' ? part.text : '') as Record<string, unknown>;
   }
   /** The role replaces a file it has read, naming the content it saw. */
-  const write = (config: Config, path: string, text: string) =>
-    callTool(config, 'write_file', { path, text, expectedHash: digest(disk[path] ?? '') });
+  const write = async (config: Config, path: string, text: string) => {
+    const { hash } =
+      path === 'PLAN.md' && config.historyWindow.initialPlan
+        ? { hash: digest(disk[path]!) }
+        : await callTool(config, 'read_file', { path });
+    return callTool(config, 'write_file', { path, text, expectedHash: hash });
+  };
   /** The coder deletes, or renames, a source file it has read. */
   const remove = (config: Config, path: string) =>
     callTool(config, 'manage_file', { action: 'delete', path, expectedHash: digest(disk[path]!) });
@@ -785,7 +790,9 @@ describe('what the host records when a teaching turn ends', () => {
   };
   /** How often the host read the saved files to see whether the step's work is in them. */
   const workReads = (stageIndex: number) =>
-    (stageIndex === PLAN ? mocks.sandbox.readText : mocks.sandbox.readTexts).mock.calls.length;
+    stageIndex === PLAN
+      ? mocks.sandbox.readText.mock.calls.filter((call) => call[2] === input.signal).length
+      : mocks.sandbox.readTexts.mock.calls.length;
   /** A statement that looks up recorded file edits. Recording one is not a lookup. */
   const readsEditRecord = (text: unknown, params?: unknown) =>
     !String(text).startsWith('INSERT') &&
@@ -925,6 +932,81 @@ describe('what the host records when a teaching turn ends', () => {
     );
   });
   afterEach(() => vi.unstubAllEnvs());
+
+  describe('whole-file replacements', () => {
+    const path = 'src/greeting.py';
+    const source = '# heading\n'.repeat(12) + WRITTEN_CODE;
+
+    it('rejects a prefix even with the current hash, then accepts a full read and edit', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const prefix = await callTool(config, 'read_file', { path, startLine: 1, endLine: 12 });
+      expect(prefix.text).toBe('# heading\n'.repeat(12));
+      expect(prefix).not.toHaveProperty('nextOffset');
+      await expect(
+        callTool(config, 'write_file', {
+          path,
+          text: '# edit\n' + prefix.text,
+          expectedHash: digest(source),
+        }),
+      ).rejects.toThrow('read_file');
+      expect(prefix).toMatchObject({ partial: true });
+      expect(prefix).not.toHaveProperty('hash');
+      expect(mocks.sandbox.compareAndWriteText).not.toHaveBeenCalled();
+      expect(committed).toEqual([]);
+      expect(disk[path]).toBe(source);
+
+      const full = await callTool(config, 'read_file', { path });
+      expect(full).toMatchObject({ text: source, hash: digest(source) });
+      const edited = '# edit\n' + full.text;
+      const receipt = await callTool(config, 'write_file', {
+        path,
+        text: edited,
+        expectedHash: full.hash,
+      });
+      expect(disk[path]).toBe('# edit\n' + source);
+      await callTool(config, 'write_file', {
+        path,
+        text: WRITTEN_CODE,
+        expectedHash: receipt.hash,
+      });
+      expect(disk[path]).toBe(WRITTEN_CODE);
+    });
+
+    it('keeps the sandbox check for edits made after a complete read', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const full = await callTool(config, 'read_file', { path });
+      disk[path] = '# learner edit\n' + source;
+      await expect(
+        callTool(config, 'write_file', { path, text: WRITTEN_CODE, expectedHash: full.hash }),
+      ).rejects.toThrow('Hash mismatch');
+      expect(disk[path]).toBe('# learner edit\n' + source);
+      expect(committed).toEqual([]);
+    });
+
+    it('does not issue a hash for a byte-limited protected file even on a path-only read', async () => {
+      course = { ...course, definition: { ...course.definition, protectedPaths: [path] } };
+      saved[path] = '# heading\n'.repeat(1000);
+      const config = await turn(CODE, 'learner', true);
+      const page = await callTool(config, 'read_file', { path });
+      expect(page).toMatchObject({ partial: true, nextOffset: expect.any(Number) });
+      expect(page).not.toHaveProperty('hash');
+    });
+
+    it('invalidates the previous full read on a suffix read, even on the last page', async () => {
+      saved[path] = source;
+      const config = await turn(CODE, 'learner', true);
+      const full = await callTool(config, 'read_file', { path, startLine: 1, endLine: 99 });
+      expect(full.hash).toBe(digest(source));
+      const suffix = await callTool(config, 'read_file', { path, offset: source.indexOf('def') });
+      expect(suffix).not.toHaveProperty('hash');
+      await expect(
+        callTool(config, 'write_file', { path, text: suffix.text, expectedHash: full.hash }),
+      ).rejects.toThrow('read_file');
+      expect(disk[path]).toBe(source);
+    });
+  });
 
   describe('reopening after the author changes a decision', () => {
     it.each([PLAN, CODE])('preserves saved work during the opening only (%i)', async (stage) => {
